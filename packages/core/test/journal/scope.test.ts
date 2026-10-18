@@ -509,10 +509,10 @@ describe("the scope document against the fixture's scope sample", () => {
     expect(mine.cannotSee).toEqual(FIXTURE_SCOPE.cannotSee);
   });
 
-  it("the fixture's rule rows name the catalogue's 36 and one more, which buildScope never writes", () => {
-    const extra = Object.keys(FIXTURE_SCOPE.rules).filter((id) => !(CATALOG_IDS as readonly string[]).includes(id));
-    expect(extra).toEqual(["TL-MAC-037"]);
-    expect(Object.keys(doc.rules)).not.toContain("TL-MAC-037");
+  it("the fixture's rule rows are exactly the catalogue's 36 rules", () => {
+    const sample = FIXTURE_SCOPE.rules as Record<string, unknown>;
+    const ids = MACOS_CATALOG.rules.map((rule) => rule.id).sort();
+    expect(Object.keys(sample).sort()).toEqual(ids);
   });
 
   it("holds what ScopeWire accepts: fixed-width stamps, real day keys, lists and maps within 64", () => {

@@ -960,10 +960,6 @@
       "TL-MAC-036": {
         "lastEvaluated": "2026-10-18T09:12:00.000Z",
         "lastStatus": "pass"
-      },
-      "TL-MAC-037": {
-        "lastEvaluated": null,
-        "lastStatus": null
       }
     },
     "probes": {
@@ -1542,10 +1538,6 @@
         "TL-MAC-036": {
           "lastEvaluated": "2026-10-18T09:12:00.000Z",
           "lastStatus": "pass"
-        },
-        "TL-MAC-037": {
-          "lastEvaluated": null,
-          "lastStatus": null
         }
       },
       "probes": {
