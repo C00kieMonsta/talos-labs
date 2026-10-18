@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { ACTIVITY, BATCH, CHAT, FISHY, FIX, PAYWALL, PERMISSION, QUESTION, SHOW, WATCH } from "../guided/copy";
-import { cardContent, cardFor, cardHeadline, lockCard, seedForStep, severityOf, watchCard, writeUpCard } from "./cards";
+import { buildRecipe } from "@talos/core";
+import { ACTIVITY, BATCH, CHAT, FISHY, FIX, PAYWALL, PERMISSION, QUESTION, RECIPE, SHOW, WATCH } from "../guided/copy";
+import { guidedFor } from "../guided/plan";
+import { cardContent, cardFor, cardHeadline, lockCard, narrowedBatch, recipeSeed, seedForStep, severityOf, stepForIntent, watchCard, writeUpCard } from "./cards";
 import { ACT_ITEM, allowedFor, planFor, stepById } from "./testing";
 
 const PLAN = planFor(true);
@@ -95,5 +97,60 @@ describe("cards: the agent intents", () => {
     expect(content.link).toBeNull();
     expect(content.explainRuleId).toBeNull();
     expect(cardHeadline(writeUpCard())).toBe(ACTIVITY.chips.writeUp);
+  });
+});
+
+/* Iteration 5 section 8: the recipe card over the plan's batch step. */
+describe("cards: the recipe", () => {
+  const BATCH_STEP = stepById(PLAN, "batch");
+  const IDS = BATCH_STEP.kind === "batch" ? BATCH_STEP.ruleIds : [];
+
+  it("stepForIntent returns the plan's own batch step narrowed to the recipe's ids, never a synthetic step", () => {
+    const step = stepForIntent({ kind: "fix_recipe", ruleId: null, ruleIds: [IDS[0]!, IDS[2]!, "TL-MAC-022"] }, PLAN);
+    expect(step).toMatchObject({ id: "batch", kind: "batch", ruleIds: [IDS[0], IDS[2]] });
+    expect(narrowedBatch(PLAN, [])).toMatchObject({ id: "batch", ruleIds: [] });
+    expect(narrowedBatch(planFor(false), IDS)).toBeNull();
+  });
+
+  it("cardFor draws the recipe as a batch card: every allowed.batch id a row, the model's ids ticked, 022 under later; nothing once no id is batchable", () => {
+    const seed = cardFor({ kind: "fix_recipe", ruleId: null, ruleIds: [IDS[1]!, "TL-MAC-022"] }, PLAN, ALLOWED);
+    expect(seed?.card).toMatchObject({ kind: "batch", ruleId: null, ruleIds: IDS });
+    expect(seed?.recipe?.ticked).toEqual([IDS[1]]);
+    expect(seed?.recipe?.document).toMatchObject({ source: "model", run: [IDS[1]] });
+    expect(seed?.recipe?.document.later).toContainEqual({ ruleId: "TL-MAC-022", reason: "needs_choice" });
+    expect(seed?.step).toMatchObject({ id: "batch", ruleIds: [IDS[1]] });
+    expect(cardFor({ kind: "fix_recipe", ruleId: null, ruleIds: [IDS[1]!] }, PLAN, { ...ALLOWED, batch: [] })).toBeNull();
+    const app = buildRecipe(PLAN, ALLOWED, { reportId: PLAN.reportId }, null);
+    expect(recipeSeed(app, PLAN, ALLOWED.batch)?.recipe?.ticked).toEqual(IDS);
+    expect(recipeSeed({ ...app, run: [] }, PLAN, ALLOWED.batch)).toBeNull();
+  });
+
+  it("the recipe content: the authored headline, a checkbox row per id with its tick, the password line as the meta under the rows, 022 under then, the foot; the plain batch keeps its list and body", () => {
+    const seed = recipeSeed(buildRecipe(PLAN, ALLOWED, { reportId: PLAN.reportId }, { kind: "fix_recipe", ruleId: null, ruleIds: [IDS[0]!, IDS[2]!] }), PLAN, ALLOWED.batch)!;
+    const content = cardContent(seed, FACTS);
+    expect(content.headline).toBe(RECIPE.title);
+    expect(cardHeadline(seed)).toBe(RECIPE.title);
+    expect(content.checklist.map((r) => [r.ruleId, r.ticked])).toEqual(IDS.map((id) => [id, id === IDS[0] || id === IDS[2]]));
+    expect(content.checklist.map((r) => r.text)).toEqual(IDS.map((id) => guidedFor(id).headline));
+    expect(content.list).toEqual([]);
+    expect(content.body).toBeNull();
+    expect(content.meta).toBe(BATCH.password);
+    expect(cardContent(seed, { ...FACTS, needsPassword: false }).meta).toBeNull();
+    expect(content.later).toEqual([guidedFor("TL-MAC-022").headline]);
+    expect(content.foot).toBe(ACTIVITY.recipe.rest);
+    expect(content.primary).toBe(BATCH.button);
+    expect(content.link).toBe(BATCH.later);
+    // No later entry at all: no foot and no then rows.
+    const bare = cardContent({ ...seed, recipe: { ...seed.recipe!, document: { ...seed.recipe!.document, later: [] } } }, FACTS);
+    expect(bare.foot).toBeNull();
+    expect(bare.later).toEqual([]);
+    // A show step under later draws the foot but no then row: only a choice or a passphrase is asked about.
+    const shows = cardContent({ ...seed, recipe: { ...seed.recipe!, document: { ...seed.recipe!.document, later: [{ ruleId: "TL-MAC-001", reason: "settings_link" }] } } }, FACTS);
+    expect(shows.foot).toBe(ACTIVITY.recipe.rest);
+    expect(shows.later).toEqual([]);
+    const plain = cardContent(seedForStep(BATCH_STEP), FACTS);
+    expect(plain.checklist).toEqual([]);
+    expect(plain.body).toBe(BATCH.password);
+    expect(cardContent(seedForStep(BATCH_STEP), { ...FACTS, needsPassword: false }).body).toBeNull();
   });
 });

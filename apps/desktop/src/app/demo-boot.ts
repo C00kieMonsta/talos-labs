@@ -217,7 +217,7 @@ export function withDemoReminder(memory: string | null, now: number = Date.now()
   return JSON.stringify({ ...parsed, version: 1, reminders: { ...map("reminders"), [DEMO_REMIND_RULE]: until }, snoozed: { ...map("snoozed"), [DEMO_REMIND_RULE]: until } });
 }
 
-/** The chat_* params into the fakes' options; absent gives the "disk" reply and no failure. */
+/** The chat_* params into the fakes' options; absent gives the "disk" reply and no failure. `chat_reply=recipe` is the fix_recipe reply (DESIGN-ITERATION-5 section 8): two of the four batch ids plus the shared folder. */
 export function parseChatDemoQuery(params: URLSearchParams): { readonly options: DemoChatOptions | null; readonly flags: ChatDemoFlags } {
   const reply = pickOne(params.get("chat_reply"), DEMO_CHAT_REPLIES);
   const fail = pickOne(params.get("chat_fail"), EXPLAINER_FAILURES);

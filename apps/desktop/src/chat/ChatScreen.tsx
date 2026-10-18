@@ -25,7 +25,7 @@ export function newestHeadlineId(messages: readonly ChatMessage[], live: string 
 
 /** The chat route in the guided shell: the breathing spiral while a turn runs, the transcript, the foot, the one status element; the sidebar's Check-up row is the way to the walk. */
 export function ChatScreen({ bridge }: { bridge: ChatBridge }) {
-  const { settings } = useApp();
+  const { settings, router } = useApp();
   const chat = useChat(bridge);
   // A round's grey reason lines draw only when the watch has a judge: the provider it asked, else the one it reported (DESIGN-AGENT 2b).
   const watchState = useWatchController().state;
@@ -37,6 +37,14 @@ export function ChatScreen({ bridge }: { bridge: ChatBridge }) {
   const { pill, scrollToBottom } = useStickToBottom(logRef, state.messages.length, chat.forced, { reducedMotion: chat.reducedMotion, streaming: state.stream.kind === "streaming" });
   const headlines = useRef(new Map<string, HTMLHeadingElement>());
   const field = useRef<HTMLTextAreaElement | null>(null);
+  const title = useRef<HTMLHeadingElement | null>(null);
+  // Back from a finding or a detour mounts the chat afresh: focus lands on its heading, not on body.
+  const cameBack = router.lastMove === "back";
+  useEffect(() => {
+    if (cameBack) title.current?.focus({ preventScroll: true });
+    // Read once on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const focusWanted = useRef<"field" | "headline" | null>(null);
   const headlineRef = useCallback((id: string, el: HTMLHeadingElement | null) => {
     if (el === null) headlines.current.delete(id);
@@ -125,7 +133,9 @@ export function ChatScreen({ bridge }: { bridge: ChatBridge }) {
   return (
     <ChatStreamContext.Provider value={chat.busy}>
       <div className="guided-chat">
-        <h1 className="visually-hidden">{CHAT.chat}</h1>
+        <h1 className="visually-hidden" tabIndex={-1} ref={title}>
+          {CHAT.chat}
+        </h1>
         <ChatTranscript messages={state.messages} handlers={handlers} extras={chat.extras} logRef={logRef} headlineRef={headlineRef} restored={chat.restored} modelLines={modelLines} />
         <ChatFoot
           chips={chat.chips}

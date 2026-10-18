@@ -59,6 +59,13 @@ export const BATCH = {
   whatWillRun: "What will run",
 } as const;
 
+/** The recipe card in the chat (DESIGN-ITERATION-5 section 8): the batch card with a tick per row; BATCH's button, link and password line are reused. */
+export const RECIPE = {
+  title: "I can fix these now.",
+  /** Over the rows that follow one card at a time because they need a choice or a passphrase. */
+  then: "Then I'll ask you about:",
+} as const;
+
 export const STATUS = {
   preparing: "Getting ready",
   password: "Your Mac is asking for your password. Then I'll get to work.",
@@ -127,7 +134,7 @@ export const PAYWALL = {
 /** The Connect screen (DESIGN-AI section 4). */
 export const CONNECT = {
   title: "Which AI do you use?",
-  body: "I'll use it to explain what I find, in plain words. I send it a short summary of the check-up, never your files, passwords or your computer's name.",
+  body: "It explains what I find from a short summary, never your files, passwords or your Mac's name.",
   /** The status line while the offered providers are not known yet. */
   loading: "One moment.",
   rows: { chatgpt: "ChatGPT", claude_plan: "Claude", apple: "On this Mac" },
@@ -199,6 +206,8 @@ export const END = {
   /** Between allDone and nextTime, only while the watch is off (DESIGN-PLAYFUL.md 3.12). */
   allDoneLine: "That's all for today.",
   partial: "Your Mac is safer than it was.",
+  /** In place of `partial` when nothing was fixed and something is still open. */
+  nothingToday: "No change today.",
   nothing: "Nothing needs fixing.",
   unreadableAll: "I couldn't check your Mac.",
   unreadableSome: "Nothing to fix in what I could check.",
@@ -640,7 +649,9 @@ export const ACTIVITY = {
   },
   /** The one way out a refusal may carry (section 3). */
   links: { settings: "Open Settings" },
-  /** The agent chips, at most 25 characters; "Do them all" and "Check again" stay CHAT.chips' alone. */
+  /** The recipe card's foot (DESIGN-ITERATION-5 section 8): only when a choice, a passphrase or a pane follows one card at a time. */
+  recipe: { rest: "The rest come one at a time." },
+  /** The agent chips, at most 25 characters; "Do it for me" and "Check again" stay CHAT.chips' alone. */
   chips: {
     lookInto: "Look into this",
     watchCloser: "Watch closer",
@@ -693,8 +704,8 @@ export const CHAT = {
   folder: "The folder: {name}",
   /** The chips, at most 25 characters each. */
   chips: {
-    doThemAll: "Do them all",
-    fixWhatYouCan: "Fix what you can",
+    /** DESIGN-ITERATION-5 section 2: one chip in place of "Do them all" and "Fix what you can"; it draws the recipe card and walks on. */
+    doItForMe: "Do it for me",
     whatIsUrgent: "What is urgent?",
     whatFirst: "Where do I start?",
     whatsNext: "What's next?",
@@ -707,6 +718,8 @@ export const CHAT = {
   urgentLead: "This one is urgent:",
   firstLead: "Start here.",
   nextLead: "Next up.",
+  /** "What's next?" while the last open step is still being rechecked. */
+  stillChecking: "Still checking the last one.",
   acceptBody: "I can stop asking. Your Mac stays at risk until it's done.",
   accepted: "OK, I'll leave it alone. You can change that in Settings.",
   staleDone: "That one is done.",

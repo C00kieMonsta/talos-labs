@@ -1,5 +1,6 @@
 import type { ActivityEvent } from "@talos/core";
 import type { Route } from "../app/router";
+import type { RuleId } from "@talos/core";
 import type { ChipId } from "./state";
 
 /** What the transcript's controls call; the controller implements it and the preview can stub it. */
@@ -25,6 +26,8 @@ export interface ChatHandlers {
   explainState(text: string): void;
   /** "Save as a file…" on the write-up card: the same authored text to the save panel (DESIGN-AGENT 2g). */
   save(cardId: string): void;
+  /** A checkbox on the recipe card (DESIGN-ITERATION-5 section 8): the row's tick flips; nothing runs. */
+  toggleRecipe(cardId: string, ruleId: RuleId): void;
 }
 
 /** Rows the chat adds beside the fix rows: the watcher and the watch check, keyed by card id. */

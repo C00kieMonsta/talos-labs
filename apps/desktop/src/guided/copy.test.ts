@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { GUIDED_BANNED_WORDS, MACOS_CATALOG, PROBE_IDS, PRODUCT_LABELS } from "@talos/core";
 import * as copy from "./copy";
-import { ACCEPT, ACTIVITY, CHAT, CONNECT, CONNECTING, CONNECT_FAILED, COVERAGE, DAILY, END, EXPLAIN, FISHY, GUIDED_SECTION_LABELS, NOT_ANTIVIRUS, PAYWALL, WATCH, WATCH_ON, WATCH_SETTINGS, WELCOME, chosenLine, failureCopy } from "./copy";
+import { ACCEPT, ACTIVITY, CHAT, CONNECT, CONNECTING, CONNECT_FAILED, COVERAGE, DAILY, END, EXPLAIN, FISHY, GUIDED_SECTION_LABELS, NOT_ANTIVIRUS, PAYWALL, RECIPE, WATCH, WATCH_ON, WATCH_SETTINGS, WELCOME, chosenLine, failureCopy } from "./copy";
 import { AI_BADGES, AI_OPEN_APPLE_SETTINGS, AI_UNAVAILABLE_COPY, DECIDED_BY_APP, GRADE_LABELS, UNKNOWN_REASON_LABELS, WATCH_PROBE_LABELS } from "../app/labels";
 import { guidedFor } from "./plan";
 import { PROVIDERS } from "../settings";
@@ -182,6 +182,9 @@ describe("watch copy", () => {
       FISHY.evidence,
       FISHY.lessons,
       CONNECT.disclaimer,
+      CONNECT.body,
+      CHAT.stillChecking,
+      END.nothingToday,
     ];
     for (const text of bodies) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
   });
@@ -189,6 +192,8 @@ describe("watch copy", () => {
   /* Iteration 5 section 6: the disclaimer at connect time replaces the badge, so no fixed string of this file says the old words. */
   it("the connect disclaimer is the spec's sentence, and no exported string says Not verified or Written by", () => {
     expect(CONNECT.disclaimer).toBe("No key to paste: it runs on the AI you pick, and I don't check what it writes.");
+    // Section 4's cut list: one sentence, "your Mac's name", the disclaimer beside it carries the rest.
+    expect(CONNECT.body).toBe("It explains what I find from a short summary, never your files, passwords or your Mac's name.");
     const all = strings(Object.fromEntries(Object.entries(copy).filter(([, v]) => typeof v !== "function")));
     for (const text of all) {
       expect(text, text).not.toContain("Not verified");
@@ -365,8 +370,24 @@ describe("chat copy", () => {
 
   it("every chip is at or under 25 characters and every primary at or under 28", () => {
     for (const chip of Object.values(CHAT.chips)) expect(chip.length, chip).toBeLessThanOrEqual(25);
-    expect(Object.keys(CHAT.chips).length).toBe(9);
+    expect(Object.keys(CHAT.chips).length).toBe(8);
     for (const text of [CHAT.changeAiPrimary, CHAT.chips.checkAgain, CHAT.stepByStep, CHAT.chat]) expect(text.length, text).toBeLessThanOrEqual(28);
+  });
+
+  /* Iteration 5 section 8: the recipe card's strings, one chip in place of two. */
+  it("the recipe strings are the spec's, read under 1.6 syllables per word and carry no banned word", () => {
+    expect(CHAT.chips.doItForMe).toBe("Do it for me");
+    expect(CHAT.chips.doItForMe.length).toBeLessThanOrEqual(20);
+    expect(CHAT.chips).not.toHaveProperty("doThemAll");
+    expect(CHAT.chips).not.toHaveProperty("fixWhatYouCan");
+    expect(RECIPE.title).toBe("I can fix these now.");
+    expect(ACTIVITY.recipe.rest).toBe("The rest come one at a time.");
+    expect(ACTIVITY.recipe.rest.length).toBe(28);
+    for (const text of [RECIPE.title, RECIPE.then, ACTIVITY.recipe.rest, CHAT.chips.doItForMe]) {
+      expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
+      expect(text, text).not.toMatch(BANNED_PATTERN);
+      expect(text, text).not.toContain("\u2014");
+    }
   });
 
   it("the state words and the activity rows are ACTIVITY's by reference, never a second copy", () => {
@@ -427,11 +448,11 @@ describe("agent copy", () => {
     for (const text of perString) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
   });
 
-  it("chips at or under 25 characters, the copy primary at or under 28, and never a second Do them all or Check again", () => {
+  it("chips at or under 25 characters, the copy primary at or under 28, and never a second Do it for me or Check again", () => {
     for (const chip of Object.values(ACTIVITY.chips)) expect(chip.length, chip).toBeLessThanOrEqual(25);
     expect(Object.keys(ACTIVITY.chips)).toEqual(["lookInto", "watchCloser", "remindTomorrow", "remindSunday", "writeUp", "whatIf"]);
     expect(ACTIVITY.writeUp.copy.length).toBeLessThanOrEqual(28);
-    expect(Object.values(ACTIVITY.chips)).not.toContain(CHAT.chips.doThemAll);
+    expect(Object.values(ACTIVITY.chips)).not.toContain(CHAT.chips.doItForMe);
     expect(Object.values(ACTIVITY.chips)).not.toContain(CHAT.chips.checkAgain);
   });
 

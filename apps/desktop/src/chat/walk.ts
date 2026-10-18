@@ -1,9 +1,9 @@
-import type { GuidedStep } from "@talos/core";
+import type { GuidedStep, RuleId } from "@talos/core";
 import { ACTIVITY } from "../guided/copy";
 import { guidedFor, ruleIdsOf } from "../guided/plan";
 import type { ChatMessage, WalkChecklist, WalkRow } from "./state";
 
-/** The "Do them all" checklist (docs/DESIGN-AGENT.md 2c): one row per undone step, a batch expanded to its rules, read off the card messages. */
+/** The "Do it for me" checklist (docs/DESIGN-AGENT.md 2c): one row per undone step, a batch expanded to its rules, read off the card messages. */
 
 type Card = Extract<ChatMessage, { kind: "card" }>;
 
@@ -17,11 +17,11 @@ export function walkChecklist(steps: readonly GuidedStep[]): WalkChecklist {
   return { done: 0, of: rows.length, rows };
 }
 
-/** The newest card drawn for the step, or null. */
-function cardForStep(messages: readonly ChatMessage[], stepId: string): Card | null {
+/** The newest card drawn for the step and, for a batch, naming the rule: a recipe's run and the narrowed batch after it share the step id (section 8). */
+function cardForStep(messages: readonly ChatMessage[], stepId: string, ruleId: RuleId): Card | null {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const m = messages[i];
-    if (m?.kind === "card" && m.step?.id === stepId) return m;
+    if (m?.kind === "card" && m.step?.id === stepId && (m.step.kind !== "batch" || m.step.ruleIds.includes(ruleId))) return m;
   }
   return null;
 }
@@ -31,8 +31,8 @@ function rowFor(row: WalkRow, card: Card | null): WalkRow {
   if (card === null) return base;
   switch (card.state) {
     case "idle":
-      // The live row carries the activity rows' running word, so its spinner never stands without one.
-      return card.live ? { ...base, icon: "running", tag: ACTIVITY.words.working } : base;
+      // The live card waits for the person's tap, so its row says so.
+      return card.live ? { ...base, icon: "running", tag: ACTIVITY.rows.waitingForYou } : base;
     case "working":
       // A show card whose pane is open waits for the person; the walk does not move on by itself.
       return card.card.kind === "show" && card.result !== null ? { ...base, icon: "running", tag: ACTIVITY.rows.waitingForYou } : { ...base, icon: "running", tag: ACTIVITY.words.working };
@@ -53,7 +53,7 @@ function rowFor(row: WalkRow, card: Card | null): WalkRow {
 
 /** The checklist with every row's icon and tag read off the cards; `done` counts the ticked rows. */
 export function syncWalk(checklist: WalkChecklist, messages: readonly ChatMessage[]): WalkChecklist {
-  const rows = checklist.rows.map((row) => rowFor(row, cardForStep(messages, row.stepId)));
+  const rows = checklist.rows.map((row) => rowFor(row, cardForStep(messages, row.stepId, row.ruleId)));
   return { done: rows.filter((r) => r.icon === "ok").length, of: checklist.of, rows };
 }
 

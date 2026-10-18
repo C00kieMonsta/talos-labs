@@ -1,14 +1,14 @@
 import type { Dispatch } from "react";
 import type { Allowed, ChatCall, ChatCardKind, ChatEventInput, ChatInput, ChatIntent, ChatOutcome, ChatResult, ExplainerContext, ExplainerPort, GuidedStep, IntentKind, InvestigateAck, RemindWhen, RuleId, ScanReport, SignalId, WatchState, WriteUpStrings } from "@talos/core";
-import { CHAT_LIMITS, askWhyQuestion, buildWriteUp, cardsFromRelated, clampChatHistory, clampChatQuestion, historyFor, lockedFor, nextAction, stillAllowed, toAllowedInput, whatIfFor } from "@talos/core";
+import { CHAT_LIMITS, askWhyQuestion, buildRecipe, buildWriteUp, cardsFromRelated, clampChatHistory, clampChatQuestion, historyFor, lockedFor, nextAction, stillAllowed, toAllowedInput, whatIfFor } from "@talos/core";
 import { GRADE_LABELS, formatTime } from "../app/labels";
 import type { Route } from "../app/router";
 import { rulePasses } from "../scan/machine";
 import type { ChatBridge, ChatSettled, DoneRow } from "../guided/state";
 import { ACTIVITY, CHAT, END, LATER_FLASH, PAYWALL, QUESTION, SHOW, WATCH, WATCH_ON, failureCopy } from "../guided/copy";
-import { guidedFor, paneFor, ruleIdsOf, severityFor } from "../guided/plan";
+import { findingFor, guidedFor, paneFor, ruleIdsOf, severityFor } from "../guided/plan";
 import { acceptMatches } from "./accept-grammar";
-import { cardFor, seedForStep, severityOf, watchCard, writeUpCard } from "./cards";
+import { cardFor, recipeSeed, seedForStep, severityOf, watchCard, writeUpCard } from "./cards";
 import { chipLabel } from "./chips";
 import { grammarMatch } from "./grammar";
 import type { GrammarContext, GrammarMatch } from "./grammar";
@@ -74,7 +74,7 @@ export interface ControllerDeps {
   scrollToRound(roundId: string): void;
 }
 
-const ALL_CHIPS: readonly ChipId[] = ["do_them_all", "fix_what_you_can", "what_is_urgent", "what_first", "whats_next", "show_list", "check_again", "leave_alone", "why", "try_again", "send_again", "remind_tomorrow", "remind_sunday", "what_if", "write_up", "look_into", "watch_closer"];
+const ALL_CHIPS: readonly ChipId[] = ["do_it_for_me", "what_is_urgent", "what_first", "whats_next", "show_list", "check_again", "leave_alone", "why", "try_again", "send_again", "remind_tomorrow", "remind_sunday", "what_if", "write_up", "look_into", "watch_closer"];
 
 /** The five app-answer kinds the model may name (DESIGN-AGENT 2b, 2e, 2f, 2g, 2h); they run after the cards land, in the model's order. */
 const PENDING_KINDS: readonly IntentKind[] = ["remind_rule", "what_if", "write_up", "investigate", "close_watch"];
@@ -130,8 +130,6 @@ export interface ChatController extends ChatHandlers {
   walkNext(): boolean;
   /** The end message when no undone step remains. */
   endIfDone(): void;
-  /** The opening's cards and rows for "Fix what you can". */
-  fixWhatYouCan(): void;
   /** A watch act-now message landed; the hook already dispatched it. */
   resend(): void;
 }
@@ -165,7 +163,22 @@ export function createChatController(deps: ControllerDeps): ChatController {
     const active = bridge.active;
     return undoneSteps().filter((s) => active === null || s.id !== active.id);
   };
-  const nextStep = () => settledSteps()[0] ?? null;
+  // After the batch, its failed item's routed show step (the one the card promised) is offered before the next unfixed step.
+  // The plan draws a show step for an in-app rule only by routing it out of the batch, so the finding's apply kind is the mark; it survives the batch narrowing after a recipe.
+  const routedFromBatch = (s: GuidedStep): boolean => {
+    if (s.kind !== "show" || !bridge.plan?.steps.some((b) => b.kind === "batch")) return false;
+    const report = deps.report();
+    return report !== null && findingFor(report, s.ruleId)?.fix.apply.kind === "in_app";
+  };
+  // A recipe never lists an id of the step still rechecking (the "What's next?" rule): the rows are allowed.batch less the active step's ids.
+  const recipeRows = (allowed: Allowed): RuleId[] => {
+    const active = bridge.active;
+    return allowed.batch.filter((id) => active === null || !ruleIdsOf(active).includes(id));
+  };
+  const nextStep = () => {
+    const steps = settledSteps();
+    return steps.find(routedFromBatch) ?? steps[0] ?? null;
+  };
   const atEnd = () => undoneSteps().length === 0;
 
   const note = (kind: ChatEventInput["kind"], ruleIds: readonly RuleId[]) => {
@@ -191,7 +204,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
         if (stillAllowed(intent, allowed)) pending.push(intent);
         continue;
       }
-      const seed = cardFor(intent, plan, allowed);
+      const seed = cardFor(intent, plan, intent.kind === "fix_recipe" ? { ...allowed, batch: recipeRows(allowed) } : allowed);
       if (seed !== null) cards.push(seed);
     }
     // 2i: the Mac-changing card is the live one; the model's order holds among the rest.
@@ -276,8 +289,22 @@ export function createChatController(deps: ControllerDeps): ChatController {
       dispatch({ type: "model_failed", at: at(), turnId, reason: "unknown", until: deps.until() });
       return;
     }
+    // A model recipe walks on after its run like the chip's (the owner's "until it is fully done"): the checklist lands before the card.
+    if (seeds.cards[0]?.recipe !== undefined && !getState().walking) startWalk(null);
     dispatch({ type: "model_ready", at: at(), turnId, result: result.value, cards: seeds.cards, related: seeds.related, lockedMeta: meta });
     for (const intent of seeds.pending) pendingIntent(intent);
+  };
+
+  /** The walk message with its checklist (2c); `cards` land under it, or none when the caller lands them itself. */
+  const startWalk = (headline: string | null, cards: readonly CardSeed[] = []) => {
+    bridge.setWalking(true);
+    walkCursor = null;
+    dispatch({ type: "app_answered", at: at(), answer: { headline, body: ACTIVITY.plan.lead, label: "walk", checklist: walkChecklist(undoneSteps()), cards, walking: true } });
+  };
+
+  /** Every idle recipe card and row follows allowed.batch; the hook runs the same pass when the plan or the done list changes. */
+  const narrowRecipes = () => {
+    if (getState().messages.some((m) => (m.kind === "card" && m.state === "idle" && m.recipe !== null) || (m.kind === "row" && m.seed.recipe !== undefined))) dispatch({ type: "recipe_narrowed", at: at(), ruleIds: deps.allowed().batch });
   };
 
   const answer = (cards: readonly CardSeed[], headline: string | null = null, body: string | null = null, extra: { walking?: boolean; rowsOnly?: boolean } = {}) =>
@@ -292,7 +319,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     const chosen = plan.accepted.length > 0;
     const allDone = fixed > 0 && nothingOpen;
     const nothing = fixed === 0 && nothingOpen;
-    const title = allDone ? (chosen ? END.partial : END.allDone) : nothing ? (chosen ? END.nothingLeft : END.nothing) : END.partial;
+    const title = allDone ? (chosen ? END.partial : END.allDone) : nothing ? (chosen ? END.nothingLeft : END.nothing) : fixed > 0 ? END.partial : END.nothingToday;
     const groups = [
       { label: END.waiting, rows: plan.later.map((id) => ({ key: id, text: guidedFor(id).headline, icon: "pending" as const })) },
       { label: END.chosen, rows: plan.accepted.map((id) => ({ key: id, text: guidedFor(id).headline, icon: "none" as const })) },
@@ -315,6 +342,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       const freeLeft = bridge.undone().some((s) => s.kind === "fix" || s.kind === "batch" || s.kind === "show");
       if (!freeLeft) dispatch({ type: "lock_shown", at: at(), ruleIds: plan.locked });
     }
+    narrowRecipes();
     endIfDone();
   };
 
@@ -623,14 +651,6 @@ export function createChatController(deps: ControllerDeps): ChatController {
     return true;
   };
 
-  const fixWhatYouCan = () => {
-    const undone = settledSteps();
-    const batch = undone.find((s) => s.kind === "batch");
-    const fixes = undone.filter((s) => s.kind === "fix");
-    const seeds = [...(batch === undefined ? [] : [batch]), ...fixes].map(seedForStep);
-    answer(seeds);
-  };
-
   const urgentStep = (): GuidedStep | null => {
     const report = deps.report();
     const undone = settledSteps();
@@ -693,16 +713,20 @@ export function createChatController(deps: ControllerDeps): ChatController {
     if (state.stream.kind !== "idle") return false;
     const echo = (chipId: ChipId) => dispatch({ type: "chip_pressed", at: at(), chipId, text: chipLabel(chipId) });
     switch (id) {
-      case "do_them_all": {
+      case "do_it_for_me": {
+        // Section 8: the app's own recipe, every row ticked, no model call; with nothing to batch the walk's own first card; then the walk goes on.
         const next = nextStep();
+        const plan = bridge.plan;
         echo(id);
-        if (next === null) {
-          endIfDone();
+        const rows = recipeRows(deps.allowed());
+        const seed = plan === null ? null : recipeSeed(buildRecipe(plan, { ...deps.allowed(), batch: rows }, { reportId: plan.reportId }, null), plan, rows);
+        const first = seed ?? (next === null ? null : seedForStep(next));
+        if (first === null) {
+          if (bridge.active === null) endIfDone();
+          else answer([], CHAT.stillChecking);
           return true;
         }
-        bridge.setWalking(true);
-        walkCursor = null;
-        dispatch({ type: "app_answered", at: at(), answer: { headline: chipLabel(id), body: ACTIVITY.plan.lead, label: "walk", checklist: walkChecklist(undoneSteps()), cards: [seedForStep(next)], walking: true } });
+        startWalk(chipLabel(id), [first]);
         return true;
       }
       case "remind_tomorrow":
@@ -735,10 +759,6 @@ export function createChatController(deps: ControllerDeps): ChatController {
         echo(id);
         closer();
         return true;
-      case "fix_what_you_can":
-        echo(id);
-        fixWhatYouCan();
-        return true;
       case "what_is_urgent": {
         const step = urgentStep();
         echo(id);
@@ -753,14 +773,16 @@ export function createChatController(deps: ControllerDeps): ChatController {
         const next = nextStep();
         echo(id);
         if (next !== null) answer([seedForStep(next)], CHAT.firstLead);
+        else if (bridge.active !== null) answer([], CHAT.stillChecking);
         return true;
       }
       case "whats_next": {
         const next = nextStep();
         echo(id);
-        // With the last undone step still rechecking there is nothing to offer yet and nothing to end; its result lands on its own.
+        // With the last undone step still rechecking there is nothing to offer yet and nothing to end; the app says so and the result lands on its own.
         if (next === null && bridge.active === null) endIfDone();
         else if (next !== null) answer([seedForStep(next)], CHAT.nextLead);
+        else answer([], CHAT.stillChecking);
         return true;
       }
       case "show_list": {
@@ -851,8 +873,17 @@ export function createChatController(deps: ControllerDeps): ChatController {
       return;
     }
     switch (card.card.kind) {
-      case "fix":
       case "batch":
+        if (card.recipe !== null && step?.kind === "batch") {
+          // The tap re-reads the ticks against the live allow-lists; an empty set means every ticked row settled elsewhere.
+          const run = card.recipe.ticked.filter((id) => deps.allowed().batch.includes(id));
+          if (run.length === 0) dispatch({ type: "card_stale", at: at(), cardId: card.id, line: CHAT.staleDone });
+          else startStep(card, { ...step, ruleIds: run }, passphrase);
+          return;
+        }
+        if (step !== null) startStep(card, step, passphrase);
+        return;
+      case "fix":
       case "show":
       case "permission":
       case "question":
@@ -876,7 +907,9 @@ export function createChatController(deps: ControllerDeps): ChatController {
           bridge.accept([card.card.ruleId]);
           note("accepted", [card.card.ruleId]);
           result(cardId, "accepted", CHAT.accepted);
+          // The walk goes on past an accepted rule; its recipe card comes back with the row gone.
           if (step !== null) continueWalk(step.id);
+          else if (getState().walking) deps.scheduleWalk();
           afterSettle();
         }
         return;
@@ -985,6 +1018,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     },
     licenceAccepted,
     save,
+    toggleRecipe: (cardId, ruleId) => dispatch({ type: "recipe_toggled", cardId, ruleId }),
     navigate: deps.navigate,
     draftConsumed: () => dispatch({ type: "draft_consumed" }),
     explainState: (text) => dispatch({ type: "explain_state", text }),
@@ -992,7 +1026,6 @@ export function createChatController(deps: ControllerDeps): ChatController {
     afterSettle,
     walkNext,
     endIfDone,
-    fixWhatYouCan,
     resend,
   };
 }

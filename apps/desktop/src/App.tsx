@@ -47,6 +47,7 @@ import type { ScanState } from "./scan/machine";
 import { aiUsable as computeAiUsable } from "./settings";
 import type { AppSettings, WatchSettings } from "./settings";
 import { Brand } from "./components/Brand";
+import { Icon } from "./components/Icon";
 import { GradientDefs } from "./components/GradientDefs";
 import { Sidebar } from "./components/Sidebar";
 import type { NavItem, SidebarKey } from "./components/Sidebar";
@@ -69,18 +70,19 @@ const NAV_ROUTES: Readonly<Record<SidebarKey, Route>> = {
   settings: { name: "settings" },
 };
 
-/** The sidebar row a route lights: a finding is the list's, a detour (connect, fishy, coverage, week) its origin's, the guided home the chat's while the chat phase is on. */
-function sidebarKeyFor(route: Route, inChat: boolean): SidebarKey {
+/** The sidebar row a route lights: a finding lights where it was opened from (the list when it is a root), a detour (connect, fishy, coverage, week) its origin, the guided and chat routes follow the phase. */
+function sidebarKeyFor(route: Route, inChat: boolean, previous: Route | null): SidebarKey {
   switch (route.name) {
     case "guided":
+    case "chat":
       return inChat ? "chat" : "checkup";
     case "finding":
-      return "findings";
+      return previous === null ? "findings" : sidebarKeyFor(previous, inChat, null);
     case "connect":
     case "fishy":
     case "coverage":
     case "week":
-      return sidebarKeyFor(route.returnTo, inChat);
+      return sidebarKeyFor(route.returnTo, inChat, null);
     default:
       return route.name;
   }
@@ -420,6 +422,9 @@ export default function App() {
       if (router.route.name !== "connect") connect.open({ name: "guided" });
     } else if (screen === "coverage") {
       if (router.route.name !== "coverage") router.navigate({ name: "coverage", returnTo: router.route });
+    } else if (screen === "week") {
+      // A detour pushes, so Back returns to where the person was; a second open on the week is a no-op.
+      if (router.route.name !== "week") router.navigate({ name: "week", returnTo: router.route });
     }
   };
   useEffect(() => adapters.watch.onOpen((event) => onWatchOpen.current(event)), []);
@@ -480,7 +485,7 @@ export default function App() {
     guided.start();
   };
 
-  // One sidebar in both shells (DESIGN-ITERATION-5 section 7). Chat is listed while a remote provider is chosen but not yet connected, so the way to connect stays reachable.
+  // One sidebar in both shells (DESIGN-ITERATION-5 section 7). Chat is listed while a remote provider is chosen but not yet connected; until the provider answers, the row opens Connect.
   const { provider } = settings.explainer;
   const showChat = aiUsable || (aiEnabled && (provider === "chatgpt" || provider === "claude_plan"));
   const items: NavItem[] = [
@@ -489,11 +494,13 @@ export default function App() {
     { name: "overview", label: NAV_LABELS.overview },
     { name: "findings", label: NAV_LABELS.findings },
   ];
-  const current = sidebarKeyFor(router.route, inChat);
-  // A row is a root: the stack resets; Check-up also leaves the chat for the walk, and the chat route enters the chat through the effect above.
+  const current = sidebarKeyFor(router.route, inChat, router.previous);
+  // A row is a root: the stack resets; Check-up also leaves the chat for the walk, Chat enters it (the effect above covers a plan that lands later).
   const onSelect = (name: SidebarKey) => {
     router.root(NAV_ROUTES[name]);
     if (name === "checkup") guided.chat.stepByStep();
+    if (name === "chat" && aiUsable) toChat();
+    else if (name === "chat") connect.open({ name: "chat" });
   };
   const homeLabel = inChat ? NAV_LABELS.chat : NAV_LABELS.checkup;
   const nav: GuidedNav = { items, current, dimmed: scanning, homeLabel, onSelect };
@@ -689,7 +696,7 @@ function ExpertTitlebar({ scanning, homeLabel }: { scanning: boolean; homeLabel:
       <Brand />
       {!scanning && router.canGoBack && previous !== null && (
         <button type="button" className="toolbar-back" aria-label={`Back to ${backLabelFor(previous, homeLabel)}`} onClick={() => router.back()}>
-          <span aria-hidden="true">‹</span>
+          <Icon icon={ICONS.chevronLeft} />
           <span>Back</span>
         </button>
       )}

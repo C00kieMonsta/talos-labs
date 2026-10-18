@@ -170,7 +170,7 @@ export function EndScreen({ plan, fixed, onCheckAgain, onNext, onConnect }: EndS
   // status word and the sentence under it is the item's headline, the way a high rule's is.
   // An accepted rule changes the two calm titles at every severity: the group under them says it was the person's choice.
   const chosen = plan.accepted.length > 0;
-  const title = actNow !== null ? WATCH.act : allDone ? (chosen ? END.partial : END.allDone) : unread ? (allUnread ? END.unreadableAll : END.unreadableSome) : nothing ? (chosen ? END.nothingLeft : END.nothing) : END.partial;
+  const title = actNow !== null ? WATCH.act : allDone ? (chosen ? END.partial : END.allDone) : unread ? (allUnread ? END.unreadableAll : END.unreadableSome) : nothing ? (chosen ? END.nothingLeft : END.nothing) : fixed.length > 0 ? END.partial : END.nothingToday;
   const sentence = actNow !== null ? `${FISHY.noticed.headline[actNow.kind]}.` : urgencyLine(next, watchOn);
   // The line sits under the all-done title only while the calm line is the v0.3 one, not the watch's.
   const allDoneLine = allDone && !chosen && !watchOn && sentence === END.nextTime;

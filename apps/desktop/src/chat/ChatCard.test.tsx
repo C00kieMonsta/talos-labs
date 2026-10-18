@@ -6,7 +6,8 @@ import type { ActivityEvent } from "@talos/core";
 import { DEV_MACHINE } from "@talos/core";
 import { AppContext } from "../app/context";
 import { fakeAdapters, fakeBatchPlan, fakeContextValue } from "../app/testing";
-import { ACTIVITY, CHAT, EXPLAIN, FIX, PAYWALL, PERMISSION, QUESTION } from "../guided/copy";
+import { ACTIVITY, BATCH, CHAT, EXPLAIN, FIX, PAYWALL, PERMISSION, QUESTION, RECIPE } from "../guided/copy";
+import { guidedFor } from "../guided/plan";
 import type { BriefState, FixingState } from "../scan/machine";
 import { EMPTY_BRIEF } from "../scan/machine";
 import { ChatCard } from "./ChatCard";
@@ -19,7 +20,7 @@ import { lockCard, seedForStep, watchCard, writeUpCard } from "./cards";
 afterEach(cleanup);
 
 type Card = Extract<ChatMessage, { kind: "card" }>;
-const HANDLERS: ChatHandlers = { send: vi.fn(), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn() };
+const HANDLERS: ChatHandlers = { send: vi.fn(), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn(), toggleRecipe: vi.fn() };
 const PLAN = planFor(true);
 
 function mount(message: Card, options: { fixing?: FixingState | null; licensed?: boolean; aiEnabled?: boolean; extra?: readonly ActivityEvent[]; brief?: BriefState } = {}) {
@@ -35,7 +36,7 @@ function mount(message: Card, options: { fixing?: FixingState | null; licensed?:
 }
 
 function card(seed = seedForStep(stepById(PLAN, "batch")), live = true): Card {
-  return { id: "c1", kind: "card", at: AT, cardId: "c1", card: seed.card, step: seed.step, item: seed.item, noticedAt: null, state: "idle", live, outcome: null, result: null, rows: [], failure: null, writeUpText: null, copiedAt: null, savedAt: null };
+  return { id: "c1", kind: "card", at: AT, cardId: "c1", card: seed.card, step: seed.step, item: seed.item, noticedAt: null, recipe: seed.recipe ?? null, state: "idle", live, outcome: null, result: null, rows: [], failure: null, writeUpText: null, copiedAt: null, savedAt: null };
 }
 
 const batchFixing = (phase: FixingState["phase"]): FixingState => ({ kind: "batch", plan: fakeBatchPlan(), phase, step: 0, of: 0, item: null, error: null, outcome: null, byRule: {} });
@@ -196,5 +197,59 @@ describe("ChatCard: the step line", () => {
     cleanup();
     const resolved = mount({ ...card(), state: "resolved", live: false, outcome: "fixed", result: "Done." }, { brief: brief(first) });
     expect(resolved.container.querySelector(".chat-step-line")).toBeNull();
+  });
+});
+
+/* Iteration 5 section 8: the recipe card's DOM. */
+describe("ChatCard: the recipe", () => {
+  const batch = stepById(PLAN, "batch");
+  const ids = batch.kind === "batch" ? batch.ruleIds : [];
+  const recipe = (ticked: readonly string[], later: { ruleId: "TL-MAC-022" | "TL-MAC-001"; reason: "needs_choice" | "settings_link" }[] = [{ ruleId: "TL-MAC-022", reason: "needs_choice" }]) => {
+    const step = batch.kind === "batch" ? { ...batch, ruleIds: batch.ruleIds.filter((id) => ticked.includes(id)) } : batch;
+    return card({ ...seedForStep(step), card: { kind: "batch", ruleId: null, ruleIds: ids, severity: "high" }, recipe: { document: { version: 1, reportId: "r", source: "app", run: ticked as never, later, locked: [] }, ticked: ticked as never } });
+  };
+
+  it("idle: the authored headline, one checkbox per row with the model's ticks, the password line under the rows, the 022 row under then, one primary, one link, the foot last; a tap reaches toggleRecipe", () => {
+    const { container } = mount(recipe([ids[0]!, ids[2]!]));
+    const root = container.querySelector(".chat-card") as HTMLElement;
+    expect(root.getAttribute("data-kind")).toBe("batch");
+    expect(root.getAttribute("data-recipe")).toBe("true");
+    expect(container.querySelector(".chat-headline")?.textContent).toBe(RECIPE.title);
+    const boxes = [...container.querySelectorAll("ul.guided-list.recipe-list > li > label > input[type=checkbox]")] as HTMLInputElement[];
+    expect(boxes.map((b) => b.checked)).toEqual(ids.map((id) => id === ids[0] || id === ids[2]));
+    const list = container.querySelector("ul.recipe-list") as HTMLElement;
+    const meta = container.querySelector("p.chat-card-meta") as HTMLElement;
+    expect(meta.textContent).toBe(BATCH.password);
+    expect(list.compareDocumentPosition(meta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container.querySelector(".chat-recipe-then")?.textContent).toBe(RECIPE.then);
+    expect([...container.querySelectorAll(".chat-recipe-then + ul.guided-list .guided-row-text")].map((r) => r.textContent)).toEqual([guidedFor("TL-MAC-022").headline]);
+    expect(container.querySelectorAll(".button-primary")).toHaveLength(1);
+    expect(container.querySelector(".button-primary")?.textContent).toBe(BATCH.button);
+    expect(container.querySelectorAll(".guided-link")).toHaveLength(1);
+    const foot = container.querySelector(".chat-recipe-rest") as HTMLElement;
+    expect(foot.textContent).toBe(ACTIVITY.recipe.rest);
+    expect((container.querySelector(".guided-link") as HTMLElement).compareDocumentPosition(foot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container.querySelector(".chat-card-body")).toBeNull();
+    boxes[1]!.click();
+    expect(HANDLERS.toggleRecipe).toHaveBeenCalledWith("c1", ids[1]);
+    expect(HANDLERS.primary).not.toHaveBeenCalled();
+  });
+
+  it("no password line when no ticked id needs one; no foot and no then rows without a later entry; working and resolved draw no checkbox", () => {
+    // TL-MAC-032 (AirDrop) is user level in fix-catalog.json: ticked alone, macOS asks for nothing.
+    const quiet = mount(recipe(["TL-MAC-032"], []));
+    expect(quiet.container.querySelector("p.chat-card-meta")).toBeNull();
+    expect(quiet.container.querySelector(".chat-recipe-rest")).toBeNull();
+    expect(quiet.container.querySelector(".chat-recipe-then")).toBeNull();
+    expect(quiet.container.querySelectorAll("input[type=checkbox]")).toHaveLength(ids.length);
+    cleanup();
+    const working = mount({ ...recipe(ids), state: "working", live: false }, { fixing: batchFixing("waiting_for_password") });
+    expect(working.container.querySelectorAll("input[type=checkbox]")).toHaveLength(0);
+    expect(working.container.querySelectorAll(".button-primary, .guided-link")).toHaveLength(0);
+    cleanup();
+    const resolved = mount({ ...recipe(ids), state: "resolved", live: false, outcome: "fixed", result: "Done. 4 things fixed.", rows: ids.map((ruleId) => ({ ruleId, ok: true, text: "x" })) });
+    expect(resolved.container.querySelectorAll("input[type=checkbox]")).toHaveLength(0);
+    expect(resolved.container.querySelectorAll(":scope > div > ul.guided-list .guided-row, .guided-row")).toHaveLength(ids.length);
+    expect(resolved.container.querySelector(".chat-recipe-rest")).toBeNull();
   });
 });

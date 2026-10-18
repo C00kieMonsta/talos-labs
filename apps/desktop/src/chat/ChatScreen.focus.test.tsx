@@ -56,7 +56,7 @@ describe("ChatScreen focus", () => {
     field(container).focus();
     fireEvent.keyDown(field(container), { key: "Escape" });
     expect(active()).toBe(headlines(container).at(-1));
-    act(() => chipNamed(container, CHAT.chips.fixWhatYouCan).click());
+    act(() => chipNamed(container, CHAT.chips.doItForMe).click());
     expect(active()?.classList.contains("chat-card-headline")).toBe(true);
     expect(active()?.textContent).toMatch(/^I can fix/);
     fireEvent.change(field(container), { target: { value: "Why does the disk matter?" } });
@@ -78,25 +78,27 @@ describe("ChatScreen focus", () => {
     expect(active()?.textContent).toMatch(/^Act now:/);
   });
 
-  it("after a primary settles, the promoted card's headline takes focus; the walk's advance moves it on again", async () => {
+  it("after a primary settles, the walk's next card takes focus after the tick; a card landed by the walk's advance moves it on again", async () => {
     vi.useFakeTimers();
     const h = mount();
-    act(() => chipNamed(h.container, CHAT.chips.fixWhatYouCan).click());
+    // "Do it for me" walks (DESIGN-ITERATION-5 section 2), so the card after the settle lands on the walk's tick, not at once.
+    act(() => chipNamed(h.container, CHAT.chips.doItForMe).click());
     act(() => (h.container.querySelector(".chat-card[data-live='true'] .button-primary") as HTMLButtonElement).click());
-    expect(active()?.textContent).toMatch(/^I can fix/);
+    expect(active()?.textContent).toBe("I can fix these now.");
     h.control.settled = { step: h.plan.steps[0]!, outcome: "fixed", state: { kind: "done", line: "Done. 3 things fixed.", rows: [] } };
+    h.control.done = [h.plan.steps[0]!.id];
     h.holder.scan = { ...h.holder.scan };
+    act(() => h.rerender());
     await act(async () => {
-      h.rerender();
-      await vi.advanceTimersByTimeAsync(1);
+      await vi.advanceTimersByTimeAsync(autoAdvanceMs(false) + 1);
     });
     const promoted = h.container.querySelector(".chat-card[data-live='true'] .chat-headline");
     expect(promoted).not.toBeNull();
     expect(active()).toBe(promoted);
-    // The walk: "Do them all" lands the first card; its settle schedules the next, which takes focus after the tick.
+    // The walk again: the first card is the recipe; its settle schedules the next, which takes focus after the tick.
     cleanup();
     const w = mount();
-    act(() => chipNamed(w.container, CHAT.chips.doThemAll).click());
+    act(() => chipNamed(w.container, CHAT.chips.doItForMe).click());
     const first = w.container.querySelector(".chat-card[data-live='true']") as HTMLElement;
     act(() => (first.querySelector(".button-primary") as HTMLButtonElement).click());
     w.control.settled = { step: w.plan.steps[0]!, outcome: "fixed", state: { kind: "done", line: "Done.", rows: [] } };

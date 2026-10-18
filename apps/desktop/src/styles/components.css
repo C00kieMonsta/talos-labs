@@ -134,6 +134,11 @@
   white-space: nowrap;
 }
 
+/* Back is the one action left in the strip: full foreground and the kit chevron, not a muted word. */
+.toolbar-back {
+  color: var(--fg);
+}
+
 .subtle-button:hover,
 .toolbar-back:hover {
   color: var(--fg);
@@ -142,8 +147,8 @@
 }
 
 .toolbar-back svg {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   margin-left: -2px;
 }
 

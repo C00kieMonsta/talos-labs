@@ -17,7 +17,7 @@ export function PlanScreen({ plan, listOpen, same, progress, onGo, onToggleList 
   // The urgent line is singular when the plan names one thing.
   const urgent = critical ? (plan.steps.flatMap(ruleIdsOf).length === 1 ? PLAN.urgentOne : PLAN.urgent) : null;
   const rows = plan.steps.flatMap((step) =>
-    ruleIdsOf(step).map((id) => ({ key: `${step.id}:${id}`, text: guidedFor(id).headline, icon: "bullet" as const, tag: step.kind === "show" ? PLAN.showWhere : PLAN.doThis })),
+    ruleIdsOf(step).map((id) => ({ key: `${step.id}:${id}`, text: guidedFor(id).headline, icon: "none" as const, tag: step.kind === "show" ? PLAN.showWhere : PLAN.doThis })),
   );
   // The daily line (DESIGN-DAILY section 3): under the body, never a control, not on an act-now day (the fishy flow is the path) and not without a row today.
   const daily = useDaily();

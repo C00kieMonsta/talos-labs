@@ -11,7 +11,7 @@ import { LicenceField } from "../components/LicenceField";
 import { PassphraseForm } from "../components/PassphraseSheet";
 import { ExplainPanel } from "../guided/ExplainPanel";
 import { GuidedList } from "../guided/GuidedList";
-import { CHAT, FIX, SHOW, failureCopy } from "../guided/copy";
+import { CHAT, FIX, RECIPE, SHOW, failureCopy } from "../guided/copy";
 import { findingFor, guidedFor, paneFor } from "../guided/plan";
 import { stepLineFor, useBrief } from "../scan/useBrief";
 import { ChatActivity } from "./ChatActivity";
@@ -59,9 +59,12 @@ export function ChatCard({ message, handlers, extraRows, headlineRef }: ChatCard
   const { card, step, state } = message;
   const report = scan.scan.kind === "ready" || scan.scan.kind === "rechecking" ? scan.scan.report : null;
   const finding = report !== null && card.ruleId !== null ? findingFor(report, card.ruleId) : null;
-  const needsPassword = finding?.fix.apply.kind === "in_app" ? finding.fix.apply.needsPassword : true;
+  // Contract 5: a batch asks for the password when any id that will run (the recipe's ticked rows) needs it per fix-catalog.json; unknown reads as asking.
+  const batchIds = message.recipe === null ? card.ruleIds : message.recipe.ticked;
+  const batchPassword = report === null || batchIds.some((id) => findingFor(report, id)?.fix.apply.kind !== "in_app") || batchIds.some((id) => { const f = findingFor(report, id); return f?.fix.apply.kind === "in_app" && f.fix.apply.needsPassword; });
+  const needsPassword = card.kind === "batch" ? batchPassword : finding?.fix.apply.kind === "in_app" ? finding.fix.apply.needsPassword : true;
   const noticedTime = message.noticedAt === null ? null : formatTime(message.noticedAt);
-  const content = cardContent({ card, step, item: message.item, noticedAt: message.noticedAt }, { needsPassword, noticedTime });
+  const content = cardContent({ card, step, item: message.item, noticedAt: message.noticedAt, ...(message.recipe === null ? {} : { recipe: message.recipe }) }, { needsPassword, noticedTime });
   const fixing = scan.scan.kind === "ready" ? scan.scan.fixing : null;
   const runs = card.kind === "fix" || card.kind === "batch";
   const working = state === "working";
@@ -77,7 +80,7 @@ export function ChatCard({ message, handlers, extraRows, headlineRef }: ChatCard
   const planBrief = useBrief("plan");
   const stepLine = state === "idle" ? stepLineFor(planBrief, step?.kind === "batch" ? (step.ruleIds[0] ?? null) : card.ruleId) : null;
   return (
-    <div className={`chat-card${cue}`} data-kind={card.kind} data-state={state} data-live={message.live ? "true" : undefined}>
+    <div className={`chat-card${cue}`} data-kind={card.kind} data-state={state} data-live={message.live ? "true" : undefined} data-recipe={message.recipe === null ? undefined : "true"}>
       <h2 ref={headlineRef} className="chat-headline chat-card-headline" tabIndex={-1}>
         {content.urgent && <Icon icon={SEVERITY_ICONS.critical} size={16} className="chat-card-urgent-icon" />}
         {failure !== null ? failure.title : content.headline}
@@ -85,9 +88,27 @@ export function ChatCard({ message, handlers, extraRows, headlineRef }: ChatCard
       {state === "idle" || state === "working" ? (
         <>
           {content.body !== null && <p className="chat-card-body">{content.body}</p>}
+          {state === "idle" && content.checklist.length > 0 && (
+            <ul className="guided-list recipe-list" role="list">
+              {content.checklist.map((row) => (
+                <li key={row.ruleId} className="guided-row guided-row-none">
+                  <label>
+                    <input type="checkbox" checked={row.ticked} onChange={() => handlers.toggleRecipe(message.id, row.ruleId)} />
+                    <span className="guided-row-text">{row.text}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
           {content.meta !== null && <p className="guided-meta-line chat-card-meta">{content.meta}</p>}
           {content.folder !== null && <p className="chat-card-folder">{CHAT.folder.replace("{name}", content.folder)}</p>}
           {content.list.length > 0 && <GuidedList rows={content.list.map((text) => ({ key: text, text, icon: "none" as const }))} />}
+          {state === "idle" && content.later.length > 0 && (
+            <>
+              <p className="chat-card-meta chat-recipe-then">{RECIPE.then}</p>
+              <GuidedList rows={content.later.map((text) => ({ key: text, text, icon: "none" as const }))} />
+            </>
+          )}
         </>
       ) : null}
       {failure !== null && failure.body !== null && <p className="chat-card-body">{failure.body}</p>}
@@ -132,6 +153,7 @@ export function ChatCard({ message, handlers, extraRows, headlineRef }: ChatCard
           {FIX.later}
         </button>
       )}
+      {state === "idle" && content.foot !== null && <p className="chat-card-meta chat-recipe-rest">{content.foot}</p>}
       {stepLine !== null && planBrief.kind === "ready" && <GuidedModelBlock className="chat-step-line" text={stepLine.line} provider={planBrief.provider} />}
       {wantsExplain && (state === "idle" || state === "working") && content.explainRuleId !== null && <ExplainPanel ruleId={content.explainRuleId} announce={false} onState={onExplainState} />}
     </div>

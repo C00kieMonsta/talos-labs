@@ -1,11 +1,12 @@
 import type { AiAvailability, DailyReading, ExplainerFailure, GuidedStep, ReportDiff, RuleId } from "@talos/core";
+import type { ChatCard as CatalogueCard } from "@talos/core";
 import { AI_UNAVAILABLE_COPY, formatTime } from "../app/labels";
 import { ACTIVITY, CHAT, END, EXPLAIN, FISHY, PLAN, SHOW, WATCH_ON } from "../guided/copy";
 import { guidedFor, planText, ruleIdsOf, severityFor } from "../guided/plan";
-import { cardHeadline, seedForStep, watchCard } from "./cards";
+import { cardHeadline, seedForStep, severityOf, watchCard } from "./cards";
 import { remoteOf, waitingKey } from "./providers";
 import { CHAT_ROUTE } from "./routes";
-import type { AppAnswer, CardSeed, ChatAction, ChatAppRow, ChatMessage, ChatState, RoundRefusal, WayOut } from "./state";
+import type { AppAnswer, CardSeed, ChatAction, ChatAppRow, ChatMessage, ChatState, RecipeCardState, RoundRefusal, WayOut } from "./state";
 import { sameChecklist, syncWalk } from "./walk";
 
 /** The pure reducer of docs/DESIGN-CHAT-UI.md section 4. An event that does not apply is ignored, never thrown. */
@@ -41,14 +42,14 @@ function rowHeadline(seed: CardSeed): string {
 function demoteIdle(state: ChatState): ChatState {
   const messages = state.messages.map((m): ChatMessage => {
     if (m.kind !== "card" || (m.state !== "idle" && m.state !== "failed")) return m;
-    const seed: CardSeed = { card: m.card, step: m.step, item: m.item, noticedAt: m.noticedAt, ...(m.writeUpText === null ? {} : { text: m.writeUpText }) };
+    const seed: CardSeed = { card: m.card, step: m.step, item: m.item, noticedAt: m.noticedAt, ...(m.writeUpText === null ? {} : { text: m.writeUpText }), ...(m.recipe === null ? {} : { recipe: m.recipe }) };
     return { id: m.id, kind: "row", at: m.at, cardId: m.cardId, seed, headline: rowHeadline(seed) };
   });
   return { ...state, messages, live: null };
 }
 
 function cardMessage(id: string, at: number, seed: CardSeed, live: boolean): Card {
-  return { id, kind: "card", at, cardId: id, card: seed.card, step: seed.step, item: seed.item, noticedAt: seed.noticedAt ?? null, state: "idle", live, outcome: null, result: null, rows: [], failure: null, writeUpText: seed.text ?? null, copiedAt: null, savedAt: null };
+  return { id, kind: "card", at, cardId: id, card: seed.card, step: seed.step, item: seed.item, noticedAt: seed.noticedAt ?? null, recipe: seed.recipe ?? null, state: "idle", live, outcome: null, result: null, rows: [], failure: null, writeUpText: seed.text ?? null, copiedAt: null, savedAt: null };
 }
 
 function rowMessage(id: string, at: number, seed: CardSeed): ChatMessage {
@@ -455,18 +456,18 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
       return cardResult(state, action);
     case "row_promoted":
       return promote(state, action.at, action.rowId);
-    case "card_stale": {
-      const card = state.messages.find((m) => m.kind === "card" && m.id === action.cardId);
-      if (card === undefined || card.kind !== "card" || card.state === "resolved" || card.state === "stale") return state;
-      let next = patch(state, action.cardId, (m) => (m.kind === "card" ? { ...m, state: "stale", live: false, outcome: "stale", result: action.line } : m));
-      next = { ...next, live: next.live === action.cardId ? null : next.live, working: next.working === action.cardId ? null : next.working };
-      if (next.working === null && !next.walking) {
-        next = dropSettledRows(next, card.card.ruleIds);
-        const row = nextRow(next, action.cardId);
-        if (row !== null) next = promote(next, action.at, row.id);
-      }
-      return next;
+    case "card_stale":
+      return staleCard(state, action.at, action.cardId, action.line);
+    /* Iteration 5 section 8: the recipe card's ticks and rows. */
+    case "recipe_toggled": {
+      const card = state.messages.find((m): m is Card => m.kind === "card" && m.id === action.cardId);
+      if (card === undefined || card.state !== "idle" || card.recipe === null) return state;
+      const was = card.recipe.ticked.includes(action.ruleId);
+      const ticked = card.card.ruleIds.filter((id) => (id === action.ruleId ? !was : card.recipe?.ticked.includes(id) === true));
+      return patch(state, card.id, (m) => (m.kind === "card" && m.recipe !== null ? withRecipe(m, m.card.ruleIds, { ...m.recipe, ticked }) : m));
     }
+    case "recipe_narrowed":
+      return narrowRecipes(state, action.at, action.ruleIds);
     case "lock_shown": {
       if (state.lockShown) return state;
       const next = landCards(state, action.at, [{ card: { kind: "lock", ruleId: null, ruleIds: action.ruleIds, severity: null }, step: null, item: null }]);
@@ -539,6 +540,46 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
     case "card_saved":
       return patch(state, action.cardId, (m) => (m.kind === "card" ? { ...m, savedAt: action.at } : m));
   }
+}
+
+/** A card nobody can act on any more collapses to its line; the next row steps up unless a card works or the walk's timer will. */
+function staleCard(state: ChatState, at: number, cardId: string, line: string): ChatState {
+  const card = state.messages.find((m) => m.kind === "card" && m.id === cardId);
+  if (card === undefined || card.kind !== "card" || card.state === "resolved" || card.state === "stale") return state;
+  let next = patch(state, cardId, (m) => (m.kind === "card" ? { ...m, state: "stale", live: false, outcome: "stale", result: line } : m));
+  next = { ...next, live: next.live === cardId ? null : next.live, working: next.working === cardId ? null : next.working };
+  if (next.working === null && !next.walking) {
+    next = dropSettledRows(next, card.card.ruleIds);
+    const row = nextRow(next, cardId);
+    if (row !== null) next = promote(next, at, row.id);
+  }
+  return next;
+}
+
+/** The recipe card over new rows and ticks: the batch step behind it narrows to the ticked ids, so the walk and the tap read the same set. */
+function withRecipe<T extends { card: CatalogueCard; step: GuidedStep | null }>(m: T, rows: readonly RuleId[], recipe: RecipeCardState): T {
+  const card: CatalogueCard = { ...m.card, ruleIds: rows, severity: severityOf(rows) };
+  const step = m.step?.kind === "batch" ? { ...m.step, ruleIds: recipe.ticked } : m.step;
+  return { ...m, card, step, recipe };
+}
+
+/** Every idle recipe card and row keeps only the rows still in `ruleIds` (allowed.batch); a card left with no row collapses, a row goes. */
+function narrowRecipes(state: ChatState, at: number, ruleIds: readonly RuleId[]): ChatState {
+  let next = state;
+  for (const m of state.messages) {
+    const recipe = m.kind === "card" && m.state === "idle" ? m.recipe : m.kind === "row" ? (m.seed.recipe ?? null) : null;
+    if (recipe === null || recipe === undefined) continue;
+    const before = m.kind === "card" ? m.card.ruleIds : m.kind === "row" ? m.seed.card.ruleIds : [];
+    const rows = before.filter((id) => ruleIds.includes(id));
+    if (rows.length === before.length) continue;
+    const kept: RecipeCardState = { ...recipe, ticked: recipe.ticked.filter((id) => rows.includes(id)) };
+    if (m.kind === "card") {
+      next = rows.length === 0 ? staleCard(next, at, m.id, CHAT.staleDone) : patch(next, m.id, (c) => (c.kind === "card" ? withRecipe(c, rows, kept) : c));
+    } else if (m.kind === "row") {
+      next = rows.length === 0 ? { ...next, messages: next.messages.filter((r) => r.id !== m.id) } : patch(next, m.id, (r) => (r.kind === "row" ? { ...r, seed: withRecipe(r.seed, rows, kept) } : r));
+    }
+  }
+  return next;
 }
 
 /** The app message of a round on screen, by its roundId. */

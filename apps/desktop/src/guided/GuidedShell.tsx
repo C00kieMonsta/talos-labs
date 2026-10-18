@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { useApp } from "../app/context";
+import { ICONS } from "../app/icons";
 import { BACK_LABELS } from "../app/labels";
 import type { Route } from "../app/router";
 import { Brand } from "../components/Brand";
@@ -69,7 +70,7 @@ export function GuidedShell({ title, actions = [], inactive, hero, back, childre
         <Brand size={24} className="guided-brand" />
         {strip !== null && (
           <button type="button" className="toolbar-back" aria-label={`Back to ${strip.label}`} onClick={strip.onClick}>
-            <span aria-hidden="true">‹</span>
+            <Icon icon={ICONS.chevronLeft} />
             <span>Back</span>
           </button>
         )}

@@ -28,8 +28,8 @@ import { chatPartialOptions, chatPartialRejected } from "./explainer-shared";
 import { recordDemoCall, wait } from "./demo-shared";
 
 /** The canned chat replies, by the chat_reply demo param. inject, too_many and app_voice exercise the validator; the AGENT four name the part B intents (investigate is dropped while its port is gated). */
-export type DemoChatReply = "urgent" | "disk" | "leave_disk" | "cannot" | "outside" | "inject" | "too_many" | "app_voice" | "long" | "watch" | "remind" | "writeup" | "whatif" | "investigate" | "greeting";
-export const DEMO_CHAT_REPLIES: readonly DemoChatReply[] = ["urgent", "disk", "leave_disk", "cannot", "outside", "inject", "too_many", "app_voice", "long", "watch", "remind", "writeup", "whatif", "investigate", "greeting"];
+export type DemoChatReply = "urgent" | "disk" | "leave_disk" | "cannot" | "outside" | "inject" | "too_many" | "app_voice" | "long" | "watch" | "remind" | "writeup" | "whatif" | "investigate" | "greeting" | "recipe";
+export const DEMO_CHAT_REPLIES: readonly DemoChatReply[] = ["urgent", "disk", "leave_disk", "cannot", "outside", "inject", "too_many", "app_voice", "long", "watch", "remind", "writeup", "whatif", "investigate", "greeting", "recipe"];
 
 /** How the demo chat behaves: which reply, and whether and when the turn fails. */
 export interface DemoChatOptions {
@@ -273,6 +273,14 @@ export class CannedAnswers {
       }
       case "investigate":
         return { ...base, reply: "A closer look at that area is the next step.", intents: [{ kind: "investigate", ruleId: null, signalId: input.watch.items[0]?.signalId ?? "sig.persistence_new", when: null }] };
+      /* Iteration 5 section 8: a recipe naming every other batchable id (2 of 4 on the licensed dev machine) and the shared folder, which needs a choice. */
+      case "recipe": {
+        const ids = allowed.batch.filter((_, i) => i % 2 === 0).slice(0, 2);
+        const share = allowed.fix.find((id) => id === "TL-MAC-022");
+        const names = ids.map((id) => this.plainName(id)).join(" and ");
+        if (ids.length === 0) return { ...base, reply: "Nothing here is quick to do together right now. The rest come one at a time from the buttons below." };
+        return { ...base, reply: `${ids.length === 1 ? "One of these is" : "Two of these are"} quick and safe to do together: ${names}.${share === undefined ? "" : " The shared folder needs you to pick, so it comes after."}`, intents: [{ kind: "fix_recipe", ruleId: null, signalId: null, when: null, ruleIds: [...ids, ...(share === undefined ? [] : [share])] }] };
+      }
       /* Seamless chat pass: a greeting answered in the model's own voice, two short paragraphs, nothing to point at. */
       case "greeting":
         return { ...base, reply: "Hi! Ask me about your disk, the firewall, backups or what to do first.\n\nI answer in plain words and the app shows a button when there is one." };

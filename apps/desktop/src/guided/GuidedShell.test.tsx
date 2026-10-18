@@ -92,7 +92,8 @@ describe("GuidedShell", () => {
     rerender(tree({ kind: "off" }, createElement(WantsNothing), { nav: NAV, router: { canGoBack: true, previous: { name: "overview" }, back } }));
     const button = container.querySelector("header.guided-strip button.toolbar-back") as HTMLButtonElement;
     expect(button.getAttribute("aria-label")).toBe("Back to Overview");
-    expect(button.textContent).toBe("‹Back");
+    expect(button.textContent).toBe("Back");
+    expect(button.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
     fireEvent.click(button);
     expect(back).toHaveBeenCalledTimes(1);
     // The chat home sits on the guided route: Back from a detour names the chat while the chat phase is on.

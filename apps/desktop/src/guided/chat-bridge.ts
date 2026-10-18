@@ -77,6 +77,20 @@ function settled(core: Core, step: GuidedStep, state: ChatSettledState, outcome:
   return { step, outcome, state };
 }
 
+/**
+ * After a batch (a recipe's run is one, DESIGN-ITERATION-5 section 8) the chat plan's batch step keeps only the ids nobody settled:
+ * neither fixed, routed to a show step nor left alone. allowed.batch and the recipe's rows shrink with it; an attempted id is never offered again.
+ * With nothing left the step stays as it is: stepDone already counts it done, and the walk's count does not jump.
+ */
+function narrowBatch(core: Core, fixed: readonly RuleId[], routed: readonly RuleId[]): void {
+  const phase = chatPhase(core);
+  const batch = phase?.plan.steps.find((s) => s.kind === "batch");
+  if (phase === null || batch === undefined || batch.kind !== "batch") return;
+  const remaining = batch.ruleIds.filter((id) => !fixed.includes(id) && !routed.includes(id) && !core.leftAlone.has(id) && !core.fixed.includes(id));
+  if (remaining.length === 0 || remaining.length === batch.ruleIds.length) return;
+  core.setPhase({ ...phase, plan: { ...phase.plan, steps: phase.plan.steps.map((s) => (s.kind === "batch" ? { ...s, ruleIds: remaining } : s)) } });
+}
+
 /** Clears a settled fix off the machine before a new card starts, as the step primary does on a failed state. */
 function clearSettledFix(core: Core): void {
   const scan = core.scan.scan;
@@ -125,6 +139,7 @@ function settle(core: Core, permission: PermissionCardState): ChatSettled | null
     }
     markFixed(core, read.fixed);
     routeFailed(core, read.route);
+    narrowBatch(core, read.fixed, read.route);
     return settled(core, active, read.state);
   }
   if (fixing.kind === "single" && active.kind === "fix") {
@@ -166,7 +181,11 @@ async function checkAgain(core: Core, step: GuidedStep): Promise<ChatSettled | n
     await core.scan.recheck(sections);
     core.checking = false;
     const read = readCheckOutcome(core, step);
-    if (read === null) return null;
+    // A scan that is not ready settles nothing; the step must not stay active and pin the chat's offers.
+    if (read === null) {
+      setActive(core, null);
+      return null;
+    }
     markFixed(core, read.fixed);
     return settled(core, step, read.state);
   }
@@ -276,6 +295,10 @@ function stepByStep(core: Core, permission: PermissionCardState): void {
   if (phase === null) return;
   core.batchFailures = 0;
   core.watchSeen = false;
+  if (phase.active !== null && inFlight(core, phase.active)) {
+    openInFlight(core, phase, phase.active, permission);
+    return;
+  }
   const { plan, index } = orderedForWalk(core, phase.plan, permission);
   openStep(core, plan, index);
 }
@@ -289,21 +312,26 @@ function inFlight(core: Core, active: GuidedStep): boolean {
   return scan.fixing !== null && scan.fixing.phase !== "done" && scan.fixing.phase !== "failed";
 }
 
+/** The walk-through opened at the card still on the scan machine, working or watching, so Core settles it there. */
+function openInFlight(core: Core, phase: ChatPhase, active: GuidedStep, permission: PermissionCardState): void {
+  const rest = phase.plan.steps.filter((s) => s.id !== active.id);
+  const { plan, index } = orderedForWalk(core, { ...phase.plan, steps: rest }, permission);
+  const scan = core.scan.scan;
+  const watching = scan.kind === "ready" ? scan.watching : null;
+  const fixing = scan.kind === "ready" ? scan.fixing : null;
+  const state =
+    active.kind === "show"
+      ? { kind: "watching" as const, since: watching?.startedAt ?? core.now(), stale: false }
+      : { kind: "working" as const, label: fixing === null ? "" : fixing.kind === "batch" ? batchLabel(fixing) : fixLabel(fixing) };
+  core.setPhase({ kind: "step", plan: { ...plan, steps: [...plan.steps.slice(0, index), active, ...plan.steps.slice(index)] }, index, state, notice: null });
+}
+
 function leaveChat(core: Core, permission: PermissionCardState): void {
   const phase = chatPhase(core);
   if (phase === null) return;
   const { active } = phase;
   if (active !== null && inFlight(core, active)) {
-    const rest = phase.plan.steps.filter((s) => s.id !== active.id);
-    const { plan, index } = orderedForWalk(core, { ...phase.plan, steps: rest }, permission);
-    const scan = core.scan.scan;
-    const watching = scan.kind === "ready" ? scan.watching : null;
-    const fixing = scan.kind === "ready" ? scan.fixing : null;
-    const state =
-      active.kind === "show"
-        ? { kind: "watching" as const, since: watching?.startedAt ?? core.now(), stale: false }
-        : { kind: "working" as const, label: fixing === null ? "" : fixing.kind === "batch" ? batchLabel(fixing) : fixLabel(fixing) };
-    core.setPhase({ kind: "step", plan: { ...plan, steps: [...plan.steps.slice(0, index), active, ...plan.steps.slice(index)] }, index, state, notice: null });
+    openInFlight(core, phase, active, permission);
     return;
   }
   const { plan, index } = orderedForWalk(core, phase.plan, permission);

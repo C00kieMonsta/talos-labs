@@ -450,7 +450,7 @@ describe("reduce: the agent's opening lead and the walk checklist", () => {
   it("the walk checklist follows the cards: the live row runs, a result ticks it and announces the progress line, a later row reads Another day", () => {
     const opened = run([openedAction(PLAN_L)]);
     const steps = undoneOf(PLAN_L);
-    const walking = reduce(opened, { type: "app_answered", at: AT, answer: { headline: CHAT.chips.doThemAll, body: ACTIVITY.plan.lead, label: "walk", checklist: walkChecklist(steps), cards: [seedForStep(stepById(PLAN_L, "batch"))], walking: true } });
+    const walking = reduce(opened, { type: "app_answered", at: AT, answer: { headline: CHAT.chips.doItForMe, body: ACTIVITY.plan.lead, label: "walk", checklist: walkChecklist(steps), cards: [seedForStep(stepById(PLAN_L, "batch"))], walking: true } });
     const walk = () => {
       const m = walking.messages.find((x) => x.kind === "app" && x.label === "walk");
       return m?.kind === "app" ? m.checklist : null;
@@ -696,5 +696,60 @@ describe("reduce: the readings", () => {
     expect(second.messages[ends[0]! + 1]).toMatchObject({ kind: "model", turnId: "end", briefKey: "e1", text: "Closed." });
     expect(second.messages[ends[1]! + 1]).toMatchObject({ kind: "model", turnId: "end", briefKey: "e2", text: "Closed again." });
     expect(reduce(second, { type: "brief_ready", at: AT, turnId: "end", key: "e2", text: "Closed again.", provider: "chatgpt" })).toBe(second);
+  });
+});
+
+/* Iteration 5 section 8: the recipe card's ticks and rows in the reducer. */
+describe("the recipe card in the reducer", () => {
+  const batch = stepById(PLAN_L, "batch");
+  const ids = batch.kind === "batch" ? batch.ruleIds : [];
+  const [a, b, c, d] = ids;
+  const document = { version: 1 as const, reportId: PLAN_L.reportId, source: "app" as const, run: ids, later: [], locked: [] };
+  const seed = { ...seedForStep(batch), recipe: { document, ticked: ids } };
+  const opened = run([openedAction(PLAN_L)]);
+  const landed = reduce(opened, { type: "card_appended", at: AT, seed });
+  const id = landed.live as string;
+
+  it("a tapped row flips its tick and narrows the step behind the card; ticks keep the row order; a working card ignores the tap", () => {
+    const off = reduce(landed, { type: "recipe_toggled", cardId: id, ruleId: b! });
+    const card = cards(off).find((x) => x.id === id)!;
+    expect(card.recipe?.ticked).toEqual([a, c, d]);
+    expect(card.card.ruleIds).toEqual(ids);
+    expect(card.step).toMatchObject({ id: "batch", ruleIds: [a, c, d] });
+    const on = reduce(off, { type: "recipe_toggled", cardId: id, ruleId: b! });
+    expect(cards(on).find((x) => x.id === id)?.recipe?.ticked).toEqual(ids);
+    const working = reduce(landed, { type: "card_started", cardId: id });
+    expect(reduce(working, { type: "recipe_toggled", cardId: id, ruleId: b! })).toBe(working);
+  });
+
+  it("narrowing drops the rows that left allowed.batch from the card, its ticks and its step; the same list again changes nothing", () => {
+    const narrowed = reduce(landed, { type: "recipe_narrowed", at: AT, ruleIds: [b!, d!] });
+    const card = cards(narrowed).find((x) => x.id === id)!;
+    expect(card.card.ruleIds).toEqual([b, d]);
+    expect(card.recipe?.ticked).toEqual([b, d]);
+    expect(card.step).toMatchObject({ ruleIds: [b, d] });
+    expect(card.state).toBe("idle");
+    expect(reduce(narrowed, { type: "recipe_narrowed", at: AT, ruleIds: [b!, d!] })).toBe(narrowed);
+    expect(reduce(landed, { type: "recipe_narrowed", at: AT, ruleIds: ids })).toBe(landed);
+  });
+
+  it("a card left with no row collapses to the stale line and frees the live slot; a demoted row keeps its ticks, narrows too and goes when empty", () => {
+    const stale = reduce(landed, { type: "recipe_narrowed", at: AT, ruleIds: [] });
+    expect(cards(stale).find((x) => x.id === id)).toMatchObject({ state: "stale", result: CHAT.staleDone, live: false });
+    expect(stale.live).not.toBe(id);
+    const ticked = reduce(landed, { type: "recipe_toggled", cardId: id, ruleId: a! });
+    // Another card lands live: the recipe becomes a row with its ticks.
+    const demoted = reduce(ticked, { type: "card_appended", at: AT, seed: seedForStep(stepById(PLAN_L, "show:TL-MAC-001")) });
+    const row = demoted.messages.find((m) => m.kind === "row" && m.seed.step?.id === "batch");
+    expect(row?.kind === "row" && row.seed.recipe?.ticked).toEqual([b, c, d]);
+    const rowNarrowed = reduce(demoted, { type: "recipe_narrowed", at: AT, ruleIds: [c!, d!] });
+    const after = rowNarrowed.messages.find((m) => m.kind === "row" && m.seed.step?.id === "batch");
+    expect(after?.kind === "row" && after.seed.card.ruleIds).toEqual([c, d]);
+    expect(after?.kind === "row" && after.seed.recipe?.ticked).toEqual([c, d]);
+    // Promoted back, the card carries the narrowed rows and ticks.
+    const back = reduce(rowNarrowed, { type: "row_promoted", at: AT, rowId: after!.id });
+    expect(cards(back).find((x) => x.live)).toMatchObject({ recipe: { ticked: [c, d] } });
+    const gone = reduce(demoted, { type: "recipe_narrowed", at: AT, ruleIds: [] });
+    expect(gone.messages.some((m) => m.kind === "row" && m.seed.step?.id === "batch")).toBe(false);
   });
 });

@@ -19,7 +19,7 @@ import { EMPTY_BRIEF } from "../scan/machine";
 
 afterEach(cleanup);
 
-const HANDLERS: ChatHandlers = { send: vi.fn(), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn() };
+const HANDLERS: ChatHandlers = { send: vi.fn(), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn(), toggleRecipe: vi.fn() };
 
 function mount(state: ChatState, restored = false, extras: Record<string, ActivityEvent[]> = {}, modelLines = false) {
   const value = fakeContextValue({
@@ -84,7 +84,7 @@ describe("ChatTranscript: the agent's app messages", () => {
   it("renders the lead before the headline and the checklist with the progress line, three rows, the count, and tappable pending rows", () => {
     const opened = run([openedAction(PLAN, { reminders: ["TL-MAC-002"] })]);
     const steps = PLAN.steps.filter((s) => s.kind !== "paywall");
-    const walking = reduce(opened, { type: "app_answered", at: AT, answer: { headline: CHAT.chips.doThemAll, body: ACTIVITY.plan.lead, label: "walk", checklist: walkChecklist(steps), cards: [seedForStep(steps.find((s) => s.id === "show:TL-MAC-001")!)], walking: true } });
+    const walking = reduce(opened, { type: "app_answered", at: AT, answer: { headline: CHAT.chips.doItForMe, body: ACTIVITY.plan.lead, label: "walk", checklist: walkChecklist(steps), cards: [seedForStep(steps.find((s) => s.id === "show:TL-MAC-001")!)], walking: true } });
     const { container } = mount(walking);
     const lead = container.querySelector(".chat-app-lead");
     expect(lead?.textContent).toBe(ACTIVITY.remind.due.replace("{headline}", guidedFor("TL-MAC-002").headline));

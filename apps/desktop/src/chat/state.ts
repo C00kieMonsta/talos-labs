@@ -1,4 +1,4 @@
-import type { AiAvailability, ChatCard, ChatOutcome, ChatResult, DailyReading, ExplainerFailure, FixError, GuidedPlan, GuidedStep, ReportDiff, RuleId, SignalId, WatchItem } from "@talos/core";
+import type { AiAvailability, ChatCard, ChatOutcome, ChatResult, DailyReading, ExplainerFailure, FixError, GuidedPlan, GuidedStep, RecipeDocument, ReportDiff, RuleId, SignalId, WatchItem } from "@talos/core";
 import type { Route } from "../app/router";
 import type { GuidedRowIcon } from "../guided/GuidedList";
 import type { DoneRow } from "../guided/state";
@@ -9,7 +9,7 @@ import type { ExplainerProvider } from "../settings";
 /** The key into EXPLAIN.limit, signedOut and didNotAnswer. */
 export type Remote = "chatgpt" | "claude_plan";
 
-export type ChipId = "do_them_all" | "fix_what_you_can" | "what_is_urgent" | "what_first" | "whats_next" | "show_list" | "check_again" | "leave_alone" | "why" | "try_again" | "send_again" | "remind_tomorrow" | "remind_sunday" | "what_if" | "write_up" | "look_into" | "watch_closer";
+export type ChipId = "do_it_for_me" | "what_is_urgent" | "what_first" | "whats_next" | "show_list" | "check_again" | "leave_alone" | "why" | "try_again" | "send_again" | "remind_tomorrow" | "remind_sunday" | "what_if" | "write_up" | "look_into" | "watch_closer";
 
 /** walk, remind, what_if, round and closer are DESIGN-AGENT part B's app answers (2c, 2f, 2h, 2b, 2e); recover is the fishy flow's line. */
 export type ChatLabel = "opening" | "answer" | "list" | "end" | "watch" | "result" | "walk" | "remind" | "what_if" | "round" | "closer" | "recover";
@@ -30,7 +30,7 @@ export interface ChatRound {
 /** Why a round was refused (section 3); every reason is an app line with at most one way out. */
 export type RoundRefusal = "watch_off" | "full_version" | "full_version_recheck" | "cap_reached" | "limit_reached" | "busy" | "no_item";
 
-/** One row of the "Do them all" checklist (docs/DESIGN-AGENT.md 2c), keyed by step id and rule id. */
+/** One row of the "Do it for me" checklist (docs/DESIGN-AGENT.md 2c), keyed by step id and rule id. */
 export interface WalkRow {
   readonly stepId: string;
   readonly ruleId: RuleId;
@@ -59,11 +59,19 @@ export interface ChatGroup {
   readonly rows: readonly ChatAppRow[];
 }
 
+/** The recipe card's own state (DESIGN-ITERATION-5 section 8): the derived document and the rows ticked right now; `card.ruleIds` are the rows. */
+export interface RecipeCardState {
+  readonly document: RecipeDocument;
+  readonly ticked: readonly RuleId[];
+}
+
 /** What a card is drawn from: the catalogue card, the plan step behind it (fix, batch, show, permission) and the watch item (watch). */
 export interface CardSeed {
   readonly card: ChatCard;
   readonly step: GuidedStep | null;
   readonly item: WatchItem | null;
+  /** A batch card drawn as the recipe: the checklist rows with their ticks. */
+  readonly recipe?: RecipeCardState;
   /** watch cards: item.changedAt ?? state.lastCheckAt, for the time sentence. */
   readonly noticedAt?: string | null;
   /** The list draws a batch as one row per rule: the row's own label, the card's is unchanged. */
@@ -100,7 +108,7 @@ export type ChatMessage =
       readonly label: ChatLabel;
       /** The reminder line before the headline (2f), null otherwise. */
       readonly lead: string | null;
-      /** The "Do them all" checklist (2c), null otherwise. */
+      /** The "Do it for me" checklist (2c), null otherwise. */
       readonly checklist: WalkChecklist | null;
       /** The investigation round (2b), null on every other message. */
       readonly round: ChatRound | null;
@@ -128,6 +136,8 @@ export type ChatMessage =
       readonly step: GuidedStep | null;
       readonly item: WatchItem | null;
       readonly noticedAt: string | null;
+      /** The recipe rows and ticks on a batch card drawn from a recipe; null on every other card. */
+      readonly recipe: RecipeCardState | null;
       readonly state: CardState;
       readonly live: boolean;
       /** How the card settled; null while idle or working. */
@@ -164,7 +174,7 @@ export interface ChatState {
   readonly live: string | null;
   /** The card id in flight; at most one. */
   readonly working: string | null;
-  /** "Do them all". */
+  /** "Do it for me". */
   readonly walking: boolean;
   readonly lockShown: boolean;
   /** Developer counter: typed turns and "Why?". */
@@ -185,7 +195,7 @@ export interface AppAnswer {
   readonly source?: string | null;
   readonly cards?: readonly CardSeed[];
   readonly label: ChatLabel;
-  /** "Do them all": the first card is live and the walk advances after each tick. */
+  /** "Do it for me": the first card is live and the walk advances after each tick. */
   readonly walking?: boolean;
   /** "Show me the list": every card lands as a row and none is live. */
   readonly rowsOnly?: boolean;
@@ -220,6 +230,10 @@ export type ChatAction =
   | { readonly type: "row_promoted"; readonly at: number; readonly rowId: string }
   | { readonly type: "card_appended"; readonly at: number; readonly seed: CardSeed }
   | { readonly type: "card_stale"; readonly at: number; readonly cardId: string; readonly line: string }
+  /** A tapped checkbox on an idle recipe card flips the row's tick. */
+  | { readonly type: "recipe_toggled"; readonly cardId: string; readonly ruleId: RuleId }
+  /** The rows of every idle recipe card and row follow allowed.batch; a card left with no row collapses to the stale line. */
+  | { readonly type: "recipe_narrowed"; readonly at: number; readonly ruleIds: readonly RuleId[] }
   | { readonly type: "lock_shown"; readonly at: number; readonly ruleIds: readonly RuleId[] }
   | { readonly type: "lock_dismissed" }
   | { readonly type: "end_reached"; readonly at: number; readonly title: string; readonly body: string | null; readonly groups: readonly ChatGroup[]; readonly brief: { readonly text: string; readonly provider: ExplainerProvider } | null }

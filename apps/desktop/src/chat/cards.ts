@@ -1,6 +1,6 @@
-import type { Allowed, ChatCard, ChatCardKind, ChatIntent, GuidedPlan, GuidedStep, RuleId, Severity, WatchItem } from "@talos/core";
-import { intentToCard, stillAllowed } from "@talos/core";
-import { ACCEPT, ACTIVITY, BATCH, CHAT, END, FISHY, FIX, PAYWALL, PERMISSION, QUESTION, SHOW, WATCH } from "../guided/copy";
+import type { Allowed, ChatCard, ChatCardKind, ChatIntent, GuidedPlan, GuidedStep, RecipeDocument, RuleId, Severity, WatchItem } from "@talos/core";
+import { buildRecipe, intentToCard, stillAllowed } from "@talos/core";
+import { ACCEPT, ACTIVITY, BATCH, CHAT, END, FISHY, FIX, PAYWALL, PERMISSION, QUESTION, RECIPE, SHOW, WATCH } from "../guided/copy";
 import { guidedFor, ruleIdsOf, severityFor } from "../guided/plan";
 import type { CardSeed } from "./state";
 
@@ -40,9 +40,16 @@ export function seedForStep(step: GuidedStep): CardSeed {
   return { card, step, item: null };
 }
 
+/** The plan's own batch step narrowed to `ruleIds` (DESIGN-ITERATION-5 section 8, contract 3); null when the plan holds no batch. */
+export function narrowedBatch(plan: GuidedPlan, ruleIds: readonly RuleId[]): GuidedStep | null {
+  const batch = plan.steps.find((s) => s.kind === "batch");
+  return batch === undefined || batch.kind !== "batch" ? null : { ...batch, ruleIds: batch.ruleIds.filter((id) => ruleIds.includes(id)) };
+}
+
 /** The step a validated intent points at, when the plan still holds it. */
 export function stepForIntent(intent: ChatIntent, plan: GuidedPlan): GuidedStep | null {
   if (intent.kind === "fix_batch") return plan.steps.find((s) => s.kind === "batch") ?? null;
+  if (intent.kind === "fix_recipe") return narrowedBatch(plan, intent.ruleIds ?? []);
   if (intent.ruleId === null) return null;
   const wanted = intent.kind === "fix_rule" ? "fix" : intent.kind === "show_where" ? "show" : null;
   if (wanted === null) return null;
@@ -55,6 +62,8 @@ export function stepForIntent(intent: ChatIntent, plan: GuidedPlan): GuidedStep 
  */
 export function cardFor(intent: ChatIntent, plan: GuidedPlan, allowed: Allowed): CardSeed | null {
   if (!stillAllowed(intent, allowed)) return null;
+  // The recipe: the document from the engine, the rows from allowed.batch, the model's ids ticked (section 8).
+  if (intent.kind === "fix_recipe") return recipeSeed(buildRecipe(plan, allowed, { reportId: plan.reportId }, intent), plan, allowed.batch);
   const step = stepForIntent(intent, plan);
   if (intent.kind === "fix_rule" || intent.kind === "fix_batch" || intent.kind === "show_where") {
     return step === null ? null : seedForStep(step);
@@ -66,6 +75,17 @@ export function cardFor(intent: ChatIntent, plan: GuidedPlan, allowed: Allowed):
   const severity = intent.ruleId === null ? null : severityFor(intent.ruleId);
   const card = intentToCard(intent, severity);
   return card === null ? null : { card, step, item: null };
+}
+
+/**
+ * The recipe card: a batch card whose rows are `rows` (allowed.batch at draw time) with `document.run` ticked, over the plan's
+ * batch step narrowed to the ticked ids. Null when nothing is ticked: the caller falls through to the walk's own card.
+ */
+export function recipeSeed(document: RecipeDocument, plan: GuidedPlan, rows: readonly RuleId[]): CardSeed | null {
+  const step = narrowedBatch(plan, document.run);
+  if (document.run.length === 0 || step === null) return null;
+  const card: ChatCard = { kind: "batch", ruleId: null, ruleIds: rows, severity: severityOf(rows) };
+  return { card, step, item: null, recipe: { document, ticked: document.run } };
 }
 
 /** The write-up card; the controller fills the seed's text. */
@@ -99,7 +119,7 @@ export function cardHeadline(seed: CardSeed): string {
   const { card, step, item } = seed;
   switch (card.kind) {
     case "batch":
-      return `I can fix ${things(card.ruleIds.length)} for you now.`;
+      return seed.recipe !== undefined ? RECIPE.title : `I can fix ${things(card.ruleIds.length)} for you now.`;
     case "permission":
       return PERMISSION.title;
     case "lock":
@@ -142,6 +162,12 @@ export interface CardContent {
   /** A second, quieter line under the body (the password sentence, the source line). */
   readonly meta: string | null;
   readonly list: readonly string[];
+  /** The recipe card's rows, each with its tick (section 8); empty on every other card. */
+  readonly checklist: readonly { readonly ruleId: RuleId; readonly text: string; readonly ticked: boolean }[];
+  /** The recipe's rows that follow one at a time because they need a choice or a passphrase, under RECIPE.then. */
+  readonly later: readonly string[];
+  /** The recipe card's foot, ACTIVITY.recipe.rest, when anything follows one card at a time. */
+  readonly foot: string | null;
   readonly primary: string | null;
   readonly link: string | null;
   readonly explainRuleId: RuleId | null;
@@ -160,7 +186,13 @@ function folderName(path: string): string {
   return parts[parts.length - 1] ?? path;
 }
 
-const EMPTY: Omit<CardContent, "headline"> = { body: null, meta: null, list: [], primary: null, link: null, explainRuleId: null, passphrase: false, keyPath: null, folder: null, licence: false, urgent: false };
+const EMPTY: Omit<CardContent, "headline"> = { body: null, meta: null, list: [], checklist: [], later: [], foot: null, primary: null, link: null, explainRuleId: null, passphrase: false, keyPath: null, folder: null, licence: false, urgent: false };
+
+/** The recipe's later rows a person acts on one card at a time: a choice or a passphrase, one headline per rule. */
+function recipeLater(document: RecipeDocument): string[] {
+  const ids = [...new Set(document.later.filter((l) => l.reason === "needs_choice" || l.reason === "needs_passphrase").map((l) => l.ruleId))];
+  return ids.map((id) => guidedFor(id).headline);
+}
 
 /** Everything ChatCard draws for an idle card. Nothing here comes from the model. */
 export function cardContent(seed: CardSeed, facts: CardFacts): CardContent {
@@ -184,8 +216,20 @@ export function cardContent(seed: CardSeed, facts: CardFacts): CardContent {
         folder: fix?.choice.kind === "share" ? folderName(fix.choice.path) : null,
       };
     }
-    case "batch":
-      return { ...EMPTY, headline, body: BATCH.password, list: card.ruleIds.map((id) => guidedFor(id).headline), primary: BATCH.button, link: BATCH.later, explainRuleId: card.ruleIds[0] ?? null };
+    case "batch": {
+      // Contract 5: the password line follows fix-catalog.json needsPassword over the ids that will run; the recipe draws it under its rows.
+      const password = facts.needsPassword ? BATCH.password : null;
+      const base = { ...EMPTY, headline, primary: BATCH.button, link: BATCH.later, explainRuleId: card.ruleIds[0] ?? null };
+      if (seed.recipe === undefined) return { ...base, body: password, list: card.ruleIds.map((id) => guidedFor(id).headline) };
+      const { document, ticked } = seed.recipe;
+      return {
+        ...base,
+        meta: password,
+        checklist: card.ruleIds.map((id) => ({ ruleId: id, text: guidedFor(id).headline, ticked: ticked.includes(id) })),
+        later: recipeLater(document),
+        foot: document.later.length === 0 ? null : ACTIVITY.recipe.rest,
+      };
+    }
     case "show": {
       const question = step !== null && step.kind === "show" && step.question !== null;
       return {

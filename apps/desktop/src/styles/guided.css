@@ -331,6 +331,11 @@
   margin-top: 3px;
 }
 
+/* A step's plain rows (the plan, the batch confirm, the lock, the accept list) carry no icon and no slot: names, not choices. */
+.guided-step .guided-row-none > .guided-icon-slot {
+  display: none;
+}
+
 .guided-bullet {
   display: inline-grid;
   place-items: center;

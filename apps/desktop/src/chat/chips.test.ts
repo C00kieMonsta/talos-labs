@@ -7,18 +7,19 @@ import { reduce } from "./reduce";
 import { ACT_ITEM, AT, REPLY, openedAction, planFor, run, stepById } from "./testing";
 
 const PLAN = planFor(true);
-const FACTS: ChipFacts = { fixable: true, anyUndone: true, urgentOrHigh: true, urgentLive: true, onDeviceCard: false, ruleCard: true, lookInto: false, closer: false };
+const FACTS: ChipFacts = { anyUndone: true, urgentOrHigh: true, urgentLive: true, onDeviceCard: false, ruleCard: true, lookInto: false, closer: false };
 const labels = (state: ReturnType<typeof run>, facts: ChipFacts = FACTS) => chipsFor(state, facts).map((c) => c.label);
 
 describe("chipsFor", () => {
   const opened = run([openedAction(PLAN)]);
 
-  it("the opening with the urgent card live drops What is urgent?; without it the chip returns; nothing critical asks what first", () => {
-    expect(labels(opened)).toEqual([CHAT.chips.doThemAll, CHAT.chips.fixWhatYouCan, CHAT.chips.showList, ACTIVITY.chips.writeUp]);
-    expect(labels(opened, { ...FACTS, urgentLive: false })).toEqual([CHAT.chips.doThemAll, CHAT.chips.fixWhatYouCan, CHAT.chips.whatIsUrgent, ACTIVITY.chips.writeUp]);
-    expect(labels(opened, { ...FACTS, urgentOrHigh: false })).toEqual([CHAT.chips.doThemAll, CHAT.chips.fixWhatYouCan, CHAT.chips.whatFirst, ACTIVITY.chips.writeUp]);
-    expect(labels(opened, { ...FACTS, fixable: false, urgentLive: false })).toEqual([CHAT.chips.doThemAll, CHAT.chips.whatIsUrgent, ACTIVITY.chips.writeUp, CHAT.chips.showList]);
-    expect(labels(opened, { ...FACTS, fixable: false, anyUndone: false })).toEqual([CHAT.chips.showList, CHAT.chips.checkAgain]);
+  it("the opening leads with Do it for me (one chip in place of Do them all and Fix what you can); with the urgent card live What is urgent? drops and the list takes its slot; nothing critical asks what first", () => {
+    expect(labels(opened)).toEqual([CHAT.chips.doItForMe, CHAT.chips.showList, ACTIVITY.chips.writeUp]);
+    expect(labels(opened, { ...FACTS, urgentLive: false })).toEqual([CHAT.chips.doItForMe, CHAT.chips.whatIsUrgent, ACTIVITY.chips.writeUp, CHAT.chips.showList]);
+    expect(labels(opened, { ...FACTS, urgentOrHigh: false })).toEqual([CHAT.chips.doItForMe, CHAT.chips.whatFirst, ACTIVITY.chips.writeUp, CHAT.chips.showList]);
+    expect(labels(opened, { ...FACTS, anyUndone: false })).toEqual([CHAT.chips.showList, CHAT.chips.checkAgain]);
+    expect(labels(opened)).not.toContain("Do them all");
+    expect(labels(opened)).not.toContain("Fix what you can");
   });
 
   it("What is urgent? and Where do I start? never both appear, and never more than four chips of 25 characters", () => {

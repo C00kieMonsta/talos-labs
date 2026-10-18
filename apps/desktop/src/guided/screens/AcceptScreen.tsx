@@ -19,7 +19,7 @@ export interface AcceptScreenProps {
 /** "Shall I stop asking about this?" (DESIGN-ACCEPT.md section 2): one primary, one link, the headlines listed on a batch. */
 export function AcceptScreen({ ruleIds, progress, devId, explainRuleId, notice, controller }: AcceptScreenProps) {
   const many = ruleIds.length > 1;
-  const rows = ruleIds.map((id) => ({ key: id, text: guidedFor(id).headline, icon: "bullet" as const }));
+  const rows = ruleIds.map((id) => ({ key: id, text: guidedFor(id).headline, icon: "none" as const }));
   return (
     <StepFrame
       progress={progress}

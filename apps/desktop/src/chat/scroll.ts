@@ -128,6 +128,11 @@ export function useStickToBottom(ref: RefObject<HTMLElement | null>, appended: n
   }, [ref, follow]);
   const lastAppended = useRef(appended);
   const lastForced = useRef(forced);
+  // A restored transcript (back from a finding, Settings, Step by step) mounts with its messages: the log starts at the foot before paint, not on the observer's first tick.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el !== null && lastAppended.current > 0 && distanceFromBottom(el) > 1) follow(el);
+  }, [ref, follow]);
   useLayoutEffect(() => {
     const grew = appended !== lastAppended.current;
     const force = forced !== lastForced.current;

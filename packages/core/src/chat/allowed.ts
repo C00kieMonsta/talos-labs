@@ -78,7 +78,8 @@ export function buildAllowed(source: AllowedSource, portsReady: boolean = WATCH_
   const { plan, report, scanReady, watchEnabled, memory } = source;
   const done = new Set(source.doneStepIds);
   // Nothing accepted, snoozed, left alone or passing in the held report may reach an action list, whatever the steps say.
-  const barred = new Set<RuleId>([...plan.accepted, ...plan.later, ...plan.leftAlone, ...passingRuleIds(report)]);
+  // An accept written mid-chat reaches the lists through the memory before the plan is rebuilt, so the recipe's rows follow it at once (DESIGN-ITERATION-5 section 8).
+  const barred = new Set<RuleId>([...plan.accepted, ...(Object.keys(memory.accepted) as RuleId[]), ...plan.later, ...plan.leftAlone, ...passingRuleIds(report)]);
   const undone = plan.steps.filter((step) => !done.has(step.id) && (step.kind === "batch" || step.kind === "fix" || step.kind === "show"));
   const idsOf = (kind: GuidedStep["kind"]): RuleId[] =>
     unique(undone.filter((step) => step.kind === kind).flatMap(stepRuleIds).filter((id) => !barred.has(id)));

@@ -476,15 +476,19 @@ export function useChat(bridge: ChatBridge): UseChat {
   }, [working, watchingSince, scanState, setRow]);
 
   // A card whose item settled elsewhere (the walk-through, a watcher, Details) collapses to the stale line.
+  // The recipe card's rows follow allowed.batch the same way (section 8): an accepted, snoozed or fixed row goes once the plan or the done list says so.
   const done = bridge.doneStepIds;
   useEffect(() => {
     const report = lastReport(scanState);
     for (const m of stateRef.current.messages) {
-      if (m.kind !== "card" || m.state !== "idle" || m.step === null || !done.includes(m.step.id)) continue;
+      if (m.kind !== "card" || m.state !== "idle" || m.step === null || m.recipe !== null || !done.includes(m.step.id)) continue;
       const passes = report !== null && ruleIdsOf(m.step).length > 0 && ruleIdsOf(m.step).every((id) => report.results.find((r) => r.ruleId === id)?.status === "pass");
       dispatch({ type: "card_stale", at: Date.now(), cardId: m.id, line: passes ? CHAT.staleDone : CHAT.staleWaiting });
     }
-  }, [done, scanState]);
+    if (stateRef.current.messages.some((m) => (m.kind === "card" && m.state === "idle" && m.recipe !== null) || (m.kind === "row" && m.seed.recipe !== undefined))) {
+      dispatch({ type: "recipe_narrowed", at: Date.now(), ruleIds: allowed().batch });
+    }
+  }, [done, scanState, plan, allowed]);
 
   // The watch's act-now while the chat is on screen: one exchange per item, never while the fishy flow is up.
   const watchState = watch.state;
@@ -590,7 +594,6 @@ export function useChat(bridge: ChatBridge): UseChat {
     const newest = [...state.messages].reverse().find((m) => m.kind === "card");
     return {
       ruleCard: newest !== undefined && newest.kind === "card" && newest.card.ruleId !== null,
-      fixable: undone.some((s) => s.kind === "fix" || s.kind === "batch"),
       anyUndone: undone.length > 0,
       urgentOrHigh: undone.some((s) => {
         const sev = severityOf(ruleIdsOf(s));

@@ -25,7 +25,8 @@ export function BatchStep({ step, state, controller, notice }: { step: BatchStep
   const progress = stepProgress(controller);
   const devId = step.ruleIds.join(" ");
   const explain = step.ruleIds[0] ?? null;
-  const headlines = step.ruleIds.map((id) => ({ key: id, text: guidedFor(id).headline, icon: "bullet" as const }));
+  // Names, not choices: no circle, as the chat's batch card draws them.
+  const headlines = step.ruleIds.map((id) => ({ key: id, text: guidedFor(id).headline, icon: "none" as const }));
   switch (state.kind) {
     case "working": {
       // One idea while it runs, no list. The password sentence splits into headline and body, like the kit.

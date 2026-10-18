@@ -111,6 +111,12 @@ describe("EndScreen", () => {
     expect(screen.getByRole("button", { name: END.checkAgain }).className).toBe("guided-link");
   });
 
+  it("reads No change today. when nothing was fixed and a step was only put off", () => {
+    renderEnd(plan({ later: ["TL-MAC-001"] }), []);
+    expect(screen.getByRole("heading", { level: 1, name: END.nothingToday })).toBeTruthy();
+    expect(screen.queryByRole("heading", { level: 1, name: END.partial })).toBeNull();
+  });
+
   it("puts the biggest risk in the next card with the critical cue, its why line and the one primary button", async () => {
     const { onNext, navigate } = renderEnd(plan({ later: ["TL-MAC-010", "TL-MAC-001"], locked: ["TL-MAC-003"] }), ["TL-MAC-002"]);
     const result = await axe.run(document.body, { runOnly: ["nested-interactive", "button-name", "heading-order", "list", "listitem", "aria-valid-attr-value"] });

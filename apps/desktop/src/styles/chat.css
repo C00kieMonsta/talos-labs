@@ -79,6 +79,28 @@
   margin: 12px 0 0;
 }
 
+/* The recipe card's rows (DESIGN-ITERATION-5 section 8): a checkbox and the headline on one line; the list keeps the guided-list rhythm. */
+.chat-card .recipe-list label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.chat-card .recipe-list input[type="checkbox"] {
+  flex: none;
+  margin: 0;
+}
+
+.chat-card .chat-recipe-rest {
+  margin-top: var(--space-3);
+}
+
+/* The later rows sit close under their label so the two read as one block. */
+.chat-card .chat-recipe-then + .guided-list {
+  margin-top: 2px;
+}
+
 .chat-headline {
   margin: 0 0 8px;
   font: var(--text-guided-list);

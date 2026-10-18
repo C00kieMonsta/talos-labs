@@ -20,7 +20,7 @@ export function PaywallStep({ step, state, controller, notice }: { step: Paywall
   if (state.kind === "later_flash") {
     return <StepFrame progress={progress} devId="paywall" title={state.text ?? PAYWALL.thanks} done notice={notice} />;
   }
-  const rows = step.lockedRuleIds.map((id) => ({ key: id, text: guidedFor(id).headline, icon: "bullet" as const }));
+  const rows = step.lockedRuleIds.map((id) => ({ key: id, text: guidedFor(id).headline, icon: "none" as const }));
   return (
     <StepFrame
       progress={progress}

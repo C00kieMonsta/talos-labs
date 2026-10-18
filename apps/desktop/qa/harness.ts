@@ -971,6 +971,8 @@ export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Pro
     await guidedTitle(page, "I found 8 things to fix.");
     await primary(page, "Let's go");
     await guidedTitle(page, "I can fix 4 things for you now.");
+    // The four names carry no circle, as the chat's batch card draws them.
+    if ((await page.locator(".guided-step .guided-list .guided-bullet").count()) !== 0) throw new Error("the batch confirm rows draw bullets");
     await assertGuidedScreen(page);
     await totalNeverDrops();
   });
@@ -1702,12 +1704,13 @@ export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise
     await guidedTitle(page, "Which AI do you use?");
   });
   await visit({ name: "chat-expert-not-connected" }, async () => {
-    // ChatGPT chosen but not connected: the sidebar row is there, and the chat is not the home: the plan screen opens with no Chat strip link.
+    // ChatGPT chosen but not connected: the sidebar row is there and opens Connect; the Check-up row stays lit under it, and no chat opens.
     await goto(`${EXPERT}&ai=not_connected`);
     await runCheckUp(page);
     await nav(page, "Chat");
-    await guidedTitle(page, /I found \d+ things to fix\./);
-    await assertGuidedScreen(page);
+    await guidedTitle(page, "Which AI do you use?");
+    await page.locator("aside.sidebar").waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator("aside.sidebar button.nav-row[aria-current='page']").filter({ hasText: /^Check-up$/ }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".chat").count()) !== 0) throw new Error("the chat opened without a connected AI");
     await assertNoUrlRecorded(page);
   });
@@ -3069,11 +3072,12 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
 
   await visit({ name: "chat-opening" }, async () => {
     await opening(C);
-    // The dev machine has a critical step, so the opening is the urgent variant: the line, the urgent card live, four chips (DESIGN-AGENT 2j adds "Write this up").
+    // The dev machine has a critical step, so the opening is the urgent variant: the line, the urgent card live, three chips (iteration 5 section 2: Do it for me, the list, Write this up).
     await page.locator(".chat-headline").filter({ hasText: /I found \d+ things to fix\./ }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".chat .guided-urgent").filter({ hasText: "One of these is urgent." }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".guided-model").count()) !== 0) throw new Error("the opening draws a model block with no brief on disk");
-    if ((await page.locator("button.chat-chip").count()) !== 4) throw new Error(`expected four chips on the urgent opening, found ${await page.locator("button.chat-chip").count()}`);
+    if ((await page.locator("button.chat-chip").count()) !== 3) throw new Error(`expected three chips on the urgent opening, found ${await page.locator("button.chat-chip").count()}`);
+    if ((await page.locator("button.chat-chip").filter({ hasText: /^Do it for me$/ }).count()) !== 1) throw new Error("the opening does not offer Do it for me");
     if ((await page.locator("button.chat-chip").filter({ hasText: "What is urgent?" }).count()) !== 0) throw new Error("the urgent opening still offers the urgent chip");
     if ((await composer(page).getAttribute("placeholder")) !== CHAT_PLACEHOLDER) throw new Error("the composer placeholder is wrong");
     // The strip holds no link and no icon control; the sidebar is the way around, and the chat home is a root, so no Back.
@@ -3170,7 +3174,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertChatScreen(page, { calls: 0 });
   });
   await visit({ name: "chat-strip" }, async () => {
-    // "Step by step" enters the walk-through at the first undone step; its strip offers "Chat" back.
+    // The Check-up row enters the walk-through at the first undone step; the row is a root, so no Back.
     await opening(C);
     await nav(page, "Check-up");
     await page.locator(".guided-progress").waitFor({ timeout: STEP_TIMEOUT });
@@ -3198,13 +3202,16 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     if ((await page.locator("main .toolbar-back").count()) !== 0) throw new Error("the finding draws a Back of its own in the page head");
     await back(page);
     await page.locator(".guided-shell .chat").waitFor({ timeout: STEP_TIMEOUT });
+    // Back lands focus on the chat's heading, never on body.
+    const focusedTag = await page.evaluate(() => `${document.activeElement?.tagName ?? ""}.${document.activeElement?.className ?? ""}`);
+    if (!/^H1\./.test(focusedTag)) throw new Error(`focus after Back is on ${focusedTag}, not the chat's heading`);
     if ((await page.locator(".chat-person").count()) !== 1) throw new Error("the person turn did not survive the detour");
     if ((await page.locator("button.toolbar-back").count()) !== 0) throw new Error("the chat home draws Back after the return");
     await assertChatScreen(page, { calls: 1 });
   });
   await visit({ name: "chat-batch-card" }, async () => {
     await opening(C_LICENSED);
-    await chip(page, "Fix what you can");
+    await chip(page, "Do it for me");
     await card(page, "batch").waitFor({ timeout: STEP_TIMEOUT });
     await card(page, "batch").getByRole("button", { name: "Fix these for me" }).waitFor({ timeout: STEP_TIMEOUT });
     await assertChatScreen(page, { calls: 0 });
@@ -3212,7 +3219,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   await visit({ name: "chat-activity-batch", volatile: true }, async () => {
     // The admin block is one row that holds "your password" with the key icon, no spinner, until macOS answers.
     await opening(`${C_LICENSED}&fix_delay=60000`);
-    await chip(page, "Fix what you can");
+    await chip(page, "Do it for me");
     await card(page, "batch").getByRole("button", { name: "Fix these for me" }).click();
     // The preparing row runs for a moment first, so the wait is on the fixing row.
     const running = page.locator('.chat-activity-row[data-state="running"][data-activity="fixing"]');
@@ -3223,7 +3230,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   });
   await visit({ name: "chat-activity-done" }, async () => {
     await opening(`${C_LICENSED}&fix_delay=0`);
-    await chip(page, "Fix what you can");
+    await chip(page, "Do it for me");
     await card(page, "batch").getByRole("button", { name: "Fix these for me" }).click();
     await page.locator(".chat").getByText(/Done\. \d+ things fixed\./).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator('.chat-activity-row[data-state="running"]').count()) !== 0) throw new Error("a row still runs after the batch settled");
@@ -3232,16 +3239,16 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   });
   await visit({ name: "chat-activity-failed" }, async () => {
     await opening(`${C_LICENSED}&fix_delay=0&batch=partial`);
-    await chip(page, "Fix what you can");
+    await chip(page, "Do it for me");
     await card(page, "batch").getByRole("button", { name: "Fix these for me" }).click();
     await page.locator(".chat").getByText(/\d+ of \d+ fixed\./).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator('.chat-activity-row[data-state="running"]').count()) !== 0) throw new Error("a row still runs after the partial batch settled");
     await assertChatScreen(page, { calls: 0 });
   });
   await visit({ name: "chat-whats-next-after-batch" }, async () => {
-    // Owner report (2026-10-18): after a partial batch, "What's next?" brought the same batch card back. It offers the next unfixed thing instead.
+    // Owner report (2026-10-18): after a partial batch, "What's next?" brought the same batch card back. It offers the failed item's show step, the one the card promised, first.
     await opening(`${C_LICENSED}&fix_delay=0&batch=partial`);
-    await chip(page, "Fix what you can");
+    await chip(page, "Do it for me");
     const batch = card(page, "batch");
     await batch.getByRole("button", { name: "Fix these for me" }).click();
     await page.locator(".chat").getByText(/\d+ of \d+ fixed\./).waitFor({ timeout: STEP_TIMEOUT });
@@ -3252,12 +3259,134 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     const newest = card(page);
     await newest.waitFor({ timeout: STEP_TIMEOUT });
     if ((await newest.getAttribute("data-kind")) === "batch") throw new Error("What's next? offered the batch again");
+    if ((await newest.getAttribute("data-kind")) !== "show") throw new Error("What's next? did not offer the failed item's show step first");
     const headline = ((await newest.locator(".chat-headline").textContent()) ?? "").trim();
     if (headline.startsWith("I can fix")) throw new Error(`What's next? offered the batch's headline again: "${headline}"`);
+    if (!headline.startsWith("Anyone nearby can send you files")) throw new Error(`the show step offered is not the failed item's: "${headline}"`);
     if ((await page.locator('.chat-card[data-kind="batch"]').count()) !== 1) throw new Error("a second batch card landed");
     if ((await page.locator('.chat-card[data-kind="batch"] .guided-row').count()) !== rowsBefore) throw new Error("the settled batch card lost its rows");
     if ((await page.locator('.chat-app[data-label="end"]').count()) !== 0) throw new Error("the chat ended with steps still open");
     await assertChatScreen(page, { calls: 0 });
+  });
+  /* Iteration 5 section 8 (P8): the recipe card. Selectors per the P8 plan: data-recipe on the batch card, ul.guided-list.recipe-list, .chat-recipe-rest. */
+  const RECIPE_CARD = '.chat-card[data-kind="batch"][data-recipe="true"]';
+  const RECIPE_TITLE = "I can fix these now.";
+  const RECIPE_REST = "The rest come one at a time.";
+  const recipeBoxes = () => page.locator(`${RECIPE_CARD} ul.recipe-list input[type="checkbox"]`);
+  const checkedCount = async () => {
+    const boxes = recipeBoxes();
+    let checked = 0;
+    for (let i = 0; i < (await boxes.count()); i += 1) if (await boxes.nth(i).isChecked()) checked += 1;
+    return checked;
+  };
+  await visit({ name: "chat-recipe-card" }, async () => {
+    // The chip: the walk message with its progress line, then the recipe card live with every batchable row ticked; no model call and nothing previewed before the tap.
+    await opening(C_LICENSED);
+    if ((await page.locator("button.chat-chip").count()) !== 3) throw new Error(`expected three chips before the tap, found ${await page.locator("button.chat-chip").count()}`);
+    await chip(page, "Do it for me");
+    const recipe = page.locator(RECIPE_CARD).last();
+    await recipe.waitFor({ timeout: STEP_TIMEOUT });
+    if ((await recipe.getAttribute("data-live")) !== "true") throw new Error("the recipe card is not the live card");
+    const headline = ((await recipe.locator(".chat-headline").textContent()) ?? "").trim();
+    if (headline !== RECIPE_TITLE) throw new Error(`the recipe card's headline reads "${headline}"`);
+    const rows = await recipe.locator("ul.recipe-list > li").count();
+    if (rows === 0 || (await recipeBoxes().count()) !== rows) throw new Error(`expected one checkbox per row, found ${await recipeBoxes().count()} for ${rows} rows`);
+    if ((await checkedCount()) !== rows) throw new Error("the chip's recipe does not tick every row");
+    const text = (await recipe.textContent()) ?? "";
+    if (/\b(policy|command)\b/i.test(text)) throw new Error("the recipe card says policy or command");
+    if (text.includes("TL-MAC-")) throw new Error("the recipe card shows a rule id");
+    await recipe.getByRole("button", { name: "Fix these for me" }).waitFor({ timeout: STEP_TIMEOUT });
+    if (((await recipe.locator(".guided-link").textContent()) ?? "").trim() !== "Do these later") throw new Error("the recipe card's link is not Do these later");
+    // 022 (a share) is undone on the licensed dev machine, so the foot line is drawn.
+    if (((await recipe.locator(".chat-recipe-rest").textContent()) ?? "").trim() !== RECIPE_REST) throw new Error("the recipe card's foot line is missing or reads differently");
+    await page.locator(".chat-walk-progress").filter({ hasText: /^0 of \d+ done$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    const fixCalls = (await demoCalls(page)).filter((c) => c.kind.startsWith("fix"));
+    if (fixCalls.length !== 0) throw new Error(`a fix call was recorded before the tap: ${JSON.stringify(fixCalls)}`);
+    if ((await page.locator("button.chat-chip").count()) > 4) throw new Error("more than four chips under the recipe card");
+    await assertCardGaps(page, RECIPE_CARD);
+    await assertChatScreen(page, { calls: 0 });
+  });
+  await visit({ name: "chat-recipe-partial" }, async () => {
+    // Integrator: needs the `recipe` canned reply (demo-explainer.ts): a fix_recipe naming two of the four batch ids plus 022. Typed, so one call; the card follows the model block.
+    await opening(`${C_LICENSED}&chat_reply=recipe`);
+    await sendText(page, "fix everything");
+    await modelReady(page);
+    const recipe = page.locator(RECIPE_CARD).last();
+    await recipe.waitFor({ timeout: STEP_TIMEOUT });
+    const follows = await page.evaluate(() => {
+      const block = document.querySelector(".guided-model");
+      const c = document.querySelector('.chat-card[data-recipe="true"]');
+      return block !== null && c !== null && (block.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    });
+    if (!follows) throw new Error("the recipe card does not follow the model block");
+    if (((await recipe.locator(".chat-headline").textContent()) ?? "").trim() !== RECIPE_TITLE) throw new Error("the model's recipe card does not carry the authored headline");
+    const boxes = await recipeBoxes().count();
+    const checked = await checkedCount();
+    if (boxes !== 4 || checked !== 2) throw new Error(`expected two of four rows ticked, found ${checked} of ${boxes}`);
+    if ((await recipe.locator(".chat-recipe-rest").count()) !== 1) throw new Error("the foot line is missing with 022 named as a later item");
+    await assertChatScreen(page, { calls: 1 });
+  });
+  await visit({ name: "chat-recipe-later" }, async () => {
+    // The tap runs the ticked ids as one batch: one preview with exactly those ids, one apply; the walk then lands the shared folder's own card idle, with no second batch card and no single preview until its primary.
+    await opening(`${C_LICENSED}&fix_delay=0`);
+    await chip(page, "Do it for me");
+    const recipe = page.locator(RECIPE_CARD).last();
+    await recipe.waitFor({ timeout: STEP_TIMEOUT });
+    const ticked = await recipeBoxes().count();
+    await recipe.getByRole("button", { name: "Fix these for me" }).click();
+    await page.locator(".chat").getByText(/^Done\. \d+ things fixed\.$/).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator('.chat-activity-row[data-state="running"]').count()) !== 0) throw new Error("a row still runs after the recipe settled");
+    const calls = await demoCalls(page);
+    const previews = calls.filter((c) => c.kind === "fixPreviewBatch");
+    if (previews.length !== 1) throw new Error(`expected one batch preview, recorded ${previews.length}`);
+    const arg = previews[0]?.arg;
+    if (!Array.isArray(arg) || arg.length !== ticked || new Set(arg).size !== ticked) throw new Error(`the batch preview did not carry the ${ticked} ticked ids once each: ${JSON.stringify(arg)}`);
+    if (calls.filter((c) => c.kind === "fixApplyBatch").length !== 1) throw new Error("expected one batch apply");
+    if (calls.some((c) => c.kind === "fixPreview")) throw new Error("a single fix was previewed before its own primary");
+    const next = page.locator('.chat-card[data-live="true"]');
+    await next.waitFor({ timeout: STEP_TIMEOUT });
+    if ((await next.getAttribute("data-kind")) !== "fix") throw new Error(`the card after the recipe is ${await next.getAttribute("data-kind")}, not the shared folder's fix`);
+    const headline = ((await next.locator(".chat-headline").textContent()) ?? "").trim();
+    if (!headline.startsWith("A shared folder has no password")) throw new Error(`the card after the recipe is not the shared folder: "${headline}"`);
+    await next.locator(".chat-card-folder").waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator('.chat-card[data-kind="batch"]').count()) !== 1) throw new Error("a second batch card landed after the recipe");
+    await assertChatScreen(page, { primaries: 1, calls: 0 });
+  });
+  await visit({ name: "chat-recipe-stale" }, async () => {
+    // A row whose id left allowed.batch leaves the recipe: the accept grammar on the firewall, its card's primary, then the recipe without that row. No call.
+    await opening(C_LICENSED);
+    await chip(page, "Do it for me");
+    await page.locator(RECIPE_CARD).last().waitFor({ timeout: STEP_TIMEOUT });
+    const before = await recipeBoxes().count();
+    if (before < 2) throw new Error(`expected at least two recipe rows, found ${before}`);
+    await sendText(page, "leave the firewall alone");
+    const accept = card(page, "accept");
+    await accept.waitFor({ timeout: STEP_TIMEOUT });
+    await accept.locator(".button-primary").click();
+    await page.locator('.chat-card[data-kind="accept"][data-state="resolved"]').waitFor({ timeout: STEP_TIMEOUT });
+    // The accept answer demoted the idle recipe card to a row; the walk's tick promotes it back, else the row is tapped. Integrator: the narrowing must reach the promoted card.
+    const recipe = page.locator(`${RECIPE_CARD}[data-live="true"]`).last();
+    const promoted = await recipe.waitFor({ timeout: 3000 }).then(() => true, () => false);
+    if (!promoted) await page.locator("button.chat-row").filter({ hasText: /^I can fix/ }).last().click();
+    await recipe.waitFor({ timeout: STEP_TIMEOUT });
+    const after = await recipeBoxes().count();
+    if (after !== before - 1) throw new Error(`expected ${before - 1} recipe rows after the accept, found ${after}`);
+    if ((await recipe.locator("ul.recipe-list > li").filter({ hasText: "The firewall is off" }).count()) !== 0) throw new Error("the accepted firewall is still a recipe row");
+    await assertChatScreen(page, { primaries: 1, calls: 0 });
+  });
+  await visit({ name: "chat-recipe-unlicensed" }, async () => {
+    // No licence: allowed.batch is empty and the free firewall fix is choice-free, so run is empty and the walk's own fix card lands; no recipe card, no checkbox.
+    await opening(C);
+    await chip(page, "Do it for me");
+    await page.locator(".chat-walk-progress").waitFor({ timeout: STEP_TIMEOUT });
+    const newest = page.locator('.chat-card[data-live="true"]');
+    await newest.waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator("ul.recipe-list").count()) !== 0 || (await page.locator(RECIPE_CARD).count()) !== 0) throw new Error("the free version drew a recipe card");
+    if ((await newest.getAttribute("data-kind")) !== "fix") throw new Error(`the free walk's first card is ${await newest.getAttribute("data-kind")}, not the firewall fix`);
+    const headline = ((await newest.locator(".chat-headline").textContent()) ?? "").trim();
+    if (!headline.startsWith("The firewall is off")) throw new Error(`the free walk's first card is not the firewall: "${headline}"`);
+    if ((await newest.locator(".button-primary").count()) !== 1) throw new Error("the firewall card does not draw one primary");
+    await assertChatScreen(page, { primaries: 1, calls: 0 });
   });
   await visit({ name: "chat-activity-single-admin", volatile: true }, async () => {
     // Unlicensed: the firewall card from the list; one admin row with "your password" and no spinner.
@@ -3327,7 +3456,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     // One step, snoozed: the end message with its two chips.
     await opening(`reset=1&fixture=hardened&fail=001&onboarded=1&delay=0&provider=chatgpt&ai=available&memory=${stored}`);
     await card(page).locator(".guided-link").first().click();
-    await page.locator(".chat-headline").filter({ hasText: /Your Mac is safer than it was\.|Your Mac is in good shape\.|Nothing left for me to do\./ }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".chat-headline").filter({ hasText: /Your Mac is safer than it was\.|Your Mac is in good shape\.|Nothing left for me to do\.|No change today\./ }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator("button.chat-chip").count()) !== 3) throw new Error("the end message offers three chips (DESIGN-AGENT 2j adds \"Write this up\")");
     await assertChatScreen(page, { primaries: 0, calls: 0 });
   });
@@ -3705,7 +3834,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   await visit({ name: "chat-do-them-all-list", volatile: true }, async () => {
     // The checklist: the progress line, the live row and the next two, "and N more"; the batch runs under it with no primary.
     await opening(`${C_LICENSED}&fix_delay=60000`, { paced: true });
-    await chip(page, "Do them all");
+    await chip(page, "Do it for me");
     await page.locator(".chat-walk-progress").filter({ hasText: /^0 of \d+ done$/ }).waitFor({ timeout: STEP_TIMEOUT });
     // The live batch's rows run, then the next two steps; the rest is a count.
     if ((await page.locator("button.chat-walk-row").count()) !== 2) throw new Error(`expected two pending checklist rows, found ${await page.locator("button.chat-walk-row").count()}`);
@@ -3713,12 +3842,14 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await page.locator(".chat-walk-more").filter({ hasText: /^and \d+ more$/ }).waitFor({ timeout: STEP_TIMEOUT });
     await card(page, "batch").locator(".button-primary").click();
     await page.locator('.chat-activity-row[data-state="running"]').first().waitFor({ timeout: STEP_TIMEOUT });
+    // Once started, the live row's word is "working".
+    await page.locator(".chat-walk > li.guided-row-running .guided-tag").filter({ hasText: /^working$/ }).first().waitFor({ timeout: STEP_TIMEOUT });
     await assertChatScreen(page, { primaries: 0, calls: 0 });
   });
   await visit({ name: "chat-do-them-all-promoted" }, async () => {
     // A tapped pending row steps up as the live card out of order.
     await opening(C_LICENSED);
-    await chip(page, "Do them all");
+    await chip(page, "Do it for me");
     const row = page.locator("button.chat-walk-row").last();
     await row.waitFor({ timeout: STEP_TIMEOUT });
     const text = ((await row.textContent()) ?? "").trim();
@@ -3729,12 +3860,12 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   });
   await visit({ name: "chat-do-them-all-reduced" }, async () => {
     await opening(C_LICENSED, { reducedMotion: true });
-    await chip(page, "Do them all");
+    await chip(page, "Do it for me");
     await page.locator(".chat-walk > li.guided-row-running .guided-row-spinner").first().waitFor({ timeout: STEP_TIMEOUT });
     const animation = await page.locator(".chat-walk .guided-row-spinner").first().evaluate((el) => getComputedStyle(el).animationName);
     if (animation !== "none") throw new Error(`the checklist spinner animates under reduced motion: ${animation}`);
-    // Every checklist row shows a word with its icon, or a chevron with none: the live row's "working" tag, the pending rows' chevron.
-    if ((await page.locator(".chat-walk > li.guided-row-running .guided-tag").filter({ hasText: /^working$/ }).count()) === 0) throw new Error("the running checklist row has no word");
+    // Every checklist row shows a word with its icon, or a chevron with none: the live row waits for the person's tap, so its tag says so; the pending rows' chevron.
+    if ((await page.locator(".chat-walk > li.guided-row-running .guided-tag").filter({ hasText: /^Waiting for you$/ }).count()) === 0) throw new Error("the idle checklist row does not say Waiting for you");
     if ((await page.locator(".chat-walk .scan-dot, .chat-walk .guided-bullet").count()) !== 0) throw new Error("a checklist row draws a dot or a circle");
     if ((await page.locator("button.chat-walk-row .guided-end-row-chevron").count()) !== (await page.locator("button.chat-walk-row").count())) throw new Error("a pending checklist row lacks its chevron");
     await assertCardGaps(page, '.chat-card[data-kind="batch"]');
@@ -4044,7 +4175,7 @@ export async function walkChatWebKit(page: Page, baseUrl: string, visit: Visit):
     await page.locator(".chat-headline").filter({ hasText: /I found \d+ things to fix\./ }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".chat .guided-urgent").filter({ hasText: "One of these is urgent." }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".guided-model").count()) !== 0) throw new Error("the opening draws a model block with no brief on disk");
-    if ((await page.locator("button.chat-chip").count()) !== 4) throw new Error(`expected four chips on the urgent opening, found ${await page.locator("button.chat-chip").count()}`);
+    if ((await page.locator("button.chat-chip").count()) !== 3) throw new Error(`expected three chips on the urgent opening, found ${await page.locator("button.chat-chip").count()}`);
     if (!(await firstFrame(page)).opening) throw new Error("the opening is not the first exchange");
     await assertChatScreen(page, { calls: 0 });
   });

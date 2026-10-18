@@ -13,9 +13,7 @@ export interface Chip {
 
 /** What the plan says, read by the hook from the bridge; chips never name an accepted or snoozed item because they name none. */
 export interface ChipFacts {
-  /** An undone fix or batch step exists: "Fix what you can" applies. */
-  readonly fixable: boolean;
-  /** Any undone step: "Do them all" and "What's next?" apply. */
+  /** Any undone step: "Do it for me" and "What's next?" apply. */
   readonly anyUndone: boolean;
   /** An undone step is critical or high: "What is urgent?" rather than "Where do I start?". */
   readonly urgentOrHigh: boolean;
@@ -34,8 +32,7 @@ export interface ChipFacts {
 /** AGENT part B (2j): the chip row's slots after "Do this later" and after a what-if answer are read off the messages. */
 
 const LABELS: Readonly<Record<ChipId, string>> = {
-  do_them_all: CHAT.chips.doThemAll,
-  fix_what_you_can: CHAT.chips.fixWhatYouCan,
+  do_it_for_me: CHAT.chips.doItForMe,
   what_is_urgent: CHAT.chips.whatIsUrgent,
   what_first: CHAT.chips.whatFirst,
   whats_next: CHAT.chips.whatsNext,
@@ -130,9 +127,8 @@ export function chipsFor(state: ChatState, facts: ChipFacts): readonly Chip[] {
         ids.push("show_list", "check_again");
         break;
       }
-      // DESIGN-AGENT 2j: Do them all, Fix what you can, What is urgent? (or the list while the urgent card is live), Write this up.
-      ids.push("do_them_all");
-      if (facts.fixable) ids.push("fix_what_you_can");
+      // DESIGN-ITERATION-5 section 2: Do it for me, What is urgent? (or the list while the urgent card is live), Write this up.
+      ids.push("do_it_for_me");
       if (facts.urgentOrHigh && !facts.urgentLive) ids.push("what_is_urgent");
       else if (!facts.urgentOrHigh) ids.push("what_first");
       else ids.push("show_list");

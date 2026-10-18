@@ -123,6 +123,23 @@ describe("the chat home", () => {
 });
 
 describe("leaving the chat", () => {
+  it("the Check-up row with a card in flight opens that step in the walk-through, working, not idle with its primary", async () => {
+    const h = await renderChat({ adapters: fakeAdapters({ fixes: fakeFixPort(fakePlan({ ruleId: "TL-MAC-002" }), { apply: vi.fn(() => new Promise<FixOutcome>(() => undefined)) }) }) });
+    const { chat } = h.hook.result.current.guided;
+    const step = chat.nextUndone();
+    if (step === null) throw new Error("no step");
+    await act(async () => {
+      chat.run(step);
+    });
+    await waitFor(() => expect(h.adapters.fixes.apply).toHaveBeenCalled());
+    act(() => h.hook.result.current.guided.chat.stepByStep());
+    const phase = h.hook.result.current.guided.phase;
+    expect(phase.kind).toBe("step");
+    if (phase.kind !== "step") return;
+    expect(phase.plan.steps[phase.index]?.id).toBe("fix:TL-MAC-002");
+    expect(phase.state.kind).toBe("working");
+  });
+
   it("AI off with a card in flight opens that step in the walk-through, working, so Core settles it there", async () => {
     const h = await renderChat({ adapters: fakeAdapters({ fixes: fakeFixPort(fakePlan({ ruleId: "TL-MAC-002" }), { apply: vi.fn(() => new Promise<FixOutcome>(() => undefined)) }) }) });
     const { chat } = h.hook.result.current.guided;
@@ -286,7 +303,7 @@ describe("the chat's transcript store", () => {
 
 /* Iteration 5 part 2 (2026-10-18): the owner's live-build report, "What's next?" brought the same batch card back after a partial run. */
 describe("a partial batch in the chat", () => {
-  it("after settle the batch is done, no attempted id is offered again, and the failed item's show step waits with the next unfixed step", async () => {
+  it("after settle the batch is done, no attempted id is offered again, and the failed item's show step is among the undone steps", async () => {
     const ruleIds = ["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"] as const;
     // As demo-fix.ts does for batch=partial: the second item fails, the rest ran; the firewall rules pass on the recheck, AirDrop and 011 do not.
     const outcome: BatchOutcome = {
@@ -353,5 +370,61 @@ describe("a partial batch in the chat", () => {
     });
     expect(again).toBeNull();
     expect(h.hook.result.current.guided.chat.undone().map((s) => s.id)).toEqual(undone.map((s) => s.id));
+  });
+});
+
+/* Iteration 5 section 8: a recipe runs the batch step narrowed to the ticked ids; the plan's batch step then keeps only what nobody settled. */
+describe("a recipe's run in the chat", () => {
+  it("after two of four ids run and pass, the chat plan's batch step holds the other two, the batch stays undone and allowed.batch would list only those", async () => {
+    const outcome: BatchOutcome = {
+      ok: true,
+      error: null,
+      items: [
+        { ruleId: "TL-MAC-002", status: "done", error: null, step: null },
+        { ruleId: "TL-MAC-003", status: "done", error: null, step: null },
+      ],
+    };
+    const passing = { ...DEV_MACHINE, sections: { ...DEV_MACHINE.sections, firewall: HARDENED.sections.firewall } };
+    const adapters = fakeAdapters({
+      systemState: fakeSystemState(DEV_MACHINE, {}, passing),
+      fixes: fakeFixPort(fakePlan(), {
+        previewBatch: vi.fn(async (rules: readonly string[]) => fakeBatchPlan({ items: rules.map((ruleId) => ({ ruleId: ruleId as "TL-MAC-002", lines: [{ text: "x", privilege: "admin" }], recheck: ["firewall"], previous: null })), recheck: ["firewall"] })),
+        applyBatch: vi.fn(async () => outcome),
+      }),
+    });
+    const h = await renderChat({ adapters, licensed: true });
+    const { chat } = h.hook.result.current.guided;
+    const batch = chat.nextUndone();
+    if (batch === null || batch.kind !== "batch") throw new Error("no batch");
+    expect(batch.ruleIds).toEqual(["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"]);
+    await act(async () => {
+      chat.run({ ...batch, ruleIds: ["TL-MAC-002", "TL-MAC-003"] });
+    });
+    expect(adapters.fixes.previewBatch).toHaveBeenCalledWith(["TL-MAC-002", "TL-MAC-003"]);
+    await waitFor(() => {
+      const s = h.hook.result.current.scan.scan;
+      expect(s.kind === "ready" && (s.fixing?.phase === "done" || s.fixing?.phase === "failed")).toBe(true);
+    });
+    let landed: ReturnType<typeof chat.settle> = null;
+    act(() => {
+      landed = h.hook.result.current.guided.chat.settle();
+    });
+    expect(landed).toMatchObject({ step: { id: "batch", ruleIds: ["TL-MAC-002", "TL-MAC-003"] }, outcome: "fixed", state: { kind: "done", line: "Done. 2 things fixed." } });
+    const after = h.hook.result.current.guided.chat;
+    expect(after.active).toBeNull();
+    expect(after.fixed).toEqual(["TL-MAC-002", "TL-MAC-003"]);
+    // The plan's batch step narrows to the ids nobody settled; the walk-through and the chat read the same plan.
+    expect(after.plan?.steps.find((s) => s.id === "batch")).toMatchObject({ kind: "batch", ruleIds: ["TL-MAC-032", "TL-MAC-011"] });
+    expect(after.doneStepIds).not.toContain("batch");
+    const undone = after.undone();
+    expect(undone[0]).toMatchObject({ id: "batch", ruleIds: ["TL-MAC-032", "TL-MAC-011"] });
+    for (const step of undone) for (const id of step.kind === "batch" ? step.ruleIds : step.kind === "fix" ? [step.ruleId] : []) expect(["TL-MAC-002", "TL-MAC-003"]).not.toContain(id);
+    // A second settle changes nothing.
+    let again: ReturnType<typeof chat.settle> = null;
+    act(() => {
+      again = h.hook.result.current.guided.chat.settle();
+    });
+    expect(again).toBeNull();
+    expect(h.hook.result.current.guided.chat.plan?.steps.find((s) => s.id === "batch")).toMatchObject({ ruleIds: ["TL-MAC-032", "TL-MAC-011"] });
   });
 });

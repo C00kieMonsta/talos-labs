@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { act, cleanup, render, renderHook, waitFor } from "@testing-library/react";
 import type { AiAvailability, DailyPort, ExplainerPort, GuidedMemory, WatchActivityEvent, WatchPort, WatchState } from "@talos/core";
 import type { ChatBridge } from "../guided/state";
-import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, REMINDER_HOUR, WATCH_AGENT_PORTS_READY, askWhyQuestion, calmRow, localDayKey, reminderDate, validateChat } from "@talos/core";
+import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, REMINDER_HOUR, WATCH_AGENT_PORTS_READY, askWhyQuestion, calmRow, convertedShowStep, localDayKey, reminderDate, validateChat } from "@talos/core";
 import { AppContext } from "../app/context";
 import type { AppContextValue } from "../app/context";
 import { fakeAdapters, fakeContextValue, fakeDailyPort, fakeWatchController, fakeWatchPort, fakeWatchState } from "../app/testing";
@@ -145,7 +145,7 @@ describe("useChat", () => {
     expect(kinds(state.messages)).toEqual(["app", "card"]);
     expect(cards(state.messages)[0]?.card.ruleId).toBe("TL-MAC-001");
     expect(h.explainer.calls).toHaveLength(0);
-    expect(chips.map((c) => c.label)).toEqual([CHAT.chips.doThemAll, CHAT.chips.fixWhatYouCan, CHAT.chips.showList, ACTIVITY.chips.writeUp]);
+    expect(chips.map((c) => c.label)).toEqual([CHAT.chips.doItForMe, CHAT.chips.showList, ACTIVITY.chips.writeUp]);
     expect(h.hook.result.current.busy).toBe(false);
   });
 
@@ -217,9 +217,9 @@ describe("useChat", () => {
     expect(h.explainer.calls).toHaveLength(0);
   });
 
-  it("Fix what you can lands the batch card; its primary starts the step through the bridge and the settled outcome lands as the result line", async () => {
+  it("Do it for me lands the recipe card (a batch card); its primary starts the plan's batch step narrowed to the ticked ids through the bridge and the settled outcome lands as the result line", async () => {
     const h = harness();
-    act(() => h.hook.result.current.controller.chip("fix_what_you_can"));
+    act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     const live = cards(h.hook.result.current.state.messages).find((c) => c.live);
     expect(live?.card.kind).toBe("batch");
     act(() => h.hook.result.current.controller.primary(live!.id));
@@ -408,7 +408,7 @@ describe("useChat: the fixes of the review", () => {
     const app = [...h.hook.result.current.state.messages].reverse().find((m) => m.kind === "app");
     expect(app?.kind === "app" && app.headline).toBe(`${CHAT.urgentLead} ${guidedFor("TL-MAC-001").headline}.`);
     expect(app?.kind === "app" && app.body).toBe(guidedFor("TL-MAC-001").why);
-    act(() => h.hook.result.current.controller.chip("fix_what_you_can"));
+    act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     expect(h.hook.result.current.chips.map((c) => c.id)).not.toContain("why");
     act(() => h.hook.result.current.controller.chip("why"));
     expect(h.explainer.calls).toHaveLength(0);
@@ -456,14 +456,14 @@ describe("useChat: the fixes of the review", () => {
     expect(h.hook.result.current.state.messages.some((m) => m.kind === "app" && m.label === "end")).toBe(true);
   });
 
-  it("the end message after deferring the only step says the Mac is safer and lists it as still waiting", () => {
+  it("the end message after deferring the only step, nothing fixed, says no change today and lists it as still waiting", () => {
     const h = harness();
     const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
     vi.mocked(h.bridge.endPlan).mockReturnValue({ ...h.plan, later: ["TL-MAC-001"] });
     h.control.done = h.plan.steps.map((s) => s.id);
     act(() => h.hook.result.current.controller.link(live.id));
     const end = h.hook.result.current.state.messages.at(-1);
-    expect(end?.kind === "app" && end.headline).toBe(END.partial);
+    expect(end?.kind === "app" && end.headline).toBe(END.nothingToday);
     expect(end?.kind === "app" && end.groups[0]?.label).toBe(END.waiting);
     expect(end?.kind === "app" && end.groups[0]?.rows[0]?.text).toBe(guidedFor("TL-MAC-001").headline);
   });
@@ -668,7 +668,7 @@ describe("useChat: the first-paint pass", () => {
 
   it("D2: a walk in flight at unmount ends, so the restored transcript is not mid-walk", async () => {
     const h = harness();
-    act(() => h.hook.result.current.controller.chip("do_them_all"));
+    act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     expect(h.hook.result.current.state.walking).toBe(true);
     await h.unmount();
     expect(h.bridge.transcript.read(h.plan.reportId)?.walking).toBe(false);
@@ -860,7 +860,7 @@ describe("useChat: agent", () => {
   it("Do them all draws the progress line, three visible rows and the rest as a count; a result ticks its row; a tapped row steps up; a show card waits", async () => {
     vi.useFakeTimers();
     const h = harness();
-    act(() => h.hook.result.current.controller.chip("do_them_all"));
+    act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     const walk = () => app(h.hook.result.current.state.messages, "walk").at(-1)?.checklist ?? null;
     expect(walk()?.done).toBe(0);
     expect(walk()!.of).toBeGreaterThan(3);
@@ -938,7 +938,7 @@ describe("useChat: agent", () => {
 
   it("a typed reminder with the live card idle collapses the card to the reminder line with no second message, and a batch card is a target", () => {
     const h = harness();
-    act(() => h.hook.result.current.controller.chip("fix_what_you_can"));
+    act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     const batch = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
     expect(batch.card.kind).toBe("batch");
     act(() => h.hook.result.current.controller.send("ask me tomorrow"));
@@ -995,7 +995,7 @@ describe("useChat: agent", () => {
   it("Do this later and a typed reminder during Do them all land the next card after the tick and tag the row Another day", async () => {
     vi.useFakeTimers();
     const h = harness();
-    act(() => h.hook.result.current.controller.chip("do_them_all"));
+    act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     const walk = () => app(h.hook.result.current.state.messages, "walk").at(-1)?.checklist ?? null;
     const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
     act(() => h.hook.result.current.controller.link(live.id));
@@ -1023,7 +1023,7 @@ describe("useChat: agent", () => {
   it("a row tapped between a result and the walk's tick stays the one live card; the tick lands no second card for it", async () => {
     vi.useFakeTimers();
     const h = harness();
-    act(() => h.hook.result.current.controller.chip("do_them_all"));
+    act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
     act(() => h.hook.result.current.controller.primary(live.id));
     h.control.settled = { step: live.step!, outcome: "fixed", state: { kind: "done", line: "Done.", rows: live.card.ruleIds.map((ruleId) => ({ ruleId, ok: true, text: "x" })) } };
@@ -1554,7 +1554,7 @@ describe("useChat: the first-paint code lane", () => {
 
   it("a walk in progress ends at unmount, in the store and on the bridge", async () => {
     const h = harness();
-    act(() => h.hook.result.current.controller.chip("do_them_all"));
+    act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     expect(h.hook.result.current.state.walking).toBe(true);
     await h.unmount();
     expect(h.bridge.transcript.read(h.plan.reportId)?.walking).toBe(false);
@@ -1655,7 +1655,7 @@ describe("useChat: the first-paint review fixes", () => {
 
   it("leaveChat then the unmount writes nothing back with a walk on, and the walk still ends on the bridge", async () => {
     const h = harness();
-    act(() => h.hook.result.current.controller.chip("do_them_all"));
+    act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     expect(h.hook.result.current.state.walking).toBe(true);
     h.bridge.leaveChat();
     await h.unmount();
@@ -1892,7 +1892,7 @@ describe("useChat: the readings", () => {
 /* Iteration 5 part 2 (2026-10-18): after a partial batch no chip offers the attempted ids again (the owner's live-build report). */
 describe("the chips after a partial batch", () => {
   const partial = (h: ReturnType<typeof harness>) => {
-    act(() => h.hook.result.current.controller.chip("fix_what_you_can"));
+    act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
     expect(live.card.kind).toBe("batch");
     act(() => h.hook.result.current.controller.primary(live.id));
@@ -1906,7 +1906,7 @@ describe("the chips after a partial batch", () => {
     return { live, ids };
   };
 
-  it("What's next? offers the next unfixed step, never the batch or one of its ids, and Fix what you can seeds no second batch", async () => {
+  it("What's next? offers the next unfixed step, never the batch or one of its ids, and Do it for me seeds no second batch", async () => {
     const h = harness();
     const { live, ids } = partial(h);
     await waitFor(() => expect(h.hook.result.current.state.working).toBeNull());
@@ -1918,11 +1918,32 @@ describe("the chips after a partial batch", () => {
     expect(newest.card.kind).not.toBe("batch");
     for (const id of newest.card.ruleIds) expect(ids).not.toContain(id);
     expect(h.hook.result.current.state.messages.some((m) => m.kind === "app" && m.label === "end")).toBe(false);
-    act(() => h.hook.result.current.controller.chip("fix_what_you_can"));
+    act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     expect(cards(h.hook.result.current.state.messages).filter((c) => c.card.kind === "batch")).toHaveLength(1);
     act(() => h.hook.result.current.controller.chip("what_first"));
     expect(cards(h.hook.result.current.state.messages).at(-1)?.card.kind).not.toBe("batch");
     expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("What's next? offers the failed item's routed show step first, as the batch card promised, then the next unfixed step", () => {
+    const h = harness();
+    const { ids } = partial(h);
+    const routed = convertedShowStep(ids[1]!);
+    if (routed === null || routed.kind !== "show") throw new Error("the failed item has no show step");
+    // The bridge appends the routed step at the end of the plan, as routeFailed does.
+    const extended = { ...h.plan, steps: [...h.plan.steps, routed] };
+    const undone = () => extended.steps.filter((s) => s.kind !== "paywall" && !h.control.done.includes(s.id));
+    h.hook.rerender({ ...h.control.rebuild(), plan: extended, undone, nextUndone: () => undone()[0] ?? null });
+    act(() => h.hook.result.current.controller.chip("whats_next"));
+    const newest = cards(h.hook.result.current.state.messages).at(-1)!;
+    expect(newest.card.kind).toBe("show");
+    expect(newest.card.ruleId).toBe(ids[1]);
+    h.control.done = [...h.control.done, routed.id];
+    h.hook.rerender({ ...h.control.rebuild(), plan: extended, undone, nextUndone: () => undone()[0] ?? null });
+    act(() => h.hook.result.current.controller.chip("whats_next"));
+    const after = cards(h.hook.result.current.state.messages).at(-1)!;
+    expect(after.card.kind).not.toBe("batch");
+    for (const id of after.card.ruleIds) expect(ids).not.toContain(id);
   });
 
   it("a later opening on the same plan (resumed) does not bring the settled batch back as the first card", () => {
@@ -1935,7 +1956,7 @@ describe("the chips after a partial batch", () => {
     expect(cards(h.hook.result.current.state.messages).some((c) => c.card.kind === "batch")).toBe(false);
   });
 
-  it("What's next? while the last undone step is still rechecking neither offers it again nor ends the chat", () => {
+  it("What's next? while the last undone step is still rechecking neither offers it again nor ends the chat, and says it is still checking", () => {
     const h = harness();
     const steps = h.plan.steps.filter((s) => s.kind !== "paywall");
     const last = steps[steps.length - 1]!;
@@ -1945,7 +1966,12 @@ describe("the chips after a partial batch", () => {
     act(() => h.hook.result.current.controller.chip("whats_next"));
     expect(cards(h.hook.result.current.state.messages).filter((c) => c.step?.id === last.id)).toHaveLength(before);
     expect(h.hook.result.current.state.messages.some((m) => m.kind === "app" && m.label === "end")).toBe(false);
-    expect(h.hook.result.current.state.messages.at(-1)?.kind).toBe("person");
+    // The tap is answered, never left as a dangling person turn.
+    const reply = h.hook.result.current.state.messages.at(-1);
+    expect(reply?.kind === "app" && reply.headline).toBe(CHAT.stillChecking);
+    act(() => h.hook.result.current.controller.chip("what_first"));
+    const first = h.hook.result.current.state.messages.at(-1);
+    expect(first?.kind === "app" && first.headline).toBe(CHAT.stillChecking);
     // Settled, the same tap ends the chat.
     h.control.done = steps.map((s) => s.id);
     h.hook.rerender(h.control.rebuild());

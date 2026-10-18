@@ -7,13 +7,16 @@ import type { LicenseState, WatchItem, WatchOpenScreen, WatchState } from "@talo
 import type { FixingPhase, ScanState } from "../scan/machine";
 import { EMPTY_BRIEF } from "../scan/machine";
 import { buildGate } from "./gate";
-import { fakeAdapters, fakePlan, fakeWatchPort, fakeWatchState } from "./testing";
+import { fakeAdapters, fakePlan, fakeWatchPort, fakeWatchState, noExplainer } from "./testing";
+import { scriptedExplainer } from "../chat/testing";
 import { DEFAULT_SETTINGS } from "../settings";
 import { FISHY, WATCH_SETTINGS } from "../guided/copy";
 import { resetLaunchGuard } from "../guided/timing";
 
 // The guided switches the settings mock reads; the launch-scan tests turn them on.
 const guidedFlags = vi.hoisted(() => ({ home: false, autoScan: false, chatHome: true }));
+// The provider the settings mock reads; the not-connected test swaps in ChatGPT with developer mode off.
+const providerFlags = vi.hoisted(() => ({ provider: "claude" as "claude" | "chatgpt", developer: true }));
 // The recovery test makes the finding screen throw; every other test gets the real one.
 const throwFlags = vi.hoisted(() => ({ finding: false }));
 
@@ -79,8 +82,8 @@ vi.mock("../settings", async (importOriginal) => {
       onboarded: true,
       // Most tests cover the expert home; the guided check-up has its own tests under src/guided.
       guided: { ...guidedFlags },
-      explainer: { ...original.DEFAULT_SETTINGS.explainer, provider: "claude" },
-      developer: { ...original.DEFAULT_SETTINGS.developer, enabled: true },
+      explainer: { ...original.DEFAULT_SETTINGS.explainer, provider: providerFlags.provider },
+      developer: { ...original.DEFAULT_SETTINGS.developer, enabled: providerFlags.developer },
     }),
     saveSettings: vi.fn(),
   };
@@ -100,8 +103,11 @@ afterEach(() => {
   vi.mocked(adapters.license.current).mockReset().mockResolvedValue({ status: "none" });
   vi.mocked(adapters.license.install).mockReset().mockResolvedValue({ status: "invalid", reason: "format" });
   watchState = fakeWatchState();
+  vi.mocked(adapters.createExplainer).mockReset().mockResolvedValue(noExplainer);
   guidedFlags.home = false;
   guidedFlags.autoScan = false;
+  providerFlags.provider = "claude";
+  providerFlags.developer = true;
   throwFlags.finding = false;
   delete window.__talosDemoPace;
 });
@@ -157,6 +163,59 @@ describe("App", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
     expect(document.activeElement?.classList.contains("finding-card-title")).toBe(true);
     expect(document.activeElement?.closest(".finding-card")?.getAttribute("data-rule-id")).toBe(ruleId);
+  });
+
+  it("lights the Overview row on a finding opened from the Overview, and the Chat row opens Connect while the provider is not connected", async () => {
+    providerFlags.provider = "chatgpt";
+    providerFlags.developer = false;
+    const { default: App } = await import("../App");
+    render(createElement(App));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    const row = (name: string) => within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name });
+    expect(row("Overview").getAttribute("aria-current")).toBe("page");
+    fireEvent.click(document.querySelector("a.finding-card-title") as HTMLAnchorElement);
+    await waitFor(() => expect(document.querySelector("button.toolbar-back")).toBeTruthy());
+    // The lit row and the Back agree about where the person is.
+    expect(row("Overview").getAttribute("aria-current")).toBe("page");
+    expect(row("All checks").getAttribute("aria-current")).toBeNull();
+    // ChatGPT chosen, not connected: the row is there and leads to Connect, with Check-up lit under it.
+    fireEvent.click(row("Chat"));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Which AI do you use?" })).toBeTruthy());
+    expect(row("Chat").getAttribute("aria-current")).toBeNull();
+    expect(row("Check-up").getAttribute("aria-current")).toBe("page");
+  });
+
+  it("names the chat in Back from a finding opened off a chat card, and returns focus to the chat's heading", async () => {
+    armLaunchScan();
+    const scripted = scriptedExplainer({ result: { ok: true, value: { reply: "The disk matters.", relatedRuleIds: ["TL-MAC-026"], outsideScope: false, intents: [], locked: [] } } });
+    vi.mocked(adapters.createExplainer).mockResolvedValue(scripted.port);
+    window.__talosDemoPace = 0;
+    const { default: App } = await import("../App");
+    render(createElement(App));
+    await waitFor(() => expect(adapters.systemState.collect).toHaveBeenCalledTimes(1));
+    const row = (name: string) => within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name });
+    // The stored availability is not "available", so the plan is the home; the Chat row enters the chat.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Let's go" })).toBeTruthy(), { timeout: 4000 });
+    expect(row("Check-up").getAttribute("aria-current")).toBe("page");
+    fireEvent.click(row("Chat"));
+    await waitFor(() => expect(document.querySelector(".guided-shell .chat")).toBeTruthy());
+    expect(row("Chat").getAttribute("aria-current")).toBe("page");
+    // One typed turn: the scripted reply names a related rule, which lands as a Details card.
+    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Why does the disk matter?" } });
+    fireEvent.submit(document.querySelector(".chat-composer form, form.chat-composer") as HTMLFormElement);
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Details: / })).toBeTruthy(), { timeout: 4000 });
+    // The related row promotes to a card; the card's Details opens the finding.
+    fireEvent.click(screen.getByRole("button", { name: /^Details: / }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Details" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    await waitFor(() => expect(document.querySelector("header.title-strip button.toolbar-back")).toBeTruthy());
+    expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Chat");
+    expect(document.querySelector("main .toolbar-back")).toBeNull();
+    expect(row("Chat").getAttribute("aria-current")).toBe("page");
+    fireEvent.click(document.querySelector("header.title-strip button.toolbar-back") as HTMLButtonElement);
+    await waitFor(() => expect(document.querySelector(".guided-shell .chat")).toBeTruthy());
+    expect(document.querySelector("button.toolbar-back")).toBeNull();
+    expect(document.activeElement?.tagName).toBe("H1");
   });
 
   it("focuses the card on Back, but the heading when the list is reached from the nav", async () => {
@@ -479,6 +538,23 @@ describe("App", () => {
     act(() => openListener?.({ screen: "connect" }));
     await act(async () => undefined);
     expect(screen.getAllByRole("heading", { name: "Which AI do you use?" }).length).toBe(1);
+  });
+
+  it("opens Your week on watch:open week with Back to where the person was, and a second open is a no-op", async () => {
+    const { default: App } = await import("../App");
+    render(createElement(App));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    await waitFor(() => expect(openListener).not.toBeNull());
+    act(() => openListener?.({ screen: "week" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Your week" })).toBeTruthy());
+    expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Overview");
+    act(() => openListener?.({ screen: "week" }));
+    await act(async () => undefined);
+    expect(screen.getAllByRole("heading", { name: "Your week" }).length).toBe(1);
+    // The detour pushed once, so one Back lands on the Overview.
+    fireEvent.click(screen.getByRole("button", { name: "Back to Overview" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    expect(screen.queryByRole("heading", { name: "Your week" })).toBeNull();
   });
 
   it("goes to the Watch section of Settings on watch:open settings_watch", async () => {
