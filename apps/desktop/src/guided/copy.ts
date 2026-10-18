@@ -1,5 +1,5 @@
-import type { FishyKind, FixError, GatedKind, SectionKey, SignatureWord } from "@talos/core";
-import { AI_BADGES, AI_OPEN_APPLE_SETTINGS, AI_UNAVAILABLE_COPY, SECTION_LABELS } from "../app/labels";
+import type { DailyCopy, FishyKind, FixError, GatedKind, SectionKey, SignatureWord } from "@talos/core";
+import { AI_BADGES, AI_OPEN_APPLE_SETTINGS, AI_UNAVAILABLE_COPY, GRADE_LABELS, SECTION_LABELS } from "../app/labels";
 
 /** Fixed strings of the guided flow. Every value is under the banned-word test. */
 
@@ -657,6 +657,7 @@ export const CHAT = {
   writing: "Writing",
   doneWriting: "Done writing",
   stopped: "Stopped.",
+  leftMidTurn: "Stopped when you left.",
   sendAgain: "Send again",
   tryAgain: "Try again",
   stillWaiting: { chatgpt: "Still waiting for ChatGPT.", claude_plan: "Still waiting for Claude.", apple: "Still working on this Mac." },
@@ -711,3 +712,65 @@ export const CHAT = {
   list: "The plan",
   checkFailed: "I couldn't check just now.",
 } as const;
+
+/* DAILY region: the daily reading's strings (docs/DESIGN-DAILY.md section 6). Templates use {n}, {m}, {score}, {grade}, {headline} and {values}. */
+export const DAILY = {
+  label: "Today:",
+  word: {
+    calm: "Calm.",
+    look: "Worth a look.",
+    act: "Act now.",
+    fog: "Couldn't check.",
+    checked: "Checked.",
+  },
+  /** The day rows' words: word.* without the full stop; "·" for a day the watch did not run. */
+  rowWord: {
+    calm: "Calm",
+    look: "Worth a look",
+    act: "Act now",
+    checked: "·",
+  },
+  clause: {
+    calm: "No change today.",
+    streak: "Day {n} of nothing changed.",
+    actHandled: "An act now, handled.",
+    checked: "The watch didn't run.",
+    first: "First check-up.",
+    lookOne: "One thing to look at.",
+    look: "{n} things to look at.",
+    fog: "Nothing I could read today.",
+  },
+  held: "{n} of {m} checks held.",
+  stillOpen: "Still open: {headline}.",
+  allHeld: "All checks held.",
+  showMe: "Show me",
+  noCheckup: "No check-up today.",
+  score: "{score}, {grade}.",
+  up: "Up {n} since last time.",
+  down: "Down {n} since last time.",
+  couldNotCheck: "I couldn't check {n} areas.",
+  fixedOne: "1 thing got fixed",
+  fixed: "{n} things got fixed",
+  changeOne: "1 change",
+  changes: "{n} changes",
+  week: "Your week",
+  thisWeek: "This week",
+  thisMonth: "This month",
+  back: "Back",
+  trendLabel: "Scores over the last {n} days: {values}.",
+  trendNull: "no check-up",
+  grade: GRADE_LABELS,
+  actHeadline: FISHY.noticed.headline,
+} as const satisfies DailyStrings;
+
+/** DailyCopy (what core's readingFor reads) plus the strings only the desktop draws: the label, the open line, the links and the chart labels. */
+export interface DailyStrings extends DailyCopy {
+  readonly label: string;
+  readonly stillOpen: string;
+  readonly allHeld: string;
+  readonly showMe: string;
+  readonly week: string;
+  readonly thisWeek: string;
+  readonly thisMonth: string;
+  readonly back: string;
+}

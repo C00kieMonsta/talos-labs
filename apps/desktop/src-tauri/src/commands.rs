@@ -678,6 +678,60 @@ pub fn autostart_is_enabled(window: Window, app: AppHandle) -> Result<bool, Stri
     app.autolaunch().is_enabled().map_err(|e| e.to_string())
 }
 
+// The daily history (docs/DESIGN-DAILY.md section 5): numbers and enums in, Rust stamps the date.
+
+#[tauri::command]
+pub fn daily_record_landing(
+    window: Window,
+    app: AppHandle,
+    score: Option<u32>,
+    grade: Option<String>,
+    fixed: u32,
+    appeared: u32,
+    unreadable: u32,
+) -> Result<(), String> {
+    main_only(&window)?;
+    let dir = app_data_dir(&app)?;
+    let input = crate::daily::landing_input(score, grade.as_deref(), fixed, appeared, unreadable)?;
+    crate::daily::record_landing(&dir, input)
+}
+
+#[tauri::command]
+pub fn daily_record_score(
+    window: Window,
+    app: AppHandle,
+    score: Option<u32>,
+    grade: Option<String>,
+) -> Result<(), String> {
+    main_only(&window)?;
+    let dir = app_data_dir(&app)?;
+    let input = crate::daily::score_input(score, grade.as_deref())?;
+    crate::daily::record_score(&dir, input)
+}
+
+/// Nothing calls this yet: the `markFixed` hook waits for the owner's word on core.ts.
+#[tauri::command]
+pub fn daily_record_fix(window: Window, app: AppHandle, count: u32) -> Result<(), String> {
+    main_only(&window)?;
+    let dir = app_data_dir(&app)?;
+    let input = crate::daily::fix_input(count)?;
+    crate::daily::record_fix(&dir, input)
+}
+
+#[tauri::command]
+pub fn daily_load(window: Window, app: AppHandle) -> Result<crate::daily::DailyFile, String> {
+    main_only(&window)?;
+    let dir = app_data_dir(&app)?;
+    Ok(crate::daily::load(&dir))
+}
+
+#[tauri::command]
+pub fn daily_clear(window: Window, app: AppHandle) -> Result<(), String> {
+    main_only(&window)?;
+    let dir = app_data_dir(&app)?;
+    crate::daily::clear(&dir).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

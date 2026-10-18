@@ -22,9 +22,11 @@ import type {
 } from "@talos/core";
 import { ALL_UNAVAILABLE, DEV_MACHINE, FRESH_INSTALL, HARDENED, MACOS_CATALOG, SECTION_KEYS, WINDOWS_MINIMAL } from "@talos/core";
 import type { WatchDemoFlags } from "../app/demo-boot";
+import { bindDailyPort, withDailyScore } from "../daily/record";
 import type { ExplainerProvider, ExplainerSettings } from "../settings";
 import type { Adapters } from "./index";
 import { DemoAiConnect, type DemoConnectOutcome } from "./demo-ai-connect";
+import { DEFAULT_DAILY_DEMO, DemoDaily, type DailyDemoFlags } from "./demo-daily";
 import { DemoAppleExplainer, DemoExplainer } from "./demo-explainer";
 import type { DemoChatOptions } from "./demo-explainer";
 import { DemoFixPort, type DemoBatchOutcome, type DemoFixOutcome } from "./demo-fix";
@@ -96,6 +98,8 @@ export interface DemoOptions {
   readonly watchDemo?: WatchDemoFlags;
   /** The chat's canned reply and failure, from the chat_* demo params; shared by the two provider fakes and the Apple fake. */
   readonly chat?: DemoChatOptions;
+  /* DAILY region: the seeded history and the pinned day (DESIGN-DAILY section 5, "Demo"). */
+  readonly dailyDemo?: DailyDemoFlags;
 }
 
 /** No ?watch= params: the same as DEFAULT_WATCH_DEMO in demo-boot.ts, kept here so demo.ts imports no value from it. */
@@ -301,11 +305,14 @@ export function createDemoAdapters(options: DemoOptions): Adapters {
     chatgpt: new DemoProviderExplainer("chatgpt", { catalog: MACOS_CATALOG, connect: aiConnect, failure, chat: options.chat }),
     claude_plan: new DemoProviderExplainer("claude_plan", { catalog: MACOS_CATALOG, connect: aiConnect, failure, chat: options.chat }),
   };
+  /* DAILY region: the in-memory history, bound for landed() and decorating saveLast as the Tauri adapters do. */
+  const daily = new DemoDaily(options.dailyDemo ?? DEFAULT_DAILY_DEMO);
+  bindDailyPort(daily);
   return {
     systemState,
     license: new DemoLicense(),
     secrets: new DemoSecretStore(),
-    reports: new DemoReportStore(options.previousReport ?? null),
+    reports: withDailyScore(new DemoReportStore(options.previousReport ?? null), daily),
     fixes: new DemoFixPort({
       catalog: MACOS_CATALOG,
       outcome: options.fix ?? "ok",
@@ -330,5 +337,6 @@ export function createDemoAdapters(options: DemoOptions): Adapters {
     },
     aiConnect,
     watch: new DemoWatch(options.watchDemo ?? NO_WATCH_DEMO, options.fixDelayMs ?? DEFAULT_FIX_DELAY_MS),
+    daily,
   };
 }

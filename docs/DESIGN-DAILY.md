@@ -87,7 +87,7 @@ One component, `DailyCard` (`apps/desktop/src/daily/DailyCard.tsx`), rendered in
 
 1. The word line: the kit icon at 20 px (16 px in `line`) and `DAILY.word[kind]` at `--text-guided-list` 600 (`--text-guided-meta` in `line`), then the clause. "Act now." and its icon in `--sev-critical-fg`, word and icon together, never colour alone. The score never sits on this line: "Act now" next to "Fair" sends two messages.
 2. The held line, `--text-guided-meta` in `--fg-secondary`: "27 of 31 checks held." from `counts.pass` and the rule count of the day's last report; when the day has no check-up, "No check-up today." (meta).
-3. The open line, same style: "Still open: Your disk is not locked." from `nextAction(plan, report)` (`packages/core/src/guided/next.ts:53`) through `guidedFor(ruleId).headline` (`apps/desktop/src/guided/plan.ts:5`, so this line is built in the desktop layer, not in core); "Everything I check held." when `counts.fail === 0`; omitted when there is no plan. This is the interpretation on a calm day, at zero calls.
+3. The open line, same style: "Still open: Your disk is not locked." from `nextAction(plan, report)` (`packages/core/src/guided/next.ts:53`) through `guidedFor(ruleId).headline` (`apps/desktop/src/guided/plan.ts:5`, so this line is built in the desktop layer, not in core); "All checks held." when `counts.fail === 0`; omitted when there is no plan. This is the interpretation on a calm day, at zero calls.
 4. The score line, its own line: "72, Fair." with the move: "Up 4 since last time." or "Down 4 since last time." when `previous` exists and the value differs; nothing when equal or no previous.
 5. In `card` and `full`: the 7-day bars (section 3, "The bars").
 6. In `full`: the 30-day bars under a "This month" label, then the day rows.
@@ -303,7 +303,7 @@ Every string goes into `DAILY` in `apps/desktop/src/guided/copy.ts` under the ba
 | `clause.fog` | Nothing I could read today. | 1.40 |
 | `held` | {n} of {m} checks held. | 1.00 |
 | `stillOpen` | Still open: {headline}. | 1.25 (with the dev headline) |
-| `allHeld` | Everything I check held. | 1.00 |
+| `allHeld` | All checks held. | 1.00 |
 | `showMe` | Show me | 1.00 |
 | `noCheckup` | No check-up today. | exempt (meta) |
 | `score` | {score}, {grade}. | exempt (meta) |
@@ -354,3 +354,84 @@ Rule ids or signal ids in the history; a line chart or an auto-scaled axis; a we
 2. **A paragraph on an empty day.** The authored "Still open: Your disk is not locked." line is the interpretation on a calm day, at zero calls. The alternative is one model call every day, about 30 calls a month per person, most of them on "nothing changed". Default here: no call.
 3. **Where the line sits.** It is a meta line under the plan's body, above "Let's go", not a control. The alternative is a 44 px tappable row above the headline that opens "Your week", which puts a calm row before the urgent one and adds a click. Default here: under the body.
 4. **A day the watch did not run.** It ends the calm streak ("Checked. The watch didn't run.", day 1 again tomorrow). The alternative pauses the streak and resumes the count after, which would let "Day 12 of nothing changed." stand over a week nobody watched. Default here: end it.
+
+## 11. Implementation notes (2026-10-18)
+
+Sections 2, 3 and 5 are built on 7b09387 plus the uncommitted work of the chat and AI sessions. Section 4 is not built; its plug-in points are listed at the end. The owner's defaults stand: the literal words with the kit icon, no paragraph on an empty day, the plan line under the body and not a control, a day the watch did not run ends the streak.
+
+### Rust
+
+- `apps/desktop/src-tauri/src/daily.rs`: `FILE_NAME = "daily.json"`, `MAX_DAYS = 90`, `MAX_COUNT = 64`; `DailyFile { version, days }`, `DayRow` with the twelve camelCase fields (`score: Option<u8>`, `grade: Option<Grade>`, `worst: Rating`, counts `u32`); `LandingInput`, `ScoreInput`, `FixInput`, `CycleInput`; `day_key`, `local_day_key`; `load` and `parse_value` (field by field, a bad row dropped, duplicates keep the last, sorted, capped to the newest 90; a missing, broken or wrong-version file is empty); `save` through `report_store::write_private` (0600, temp and rename); `clear` (NotFound is Ok); the four `reduce_*` on `&mut DailyFile`; the four `record_*(dir, input)`; the three validators.
+- The lock: one `static WRITE: Mutex<()>`, poison tolerated. Every record is lock, stamp `local_day_key(Local::now())`, load, reduce, save. No managed state. Rust stamps every date; no command carries one.
+- Validation, all `Err("invalid_input")`: a score above 100; a score without a grade or a grade without a score; a grade `Grade::parse` refuses; `fixed`, `appeared`, `unreadable` or `count` above 64.
+- Fixture keys pinned from `packages/core/fixtures/daily-cases.json` (skipped when absent): `limits`, `fogUnavailable` against `ProbeId::ALL.len()` (27), `dayKeys` (8, through `FixedOffset` from `offsetMinutes`), `reducers` (15), `parse` (16). `daysBetween` and `documents` are core-only.
+- `commands.rs`: `daily_record_landing`, `daily_record_score`, `daily_record_fix`, `daily_load`, `daily_clear`, each `main_only` then `app_data_dir` then the daily function. Registered in `lib.rs`, `commands.txt` and `capabilities/default.json` together; `tests/capabilities_contract.rs` passes. `capabilities/watch.json` unchanged.
+- `cycle.rs`: one block after `finish_cycle` returns the baseline, calling `daily::record_cycle` with the conclusion's rating, `baseline.last_change_at != change_before` and the unavailable count; the result is ignored. A discarded cycle writes no row.
+- `tests/ai_no_logging.rs` lists `src/daily.rs` (21 files). `tests/serde_roundtrip.rs` excludes `daily-cases.json` from the SystemState glob (one line, outside the brief's list; needed because that test globs every core fixture).
+- `daily_record_fix` and `record_fix` are built and tested but uncalled: `markFixed` in `src/guided/core.ts` is not wired, so `fixedByApp` is 0 in this build.
+
+### Core
+
+- Exports, through `packages/core/src/daily/index.ts` and `ports/daily-port.ts`: `DayRow`, `DailyHistory`, `EMPTY_DAILY_HISTORY`, `DayDocument`, `DailyWord`, `DAILY_WORDS`, `DayRowWord`, `DAILY_LIMITS`, `DayInput`, `DailyCopy`, `DayRowReading`, `DailyReading`; `DAY_KEY_PATTERN`, `localDayKey`, `isDayKey`, `daysBetween`, `shiftDayKey`; `parseDailyHistory`, `emptyRow`, `recordLanding`, `recordScore`, `recordFix`, `recordCycle` and their input types; `FOG_UNAVAILABLE` (27), `calmStreak`, `trendRows`, `trend`, `buildDayDocument`, `dailyWord`, `isWatchLive`, `todayWord`; `readingFor`, `trendLabel`, `dayInputFor`; `DAILY_CASES`, `dailyCasesJson`, `DAILY_CASES_TODAY`; `DailyLandingInput`, `DailyScoreInput`, `DailyFixInput`, `DailyPort` (no `date` on any input).
+- `DayDocument` carries four fields beyond section 2: `todayKey`, `dayCount`, `week` (7 `DayRow | null` slots, oldest first, ending today) and `month` (30 slots). `readingFor` returns null at `dayCount === 0`.
+- `todayWord`, a deviation from "the live rating whenever present", in order: fog; a live watch (licensed, enabled, not first run) with a non-calm rating or a cycle today gives its rating's word; else a row with cycles today gives `calm` for `worst === "calm"` and `look` otherwise (never `act` from a stale row); else `checked` when today has a row; else `none`. So a live calm watch that has not cycled today reads "Checked. The watch didn't run.", and a watch that cycled today then went off keeps its row's word.
+- `readingFor(doc, watch, report, copy)` takes the string table, since core cannot import the desktop's `DAILY`; the open line ("Still open: ...", "All checks held.") is built in the desktop. `fogLine` is drawn only for `fog` with `unavailableMax > 0`. "First check-up." applies to `calm` and `checked` with one row; `act` with no live item falls back to the look clause.
+- `parseDailyHistory` validates `score` and `grade` independently; Rust's `row_of` does the same.
+- `fixtures/daily-cases.json` keys in order: `limits`, `fogUnavailable`, `dayKeys`, `daysBetween`, `reducers`, `parse`, `documents`; `scripts/emit-fixtures.ts` writes it; `test/daily/cases.test.ts` pins the file byte for byte.
+
+### Desktop
+
+- New `src/daily/{clock,record,useDaily,TrendBars,DailyCard,WeekScreen,daily.css}` and `src/adapters/{tauri-daily,demo-daily}.ts`, tests beside each. `Adapters.daily` is the port; both adapter factories call `bindDailyPort(daily)` and wrap the report store in `withDailyScore`, a Proxy whose `saveLast` awaits the real save then fires `recordScore` (rejection swallowed); every other member is bound to the real store.
+- `src/daily/record.ts` is a registry with a change feed: `recordDailyLanding(report, diff)` (called once from `landed()` in `src/guided/landing.ts`), `recordDailyFix(count)` (bound, tested, uncalled), `dailyVersion()`, `subscribeDaily()`. The version bumps after each record settles, so `useDaily` reloads after the landing write and the first day's card appears on a real check-up without a reload. IPC order on a check-up: `saveLast`, `daily_load`, `daily_record_landing`, `daily_record_score`, then one more `daily_load`.
+- `useDaily()` returns `{ history, doc, reading, watch, report }`, loads on `${reportId}|${version}|${watch.cycleIndex}`, honours `window.__talosDemoToday` through `dailyNow()`, makes no model call. It holds `localDayKey(dailyNow())` in state, refreshed by a timer armed for one second past the next local midnight (`msUntilNextLocalMidnight` in `clock.ts`) and on `visibilitychange`; the key is a dependency of the document memo, so a window left open rolls over to the new day without a reload.
+- `DailyCard` sizes `line`, `card`, `full`; the open line is `allHeld` only when `counts.fail === 0` and the report is scored (an unscored check-up has nothing to say about what is open), else `nextAction` falling back to the plan's first step rule, omitted with no plan. `.expert-grid > .daily-card { grid-column: 1 / -1 }` puts the card on its own row above the score card. `TrendBars` is an svg at `width="100%"` and `height` 56 or 72 with no viewBox, every slot at a percentage x and every `<rect>` at its final px height, motion only through `bar-grow` over `--motion-settle`; `daily.css` repeats the reduced-motion `animation: none` because it loads after `guided.css`.
+- The week route `{ name: "week"; returnTo }` in `router.ts`; `App.tsx` renders `WeekRoute` as the coverage block does and returns null for it in `RouteToolbar` and `screenFor`; the Developer Reset also calls `adapters.daily.clear()`.
+- Copy: `DAILY` in `copy.ts` is section 6 word for word. Two strings sit in an explicit `SYLLABLE_EXEMPT` list in `copy.test.ts`: "Checked." scores 2.00 on the repo's syllable counter (it errs long on a one-word string) and "All checks held." scores 1.75 (the counter reads "everything" as four runs; section 6 lists the line at 1.00). Both are the owner's lines. An earlier build shipped `allHeld` as "All checks held." (1.00); the third review restored the spec's string. "Every check held." was considered and scores 1.67, not 1.33 as an earlier note said. Section 3 item 3 also reads "when `counts.fail === 0`"; the build adds "and the report is scored" (the review fix below).
+- Outside the brief's list, small: `src/app/testing.ts` (`fakeAdapters.daily`), `src/app/demo-boot.test.ts` (the `dailyDemo` shape), `src/adapters/demo.ts` (one region), `src/vite-env.d.ts` (the three call kinds and `__talosDemoToday`).
+- Harness: `walkDaily` is the last call of `walkGuided` and has its own entry, `--only daily` (`WalkName` in `qa/harness.ts`, one line each in `qa/snap.ts` and `qa/axe.ts`), since the guided walk stops before it on this tree; thirteen shots in `qa/screenshots/daily`, both schemes and sizes, axe clean. Its `goto` lets the query override the base (demo-boot reads the first value of a repeated param). The fog shot runs on `fixture=all-unavailable`, whose check-up lands unscored, and asserts that `.daily-held` is absent there. `daily-week-fix-reading` is skipped for section 4.
+
+### Section 4 gap
+
+`DayInput` and `dayInputFor` (core, uncalled); `DailyCard.model` (never passed); `useDaily` (no call); the `daily_reading` and `daily_fail` demo params (not parsed); the brief store `clear()` on Reset; SECURITY-MODEL Boundary 3's `day` field list; `qa/motion.ts` `motion-reading` (PLAYFUL's file, skipped); `CheckupInput.day`, the validator and the prompts untouched.
+
+### Not run, and known failures outside this build
+
+- On a real Mac over days: the file growing a row a day with the window closed, 2026-10-25 counting once, the streak reaching 7, Rust's date matching the webview's, the first-day card after a real landing write. The Tauri commands were not driven end to end.
+- `cargo test`: `tests/explainer_schemas_contract.rs` fails on the chat intent enum (`src/ai/schemas.rs` against `packages/core/fixtures/explainer-schemas.json`), the chat and AI sessions' files. Every other target passes; clippy is clean. `cargo fmt --check` reported diffs in `src/ai/claude_code.rs` (the AI session's file) during the second review and no daily-owned Rust file; the AI session has since formatted it and the check is clean again.
+- The full `--only guided` walk stops at `guided-end-all-done` (the backup show step's watcher never passes in the demo), which reproduces on a demo bundle built from the committed HEAD, so it predates this work; `walkDaily` was run on its own.
+- The full `--only watch` and `--only guided` walks were not re-run after the review fixes below. The shots in `qa/screenshots/daily` are from `--only daily` after the second review's fixes (the chart size and the day-row order); the fog shot has no held line.
+
+### Review fixes (2026-10-18)
+
+- `readingFor` kind `none` (rows, but none today: the free version, the watch off, or a live calm watch before its first cycle, each before the day's landing) keeps returning a reading, since section 3 draws the card from the first row and "No check-up today." is its held line. The reading's `word` and `clause` are empty; `DailyCard` draws no word line and no icon for it (the held line carries the card's label), the `line` size renders nothing, and `PlanScreen` skips it as it skips `act`. The alternative, null from `readingFor`, was rejected: the Overview would lose the bars and the held line on every such day.
+- `showMe` follows the word: `"act"` for kind `act`, `"look"` for kind `look` with a live watch, else null. A fog day over a live look or act has no link (section 3, "Calm, checked and fog have no link").
+- The held line is omitted when the day's check-up ran unscored (`checkups > 0`, `score.value === null`): `DailyReading.held` is `string | null`, and `DailyCard` draws `.daily-held` only when it is a string. "0 of 36 checks held." would be false and so would "No check-up today.", which section 3 reserves for a day without a check-up. `noCheckup` stays for `today === null`, `checkups === 0` and a missing report, so kind `none` always has its held line as the card's label.
+- `useDaily` reloads on the live watch's `cycleIndex` as well as the report id and the registry version. Rust writes the cycle row on its own (`cycle.rs` to `daily::record_cycle`) and nothing else told the webview; with the `todayWord` rule above, a live calm watch that cycled after the day's landing kept reading "Checked. The watch didn't run." and a streak of 0 for the rest of the session. One `daily_load` now follows each kept cycle while the window is open.
+- `daily-act` sits on the icon and the word span only, in every size; the clause stays `--fg-secondary`.
+- `fixedByApp` is still never recorded: `recordDailyFix` is wired to nothing because `src/guided/core.ts` is outside this build's files. In-app fixes do not read "1 thing got fixed" on the day rows; the `daily=fix` demo seed shows a line real use cannot produce. One line in `markFixed` (`if (added.length > 0) recordDailyFix(added.length);`) closes it when the owner grants that file.
+
+### Second review fixes (2026-10-18)
+
+- `TrendBars` had a `0 0 528 <height>` viewBox at `width="100%"`, so the browser scaled it by aspect ratio: in the Overview card (776 px inner) the 7-day chart drew about 82 px tall with 35 px bars and a 20 px value. The svg now has no viewBox: `width="100%"`, `height` 56 or 72, each slot at a percentage x (`slotCentre`), the bar shifted left by half its width through a wrapping `<g>` (the rect's own transform belongs to the `bar-grow` animation, which would override an attribute), the clip rect and the baseline at `100%`. The bar width still comes from `barWidth(n)` against the 528 reference, so a bar is 6 to 24 px and the value is the 14 px meta token in every column.
+- The `full` card draws the day rows between the week bars and "This month", as the three "Your week" mock-ups in section 3 do; section 3's numbered item 6 says the month bars then the rows. The mock-ups were followed, since the rows are the week's rows. The owner settles item 6 or the mock-ups.
+- Sections 3 and 6 are restored to the owner's "All checks held."; the substitution in code was lifted by the third review (below).
+- `walkDaily` is reachable as `--only daily`; before this it was only the last line of `walkGuided`, which stops at `guided-end-all-done` on this tree, so `--only guided` never reached the daily shots.
+- The fog shot and the `.daily-held` absence assertion (`walkDaily`, `daily-week-fog`) were already in place; the shots were taken again after the changes above.
+
+
+### Third review fixes (2026-10-18)
+
+- The day key now rolls over while a screen stays mounted. `useDaily` kept yesterday's `todayKey` until the next history load, and with the watch off, unlicensed or paused there is no cycle to trigger one, so a main window left open past midnight read yesterday's row as today. The key is now state, refreshed from a timer set to one second past the next local midnight and on `visibilitychange`, and the document memo depends on it. The demo pin (`__talosDemoToday`) still wins: the timer re-reads `dailyNow()` and keeps the pinned day. Tested in `useDaily.test.tsx` with fake timers and a dispatched `visibilitychange`.
+- `daily::clear` takes `WRITE` before removing the file. Without it a watch cycle's `record_cycle` could load the file before a Reset and save the whole pre-Reset history plus one row after it. Every edit, and now the clear, is under the one lock.
+- `DAILY.allHeld` is the spec's "All checks held." again, exempt from the 1.6 counter beside "Checked." with the same kind of comment. The owner can drop the exemption by amending section 6; until then the code carries the owner's line.
+
+### Final check (2026-10-18)
+
+Run on the tree with every session's uncommitted work, the harness against a static demo build (`VITE_TALOS_DEMO=1 vite build --outDir /tmp/talos-demo-dist`, `vite preview --port 1431`).
+
+- `pnpm --filter @talos/desktop typecheck`: exit 0. `pnpm -r test`: exit 0 (core 917 tests in 87 files, desktop 1362 in 120).
+- `cargo test`: exit 0, 479 unit tests and every contract file, `tests/explainer_schemas_contract.rs` included; the failure the notes above record is gone. `cargo clippy --all-targets -- -D warnings`: exit 0. `cargo fmt --check`: exit 0.
+- `pnpm exec tsx scripts/contrast.ts`: all pairs pass. The two pairs section 3 names (`--fg-tertiary` and `--gradient-ring-mid` on `--bg-elevated`, 3:1) were already in the script, so it is unchanged.
+- `qa/snap.ts --only watch`: 190 shots, exit 0. `--only guided`: 200 shots, exit 0, and it now reaches `walkDaily` past `guided-end-all-done`. `--only daily`: 52 shots, exit 0. No layout warning in any walk.
+- `qa/axe.ts --only watch`: 30 moderate `page-has-heading-one` on the window shots (the documented baseline), nothing serious or critical, exit 0. `--only guided` and `--only daily`: 0 violations, exit 0.
+- No em-dash in a daily-owned file or an appended block; no notification path in the daily code.

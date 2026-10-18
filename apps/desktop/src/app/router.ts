@@ -19,7 +19,9 @@ export type Route =
   /** The "something seems fishy" flow in the guided shell. start picks the gate or the noticed screen; leaving is router.back(). */
   | { name: "fishy"; returnTo: Route; start?: "gate" | "noticed" }
   /** "What I watch" in the guided shell (DESIGN-THREATS-V2 section 4). returnTo records where it was opened from; leaving is router.back(). */
-  | { name: "coverage"; returnTo: Route };
+  | { name: "coverage"; returnTo: Route }
+  /** "Your week" in the guided shell (DESIGN-DAILY section 3). returnTo records where it was opened from; leaving is router.back(). */
+  | { name: "week"; returnTo: Route };
 
 export type RouteName = Route["name"];
 

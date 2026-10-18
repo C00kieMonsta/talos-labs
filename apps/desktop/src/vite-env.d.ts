@@ -41,7 +41,10 @@ interface TalosDemoCall {
     | "autostart_enable"
     | "autostart_disable"
     | "watch:notified"
-    | "chat";
+    | "chat"
+    | "dailyRecordLanding"
+    | "dailyRecordScore"
+    | "dailyRecordFix";
   /** A rule, signal, action or watch.* id, a boolean or a number; never a URL, a path or profile text. */
   readonly arg?: string | number | boolean | readonly string[];
   readonly prompt?: string;
@@ -54,4 +57,6 @@ interface Window {
   __talosDemoPace?: number;
   /** Demo mode only: chat_divider=1 dates the chat's opening this far back, so the next message draws the time divider; writeup=1 opens the write-up card once. */
   __talosDemoChat?: { readonly openingAgoMs?: number; readonly openWriteUp?: boolean };
+  /** Demo mode only: today=YYYY-MM-DD pins the daily reading's day (DESIGN-DAILY section 5). */
+  __talosDemoToday?: string;
 }

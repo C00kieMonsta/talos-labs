@@ -7,6 +7,7 @@ import { buildOnDeviceWatchInstructions, buildWatchJudgeInstructions } from "../
 import { FIXTURES } from "../src/fixtures/index";
 import { fixCatalogJson } from "../src/rules/fix-catalog";
 import { MACOS_CATALOG } from "../src/rules/macos/index";
+import { dailyCasesJson } from "../src/daily/cases";
 import { watchCasesJson } from "../src/watch/cases";
 import { playbookJson } from "../src/watch/playbook";
 
@@ -57,3 +58,7 @@ console.log(`wrote ${chatFile}`);
 const onDeviceFile = join(outDir, "watch-instructions-on-device.txt");
 writeFileSync(onDeviceFile, buildOnDeviceWatchInstructions());
 console.log(`wrote ${onDeviceFile}`);
+// The daily history parity cases; Rust reads them in src/daily.rs tests.
+const dailyFile = join(outDir, "daily-cases.json");
+writeFileSync(dailyFile, dailyCasesJson());
+console.log(`wrote ${dailyFile}`);

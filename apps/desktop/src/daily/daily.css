@@ -1,0 +1,163 @@
+/* The daily reading (docs/DESIGN-DAILY.md section 3; motion from docs/DESIGN-PLAYFUL.md 3.10). */
+
+/* The card: paper, hairline, radius 12, no grain, no shadow. */
+.daily-card {
+  position: relative;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 22px;
+  box-shadow: none;
+  overflow: hidden;
+}
+
+/* The 3 px cue bar for a live act now only. */
+.daily-card[data-daily="act"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  background: var(--sev-cue-critical);
+}
+
+/* On the Overview the card spans the row above the score card. */
+.expert-grid > .daily-card {
+  grid-column: 1 / -1;
+}
+
+/* The word line: the kit icon, the word at 600, then the clause. */
+.daily-word-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  font: var(--text-guided-list);
+}
+
+.daily-word-line .daily-word {
+  font-weight: 600;
+}
+
+.daily-word-icon {
+  flex: 0 0 auto;
+}
+
+/* "Act now." and its icon in the critical colour, together, never colour alone. */
+.daily-act {
+  color: var(--sev-critical-fg);
+}
+
+/* The plan screen's line: meta, secondary, not a control. */
+.guided-daily {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0 0;
+  font: var(--text-guided-meta);
+  color: var(--fg-secondary);
+}
+
+.guided-daily .daily-word {
+  font-weight: 600;
+}
+
+.daily-word {
+  animation: fade-in var(--motion-base) var(--ease-standard) both;
+}
+
+.daily-clause {
+  animation: fade-in var(--motion-base) var(--ease-standard) both;
+  animation-delay: 100ms;
+}
+
+.daily-held,
+.daily-open,
+.daily-score,
+.daily-fog {
+  margin: 8px 0 0;
+  font: var(--text-guided-meta);
+  color: var(--fg-secondary);
+}
+
+.daily-card .guided-link {
+  margin: 8px 0 0;
+}
+
+.daily-week-label,
+.daily-month-label {
+  margin: 16px 0 6px;
+  font: var(--text-guided-meta);
+  color: var(--fg-secondary);
+}
+
+.daily-card .daily-bars {
+  display: block;
+  margin-top: 12px;
+}
+
+.daily-bar-value {
+  font: var(--text-guided-meta);
+  fill: var(--fg-secondary);
+}
+
+/* Each bar is drawn at its final height and grows once from the baseline. */
+.daily-bars rect {
+  transform-origin: bottom;
+  transform-box: fill-box;
+  animation: bar-grow var(--motion-settle) var(--ease-out) both;
+}
+
+@keyframes bar-grow {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: none;
+  }
+}
+
+.daily-day-rows {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.daily-day-row {
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+  font: var(--text-guided-meta);
+  font-weight: 400;
+  color: var(--fg-secondary);
+}
+
+.daily-week {
+  margin-top: 8px;
+}
+
+.daily-card .link-button {
+  display: inline-block;
+  margin-top: 16px;
+  font: var(--text-guided-meta);
+}
+
+/* Section 4's paragraph lands under everything authored; the block style is chat.css's .guided-model. */
+.daily-model {
+  margin-top: 16px;
+}
+
+/* Reduced motion: the fades and their delay go to zero. The bars stop here too, since this file loads after guided.css. */
+@media (prefers-reduced-motion: reduce) {
+  .daily-word,
+  .daily-clause {
+    animation-duration: 0.001ms;
+    animation-delay: 0ms;
+  }
+
+  .daily-bars rect {
+    animation: none;
+  }
+}

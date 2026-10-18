@@ -30,6 +30,7 @@ import { Guided } from "./guided/screens/Guided";
 import { ConnectScreen } from "./guided/ConnectScreen";
 import { FishyFlow } from "./guided/FishyFlow";
 import { CoverageRoute } from "./guided/screens/CoverageScreen";
+import { WeekRoute } from "./daily/WeekScreen";
 import { FishyContext } from "./guided/fishy/controller";
 import { useFishy } from "./guided/fishy/useFishy";
 import { loadWatchMemory, saveWatchMemory } from "./watch/memory";
@@ -550,6 +551,24 @@ export default function App() {
     );
   }
 
+  // DAILY region: "Your week" draws its own shell and strip, as the coverage screen does (DESIGN-DAILY section 3).
+  if (router.route.name === "week") {
+    return (
+      <AiConnectContext.Provider value={connect}>
+      <AppContext.Provider value={value}>
+      <WatchControllerContext.Provider value={watch}>
+      <FishyContext.Provider value={fishy}>
+        <GradientDefs />
+        <ScreenErrorBoundary resetKey="week" onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
+          <WeekRoute />
+        </ScreenErrorBoundary>
+      </FishyContext.Provider>
+      </WatchControllerContext.Provider>
+      </AppContext.Provider>
+      </AiConnectContext.Provider>
+    );
+  }
+
   // Chat is listed while a remote provider is chosen but not yet connected, so the way to connect stays reachable.
   const { provider } = settings.explainer;
   const showChat = aiUsable || (aiEnabled && (provider === "chatgpt" || provider === "claude_plan"));
@@ -586,7 +605,7 @@ export default function App() {
                 onRescan={() => void scan.start()}
                 onSettings={() => router.navigate({ name: "settings" })}
               >
-                <Screen launchKey={launchKey} guided={guided} onResetMemory={() => saveMemory(EMPTY_GUIDED_MEMORY)} />
+                <Screen launchKey={launchKey} guided={guided} onResetMemory={() => { saveMemory(EMPTY_GUIDED_MEMORY); void adapters.daily.clear().catch(() => undefined); }} />
               </ScreenErrorBoundary>
             )}
           </div>
@@ -728,6 +747,8 @@ function RouteToolbar({ route }: { route: Route }) {
       return null;
     case "coverage":
       return null;
+    case "week":
+      return null;
   }
 }
 
@@ -851,6 +872,8 @@ function screenFor(route: Route, guided: GuidedController, onResetMemory: () => 
     case "fishy":
       return null;
     case "coverage":
+      return null;
+    case "week":
       return null;
   }
 }

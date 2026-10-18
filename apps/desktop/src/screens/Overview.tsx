@@ -1,6 +1,8 @@
 import type { Finding, Prioritisation, RuleId, ScanReport, UnknownReason } from "@talos/core";
-import { acceptedFailing } from "@talos/core";
+import { acceptedFailing, buildGuidedPlan } from "@talos/core";
 import { AiCard, useAiCardFlow } from "../components/AiCard";
+import { DailyCard } from "../daily/DailyCard";
+import { useDaily } from "../daily/useDaily";
 import { FindingCard } from "../components/FindingCard";
 import { FixFlow } from "../components/FixSheet";
 import { PermissionCard } from "../components/PermissionCard";
@@ -179,10 +181,15 @@ function OverviewBody({
     { label: "Couldn't check", count: unknown.length },
   ];
   const { score } = report;
+  // The daily card (DESIGN-DAILY section 3): before the score card, spanning the row, drawn from the first row ever.
+  const { router, gate, settings, guidedMemory } = useApp();
+  const daily = useDaily();
+  const plan = buildGuidedPlan(report, { freeFixes: gate.freeFixes, licensed: gate.licensed }, settings.profile, guidedMemory, new Date().toISOString());
 
   return (
     <div className="screen overview">
       <div className="expert-grid">
+        {daily.reading !== null && <DailyCard size="card" reading={daily.reading} doc={daily.doc} plan={plan} report={report} onWeek={() => router.navigate({ name: "week", returnTo: { name: "overview" } })} />}
         {score.value === null || score.grade === null ? (
           <section className="card score-card" aria-labelledby="no-score">
             <h2 id="no-score">Nothing could be checked</h2>

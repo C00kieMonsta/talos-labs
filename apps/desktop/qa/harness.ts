@@ -36,10 +36,10 @@ export function parseArgs(argv: readonly string[], defaults: CliArgs): CliArgs {
   return { port, out: resolve(out) };
 }
 
-export type WalkName = "expert" | "guided" | "ai" | "watch" | "accept" | "chat";
-const WALK_NAMES: readonly WalkName[] = ["expert", "guided", "ai", "watch", "accept", "chat"];
+export type WalkName = "expert" | "guided" | "ai" | "watch" | "accept" | "chat" | "daily";
+const WALK_NAMES: readonly WalkName[] = ["expert", "guided", "ai", "watch", "accept", "chat", "daily"];
 
-/** `--only expert|guided|ai|watch|accept|chat` limits a script to one walk; absent, every walk runs. */
+/** `--only expert|guided|ai|watch|accept|chat|daily` limits a script to one walk; absent, every walk runs (`daily` is also the end of `guided`). */
 export function parseOnly(argv: readonly string[]): WalkName | null {
   const index = argv.indexOf("--only");
   const raw = index >= 0 ? argv[index + 1] : argv.find((arg) => arg.startsWith("--only="))?.slice("--only=".length);
@@ -947,6 +947,9 @@ export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Pro
     await primary(page, "Stop sharing it");
     await guidedTitle(page, "Your Mac has no backup");
     await primary(page, "Yes, show me where");
+    // TL-MAC-032 (AirDrop to everyone) is a deep-link step with no restart, so it sits after the backup and before the disk.
+    await guidedTitle(page, "Anyone nearby can send you files");
+    await primary(page, "Show me where");
     await guidedTitle(page, "Your disk is not locked");
     await primary(page, "Show me where");
     // The batch's recheck of the updates area clears 010 on this fixture, so the update step may already be gone.
@@ -1014,6 +1017,7 @@ export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Pro
     await heading(page, "Settings");
     await page.getByRole("switch", { name: "Start on the guided check-up" }).waitFor({ timeout: STEP_TIMEOUT });
   });
+  await walkDaily(page, baseUrl, visit);
 }
 
 /** The Settings pill and the Disconnect button per seeded ChatGPT state (DESIGN-AI.md section 5). */
@@ -2496,7 +2500,9 @@ async function assertChatScreen(page: Page, options: { primaries?: number; calls
   if ((await page.locator(".chat-composer .button-primary").count()) !== 0) throw new Error("the composer draws a primary");
   const models = page.locator(".guided-model");
   for (let i = 0; i < (await models.count()); i += 1) {
-    if ((await models.nth(i).locator(".chat-badge").count()) !== 1) throw new Error(`model block ${i} has no badge`);
+    // A block still waiting for its first word has no text to label, so it has no badge yet.
+    const empty = ((await models.nth(i).locator(".model-text").textContent()) ?? "").length === 0;
+    if ((await models.nth(i).locator(".chat-badge").count()) !== (empty ? 0 : 1)) throw new Error(`model block ${i} ${empty ? "has a badge before its first word" : "has no badge"}`);
   }
   // The licence key and passphrase form errors inside a card are the two assertive exceptions (DESIGN-CHAT-UI "Anatomy").
   const live = page.locator('[aria-live]:not([aria-live="off"]), [role="status"], [role="log"], [role="alert"]:not(.chat-card .notice)');
@@ -2524,6 +2530,59 @@ async function assertChatScreen(page: Page, options: { primaries?: number; calls
 async function modelReady(page: Page, badge: string = CHATGPT_BADGE): Promise<void> {
   await page.locator(".guided-model .chat-badge").filter({ hasText: badge }).last().waitFor({ timeout: STEP_TIMEOUT });
   await page.locator(".guided-model .caret").waitFor({ state: "detached", timeout: STEP_TIMEOUT });
+}
+
+/** What one evaluate reads right after Enter, with no waitFor (the first-paint invariants 1 and 2). */
+interface FirstFrame {
+  readonly persons: number;
+  readonly carets: number;
+  readonly writing: string | null;
+  readonly stop: boolean;
+  readonly dataWriting: string | null;
+  readonly breathe: string;
+  readonly opening: boolean;
+}
+
+async function firstFrame(page: Page): Promise<FirstFrame> {
+  // Inline arrows only: tsx names a const function and the page has no __name helper.
+  return page.evaluate(() => {
+    const band = document.querySelector('[data-testid="hero-spiral"]');
+    const svg = band?.querySelector("svg") ?? null;
+    const exchange = document.querySelector(".chat .chat-exchange");
+    return {
+      persons: document.querySelectorAll(".chat-person").length,
+      carets: document.querySelectorAll(".guided-model .caret").length,
+      writing: document.querySelector(".guided-model p.chat-meta.chat-writing")?.textContent ?? null,
+      stop: [...document.querySelectorAll(".chat-composer button")].some((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === "Stop"),
+      dataWriting: band?.getAttribute("data-writing") ?? null,
+      breathe: svg === null ? "none" : getComputedStyle(svg).animationName,
+      opening: exchange?.firstElementChild?.matches('.chat-app[data-label="opening"]') === true,
+    };
+  });
+}
+
+/** The bubble, the block with its caret, the visible Writing line, Stop, the breath and the opening at the top, all in the same frame. */
+function assertFirstFrame(frame: FirstFrame): void {
+  if (frame.persons !== 1) throw new Error(`expected the person's bubble in the first frame, found ${frame.persons}`);
+  if (frame.carets !== 1) throw new Error(`expected one caret in the first frame, found ${frame.carets}`);
+  if (frame.writing !== "Writing") throw new Error(`the Writing line is missing in the first frame (${String(frame.writing)})`);
+  if (!frame.stop) throw new Error("Stop is missing in the first frame");
+  if (frame.dataWriting !== "true") throw new Error("the spiral's writing flag is not up in the first frame");
+  if (frame.breathe !== "spiral-breathe") throw new Error(`the spiral does not breathe in the first frame (${frame.breathe})`);
+  if (!frame.opening) throw new Error("the opening is not the first exchange");
+}
+
+/** After a detour and back mid-turn (D2): the opening first; the person turn kept, read "Stopped when you left." with "Send again"; no block, no Stop. */
+async function assertRoundTrip(page: Page, question: string): Promise<void> {
+  if (!(await firstFrame(page)).opening) throw new Error("the opening is not the first exchange after the round trip");
+  const persons = page.locator(".chat-person");
+  if ((await persons.count()) !== 1) throw new Error(`expected the one person turn after the round trip, found ${await persons.count()}`);
+  if ((await persons.first().textContent())?.trim() !== question) throw new Error("the person turn lost its words over the round trip");
+  if ((await page.locator(".chat-person-turn p.chat-meta.chat-person-meta").filter({ hasText: /^Stopped when you left\.$/ }).count()) !== 1) throw new Error("the turn left mid-flight does not read the detour line");
+  if ((await page.locator(".chat-person-turn p.chat-meta.chat-person-meta").filter({ hasText: /^Stopped\.$/ }).count()) !== 0) throw new Error("the detour was pinned on the person as Stopped.");
+  await page.locator(".chat-person-turn button.chat-chip").filter({ hasText: /^Send again$/ }).waitFor({ timeout: STEP_TIMEOUT });
+  if ((await page.locator(".guided-model").count()) !== 0) throw new Error("a model block survived the round trip");
+  if ((await page.locator(".chat-composer").getByRole("button", { name: "Stop" }).count()) !== 0) throw new Error("Stop survived the round trip");
 }
 
 /** The chat home (docs/DESIGN-CHAT.md section 8, docs/DESIGN-CHAT-UI.md section 7), light and dark, both sizes, axe on all. */
@@ -2641,8 +2700,10 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await opening(`${C_LICENSED}&fix_delay=60000`);
     await chip(page, "Fix what you can");
     await card(page, "batch").getByRole("button", { name: "Fix these for me" }).click();
-    await page.locator('.chat-activity-row[data-state="running"]').waitFor({ timeout: STEP_TIMEOUT });
-    const word = (await page.locator('.chat-activity-row[data-state="running"] .activity-word').textContent())?.trim();
+    // The preparing row runs for a moment first, so the wait is on the fixing row.
+    const running = page.locator('.chat-activity-row[data-state="running"][data-activity="fixing"]');
+    await running.waitFor({ timeout: STEP_TIMEOUT });
+    const word = (await running.locator(".activity-word").textContent())?.trim();
     if (word !== "your password") throw new Error(`the running row reads "${word}"`);
     await assertChatScreen(page, { primaries: 0, calls: 0 });
   });
@@ -2714,11 +2775,12 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertChatScreen(page, { primaries: 0, calls: 0 });
   });
   await visit({ name: "chat-model-waiting", volatile: true }, async () => {
-    // The caret alone and the badge from the first moment; Stop in the Send slot; one call.
-    await opening(`${C}&chat_first_partial=60000`);
+    // Invariants 1 and 2, read in one evaluate right after Enter with no waitFor; no badge until the first word; no new card; one call.
+    // Real pace: at pace=0 the still-waiting timer is 0 ms and its line would replace the Writing line before the read.
+    await opening(`${C}&chat_first_partial=60000`, { paced: true });
     await sendText(page, "Why does the disk matter?");
-    await page.locator(".guided-model .caret").waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".chat-composer").getByRole("button", { name: "Stop" }).waitFor({ timeout: STEP_TIMEOUT });
+    assertFirstFrame(await firstFrame(page));
+    if ((await page.locator(".guided-model .chat-badge").count()) !== 0) throw new Error("the badge was drawn before the first word");
     if ((await page.locator(".chat-card").count()) !== 1) throw new Error("a card appeared before the stream completed");
     await assertChatScreen(page, { calls: 1 });
   });
@@ -2735,9 +2797,71 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await page.locator(".chat").getByText(CHAT_STILL_WAITING, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await assertChatScreen(page, { calls: 1 });
   });
+  await visit({ name: "chat-still-waiting-paced", volatile: true }, async () => {
+    // Invariant 5 at the real pace: the Writing line and no still-waiting line at 7 s, the line in place of it at 8.5 s, gone once the first word lands at 9 s.
+    await opening(`${C}&chat_first_partial=9000`, { paced: true });
+    await sendText(page, "Why does the disk matter?");
+    const sentAt = Date.now();
+    const line = page.locator(".chat").getByText(CHAT_STILL_WAITING, { exact: true });
+    const writing = page.locator(".guided-model p.chat-meta.chat-writing");
+    await page.waitForTimeout(Math.max(0, 7000 - (Date.now() - sentAt)));
+    if ((await line.count()) !== 0) throw new Error("the still-waiting line appeared before eight seconds");
+    if ((await writing.count()) !== 1) throw new Error("the Writing line is missing while the first word is awaited");
+    await page.waitForTimeout(Math.max(0, 8500 - (Date.now() - sentAt)));
+    if ((await line.count()) !== 1) throw new Error("the still-waiting line is missing at 8.5 s");
+    if ((await writing.count()) !== 0) throw new Error("the Writing line survived the still-waiting line");
+    await page.waitForFunction(() => (document.querySelector(".guided-model .model-text")?.textContent ?? "").length > 0, undefined, { timeout: STEP_TIMEOUT });
+    if ((await line.count()) !== 0) throw new Error("the still-waiting line survived the first partial");
+    if ((await writing.count()) !== 0) throw new Error("the Writing line survived the first partial");
+    await assertChatScreen(page, { calls: 1 });
+  });
+  await visit({ name: "chat-check-again-opening" }, async () => {
+    // Invariant 3: "Check again" rescans; the new chat opens with the opening first, no person turn and no call.
+    await opening(`reset=1&fixture=hardened&onboarded=1&delay=0&provider=chatgpt&ai=available&memory=${stored}`);
+    await page.locator(".guided-shell .chat").evaluate((el) => el.setAttribute("data-qa-old", "1"));
+    await chip(page, "Check again");
+    await page.waitForFunction(() => document.querySelector(".guided-shell .chat") !== null && !document.querySelector(".guided-shell .chat")!.hasAttribute("data-qa-old"), undefined, { timeout: STEP_TIMEOUT });
+    await page.locator(".chat-headline").filter({ hasText: "Nothing needs fixing." }).waitFor({ timeout: STEP_TIMEOUT });
+    if (!(await firstFrame(page)).opening) throw new Error("the opening is not the first exchange after Check again");
+    if ((await page.locator(".chat-person").count()) !== 0) throw new Error("a person turn survived Check again");
+    await assertChatScreen(page, { primaries: 0, calls: 0 });
+  });
+  await visit({ name: "chat-continue-opening" }, async () => {
+    // Invariant 3 on a relaunch: the opening is the first exchange and the resumed step's card follows it.
+    await opening(`${C}&continue=guided`);
+    if (!(await firstFrame(page)).opening) throw new Error("the opening is not the first exchange after a relaunch");
+    if ((await page.locator(".chat .chat-exchange").first().locator(".chat-card").count()) < 1) throw new Error("no card follows the opening after a relaunch");
+    await assertChatScreen(page, { calls: 0 });
+  });
+  await visit({ name: "chat-details-round-trip", volatile: true }, async () => {
+    // D2: Details mid-turn and back through the sidebar: the transcript survives, the turn reads the detour line, the one call stays recorded.
+    await opening(`${C}&chat_first_partial=60000`);
+    await sendText(page, "Why does the disk matter?");
+    await page.locator(".guided-model .caret").waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".guided-strip-link").filter({ hasText: /^Details$/ }).click();
+    await heading(page, "Overview");
+    await nav(page, "Chat");
+    await page.locator(".guided-shell .chat").waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".chat-headline").first().waitFor({ timeout: STEP_TIMEOUT });
+    await assertRoundTrip(page, "Why does the disk matter?");
+    await assertChatScreen(page, { calls: 1 });
+  });
+  await visit({ name: "chat-step-by-step-round-trip", volatile: true }, async () => {
+    // D2: "Step by step" mid-turn and "Chat" back: the same survival.
+    await opening(`${C}&chat_first_partial=60000`);
+    await sendText(page, "Why does the disk matter?");
+    await page.locator(".guided-model .caret").waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".guided-strip-link").filter({ hasText: /^Step by step$/ }).click();
+    await page.locator(".guided-progress").waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".guided-strip-link").filter({ hasText: /^Chat$/ }).click();
+    await page.locator(".guided-shell .chat").waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".chat-headline").first().waitFor({ timeout: STEP_TIMEOUT });
+    await assertRoundTrip(page, "Why does the disk matter?");
+    await assertChatScreen(page, { calls: 1 });
+  });
   await visit({ name: "chat-model-cards" }, async () => {
-    // The demo streams one word every 40 ms: the block must grow through at least five lengths, the badge there from the first sample.
-    await opening(`${C}&chat_reply=disk`);
+    // The demo streams one word every 40 ms at the real pace (pace=0 turns motion off, which coalesces partials at 400 ms): at least twelve lengths, the badge on every sample with text.
+    await opening(`${C}&chat_reply=disk`, { paced: true });
     await sendText(page, "Why does the disk matter?");
     await page.locator(".guided-model .caret").waitFor({ timeout: STEP_TIMEOUT });
     // Inline arrows only: tsx names a const function and the page has no __name helper.
@@ -2751,8 +2875,9 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
             const blocks = document.querySelectorAll(".guided-model");
             const block = blocks[blocks.length - 1];
             if (block === undefined) return;
-            lengths.push(block.querySelector(".model-text")?.textContent?.length ?? 0);
-            if (block.querySelector(".chat-badge") !== null) badges += 1;
+            const length = block.querySelector(".model-text")?.textContent?.length ?? 0;
+            lengths.push(length);
+            if (length > 0 && block.querySelector(".chat-badge") !== null) badges += 1;
             if (block.querySelector(".caret") === null || Date.now() - started > limit) {
               clearInterval(timer);
               done({ lengths, badges });
@@ -2762,8 +2887,9 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
       STEP_TIMEOUT,
     );
     const distinct = new Set(stream.lengths).size;
-    if (distinct < 5) throw new Error(`the reply streamed through ${distinct} distinct lengths, expected at least five`);
-    if (stream.badges !== stream.lengths.length) throw new Error("the badge was missing on a sample while the reply streamed");
+    if (distinct < 12) throw new Error(`the reply streamed through ${distinct} distinct lengths, expected at least twelve`);
+    const samplesWithText = stream.lengths.filter((n) => n > 0).length;
+    if (stream.badges !== samplesWithText) throw new Error("the badge was missing on a sample with text while the reply streamed");
     await modelReady(page);
     await page.locator(".guided-model + .chat-card, .guided-model ~ .chat-card").first().waitFor({ timeout: STEP_TIMEOUT });
     // The disk reply is two paragraphs; each is its own p of text nodes.
@@ -2877,10 +3003,12 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   await visit({ name: "chat-apple-derived-row" }, async () => {
     // On this Mac answers in the ask shape: relatedRuleIds draw a "Details:" row under the block, never a live card (seamless chat pass).
     const apple = encodeURIComponent(JSON.stringify({ version: 1, aiLastAvailable: { provider: "apple", at: new Date().toISOString() } }));
-    await opening(`reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=apple&ai=available&chat_reply=cannot&memory=${apple}`);
-    await sendText(page, "Why can't you fix that one?");
+    // too_many names three failing ids: the live disk card covers one, the other two land as rows; a passing id would draw nothing.
+    await opening(`reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=apple&ai=available&chat_reply=too_many&memory=${apple}`);
+    await sendText(page, "What else is worth doing?");
     await modelReady(page, APPLE_BADGE);
     await page.locator(".guided-model ~ .chat-row").filter({ hasText: /^Details: / }).first().waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".chat-row").filter({ hasText: "Your disk is not locked" }).count()) !== 0) throw new Error("a row repeated the live disk card");
     if ((await page.locator(".chat-card").count()) !== 1) throw new Error("the on-device reply landed a live card from relatedRuleIds");
     await assertChatScreen(page, { calls: 1 });
   });
@@ -3095,6 +3223,190 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertCentred(1512);
     await opening(C);
     await assertCentred(1512);
+    await assertChatScreen(page, { calls: 0 });
   });
   await page.setViewportSize(SIZES[0] ?? { width: 1100, height: 760 });
+}
+
+/** The WebKit pass (qa/webkit.ts): the chat opening and the first frame after Enter, read the way walkChat reads them. */
+export async function walkChatWebKit(page: Page, baseUrl: string, visit: Visit): Promise<void> {
+  const stored = encodeURIComponent(JSON.stringify({ version: 1, aiLastAvailable: { provider: "chatgpt", at: new Date().toISOString() } }));
+  const C = `reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=chatgpt&ai=available&memory=${stored}`;
+  const opening = async (query: string, options: { paced?: boolean } = {}) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(`${baseUrl}/?${query}${options.paced === true ? "" : "&pace=0"}`);
+    await page.locator(".guided-shell .chat").waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".chat-headline").first().waitFor({ timeout: STEP_TIMEOUT });
+  };
+  await visit({ name: "chat-opening-webkit" }, async () => {
+    await opening(C);
+    await page.locator(".chat-headline").filter({ hasText: /I found \d+ things to fix\./ }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".chat .guided-urgent").filter({ hasText: "One of these is urgent." }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".guided-model").count()) !== 0) throw new Error("the opening draws a model block with no brief on disk");
+    if ((await page.locator("button.chat-chip").count()) !== 4) throw new Error(`expected four chips on the urgent opening, found ${await page.locator("button.chat-chip").count()}`);
+    if (!(await firstFrame(page)).opening) throw new Error("the opening is not the first exchange");
+    await assertChatScreen(page, { calls: 0 });
+  });
+  await visit({ name: "chat-model-waiting-webkit", volatile: true }, async () => {
+    // Real pace, as chat-model-waiting: at pace=0 the still-waiting line would replace the Writing line before the read.
+    await opening(`${C}&chat_first_partial=60000`, { paced: true });
+    await sendText(page, "Why does the disk matter?");
+    assertFirstFrame(await firstFrame(page));
+    if ((await page.locator(".guided-model .chat-badge").count()) !== 0) throw new Error("the badge was drawn before the first word");
+    await assertChatScreen(page, { calls: 1 });
+  });
+}
+
+/* DAILY region: the daily reading on the plan screen, the Overview and "Your week" (docs/DESIGN-DAILY.md section 8). */
+
+/** The daily base: a live, licensed, enabled, calm demo watch, the day pinned so the seeds and the rows are stable. */
+const DAILY_BASE = "reset=1&fixture=dev-machine&onboarded=1&delay=0&pace=0&licensed=1&today=2026-10-17";
+const SCORE_ON_WORD_LINE = /\d+, (Good|Fair|Poor|At risk)/;
+
+/** The word line (the plan line or the card's) carries the icon and the word, never a digit in the word nor the score on the line. */
+async function assertDailyWord(page: Page, selector: string, word: string, clause?: string): Promise<void> {
+  const line = page.locator(selector).first();
+  await line.waitFor({ timeout: STEP_TIMEOUT });
+  if ((await line.locator("svg").count()) === 0) throw new Error(`${selector} has no icon`);
+  const text = (await line.locator("span.daily-word").textContent()) ?? "";
+  if (text !== word) throw new Error(`${selector} reads "${text}", expected "${word}"`);
+  if (/\d/.test(text)) throw new Error(`the daily word carries a digit: "${text}"`);
+  const whole = (await line.textContent()) ?? "";
+  if (SCORE_ON_WORD_LINE.test(whole)) throw new Error(`the score sits on the word line: "${whole}"`);
+  if (clause !== undefined) {
+    const got = (await line.locator("span.daily-clause").textContent()) ?? "";
+    if (got !== clause) throw new Error(`the clause reads "${got}", expected "${clause}"`);
+  }
+}
+
+/** The week screen: the strip title, the full card, no primary, at most one link. */
+async function assertWeekScreen(page: Page): Promise<void> {
+  await page.locator(".guided-strip-title").filter({ hasText: "Your week" }).waitFor({ timeout: STEP_TIMEOUT });
+  await page.locator(".guided .daily-card").waitFor({ timeout: STEP_TIMEOUT });
+  const primaries = await page.locator(".guided .button-primary").count();
+  if (primaries !== 0) throw new Error(`the week screen has ${primaries} primary button(s)`);
+  const links = await page.locator(".guided .guided-link").count();
+  if (links > 1) throw new Error(`the week screen has ${links} guided links`);
+  const bars = await page.locator(".guided .daily-card svg.daily-bars").count();
+  if (bars !== 2) throw new Error(`expected the week and month bars, found ${bars}`);
+  if ((await page.locator(".guided .daily-card li.daily-day-row").count()) === 0) throw new Error("the week screen has no day rows");
+}
+
+/** The expert home with the daily card first in the grid, then "Your week". */
+async function openWeek(page: Page): Promise<void> {
+  await heading(page, "Overview");
+  await page.getByRole("button", { name: "Run check-up" }).click();
+  await page.locator(".expert-grid .daily-card").waitFor({ timeout: STEP_TIMEOUT });
+  await page.locator(".daily-card button.link-button").filter({ hasText: "Your week" }).click();
+  await assertWeekScreen(page);
+}
+
+export async function walkDaily(page: Page, baseUrl: string, visit: Visit): Promise<void> {
+  const goto = async (query: string, options: { reducedMotion?: boolean } = {}) => {
+    await page.emulateMedia({ reducedMotion: options.reducedMotion === true ? "reduce" : "no-preference" });
+    // The query overrides the base (demo-boot reads the first value of a repeated param, so a second fixture= would be ignored).
+    const params = new URLSearchParams(DAILY_BASE);
+    for (const [key, value] of new URLSearchParams(query)) params.set(key, value);
+    await page.goto(`${baseUrl}/?${params.toString()}`);
+  };
+  const plan = async (query: string) => {
+    await goto(query);
+    // Licensed, the plan counts every fix: "I found 8 things to fix." on the dev machine.
+    await guidedTitle(page, /^I found \d+ things to fix\.$/);
+    await assertGuidedScreen(page);
+  };
+
+  await visit({ name: "daily-plan-calm" }, async () => {
+    await plan("");
+    await assertDailyWord(page, ".guided p.guided-daily", "Calm.", "Day 30 of nothing changed.");
+    const calls = await demoCalls(page);
+    const landings = calls.filter((c) => c.kind === "dailyRecordLanding").length;
+    const scores = calls.filter((c) => c.kind === "dailyRecordScore").length;
+    if (landings !== 1) throw new Error(`expected one dailyRecordLanding, found ${landings}`);
+    if (scores !== 1) throw new Error(`expected one dailyRecordScore, found ${scores}`);
+  });
+  await visit({ name: "daily-plan-look" }, async () => {
+    await plan("watch=look");
+    await assertDailyWord(page, ".guided p.guided-daily", "Worth a look.", "One thing to look at.");
+  });
+  await visit({ name: "daily-plan-act" }, async () => {
+    await plan("watch=act");
+    if ((await page.locator(".guided-daily").count()) !== 0) throw new Error("the plan line is drawn on an act-now day");
+  });
+  await visit({ name: "daily-plan-checked" }, async () => {
+    await plan("daily=checked");
+    await assertDailyWord(page, ".guided p.guided-daily", "Checked.", "The watch didn't run.");
+  });
+  await visit({ name: "daily-plan-none" }, async () => {
+    await plan("daily=none");
+    if ((await page.locator(".guided-daily").count()) !== 0) throw new Error("the plan line is drawn with no daily row");
+  });
+  await visit({ name: "daily-overview-calm" }, async () => {
+    await goto("guided=0");
+    await heading(page, "Overview");
+    await page.getByRole("button", { name: "Run check-up" }).click();
+    await page.locator(".expert-grid .daily-card").waitFor({ timeout: STEP_TIMEOUT });
+    const first = await page.locator(".expert-grid > *").first().getAttribute("class");
+    if (!(first ?? "").includes("daily-card")) throw new Error(`the grid starts with "${first}", not the daily card`);
+    const second = await page.locator(".expert-grid > *").nth(1).getAttribute("class");
+    if (!(second ?? "").includes("score-card")) throw new Error(`the score card is not second in the grid: "${second}"`);
+    await assertDailyWord(page, ".daily-card .daily-word-line", "Calm.");
+    if ((await page.locator(".daily-card button.link-button").filter({ hasText: "Your week" }).count()) !== 1) throw new Error("the Overview card has no Your week link");
+  });
+  await visit({ name: "daily-week-calm" }, async () => {
+    await goto("guided=0");
+    await openWeek(page);
+    await assertDailyWord(page, ".daily-card .daily-word-line", "Calm.", "Day 30 of nothing changed.");
+    if ((await page.locator(".guided .guided-link").count()) !== 0) throw new Error("a calm week shows a link");
+  });
+  // After the shot: the strip's Back returns to the Overview.
+  await page.locator(".guided-strip-link").filter({ hasText: "Back" }).click();
+  await heading(page, "Overview");
+  await visit({ name: "daily-week-fix" }, async () => {
+    await goto("daily=fix&guided=0");
+    await openWeek(page);
+    await assertDailyWord(page, ".daily-card .daily-word-line", "Calm.");
+    await page.locator(".daily-day-row").filter({ hasText: "1 thing got fixed" }).waitFor({ timeout: STEP_TIMEOUT });
+  });
+  // daily-week-fix-reading: DESIGN-DAILY section 4 (the model paragraph and daily_reading=1) is not built; skipped.
+  await visit({ name: "daily-week-act" }, async () => {
+    await goto("daily=act&watch=act&guided=0");
+    await openWeek(page);
+    await assertDailyWord(page, ".daily-card .daily-word-line", "Act now.");
+    const cue = await page.locator(".guided .daily-card[data-daily='act']").count();
+    if (cue !== 1) throw new Error("the act week has no cue bar");
+    const showMe = page.locator(".guided .guided-link").filter({ hasText: "Show me" });
+    if ((await showMe.count()) !== 1) throw new Error("the act week has no Show me link");
+  });
+  await visit({ name: "daily-week-fog" }, async () => {
+    // Every landing scores the dev machine, which would clear the fog; the unreadable fixture lands unscored and keeps it.
+    await goto("daily=fog&fixture=all-unavailable&guided=0");
+    await openWeek(page);
+    await assertDailyWord(page, ".daily-card .daily-word-line", "Couldn't check.", "Nothing I could read today.");
+    await page.locator(".daily-card .daily-fog").filter({ hasText: /^I couldn't check \d+ areas\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    // An unscored check-up has no held line: "0 of n held" and "No check-up today." would both be false.
+    if ((await page.locator(".daily-card .daily-held").count()) !== 0) throw new Error("the held line is drawn on an unscored check-up");
+  });
+  await visit({ name: "daily-week-first" }, async () => {
+    await goto("daily=first&guided=0");
+    await openWeek(page);
+    await assertDailyWord(page, ".daily-card .daily-word-line", "Calm.", "First check-up.");
+    const bars = await page.locator(".guided .daily-card svg.daily-bars").first().locator("rect.daily-bar:not(.daily-bar-null)").count();
+    if (bars !== 1) throw new Error(`the first week draws ${bars} bars, expected one`);
+  });
+  await visit({ name: "daily-week-none" }, async () => {
+    await goto("daily=none&guided=0");
+    await heading(page, "Overview");
+    await page.getByRole("button", { name: "Run check-up" }).click();
+    await page.locator(".expert-grid .score-card").waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".daily-card").count()) !== 0) throw new Error("the daily card is drawn with no row");
+    const first = await page.locator(".expert-grid > *").first().getAttribute("class");
+    if (!(first ?? "").includes("score-card")) throw new Error(`the grid starts with "${first}", not the score card`);
+  });
+  await visit({ name: "daily-week-reduced-motion" }, async () => {
+    await goto("guided=0", { reducedMotion: true });
+    await openWeek(page);
+    const moving = await page.evaluate(() => Array.from(document.querySelectorAll(".daily-bars rect")).filter((rect) => getComputedStyle(rect).animationName !== "none" || getComputedStyle(rect).transform !== "none").length);
+    if (moving !== 0) throw new Error(`${moving} bar(s) still animate under reduced motion`);
+  });
 }

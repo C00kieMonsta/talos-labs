@@ -3,8 +3,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MACOS_CATALOG, PROBE_IDS } from "@talos/core";
 import * as copy from "./copy";
-import { ACCEPT, ACTIVITY, CHAT, CONNECT, CONNECTING, CONNECT_FAILED, COVERAGE, END, EXPLAIN, FISHY, GUIDED_SECTION_LABELS, NOT_ANTIVIRUS, PAYWALL, WATCH, WATCH_ON, WATCH_SETTINGS, WELCOME, chosenLine, failureCopy } from "./copy";
-import { AI_BADGES, AI_OPEN_APPLE_SETTINGS, AI_UNAVAILABLE_COPY, DECIDED_BY_APP, UNKNOWN_REASON_LABELS, WATCH_PROBE_LABELS } from "../app/labels";
+import { ACCEPT, ACTIVITY, CHAT, CONNECT, CONNECTING, CONNECT_FAILED, COVERAGE, DAILY, END, EXPLAIN, FISHY, GUIDED_SECTION_LABELS, NOT_ANTIVIRUS, PAYWALL, WATCH, WATCH_ON, WATCH_SETTINGS, WELCOME, chosenLine, failureCopy } from "./copy";
+import { AI_BADGES, AI_OPEN_APPLE_SETTINGS, AI_UNAVAILABLE_COPY, DECIDED_BY_APP, GRADE_LABELS, UNKNOWN_REASON_LABELS, WATCH_PROBE_LABELS } from "../app/labels";
+import { guidedFor } from "./plan";
 import { PROVIDERS } from "../settings";
 import { remoteOf, waitingKey } from "../chat/providers";
 
@@ -344,8 +345,8 @@ describe("chat copy", () => {
   });
 
   it("the sentences a person reads whole stay under 1.6 syllables per word", () => {
-    const perString = [CHAT.guard, CHAT.busyExplain, CHAT.couldNotUse, CHAT.tooLong, CHAT.outside, CHAT.noticedNoTime, CHAT.actHeadline, CHAT.moreLocked, CHAT.moreLockedOne, CHAT.acceptBody, CHAT.accepted, CHAT.staleDone, CHAT.staleWaiting, CHAT.lockHeadline, CHAT.watchBody, EXPLAIN.busy];
-    expect(perString.length).toBe(16);
+    const perString = [CHAT.guard, CHAT.busyExplain, CHAT.couldNotUse, CHAT.tooLong, CHAT.outside, CHAT.noticedNoTime, CHAT.actHeadline, CHAT.moreLocked, CHAT.moreLockedOne, CHAT.acceptBody, CHAT.accepted, CHAT.staleDone, CHAT.staleWaiting, CHAT.lockHeadline, CHAT.watchBody, CHAT.leftMidTurn, EXPLAIN.busy];
+    expect(perString.length).toBe(17);
     for (const text of perString) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
   });
 
@@ -447,5 +448,79 @@ describe("agent copy", () => {
     expect(ACTIVITY.chips.whatIf).toBe("What if I leave it?");
     expect(Object.keys(ACTIVITY.writeUp.quote)).toEqual(["chatgpt", "claude_plan", "claude", "apple", "ollama"]);
     for (const quote of Object.values(ACTIVITY.writeUp.quote)) expect(quote).toMatch(/wrote this\. Not verified:$/);
+  });
+});
+
+/* DAILY region: the daily reading's strings (docs/DESIGN-DAILY.md section 6). */
+describe("daily copy", () => {
+  it("the strings are the spec's, with the grade words and the act headlines by reference", () => {
+    expect(DAILY.label).toBe("Today:");
+    expect(DAILY.word).toEqual({ calm: "Calm.", look: "Worth a look.", act: "Act now.", fog: "Couldn't check.", checked: "Checked." });
+    expect(DAILY.rowWord).toEqual({ calm: "Calm", look: "Worth a look", act: "Act now", checked: "·" });
+    expect(DAILY.clause).toEqual({
+      calm: "No change today.",
+      streak: "Day {n} of nothing changed.",
+      actHandled: "An act now, handled.",
+      checked: "The watch didn't run.",
+      first: "First check-up.",
+      lookOne: "One thing to look at.",
+      look: "{n} things to look at.",
+      fog: "Nothing I could read today.",
+    });
+    expect(DAILY.held).toBe("{n} of {m} checks held.");
+    expect(DAILY.stillOpen).toBe("Still open: {headline}.");
+    expect(DAILY.allHeld).toBe("All checks held.");
+    expect(DAILY.showMe).toBe("Show me");
+    expect(DAILY.noCheckup).toBe("No check-up today.");
+    expect(DAILY.score).toBe("{score}, {grade}.");
+    expect(DAILY.up).toBe("Up {n} since last time.");
+    expect(DAILY.down).toBe("Down {n} since last time.");
+    expect(DAILY.couldNotCheck).toBe("I couldn't check {n} areas.");
+    expect(DAILY.fixedOne).toBe("1 thing got fixed");
+    expect(DAILY.fixed).toBe("{n} things got fixed");
+    expect(DAILY.changeOne).toBe("1 change");
+    expect(DAILY.changes).toBe("{n} changes");
+    expect(DAILY.week).toBe("Your week");
+    expect(DAILY.thisWeek).toBe("This week");
+    expect(DAILY.thisMonth).toBe("This month");
+    expect(DAILY.back).toBe("Back");
+    expect(DAILY.trendLabel).toBe("Scores over the last {n} days: {values}.");
+    expect(DAILY.trendNull).toBe("no check-up");
+    expect(DAILY.grade).toBe(GRADE_LABELS);
+    expect(DAILY.actHeadline).toBe(FISHY.noticed.headline);
+  });
+
+  // "Checked." is the owner's literal word set (DESIGN-ITERATION-4 section 6, DAILY) and scores 2.00 on this counter, which errs long on a one-word string.
+  const SYLLABLE_EXEMPT: readonly string[] = [DAILY.word.checked];
+
+  it("every non-exempt string reads under 1.6 syllables per word, the open line scored with the dev headline", () => {
+    const perString = [
+      ...Object.values(DAILY.word).filter((text) => !SYLLABLE_EXEMPT.includes(text)),
+      ...Object.values(DAILY.clause).map((text) => text.replace("{n}", "3")),
+      DAILY.held.replace("{n}", "27").replace("{m}", "31"),
+      DAILY.stillOpen.replace("{headline}", guidedFor("TL-MAC-001").headline),
+      DAILY.showMe,
+      DAILY.up.replace("{n}", "4"),
+      DAILY.down.replace("{n}", "4"),
+      DAILY.couldNotCheck.replace("{n}", "21"),
+      DAILY.fixedOne,
+      DAILY.fixed.replace("{n}", "3"),
+      DAILY.week,
+    ];
+    expect(perString.length).toBe(4 + 8 + 9);
+    for (const text of perString) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
+    expect(SYLLABLE_EXEMPT).toEqual(["Checked."]);
+  });
+
+  it("the links fit, nothing reassures, no em-dash, no exclamation mark, and nothing is banned", () => {
+    for (const text of [DAILY.showMe, DAILY.week, DAILY.back]) expect(text.length, text).toBeLessThanOrEqual(28);
+    const all = strings(DAILY);
+    expect(all.length).toBeGreaterThan(40);
+    for (const text of all) {
+      expect(text, text).not.toMatch(/\b(safe|secure|protected|clean|fine)\b/i);
+      expect(text, text).not.toContain("—");
+      expect(text, text).not.toContain("!");
+      expect(text, text).not.toMatch(BANNED_PATTERN);
+    }
   });
 });

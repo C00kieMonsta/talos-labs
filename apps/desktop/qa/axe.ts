@@ -1,12 +1,12 @@
 import { createRequire } from "node:module";
 import type { Page } from "playwright-core";
 import type { Visit } from "./harness";
-import { SCHEMES, SIZES, WARNINGS, ensureServer, launchChrome, parseArgs, parseOnly, settle, unrollPage, walk, walkAccept, walkAi, walkChat, walkGuided, walkWatch } from "./harness";
+import { SCHEMES, SIZES, WARNINGS, ensureServer, launchChrome, parseArgs, parseOnly, settle, unrollPage, walk, walkAccept, walkAi, walkChat, walkDaily, walkGuided, walkWatch } from "./harness";
 
 /**
  * Runs axe-core on every screen of the demo build and prints the violations as JSON.
  * Exits 1 when any violation is serious or critical.
- *   cd apps/desktop && pnpm exec tsx qa/axe.ts --port 1430 [--only expert|guided|ai|watch|accept|chat]
+ *   cd apps/desktop && pnpm exec tsx qa/axe.ts --port 1430 [--only expert|guided|ai|watch|accept|chat|daily]
  */
 
 const require = createRequire(import.meta.url);
@@ -79,6 +79,8 @@ async function main(): Promise<number> {
     if (only === null || only === "watch") await walkWatch(page, server.baseUrl, visit);
     if (only === null || only === "accept") await walkAccept(page, server.baseUrl, visit);
     if (only === null || only === "chat") await walkChat(page, server.baseUrl, visit);
+    // The daily shots are the end of the guided walk; this entry reaches them while that walk stops early.
+    if (only === "daily") await walkDaily(page, server.baseUrl, visit);
     await context.close();
   } finally {
     await browser.close();

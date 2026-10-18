@@ -5,6 +5,8 @@ import type {
   BatchOutcome,
   BatchPlan,
   Capabilities,
+  DailyHistory,
+  DailyPort,
   ExplainerPort,
   Finding,
   FixPlan,
@@ -21,7 +23,7 @@ import type {
   WatchPort,
   WatchState,
 } from "@talos/core";
-import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, EMPTY_WATCH_MEMORY, MACOS_CATALOG, SECTION_KEYS } from "@talos/core";
+import { DEV_MACHINE, EMPTY_DAILY_HISTORY, EMPTY_GUIDED_MEMORY, EMPTY_WATCH_MEMORY, MACOS_CATALOG, SECTION_KEYS } from "@talos/core";
 import type { Adapters } from "../adapters";
 import { DEFAULT_SETTINGS } from "../settings";
 import type { AppSettings } from "../settings";
@@ -88,6 +90,19 @@ export function fakeAdapters(overrides: Partial<Adapters> = {}, state: SystemSta
     createExplainer: vi.fn(async () => noExplainer),
     aiConnect: new NotOfferedConnect(),
     watch: fakeWatchPort(),
+    daily: fakeDailyPort(),
+    ...overrides,
+  };
+}
+
+/* DAILY region: an empty daily history whose every record resolves, so a screen with the card renders without a port. */
+export function fakeDailyPort(overrides: Partial<DailyPort> = {}): DailyPort {
+  return {
+    load: vi.fn(async (): Promise<DailyHistory> => EMPTY_DAILY_HISTORY),
+    recordLanding: vi.fn(async () => undefined),
+    recordScore: vi.fn(async () => undefined),
+    recordFix: vi.fn(async () => undefined),
+    clear: vi.fn(async () => undefined),
     ...overrides,
   };
 }

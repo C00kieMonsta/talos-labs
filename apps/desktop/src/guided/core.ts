@@ -1,5 +1,6 @@
 import type { GuidedMemory, GuidedPlan, GuidedStep, RuleId, ScanReport } from "@talos/core";
 import { buildGuidedPlan } from "@talos/core";
+import { recordDailyFix } from "../daily/record";
 import { lastReport } from "../scan/machine";
 import type { ScanController } from "../scan/useScan";
 import type { GuidedDeps, GuidedPhase, StepState } from "./state";
@@ -84,7 +85,8 @@ export function finalPlan(core: Core, plan: GuidedPlan): GuidedPlan {
   const { gate, settings } = core.deps;
   const fresh = buildGuidedPlan(report, { freeFixes: plan.freeFixes, licensed: gate.licensed }, settings.profile, core.memory, core.now());
   const extra = [...core.leftAlone].filter((r) => !fresh.leftAlone.includes(r) && !fresh.accepted.includes(r) && report.findings.some((f) => f.ruleId === r));
-  return { ...fresh, steps: plan.steps, leftAlone: [...fresh.leftAlone, ...extra], locked: plan.locked.length === 0 && gate.licensed ? [] : fresh.locked };
+  // The end screen keeps the check-up's reportId, so the chat finds its transcript on the way back.
+  return { ...fresh, reportId: plan.reportId, steps: plan.steps, leftAlone: [...fresh.leftAlone, ...extra], locked: plan.locked.length === 0 && gate.licensed ? [] : fresh.locked };
 }
 
 /** Opens step `index` of `plan`, or the end state past the last step. */
@@ -108,7 +110,10 @@ export function advance(core: Core, notice: string | null = null): void {
 }
 
 export function markFixed(core: Core, ruleIds: readonly RuleId[]): void {
-  for (const id of ruleIds) if (!core.fixed.includes(id)) core.fixed.push(id);
+  const added = ruleIds.filter((id) => !core.fixed.includes(id));
+  for (const id of added) core.fixed.push(id);
+  // The day's "fixed by the app" count; a failed write changes nothing on screen.
+  if (added.length > 0) void recordDailyFix(added.length);
 }
 
 /** Appends steps after the current plan (the walk-through's or the chat's); duplicates by id are dropped. */

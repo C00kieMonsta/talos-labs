@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-const FILES: [&str; 20] = [
+const FILES: [&str; 21] = [
     "src/ai/provider.rs",
     "src/ai/claude_code.rs",
     "src/ai/claude_stream.rs",
@@ -26,6 +26,7 @@ const FILES: [&str; 20] = [
     "src/watch/playbook.rs",
     "src/watch/notify.rs",
     "src/watch/settings.rs",
+    "src/daily.rs",
 ];
 
 #[test]

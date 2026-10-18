@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { DEV_MACHINE, MACOS_CATALOG, evaluate } from "@talos/core";
 import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY, loadSettings } from "../settings";
-import { bootDemo, CHAT_DIVIDER_AGO_MS, DEFAULT_CHAT_DEMO, DEFAULT_WATCH_DEMO, DEMO_CONTINUE_KEY, DEMO_GUIDED_MEMORY_KEY, DEMO_REMIND_RULE, DEMO_WATCH_MEMORY_KEY, parseDemoQuery, parseWatchDemoQuery, previousReportFor, seedSettings, withDemoReminder } from "./demo-boot";
+import { DEFAULT_DAILY_DEMO } from "../adapters/demo-daily";
+import { bootDemo, CHAT_DIVIDER_AGO_MS, DEFAULT_CHAT_DEMO, DEFAULT_WATCH_DEMO, DEMO_CONTINUE_KEY, DEMO_GUIDED_MEMORY_KEY, DEMO_REMIND_RULE, DEMO_WATCH_MEMORY_KEY, parseDailyDemoQuery, parseDemoQuery, parseWatchDemoQuery, previousReportFor, seedSettings, withDemoReminder } from "./demo-boot";
 
 afterEach(() => {
   localStorage.clear();
@@ -25,6 +26,7 @@ describe("parseDemoQuery", () => {
       watchDemo: DEFAULT_WATCH_DEMO,
       watchMemory: null,
       chatDemo: DEFAULT_CHAT_DEMO,
+      dailyDemo: DEFAULT_DAILY_DEMO,
     });
     expect(DEFAULT_WATCH_DEMO).toEqual({ watch: null, fishy: null, fishyGate: false, fishyWired: false, watchAi: null, ransomNote: false, licensed: false, watchReason: true, watchNext: true, watchFlip: null, watchFlipAfter: null, watchCheckDelay: null, coverage: null, watchOpenScreen: null });
   });
@@ -68,6 +70,7 @@ describe("parseDemoQuery", () => {
       watchDemo: { watch: "act", fishy: "remote", fishyGate: true, fishyWired: true, watchAi: "chatgpt", ransomNote: true, licensed: true, watchReason: false, watchNext: false, watchFlip: "act_now", watchFlipAfter: 250, watchCheckDelay: 600, coverage: null, watchOpenScreen: null },
       watchMemory: '{"version":1}',
       chatDemo: DEFAULT_CHAT_DEMO,
+      dailyDemo: DEFAULT_DAILY_DEMO,
     });
   });
 
@@ -343,5 +346,27 @@ describe("parseDemoQuery agent params", () => {
     expect(JSON.parse(localStorage.getItem(DEMO_GUIDED_MEMORY_KEY) ?? "{}").reminders[DEMO_REMIND_RULE]).toBeDefined();
     expect(window.__talosDemoChat).toEqual({ openWriteUp: true });
     delete window.__talosDemoChat;
+  });
+});
+
+/* DAILY region: ?daily= and ?today= (DESIGN-DAILY section 5, "Demo"). */
+describe("parseDailyDemoQuery", () => {
+  it("reads the seed and a real day key, and nothing else", () => {
+    expect(parseDailyDemoQuery(new URLSearchParams(""))).toEqual(DEFAULT_DAILY_DEMO);
+    for (const state of ["calm", "fix", "act", "fog", "first", "checked", "none"] as const) expect(parseDailyDemoQuery(new URLSearchParams(`daily=${state}`)).daily).toBe(state);
+    expect(parseDailyDemoQuery(new URLSearchParams("daily=storm&today=2026-02-30"))).toEqual(DEFAULT_DAILY_DEMO);
+    expect(parseDailyDemoQuery(new URLSearchParams("today=2026-10-17"))).toEqual({ daily: null, today: "2026-10-17" });
+    expect(parseDailyDemoQuery(new URLSearchParams("today=17/10/2026")).today).toBeNull();
+    // Section 4's params are not parsed yet.
+    expect(Object.keys(parseDailyDemoQuery(new URLSearchParams("daily_reading=1&daily_fail=timeout")))).toEqual(["daily", "today"]);
+  });
+
+  it("bootDemo pins the day on the window before the adapters are built", () => {
+    delete window.__talosDemoToday;
+    bootDemo("?reset=1&today=2026-10-17", localStorage);
+    expect(window.__talosDemoToday).toBe("2026-10-17");
+    delete window.__talosDemoToday;
+    bootDemo("?reset=1", localStorage);
+    expect(window.__talosDemoToday).toBeUndefined();
   });
 });

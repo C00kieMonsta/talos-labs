@@ -1,4 +1,5 @@
 import type {
+  DailyPort,
   ExplainerPort,
   FixPort,
   LicensePort,
@@ -9,6 +10,7 @@ import type {
   WatchPort,
 } from "@talos/core";
 import { MACOS_CATALOG } from "@talos/core";
+import { bindDailyPort, withDailyScore } from "../daily/record";
 import type { ExplainerSettings } from "../settings";
 import { LICENSE_PUBLIC_KEY_HEX } from "../license/public-key";
 import { REVOKED } from "../license/revoked";
@@ -27,6 +29,7 @@ import { OllamaExplainerAdapter } from "./ollama-explainer";
 import { openSettingsPane } from "./settings-pane";
 import { appRestart, TauriFixAdapter } from "./tauri-fix";
 import { TauriAiConnect } from "./tauri-ai-connect";
+import { TauriDailyAdapter } from "./tauri-daily";
 import { TauriSystemStateAdapter } from "./tauri-system-state";
 import { TauriWatchAdapter } from "./tauri-watch";
 
@@ -45,6 +48,7 @@ export { openSettingsPane } from "./settings-pane";
 export { TauriFixAdapter, appRestart } from "./tauri-fix";
 export { ScanError, TauriSystemStateAdapter, type ScanErrorKind } from "./tauri-system-state";
 export { TauriWatchAdapter, FORBIDDEN_WINDOW, type TauriWatchOptions, type WatchListenFn } from "./tauri-watch";
+export { TauriDailyAdapter } from "./tauri-daily";
 export type { ReportSource } from "./explainer-shared";
 
 export interface Adapters {
@@ -62,6 +66,8 @@ export interface Adapters {
   aiConnect: AiConnectPort;
   /** The menu bar watch; Rust owns the cycle, this sends ids and booleans. */
   watch: WatchPort;
+  /** daily.json: one row of counts per local day; Rust stamps the date (DESIGN-DAILY section 5). */
+  daily: DailyPort;
 }
 
 export interface ExplainerDeps {
@@ -94,7 +100,10 @@ export async function createExplainer(settings: ExplainerSettings, deps: Explain
 
 export function createAdapters(): Adapters {
   const secrets = new KeychainSecretStore();
-  const reports = new FileReportStore(MACOS_CATALOG);
+  const daily = new TauriDailyAdapter();
+  // landed() reaches the port through the registry; every successful saveLast records the day's score.
+  bindDailyPort(daily);
+  const reports = withDailyScore(new FileReportStore(MACOS_CATALOG), daily);
   const reportSource: ReportSource = () => reports.current();
   return {
     systemState: new TauriSystemStateAdapter(),
@@ -108,5 +117,6 @@ export function createAdapters(): Adapters {
     createExplainer: (settings) => createExplainer(settings, { secrets, reportSource }),
     aiConnect: new TauriAiConnect(),
     watch: new TauriWatchAdapter(),
+    daily,
   };
 }

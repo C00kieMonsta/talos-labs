@@ -1718,6 +1718,17 @@ pub fn run_once(app: &AppHandle, now: DateTime<Utc>) {
     ) else {
         return;
     };
+    // One daily row per kept cycle (docs/DESIGN-DAILY.md section 2); a discarded cycle writes none.
+    if let Some(dir) = dir.as_deref() {
+        let _ = crate::daily::record_cycle(
+            dir,
+            crate::daily::CycleInput {
+                rating: conclusion.rating,
+                changed: baseline.last_change_at != change_before,
+                unavailable: u32::try_from(compared.unavailable.len()).unwrap_or(u32::MAX),
+            },
+        );
+    }
     let unavailable = compared.unavailable.clone();
     *store.details.lock().unwrap_or_else(|p| p.into_inner()) = compared.details;
     *store.last_context.lock().unwrap_or_else(|p| p.into_inner()) = Some(context);

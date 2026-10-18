@@ -1,5 +1,6 @@
 import type { GuidedPlan, GuidedStep, RuleId, ScanReport } from "@talos/core";
 import { aiAvailableRecently, buildGuidedPlan, clearAcceptedThatPass, clearReminders, diffReports, dueFirst, reminderDue } from "@talos/core";
+import { recordDailyLanding } from "../daily/record";
 import { rulePasses } from "../scan/machine";
 import type { Core } from "./core";
 import { finalPlan, openStep, writeMemory } from "./core";
@@ -18,6 +19,8 @@ export function landed(core: Core, report: ScanReport): void {
   const now = core.now();
   const plan = buildGuidedPlan(report, { freeFixes: gate.freeFixes, licensed: gate.licensed }, settings.profile, core.memory, now);
   const diff = diffReports(core.previousReport, report, core.memory.pendingRestart);
+  /* DAILY region: one landing row per landed(), counts only (docs/DESIGN-DAILY.md section 2). */
+  recordDailyLanding(report, diff);
   const pendingRestart = core.memory.pendingRestart.filter((id) => !rulePasses(report, id));
   if (pendingRestart.length !== core.memory.pendingRestart.length) writeMemory(core, { pendingRestart });
   core.plannedReport = report;
@@ -75,15 +78,15 @@ export function rebuilt(core: Core, report: ScanReport): void {
   const asking = phase.kind === "step" && phase.state.kind === "ask_accept" ? phase.state.ruleIds.filter((id) => !fresh.accepted.includes(id)) : null;
   const askDone = asking !== null && asking.length === 0;
   const pinCurrent = phase.kind === "step" && ((phase.state.kind !== "idle" && phase.state.kind !== "question" && !askDone) || onPaywall);
-  const plan = mergePlan({ old: held, index, pinCurrent, fresh, report, extras: core.extras, leftAlone: core.leftAlone });
+  // A recheck keeps the check-up's reportId, which the chat keys its transcript and its opening on; a fresh check-up lands elsewhere with a new one.
+  const plan: GuidedPlan = { ...mergePlan({ old: held, index, pinCurrent, fresh, report, extras: core.extras, leftAlone: core.leftAlone }), reportId: old.reportId };
   core.ofFloor = Math.max(core.ofFloor, plan.steps.length);
   switch (phase.kind) {
     case "since":
       core.setPhase({ ...phase, plan });
       return;
     case "chat":
-      // The transcript is kept, and so is the plan's reportId, which the chat keys its opening on; a fresh check-up gets a new one.
-      core.setPhase({ ...phase, plan: { ...plan, reportId: old.reportId }, active: phase.active === null || plan.steps.some((s) => s.id === phase.active?.id) ? phase.active : null });
+      core.setPhase({ ...phase, plan, active: phase.active === null || plan.steps.some((s) => s.id === phase.active?.id) ? phase.active : null });
       return;
     case "plan":
       if (plan.steps.length === 0) core.setPhase({ kind: "end", plan: finalPlan(core, plan), fixed: [...core.fixed] });

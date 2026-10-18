@@ -1,0 +1,103 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import type { DailyHistory, WatchState } from "@talos/core";
+import { DEV_MACHINE, MACOS_CATALOG, calmRow, evaluate } from "@talos/core";
+import type { AppContextValue } from "../app/context";
+import { StatefulProvider, fakeAdapters, fakeContextValue, fakeDailyPort, fakeWatchState } from "../app/testing";
+import { DAILY } from "../guided/copy";
+import { FishyContext, INERT_FISHY } from "../guided/fishy/controller";
+import { INERT_WATCH, WatchControllerContext } from "../watch/watch-controller";
+import { WeekRoute, WeekScreen } from "./WeekScreen";
+
+afterEach(() => {
+  cleanup();
+  delete window.__talosDemoToday;
+});
+
+const NOW = "2026-10-17T10:00:00.000Z";
+const TODAY = "2026-10-17";
+const REPORT = evaluate(DEV_MACHINE, MACOS_CATALOG, { now: NOW, os: "macos" });
+const GATE = { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false };
+const LOOK_ITEM = { signalId: "sig.listener_new_ports" as const, kind: "listener" as const, severity: "high" as const, points: 6, change: "changed" as const, changedAt: NOW, gated: false, snoozedUntil: null, hasStartupEntry: false, isListener: true, actionIds: [], modelSentence: null, modelProvider: null };
+
+function week(): DailyHistory {
+  return {
+    version: 1,
+    days: [
+      calmRow("2026-10-11"),
+      calmRow("2026-10-12"),
+      calmRow("2026-10-13", { checkups: 0, score: null, grade: null }),
+      calmRow("2026-10-14", { fixedByApp: 1 }),
+      calmRow("2026-10-15"),
+      calmRow("2026-10-16", { cycles: 0 }),
+      calmRow(TODAY),
+    ],
+  };
+}
+
+function renderWeek(input: { history?: DailyHistory; watch?: WatchState | null; route?: boolean } = {}) {
+  window.__talosDemoToday = TODAY;
+  const daily = fakeDailyPort({ load: vi.fn(async () => input.history ?? week()) });
+  const base = fakeContextValue({ adapters: fakeAdapters({ daily }), license: { status: "none" }, gate: GATE, scanState: { kind: "idle", last: REPORT } });
+  const value: AppContextValue = { ...base, router: { ...base.router, route: input.route === true ? ({ name: "week", returnTo: { name: "overview" } } as never) : { name: "overview" } } };
+  const fishy = { ...INERT_FISHY, open: vi.fn() };
+  const watch = { ...INERT_WATCH, state: input.watch === undefined ? fakeWatchState() : input.watch };
+  const view = render(
+    createElement(StatefulProvider, { value }, createElement(WatchControllerContext.Provider, { value: watch }, createElement(FishyContext.Provider, { value: fishy }, input.route === true ? createElement(WeekRoute) : createElement(WeekScreen, { returnTo: { name: "overview" } })))),
+  );
+  return { ...view, value, fishy, daily };
+}
+
+describe("WeekScreen", () => {
+  it("draws the title, one Back strip link that calls router.back, the full card, no primary and no guided link on a calm day", async () => {
+    const { container, value } = renderWeek();
+    expect(container.querySelector(".guided-strip-title")?.textContent).toBe(DAILY.week);
+    await waitFor(() => expect(container.querySelector(".daily-card")).not.toBeNull());
+    const back = Array.from(container.querySelectorAll("button.guided-strip-link")).find((b) => b.textContent === DAILY.back) as HTMLButtonElement;
+    expect(back).toBeDefined();
+    fireEvent.click(back);
+    expect(value.router.back).toHaveBeenCalledTimes(1);
+    expect(container.querySelectorAll(".guided .button-primary").length).toBe(0);
+    expect(container.querySelectorAll(".guided .guided-link").length).toBe(0);
+    expect(container.querySelector(".daily-card")?.parentElement?.tagName).toBe("MAIN");
+    expect(container.querySelector("ul.daily-day-rows")).not.toBeNull();
+  });
+
+  it("the day rows read the date, the word, the score and the note; a day with no cycle shows the dot", async () => {
+    const { container } = renderWeek();
+    await waitFor(() => expect(container.querySelectorAll("li.daily-day-row").length).toBe(7));
+    const rows = Array.from(container.querySelectorAll("li.daily-day-row")).map((li) => li.textContent);
+    expect(rows[4]).toBe("Thu 15 Oct · Calm · 72");
+    expect(rows[2]).toBe("Tue 13 Oct · Calm · no check-up");
+    expect(rows[3]).toBe("Wed 14 Oct · Calm · 72 · 1 thing got fixed");
+    expect(container.querySelectorAll("li.daily-day-row")[5]?.querySelector(".daily-day-word")?.textContent).toBe("·");
+    expect(rows[6]).toBe("Sat 17 Oct · Calm · 72");
+  });
+
+  it("Show me is the one guided link on a live act and opens the fishy flow from the week route; a look goes to the guided home", async () => {
+    const act = renderWeek({ watch: fakeWatchState({ rating: "act_now", items: [LOOK_ITEM] }) });
+    await waitFor(() => expect(act.container.querySelector(".daily-card")).not.toBeNull());
+    const links = act.container.querySelectorAll(".guided .guided-link");
+    expect(links.length).toBe(1);
+    fireEvent.click(links[0] as HTMLButtonElement);
+    expect(act.fishy.open).toHaveBeenCalledWith({ name: "week", returnTo: { name: "overview" } }, "noticed");
+    expect(act.container.querySelectorAll(".guided .button-primary").length).toBe(0);
+    cleanup();
+    const look = renderWeek({ watch: fakeWatchState({ rating: "keep_an_eye", items: [LOOK_ITEM] }) });
+    await waitFor(() => expect(look.container.querySelector(".daily-card")).not.toBeNull());
+    fireEvent.click(look.container.querySelector(".guided .guided-link") as HTMLButtonElement);
+    expect(look.value.router.navigate).toHaveBeenCalledWith({ name: "guided" });
+  });
+
+  it("draws the shell and no card before the first row, and WeekRoute reads returnTo from the route", async () => {
+    const empty = renderWeek({ history: { version: 1, days: [] } });
+    await waitFor(() => expect(empty.daily.load).toHaveBeenCalled());
+    expect(empty.container.querySelector(".guided-strip-title")?.textContent).toBe(DAILY.week);
+    expect(empty.container.querySelector(".daily-card")).toBeNull();
+    cleanup();
+    const routed = renderWeek({ route: true });
+    await waitFor(() => expect(routed.container.querySelector(".daily-card")).not.toBeNull());
+  });
+});

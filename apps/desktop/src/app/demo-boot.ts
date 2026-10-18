@@ -1,8 +1,10 @@
 import type { AiAvailability, AutomationStatus, ExplainerFailure, ExplainerProfile, FishyKind, Rating, RuleId, ScanReport } from "@talos/core";
-import { evaluate, FISHY_KINDS, MACOS_CATALOG, RATING_ORDER } from "@talos/core";
+import { evaluate, FISHY_KINDS, isDayKey, MACOS_CATALOG, RATING_ORDER } from "@talos/core";
 import type { Adapters } from "../adapters";
 import { createDemoAdapters, DEMO_BATCH_OUTCOMES, DEMO_CONNECT_OUTCOMES, DEMO_FIX_OUTCOMES, DEMO_FIXTURE_NAMES, DEMO_FIXTURES, DEMO_LICENSE_KEY, DEMO_SCAN_ERRORS, withForcedFailures } from "../adapters/demo";
 import type { DemoFixture, DemoOptions, ForcedFailure } from "../adapters/demo";
+import { DAILY_DEMO_STATES } from "../adapters/demo-daily";
+import type { DailyDemoFlags } from "../adapters/demo-daily";
 import { DEMO_CHAT_REPLIES } from "../adapters/demo-explainer";
 import type { DemoChatOptions } from "../adapters/demo-explainer";
 import { isDeveloperProvider, loadSettings, PROVIDERS, saveSettings } from "../settings";
@@ -132,6 +134,17 @@ export interface DemoFlags {
   readonly watchMemory: string | null;
   /** The chat params (DESIGN-CHAT-UI section 5): the canned reply and failure go to the fakes through options.chat. */
   readonly chatDemo: ChatDemoFlags;
+  /* DAILY region: ?daily= and ?today= (DESIGN-DAILY section 5, "Demo"). */
+  readonly dailyDemo: DailyDemoFlags;
+}
+
+/** The daily seed and the pinned day; `daily_reading` and `daily_fail` wait for DESIGN-DAILY section 4 and are not parsed. */
+export function parseDailyDemoQuery(params: URLSearchParams): DailyDemoFlags {
+  const today = params.get("today");
+  return {
+    daily: pickOne(params.get("daily"), DAILY_DEMO_STATES),
+    today: isDayKey(today) ? today : null,
+  };
 }
 
 /** How long before the opening `chat_divider=1` dates it: eleven minutes, past the ten minute divider. */
@@ -300,6 +313,7 @@ export function parseDemoQuery(search: string): DemoFlags {
     watchDemo: parseWatchDemoQuery(params),
     watchMemory: params.get("watchMemory"),
     chatDemo: chatDemo.flags,
+    dailyDemo: parseDailyDemoQuery(params),
   };
 }
 
@@ -377,7 +391,9 @@ export function bootDemo(search: string, storage: Storage | null): Adapters {
   if ((flags.chatDemo.divider || flags.chatDemo.writeUp) && typeof window !== "undefined") {
     window.__talosDemoChat = { ...(flags.chatDemo.divider ? { openingAgoMs: CHAT_DIVIDER_AGO_MS } : {}), ...(flags.chatDemo.writeUp ? { openWriteUp: true } : {}) };
   }
-  const built = createDemoAdapters({ ...flags.options, previousReport, watchDemo: flags.watchDemo });
+  // DAILY region: the pinned day must be set before the daily seed reads the clock.
+  if (flags.dailyDemo.today !== null && typeof window !== "undefined") window.__talosDemoToday = flags.dailyDemo.today;
+  const built = createDemoAdapters({ ...flags.options, previousReport, watchDemo: flags.watchDemo, dailyDemo: flags.dailyDemo });
   const adapters = flags.chatDemo.watchOpenQuestion === null ? built : withWatchOpenReplay(built, flags.chatDemo.watchOpenQuestion);
   const booted = flags.watchDemo.watchOpenScreen === null ? adapters : withWatchOpenScreenReplay(adapters, flags.watchDemo.watchOpenScreen);
   if (flags.licensed) void adapters.license.install(DEMO_LICENSE_KEY);

@@ -461,3 +461,12 @@ export const WATCH_PROBE_LABELS: Readonly<Record<ProbeId, string>> = {
   "probe.exposure": "sharing settings",
   "probe.hooks": "login hooks",
 };
+
+/** "Thu 15 Oct": a day row of the week screen (docs/DESIGN-DAILY.md section 5). Local noon, so a clock change never shifts the day. */
+export function formatDayRow(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  if (y === undefined || m === undefined || d === undefined || !Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return date;
+  const noon = new Date(y, m - 1, d, 12, 0, 0, 0);
+  if (Number.isNaN(noon.getTime())) return date;
+  return new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" }).format(noon).replace(/,/g, "");
+}
