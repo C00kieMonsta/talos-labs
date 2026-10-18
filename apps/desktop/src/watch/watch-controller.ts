@@ -12,16 +12,14 @@ export interface WatchController {
   /** null until status() has answered. */
   readonly state: WatchState | null;
   readonly memory: WatchMemory;
-  /** null until autostartIsEnabled() has answered. */
-  readonly startAtLogin: boolean | null;
   saveMemory(next: WatchMemory): void;
   checkNow(): void;
   pause(): void;
+  /** On writes the login item after the watch; off relies on Rust removing it with the watch. */
   setEnabled(v: boolean): Promise<void>;
   setInterval(m: WatchInterval): Promise<void>;
   /** Records the flag only; the Settings switch and the Welcome button ask for the permission themselves. */
   setNotify(v: boolean): Promise<void>;
-  setStartAtLogin(v: boolean): Promise<void>;
   requestNotifyPermission(): Promise<void>;
   /** "This is fine, I know it": normalForMe plus the acknowledge count, then the port re-baselines. */
   acknowledge(signalId: SignalId): Promise<void>;
@@ -38,14 +36,12 @@ const resolved = async (): Promise<void> => undefined;
 export const INERT_WATCH: WatchController = {
   state: null,
   memory: EMPTY_WATCH_MEMORY,
-  startAtLogin: null,
   saveMemory: noop,
   checkNow: noop,
   pause: noop,
   setEnabled: resolved,
   setInterval: resolved,
   setNotify: resolved,
-  setStartAtLogin: resolved,
   requestNotifyPermission: resolved,
   acknowledge: resolved,
   answerGate: resolved,

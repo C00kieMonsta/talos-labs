@@ -118,6 +118,8 @@ describe("fixed app copy", () => {
   it("pins the Privacy section's strings and the Developer line", () => {
     expect(PRIVACY_SETTINGS).toEqual({
       title: "Privacy",
+      reads: "What I read",
+      neverReads: "What I never read",
       holds: "I keep a log of what I checked and did. It lists the areas I read, the fixes that ran, the watch runs and the AI calls.",
       neverHolds: "It never holds file names, paths or program names. Your computer's name and what your AI wrote stay out of it.",
       export: "Export the log",

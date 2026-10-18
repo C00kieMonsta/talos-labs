@@ -5,7 +5,7 @@ import type { AiAvailability, Capabilities, ExplainerProfile, LicenseState } fro
 import { LicenceField } from "../components/LicenceField";
 import { ProfileForm } from "../components/ProfileForm";
 import { useApp } from "../app/context";
-import { CHECKUP_SETTINGS, LICENSE_INVALID_LABELS, PERMISSION_STATUS_LABELS, PRIVACY_SETTINGS, PROVIDER_NAMES, YOUR_AI, journalDevLine, privacySentence, summariseProfile } from "../app/labels";
+import { LICENSE_INVALID_LABELS, PERMISSION_STATUS_LABELS, PRIVACY_NEVER_READS, PRIVACY_READS, PRIVACY_SETTINGS, PROVIDER_NAMES, YOUR_AI, journalDevLine, privacySentence, summariseProfile } from "../app/labels";
 import { CopyButton } from "../components/CopyButton";
 import { ACCEPT, END } from "../guided/copy";
 import { GUIDED_STORAGE_KEY, loadGuidedMemory } from "../guided/memory";
@@ -119,32 +119,25 @@ export function permissionAction(kind: PermissionKind, status: PermissionStatus)
   return kind === "full_disk_access" ? "Open Full Disk Access" : "Open Automation settings";
 }
 
-function CheckUpSection() {
-  const { settings, updateSettings } = useApp();
-  const { guided } = settings;
-  return (
-    <Section id="checkup" title={CHECKUP_SETTINGS.title}>
-      <Switch label={CHECKUP_SETTINGS.autoScan} checked={guided.autoScan} onChange={(autoScan) => updateSettings({ guided: { ...guided, autoScan } })} />
-      <Switch label={CHECKUP_SETTINGS.home} description={CHECKUP_SETTINGS.sentence} checked={guided.home} onChange={(home) => updateSettings({ guided: { ...guided, home } })} />
-      <Switch label={CHECKUP_SETTINGS.chatHome} description={CHECKUP_SETTINGS.chatHomeSentence} checked={guided.chatHome} onChange={(chatHome) => updateSettings({ guided: { ...guided, chatHome } })} />
-    </Section>
-  );
-}
-
 /**
- * The checks the person chose to leave, read-only: each row opens the finding, where "Ask me again" lives.
- * A task-directed addition (2026-10-17), not DESIGN-ACCEPT item 13; no switch and no undo here.
+ * The checks the person chose to leave, read-only rows inside Privacy: each opens the finding, where "Ask me again" lives.
+ * No switch and no undo here, and nothing is drawn while no left-alone check still fails.
  */
-function AcceptedSection() {
+function AcceptedRows() {
   const { scan, router, guidedMemory } = useApp();
   const report = lastReport(scan.scan);
   const accepted = report === null ? [] : acceptedFailing(guidedMemory, report);
   if (report === null || accepted.length === 0) return null;
   const headline = (id: string) => report.findings.find((f) => f.ruleId === id)?.headline ?? id;
   return (
-    <Section id="chosen" title={END.chosen}>
-      <p className="muted">{ACCEPT.settingsSentence}</p>
-      <ul className="setting-rows settings-accepted-list">
+    <>
+      <div className="setting-row">
+        <span className="setting-text">
+          <strong id="chosen-heading">{END.chosen}</strong>
+          <small>{ACCEPT.settingsSentence}</small>
+        </span>
+      </div>
+      <ul className="setting-rows settings-accepted-list" aria-labelledby="chosen-heading">
         {accepted.map((id) => (
           <li key={id} className="setting-row">
             <span className="setting-text">
@@ -156,7 +149,7 @@ function AcceptedSection() {
           </li>
         ))}
       </ul>
-    </Section>
+    </>
   );
 }
 
@@ -212,31 +205,28 @@ function GuidedDevBlock({ controller, onResetMemory, onSkipCooldown }: NonNullab
   );
 }
 
-function AboutYouSection() {
+/** "About you" inside Your AI: a disclosure holding the profile form, closed by default, with the one-line summary on its row. */
+function AboutYouDisclosure() {
   const { settings, updateSettings } = useApp();
-  const [editing, setEditing] = useState(false);
   const profile: ExplainerProfile = settings.profile;
   return (
-    <Section id="profile" title="About you">
-      {editing ? (
-        <ProfileForm value={profile} onChange={(next) => updateSettings({ profile: next })} idPrefix="settings" />
-      ) : (
-        <p className="setting-row">
-          <span className="setting-text">{summariseProfile(profile)}</span>
-          <button type="button" className="toolbar-button" onClick={() => setEditing(true)}>
-            Edit
-          </button>
-        </p>
-      )}
-    </Section>
+    <details className="settings-disclosure">
+      <summary>
+        <span className="setting-text">
+          <strong>{YOUR_AI.aboutYou}</strong>
+          <small>{summariseProfile(profile)}</small>
+        </span>
+      </summary>
+      <ProfileForm value={profile} onChange={(next) => updateSettings({ profile: next })} idPrefix="settings" />
+    </details>
   );
 }
 
-function PermissionsSection({ capabilities, onPermission }: Pick<SettingsProps, "capabilities" | "onPermission">) {
+/** The two permission rows inside Privacy, each with its status word and its one button. */
+function PermissionRows({ capabilities, onPermission }: Pick<SettingsProps, "capabilities" | "onPermission">) {
   const kinds: readonly PermissionKind[] = ["full_disk_access", "automation"];
   return (
-    <Section id="permissions" title="Permissions">
-      <ul className="setting-rows">
+      <ul className="setting-rows settings-permission-rows">
         {kinds.map((kind) => {
           const status = capabilities === null ? null : permissionStatus(capabilities, kind);
           const action = status === null ? null : permissionAction(kind, status);
@@ -262,7 +252,6 @@ function PermissionsSection({ capabilities, onPermission }: Pick<SettingsProps, 
           );
         })}
       </ul>
-    </Section>
   );
 }
 
@@ -272,11 +261,12 @@ const CLEARED_MS = 1500;
 type ExportState = "idle" | "pending" | "saved" | "failed";
 
 /**
- * JOURNAL region: the Privacy section (docs/DESIGN-JOURNAL.md section 7). The provider sentence
- * About shows, what the log holds and never holds, "Export the log" through macOS's own panel and
- * "Clear the log" with no sheet; Developer mode adds the line count and size.
+ * The Privacy section: the two read lists (DESIGN-SIMPLE section 5), the provider sentence About
+ * shows, the two permission rows, the rows the person chose to leave, then the JOURNAL region
+ * (docs/DESIGN-JOURNAL.md section 7): what the log holds and never holds, "Export the log" through
+ * macOS's own panel and "Clear the log" with no sheet; Developer mode adds the line count and size.
  */
-function PrivacySection() {
+function PrivacySection({ capabilities, onPermission }: Pick<SettingsProps, "capabilities" | "onPermission">) {
   const { adapters, settings } = useApp();
   const [exportState, setExportState] = useState<ExportState>("idle");
   const [cleared, setCleared] = useState(false);
@@ -338,7 +328,25 @@ function PrivacySection() {
 
   return (
     <Section id="privacy" title={PRIVACY_SETTINGS.title}>
+      <div className="settings-reads">
+        <strong id="privacy-reads">{PRIVACY_SETTINGS.reads}</strong>
+        <ul className="plain-list" aria-labelledby="privacy-reads">
+          {PRIVACY_READS.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      </div>
+      <div className="settings-reads">
+        <strong id="privacy-never-reads">{PRIVACY_SETTINGS.neverReads}</strong>
+        <ul className="plain-list" aria-labelledby="privacy-never-reads">
+          {PRIVACY_NEVER_READS.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      </div>
       <p className="muted">{privacySentence(settings.explainer.provider)}</p>
+      <PermissionRows capabilities={capabilities} onPermission={onPermission} />
+      <AcceptedRows />
       <p className="muted">
         {PRIVACY_SETTINGS.holds} {PRIVACY_SETTINGS.neverHolds}
       </p>
@@ -614,7 +622,6 @@ function DeveloperSection({ guided, providerInfo }: Pick<SettingsProps, "guided"
           )}
           <p className="muted small dev-ai-info">{claudeCodeLine(providerInfo.claudeCode)}</p>
           <p className="muted small dev-ai-info">{chatgptClientLine(providerInfo.chatgptClientId)}</p>
-          <AboutYouSection />
           {guided !== undefined && <GuidedDevBlock {...guided} />}
         </div>
       )}
@@ -661,15 +668,15 @@ function licenceLine(license: LicenseState): ReactNode {
 
 export function Settings({ aiAvailability, onAiAction, capabilities, onPermission, onBuy, guided, onChangeAi = noop, canChangeAi = true, onDisconnect = resolved, providerInfo = NO_PROVIDER_INFO }: SettingsProps) {
   const { gate } = useApp();
+  // The six sections of DESIGN-SIMPLE section 5; the Watch section exists only when licensed.
   return (
     <div className="screen settings">
+      <YourAiSection aiAvailability={aiAvailability} onAiAction={onAiAction} onChangeAi={onChangeAi} canChange={canChangeAi} onDisconnect={onDisconnect}>
+        <AboutYouDisclosure />
+      </YourAiSection>
       {!gate.watchLocked && <WatchSection />}
-      <CheckUpSection />
-      <AcceptedSection />
-      <YourAiSection aiAvailability={aiAvailability} onAiAction={onAiAction} onChangeAi={onChangeAi} canChange={canChangeAi} onDisconnect={onDisconnect} />
-      <PermissionsSection capabilities={capabilities} onPermission={onPermission} />
-      <PrivacySection />
       <LicenceSection onBuy={onBuy} />
+      <PrivacySection capabilities={capabilities} onPermission={onPermission} />
       <DeveloperSection guided={guided} providerInfo={providerInfo} />
       <AboutSection />
     </div>

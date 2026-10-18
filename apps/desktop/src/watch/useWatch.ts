@@ -44,13 +44,12 @@ export interface WatchDeps {
   readonly now?: () => string;
 }
 
-/** The three keys Rust's watch-settings.json owns; the webview copy follows them. An unlicensed state also drops the login item. */
+/** The three keys Rust's watch-settings.json owns; the webview copy follows them. */
 export function settingsPatch(state: WatchState, settings: WatchSettings): Partial<WatchSettings> | null {
   const patch: { -readonly [K in keyof WatchSettings]?: WatchSettings[K] } = {};
   if (state.enabled !== settings.enabled) patch.enabled = state.enabled;
   if (state.everyMinutes !== settings.everyMinutes) patch.everyMinutes = state.everyMinutes;
   if (state.notify !== settings.notify) patch.notify = state.notify;
-  if (!state.licensed && settings.startAtLogin) patch.startAtLogin = false;
   return Object.keys(patch).length === 0 ? null : patch;
 }
 
@@ -69,46 +68,30 @@ export function snoozeTargets(state: WatchState | null, signalId: SignalId): rea
 }
 
 /**
- * The watch controller for App. On mount it reads status() and autostartIsEnabled() and
- * writes what Rust holds back into settings, and pushes the profile; it never changes the
- * watch on its own. Every setter calls the port first and writes settings only on success.
+ * The watch controller for App. On mount it reads status() and writes what Rust holds back
+ * into settings, and pushes the profile; it never changes the watch on its own. Every setter
+ * calls the port first and writes settings only on success.
  */
 export function useWatch(deps: WatchDeps): WatchController {
   const depsRef = useRef(deps);
   depsRef.current = deps;
   const [state, setState] = useState<WatchState | null>(null);
   const stateRef = useRef<WatchState | null>(null);
-  const [startAtLogin, setStartAtLogin] = useState<boolean | null>(null);
   const now = useCallback(() => depsRef.current.now?.() ?? new Date().toISOString(), []);
   const { port } = deps;
 
   // Mount: status(), then onState; each state read reconciles the three Rust-owned keys.
   useEffect(() => {
     let live = true;
-    const readAutostart = () =>
-      port.autostartIsEnabled().then(
-        (enabled) => {
-          if (!live) return;
-          setStartAtLogin(enabled);
-          if (enabled !== depsRef.current.settings.startAtLogin) depsRef.current.updateSettings({ startAtLogin: enabled });
-        },
-        () => undefined,
-      );
     const apply = (next: WatchState) => {
       if (!live) return;
-      const previous = stateRef.current;
       stateRef.current = next;
       setState(next);
-      // Rust disabled the LaunchAgent when the licence went; the cache follows.
-      if (!next.licensed) setStartAtLogin(false);
       const patch = settingsPatch(next, depsRef.current.settings);
       if (patch !== null) depsRef.current.updateSettings(patch);
-      // A licence that follows an unlicensed state may find the login item still on, so read it again.
-      if (next.licensed && previous !== null && !previous.licensed) void readAutostart();
     };
     const off = port.onState(apply);
     port.status().then(apply, () => undefined);
-    void readAutostart();
     return () => {
       live = false;
       off();
@@ -143,23 +126,16 @@ export function useWatch(deps: WatchDeps): WatchController {
 
   const write = useCallback((next: WatchMemory) => depsRef.current.saveMemory(next), []);
 
-  const setEnabled = useCallback(
-    async (v: boolean) => {
-      try {
-        await depsRef.current.port.setEnabled(v);
-      } catch {
-        return;
-      }
-      // Rust drops the login item with the watch, so the cache follows.
-      if (v) {
-        depsRef.current.updateSettings({ enabled: true });
-      } else {
-        setStartAtLogin(false);
-        depsRef.current.updateSettings({ enabled: false, startAtLogin: false });
-      }
-    },
-    [],
-  );
+  // The login item follows the switch: on writes it after the watch is on, off relies on Rust removing it with the watch.
+  const setEnabled = useCallback(async (v: boolean) => {
+    try {
+      await depsRef.current.port.setEnabled(v);
+    } catch {
+      return;
+    }
+    depsRef.current.updateSettings({ enabled: v });
+    if (v) await depsRef.current.port.autostartEnable().catch(() => undefined);
+  }, []);
 
   const setInterval = useCallback(async (m: WatchInterval) => {
     try {
@@ -177,17 +153,6 @@ export function useWatch(deps: WatchDeps): WatchController {
       return;
     }
     depsRef.current.updateSettings({ notify: v });
-  }, []);
-
-  const setStartAtLoginSetting = useCallback(async (v: boolean) => {
-    try {
-      if (v) await depsRef.current.port.autostartEnable();
-      else await depsRef.current.port.autostartDisable();
-    } catch {
-      return;
-    }
-    setStartAtLogin(v);
-    depsRef.current.updateSettings({ startAtLogin: v });
   }, []);
 
   // The one record that macOS's alert has been asked for; the welcome button, the Settings switch and the paste share it.
@@ -263,14 +228,12 @@ export function useWatch(deps: WatchDeps): WatchController {
     (): WatchController => ({
       state,
       memory,
-      startAtLogin,
       saveMemory: write,
       checkNow,
       pause,
       setEnabled,
       setInterval,
       setNotify,
-      setStartAtLogin: setStartAtLoginSetting,
       requestNotifyPermission,
       acknowledge,
       answerGate,
@@ -278,6 +241,6 @@ export function useWatch(deps: WatchDeps): WatchController {
       openSource,
       markFishyRan,
     }),
-    [state, memory, startAtLogin, write, checkNow, pause, setEnabled, setInterval, setNotify, setStartAtLoginSetting, requestNotifyPermission, acknowledge, answerGate, notNow, openSource, markFishyRan],
+    [state, memory, write, checkNow, pause, setEnabled, setInterval, setNotify, requestNotifyPermission, acknowledge, answerGate, notNow, openSource, markFishyRan],
   );
 }

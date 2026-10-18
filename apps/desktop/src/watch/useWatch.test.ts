@@ -26,7 +26,7 @@ interface Harness {
   emit(state: WatchState): void;
 }
 
-function mount(options: { state?: WatchState; settings?: Partial<WatchSettings>; memory?: WatchMemory; port?: Partial<WatchPort>; autostart?: boolean; licensed?: boolean | null } = {}): Harness {
+function mount(options: { state?: WatchState; settings?: Partial<WatchSettings>; memory?: WatchMemory; port?: Partial<WatchPort>; licensed?: boolean | null } = {}): Harness {
   let listener: ((state: WatchState) => void) | null = null;
   const port = fakeWatchPort(
     {
@@ -36,7 +36,6 @@ function mount(options: { state?: WatchState; settings?: Partial<WatchSettings>;
           listener = null;
         };
       }),
-      autostartIsEnabled: vi.fn(async () => options.autostart ?? false),
       ...options.port,
     },
     options.state ?? fakeWatchState(),
@@ -68,19 +67,19 @@ afterEach(() => {
 });
 
 describe("useWatch on mount", () => {
-  it("reads status() and autostartIsEnabled() and writes the four keys back into settings when they differ", async () => {
+  it("reads status() and writes the three keys back into settings when they differ, and never reads the login item", async () => {
     const state = fakeWatchState({ enabled: false, everyMinutes: 240, notify: false });
-    const h = mount({ state, autostart: true, settings: { enabled: true, everyMinutes: 60, notify: true, startAtLogin: false } });
+    const h = mount({ state, settings: { enabled: true, everyMinutes: 60, notify: true } });
     await flush();
     expect(h.port.status).toHaveBeenCalledTimes(1);
-    expect(h.port.autostartIsEnabled).toHaveBeenCalledTimes(1);
+    expect(h.port.autostartIsEnabled).not.toHaveBeenCalled();
+    expect(h.updateSettings).toHaveBeenCalledTimes(1);
     expect(h.updateSettings).toHaveBeenCalledWith({ enabled: false, everyMinutes: 240, notify: false });
-    expect(h.updateSettings).toHaveBeenCalledWith({ startAtLogin: true });
     expect(h.hook.result.current.state).toEqual(state);
-    expect(h.hook.result.current.startAtLogin).toBe(true);
+    expect("startAtLogin" in h.hook.result.current).toBe(false);
   });
 
-  it("writes nothing when settings already match, and never calls setEnabled, setInterval, setNotify or requestNotifyPermission", async () => {
+  it("writes nothing when settings already match, and never calls setEnabled, setInterval, setNotify, requestNotifyPermission or the autostart commands", async () => {
     const h = mount();
     await flush();
     expect(h.updateSettings).not.toHaveBeenCalled();
@@ -90,6 +89,7 @@ describe("useWatch on mount", () => {
     expect(h.port.requestNotifyPermission).not.toHaveBeenCalled();
     expect(h.port.autostartEnable).not.toHaveBeenCalled();
     expect(h.port.autostartDisable).not.toHaveBeenCalled();
+    expect(h.port.autostartIsEnabled).not.toHaveBeenCalled();
   });
 
   it("pushes setProfile once on mount, again when a profile field changes, and not on an unrelated re-render", async () => {
@@ -188,38 +188,16 @@ describe("useWatch on mount", () => {
     expect((h.port.setProfile as ReturnType<typeof vi.fn>).mock.calls.at(-1)).toEqual([PROFILE, undefined, true]);
   });
 
-  it("a watch:state with licensed false clears the startAtLogin cache and patches settings", async () => {
-    const h = mount({ autostart: true, settings: { startAtLogin: true } });
+  it("a watch:state that flips the licence either way touches neither the login item nor settings", async () => {
+    const h = mount({ state: fakeWatchState({ licensed: false }) });
     await flush();
-    expect(h.hook.result.current.startAtLogin).toBe(true);
-    h.updateSettings.mockClear();
+    h.emit(fakeWatchState({ licensed: true }));
     h.emit(fakeWatchState({ licensed: false }));
-    expect(h.hook.result.current.startAtLogin).toBe(false);
-    expect(h.updateSettings).toHaveBeenCalledWith({ startAtLogin: false });
+    await flush();
+    expect(h.port.autostartIsEnabled).not.toHaveBeenCalled();
+    expect(h.port.autostartEnable).not.toHaveBeenCalled();
     expect(h.port.autostartDisable).not.toHaveBeenCalled();
-    h.updateSettings.mockClear();
-    h.emit(fakeWatchState({ licensed: false }));
-    h.hook.rerender({ settings: { ...DEFAULT_SETTINGS.watch, startAtLogin: false } });
-    h.emit(fakeWatchState({ licensed: false }));
-    expect(h.updateSettings).toHaveBeenLastCalledWith({ startAtLogin: false });
-  });
-
-  it("re-reads the login item when a watch:state flips licensed from false to true, and not on a repeat", async () => {
-    const h = mount({ autostart: true, settings: { startAtLogin: true }, state: fakeWatchState({ licensed: false }) });
-    await flush();
-    expect(h.port.autostartIsEnabled).toHaveBeenCalledTimes(1);
-    h.emit(fakeWatchState({ licensed: false }));
-    expect(h.hook.result.current.startAtLogin).toBe(false);
-    h.updateSettings.mockClear();
-    h.hook.rerender({ settings: { ...DEFAULT_SETTINGS.watch, startAtLogin: false } });
-    h.emit(fakeWatchState({ licensed: true }));
-    await flush();
-    expect(h.port.autostartIsEnabled).toHaveBeenCalledTimes(2);
-    expect(h.hook.result.current.startAtLogin).toBe(true);
-    expect(h.updateSettings).toHaveBeenCalledWith({ startAtLogin: true });
-    h.emit(fakeWatchState({ licensed: true }));
-    await flush();
-    expect(h.port.autostartIsEnabled).toHaveBeenCalledTimes(2);
+    expect(h.updateSettings).not.toHaveBeenCalled();
   });
 
   it("requestNotifyPermission records notifyAskedAt once the port answers, and not on a rejection", async () => {
@@ -241,10 +219,9 @@ describe("useWatch on mount", () => {
     h.emit(fakeWatchState({ rating: "act_now", notify: false }));
     expect(h.hook.result.current.state?.rating).toBe("act_now");
     expect(h.updateSettings).toHaveBeenLastCalledWith({ notify: false });
-    const failing = mount({ port: { status: vi.fn(async () => { throw "forbidden_window"; }), autostartIsEnabled: vi.fn(async () => { throw "boom"; }) } });
+    const failing = mount({ port: { status: vi.fn(async () => { throw "forbidden_window"; }) } });
     await flush();
     expect(failing.hook.result.current.state).toBeNull();
-    expect(failing.hook.result.current.startAtLogin).toBeNull();
     expect(failing.updateSettings).not.toHaveBeenCalled();
   });
 });
@@ -257,7 +234,6 @@ describe("useWatch setters", () => {
     await act(() => h.hook.result.current.setEnabled(false));
     await act(() => h.hook.result.current.setInterval(15));
     await act(() => h.hook.result.current.setNotify(false));
-    await act(() => h.hook.result.current.setStartAtLogin(true));
     await act(() => h.hook.result.current.requestNotifyPermission());
     expect(h.port.setEnabled).toHaveBeenCalledTimes(1);
     expect(h.port.setEnabled).toHaveBeenCalledWith(false);
@@ -265,20 +241,54 @@ describe("useWatch setters", () => {
     expect(h.port.setInterval).toHaveBeenCalledWith(15);
     expect(h.port.setNotify).toHaveBeenCalledTimes(1);
     expect(h.port.setNotify).toHaveBeenCalledWith(false);
-    expect(h.port.autostartEnable).toHaveBeenCalledTimes(1);
     expect(h.port.requestNotifyPermission).toHaveBeenCalledTimes(1);
-    expect(h.updateSettings.mock.calls).toEqual([[{ enabled: false, startAtLogin: false }], [{ everyMinutes: 15 }], [{ notify: false }], [{ startAtLogin: true }]]);
-    expect(h.hook.result.current.startAtLogin).toBe(true);
-    await act(() => h.hook.result.current.setStartAtLogin(false));
-    expect(h.port.autostartDisable).toHaveBeenCalledTimes(1);
-    expect(h.hook.result.current.startAtLogin).toBe(false);
+    expect(h.updateSettings.mock.calls).toEqual([[{ enabled: false }], [{ everyMinutes: 15 }], [{ notify: false }]]);
+    expect("setStartAtLogin" in h.hook.result.current).toBe(false);
 
-    const rejecting = mount({ port: { setEnabled: vi.fn(async () => { throw "busy"; }), autostartEnable: vi.fn(async () => { throw "busy"; }) } });
+    const rejecting = mount({ port: { setEnabled: vi.fn(async () => { throw "busy"; }) } });
     await flush();
     await act(() => rejecting.hook.result.current.setEnabled(false));
-    await act(() => rejecting.hook.result.current.setStartAtLogin(true));
     expect(rejecting.updateSettings).not.toHaveBeenCalled();
-    expect(rejecting.hook.result.current.startAtLogin).toBe(false);
+  });
+
+  it("the watch switch carries the login item: on records watch_set_enabled(true) then autostart_enable, off records watch_set_enabled(false) only", async () => {
+    const calls: string[] = [];
+    const h = mount({
+      port: {
+        setEnabled: vi.fn(async (v: boolean) => {
+          calls.push(`watch_set_enabled:${v}`);
+        }),
+        autostartEnable: vi.fn(async () => {
+          calls.push("autostart_enable");
+        }),
+        autostartDisable: vi.fn(async () => {
+          calls.push("autostart_disable");
+        }),
+      },
+    });
+    await flush();
+    await act(() => h.hook.result.current.setEnabled(true));
+    expect(calls).toEqual(["watch_set_enabled:true", "autostart_enable"]);
+    expect(h.updateSettings).toHaveBeenLastCalledWith({ enabled: true });
+    calls.length = 0;
+    await act(() => h.hook.result.current.setEnabled(false));
+    expect(calls).toEqual(["watch_set_enabled:false"]);
+    expect(h.updateSettings).toHaveBeenLastCalledWith({ enabled: false });
+    expect(h.port.autostartIsEnabled).not.toHaveBeenCalled();
+
+    // A refused watch_set_enabled writes neither the login item nor the setting.
+    const refused = mount({ port: { setEnabled: vi.fn(async () => { throw "busy"; }) } });
+    await flush();
+    await act(() => refused.hook.result.current.setEnabled(true));
+    expect(refused.port.autostartEnable).not.toHaveBeenCalled();
+    expect(refused.updateSettings).not.toHaveBeenCalled();
+
+    // A refused autostart_enable keeps the watch on: the setting is written and nothing throws.
+    const noAgent = mount({ port: { autostartEnable: vi.fn(async () => { throw "io"; }) } });
+    await flush();
+    await act(() => noAgent.hook.result.current.setEnabled(true));
+    expect(noAgent.port.setEnabled).toHaveBeenCalledWith(true);
+    expect(noAgent.updateSettings).toHaveBeenCalledWith({ enabled: true });
   });
 
   it("checkNow, pause and openSource reach the port with ids only", async () => {

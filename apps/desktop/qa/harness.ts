@@ -2398,8 +2398,9 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await assertNotRecorded(page, "watch_request_notify_permission");
     if ((await page.locator("section[aria-labelledby='watch-heading']").count()) !== 0) throw new Error("the Watch section is drawn without a licence");
     if ((await page.getByRole("switch", { name: "Keep an eye on my Mac from the menu bar" }).count()) !== 0) throw new Error("the watch switch is drawn without a licence");
-    const first = page.locator(".settings section.settings-section").first();
-    if ((await first.getAttribute("aria-labelledby")) !== "checkup-heading") throw new Error("Check-up comes first without a licence");
+    // DESIGN-SIMPLE section 5: six sections, Your AI first; no Check-up, Permissions or chosen section.
+    const ids = await page.locator(".settings section.settings-section").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-labelledby")));
+    if (ids.join("|") !== "ai-heading|licence-heading|privacy-heading|developer-heading|about-heading") throw new Error(`the unlicensed sections read ${JSON.stringify(ids)}`);
     const licence = page.locator("section[aria-labelledby='licence-heading']");
     await licence.getByText(SETTINGS_FREE_LINE, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await licence.getByText(SETTINGS_PAID_LINE, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
@@ -2415,13 +2416,15 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await assertRecorded(page, "watch_set_profile", false);
     await page.getByPlaceholder("Paste your licence key").fill(GUIDED_KEY);
     await page.locator("section[aria-labelledby='watch-heading']").waitFor({ timeout: STEP_TIMEOUT });
-    const first = page.locator(".settings section.settings-section").first();
-    if ((await first.getAttribute("aria-labelledby")) !== "watch-heading") throw new Error("the Watch section comes first once licensed");
+    // The Watch section mounts second, after Your AI (DESIGN-SIMPLE section 5).
+    const ids = await page.locator(".settings section.settings-section").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-labelledby")));
+    if (ids.join("|") !== "ai-heading|watch-heading|licence-heading|privacy-heading|developer-heading|about-heading") throw new Error(`the licensed sections read ${JSON.stringify(ids)}`);
     const section = page.locator("section[aria-labelledby='watch-heading']");
     if (!(await section.getByRole("switch", { name: "Keep an eye on my Mac from the menu bar" }).isChecked())) throw new Error("the watch is on once licensed");
-    if (await section.getByRole("switch", { name: "Start when I log in" }).isChecked()) throw new Error("start at login is off");
+    if ((await section.getByRole("switch", { name: "Start when I log in" }).count()) !== 0) throw new Error("the login switch is gone; the login item follows the watch switch");
+    if ((await section.getByRole("switch").count()) !== 2) throw new Error("the Watch section holds two switches");
     if (!(await section.getByRole("radio", { name: "Every hour" }).isChecked())) throw new Error("every hour is the default interval");
-    if (!(await section.getByRole("switch", { name: "Tell me when something needs doing now" }).isChecked())) throw new Error("notify is on by default");
+    if (!(await section.getByRole("switch", { name: "Tell me when something needs a look" }).isChecked())) throw new Error("notify is on by default");
     await assertRecorded(page, "watch_set_profile", true);
     await page.waitForFunction(() => ((window as unknown as { __talosDemoCalls?: { kind: string }[] }).__talosDemoCalls ?? []).filter((c) => c.kind === "watch_request_notify_permission").length === 1, undefined, { timeout: STEP_TIMEOUT });
     if ((await callsOf(page, "watch_request_notify_permission")).length !== 1) throw new Error("the paste that activates the watch asks for the permission exactly once");
@@ -2438,30 +2441,36 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await heading(page, "Settings");
     await assertNotRecorded(page, "watch_request_notify_permission");
     await assertRecorded(page, "watch_set_profile", true);
-    const first = page.locator(".settings section.settings-section").first();
-    if ((await first.getAttribute("aria-labelledby")) !== "watch-heading") throw new Error("the Watch section comes first in Settings");
+    // DESIGN-SIMPLE section 5: the Watch section sits second, after Your AI, with two switches and no login switch.
+    const ids = await page.locator(".settings section.settings-section").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-labelledby")));
+    if (ids.join("|") !== "ai-heading|watch-heading|licence-heading|privacy-heading|developer-heading|about-heading") throw new Error(`the licensed sections read ${JSON.stringify(ids)}`);
     const section = page.locator("section[aria-labelledby='watch-heading']");
     await section.getByRole("heading", { name: "Watch", level: 2 }).waitFor({ timeout: STEP_TIMEOUT });
     const enabled = section.getByRole("switch", { name: "Keep an eye on my Mac from the menu bar" });
-    const login = section.getByRole("switch", { name: "Start when I log in" });
-    const notify = section.getByRole("switch", { name: "Tell me when something needs doing now" });
+    const notify = section.getByRole("switch", { name: "Tell me when something needs a look" });
     if (!(await enabled.isChecked())) throw new Error("the watch is on by default");
-    if (await login.isChecked()) throw new Error("start at login is off by default");
+    if ((await section.getByRole("switch", { name: "Start when I log in" }).count()) !== 0) throw new Error("the login switch is gone; the login item follows the watch switch");
+    if ((await section.getByRole("switch").count()) !== 2) throw new Error("the Watch section holds two switches");
     if (!(await notify.isChecked())) throw new Error("notify is on by default");
-    await section.getByText("With this off, Talos Labs only checks when you open it.").waitFor({ timeout: STEP_TIMEOUT });
-    await section.getByText("Adds Talos Labs under Allow in the Background in System Settings. You can switch it off there too.").waitFor({ timeout: STEP_TIMEOUT });
-    await section.getByText("Only for things that need doing now. Never about the full version or AI.").waitFor({ timeout: STEP_TIMEOUT });
+    await section.getByText("It starts when you log in. With this off, I only check when you open me.").waitFor({ timeout: STEP_TIMEOUT });
+    if ((await section.getByText(/Allow in the Background/).count()) !== 0) throw new Error("the login switch's description is gone");
+    await section.getByText("One quiet note a day when something is worth a look, and at once when something needs doing now. Never about the full version or AI.").waitFor({ timeout: STEP_TIMEOUT });
     const radios = section.getByRole("radio");
     if ((await radios.count()) !== 3) throw new Error("three interval radios");
     for (const label of ["Every 15 minutes", "Every hour", "Every 4 hours"]) await section.getByRole("radio", { name: label }).waitFor({ timeout: STEP_TIMEOUT });
     if (!(await section.getByRole("radio", { name: "Every hour" }).isChecked())) throw new Error("every hour is the default interval");
     await section.getByText(NOT_ANTIVIRUS, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator("input[type='password']").count()) !== 0) throw new Error("a password field is drawn in Settings");
-    // The switches reach the port: start at login on and off again, notify off and on again (the on asks for the permission once).
-    await login.check();
+    // The switches reach the port: the watch off records watch_set_enabled false alone, on records it then autostart_enable; notify off and on again (the on asks for the permission once).
+    await enabled.uncheck();
+    await assertRecorded(page, "watch_set_enabled", false);
+    await assertNotRecorded(page, "autostart_disable");
+    await assertNotRecorded(page, "autostart_enable");
+    await enabled.check();
+    await assertRecorded(page, "watch_set_enabled", true);
     await assertRecorded(page, "autostart_enable");
-    await login.uncheck();
-    await assertRecorded(page, "autostart_disable");
+    const order = (await demoCalls(page)).map((c) => c.kind);
+    if (order.indexOf("autostart_enable") < order.lastIndexOf("watch_set_enabled")) throw new Error(`autostart_enable follows watch_set_enabled true, found ${JSON.stringify(order)}`);
     await notify.uncheck();
     await assertRecorded(page, "watch_set_notify", false);
     await assertNotRecorded(page, "watch_request_notify_permission");
@@ -2566,7 +2575,31 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await coverageScreen().waitFor({ timeout: STEP_TIMEOUT });
     await assertNoUrlRecorded(page);
   });
-  /* JOURNAL region (DESIGN-JOURNAL section 8): the Privacy section between Permissions and Licence, the export, the clear and the Developer line. */
+  // DESIGN-SIMPLE section 5: "About you" is a disclosure inside Your AI, closed by default, holding the one profile form; nothing of it under Developer mode.
+  await visit({ name: "settings-your-ai-about-you" }, async () => {
+    await goto(`${G}&guided=0`);
+    await nav(page, "Settings");
+    await heading(page, "Settings");
+    const ai = page.locator("section[aria-labelledby='ai-heading']");
+    const disclosure = ai.locator(".settings-group > details.settings-disclosure");
+    await disclosure.waitFor({ timeout: STEP_TIMEOUT });
+    if ((await disclosure.count()) !== 1) throw new Error("one About you disclosure in Your AI");
+    if (await disclosure.evaluate((node) => (node as HTMLDetailsElement).open)) throw new Error("About you starts closed");
+    if (!(await disclosure.evaluate((node) => node.nextElementSibling === null))) throw new Error("About you is the last row of Your AI");
+    const summary = disclosure.locator("> summary");
+    await summary.locator("strong").filter({ hasText: /^About you$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await summary.locator("small").filter({ hasText: /technical/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator("section[aria-labelledby='profile-heading']").count()) !== 0) throw new Error("the About you section is gone");
+    if ((await page.locator(".profile-form:visible").count()) !== 0) throw new Error("the profile form is hidden while the disclosure is closed");
+    await summary.click();
+    await disclosure.locator(".profile-form").waitFor({ state: "visible", timeout: STEP_TIMEOUT });
+    if ((await page.locator(".profile-form").count()) !== 1) throw new Error("one profile form on the page");
+    if ((await page.locator("section[aria-labelledby='developer-heading'] .profile-form").count()) !== 0) throw new Error("no profile form under Developer mode");
+    if ((await disclosure.getByRole("radio", { name: "As a freelancer" }).count()) !== 1) throw new Error("the role question is drawn in the disclosure");
+    if ((await page.locator("input[type='password']").count()) !== 0) throw new Error("a password field is drawn in Settings");
+    await assertNoUrlRecorded(page);
+  });
+  /* JOURNAL region (DESIGN-JOURNAL section 8): the Privacy section between Licence and Developer mode, the export, the clear and the Developer line. */
   const privacySection = () => page.locator("section[aria-labelledby='privacy-heading']");
   const openPrivacy = async (query: string) => {
     await goto(`${G}&guided=0&journal=week${query}`);
@@ -2576,8 +2609,19 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await section.waitFor({ timeout: STEP_TIMEOUT });
     const ids = await page.locator(".settings section.settings-section").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-labelledby")));
     const at = ids.indexOf("privacy-heading");
-    if (ids[at - 1] !== "permissions-heading" || ids[at + 1] !== "licence-heading") throw new Error(`Privacy sits between Permissions and Licence, found ${JSON.stringify(ids)}`);
+    // DESIGN-SIMPLE section 5: Privacy sits after Licence and holds the permission rows; there is no Permissions section.
+    if (ids[at - 1] !== "licence-heading" || ids[at + 1] !== "developer-heading" || ids.includes("permissions-heading")) throw new Error(`Privacy sits between Licence and Developer mode, found ${JSON.stringify(ids)}`);
     await section.getByRole("heading", { name: PRIVACY_TITLE, level: 2 }).waitFor({ timeout: STEP_TIMEOUT });
+    const lists = section.locator(".settings-reads");
+    if ((await lists.count()) !== 2) throw new Error("two read lists in Privacy");
+    const listTitles = await lists.locator("strong").allTextContents();
+    if (listTitles.join("|") !== "What I read|What I never read") throw new Error(`the list titles read ${JSON.stringify(listTitles)}`);
+    for (let i = 0; i < 2; i += 1) if ((await lists.nth(i).locator("li").count()) !== 4) throw new Error(`read list ${i} holds four rows`);
+    const permissionRows = section.locator(".settings-permission-rows > li");
+    if ((await permissionRows.count()) !== 2) throw new Error("two permission rows in Privacy");
+    const permissionTitles = await permissionRows.locator("strong").allTextContents();
+    if (permissionTitles.join("|") !== "Full Disk Access|Automation") throw new Error(`the permission rows read ${JSON.stringify(permissionTitles)}`);
+    if ((await permissionRows.locator("small[data-status]").count()) !== 2) throw new Error("each permission row carries a status word");
     await section.getByText(PRIVACY_HOLDS).waitFor({ timeout: STEP_TIMEOUT });
     if ((await section.getByRole("button", { name: PRIVACY_EXPORT_BUTTON, exact: true }).count()) !== 1) throw new Error("one Export button");
     if ((await section.locator("button.guided-link").filter({ hasText: PRIVACY_CLEAR }).count()) !== 1) throw new Error("one Clear the log link");
@@ -3201,7 +3245,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   await visit({ name: "chat-opening-nothing" }, async () => {
     await opening(`reset=1&fixture=hardened&onboarded=1&delay=0&provider=chatgpt&ai=available&memory=${stored}`);
     await page.locator(".chat-headline").filter({ hasText: "Nothing needs fixing." }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator("button.chat-chip").count()) !== 2) throw new Error("the empty opening offers two chips");
+    if ((await page.locator("button.chat-chip").count()) !== 3) throw new Error("the empty opening offers three chips (DESIGN-JOURNAL section 5 adds \"What did you check?\")");
     await assertChatScreen(page, { primaries: 0, calls: 0 });
   });
   await visit({ name: "chat-opening-free" }, async () => {
@@ -3534,7 +3578,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await opening(`reset=1&fixture=hardened&fail=001&onboarded=1&delay=0&provider=chatgpt&ai=available&memory=${stored}`);
     await card(page).locator(".guided-link").first().click();
     await page.locator(".chat-headline").filter({ hasText: /Your Mac is safer than it was\.|Your Mac is in good shape\.|Nothing left for me to do\.|No change today\./ }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator("button.chat-chip").count()) !== 3) throw new Error("the end message offers three chips (DESIGN-AGENT 2j adds \"Write this up\")");
+    if ((await page.locator("button.chat-chip").count()) !== 4) throw new Error("the end message offers four chips (DESIGN-AGENT 2j adds \"Write this up\", DESIGN-JOURNAL section 5 \"What did you check?\")");
     await assertChatScreen(page, { primaries: 0, calls: 0 });
   });
   await visit({ name: "chat-end-brief" }, async () => {
@@ -4339,6 +4383,67 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     if ((await page.locator(".chat-card").count()) !== 1) throw new Error("a card landed from a dropped investigate intent");
     if ((await page.locator(".chat-notice").count()) !== 0) throw new Error("a notice landed from a dropped investigate intent");
     await assertChatScreen(page, { calls: 1 });
+  });
+  /* JOURNAL region (DESIGN-JOURNAL sections 5 and 8): the "What did you check?" answer, authored from the scope document at zero calls. */
+  const SCOPE = '.chat-app[data-label="scope"]';
+  const SCOPE_ROW = ["What's next?", "Show me the list", "Check again"];
+  /** The scope message holds no machine text, at most four chips, and the demo recorded no chat call and no URL. */
+  const assertScope = async (options: { gaps: number; link: boolean; row: readonly string[]; primaries?: number }): Promise<void> => {
+    const message = page.locator(SCOPE).last();
+    await message.waitFor({ timeout: STEP_TIMEOUT });
+    const text = (await message.textContent()) ?? "";
+    if (/\/|TL-MAC-|sig\.|probe\./.test(text)) throw new Error(`the scope message carries machine text: ${text}`);
+    if ((await message.locator("ul.chat-scope-gaps li").count()) !== options.gaps) throw new Error(`expected ${options.gaps} gap rows, found ${await message.locator("ul.chat-scope-gaps li").count()}`);
+    if ((await message.locator("button.guided-link").filter({ hasText: /^Open Settings$/ }).count()) !== (options.link ? 1 : 0)) throw new Error(`the Settings link is ${options.link ? "missing" : "drawn on the empty line"}`);
+    if ((await message.locator(".button-primary, .chat-card").count()) !== 0) throw new Error("the scope message draws a card or a primary");
+    const chips = await page.locator("button.chat-chip").allTextContents();
+    if (chips.length > 4) throw new Error(`the chip row holds ${chips.length}`);
+    if (JSON.stringify(chips) !== JSON.stringify(options.row)) throw new Error(`expected the row ${JSON.stringify(options.row)}, found ${JSON.stringify(chips)}`);
+    await assertNotRecorded(page, "chat");
+    await assertChatScreen(page, { calls: 0, primaries: options.primaries ?? 0 });
+  };
+  await visit({ name: "chat-scope" }, async () => {
+    // The dev machine's opening has undone steps, so the chip is reached by typing its label, which routes as the chip.
+    await opening(`${C_LICENSED}&journal=week`);
+    await sendText(page, "What did you check?");
+    await assertScope({ gaps: 5, link: true, row: SCOPE_ROW, primaries: 1 });
+    await page.locator(`${SCOPE} h2.chat-headline`).filter({ hasText: "Here is what I checked." }).waitFor({ timeout: STEP_TIMEOUT });
+    for (const line of [/^Last full check: /, /I read 15 of 17 areas\./, /^I couldn't read: /, /^The menu bar watch ran 168 times in 7 days and saw 2 changes\.$/, /^Fixed in Talos in the last 30 days: 3\.$/, /^What I can't see:$/, /^You can save the whole log from Settings\.$/]) {
+      await page.locator(`${SCOPE} .chat-scope > p`).filter({ hasText: line }).waitFor({ timeout: STEP_TIMEOUT });
+    }
+    // The seed's 31 calls (24 by the watch, 7 in the chat) plus the readings the demo itself asked for on landing, which the log keeps: the three figures add up.
+    const calls = /^Your AI was asked (\d+) times: 24 by the watch, (\d+) in the chat\.$/.exec((await page.locator(`${SCOPE} .chat-scope > p`).filter({ hasText: /^Your AI was asked/ }).textContent()) ?? "");
+    if (calls === null || Number(calls[1]) !== 24 + Number(calls[2]) || Number(calls[2]) < 7) throw new Error(`the calls line does not add up: ${calls?.[0] ?? "missing"}`);
+  });
+  await visit({ name: "chat-scope-empty" }, async () => {
+    // The hardened fixture has nothing to fix, so the chip sits third in the nothing row and is tapped; daily_reading=1 spares the demo's own reading call, so the empty seed stays empty.
+    await opening(`reset=1&fixture=hardened&onboarded=1&delay=0&provider=chatgpt&ai=available&licensed=1&journal=empty&daily_reading=1&memory=${stored}`);
+    const row = await page.locator("button.chat-chip").allTextContents();
+    if (JSON.stringify(row) !== JSON.stringify(["Show me the list", "Check again", "What did you check?"])) throw new Error(`the nothing row is ${JSON.stringify(row)}`);
+    await chip(page, "What did you check?");
+    await assertScope({ gaps: 0, link: false, row: ["Show me the list", "Check again"] });
+    const lines = await page.locator(`${SCOPE} .chat-scope > p`).allTextContents();
+    if (JSON.stringify(lines) !== JSON.stringify(["I haven't kept a log yet. Run a check-up and I'll have one."])) throw new Error(`the empty journal reads ${JSON.stringify(lines)}`);
+    if ((await page.locator(`${SCOPE} h2`).count()) !== 0) throw new Error("the empty line carries a headline");
+  });
+  await visit({ name: "chat-scope-typed" }, async () => {
+    // A typed coverage form, then the Settings link, which navigates and leaves the transcript intact on the way back.
+    await opening(`${C_LICENSED}&journal=week`);
+    await sendText(page, "what can't you see?");
+    await assertScope({ gaps: 5, link: true, row: SCOPE_ROW, primaries: 1 });
+    await page.locator(`${SCOPE} button.guided-link`).filter({ hasText: /^Open Settings$/ }).click();
+    await heading(page, "Settings");
+    await page.locator("button.toolbar-back").click();
+    await page.locator(SCOPE).waitFor({ timeout: STEP_TIMEOUT });
+    await assertScope({ gaps: 5, link: true, row: SCOPE_ROW, primaries: 1 });
+  });
+  await visit({ name: "chat-scope-watch-off" }, async () => {
+    // coverage=off flips the published watch state, so the watch line reads off though the week seed's cycles ran.
+    await opening(`${C_LICENSED}&coverage=off&journal=week`);
+    await sendText(page, "What did you check?");
+    await assertScope({ gaps: 5, link: true, row: SCOPE_ROW, primaries: 1 });
+    await page.locator(`${SCOPE} .chat-scope > p`).filter({ hasText: /^The menu bar watch is off, so nothing was checked between check-ups\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(`${SCOPE} .chat-scope > p`).filter({ hasText: /^The menu bar watch ran/ }).count()) !== 0) throw new Error("the count line is drawn with the watch off");
   });
   /* Wide window (iteration 5, was the seamless chat pass): the column centred, the composer and foot on it, no sideways scroll, on the chat and on the plan. */
   await visit({ name: "chat-wide", size: WIDE, schemes: ["light"] }, async () => {

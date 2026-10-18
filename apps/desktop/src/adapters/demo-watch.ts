@@ -23,6 +23,7 @@ import type {
   WatchJudge,
   WatchModelProvider,
   WatchNext,
+  WatchNotifiedEvent,
   WatchOpenEvent,
   WatchOpenScreen,
   WatchPlan,
@@ -266,10 +267,12 @@ export class DemoWatch implements WatchPort {
   private readonly plans = new Map<string, WatchPlan>();
   private counter = 0;
   private readonly stateListeners = new Set<(state: WatchState) => void>();
-  private readonly notifiedListeners = new Set<(event: { readonly signalId: SignalId }) => void>();
+  private readonly notifiedListeners = new Set<(event: WatchNotifiedEvent) => void>();
   private readonly openListeners = new Set<(event: WatchOpenEvent) => void>();
   private readonly activityListeners = new Set<(event: WatchActivityEvent) => void>();
   private rounds = 0;
+  /** The banner the construction "sent", replayed to every onNotified listener once; null when none went. */
+  private notified: WatchNotifiedEvent | null = null;
 
   constructor(
     readonly flags: WatchDemoFlags,
@@ -323,10 +326,13 @@ export class DemoWatch implements WatchPort {
       next,
     };
     // Rust emits watch:notified on the transition into act now, and only while the watch is active; the harness asserts the record.
-    if (watch === "act" && gatedId === null && this.state.licensed) {
-      const top = this.state.items[0];
-      if (top !== undefined) recordDemoCall({ kind: "watch:notified", arg: top.signalId });
+    // notify=look records the one quiet look banner the same way, for the look states (DESIGN-SIMPLE section 6).
+    const top = this.state.items[0];
+    if (gatedId === null && this.state.licensed && top !== undefined) {
+      if (watch === "act") this.notified = { signalId: top.signalId, grade: "act" };
+      else if (watch === "look" && flags.notify === "look") this.notified = { signalId: top.signalId, grade: "look" };
     }
+    if (this.notified !== null) recordDemoCall({ kind: "watch:notified", arg: this.notified.signalId });
     // The flip for qa/motion.ts: the rating and the items change after the delay, so the status crossfade can be measured.
     if (flags.watchFlip !== null) {
       const target = flags.watchFlip;
@@ -410,6 +416,8 @@ export class DemoWatch implements WatchPort {
 
   async setEnabled(enabled: boolean): Promise<void> {
     recordDemoCall({ kind: "watch_set_enabled", arg: enabled });
+    // Rust removes the login item with the watch, with no autostart_disable call of its own.
+    if (!enabled) this.autostart = false;
     this.set({ enabled });
   }
 
@@ -638,9 +646,15 @@ export class DemoWatch implements WatchPort {
     return () => this.stateListeners.delete(listener);
   }
 
-  onNotified(listener: (event: { readonly signalId: SignalId }) => void): () => void {
+  /** The banner the flags sent at construction reaches a new listener once, a tick later, the way Rust's emit lands after the subscribe. */
+  onNotified(listener: (event: WatchNotifiedEvent) => void): () => void {
     this.notifiedListeners.add(listener);
-    return () => this.notifiedListeners.delete(listener);
+    const sent = this.notified;
+    const timer = sent === null ? null : setTimeout(() => (this.notifiedListeners.has(listener) ? listener(sent) : undefined), 0);
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+      this.notifiedListeners.delete(listener);
+    };
   }
 
   onOpen(listener: (event: WatchOpenEvent) => void): () => void {

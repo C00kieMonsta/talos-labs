@@ -29,7 +29,7 @@ describe("settings defaults", () => {
       onboarded: false,
       developer: { enabled: false, showPlanExpanded: true },
       guided: { home: true, autoScan: true, chatHome: true },
-      watch: { enabled: true, startAtLogin: false, everyMinutes: 60, notify: true },
+      watch: { enabled: true, everyMinutes: 60, notify: true },
     });
     expect(WATCH_INTERVALS).toEqual([15, 60, 240]);
   });
@@ -55,7 +55,7 @@ describe("settings round trip", () => {
       onboarded: true,
       developer: { enabled: true, showPlanExpanded: false },
       guided: { home: false, autoScan: false, chatHome: false },
-      watch: { enabled: false, startAtLogin: true, everyMinutes: 15, notify: false },
+      watch: { enabled: false, everyMinutes: 15, notify: false },
     };
     saveSettings(next);
     expect(loadSettings()).toEqual(next);
@@ -129,17 +129,28 @@ describe("tolerant parsing", () => {
       onboarded: true,
       developer: { enabled: true, showPlanExpanded: true },
       guided: { home: true, autoScan: true, chatHome: true },
-      watch: { enabled: true, startAtLogin: false, everyMinutes: 60, notify: true },
+      watch: { enabled: true, everyMinutes: 60, notify: true },
     });
   });
 
-  it("fills the watch block for a v0.3 value and repairs it field by field", () => {
-    expect(parseSettings({ onboarded: true }).watch).toEqual({ enabled: true, startAtLogin: false, everyMinutes: 60, notify: true });
-    expect(parseSettings({ watch: { enabled: false, everyMinutes: 15 } }).watch).toEqual({ enabled: false, startAtLogin: false, everyMinutes: 15, notify: true });
-    expect(parseSettings({ watch: { everyMinutes: 30, notify: "no", startAtLogin: true } }).watch).toEqual({ enabled: true, startAtLogin: true, everyMinutes: 60, notify: true });
+  it("fills the watch block for a v0.3 value, repairs it field by field, and drops an old startAtLogin key", () => {
+    expect(parseSettings({ onboarded: true }).watch).toEqual({ enabled: true, everyMinutes: 60, notify: true });
+    expect(parseSettings({ watch: { enabled: false, everyMinutes: 15 } }).watch).toEqual({ enabled: false, everyMinutes: 15, notify: true });
+    expect(parseSettings({ watch: { everyMinutes: 30, notify: "no" } }).watch).toEqual({ enabled: true, everyMinutes: 60, notify: true });
     expect(parseSettings({ watch: { everyMinutes: "60" } }).watch.everyMinutes).toBe(60);
     expect(parseSettings({ watch: { everyMinutes: 240 } }).watch.everyMinutes).toBe(240);
     expect(parseSettings({ watch: "on" }).watch).toEqual(DEFAULT_SETTINGS.watch);
+    // The login item follows the watch switch (DESIGN-SIMPLE section 5); a stored startAtLogin is dropped whatever its value.
+    for (const stored of [true, false, "yes"]) {
+      const old = parseSettings({ watch: { enabled: true, startAtLogin: stored, everyMinutes: 15, notify: false } });
+      expect(old.watch).toEqual({ enabled: true, everyMinutes: 15, notify: false });
+      expect("startAtLogin" in old.watch).toBe(false);
+    }
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ watch: { enabled: false, startAtLogin: true, everyMinutes: 60, notify: true } }));
+    const loaded = loadSettings();
+    expect(loaded.watch).toEqual({ enabled: false, everyMinutes: 60, notify: true });
+    saveSettings(loaded);
+    expect(JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) ?? "null")).not.toHaveProperty("watch.startAtLogin");
   });
 
   it("pickNumber keeps only a number from the list", () => {

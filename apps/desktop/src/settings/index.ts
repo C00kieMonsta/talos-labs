@@ -38,11 +38,10 @@ export interface GuidedSettings {
 
 /**
  * The menu bar watch. A cache of Rust's watch-settings.json for enabled, everyMinutes and notify,
- * reconciled by useWatch on mount; startAtLogin mirrors the autostart plugin.
+ * reconciled by useWatch on mount. The login item follows the watch switch and has no key of its own.
  */
 export interface WatchSettings {
   enabled: boolean;
-  startAtLogin: boolean;
   everyMinutes: WatchInterval;
   notify: boolean;
 }
@@ -78,7 +77,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   onboarded: false,
   developer: { enabled: false, showPlanExpanded: true },
   guided: { home: true, autoScan: true, chatHome: true },
-  watch: { enabled: true, startAtLogin: false, everyMinutes: 60, notify: true },
+  watch: { enabled: true, everyMinutes: 60, notify: true },
 };
 
 export const PROVIDERS = ["apple", "chatgpt", "claude_plan", "claude", "ollama"] as const satisfies readonly ExplainerProvider[];
@@ -170,9 +169,9 @@ export function parseSettings(raw: unknown): AppSettings {
       autoScan: pickBoolean(guided["autoScan"], d.guided.autoScan),
       chatHome: pickBoolean(guided["chatHome"], d.guided.chatHome),
     },
+    // An old value may still hold startAtLogin; it is dropped here, since the login item follows the watch switch.
     watch: {
       enabled: pickBoolean(watch["enabled"], d.watch.enabled),
-      startAtLogin: pickBoolean(watch["startAtLogin"], d.watch.startAtLogin),
       everyMinutes: pickNumber(watch["everyMinutes"], WATCH_INTERVALS, d.watch.everyMinutes),
       notify: pickBoolean(watch["notify"], d.watch.notify),
     },

@@ -427,6 +427,8 @@ export const YOUR_AI = {
   notFetched: "not fetched",
   /** Under the Claude pill: one claude -p spawn per turn (DESIGN-CHAT section 6). */
   claudeSlow: "Claude takes a few seconds to start each answer, sometimes ten.",
+  /** The summary of the disclosure holding the profile form (DESIGN-SIMPLE section 5). */
+  aboutYou: "About you",
 } as const;
 
 export type PermissionStatus = "granted" | "not_granted" | "not_determined" | "unknown";
@@ -450,6 +452,9 @@ export function privacySentence(provider: ExplainerProvider): string {
 /* JOURNAL region (Session A): the Settings Privacy section (docs/DESIGN-JOURNAL.md section 7). */
 export const PRIVACY_SETTINGS = {
   title: "Privacy",
+  /** The two list titles over PRIVACY_READS and PRIVACY_NEVER_READS (DESIGN-SIMPLE section 5). */
+  reads: "What I read",
+  neverReads: "What I never read",
   /** What the log holds, after the provider sentence. */
   holds: "I keep a log of what I checked and did. It lists the areas I read, the fixes that ran, the watch runs and the AI calls.",
   neverHolds: "It never holds file names, paths or program names. Your computer's name and what your AI wrote stay out of it.",
@@ -467,6 +472,21 @@ export const PRIVACY_SETTINGS = {
 export function journalDevLine(lines: number, bytes: number): string {
   return PRIVACY_SETTINGS.devLine.replace("{lines}", String(lines)).replace("{kb}", String(Math.round(bytes / 1024)));
 }
+
+/* SIMPLE region (Session A): the two read lists of the Privacy section, moved from the welcome (DESIGN-SIMPLE section 5). */
+export const PRIVACY_READS = [
+  "Whether your disk is encrypted and the firewall is on",
+  "Update, screen lock, guest and automatic login settings",
+  "Which programs listen on the network, start in the background or share files",
+  "The names and permissions of browser extensions",
+] as const;
+
+export const PRIVACY_NEVER_READS = [
+  "Your documents, photos, mail or messages",
+  "Passwords, keys or the contents of any secret",
+  "Your computer's name or your browsing history",
+  "What you type into macOS's own password dialog",
+] as const;
 
 /** The sidebar row and the toolbar back label that lead to the guided check-up. */
 export const CHECKUP_LABEL = "Check-up";

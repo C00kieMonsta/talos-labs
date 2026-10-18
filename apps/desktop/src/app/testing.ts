@@ -230,7 +230,6 @@ export function fakeWatchController(overrides: Partial<WatchController> = {}): W
     setEnabled: vi.fn(async () => undefined),
     setInterval: vi.fn(async () => undefined),
     setNotify: vi.fn(async () => undefined),
-    setStartAtLogin: vi.fn(async () => undefined),
     requestNotifyPermission: vi.fn(async () => undefined),
     acknowledge: vi.fn(async () => undefined),
     answerGate: vi.fn(async () => undefined),

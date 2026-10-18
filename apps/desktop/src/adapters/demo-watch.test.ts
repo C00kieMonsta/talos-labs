@@ -387,6 +387,19 @@ describe("DemoWatch recorded calls", () => {
     expect(state.rating, "a lone new item no longer justifies act now").toBe("keep_an_eye");
   });
 
+  it("turning the watch off drops the login item inside watch_set_enabled, with no autostart_disable call, as Rust does", async () => {
+    const port = make({ watch: "act" });
+    delete window.__talosDemoCalls;
+    await port.autostartEnable();
+    expect(await port.autostartIsEnabled()).toBe(true);
+    await port.setEnabled(false);
+    expect(await port.autostartIsEnabled()).toBe(false);
+    // Turning the watch on writes nothing by itself: the controller calls autostart_enable after it.
+    await port.setEnabled(true);
+    expect(await port.autostartIsEnabled()).toBe(false);
+    expect(window.__talosDemoCalls).toEqual([{ kind: "autostart_enable" }, { kind: "watch_set_enabled", arg: false }, { kind: "watch_set_enabled", arg: true }]);
+  });
+
   it("setProfile with accepted ids records the licence flag only, never the ids", async () => {
     const port = make({ watch: "act" });
     delete window.__talosDemoCalls;

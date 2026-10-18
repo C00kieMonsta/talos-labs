@@ -52,10 +52,12 @@ export interface YourAiSectionProps {
   canChange?: boolean;
   /** Disconnect: clears the stored sign-in; the caller probes again. False when the sign-in could not be cleared. */
   onDisconnect(): Promise<boolean>;
+  /** Drawn after the sentence inside the group: the "About you" disclosure (DESIGN-SIMPLE section 5). */
+  children?: ReactNode;
 }
 
-/** Settings "Your AI": the provider row with its pill and buttons, the switch, and the one privacy sentence. */
-export function YourAiSection({ aiAvailability, onAiAction, onChangeAi, canChange = true, onDisconnect }: YourAiSectionProps) {
+/** Settings "Your AI": the provider row with its pill and buttons, the switch, the one privacy sentence, then the children. */
+export function YourAiSection({ aiAvailability, onAiAction, onChangeAi, canChange = true, onDisconnect, children }: YourAiSectionProps) {
   const { settings, updateSettings } = useApp();
   const id = useId();
   const [busy, setBusy] = useState(false);
@@ -123,6 +125,7 @@ export function YourAiSection({ aiAvailability, onAiAction, onChangeAi, canChang
       </div>
       <Switch label={YOUR_AI.switch} checked={aiEnabled} onChange={(next) => updateSettings({ explainer: { ...settings.explainer, aiEnabled: next } })} />
       <p className="muted">{YOUR_AI.sentence}</p>
+      {children}
     </Section>
   );
 }

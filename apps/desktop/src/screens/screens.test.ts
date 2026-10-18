@@ -32,7 +32,7 @@ import { AI_UNAVAILABLE_COPY } from "../components/AiCard";
 import { PASSWORD_SENTENCE, NO_PASSWORD_SENTENCE } from "../components/fix-copy";
 import { DEV_BUILD_FDA_COPY, FREE_LINE, PAID_LINE, Settings, chatgptClientLine, claudeCodeLine } from "./Settings";
 import type { SettingsProps } from "./Settings";
-import { AI_ACTIONS, PRIVACY_SENTENCE, PRIVACY_SENTENCE_REMOTE, PRIVACY_SETTINGS, PROVIDER_NAMES, YOUR_AI, aiPillWord, journalDevLine, providerLines } from "../app/labels";
+import { AI_ACTIONS, PRIVACY_NEVER_READS, PRIVACY_READS, PRIVACY_SENTENCE, PRIVACY_SENTENCE_REMOTE, PRIVACY_SETTINGS, PROVIDER_NAMES, YOUR_AI, aiPillWord, journalDevLine, providerLines } from "../app/labels";
 import { fakeJournalPort } from "../app/testing";
 import { invalidateScope } from "../journal/scope";
 import { bindJournalPort } from "../journal/record";
@@ -968,16 +968,18 @@ describe("Settings", () => {
     return { value, adapters, props: full };
   }
 
-  it("keeps the eight sections in the design order once licensed", () => {
+  it("keeps the six sections in the design order once licensed, with no Check-up, Permissions, About you or chosen section", () => {
     mount({}, { license: VALID });
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(headings).toEqual([WATCH_SETTINGS.title, "Check-up", YOUR_AI.title, "Permissions", PRIVACY_SETTINGS.title, "Licence", "Developer mode", "About"]);
+    expect(headings).toEqual([YOUR_AI.title, WATCH_SETTINGS.title, "Licence", PRIVACY_SETTINGS.title, "Developer mode", "About"]);
+    for (const id of ["checkup-heading", "permissions-heading", "profile-heading", "chosen-heading"]) expect(document.getElementById(id), id).toBeNull();
+    expect(screen.queryByRole("switch", { name: /check-up|guided|chat/i })).toBeNull();
   });
 
   it("unlicensed Settings has no Watch section and no switch labelled WATCH_SETTINGS.enabled", () => {
     mount();
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(headings).toEqual(["Check-up", YOUR_AI.title, "Permissions", PRIVACY_SETTINGS.title, "Licence", "Developer mode", "About"]);
+    expect(headings).toEqual([YOUR_AI.title, "Licence", PRIVACY_SETTINGS.title, "Developer mode", "About"]);
     expect(document.getElementById("watch-heading")).toBeNull();
     expect(screen.queryByRole("switch", { name: WATCH_SETTINGS.enabled })).toBeNull();
     expect(screen.getByText(FREE_LINE)).toBeTruthy();
@@ -994,7 +996,7 @@ describe("Settings", () => {
     expect(PAID_LINE).toBe("A licence adds every fix, Check again and the menu bar watch.");
   });
 
-  it("pasting the demo key mounts the Watch section first", async () => {
+  it("pasting the demo key mounts the Watch section second, after Your AI", async () => {
     const adapters = fakeAdapters();
     adapters.license.install = vi.fn(async (key: string): Promise<LicenseState> => (key === "TL1.GOOD" ? VALID : { status: "invalid", reason: "signature" }));
     mount({}, { adapters, stateful: true });
@@ -1004,7 +1006,7 @@ describe("Settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Activate" }));
     await waitFor(() => expect(document.getElementById("watch-heading")).not.toBeNull());
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(headings[0]).toBe(WATCH_SETTINGS.title);
+    expect(headings.slice(0, 2)).toEqual([YOUR_AI.title, WATCH_SETTINGS.title]);
     expect(screen.getByRole("switch", { name: WATCH_SETTINGS.enabled })).toBeTruthy();
     expect(screen.queryByLabelText("Licence key")).toBeNull();
   });
@@ -1110,22 +1112,39 @@ describe("Settings", () => {
     expect(onDisconnect).toHaveBeenCalledTimes(2);
   });
 
-  it("collapses the profile to one line and expands the controls on Edit", () => {
-    // v0.3 moved "About you" under Developer mode.
-    const { value } = mount({}, { settings: { ...DEFAULT_SETTINGS, onboarded: true, developer: { ...DEFAULT_SETTINGS.developer, enabled: true }, profile: { role: "freelancer", technical: "medium", handlesClientData: true, laptopLeavesHome: true } } });
-    expect(screen.getByText("Freelancer, somewhat technical, client data, laptop leaves home")).toBeTruthy();
-    expect(screen.queryByLabelText("As a freelancer")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    expect((screen.getByLabelText("As a freelancer") as HTMLInputElement).checked).toBe(true);
-    fireEvent.click(screen.getByLabelText("Very"));
+  it("folds the profile form into the About you disclosure inside Your AI, closed by default with the one-line summary on its row", () => {
+    // DESIGN-SIMPLE section 5: "About you" left Developer mode for a disclosure in Your AI, open to everyone.
+    const { value } = mount({}, { settings: { ...DEFAULT_SETTINGS, onboarded: true, profile: { role: "freelancer", technical: "medium", handlesClientData: true, laptopLeavesHome: true } } });
+    const section = document.querySelector("section[aria-labelledby='ai-heading']") as HTMLElement;
+    const details = section.querySelector("details.settings-disclosure") as HTMLDetailsElement;
+    expect(details).not.toBeNull();
+    expect(details.open).toBe(false);
+    expect(details.parentElement).toBe(section.querySelector(".settings-group"));
+    const summary = details.querySelector("summary") as HTMLElement;
+    expect(within(summary).getByText(YOUR_AI.aboutYou).tagName).toBe("STRONG");
+    expect(within(summary).getByText("Freelancer, somewhat technical, client data, laptop leaves home").tagName).toBe("SMALL");
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(document.getElementById("profile-heading")).toBeNull();
+    expect(document.querySelectorAll(".profile-form").length).toBe(1);
+    expect(details.querySelector(".profile-form")).not.toBeNull();
+    // The sentence comes before the disclosure, which is the group's last row.
+    const sentence = within(section).getByText(YOUR_AI.sentence);
+    expect(sentence.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(details.nextElementSibling).toBeNull();
+    expect((within(details).getByLabelText("As a freelancer") as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(within(details).getByLabelText("Very"));
     expect(value.updateSettings).toHaveBeenCalledWith({ profile: { ...value.settings.profile, technical: "high" } });
   });
 
-  it("shows a small status line per permission and an Open or Allow button driven by props", () => {
+  it("shows a small status line per permission and an Open or Allow button driven by props, the two rows inside Privacy", () => {
     const { props } = mount();
     const status = screen.getByText("Not granted");
     expect(status.tagName).toBe("SMALL");
     expect(status.getAttribute("data-status")).toBe("not_granted");
+    expect(status.closest("section")?.getAttribute("aria-labelledby")).toBe("privacy-heading");
+    expect(document.getElementById("permissions-heading")).toBeNull();
+    const rows = document.querySelector("section[aria-labelledby='privacy-heading'] .settings-permission-rows") as HTMLElement;
+    expect(Array.from(rows.querySelectorAll(":scope > li > .setting-text > strong")).map((n) => n.textContent)).toEqual(["Full Disk Access", "Automation"]);
     expect(document.querySelector(".setting-rows .pill")).toBeNull();
     expect(screen.getByText("Not asked yet")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open Full Disk Access" }));
@@ -1197,6 +1216,9 @@ describe("Settings", () => {
     const on = mount({}, { settings: dev("ollama") });
     expect(screen.queryByRole("switch", { name: "Show Terminal commands next to fixes" })).toBeNull();
     expect((screen.getByRole("switch", { name: "Show the plan expanded in fix sheets" }) as HTMLInputElement).checked).toBe(true);
+    // "About you" left Developer mode for Your AI; the one profile form is there.
+    expect(document.querySelector("section[aria-labelledby='developer-heading'] .profile-form")).toBeNull();
+    expect(document.querySelectorAll(".profile-form").length).toBe(1);
     // The Watch section's interval radios come first on the page; only the provider group is read here.
     const radios = screen.getAllByRole("radio").filter((r) => (r as HTMLInputElement).name === "provider").map((r) => (r.closest("label") as HTMLElement).textContent?.trim());
     expect(radios).toEqual(["On this Mac", "ChatGPT", "Claude", "Claude API key", "Local Ollama"]);
@@ -1495,27 +1517,39 @@ describe("Settings and the checks the person chose to leave", () => {
     return value;
   }
 
-  it("renders the read-only section only while a left-alone check still fails; its rows open the finding and carry no undo", () => {
+  it("draws the left-alone rows inside Privacy only while such a check still fails; the rows open the finding and carry no undo", () => {
     mountWith(EMPTY_GUIDED_MEMORY);
     expect(document.getElementById("chosen-heading")).toBeNull();
+    expect(document.querySelector(".settings-accepted-list")).toBeNull();
     cleanup();
     mountWith(leftAlone("TL-MAC-004"));
     expect(document.getElementById("chosen-heading")).toBeNull();
     cleanup();
     const value = mountWith(leftAlone("TL-MAC-001"));
-    expect(document.getElementById("chosen-heading")?.textContent).toBe(END.chosen);
-    expect(screen.getByText(ACCEPT.settingsSentence)).toBeTruthy();
+    const heading = document.getElementById("chosen-heading") as HTMLElement;
+    expect(heading.textContent).toBe(END.chosen);
+    expect(heading.closest("section")?.getAttribute("aria-labelledby")).toBe("privacy-heading");
+    expect(screen.getByText(ACCEPT.settingsSentence).tagName).toBe("SMALL");
     const list = document.querySelector(".settings-accepted-list") as HTMLElement;
+    expect(list.closest("section")).toBe(heading.closest("section"));
+    expect(list.getAttribute("aria-labelledby")).toBe("chosen-heading");
     expect(list.querySelectorAll("li").length).toBe(1);
     expect(list.textContent).toContain("Your disk is not encrypted");
     // Each row's button is named by its headline, as the end screen's rows are, so two rows never read alike.
     expect(screen.getByRole("button", { name: `Your disk is not encrypted ${END.details}` })).toBe(list.querySelector("button"));
     expect(screen.queryByRole("button", { name: ACCEPT.undo })).toBeNull();
-    expect(screen.queryByRole("switch", { name: /leave/i })).toBeNull();
+    // The profile form's "laptop leaves home" switch now sits in Your AI, so the no-undo check names the accept strings.
+    expect(screen.queryByRole("switch", { name: /leave it alone|ask me again/i })).toBeNull();
+    expect(list.querySelectorAll("input").length).toBe(0);
     fireEvent.click(list.querySelector("button") as HTMLButtonElement);
     expect(value.router.navigate).toHaveBeenCalledWith({ name: "finding", ruleId: "TL-MAC-001" });
+    // No section of their own: the rows sit after the permission rows and before the log paragraph.
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(headings.indexOf(END.chosen)).toBe(headings.indexOf("Check-up") + 1);
+    expect(headings).not.toContain(END.chosen);
+    const permissions = document.querySelector(".settings-permission-rows") as HTMLElement;
+    const log = screen.getByText(`${PRIVACY_SETTINGS.holds} ${PRIVACY_SETTINGS.neverHolds}`);
+    expect(permissions.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(list.compareDocumentPosition(log) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/accept/i);
   });
 
@@ -1564,14 +1598,27 @@ describe("Settings Privacy", () => {
     invalidateScope();
   });
 
-  it("sits after Permissions and before Licence with the provider sentence, the holds paragraph, the Export row and the Clear link", () => {
+  it("sits after Licence and before Developer mode: the two read lists, the provider sentence, the permission rows, then the holds paragraph, the Export row and the Clear link", () => {
     mount({ settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } } });
     const ids = Array.from(document.querySelectorAll("section.settings-section")).map((s) => s.getAttribute("aria-labelledby"));
-    expect(ids.indexOf("privacy-heading")).toBe(ids.indexOf("permissions-heading") + 1);
-    expect(ids.indexOf("licence-heading")).toBe(ids.indexOf("privacy-heading") + 1);
+    expect(ids.indexOf("privacy-heading")).toBe(ids.indexOf("licence-heading") + 1);
+    expect(ids.indexOf("developer-heading")).toBe(ids.indexOf("privacy-heading") + 1);
+    expect(ids).not.toContain("permissions-heading");
     const section = document.querySelector("section[aria-labelledby='privacy-heading']") as HTMLElement;
-    expect(within(section).getByText(PRIVACY_SENTENCE_REMOTE)).toBeTruthy();
-    expect(within(section).getByText(`${PRIVACY_SETTINGS.holds} ${PRIVACY_SETTINGS.neverHolds}`)).toBeTruthy();
+    const lists = Array.from(section.querySelectorAll(".settings-reads")) as HTMLElement[];
+    expect(lists.map((l) => l.querySelector("strong")?.textContent)).toEqual([PRIVACY_SETTINGS.reads, PRIVACY_SETTINGS.neverReads]);
+    expect(Array.from(lists[0]?.querySelectorAll("li") ?? []).map((li) => li.textContent)).toEqual([...PRIVACY_READS]);
+    expect(Array.from(lists[1]?.querySelectorAll("li") ?? []).map((li) => li.textContent)).toEqual([...PRIVACY_NEVER_READS]);
+    expect(lists[0]?.querySelector("ul")?.getAttribute("aria-labelledby")).toBe(lists[0]?.querySelector("strong")?.id);
+    const sentence = within(section).getByText(PRIVACY_SENTENCE_REMOTE);
+    const rows = section.querySelector(".settings-permission-rows") as HTMLElement;
+    expect(Array.from(rows.querySelectorAll("strong")).map((n) => n.textContent)).toEqual(["Full Disk Access", "Automation"]);
+    const log = within(section).getByText(`${PRIVACY_SETTINGS.holds} ${PRIVACY_SETTINGS.neverHolds}`);
+    // In order: the lists, the sentence, the permission rows, the log.
+    expect((lists[1] as HTMLElement).compareDocumentPosition(sentence) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sentence.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(rows.compareDocumentPosition(log) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelector(".settings-accepted-list")).toBeNull();
     expect(within(section).getByText(PRIVACY_SETTINGS.export).tagName).toBe("STRONG");
     expect(within(section).getByRole("button", { name: PRIVACY_SETTINGS.exportButton })).toBeTruthy();
     const clear = within(section).getByRole("button", { name: PRIVACY_SETTINGS.clear });
@@ -1650,9 +1697,15 @@ describe("Settings Privacy", () => {
     expect(adapters.journal.read).toHaveBeenCalledTimes(2);
   });
 
-  it("the Privacy sentences read under 1.6 syllables per word, and no string carries a banned word", () => {
+  it("the Privacy sentences read under 1.6 syllables per word, and no string or list row carries a banned word or a never-word", () => {
     const banned = /\b(finding|findings|severity|CIS|rule|rules|policy|configuration|SSH|launchd|plist|daemon|sudo|Terminal|TCC|stealth|sysadminctl|command|points)\b/i;
-    for (const text of [PRIVACY_SETTINGS.holds, PRIVACY_SETTINGS.neverHolds, PRIVACY_SETTINGS.exportFailed]) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
-    for (const text of Object.values(PRIVACY_SETTINGS)) expect(text).not.toMatch(banned);
+    const never = /\b(safe|protected|secure|clean|fine)\b/i;
+    for (const text of [PRIVACY_SETTINGS.holds, PRIVACY_SETTINGS.neverHolds, PRIVACY_SETTINGS.exportFailed, PRIVACY_SETTINGS.reads, PRIVACY_SETTINGS.neverReads]) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
+    for (const text of [...Object.values(PRIVACY_SETTINGS), ...PRIVACY_READS, ...PRIVACY_NEVER_READS]) {
+      expect(text).not.toMatch(banned);
+      expect(text).not.toMatch(never);
+    }
+    expect(PRIVACY_READS.length).toBe(4);
+    expect(PRIVACY_NEVER_READS.length).toBe(4);
   });
 });
