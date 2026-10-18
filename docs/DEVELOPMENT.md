@@ -64,6 +64,8 @@ pnpm scan --json   # the full ScanReport
 
 The script runs `apps/desktop/src-tauri/target/debug/talos-collect` and builds it with `cargo build --bin talos-collect` when it is missing (`--build` forces a rebuild). Pass a file path to evaluate a saved `SystemState` JSON instead.
 
+While `pnpm desktop` is running, run `cargo test`, `cargo clippy` and any other cargo check with `CARGO_TARGET_DIR=apps/desktop/src-tauri/target-check` (git-ignored). A check in the default `target/` rewrites `target/debug/talos-desktop` under the running app; macOS then sees a process whose file no longer matches (authd logs a cdhash mismatch) and refuses its admin launches, so a fix reports done and changes nothing.
+
 ## Sidecar build
 
 AI explanations run in `talos-ai`, a Swift command-line tool under `apps/desktop/sidecar/talos-ai/Sources/` that links FoundationModels and speaks JSON lines on stdin and stdout. Rust spawns it; the webview never sees it. `apps/desktop/sidecar/build.sh` compiles it with `xcrun swiftc -O` twice, once per target triple, then merges the two with `lipo`:
