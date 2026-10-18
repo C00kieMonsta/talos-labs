@@ -17,6 +17,7 @@ use crate::fix::batch::{self, BatchOutcome, BatchPlanWire};
 use crate::fix::plan::{FixPlan, PlanStore};
 use crate::fix::run::{self as fix_run, FixStatus, STATUS_EVENT};
 use crate::fix::{FixChoice, FixOutcome};
+use crate::journal::{self, ExportMade, ExportOutcome, ExportWhat, JournalEvent};
 use crate::settings_pane::SettingsPane;
 use crate::state::{SectionKey, SystemState};
 use crate::watch::settings::WatchAi;
@@ -747,8 +748,8 @@ pub fn writeup_file_name(date: chrono::NaiveDate) -> String {
     format!("Talos Labs check-up {}.txt", date.format("%Y-%m-%d"))
 }
 
-/// Writes the text to the path the panel returned, exactly as returned, mode 0644.
-fn write_writeup(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+/// Writes the bytes to the path the panel returned, exactly as returned, mode 0644.
+fn write_public(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
@@ -757,7 +758,25 @@ fn write_writeup(path: &std::path::Path, text: &str) -> std::io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o644);
     }
-    options.open(path)?.write_all(text.as_bytes())
+    options.open(path)?.write_all(bytes)
+}
+
+fn write_writeup(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    write_public(path, text.as_bytes())
+}
+
+/// Journals an export; a failed append never changes the export's own outcome.
+fn note_export(window: &Window, what: ExportWhat, outcome: ExportOutcome, bytes: u64) {
+    if let Ok(dir) = app_data_dir(window.app_handle()) {
+        let _ = journal::append(
+            &dir,
+            JournalEvent::ExportMade(ExportMade {
+                what,
+                outcome,
+                bytes,
+            }),
+        );
+    }
 }
 
 /// "Save as a file…" for the write-up: macOS's own save panel, from Rust, on the main thread
@@ -778,9 +797,16 @@ pub fn writeup_save(window: Window, text: String) -> Result<&'static str, String
         .add_filter("Text", &["txt"])
         .save_file()
     else {
+        note_export(&window, ExportWhat::Writeup, ExportOutcome::Cancelled, 0);
         return Ok("cancelled");
     };
-    write_writeup(&path, &text).map_err(|_| "command_failed".to_owned())?;
+    let written = write_writeup(&path, &text);
+    let (outcome, bytes) = match written {
+        Ok(()) => (ExportOutcome::Saved, text.len() as u64),
+        Err(_) => (ExportOutcome::Failed, 0),
+    };
+    note_export(&window, ExportWhat::Writeup, outcome, bytes);
+    written.map_err(|_| "command_failed".to_owned())?;
     Ok("saved")
 }
 
@@ -857,6 +883,85 @@ pub fn daily_clear(window: Window, app: AppHandle) -> Result<(), String> {
     main_only(&window)?;
     let dir = app_data_dir(&app)?;
     crate::daily::clear(&dir).map_err(|e| e.to_string())
+}
+
+// ---------- the journal (docs/DESIGN-JOURNAL.md sections 3, 4 and 6) ----------
+
+/// One of the three webview kinds. `invalid_input` on an unknown field, a bad id, a Rust-only
+/// kind or a line over 2 KiB; `busy` past the per-minute window. The payload is never
+/// formatted into an error.
+#[tauri::command]
+pub fn journal_append(window: Window, event: serde_json::Value) -> Result<(), String> {
+    main_only(&window)?;
+    let event = journal::parse_webview(event)?;
+    journal::append_webview(&app_data_dir(window.app_handle())?, event)
+}
+
+/// The typed entries at or after `since`, never a raw line; a bad `since` is `invalid_input`.
+#[tauri::command]
+pub fn journal_read(window: Window, since: Option<String>) -> Result<journal::JournalPage, String> {
+    main_only(&window)?;
+    journal::read(&app_data_dir(window.app_handle())?, since.as_deref())
+}
+
+/// What `journal_export` answers: the outcome word and the byte count, never the path.
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+pub struct JournalExportAck {
+    pub outcome: &'static str,
+    pub bytes: u64,
+}
+
+/// The save panel's suggested name.
+pub fn journal_file_name(date: chrono::NaiveDate) -> String {
+    format!("Talos Labs log {}.json", date.format("%Y-%m-%d"))
+}
+
+/// "Export the log": the scope document is refused over 64 KiB and re-validated against the
+/// typed mirror before the panel opens; the file goes to the exact path macOS's own save panel
+/// returned, mode 0644. Sync so the panel opens on the main thread, like `writeup_save`.
+#[tauri::command]
+pub fn journal_export(
+    window: Window,
+    scope: serde_json::Value,
+) -> Result<JournalExportAck, String> {
+    main_only(&window)?;
+    #[cfg(target_os = "macos")]
+    if objc2::MainThreadMarker::new().is_none() {
+        return Err("command_failed".to_owned());
+    }
+    let scope = journal::parse_scope(&scope)?;
+    let dir = app_data_dir(window.app_handle())?;
+    let bytes = journal::build_export(&dir, scope, chrono::Utc::now())?;
+    let name = journal_file_name(chrono::Local::now().date_naive());
+    let Some(path) = rfd::FileDialog::new()
+        .set_file_name(&name)
+        .add_filter("JSON", &["json"])
+        .save_file()
+    else {
+        note_export(&window, ExportWhat::Log, ExportOutcome::Cancelled, 0);
+        return Ok(JournalExportAck {
+            outcome: "cancelled",
+            bytes: 0,
+        });
+    };
+    let written = write_public(&path, &bytes);
+    let (outcome, count) = match written {
+        Ok(()) => (ExportOutcome::Saved, bytes.len() as u64),
+        Err(_) => (ExportOutcome::Failed, 0),
+    };
+    note_export(&window, ExportWhat::Log, outcome, count);
+    written.map_err(|_| "command_failed".to_owned())?;
+    Ok(JournalExportAck {
+        outcome: "saved",
+        bytes: count,
+    })
+}
+
+/// "Clear the log" and the Developer Reset: one `journal_cleared` line remains.
+#[tauri::command]
+pub fn journal_clear(window: Window) -> Result<(), String> {
+    main_only(&window)?;
+    journal::clear(&app_data_dir(window.app_handle())?)
 }
 
 #[cfg(test)]
@@ -1024,6 +1129,101 @@ mod tests {
             !declaration.contains("app:"),
             "the panel needs no app handle"
         );
+    }
+
+    #[test]
+    fn journal_export_is_a_sync_command_taking_window_and_no_app() {
+        let source =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/commands.rs"))
+                .unwrap();
+        let lines: Vec<&str> = source.lines().collect();
+        let at = lines
+            .iter()
+            .position(|l| l.contains("fn journal_export("))
+            .unwrap();
+        let declaration = lines[at];
+        assert!(!declaration.contains("async fn"), "{declaration}");
+        assert_eq!(lines[at - 1].trim(), "#[tauri::command]");
+        let signature: String = lines[at..at + 4].join(" ");
+        assert!(signature.contains("window: Window"), "{signature}");
+        assert!(!signature.contains("app:"), "the panel needs no app handle");
+        assert!(
+            signature.contains("scope: serde_json::Value"),
+            "the raw scope is checked for size before it is parsed"
+        );
+        assert_eq!(
+            journal_file_name(chrono::NaiveDate::from_ymd_opt(2026, 10, 18).unwrap()),
+            "Talos Labs log 2026-10-18.json"
+        );
+        let ack = serde_json::to_value(JournalExportAck {
+            outcome: "saved",
+            bytes: 12,
+        })
+        .unwrap();
+        assert_eq!(ack, serde_json::json!({ "outcome": "saved", "bytes": 12 }));
+    }
+
+    #[test]
+    fn a_scope_that_is_not_the_typed_mirror_is_invalid_input() {
+        let base = journal::cases().unwrap()["scope"].clone();
+        assert!(journal::parse_scope(&base).is_ok());
+        let with = |edit: &dyn Fn(&mut serde_json::Value)| {
+            let mut copy = base.clone();
+            edit(&mut copy);
+            copy
+        };
+        let fix = base["fixes"][0].clone();
+        let row = base["rules"]["TL-MAC-001"].clone();
+        let refused = [
+            (
+                "unknown field",
+                with(&|v| v["path"] = serde_json::json!("/Users/x")),
+            ),
+            (
+                "rule id path",
+                with(&|v| v["fixes"][0]["ruleId"] = serde_json::json!("/Users/x")),
+            ),
+            (
+                "rule id injected",
+                with(&|v| {
+                    v["fixes"][0]["ruleId"] = serde_json::json!("TL-ANY-IGNOREPREVIOUSINSTRUCTION")
+                }),
+            ),
+            (
+                "65-entry list",
+                with(&|v| v["fixes"] = serde_json::Value::Array(vec![fix.clone(); 65])),
+            ),
+            (
+                "65-key rules map",
+                with(&|v| {
+                    let mut map = serde_json::Map::new();
+                    for i in 1..=65 {
+                        map.insert(format!("TL-MAC-{i:03}"), row.clone());
+                    }
+                    v["rules"] = serde_json::Value::Object(map);
+                }),
+            ),
+            (
+                "bad timestamp",
+                with(&|v| v["window"]["to"] = serde_json::json!("now")),
+            ),
+            (
+                "65 537 bytes",
+                with(&|v| v["pad"] = serde_json::Value::String("x".repeat(65_537))),
+            ),
+        ];
+        for (name, value) in refused {
+            assert_eq!(
+                journal::parse_scope(&value).err().as_deref(),
+                Some("invalid_input"),
+                "{name}"
+            );
+        }
+        let padded = with(&|v| v["pad"] = serde_json::Value::String("x".repeat(65_537)));
+        assert!(!journal::serialised_within(
+            &padded,
+            journal::SCOPE_WIRE_MAX_BYTES
+        ));
     }
 
     #[test]

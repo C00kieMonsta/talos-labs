@@ -92,7 +92,7 @@ pub fn minutes_between(from: &str, to: &str) -> Option<i64> {
     Some(((b - a) as f64 / 60_000.0).floor().max(0.0) as i64)
 }
 
-pub(super) fn rule_id_ok(id: &str) -> bool {
+pub(crate) fn rule_id_ok(id: &str) -> bool {
     let Some(rest) = id.strip_prefix("TL-") else {
         return false;
     };
@@ -157,7 +157,11 @@ fn results(report: &Value) -> impl Iterator<Item = (&str, &str)> {
 }
 
 /// results[] joined with findings[] for the severity, diffed against the previous report.
-fn rules_for(report: Option<&Value>, previous: Option<&Value>, now: &str) -> Vec<WatchRule> {
+pub(crate) fn rules_for(
+    report: Option<&Value>,
+    previous: Option<&Value>,
+    now: &str,
+) -> Vec<WatchRule> {
     let Some(report) = report.filter(|r| schema_one(r)) else {
         return Vec::new();
     };

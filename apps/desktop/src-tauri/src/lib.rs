@@ -18,6 +18,7 @@ pub mod commands;
 pub mod daily;
 pub mod exec;
 pub mod fix;
+pub mod journal;
 pub mod license_store;
 pub mod menu;
 pub mod report_store;
@@ -156,6 +157,10 @@ pub fn run() {
             commands::daily_record_fix,
             commands::daily_load,
             commands::daily_clear,
+            commands::journal_append,
+            commands::journal_read,
+            commands::journal_export,
+            commands::journal_clear,
         ])
         .build(tauri::generate_context!());
     let app = match built {

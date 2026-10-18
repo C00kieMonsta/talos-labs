@@ -68,3 +68,7 @@ daily_record_score
 daily_record_fix
 daily_load
 daily_clear
+journal_append
+journal_read
+journal_export
+journal_clear

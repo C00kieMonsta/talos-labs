@@ -79,6 +79,10 @@
     "allow-daily-record-score",
     "allow-daily-record-fix",
     "allow-daily-load",
-    "allow-daily-clear"
+    "allow-daily-clear",
+    "allow-journal-append",
+    "allow-journal-read",
+    "allow-journal-export",
+    "allow-journal-clear"
   ]
 }

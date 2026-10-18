@@ -1,0 +1,2165 @@
+{
+  "limits": {
+    "maxLines": 2000,
+    "maxBytes": 1048576,
+    "maxLineBytes": 4096,
+    "webviewMaxLineBytes": 2048,
+    "webviewLinesPerMinute": 60,
+    "webviewBytesPerMinute": 65536,
+    "keepLines": 1500,
+    "keepBytes": 786432,
+    "maxIdList": 64,
+    "recheckCoalesceSeconds": 60,
+    "scopeWireMaxBytes": 65536,
+    "fixWindowDays": 30,
+    "watchWindowDays": 30,
+    "verifyWindowMinutes": 10,
+    "maxModelScopeChars": 3000,
+    "maxModelFixes": 20,
+    "maxModelCallRows": 12,
+    "maxModelListIds": 8
+  },
+  "catalogue": "0.3.2",
+  "samples": {
+    "app_opened": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "app_opened",
+      "how": "tray_menu",
+      "screen": "home",
+      "hidden": false
+    },
+    "checkup_started": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "checkup_started",
+      "full": true
+    },
+    "checkup_finished": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "checkup_finished",
+      "durationMs": 41800,
+      "cancelled": false,
+      "sections": [
+        {
+          "key": "diskEncryption",
+          "ok": true
+        },
+        {
+          "key": "firewall",
+          "ok": true
+        },
+        {
+          "key": "platformIntegrity",
+          "ok": true
+        },
+        {
+          "key": "malwareProtection",
+          "ok": true
+        },
+        {
+          "key": "updates",
+          "ok": true
+        },
+        {
+          "key": "screenLock",
+          "ok": true
+        },
+        {
+          "key": "accounts",
+          "ok": true
+        },
+        {
+          "key": "passwordPolicy",
+          "ok": true
+        },
+        {
+          "key": "listeners",
+          "ok": true
+        },
+        {
+          "key": "remoteAccess",
+          "ok": true
+        },
+        {
+          "key": "fileSharing",
+          "ok": true
+        },
+        {
+          "key": "persistence",
+          "ok": true
+        },
+        {
+          "key": "loginItems",
+          "ok": false,
+          "reason": "needs_automation_permission"
+        },
+        {
+          "key": "backup",
+          "ok": true
+        },
+        {
+          "key": "browsers",
+          "ok": false,
+          "reason": "needs_full_disk_access"
+        },
+        {
+          "key": "ssh",
+          "ok": true
+        },
+        {
+          "key": "dotfiles",
+          "ok": true
+        }
+      ]
+    },
+    "section_rechecked": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "section_rechecked",
+      "key": "platformIntegrity",
+      "ok": true,
+      "durationMs": 2400,
+      "polls": 20,
+      "carried": true
+    },
+    "fix_previewed": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "fix_previewed",
+      "id": "TL-MAC-002",
+      "table": "fix",
+      "result": "ok",
+      "admin": true,
+      "steps": 1
+    },
+    "batch_previewed": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "batch_previewed",
+      "ids": [
+        "TL-MAC-002",
+        "TL-MAC-007"
+      ],
+      "excluded": [
+        {
+          "id": "TL-MAC-029",
+          "error": "invalid_choice"
+        }
+      ],
+      "admin": 2
+    },
+    "fix_applied": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "fix_applied",
+      "id": "TL-MAC-002",
+      "table": "fix",
+      "admin": true,
+      "backend": "authorization",
+      "outcome": "ok",
+      "exit": "zero",
+      "durationMs": 3200
+    },
+    "batch_applied": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "batch_applied",
+      "items": [
+        {
+          "id": "TL-MAC-002",
+          "status": "done",
+          "exit": "zero"
+        },
+        {
+          "id": "TL-MAC-007",
+          "status": "failed",
+          "error": "command_failed",
+          "step": 0,
+          "exit": "nonzero"
+        },
+        {
+          "id": "TL-MAC-011",
+          "status": "not_run"
+        }
+      ],
+      "admin": 3,
+      "backend": "authorization",
+      "durationMs": 9400
+    },
+    "watch_cycle": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "watch_cycle",
+      "index": 168,
+      "trigger": "timer",
+      "durationMs": 5100,
+      "probes": {
+        "same": [
+          "probe.platform_integrity",
+          "probe.malware_protection",
+          "probe.remote_access",
+          "probe.file_sharing",
+          "probe.accounts",
+          "probe.persistence",
+          "probe.network_config",
+          "probe.hosts",
+          "probe.profiles",
+          "probe.system_extensions",
+          "probe.backup",
+          "probe.lockdown_mode",
+          "probe.sudo_config",
+          "probe.ssh_keys",
+          "probe.host_metrics",
+          "probe.updates",
+          "probe.scheduled_jobs",
+          "probe.logins",
+          "probe.shell_startup",
+          "probe.apps",
+          "probe.exposure",
+          "probe.hooks"
+        ],
+        "changed": [
+          "probe.firewall"
+        ],
+        "unavailable": [
+          {
+            "id": "probe.listeners",
+            "reason": "unsigned_build"
+          }
+        ],
+        "skipped": [
+          "probe.library_apps"
+        ],
+        "derived": [
+          {
+            "id": "probe.persistence_signatures",
+            "outcome": "same"
+          },
+          {
+            "id": "probe.app_signatures",
+            "outcome": "same"
+          }
+        ]
+      },
+      "signalsChanged": 1,
+      "rating": "keep_an_eye",
+      "floor": "calm",
+      "ceiling": "act_now",
+      "judge": "answered",
+      "provider": "chatgpt",
+      "notified": false
+    },
+    "watch_investigation": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "watch_investigation",
+      "roundId": "3fa9c2e71b04",
+      "signalId": "sig.firewall",
+      "reason": "ai_off",
+      "judge": "not_called",
+      "modelChosen": [],
+      "appChosen": [
+        "probe.firewall",
+        "probe.listeners"
+      ],
+      "rating": "keep_an_eye"
+    },
+    "probe_reread": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "probe_reread",
+      "probeId": "probe.firewall",
+      "cycle": 168,
+      "outcome": "same"
+    },
+    "watch_signal": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "watch_signal",
+      "signalId": "sig.firewall",
+      "action": "that_was_me"
+    },
+    "watch_control": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "watch_control",
+      "action": "paused",
+      "minutes": 60
+    },
+    "watch_settings": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "watch_settings",
+      "enabled": true,
+      "everyMinutes": 60,
+      "notify": true,
+      "licensed": true,
+      "ai": {
+        "enabled": true,
+        "provider": "chatgpt"
+      }
+    },
+    "notification_shown": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "notification_shown",
+      "signalId": "sig.persistence_new",
+      "fishyKind": "persistence",
+      "delivered": true
+    },
+    "permission_checked": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "permission_checked",
+      "fullDiskAccess": "denied",
+      "automation": "not_determined",
+      "bundled": true
+    },
+    "permission_asked": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "permission_asked",
+      "which": "notifications"
+    },
+    "model_call": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "model_call",
+      "task": "watch",
+      "provider": "chatgpt",
+      "startedBy": "app",
+      "outcome": "ok",
+      "durationMs": 2300
+    },
+    "day_started": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "day_started",
+      "date": "2026-10-18"
+    },
+    "export_made": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "export_made",
+      "what": "log",
+      "outcome": "saved",
+      "bytes": 48213
+    },
+    "journal_cleared": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "journal_cleared"
+    },
+    "report_saved": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "report_saved",
+      "why": "landing",
+      "score": 72,
+      "counts": {
+        "pass": 28,
+        "fail": 4,
+        "review": 2,
+        "unknown": 2,
+        "not_applicable": 0
+      },
+      "rules": [
+        {
+          "ruleId": "TL-MAC-001",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-002",
+          "status": "fail"
+        },
+        {
+          "ruleId": "TL-MAC-003",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-004",
+          "status": "review"
+        },
+        {
+          "ruleId": "TL-MAC-005",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-006",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-007",
+          "status": "fail"
+        },
+        {
+          "ruleId": "TL-MAC-008",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-009",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-010",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-011",
+          "status": "fail"
+        },
+        {
+          "ruleId": "TL-MAC-012",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-013",
+          "status": "review"
+        },
+        {
+          "ruleId": "TL-MAC-014",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-015",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-016",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-017",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-018",
+          "status": "unknown"
+        },
+        {
+          "ruleId": "TL-MAC-019",
+          "status": "unknown"
+        },
+        {
+          "ruleId": "TL-MAC-020",
+          "status": "fail"
+        },
+        {
+          "ruleId": "TL-MAC-021",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-022",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-023",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-024",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-025",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-026",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-027",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-028",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-029",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-030",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-031",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-032",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-033",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-034",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-035",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-036",
+          "status": "pass"
+        }
+      ],
+      "fixed": [
+        "TL-MAC-002"
+      ],
+      "appeared": []
+    },
+    "rule_action": {
+      "v": 1,
+      "at": "2026-10-18T09:12:00.000Z",
+      "kind": "rule_action",
+      "ruleId": "TL-MAC-004",
+      "action": "snoozed",
+      "days": 7
+    }
+  },
+  "webview": {
+    "report_saved": {
+      "kind": "report_saved",
+      "why": "fix",
+      "score": 74,
+      "counts": {
+        "pass": 29,
+        "fail": 3,
+        "review": 2,
+        "unknown": 2,
+        "not_applicable": 0
+      },
+      "rules": [
+        {
+          "ruleId": "TL-MAC-001",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-002",
+          "status": "fail"
+        },
+        {
+          "ruleId": "TL-MAC-003",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-004",
+          "status": "review"
+        },
+        {
+          "ruleId": "TL-MAC-005",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-006",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-007",
+          "status": "fail"
+        },
+        {
+          "ruleId": "TL-MAC-008",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-009",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-010",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-011",
+          "status": "fail"
+        },
+        {
+          "ruleId": "TL-MAC-012",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-013",
+          "status": "review"
+        },
+        {
+          "ruleId": "TL-MAC-014",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-015",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-016",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-017",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-018",
+          "status": "unknown"
+        },
+        {
+          "ruleId": "TL-MAC-019",
+          "status": "unknown"
+        },
+        {
+          "ruleId": "TL-MAC-020",
+          "status": "fail"
+        },
+        {
+          "ruleId": "TL-MAC-021",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-022",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-023",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-024",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-025",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-026",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-027",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-028",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-029",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-030",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-031",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-032",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-033",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-034",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-035",
+          "status": "pass"
+        },
+        {
+          "ruleId": "TL-MAC-036",
+          "status": "pass"
+        }
+      ],
+      "fixed": [
+        "TL-MAC-002"
+      ],
+      "appeared": []
+    },
+    "rule_action": {
+      "kind": "rule_action",
+      "ruleId": "TL-MAC-004",
+      "action": "accepted"
+    },
+    "model_call": {
+      "kind": "model_call",
+      "task": "chat",
+      "provider": "chatgpt",
+      "startedBy": "person",
+      "outcome": "ok",
+      "durationMs": 4100
+    }
+  },
+  "scope": {
+    "schemaVersion": 1,
+    "window": {
+      "from": "2026-10-11T09:00:00.000Z",
+      "to": "2026-10-18T09:12:00.000Z",
+      "days": 7,
+      "lines": 214,
+      "cleared": false
+    },
+    "sections": {
+      "diskEncryption": {
+        "lastRead": "2026-10-18T09:12:00.000Z",
+        "freshness": "fresh",
+        "reason": null,
+        "reads": 1
+      },
+      "firewall": {
+        "lastRead": "2026-10-18T09:12:00.000Z",
+        "freshness": "fresh",
+        "reason": null,
+        "reads": 1
+      },
+      "platformIntegrity": {
+        "lastRead": "2026-10-18T09:12:00.000Z",
+        "freshness": "fresh",
+        "reason": null,
+        "reads": 1
+      },
+      "malwareProtection": {
+        "lastRead": "2026-10-18T09:12:00.000Z",
+        "freshness": "fresh",
+        "reason": null,
+        "reads": 1
+      },
+      "updates": {
+        "lastRead": "2026-10-18T09:12:00.000Z",
+        "freshness": "fresh",
+        "reason": null,
+        "reads": 1
+      },
+      "screenLock": {
+        "lastRead": "2026-10-18T09:12:00.000Z",
+        "freshness": "fresh",
+        "reason": null,
+        "reads": 1
+      },
+      "accounts": {
+        "lastRead": "2026-10-18T09:12:00.000Z",
+        "freshness": "fresh",
+        "reason": null,
+        "reads": 1
+      },
+      "passwordPolicy": {
+        "lastRead": "2026-10-18T09:12:00.000Z",
+        "freshness": "fresh",
+        "reason": null,
+        "reads": 1
+      },
+      "listeners": {
+        "lastRead": "2026-10-18T09:12:00.000Z",
+        "freshness": "fresh",
+        "reason": null,
+        "reads": 1
+      },
+      "remoteAccess": {
+        "lastRead": "2026-10-18T09:12:00.000Z",
+        "freshness": "fresh",
+        "reason": null,
+        "reads": 1
+      },
+      "fileSharing": {
+        "lastRead": "2026-10-18T09:12:00.000Z",
+        "freshness": "fresh",
+        "reason": null,
+        "reads": 1
+      },
+      "persistence": {
+        "lastRead": "2026-10-18T09:12:00.000Z",
+        "freshness": "fresh",
+        "reason": null,
+        "reads": 1
+      },
+      "loginItems": {
+        "lastRead": "2026-10-18T09:12:00.000Z",
+        "freshness": "unavailable",
+        "reason": "needs_automation_permission",
+        "reads": 1
+      },
+      "backup": {
+        "lastRead": "2026-10-18T09:12:00.000Z",
+        "freshness": "fresh",
+        "reason": null,
+        "reads": 1
+      },
+      "browsers": {
+        "lastRead": "2026-10-18T09:12:00.000Z",
+        "freshness": "unavailable",
+        "reason": "needs_full_disk_access",
+        "reads": 1
+      },
+      "ssh": {
+        "lastRead": "2026-10-18T09:12:00.000Z",
+        "freshness": "fresh",
+        "reason": null,
+        "reads": 1
+      },
+      "dotfiles": {
+        "lastRead": null,
+        "freshness": "never",
+        "reason": null,
+        "reads": 0
+      }
+    },
+    "rules": {
+      "TL-MAC-001": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-002": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "fail"
+      },
+      "TL-MAC-003": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-004": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "review"
+      },
+      "TL-MAC-005": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-006": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-007": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "fail"
+      },
+      "TL-MAC-008": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-009": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-010": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-011": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "fail"
+      },
+      "TL-MAC-012": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-013": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "review"
+      },
+      "TL-MAC-014": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-015": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-016": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-017": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-018": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "unknown"
+      },
+      "TL-MAC-019": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "unknown"
+      },
+      "TL-MAC-020": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "fail"
+      },
+      "TL-MAC-021": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-022": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-023": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-024": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-025": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-026": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-027": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-028": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-029": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-030": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-031": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-032": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-033": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-034": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-035": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-036": {
+        "lastEvaluated": "2026-10-18T09:12:00.000Z",
+        "lastStatus": "pass"
+      },
+      "TL-MAC-037": {
+        "lastEvaluated": null,
+        "lastStatus": null
+      }
+    },
+    "probes": {
+      "probe.platform_integrity": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.firewall": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "changed",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.malware_protection": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.remote_access": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.file_sharing": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.listeners": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "unavailable",
+        "reason": "unsigned_build",
+        "runsPerDay": 24.0
+      },
+      "probe.accounts": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.persistence": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.persistence_signatures": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.network_config": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.hosts": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.profiles": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.system_extensions": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.backup": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.lockdown_mode": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.sudo_config": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.ssh_keys": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.host_metrics": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.updates": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.scheduled_jobs": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.logins": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.shell_startup": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.apps": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.app_signatures": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.library_apps": {
+        "lastRun": null,
+        "lastOutcome": "never",
+        "reason": null,
+        "runsPerDay": 0.0
+      },
+      "probe.exposure": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      },
+      "probe.hooks": {
+        "lastRun": "2026-10-18T09:12:00.000Z",
+        "lastOutcome": "same",
+        "reason": null,
+        "runsPerDay": 24.0
+      }
+    },
+    "fixes": [
+      {
+        "ruleId": "TL-MAC-002",
+        "at": "2026-10-17T18:02:11.000Z",
+        "admin": true,
+        "outcome": "fixed",
+        "error": null
+      },
+      {
+        "ruleId": "TL-MAC-007",
+        "at": "2026-10-16T08:40:00.000Z",
+        "admin": true,
+        "outcome": "did_not_change",
+        "error": null
+      },
+      {
+        "ruleId": "TL-MAC-011",
+        "at": "2026-10-15T20:15:30.000Z",
+        "admin": false,
+        "outcome": "failed",
+        "error": "command_failed"
+      }
+    ],
+    "watch": {
+      "cyclesPerDay": [
+        {
+          "date": "2026-10-12",
+          "cycles": 24,
+          "changes": 0,
+          "worst": "calm"
+        },
+        {
+          "date": "2026-10-13",
+          "cycles": 24,
+          "changes": 0,
+          "worst": "calm"
+        },
+        {
+          "date": "2026-10-14",
+          "cycles": 24,
+          "changes": 1,
+          "worst": "keep_an_eye"
+        },
+        {
+          "date": "2026-10-15",
+          "cycles": 24,
+          "changes": 0,
+          "worst": "calm"
+        },
+        {
+          "date": "2026-10-16",
+          "cycles": 24,
+          "changes": 0,
+          "worst": "calm"
+        },
+        {
+          "date": "2026-10-17",
+          "cycles": 24,
+          "changes": 1,
+          "worst": "keep_an_eye"
+        },
+        {
+          "date": "2026-10-18",
+          "cycles": 24,
+          "changes": 0,
+          "worst": "calm"
+        }
+      ],
+      "cycles": 168,
+      "changes": 2,
+      "judgeCalls": 24,
+      "investigations": 1,
+      "notifications": 1,
+      "lastCycleAt": "2026-10-18T09:12:00.000Z",
+      "everyMinutes": 60,
+      "enabled": true
+    },
+    "modelCalls": [
+      {
+        "task": "watch",
+        "provider": "chatgpt",
+        "ok": 23,
+        "failed": 1,
+        "lastAt": "2026-10-18T09:12:00.000Z"
+      },
+      {
+        "task": "chat",
+        "provider": "chatgpt",
+        "ok": 7,
+        "failed": 0,
+        "lastAt": "2026-10-17T19:30:00.000Z"
+      }
+    ],
+    "actions": {
+      "accepted": 1,
+      "snoozed": 2,
+      "reminders": 0,
+      "exports": 1
+    },
+    "permissions": {
+      "fullDiskAccess": "denied",
+      "automation": "not_determined",
+      "bundled": true
+    },
+    "cannotSee": [
+      "sockets",
+      "browsers",
+      "btm",
+      "realtime",
+      "privacy"
+    ]
+  },
+  "export": {
+    "schemaVersion": 1,
+    "exportedAt": "2026-10-18T14:40:12.345Z",
+    "app": {
+      "version": "0.1.0",
+      "catalogue": "0.3.2"
+    },
+    "legend": {
+      "about": "This file is the Talos Labs app's own record of what it checked and did on this Mac: one entry per event, in ids, closed words, counts and timestamps, oldest first, with the scope document derived from those entries and the last check-up's rule rows.",
+      "neverHolds": "It never holds a file name, a path, a program name, your computer's name, a question you typed or anything your AI wrote; every value is an id, a closed word, a count or a timestamp.",
+      "kinds": {
+        "app_opened": "The main window was opened or the app was launched; how says what opened it.",
+        "checkup_started": "A check-up began; full says whether every area was to be read.",
+        "checkup_finished": "A check-up ended, with its duration, whether it was cancelled and one row per area saying whether that area could be read.",
+        "section_rechecked": "One area was read again; polls counts the rechecks of that area within a minute that this one line stands for.",
+        "fix_previewed": "A fix was shown before running; result says whether a plan could be built.",
+        "batch_previewed": "A batch of fixes was shown before running, with the ids left out and why.",
+        "fix_applied": "A fix ran; outcome, error, step and exit say how it ended, never what it printed.",
+        "batch_applied": "A batch of fixes ran, with one status per item.",
+        "watch_cycle": "The menu bar watch ran one sweep; probes lists every probe by what it saw.",
+        "watch_investigation": "The watch looked into one signal, with the probes the AI and the app chose to read again.",
+        "probe_reread": "A probe the AI chose was read again in the next cycle, with what it saw.",
+        "watch_signal": "The person answered a watch item: acknowledged, that was me, not mine or snoozed.",
+        "watch_control": "The person paused the watch, asked for a check now, asked it to watch closer or asked for a full check.",
+        "watch_settings": "The watch's settings changed; the line holds the new values.",
+        "notification_shown": "The watch decided to notify about a signal; delivered says whether macOS showed it.",
+        "permission_checked": "The app checked its macOS permissions and the result differed from the last check.",
+        "permission_asked": "The app asked macOS for a permission.",
+        "model_call": "The app or the person asked the AI; the line holds the task, the provider, how the call ended and how long it took, never the question or the reply.",
+        "day_started": "A new local day began; every line after it until the next day_started belongs to that day.",
+        "export_made": "The log or a write-up was saved to a file the person chose; the path is not kept.",
+        "journal_cleared": "The person or the Developer Reset cleared the log; this is the first line after it.",
+        "report_saved": "A check-up report was stored; rules holds every rule's status, fixed and appeared the change since the last report.",
+        "rule_action": "The person snoozed a check, chose to leave it alone, undid that or set a reminder."
+      },
+      "gaps": {
+        "sockets": "Which programs are talking to the internet.",
+        "browsers": "Browser add-ons and home pages.",
+        "btm": "All the programs macOS lets run in the background.",
+        "realtime": "Files being changed as it happens, and network traffic.",
+        "privacy": "Which apps may use your camera, microphone or screen."
+      }
+    },
+    "scope": {
+      "schemaVersion": 1,
+      "window": {
+        "from": "2026-10-11T09:00:00.000Z",
+        "to": "2026-10-18T09:12:00.000Z",
+        "days": 7,
+        "lines": 214,
+        "cleared": false
+      },
+      "sections": {
+        "diskEncryption": {
+          "lastRead": "2026-10-18T09:12:00.000Z",
+          "freshness": "fresh",
+          "reason": null,
+          "reads": 1
+        },
+        "firewall": {
+          "lastRead": "2026-10-18T09:12:00.000Z",
+          "freshness": "fresh",
+          "reason": null,
+          "reads": 1
+        },
+        "platformIntegrity": {
+          "lastRead": "2026-10-18T09:12:00.000Z",
+          "freshness": "fresh",
+          "reason": null,
+          "reads": 1
+        },
+        "malwareProtection": {
+          "lastRead": "2026-10-18T09:12:00.000Z",
+          "freshness": "fresh",
+          "reason": null,
+          "reads": 1
+        },
+        "updates": {
+          "lastRead": "2026-10-18T09:12:00.000Z",
+          "freshness": "fresh",
+          "reason": null,
+          "reads": 1
+        },
+        "screenLock": {
+          "lastRead": "2026-10-18T09:12:00.000Z",
+          "freshness": "fresh",
+          "reason": null,
+          "reads": 1
+        },
+        "accounts": {
+          "lastRead": "2026-10-18T09:12:00.000Z",
+          "freshness": "fresh",
+          "reason": null,
+          "reads": 1
+        },
+        "passwordPolicy": {
+          "lastRead": "2026-10-18T09:12:00.000Z",
+          "freshness": "fresh",
+          "reason": null,
+          "reads": 1
+        },
+        "listeners": {
+          "lastRead": "2026-10-18T09:12:00.000Z",
+          "freshness": "fresh",
+          "reason": null,
+          "reads": 1
+        },
+        "remoteAccess": {
+          "lastRead": "2026-10-18T09:12:00.000Z",
+          "freshness": "fresh",
+          "reason": null,
+          "reads": 1
+        },
+        "fileSharing": {
+          "lastRead": "2026-10-18T09:12:00.000Z",
+          "freshness": "fresh",
+          "reason": null,
+          "reads": 1
+        },
+        "persistence": {
+          "lastRead": "2026-10-18T09:12:00.000Z",
+          "freshness": "fresh",
+          "reason": null,
+          "reads": 1
+        },
+        "loginItems": {
+          "lastRead": "2026-10-18T09:12:00.000Z",
+          "freshness": "unavailable",
+          "reason": "needs_automation_permission",
+          "reads": 1
+        },
+        "backup": {
+          "lastRead": "2026-10-18T09:12:00.000Z",
+          "freshness": "fresh",
+          "reason": null,
+          "reads": 1
+        },
+        "browsers": {
+          "lastRead": "2026-10-18T09:12:00.000Z",
+          "freshness": "unavailable",
+          "reason": "needs_full_disk_access",
+          "reads": 1
+        },
+        "ssh": {
+          "lastRead": "2026-10-18T09:12:00.000Z",
+          "freshness": "fresh",
+          "reason": null,
+          "reads": 1
+        },
+        "dotfiles": {
+          "lastRead": null,
+          "freshness": "never",
+          "reason": null,
+          "reads": 0
+        }
+      },
+      "rules": {
+        "TL-MAC-001": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-002": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "fail"
+        },
+        "TL-MAC-003": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-004": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "review"
+        },
+        "TL-MAC-005": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-006": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-007": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "fail"
+        },
+        "TL-MAC-008": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-009": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-010": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-011": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "fail"
+        },
+        "TL-MAC-012": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-013": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "review"
+        },
+        "TL-MAC-014": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-015": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-016": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-017": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-018": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "unknown"
+        },
+        "TL-MAC-019": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "unknown"
+        },
+        "TL-MAC-020": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "fail"
+        },
+        "TL-MAC-021": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-022": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-023": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-024": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-025": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-026": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-027": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-028": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-029": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-030": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-031": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-032": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-033": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-034": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-035": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-036": {
+          "lastEvaluated": "2026-10-18T09:12:00.000Z",
+          "lastStatus": "pass"
+        },
+        "TL-MAC-037": {
+          "lastEvaluated": null,
+          "lastStatus": null
+        }
+      },
+      "probes": {
+        "probe.platform_integrity": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.firewall": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "changed",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.malware_protection": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.remote_access": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.file_sharing": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.listeners": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "unavailable",
+          "reason": "unsigned_build",
+          "runsPerDay": 24.0
+        },
+        "probe.accounts": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.persistence": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.persistence_signatures": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.network_config": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.hosts": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.profiles": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.system_extensions": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.backup": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.lockdown_mode": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.sudo_config": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.ssh_keys": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.host_metrics": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.updates": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.scheduled_jobs": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.logins": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.shell_startup": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.apps": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.app_signatures": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.library_apps": {
+          "lastRun": null,
+          "lastOutcome": "never",
+          "reason": null,
+          "runsPerDay": 0.0
+        },
+        "probe.exposure": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        },
+        "probe.hooks": {
+          "lastRun": "2026-10-18T09:12:00.000Z",
+          "lastOutcome": "same",
+          "reason": null,
+          "runsPerDay": 24.0
+        }
+      },
+      "fixes": [
+        {
+          "ruleId": "TL-MAC-002",
+          "at": "2026-10-17T18:02:11.000Z",
+          "admin": true,
+          "outcome": "fixed",
+          "error": null
+        },
+        {
+          "ruleId": "TL-MAC-007",
+          "at": "2026-10-16T08:40:00.000Z",
+          "admin": true,
+          "outcome": "did_not_change",
+          "error": null
+        },
+        {
+          "ruleId": "TL-MAC-011",
+          "at": "2026-10-15T20:15:30.000Z",
+          "admin": false,
+          "outcome": "failed",
+          "error": "command_failed"
+        }
+      ],
+      "watch": {
+        "cyclesPerDay": [
+          {
+            "date": "2026-10-12",
+            "cycles": 24,
+            "changes": 0,
+            "worst": "calm"
+          },
+          {
+            "date": "2026-10-13",
+            "cycles": 24,
+            "changes": 0,
+            "worst": "calm"
+          },
+          {
+            "date": "2026-10-14",
+            "cycles": 24,
+            "changes": 1,
+            "worst": "keep_an_eye"
+          },
+          {
+            "date": "2026-10-15",
+            "cycles": 24,
+            "changes": 0,
+            "worst": "calm"
+          },
+          {
+            "date": "2026-10-16",
+            "cycles": 24,
+            "changes": 0,
+            "worst": "calm"
+          },
+          {
+            "date": "2026-10-17",
+            "cycles": 24,
+            "changes": 1,
+            "worst": "keep_an_eye"
+          },
+          {
+            "date": "2026-10-18",
+            "cycles": 24,
+            "changes": 0,
+            "worst": "calm"
+          }
+        ],
+        "cycles": 168,
+        "changes": 2,
+        "judgeCalls": 24,
+        "investigations": 1,
+        "notifications": 1,
+        "lastCycleAt": "2026-10-18T09:12:00.000Z",
+        "everyMinutes": 60,
+        "enabled": true
+      },
+      "modelCalls": [
+        {
+          "task": "watch",
+          "provider": "chatgpt",
+          "ok": 23,
+          "failed": 1,
+          "lastAt": "2026-10-18T09:12:00.000Z"
+        },
+        {
+          "task": "chat",
+          "provider": "chatgpt",
+          "ok": 7,
+          "failed": 0,
+          "lastAt": "2026-10-17T19:30:00.000Z"
+        }
+      ],
+      "actions": {
+        "accepted": 1,
+        "snoozed": 2,
+        "reminders": 0,
+        "exports": 1
+      },
+      "permissions": {
+        "fullDiskAccess": "denied",
+        "automation": "not_determined",
+        "bundled": true
+      },
+      "cannotSee": [
+        "sockets",
+        "browsers",
+        "btm",
+        "realtime",
+        "privacy"
+      ]
+    },
+    "lastReport": {
+      "scannedAt": "2026-10-18T09:12:00.000Z",
+      "os": "macos",
+      "osVersion": "27.0",
+      "score": 72,
+      "rules": [
+        {
+          "ruleId": "TL-MAC-001",
+          "status": "pass",
+          "severity": "info"
+        },
+        {
+          "ruleId": "TL-MAC-002",
+          "status": "fail",
+          "severity": "critical"
+        }
+      ]
+    },
+    "entries": [
+      {
+        "v": 1,
+        "at": "2026-10-18T09:12:00.000Z",
+        "kind": "day_started",
+        "date": "2026-10-18"
+      },
+      {
+        "v": 1,
+        "at": "2026-10-18T09:12:00.000Z",
+        "kind": "checkup_started",
+        "full": true
+      },
+      {
+        "v": 1,
+        "at": "2026-10-18T09:12:00.000Z",
+        "kind": "checkup_finished",
+        "durationMs": 41800,
+        "cancelled": false,
+        "sections": [
+          {
+            "key": "diskEncryption",
+            "ok": true
+          },
+          {
+            "key": "firewall",
+            "ok": true
+          },
+          {
+            "key": "platformIntegrity",
+            "ok": true
+          },
+          {
+            "key": "malwareProtection",
+            "ok": true
+          },
+          {
+            "key": "updates",
+            "ok": true
+          },
+          {
+            "key": "screenLock",
+            "ok": true
+          },
+          {
+            "key": "accounts",
+            "ok": true
+          },
+          {
+            "key": "passwordPolicy",
+            "ok": true
+          },
+          {
+            "key": "listeners",
+            "ok": true
+          },
+          {
+            "key": "remoteAccess",
+            "ok": true
+          },
+          {
+            "key": "fileSharing",
+            "ok": true
+          },
+          {
+            "key": "persistence",
+            "ok": true
+          },
+          {
+            "key": "loginItems",
+            "ok": false,
+            "reason": "needs_automation_permission"
+          },
+          {
+            "key": "backup",
+            "ok": true
+          },
+          {
+            "key": "browsers",
+            "ok": false,
+            "reason": "needs_full_disk_access"
+          },
+          {
+            "key": "ssh",
+            "ok": true
+          },
+          {
+            "key": "dotfiles",
+            "ok": true
+          }
+        ]
+      },
+      {
+        "v": 1,
+        "at": "2026-10-18T09:12:00.000Z",
+        "kind": "report_saved",
+        "why": "landing",
+        "score": 72,
+        "counts": {
+          "pass": 28,
+          "fail": 4,
+          "review": 2,
+          "unknown": 2,
+          "not_applicable": 0
+        },
+        "rules": [
+          {
+            "ruleId": "TL-MAC-001",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-002",
+            "status": "fail"
+          },
+          {
+            "ruleId": "TL-MAC-003",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-004",
+            "status": "review"
+          },
+          {
+            "ruleId": "TL-MAC-005",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-006",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-007",
+            "status": "fail"
+          },
+          {
+            "ruleId": "TL-MAC-008",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-009",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-010",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-011",
+            "status": "fail"
+          },
+          {
+            "ruleId": "TL-MAC-012",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-013",
+            "status": "review"
+          },
+          {
+            "ruleId": "TL-MAC-014",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-015",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-016",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-017",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-018",
+            "status": "unknown"
+          },
+          {
+            "ruleId": "TL-MAC-019",
+            "status": "unknown"
+          },
+          {
+            "ruleId": "TL-MAC-020",
+            "status": "fail"
+          },
+          {
+            "ruleId": "TL-MAC-021",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-022",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-023",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-024",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-025",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-026",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-027",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-028",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-029",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-030",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-031",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-032",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-033",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-034",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-035",
+            "status": "pass"
+          },
+          {
+            "ruleId": "TL-MAC-036",
+            "status": "pass"
+          }
+        ],
+        "fixed": [
+          "TL-MAC-002"
+        ],
+        "appeared": []
+      },
+      {
+        "v": 1,
+        "at": "2026-10-18T09:12:00.000Z",
+        "kind": "watch_cycle",
+        "index": 168,
+        "trigger": "timer",
+        "durationMs": 5100,
+        "probes": {
+          "same": [
+            "probe.platform_integrity",
+            "probe.malware_protection",
+            "probe.remote_access",
+            "probe.file_sharing",
+            "probe.accounts",
+            "probe.persistence",
+            "probe.network_config",
+            "probe.hosts",
+            "probe.profiles",
+            "probe.system_extensions",
+            "probe.backup",
+            "probe.lockdown_mode",
+            "probe.sudo_config",
+            "probe.ssh_keys",
+            "probe.host_metrics",
+            "probe.updates",
+            "probe.scheduled_jobs",
+            "probe.logins",
+            "probe.shell_startup",
+            "probe.apps",
+            "probe.exposure",
+            "probe.hooks"
+          ],
+          "changed": [
+            "probe.firewall"
+          ],
+          "unavailable": [
+            {
+              "id": "probe.listeners",
+              "reason": "unsigned_build"
+            }
+          ],
+          "skipped": [
+            "probe.library_apps"
+          ],
+          "derived": [
+            {
+              "id": "probe.persistence_signatures",
+              "outcome": "same"
+            },
+            {
+              "id": "probe.app_signatures",
+              "outcome": "same"
+            }
+          ]
+        },
+        "signalsChanged": 1,
+        "rating": "keep_an_eye",
+        "floor": "calm",
+        "ceiling": "act_now",
+        "judge": "answered",
+        "provider": "chatgpt",
+        "notified": false
+      }
+    ]
+  }
+}

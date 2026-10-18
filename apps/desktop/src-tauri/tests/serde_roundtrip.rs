@@ -35,6 +35,7 @@ fn json_files(dir: &Path) -> Vec<PathBuf> {
         // explainer-schemas.json and partial-json-cases.json are AI contracts with their own tests.
         // playbook.json and watch-cases.json are the watch contracts (tests/playbook_contract.rs, tests/watch_cases_contract.rs).
         // daily-cases.json is the daily history contract (src/daily.rs tests).
+        // journal-cases.json and journal-legend.json are the journal contract (src/journal.rs tests).
         .filter(|p| {
             p.file_stem().is_none_or(|s| {
                 s != "fix-catalog"
@@ -43,6 +44,8 @@ fn json_files(dir: &Path) -> Vec<PathBuf> {
                     && s != "playbook"
                     && s != "watch-cases"
                     && s != "daily-cases"
+                    && s != "journal-cases"
+                    && s != "journal-legend"
             })
         })
         .collect();
