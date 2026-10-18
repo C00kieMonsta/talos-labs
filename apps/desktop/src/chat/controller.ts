@@ -132,6 +132,8 @@ export interface ChatController extends ChatHandlers {
   endIfDone(): void;
   /** A watch act-now message landed; the hook already dispatched it. */
   resend(): void;
+  /** The queued turn goes out once the explain slot settled (busy slots and "later"); the hook calls it once per queued stream. */
+  resume(turnId: string): void;
 }
 
 const WRITE_UP_STRINGS: Omit<WriteUpStrings, "quote"> = {
@@ -148,6 +150,12 @@ const WRITE_UP_STRINGS: Omit<WriteUpStrings, "quote"> = {
 
 function things(n: number): string {
   return n === 1 ? "1 thing" : `${n} things`;
+}
+
+/** The last index matching, or -1; ES2020 has no findLastIndex. */
+function lastIndex(messages: readonly ChatMessage[], test: (m: ChatMessage) => boolean): number {
+  for (let i = messages.length - 1; i >= 0; i -= 1) if (test(messages[i]!)) return i;
+  return -1;
 }
 
 export function createChatController(deps: ControllerDeps): ChatController {
@@ -207,8 +215,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
       const seed = cardFor(intent, plan, intent.kind === "fix_recipe" ? { ...allowed, batch: recipeRows(allowed) } : allowed);
       if (seed !== null) cards.push(seed);
     }
-    // 2i: the Mac-changing card is the live one; the model's order holds among the rest.
-    cards.sort((a, b) => Number(MAC_CHANGING.includes(b.card.kind)) - Number(MAC_CHANGING.includes(a.card.kind)));
+    // 2i: the Mac-changing card is the live one, a recipe ahead of the others (section 8); the model's order holds among the rest.
+    cards.sort((a, b) => Number(b.recipe !== undefined) - Number(a.recipe !== undefined) || Number(MAC_CHANGING.includes(b.card.kind)) - Number(MAC_CHANGING.includes(a.card.kind)));
     // A pending answer lands its own card for the rule, so a related row for it would repeat.
     const named = new Set([...cards.flatMap((c) => c.card.ruleIds), ...pending.flatMap((p) => (p.ruleId === null ? [] : [p.ruleId]))]);
     const report = deps.report();
@@ -226,7 +234,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
   /** A turn needs a report and a plan; without them nothing is sent and the draft stays in the field. */
   const canTurn = (): boolean => deps.context() !== null && bridge.plan !== null;
 
-  const input = (question: string): ChatInput | null => {
+  /** The envelope for a question; `messages` is the transcript before the person's turn, so the question is never in the history twice. */
+  const input = (question: string, messages: readonly ChatMessage[] = getState().messages): ChatInput | null => {
     const context = deps.context();
     const plan = bridge.plan;
     if (context === null || plan === null) return null;
@@ -236,7 +245,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     const lastCheck = watch?.lastCheckAt ?? null;
     return {
       context,
-      history: clampChatHistory(historyFor(getState().messages), deps.provider()),
+      history: clampChatHistory(historyFor(messages), deps.provider()),
       question: clampChatQuestion(question),
       plan: { stepRuleIds, fixed: bridge.fixed, later: plan.later, accepted: plan.accepted, leftAlone: plan.leftAlone },
       allowed: toAllowedInput(deps.allowed()),
@@ -250,15 +259,48 @@ export function createChatController(deps: ControllerDeps): ChatController {
     };
   };
 
-  const turn = async (text: string) => {
+  // The envelope of every turn not yet answered, so a queued or re-sent turn goes out with the history it was typed over.
+  const pending = new Map<string, ChatInput>();
+  const callFor = (built: ChatInput): ChatCall => {
+    const plan = bridge.plan;
+    return { input: built, allowed: deps.allowed(), locked: plan === null ? [] : lockedFor(plan, { freeFixes: plan.freeFixes, licensed: deps.licensed() }) };
+  };
+
+  /** A typed question or "Why?": drawn at once; sent, or queued behind a running explanation at zero calls. */
+  const startTurn = (text: string): boolean => {
     const built = input(text);
-    if (built === null) return;
+    if (built === null) return false;
     turns += 1;
     const turnId = `turn-${turns}`;
+    pending.set(turnId, built);
+    if (deps.explainRunning()) {
+      dispatch({ type: "turn_queued", at: at(), text, turnId });
+      return true;
+    }
     dispatch({ type: "person_sent", at: at(), text, turnId });
-    const allowed = deps.allowed();
-    const plan = bridge.plan;
-    const call: ChatCall = { input: built, allowed, locked: plan === null ? [] : lockedFor(plan, { freeFixes: plan.freeFixes, licensed: deps.licensed() }) };
+    void run(turnId);
+    return true;
+  };
+
+  /** The queued turn goes out once; a stale id, or a stream no longer queued, does nothing. */
+  const resume = (turnId: string) => {
+    const state = getState();
+    if (state.stream.kind !== "queued" || state.stream.turnId !== turnId) return;
+    // A transcript restored with the turn queued has no envelope: it is rebuilt over the messages before the person's turn.
+    if (!pending.has(turnId)) {
+      const before = state.messages.slice(0, lastIndex(state.messages, (m) => m.kind === "person"));
+      const built = input(state.stream.text, before);
+      if (built === null) return;
+      pending.set(turnId, built);
+    }
+    dispatch({ type: "turn_resumed", at: at(), turnId });
+    void run(turnId);
+  };
+
+  const run = async (turnId: string) => {
+    const built = pending.get(turnId);
+    if (built === undefined) return;
+    const call = callFor(built);
     const signal = deps.signal();
     let result: Awaited<ReturnType<ExplainerPort["chat"]>>;
     try {
@@ -270,9 +312,12 @@ export function createChatController(deps: ControllerDeps): ChatController {
     if (signal.aborted) return;
     if (!result.ok) {
       dispatch({ type: "model_failed", at: at(), turnId, reason: result.reason, until: deps.until() });
-      deps.onFailure(result.reason);
+      // Busy on the first try leaves the turn queued for one re-send; every other failure, and the second busy, ends it.
+      if (getState().stream.kind !== "queued") pending.delete(turnId);
+      if (result.reason !== "busy") deps.onFailure(result.reason);
       return;
     }
+    pending.delete(turnId);
     // A blank reply is decided here, so the pending intents never run under the dropped-reply line.
     if (result.value.reply.trim().length === 0) {
       dispatch({ type: "model_failed", at: at(), turnId, reason: "rejected_output", until: deps.until() });
@@ -289,22 +334,24 @@ export function createChatController(deps: ControllerDeps): ChatController {
       dispatch({ type: "model_failed", at: at(), turnId, reason: "unknown", until: deps.until() });
       return;
     }
-    // A model recipe walks on after its run like the chip's (the owner's "until it is fully done"): the checklist lands before the card.
-    if (seeds.cards[0]?.recipe !== undefined && !getState().walking) startWalk(null);
+    // A model recipe walks on after its run like the chip's (the owner's "until it is fully done"): the checklist lands before the card, without the one-at-a-time lead.
+    if (seeds.cards.some((c) => c.recipe !== undefined) && !getState().walking) startWalk(null, [], false);
     dispatch({ type: "model_ready", at: at(), turnId, result: result.value, cards: seeds.cards, related: seeds.related, lockedMeta: meta });
     for (const intent of seeds.pending) pendingIntent(intent);
   };
 
-  /** The walk message with its checklist (2c); `cards` land under it, or none when the caller lands them itself. */
-  const startWalk = (headline: string | null, cards: readonly CardSeed[] = []) => {
+  /** The walk message with its checklist (2c); `cards` land under it, or none when the caller lands them itself. A recipe card carries its own promise, so the one-at-a-time lead is dropped under it. */
+  const startWalk = (headline: string | null, cards: readonly CardSeed[] = [], lead = cards[0]?.recipe === undefined) => {
     bridge.setWalking(true);
     walkCursor = null;
-    dispatch({ type: "app_answered", at: at(), answer: { headline, body: ACTIVITY.plan.lead, label: "walk", checklist: walkChecklist(undoneSteps()), cards, walking: true } });
+    dispatch({ type: "app_answered", at: at(), answer: { headline, body: lead ? ACTIVITY.plan.lead : null, label: "walk", checklist: walkChecklist(undoneSteps()), cards, walking: true } });
   };
 
-  /** Every idle recipe card and row follows allowed.batch; the hook runs the same pass when the plan or the done list changes. */
+  /** Every idle recipe card and row follows allowed.batch; the hook runs the same pass when the plan or the done list changes. A busy scan empties the list, so it decides nothing. */
   const narrowRecipes = () => {
-    if (getState().messages.some((m) => (m.kind === "card" && m.state === "idle" && m.recipe !== null) || (m.kind === "row" && m.seed.recipe !== undefined))) dispatch({ type: "recipe_narrowed", at: at(), ruleIds: deps.allowed().batch });
+    const allowed = deps.allowed();
+    if (!allowed.kinds.includes("fix_recipe")) return;
+    if (getState().messages.some((m) => (m.kind === "card" && m.state === "idle" && m.recipe !== null) || (m.kind === "row" && m.seed.recipe !== undefined))) dispatch({ type: "recipe_narrowed", at: at(), ruleIds: allowed.batch });
   };
 
   const answer = (cards: readonly CardSeed[], headline: string | null = null, body: string | null = null, extra: { walking?: boolean; rowsOnly?: boolean } = {}) =>
@@ -572,7 +619,28 @@ export function createChatController(deps: ControllerDeps): ChatController {
       case "close_watch":
         closer();
         return;
+      case "snooze":
+        snoozeRule(match.ruleId);
+        return;
     }
+  };
+
+  /**
+   * A typed "later" (zero calls). The rule's step card, idle or still watching (the owner's case), is put off at once as its link would;
+   * an open snooze card runs its primary; a failed card gives way to the snooze card, whose primary defers; nothing open is the app's line.
+   */
+  const snoozeRule = (ruleId: RuleId | null) => {
+    const open = ruleId === null ? null : newestCard(getState(), (c) => (c.state === "idle" || c.state === "working" || c.state === "failed") && (c.step !== null || c.card.kind === "snooze") && c.card.ruleIds.includes(ruleId));
+    if (ruleId === null || open === null) {
+      notice(CHAT.laterNoCard);
+      return;
+    }
+    if (open.card.kind === "snooze") {
+      primary(open.id);
+      return;
+    }
+    if (open.state !== "failed" && open.step !== null && defer(open.id, open.step, open.card.kind)) return;
+    answer([{ card: { kind: "snooze", ruleId, ruleIds: [ruleId], severity: severityOf([ruleId]) }, step: null, item: null }]);
   };
 
   /** "Look into this" on a check-up item is the zero-call recheck (2b), behind the recheck gate; a settled item gets a fresh check-up. */
@@ -613,7 +681,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
   };
 
   // The reminder targets are the undone, later and just-declined ids less the accepted; the newest card's first rule covers a batch card.
-  const grammarContext = (): GrammarContext => ({ undone: remindableIds(), failing: deps.allowed().whatIf, newestRuleId: newestCard(getState())?.card.ruleIds[0] ?? null });
+  const grammarContext = (): GrammarContext => ({ undone: remindableIds(), failing: deps.allowed().whatIf, newestRuleId: newestCard(getState())?.card.ruleIds[0] ?? null, snoozable: deps.allowed().snooze });
 
   /** A tapped checklist row: its row steps up, or its step lands as the live card out of order (2c). */
   const promoteStep = (stepId: string) => {
@@ -672,10 +740,6 @@ export function createChatController(deps: ControllerDeps): ChatController {
     const trimmed = text.trim();
     // No letter or digit (a lone comma, a blank line) is never a turn; the draft path falls back to the field.
     if (!hasWords(trimmed) || state.stream.kind !== "idle") return false;
-    if (deps.explainRunning()) {
-      dispatch({ type: "guard_refused", at: at(), text: CHAT.busyExplain });
-      return false;
-    }
     if (machineText(trimmed)) {
       dispatch({ type: "guard_refused", at: at(), text: CHAT.guard });
       return false;
@@ -698,8 +762,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       return true;
     }
     if (!canTurn()) return false;
-    void turn(trimmed);
-    return true;
+    return startTurn(trimmed);
   };
 
   const resend = () => {
@@ -815,7 +878,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       }
       case "why": {
         const text = whyFor(newestCard(state));
-        if (text !== null && canTurn()) void turn(text);
+        if (text !== null && canTurn()) startTurn(text);
         return true;
       }
       case "try_again":
@@ -873,16 +936,18 @@ export function createChatController(deps: ControllerDeps): ChatController {
       return;
     }
     switch (card.card.kind) {
-      case "batch":
-        if (card.recipe !== null && step?.kind === "batch") {
-          // The tap re-reads the ticks against the live allow-lists; an empty set means every ticked row settled elsewhere.
-          const run = card.recipe.ticked.filter((id) => deps.allowed().batch.includes(id));
-          if (run.length === 0) dispatch({ type: "card_stale", at: at(), cardId: card.id, line: CHAT.staleDone });
-          else startStep(card, { ...step, ruleIds: run }, passphrase);
-          return;
-        }
-        if (step !== null) startStep(card, step, passphrase);
+      case "batch": {
+        if (step?.kind !== "batch") return;
+        const allowed = deps.allowed();
+        // Both batch cards re-read their ids against the live allow-lists at the tap; a busy scan and an empty tick set are no-ops, an empty run means every row settled elsewhere.
+        if (!allowed.kinds.includes("fix_batch")) return;
+        const wanted = card.recipe === null ? step.ruleIds : card.recipe.ticked;
+        if (wanted.length === 0) return;
+        const run = wanted.filter((id) => allowed.batch.includes(id));
+        if (run.length === 0) dispatch({ type: "card_stale", at: at(), cardId: card.id, line: CHAT.staleDone });
+        else startStep(card, { ...step, ruleIds: run }, passphrase);
         return;
+      }
       case "fix":
       case "show":
       case "permission":
@@ -940,6 +1005,24 @@ export function createChatController(deps: ControllerDeps): ChatController {
     }
   };
 
+  /** "Do this later" on a step card, by link or typed: the step is put off through the bridge and the card resolves; false for a kind with no deferral. */
+  const defer = (cardId: string, step: GuidedStep, kind: ChatCardKind): boolean => {
+    if (kind !== "fix" && kind !== "batch" && kind !== "permission" && kind !== "show" && kind !== "question") return false;
+    if (step.kind === "show" && step.question !== null) {
+      bridge.answerNo(step);
+      note("snoozed", [step.ruleId]);
+      result(cardId, "snoozed", QUESTION.flash);
+    } else {
+      const asked = bridge.later(step);
+      note("snoozed", ruleIdsOf(step));
+      result(cardId, "snoozed", step.kind === "permission" ? CHAT.ok : LATER_FLASH);
+      if (asked.length > 0) answer(asked.map((id) => ({ card: { kind: "accept", ruleId: id, ruleIds: [id], severity: severityOf([id]) }, step: null, item: null })));
+    }
+    continueWalk(step.id);
+    afterSettle();
+    return true;
+  };
+
   const link = (cardId: string) => {
     const state = getState();
     const card = cardById(state, cardId);
@@ -948,33 +1031,11 @@ export function createChatController(deps: ControllerDeps): ChatController {
     switch (card.card.kind) {
       case "fix":
       case "batch":
-      case "permission": {
-        if (step === null) return;
-        const asked = bridge.later(step);
-        note("snoozed", ruleIdsOf(step));
-        result(cardId, "snoozed", step.kind === "permission" ? CHAT.ok : LATER_FLASH);
-        if (asked.length > 0) answer(asked.map((id) => ({ card: { kind: "accept", ruleId: id, ruleIds: [id], severity: severityOf([id]) }, step: null, item: null })));
-        continueWalk(step.id);
-        afterSettle();
-        return;
-      }
+      case "permission":
       case "show":
-      case "question": {
-        if (step === null) return;
-        if (step.kind === "show" && step.question !== null) {
-          bridge.answerNo(step);
-          note("snoozed", [step.ruleId]);
-          result(cardId, "snoozed", QUESTION.flash);
-        } else {
-          const asked = bridge.later(step);
-          note("snoozed", ruleIdsOf(step));
-          result(cardId, "snoozed", LATER_FLASH);
-          if (asked.length > 0) answer(asked.map((id) => ({ card: { kind: "accept", ruleId: id, ruleIds: [id], severity: severityOf([id]) }, step: null, item: null })));
-        }
-        continueWalk(step.id);
-        afterSettle();
+      case "question":
+        if (step !== null) defer(cardId, step, card.card.kind);
         return;
-      }
       case "lock":
         bridge.snoozePaywall();
         dispatch({ type: "lock_dismissed" });
@@ -1014,6 +1075,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       const state = getState();
       if (state.stream.kind === "idle") return;
       deps.abort();
+      pending.delete(state.stream.turnId);
       dispatch({ type: "stopped", at: at(), turnId: state.stream.turnId });
     },
     licenceAccepted,
@@ -1027,6 +1089,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     walkNext,
     endIfDone,
     resend,
+    resume,
   };
 }
 

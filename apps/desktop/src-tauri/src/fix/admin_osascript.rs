@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use super::FixError;
 use super::admin::{AdminBackend, AdminItem, AdminItemResult, AdminJob, AdminReport};
+use super::admin_authorization::Exit;
 use super::plan::Running;
 use super::privileged::{ADMIN_TIMEOUT, Finished, batch_timeout, clean_command, finish};
 
@@ -131,13 +132,14 @@ pub fn plan_lines(plan: &super::plan::Plan) -> Vec<String> {
 }
 
 /// An item's `R` code: 0 is done, a marker names the step, anything else failed without one.
+/// The shell line hides the tool's own status, so the exit word is always `Unknown`.
 pub fn outcome_for_code(code: Option<i32>) -> AdminItemResult {
     match code {
         Some(0) => AdminItemResult::Done,
         Some(c) if (MARKER_BASE..MARKER_BASE + 10).contains(&c) => {
-            AdminItemResult::Failed(Some((c - MARKER_BASE) as usize))
+            AdminItemResult::Failed(Some((c - MARKER_BASE) as usize), Exit::Unknown)
         }
-        _ => AdminItemResult::Failed(None),
+        _ => AdminItemResult::Failed(None, Exit::Unknown),
     }
 }
 
@@ -188,7 +190,7 @@ impl OsascriptBackend {
                 error: None,
             },
             Err((FixError::CommandFailed, step)) => AdminReport {
-                items: vec![AdminItemResult::Failed(step)],
+                items: vec![AdminItemResult::Failed(step, Exit::Unknown)],
                 error: None,
             },
             Err((err, _)) => AdminReport::nothing_ran(1, err),

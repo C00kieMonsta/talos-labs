@@ -289,8 +289,8 @@ pub fn apply_with(
         );
         return Ok(match report.items.first() {
             Some(AdminItemResult::Done) => FixOutcome::ok(),
-            Some(AdminItemResult::Failed(step)) => {
-                FixOutcome::failed(FixError::CommandFailed, *step)
+            Some(AdminItemResult::Failed(step, exit)) => {
+                FixOutcome::failed_with_exit(FixError::CommandFailed, *step, (*exit).into())
             }
             Some(AdminItemResult::NotRun) | None => {
                 FixOutcome::failed(report.error.unwrap_or(FixError::CommandFailed), None)

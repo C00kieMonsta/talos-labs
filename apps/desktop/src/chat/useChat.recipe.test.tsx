@@ -8,7 +8,7 @@ import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, convertedShowStep } from "@talos/core
 import { AppContext } from "../app/context";
 import type { AppContextValue } from "../app/context";
 import { fakeAdapters, fakeContextValue, fakeWatchController, fakeWatchState } from "../app/testing";
-import { CHAT } from "../guided/copy";
+import { ACTIVITY, CHAT } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
 import type { ChatBridge, ChatSettled } from "../guided/state";
 import { autoAdvanceMs } from "../guided/timing";
@@ -34,8 +34,8 @@ type Card = Extract<ChatMessage, { kind: "card" }>;
 type App = Extract<ChatMessage, { kind: "app" }>;
 
 /** The useChat.test.tsx harness, cut to what these cases read: the dev-machine plan, a fake bridge, a scripted port. */
-function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemory = EMPTY_GUIDED_MEMORY) {
-  const plan = planFor(licensed, memory);
+function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemory = EMPTY_GUIDED_MEMORY, planMemory: GuidedMemory = memory) {
+  const plan = planFor(licensed, planMemory);
   const { bridge, control } = fakeBridge(plan);
   const explainer = scriptedExplainer(script);
   const holder = { scan: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF } as ScanState };
@@ -250,6 +250,75 @@ describe("the recipe card (DESIGN-ITERATION-5 section 8)", () => {
     expect(card.card).toMatchObject({ kind: "fix", ruleId: "TL-MAC-002" });
     expect(cards(h.hook.result.current.state.messages).some((c) => c.card.kind === "batch")).toBe(false);
     expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  /* The review's fixes: the plain batch card, the all-unticked tap, a recheck, a recipe after another card, the walk lead. */
+  it("a plain batch card drawn after an in-chat accept runs only the ids still in allowed.batch, never the accepted one", () => {
+    // The plan is not rebuilt after an accept (useGuided), so the step still carries 002 while the memory bars it.
+    const h = harness({}, true, { ...EMPTY_GUIDED_MEMORY, accepted: { "TL-MAC-002": NOW } }, EMPTY_GUIDED_MEMORY);
+    act(() => h.hook.result.current.controller.promoteStep("batch"));
+    const card = live(h);
+    expect(card.card.kind).toBe("batch");
+    expect(card.recipe).toBeNull();
+    expect(card.step?.kind === "batch" && card.step.ruleIds).toContain("TL-MAC-002");
+    act(() => h.hook.result.current.controller.primary(card.id));
+    expect(h.bridge.run).toHaveBeenCalledTimes(1);
+    const step = vi.mocked(h.bridge.run).mock.calls[0]?.[0];
+    expect(step).toMatchObject({ id: "batch", kind: "batch", ruleIds: BATCH_IDS.filter((id) => id !== "TL-MAC-002") });
+  });
+
+  it("with every row unticked the primary is a no-op: the card stays idle with no result line and nothing runs", () => {
+    const h = harness();
+    act(() => h.hook.result.current.controller.chip("do_it_for_me"));
+    const card = live(h);
+    for (const id of card.card.ruleIds) act(() => h.hook.result.current.controller.toggleRecipe(card.id, id));
+    expect(live(h).recipe?.ticked).toEqual([]);
+    act(() => h.hook.result.current.controller.primary(card.id));
+    expect(live(h)).toMatchObject({ id: card.id, state: "idle", result: null });
+    expect(h.bridge.run).not.toHaveBeenCalled();
+  });
+
+  it("a section recheck leaves the idle recipe card and a demoted recipe row whole; the rows narrow only once the scan is ready", () => {
+    const h = harness();
+    act(() => h.hook.result.current.controller.chip("do_it_for_me"));
+    const card = live(h);
+    const rechecking = () => {
+      const { kind: _kind, lastRecheck: _l, fixing: _f, ...rest } = h.holder.scan as Extract<ScanState, { kind: "ready" }>;
+      h.holder.scan = { ...rest, kind: "rechecking", key: "firewall" } as ScanState;
+      h.hook.rerender(h.control.rebuild());
+    };
+    rechecking();
+    expect(live(h)).toMatchObject({ id: card.id, state: "idle" });
+    expect(live(h).card.ruleIds).toEqual(BATCH_IDS);
+    h.holder.scan = { ...h.holder.scan, kind: "ready", lastRecheck: null, fixing: null } as ScanState;
+    h.hook.rerender(h.control.rebuild());
+    expect(live(h)).toMatchObject({ id: card.id, state: "idle" });
+    // Demoted to a row by a show card, the recipe row survives a recheck too.
+    act(() => h.hook.result.current.controller.promoteStep("show:TL-MAC-001"));
+    rechecking();
+    const row = h.hook.result.current.state.messages.find((m) => m.kind === "row" && m.seed.recipe !== undefined);
+    expect(row?.kind === "row" && row.seed.recipe?.ticked).toEqual(BATCH_IDS);
+    expect(row?.kind === "row" && row.headline).toBe("I can fix 4 things for you now.");
+  });
+
+  it("a model reply listing a 022 fix before the recipe lands the recipe live and starts the walk", async () => {
+    const h = harness({ result: { ok: true, value: { reply: "Two of these and the share.", relatedRuleIds: [], outsideScope: false, intents: [{ kind: "fix_rule", ruleId: "TL-MAC-022" }, { kind: "fix_recipe", ruleId: null, ruleIds: BATCH_IDS.slice(0, 2) }], locked: [] } } });
+    act(() => h.hook.result.current.controller.send("fix everything"));
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    const card = live(h);
+    expect(card.card.kind).toBe("batch");
+    expect(card.recipe?.ticked).toEqual(BATCH_IDS.slice(0, 2));
+    expect(h.hook.result.current.state.walking).toBe(true);
+    expect(walkOf(h)?.body).toBeNull();
+  });
+
+  it("the walk message under a recipe card carries no one-at-a-time lead; the unlicensed fall-through keeps it", () => {
+    const h = harness();
+    act(() => h.hook.result.current.controller.chip("do_it_for_me"));
+    expect(walkOf(h)?.body).toBeNull();
+    const free = harness({}, false);
+    act(() => free.hook.result.current.controller.chip("do_it_for_me"));
+    expect(walkOf(free)?.body).toBe(ACTIVITY.plan.lead);
   });
 
   it("with the last step still rechecking the chip says so; with every step done it ends the chat", () => {

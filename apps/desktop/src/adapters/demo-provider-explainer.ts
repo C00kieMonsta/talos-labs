@@ -37,6 +37,8 @@ export interface DemoProviderOptions {
 /** The fake ChatGPT or Claude: availability follows the demo connect, answers stream word by word. */
 export class DemoProviderExplainer implements ExplainerPort {
   private readonly canned: CannedAnswers;
+  // chat_fail_once: the first chat call has failed, so the next one answers.
+  private chatFailed = false;
 
   constructor(
     readonly id: ConnectProvider,
@@ -65,6 +67,15 @@ export class DemoProviderExplainer implements ExplainerPort {
   async explain(input: ExplainInput, options?: ExplainOptions<Explanation>): Promise<ExplainerResult<Explanation>> {
     const blocked = await this.gate();
     if (blocked !== null) return { ok: false, reason: blocked };
+    const hold = this.options.chat?.explainDelayMs ?? 0;
+    if (hold > 0) {
+      try {
+        await wait(hold, options?.signal);
+      } catch {
+        recordDemoCall({ kind: "aiCancel" });
+        return { ok: false, reason: "cancelled" };
+      }
+    }
     return streamFields(this.canned.explanation(input), ["ruleId", "whyItMattersForYou", "whatCouldHappen", "urgency"], this.chunkMs(), options);
   }
 
@@ -93,7 +104,10 @@ export class DemoProviderExplainer implements ExplainerPort {
     const blocked = await this.gate();
     if (blocked !== null) return { ok: false, reason: blocked };
     const chat = this.options.chat ?? {};
-    if (chat.fail !== undefined && chat.fail !== null && !(typeof chat.failAfter === "number" && chat.failAfter > 0)) return { ok: false, reason: chat.fail };
+    if (chat.fail !== undefined && chat.fail !== null && !(typeof chat.failAfter === "number" && chat.failAfter > 0) && !(chat.failOnce === true && this.chatFailed)) {
+      this.chatFailed = true;
+      return { ok: false, reason: chat.fail };
+    }
     const value = this.canned.chat(call.input, chat.reply ?? "disk");
     const result = await streamFields(value, ["reply", "relatedRuleIds", "outsideScope", "intents"], this.chunkMs(), chatPartialOptions(options) as ExplainOptions<Record<string, unknown>>, chatStreamExtras(chat));
     if (!result.ok) return result;

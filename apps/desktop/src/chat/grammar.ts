@@ -11,7 +11,9 @@ export type GrammarMatch =
   | { readonly kind: "what_if"; readonly ruleId: RuleId }
   | { readonly kind: "write_up" }
   | { readonly kind: "investigate"; readonly ruleId: RuleId | null }
-  | { readonly kind: "close_watch" };
+  | { readonly kind: "close_watch" }
+  /** The later forms: the newest card's rule when allowed.snooze lists it, else null (the app's own line). */
+  | { readonly kind: "snooze"; readonly ruleId: RuleId | null };
 
 export interface GrammarContext {
   /** The plan's undone and later ids: what a reminder may name. */
@@ -20,9 +22,14 @@ export interface GrammarContext {
   readonly failing: readonly RuleId[];
   /** The newest card's rule, for a form with no phrase. */
   readonly newestRuleId: RuleId | null;
+  /** allowed.snooze: what a typed "later" may put off. */
+  readonly snoozable: readonly RuleId[];
 }
 
 const END = "[.!?]*$";
+
+/** The later forms (busy slots and "later", 2026-10-18); a question mark keeps the text a typed turn. */
+const LATER = new RegExp(`^(?:i(?:'ll| will) do (?:this|it|that) later|(?:maybe )?later|not now|skip (?:this|it|that)|leave (?:this|it|that) for now|remind me later)[.!]*$`, "i");
 
 const REMIND_A = new RegExp(`^(?:(?:ask|remind|tell) me|bring (?:this|it) up)(?: again)?(?: about (.+?))? (tomorrow|on sunday|sunday)(?: about (.+?))?${END}`, "i");
 const REMIND_B = new RegExp(`^(tomorrow|on sunday)[,.]? (?:ask|remind) me(?: again)?(?: about (.+?))?${END}`, "i");
@@ -45,6 +52,10 @@ function resolve(phrase: string | undefined, candidates: readonly RuleId[], fall
 /** The intent the typed text stands for, or null when no grammar matches or the phrase names nothing. */
 export function grammarMatch(text: string, context: GrammarContext): GrammarMatch | null {
   const trimmed = text.trim();
+  if (LATER.test(trimmed)) {
+    const newest = context.newestRuleId;
+    return { kind: "snooze", ruleId: newest !== null && context.snoozable.includes(newest) ? newest : null };
+  }
   const a = REMIND_A.exec(trimmed);
   const b = a === null ? REMIND_B.exec(trimmed) : null;
   if (a !== null || b !== null) {

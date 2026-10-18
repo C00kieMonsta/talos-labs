@@ -4,7 +4,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::FixError;
+use super::admin_authorization::Exit;
 use super::plan::Running;
+use crate::journal::FixBackend;
 
 /// `errAuthorizationCanceled`: the person closed the dialog.
 pub const STATUS_CANCELLED: i32 = -60006;
@@ -61,8 +63,9 @@ pub struct AdminJob<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AdminItemResult {
     Done,
-    /// The step index when the launch itself failed; `None` when only the osascript marker said so.
-    Failed(Option<usize>),
+    /// The step index when the launch itself failed (`None` when only the osascript marker said
+    /// so) and the reaped exit; the osascript backend has none, so it says `Unknown`.
+    Failed(Option<usize>, Exit),
     NotRun,
 }
 
@@ -110,4 +113,25 @@ pub fn default_backend() -> &'static dyn AdminBackend {
     static BACKEND: std::sync::LazyLock<super::admin_authorization::Authorization> =
         std::sync::LazyLock::new(super::admin_authorization::Authorization::new);
     &*BACKEND
+}
+
+/// The journal's word for the compiled-in admin backend.
+#[cfg(feature = "admin-osascript")]
+pub fn default_backend_word() -> FixBackend {
+    FixBackend::Osascript
+}
+
+/// The journal's word for the compiled-in admin backend.
+#[cfg(not(feature = "admin-osascript"))]
+pub fn default_backend_word() -> FixBackend {
+    FixBackend::Authorization
+}
+
+/// The journal's backend word for a run: the admin backend when the plan needed the dialog, else `user`.
+pub fn backend_word(admin: bool) -> FixBackend {
+    if admin {
+        default_backend_word()
+    } else {
+        FixBackend::User
+    }
 }

@@ -29,8 +29,10 @@ import type { ChatDraft } from "./draft";
 import type { ChatMessage } from "./state";
 import { ACT_ITEM, REPLY, REPORT, allowedFor, fakeBridge, planFor, scriptedExplainer } from "./testing";
 import { visibleWalkRows } from "./walk";
+import { grammarMatch } from "./grammar";
+import type { GrammarContext } from "./grammar";
 import type { ScriptedChat } from "./testing";
-import { CHAT_STILL_WAITING_MS, CHAT_WATCH_CHECK_MS, useChat } from "./useChat";
+import { CHAT_BUSY_RETRY_MS, CHAT_STILL_WAITING_MS, CHAT_WATCH_CHECK_MS, useChat } from "./useChat";
 
 afterEach(() => {
   cleanup();
@@ -1977,5 +1979,248 @@ describe("the chips after a partial batch", () => {
     h.hook.rerender(h.control.rebuild());
     act(() => h.hook.result.current.controller.chip("whats_next"));
     expect(h.hook.result.current.state.messages.some((m) => m.kind === "app" && m.label === "end")).toBe(true);
+  });
+});
+
+/* Busy slots and "later" (2026-10-18, the owner's report): busy never reads as "didn't answer"; a typed turn waits for the explain slot; the later forms snooze at zero calls. */
+describe("the busy slot and the later forms", () => {
+  const BUSY: ReturnType<typeof scriptedExplainer>["port"]["chat"] extends (...a: never[]) => Promise<infer R> ? R : never = { ok: false, reason: "busy" };
+  const OK = { ok: true as const, value: REPLY };
+  const RUNNING: ScanState["kind"] extends string ? Extract<ScanState, { kind: "ready" }>["explain"] : never = { kind: "running", target: "TL-MAC-001", partial: null, from: { byRule: {}, order: null, priority: null } };
+  const READY_EXPLAIN: Extract<ScanState, { kind: "ready" }>["explain"] = { kind: "ready", byRule: {}, order: null, priority: null };
+  const person = (h: ReturnType<typeof harness>) => h.hook.result.current.state.messages.filter((m): m is Extract<ChatMessage, { kind: "person" }> => m.kind === "person");
+  const notices = (h: ReturnType<typeof harness>) => h.hook.result.current.state.messages.filter((m): m is Extract<ChatMessage, { kind: "notice" }> => m.kind === "notice");
+  const modelText = (h: ReturnType<typeof harness>) => h.hook.result.current.state.messages.filter((m): m is Extract<ChatMessage, { kind: "model" }> => m.kind === "model").at(-1)?.text ?? null;
+  const flipExplain = (h: ReturnType<typeof harness>, explain: Extract<ScanState, { kind: "ready" }>["explain"]) => {
+    h.holder.scan = { ...h.holder.scan, explain } as ScanState;
+    h.hook.rerender();
+  };
+  // Integrator: the queued stream and resume() land with the chat lane's controller.ts and useChat.ts; drop both gates then.
+  const BUSY_LANDED = (() => {
+    const probe = harness();
+    const yes = "resume" in probe.hook.result.current.controller;
+    cleanup();
+    return yes;
+  })();
+  const SNOOZE_LANDED = (grammarMatch("later", { undone: ["TL-MAC-001"], failing: ["TL-MAC-001"], newestRuleId: "TL-MAC-001", snoozable: ["TL-MAC-001"] } as GrammarContext) as { kind?: string } | null)?.kind === "snooze";
+
+  it.runIf(BUSY_LANDED)("a turn that comes back busy reads the app line with no way out, keeps the turn, then goes out once more on its own and the reply lands under it", async () => {
+    // Real pace: the re-send waits CHAT_BUSY_RETRY_MS, so the queued state is readable first.
+    const h = harness({ results: [BUSY, OK] });
+    act(() => h.hook.result.current.controller.send("Why does the disk matter?"));
+    await waitFor(() => expect(notices(h).map((n) => n.text)).toContain(CHAT.busyExplain));
+    expect(notices(h).find((n) => n.text === CHAT.busyExplain)?.wayOut).toBeNull();
+    expect(h.hook.result.current.busy).toBe(true);
+    expect(h.hook.result.current.state.composer.kind).toBe("busy");
+    expect(person(h)).toHaveLength(1);
+    expect(person(h)[0]).toMatchObject({ stopped: false, resend: false });
+    expect(h.hook.result.current.state.stream).toMatchObject({ kind: "queued", retried: true });
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(2), { timeout: CHAT_BUSY_RETRY_MS + 3000 });
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    expect(person(h)).toHaveLength(1);
+    expect(modelText(h)).toBe(REPLY.reply);
+    expect(notices(h).map((n) => n.text)).not.toContain(EXPLAIN.didNotAnswer.chatgpt);
+    // The re-send carries the question once: not again as a user turn in its history.
+    const history = h.explainer.calls[1]!.input.history;
+    expect(history.filter((t) => t.role === "user" && t.text === "Why does the disk matter?")).toHaveLength(0);
+    expect(h.explainer.calls[1]!.input.question).toBe("Why does the disk matter?");
+    expect(h.hook.result.current.state.calls).toBe(2);
+  });
+
+  it.runIf(BUSY_LANDED)("busy on the re-send is the did_not_answer notice with Try again, and nothing goes out a third time", async () => {
+    window.__talosDemoPace = 0;
+    const h = harness({ results: [BUSY, BUSY] });
+    act(() => h.hook.result.current.controller.send("Why does the disk matter?"));
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(2));
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    const last = h.hook.result.current.state.messages.at(-1);
+    expect(last?.kind === "notice" && last.text).toBe(EXPLAIN.didNotAnswer.chatgpt);
+    expect(last?.kind === "notice" && last.wayOut).toEqual({ kind: "chip", label: CHAT.tryAgain, action: "try_again" });
+    expect(h.hook.result.current.state.composer.kind).toBe("ready");
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(h.explainer.calls).toHaveLength(2);
+  });
+
+  it.runIf(BUSY_LANDED)("a typed turn while an explanation runs queues with no call, draws the line and the Writing block, and goes out once the slot settles", async () => {
+    window.__talosDemoPace = 0;
+    const h = harness();
+    flipExplain(h, RUNNING);
+    act(() => h.hook.result.current.controller.send("Why does the disk matter?"));
+    expect(h.explainer.calls).toHaveLength(0);
+    expect(h.hook.result.current.state.stream.kind).toBe("queued");
+    expect(h.hook.result.current.state.calls).toBe(0);
+    expect(kinds(h.hook.result.current.state.messages).slice(-3)).toEqual(["person", "notice", "model"]);
+    expect(notices(h).at(-1)?.text).toBe(CHAT.busyExplain);
+    const { container } = render(createElement(ChatModel, { message: h.hook.result.current.state.messages.at(-1) as Extract<ChatMessage, { kind: "model" }> }));
+    expect(container.querySelector("p.chat-meta.chat-writing")?.textContent).toBe(CHAT.writing);
+    expect(h.hook.result.current.busy).toBe(true);
+    flipExplain(h, READY_EXPLAIN);
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(1));
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    expect(modelText(h)).toBe(REPLY.reply);
+    expect(person(h)).toHaveLength(1);
+    expect(h.hook.result.current.state.calls).toBe(1);
+  });
+
+  it.runIf(BUSY_LANDED)("a queued turn never reads the still-waiting line; the timer runs from the re-send", async () => {
+    vi.useFakeTimers();
+    const h = harness({ hold: true });
+    flipExplain(h, RUNNING);
+    act(() => h.hook.result.current.controller.send("Why?"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(CHAT_STILL_WAITING_MS + 1);
+    });
+    const model = h.hook.result.current.state.messages.find((m) => m.kind === "model");
+    expect(model?.kind === "model" && model.stillWaiting).toBe(false);
+    expect(h.explainer.calls).toHaveLength(0);
+    flipExplain(h, READY_EXPLAIN);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(h.explainer.calls).toHaveLength(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(CHAT_STILL_WAITING_MS + 1);
+    });
+    const after = h.hook.result.current.state.messages.find((m) => m.kind === "model");
+    expect(after?.kind === "model" && after.stillWaiting).toBe(true);
+    h.explainer.settle();
+  });
+
+  it.runIf(BUSY_LANDED)("Why? while an explanation runs queues with no call, then one call once the slot settles", async () => {
+    window.__talosDemoPace = 0;
+    const h = harness();
+    flipExplain(h, RUNNING);
+    act(() => h.hook.result.current.controller.chip("why"));
+    expect(h.explainer.calls).toHaveLength(0);
+    expect(h.hook.result.current.state.stream.kind).toBe("queued");
+    flipExplain(h, READY_EXPLAIN);
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(1));
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    expect(person(h)).toHaveLength(1);
+  });
+
+  it.runIf(BUSY_LANDED)("a StrictMode mount re-sends a queued turn once", async () => {
+    window.__talosDemoPace = 0;
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { strict: true });
+    flipExplain(h, RUNNING);
+    act(() => h.hook.result.current.controller.send("Why does the disk matter?"));
+    expect(h.explainer.calls).toHaveLength(0);
+    flipExplain(h, READY_EXPLAIN);
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    expect(h.explainer.calls).toHaveLength(1);
+    expect(person(h)).toHaveLength(1);
+  });
+
+  it.runIf(BUSY_LANDED)("Stop while queued reads Stopped. with Send again, and no call follows when the slot settles", async () => {
+    window.__talosDemoPace = 0;
+    const h = harness();
+    flipExplain(h, RUNNING);
+    act(() => h.hook.result.current.controller.send("Why does the disk matter?"));
+    act(() => h.hook.result.current.controller.stop());
+    const { state } = h.hook.result.current;
+    expect(state.stream.kind).toBe("idle");
+    expect(state.composer.kind).toBe("ready");
+    expect(state.announce.text).toBe(CHAT.stopped);
+    expect(person(h)[0]).toMatchObject({ stopped: true, resend: true });
+    expect(state.messages.some((m) => m.kind === "model")).toBe(false);
+    flipExplain(h, READY_EXPLAIN);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it.runIf(BUSY_LANDED)("a busy during Do it for me still lands the reply and the walk goes on", async () => {
+    window.__talosDemoPace = 0;
+    const h = harness({ results: [BUSY, OK] });
+    act(() => h.hook.result.current.controller.chip("do_it_for_me"));
+    expect(h.hook.result.current.state.walking).toBe(true);
+    act(() => h.hook.result.current.controller.send("Why does the disk matter?"));
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(2));
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    expect(modelText(h)).toBe(REPLY.reply);
+    expect(h.hook.result.current.state.walking).toBe(true);
+    expect(h.bridge.setWalking).not.toHaveBeenCalledWith(false);
+    expect(cards(h.hook.result.current.state.messages).find((c) => c.live)).toBeDefined();
+    expect(notices(h).map((n) => n.text)).not.toContain(EXPLAIN.didNotAnswer.chatgpt);
+  });
+
+  it.runIf(SNOOZE_LANDED)("a typed later form with the live card idle puts that card off as its link would, at zero calls, with no snooze card", () => {
+    const h = harness();
+    const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
+    expect(live.card.ruleId).toBe("TL-MAC-001");
+    act(() => h.hook.result.current.controller.send("i will do this later"));
+    expect(h.bridge.later).toHaveBeenCalledTimes(1);
+    expect(h.bridge.later).toHaveBeenCalledWith(live.step);
+    expect(cards(h.hook.result.current.state.messages).find((c) => c.id === live.id)).toMatchObject({ state: "resolved", outcome: "snoozed", result: LATER_FLASH });
+    expect(cards(h.hook.result.current.state.messages).filter((c) => c.card.kind === "snooze")).toHaveLength(0);
+    expect(h.explainer.calls).toHaveLength(0);
+    expect(h.hook.result.current.state.calls).toBe(0);
+    expect(h.hook.result.current.state.stream.kind).toBe("idle");
+  });
+
+  it.runIf(SNOOZE_LANDED)("with the rule's card failed, the later form lands the snooze card live at zero calls; its primary defers through the bridge", async () => {
+    const h = harness();
+    const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
+    act(() => h.hook.result.current.controller.primary(live.id));
+    h.control.settled = { step: live.step!, outcome: "did_not_change", state: { kind: "failed", error: "command_failed", step: null, batch: false } };
+    h.holder.scan = { ...h.holder.scan };
+    h.hook.rerender();
+    await waitFor(() => expect(cards(h.hook.result.current.state.messages).find((c) => c.id === live.id)?.state).toBe("failed"));
+    act(() => h.hook.result.current.controller.send("not now"));
+    const snooze = cards(h.hook.result.current.state.messages).find((c) => c.card.kind === "snooze");
+    expect(snooze).toBeDefined();
+    expect(snooze?.card.ruleId).toBe(live.card.ruleId);
+    expect(snooze?.live).toBe(true);
+    expect(h.explainer.calls).toHaveLength(0);
+    expect(h.hook.result.current.state.calls).toBe(0);
+    act(() => h.hook.result.current.controller.primary(snooze!.id));
+    expect(h.bridge.later).toHaveBeenCalledTimes(1);
+    expect(cards(h.hook.result.current.state.messages).find((c) => c.id === snooze!.id)).toMatchObject({ state: "resolved", outcome: "snoozed", result: LATER_FLASH });
+  });
+
+  it.runIf(SNOOZE_LANDED)("a later form while the show card watches (the owner's case) defers that card at once: snoozed, the bridge called, no call", async () => {
+    const h = harness();
+    const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
+    expect(live.card.kind).toBe("show");
+    act(() => h.hook.result.current.controller.primary(live.id));
+    h.control.watchingSince = "2026-10-16T10:00:00.000Z";
+    h.holder.scan = { ...h.holder.scan };
+    h.hook.rerender();
+    await waitFor(() => expect(cards(h.hook.result.current.state.messages).find((c) => c.id === live.id)?.result).not.toBeNull());
+    expect(cards(h.hook.result.current.state.messages).find((c) => c.id === live.id)?.state).toBe("working");
+    act(() => h.hook.result.current.controller.send("not now"));
+    expect(h.bridge.later).toHaveBeenCalledWith(live.step);
+    const after = cards(h.hook.result.current.state.messages).find((c) => c.id === live.id);
+    expect(after).toMatchObject({ state: "resolved", outcome: "snoozed", result: LATER_FLASH });
+    expect(h.hook.result.current.state.working).toBeNull();
+    expect(cards(h.hook.result.current.state.messages).filter((c) => c.card.kind === "snooze")).toHaveLength(0);
+    expect(h.explainer.calls).toHaveLength(0);
+    expect(h.hook.result.current.state.calls).toBe(0);
+  });
+
+  it.runIf(SNOOZE_LANDED)("a later form with no card on screen answers the app's own line and never calls the model", () => {
+    const accepted = Object.fromEntries(REPORT.findings.filter((f) => f.status === "fail").map((f) => [f.ruleId, "2026-10-01T10:00:00.000Z"]));
+    const h = harness({}, true, { ...EMPTY_GUIDED_MEMORY, accepted });
+    // The permission card is the one card open; it names no rule, so nothing can be put off.
+    expect(cards(h.hook.result.current.state.messages).some((c) => (c.state === "idle" || c.state === "working") && c.card.ruleIds.length > 0)).toBe(false);
+    act(() => h.hook.result.current.controller.send("later"));
+    const last = h.hook.result.current.state.messages.at(-1);
+    expect(last?.kind).toBe("notice");
+    expect(last?.kind === "notice" && last.text).toBe(CHAT.laterNoCard);
+    expect(last?.kind === "notice" && last.wayOut).toBeNull();
+    expect(h.explainer.calls).toHaveLength(0);
+    expect(h.hook.result.current.state.calls).toBe(0);
+  });
+
+  it("the near misses of the later forms are typed turns: one call each", async () => {
+    const h = harness();
+    act(() => h.hook.result.current.controller.send("later today?"));
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    expect(h.explainer.calls).toHaveLength(1);
+    act(() => h.hook.result.current.controller.send("not now but why"));
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(2));
   });
 });

@@ -28,6 +28,8 @@ mod tests_pty;
 
 use serde::{Deserialize, Serialize};
 
+use crate::journal::ExitWord;
+
 /// Every error the fix surface can report. Serialised as the snake_case string the frontend matches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -91,6 +93,8 @@ impl FixChoice {
 }
 
 /// Result of a run. Pre-run errors never reach this shape; they reject the invoke instead.
+/// `exit` is the admin engine's reaped exit as a word, on a failed admin step only; the webview
+/// ignores it and the journal keeps it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
 pub enum FixOutcome {
@@ -101,6 +105,8 @@ pub enum FixOutcome {
         ok: bool,
         error: FixError,
         step: Option<usize>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        exit: Option<ExitWord>,
     },
 }
 
@@ -114,6 +120,26 @@ impl FixOutcome {
             ok: false,
             error,
             step,
+            exit: None,
+        }
+    }
+
+    pub fn failed_with_exit(error: FixError, step: Option<usize>, exit: ExitWord) -> Self {
+        FixOutcome::Failed {
+            ok: false,
+            error,
+            step,
+            exit: Some(exit),
+        }
+    }
+
+    /// The error, the step and the exit word of a failed run; `None` for an ok one.
+    pub fn failure(&self) -> Option<(FixError, Option<usize>, Option<ExitWord>)> {
+        match self {
+            FixOutcome::Ok { .. } => None,
+            FixOutcome::Failed {
+                error, step, exit, ..
+            } => Some((*error, *step, *exit)),
         }
     }
 }

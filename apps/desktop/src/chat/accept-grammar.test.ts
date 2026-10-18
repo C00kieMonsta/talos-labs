@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MACOS_CATALOG } from "@talos/core";
-import { ACCEPT_SYNONYMS, acceptMatches, acceptPhrase } from "./accept-grammar";
+import { ACCEPT_SYNONYMS, acceptMatches, acceptPhrase, namesNothing } from "./accept-grammar";
 import { machineText } from "./guard";
 import { planFor } from "./testing";
 
@@ -46,5 +46,23 @@ describe("the accept grammar", () => {
     expect(machineText("open port :8080")).toBe(true);
     expect(machineText("sudo rm -rf")).toBe(true);
     expect(machineText("Why does the disk matter?")).toBe(false);
+  });
+});
+
+/* Busy slots and "later" (2026-10-18): the later forms name nothing here and fall through to the grammar's snooze. */
+describe("the accept grammar and the later forms", () => {
+  it("skip this, skip it and leave it for now give no accept match", () => {
+    expect(acceptMatches("skip this", PLAN)).toEqual([]);
+    expect(acceptMatches("skip it", PLAN)).toEqual([]);
+    expect(acceptMatches("leave it for now", PLAN)).toEqual([]);
+    expect(acceptMatches("Skip this.", PLAN)).toEqual([]);
+    expect(acceptMatches("leave the disk for now", PLAN)).toEqual(["TL-MAC-001"]);
+  });
+
+  // Integrator: "now" and "later" join STOP with the chat lane's accept-grammar.ts; drop the gate then.
+  it.runIf(namesNothing("now"))("now and later are stop words, so 'it for now' and 'this later' name nothing", () => {
+    expect(namesNothing("it for now")).toBe(true);
+    expect(namesNothing("this later")).toBe(true);
+    expect(namesNothing("the disk later")).toBe(false);
   });
 });

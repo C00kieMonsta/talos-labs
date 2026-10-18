@@ -22,7 +22,7 @@ import type { BriefStore, StoredBrief } from "../adapters/brief-store";
 import { dailyNow } from "../daily/clock";
 import { runCheckup } from "./checkup";
 import { briefCallAllowed, initialScanState, lastReport, reduce, replaceSection, survivingExplanations } from "./machine";
-import type { BriefMoment, BriefProvider, ExplainCache, ScanAction, ScanError, ScanState } from "./machine";
+import type { BriefMoment, BriefProvider, ExplainCache, ExplainTarget, ScanAction, ScanError, ScanState } from "./machine";
 import type { AiController } from "./useAiAvailability";
 import { useFixActions } from "./useFix";
 import type { WatchSpec } from "./useFix";
@@ -88,10 +88,13 @@ export interface ScanController extends FixActions {
   /** presenting -> ready; the explain cache resets here. */
   present(): Promise<void>;
   recheck(keys: readonly SectionKey[]): Promise<void>;
+  /** One explanation at a time: a tap while another runs waits its turn, in tap order (busy slots and "later", 2026-10-18). */
   explain(ruleId: RuleId): Promise<void>;
   prioritise(): Promise<void>;
-  /** Stops the in-flight explain or prioritise. Never lands in failed. */
+  /** Stops the in-flight explain or prioritise and drops what waited behind it. Never lands in failed. */
   stopExplain(): void;
+  /** Stop on a waiting explanation: it leaves the queue; the running one goes on. */
+  dequeueExplain(ruleId: RuleId): void;
   /**
    * Reads last-brief.json once per landed plan: the plan slot is re-validated and served when its key and provider
    * match, the daily slot when its day is today. landed() calls it before the plan brief, whatever the plan holds.
@@ -164,6 +167,8 @@ export function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 const EMPTY_CACHE: ExplainCache = { byRule: {}, order: null, priority: null };
+/** Explain taps waiting behind the running one, at most; each is a rule on screen, so the bound is for safety. */
+export const EXPLAIN_QUEUE_MAX = 6;
 
 export function useScan(deps: ScanDeps): ScanController {
   const [scan, rawDispatch] = useReducer(reduce, initialScanState);
@@ -320,12 +325,16 @@ export function useScan(deps: ScanDeps): ScanController {
     }
   }, []);
 
-  /** Runs one explainer call against the held report and settles the explain state. */
+  // The next waiting explanation is started by runExplain after a settle; the function is set once explain() exists.
+  const drainRef = useRef<(target: RuleId, rest: readonly ExplainTarget[]) => void>(() => undefined);
+
+  /** Runs one explainer call against the held report and settles the explain state; `queued` carries the taps still waiting. */
   const runExplain = useCallback(
     async <T,>(
       target: RuleId | "prioritise",
       call: (explainer: ExplainerPort, signal: AbortSignal, onPartial: (partial: Partial<T>) => void) => Promise<ExplainerResult<T>>,
       onValue: (value: T, report: ScanReport) => void,
+      queued: readonly ExplainTarget[] = [],
     ): Promise<ExplainerResult<T>> => {
       const current = scanRef.current;
       if (current.kind !== "ready") {
@@ -344,7 +353,7 @@ export function useScan(deps: ScanDeps): ScanController {
       if (current.explain.kind === "running") return { ok: false, reason: "busy" };
       const controller = new AbortController();
       explainAbortRef.current = controller;
-      dispatch({ type: "explain_started", target });
+      dispatch({ type: "explain_started", target, queued });
       const onPartial = (partial: Partial<T>) => {
         if (controller.signal.aborted) return;
         dispatch({ type: "explain_partial", target, partial: partial as Partial<Explanation> });
@@ -359,6 +368,8 @@ export function useScan(deps: ScanDeps): ScanController {
       }
       const after = scanRef.current;
       if (after.kind !== "ready" || after.report !== current.report) return result;
+      // The queue lives on the running state, so it is read before the settle replaces it; Stop drops it with the running one.
+      const waiting = after.explain.kind === "running" ? (after.explain.queued ?? []) : [];
       if (controller.signal.aborted) {
         dispatch({ type: "explain_cancelled" });
         return { ok: false, reason: "cancelled" };
@@ -369,17 +380,26 @@ export function useScan(deps: ScanDeps): ScanController {
       } else {
         dispatch({ type: "explain_failed", reason: result.reason, target, ...cacheRef.current });
       }
+      const pending = waiting.filter((t): t is RuleId => t !== "prioritise" && cacheRef.current.byRule[t] === undefined);
+      const [next, ...rest] = pending;
+      if (next !== undefined) drainRef.current(next, rest);
       return result;
     },
     [deps, dispatch, withPersonRequest],
   );
 
-  const explain = useCallback(
-    async (ruleId: RuleId) => {
+  const explainWith = useCallback(
+    async (ruleId: RuleId, rest: readonly ExplainTarget[]) => {
       const current = scanRef.current;
-      if (current.kind !== "ready" || current.explain.kind === "running") return;
+      if (current.kind !== "ready") return;
+      // A cached id is shown at once, unless a run is on: then it is already readable from the running state's `from`.
       if (cacheRef.current.byRule[ruleId] !== undefined) {
-        dispatch({ type: "explain_ready", ...cacheRef.current });
+        if (current.explain.kind !== "running") dispatch({ type: "explain_ready", ...cacheRef.current });
+        return;
+      }
+      if (current.explain.kind === "running") {
+        if ((current.explain.queued?.length ?? 0) >= EXPLAIN_QUEUE_MAX) return;
+        dispatch({ type: "explain_queued", target: ruleId });
         return;
       }
       await runExplain<Explanation>(
@@ -388,10 +408,14 @@ export function useScan(deps: ScanDeps): ScanController {
         (value) => {
           cacheRef.current = { ...cacheRef.current, byRule: { ...cacheRef.current.byRule, [ruleId]: value } };
         },
+        rest,
       );
     },
     [deps, runExplain, dispatch],
   );
+  drainRef.current = (target, rest) => void explainWith(target, rest);
+  const explain = useCallback(async (ruleId: RuleId) => explainWith(ruleId, []), [explainWith]);
+  const dequeueExplain = useCallback((ruleId: RuleId) => dispatch({ type: "explain_dequeued", target: ruleId }), [dispatch]);
 
   const prioritise = useCallback(async () => {
     const current = scanRef.current;
@@ -555,6 +579,7 @@ export function useScan(deps: ScanDeps): ScanController {
     explain,
     prioritise,
     stopExplain,
+    dequeueExplain,
     loadBriefs,
     brief,
     withPersonRequest,

@@ -73,12 +73,16 @@ export function ChatCard({ message, handlers, extraRows, headlineRef }: ChatCard
   const wantsExplain = content.explainRuleId !== null && settings.explainer.aiEnabled && (card.kind === "fix" || card.kind === "batch" || card.kind === "show" || card.kind === "explain");
   const failure = state === "failed" && message.failure !== null ? failureCopy(message.failure.error, message.failure.batch, card.ruleId !== null && paneFor(card.ruleId) !== null, watchActive(settings, gate)) : null;
   const doneRows = message.rows.map((r) => ({ key: r.ruleId, text: r.text, icon: r.ok ? ("ok" as const) : ("failed" as const), tag: r.tag }));
+  // A recipe with every row unticked has nothing to run, so its primary waits.
+  const noTicks = content.checklist.length > 0 && !content.checklist.some((r) => r.ticked);
+  // The batch's disclosure lists the other rows as its own picker, so "this" is never a guess.
+  const explainOthers = card.kind === "batch" ? card.ruleIds.filter((id) => id !== content.explainRuleId) : [];
   const icon = state === "resolved" ? resultIcon(message) : null;
   // The disclosure's state is spoken by the chat's one status element, never by a live region inside the log.
   const onExplainState = useCallback((text: string | null) => text !== null && handlers.explainState(text), [handlers]);
-  // The cached step line (DESIGN-AI-PRESENCE moment 2): a batch reads its first rule's; under the link, never between the body and the primary.
+  // The cached step line (DESIGN-AI-PRESENCE moment 2): a batch reads its first rule's; under the link, never between the body and the primary. A show card keeps it while its watcher runs (busy slots and "later", 2026-10-18).
   const planBrief = useBrief("plan");
-  const stepLine = state === "idle" ? stepLineFor(planBrief, step?.kind === "batch" ? (step.ruleIds[0] ?? null) : card.ruleId) : null;
+  const stepLine = state === "idle" || (working && card.kind === "show") ? stepLineFor(planBrief, step?.kind === "batch" ? (step.ruleIds[0] ?? null) : card.ruleId) : null;
   return (
     <div className={`chat-card${cue}`} data-kind={card.kind} data-state={state} data-live={message.live ? "true" : undefined} data-recipe={message.recipe === null ? undefined : "true"}>
       <h2 ref={headlineRef} className="chat-headline chat-card-headline" tabIndex={-1}>
@@ -100,6 +104,7 @@ export function ChatCard({ message, handlers, extraRows, headlineRef }: ChatCard
               ))}
             </ul>
           )}
+          {state === "working" && content.checklist.length > 0 && <GuidedList rows={content.checklist.filter((r) => r.ticked).map((r) => ({ key: r.ruleId, text: r.text, icon: "none" as const }))} />}
           {content.meta !== null && <p className="guided-meta-line chat-card-meta">{content.meta}</p>}
           {content.folder !== null && <p className="chat-card-folder">{CHAT.folder.replace("{name}", content.folder)}</p>}
           {content.list.length > 0 && <GuidedList rows={content.list.map((text) => ({ key: text, text, icon: "none" as const }))} />}
@@ -133,7 +138,7 @@ export function ChatCard({ message, handlers, extraRows, headlineRef }: ChatCard
       {state === "idle" && card.kind === "write_up" && message.writeUpText !== null && <ChatWriteUp text={message.writeUpText} copiedAt={message.copiedAt} savedAt={message.savedAt} onCopy={() => handlers.primary(message.id)} onSave={() => handlers.save(message.id)} />}
       {state === "idle" && content.passphrase && <PassphraseForm keyPath={content.keyPath} submitLabel={FIX.passphrase} autoFocus={false} onSubmit={(passphrase) => handlers.primary(message.id, passphrase)} />}
       {state === "idle" && content.primary !== null && !content.passphrase && card.kind !== "write_up" && (
-        <button type="button" className="button button-primary chat-card-primary" onClick={() => handlers.primary(message.id)}>
+        <button type="button" className="button button-primary chat-card-primary" disabled={noTicks} onClick={() => handlers.primary(message.id)}>
           {content.primary}
         </button>
       )}
@@ -155,7 +160,7 @@ export function ChatCard({ message, handlers, extraRows, headlineRef }: ChatCard
       )}
       {state === "idle" && content.foot !== null && <p className="chat-card-meta chat-recipe-rest">{content.foot}</p>}
       {stepLine !== null && planBrief.kind === "ready" && <GuidedModelBlock className="chat-step-line" text={stepLine.line} provider={planBrief.provider} />}
-      {wantsExplain && (state === "idle" || state === "working") && content.explainRuleId !== null && <ExplainPanel ruleId={content.explainRuleId} announce={false} onState={onExplainState} />}
+      {wantsExplain && (state === "idle" || state === "working") && content.explainRuleId !== null && <ExplainPanel ruleId={content.explainRuleId} others={explainOthers} announce={false} onState={onExplainState} authored={card.kind === "batch"} />}
     </div>
   );
 }

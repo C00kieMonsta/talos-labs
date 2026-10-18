@@ -41,6 +41,11 @@ export interface DemoChatOptions {
   readonly failAfter?: number | null;
   /** Holds the first partial this long (the still-waiting shot). */
   readonly firstPartialMs?: number | null;
+  /* Busy slots and "later" (2026-10-18): the two params the provider fake reads for the busy shots. */
+  /** With fail: only the first chat call fails; the re-send answers. */
+  readonly failOnce?: boolean;
+  /** Holds every explain this long before it streams, so a second tap or a typed turn finds the slot held. */
+  readonly explainDelayMs?: number | null;
 }
 
 /** The ids the demo validator knows: every id in the report, which allowed.details carries. */

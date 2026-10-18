@@ -223,11 +223,16 @@ export function parseChatDemoQuery(params: URLSearchParams): { readonly options:
   const fail = pickOne(params.get("chat_fail"), EXPLAINER_FAILURES);
   const failAfter = count(params, "chat_fail_after");
   const firstPartial = count(params, "chat_first_partial");
+  // Busy slots and "later" (2026-10-18): chat_fail_once=1 fails the first chat call only; explain_delay=<ms> holds every explain before it streams.
+  const failOnce = flag(params, "chat_fail_once");
+  const explainDelay = count(params, "explain_delay");
   const options: DemoChatOptions = {
     ...(reply !== null ? { reply } : {}),
     ...(fail !== null ? { fail } : {}),
     ...(failAfter !== null ? { failAfter } : {}),
     ...(firstPartial !== null ? { firstPartialMs: firstPartial } : {}),
+    ...(failOnce ? { failOnce } : {}),
+    ...(explainDelay !== null ? { explainDelayMs: explainDelay } : {}),
   };
   const question = params.get("question");
   return {

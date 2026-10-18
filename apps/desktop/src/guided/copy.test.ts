@@ -363,8 +363,8 @@ describe("chat copy", () => {
   });
 
   it("the sentences a person reads whole stay under 1.6 syllables per word", () => {
-    const perString = [CHAT.guard, CHAT.busyExplain, CHAT.couldNotUse, CHAT.tooLong, CHAT.outside, CHAT.noticedNoTime, CHAT.actHeadline, CHAT.moreLocked, CHAT.moreLockedOne, CHAT.acceptBody, CHAT.accepted, CHAT.staleDone, CHAT.staleWaiting, CHAT.lockHeadline, CHAT.watchBody, CHAT.leftMidTurn, EXPLAIN.busy];
-    expect(perString.length).toBe(17);
+    const perString = [CHAT.guard, CHAT.busyExplain, CHAT.laterNoCard, CHAT.couldNotUse, CHAT.tooLong, CHAT.outside, CHAT.noticedNoTime, CHAT.actHeadline, CHAT.moreLocked, CHAT.moreLockedOne, CHAT.acceptBody, CHAT.accepted, CHAT.staleDone, CHAT.staleWaiting, CHAT.lockHeadline, CHAT.watchBody, CHAT.leftMidTurn, EXPLAIN.busy];
+    expect(perString.length).toBe(18);
     for (const text of perString) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
   });
 

@@ -737,3 +737,131 @@ describe("useScan: the brief", () => {
     expect(port.calls).toHaveLength(1);
   });
 });
+
+/* Busy slots and "later" (2026-10-18): Explain taps queue behind a running explanation, one port call at a time, in tap order. */
+describe("useScan: the Explain queue", () => {
+  const explanationFor = (ruleId: string): Explanation => ({ ruleId: ruleId as Explanation["ruleId"], whyItMattersForYou: `why ${ruleId}`, whatCouldHappen: "what", urgency: "today" });
+  /** A port whose explain holds until the test releases it, recording the order of asks. */
+  function heldExplainer() {
+    const asked: string[] = [];
+    const releases: (() => void)[] = [];
+    const explain = vi.fn(async ({ ruleId }: { ruleId: string }, options?: ExplainOptions<Explanation>) => {
+      asked.push(ruleId);
+      await new Promise<void>((resolve) => releases.push(resolve));
+      if (options?.signal?.aborted === true) return { ok: false as const, reason: "cancelled" as const };
+      return { ok: true as const, value: explanationFor(ruleId) };
+    });
+    return { port: { ...noExplainer, explain } as ExplainerPort, explain, asked, release: () => releases.shift()?.(), pending: () => releases.length };
+  }
+  async function landed(port: ExplainerPort) {
+    const d = { ...deps(), createExplainer: async () => port };
+    const hook = renderHook(() => useScan(d));
+    await act(async () => {
+      await hook.result.current.start();
+      await hook.result.current.present();
+    });
+    return hook;
+  }
+  const explainOf = (hook: ReturnType<typeof landed> extends Promise<infer H> ? H : never) => (hook.result.current.scan.kind === "ready" ? hook.result.current.scan.explain : { kind: "off" as const });
+  const queuedOf = (hook: ReturnType<typeof landed> extends Promise<infer H> ? H : never): readonly string[] => {
+    const e = explainOf(hook);
+    return e.kind === "running" ? ((e as { queued?: readonly string[] }).queued ?? []) : [];
+  };
+
+  // Integrator: the queue lands with the chat lane's useScan.ts (meeting point 3); drop the gate once the controller has dequeueExplain.
+  const LANDED = (() => {
+    const probe = renderHook(() => useScan(deps()));
+    const yes = "dequeueExplain" in probe.result.current;
+    probe.unmount();
+    return yes;
+  })();
+
+  it.runIf(LANDED)("two explain() calls while one runs: one port call at a time, the second after the first settles, in tap order, both cached", async () => {
+    const port = heldExplainer();
+    const hook = await landed(port.port);
+    await act(async () => {
+      void hook.result.current.explain("TL-MAC-001");
+      void hook.result.current.explain("TL-MAC-002");
+      void hook.result.current.explain("TL-MAC-010");
+      await Promise.resolve();
+    });
+    expect(port.asked).toEqual(["TL-MAC-001"]);
+    expect(explainOf(hook)).toMatchObject({ kind: "running", target: "TL-MAC-001" });
+    expect(queuedOf(hook)).toEqual(["TL-MAC-002", "TL-MAC-010"]);
+    await act(async () => {
+      port.release();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(port.asked).toEqual(["TL-MAC-001", "TL-MAC-002"]));
+    expect(explainOf(hook)).toMatchObject({ kind: "running", target: "TL-MAC-002" });
+    expect(queuedOf(hook)).toEqual(["TL-MAC-010"]);
+    await act(async () => {
+      port.release();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(port.asked).toEqual(["TL-MAC-001", "TL-MAC-002", "TL-MAC-010"]));
+    await act(async () => {
+      port.release();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(explainOf(hook).kind).toBe("ready"));
+    const e = explainOf(hook);
+    expect(e.kind === "ready" && Object.keys(e.byRule).sort()).toEqual(["TL-MAC-001", "TL-MAC-002", "TL-MAC-010"]);
+    expect(port.explain).toHaveBeenCalledTimes(3);
+  });
+
+  it.runIf(LANDED)("a duplicate tap is not queued twice, the running target is not queued, and a cached id is answered with no call", async () => {
+    const port = heldExplainer();
+    const hook = await landed(port.port);
+    await act(async () => {
+      void hook.result.current.explain("TL-MAC-001");
+      void hook.result.current.explain("TL-MAC-002");
+      void hook.result.current.explain("TL-MAC-002");
+      void hook.result.current.explain("TL-MAC-001");
+      await Promise.resolve();
+    });
+    expect(queuedOf(hook)).toEqual(["TL-MAC-002"]);
+    await act(async () => {
+      port.release();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(port.asked).toEqual(["TL-MAC-001", "TL-MAC-002"]));
+    await act(async () => {
+      port.release();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(explainOf(hook).kind).toBe("ready"));
+    await act(async () => {
+      await hook.result.current.explain("TL-MAC-001");
+    });
+    expect(port.explain).toHaveBeenCalledTimes(2);
+    expect(explainOf(hook).kind).toBe("ready");
+  });
+
+  it.runIf(LANDED)("Stop on the running explanation cancels it and drops the queue; a dequeued target is never asked", async () => {
+    const port = heldExplainer();
+    const hook = await landed(port.port);
+    await act(async () => {
+      void hook.result.current.explain("TL-MAC-001");
+      void hook.result.current.explain("TL-MAC-002");
+      void hook.result.current.explain("TL-MAC-010");
+      await Promise.resolve();
+    });
+    const controller = hook.result.current as unknown as { dequeueExplain?: (ruleId: string) => void };
+    expect(typeof controller.dequeueExplain).toBe("function");
+    act(() => controller.dequeueExplain?.("TL-MAC-010"));
+    expect(queuedOf(hook)).toEqual(["TL-MAC-002"]);
+    await act(async () => {
+      hook.result.current.stopExplain();
+      port.release();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(explainOf(hook).kind).not.toBe("running"));
+    // The person said stop: nothing queued starts on its own (DESIGN-CHAT "As built" records the choice).
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(port.asked).toEqual(["TL-MAC-001"]);
+    expect(port.pending()).toBe(0);
+  });
+});

@@ -110,7 +110,7 @@ export function watchCard(item: WatchItem | null): CardSeed {
   return { card: { kind: "watch", ruleId: null, ruleIds: [], severity: item?.severity ?? null }, step: null, item };
 }
 
-function things(n: number): string {
+export function things(n: number): string {
   return n === 1 ? "1 thing" : `${n} things`;
 }
 
@@ -222,8 +222,10 @@ export function cardContent(seed: CardSeed, facts: CardFacts): CardContent {
       const base = { ...EMPTY, headline, primary: BATCH.button, link: BATCH.later, explainRuleId: card.ruleIds[0] ?? null };
       if (seed.recipe === undefined) return { ...base, body: password, list: card.ruleIds.map((id) => guidedFor(id).headline) };
       const { document, ticked } = seed.recipe;
+      // The disclosure explains the first ticked row, so an unticked first row is never the one it speaks for.
       return {
         ...base,
+        explainRuleId: ticked[0] ?? base.explainRuleId,
         meta: password,
         checklist: card.ruleIds.map((id) => ({ ruleId: id, text: guidedFor(id).headline, ticked: ticked.includes(id) })),
         later: recipeLater(document),

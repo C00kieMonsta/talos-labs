@@ -41,6 +41,8 @@ export type ExplainState =
       partial: Partial<Explanation> | null;
       /** What was shown before, handed back on a cancel. */
       from: ExplainCache;
+      /** Explain taps made while this one runs, in tap order; absent when none (busy slots and "later", 2026-10-18). */
+      queued?: readonly ExplainTarget[];
     }
   | ({ kind: "ready" } & ExplainCache)
   | ({ kind: "failed"; reason: ExplainerFailure; target: ExplainTarget } & ExplainCache);
@@ -170,8 +172,11 @@ export type ScanAction =
   | { type: "recheck_done"; state: SystemState; report: ScanReport; byRule: Record<string, Explanation> }
   /** The report is unchanged, so everything cached is handed back. */
   | { type: "recheck_failed"; byRule: Record<string, Explanation>; order: RuleId[] | null; priority?: Prioritisation | null }
-  | { type: "explain_started"; target: ExplainTarget }
+  | { type: "explain_started"; target: ExplainTarget; queued?: readonly ExplainTarget[] }
   | { type: "explain_partial"; target: ExplainTarget; partial: Partial<Explanation> | null }
+  /** A tap while another explanation runs waits its turn; Stop on a waiting one takes it out. */
+  | { type: "explain_queued"; target: ExplainTarget }
+  | { type: "explain_dequeued"; target: ExplainTarget }
   | { type: "explain_cancelled" }
   | { type: "explain_ready"; byRule: Record<string, Explanation>; order: RuleId[] | null; priority?: Prioritisation | null }
   | {
@@ -407,15 +412,31 @@ function reduceScan(state: ScanState, action: ScanAction): ScanState | null {
   }
 }
 
+/** The queue field only when something waits, so a running state with nothing queued reads as before. */
+function queueOf(queued: readonly ExplainTarget[]): { queued?: readonly ExplainTarget[] } {
+  return queued.length === 0 ? {} : { queued };
+}
+
 function reduceExplain(state: ReadyState, action: ScanAction): ReadyState | null {
   const explain = state.explain;
   switch (action.type) {
     case "explain_started":
-      return { ...state, explain: { kind: "running", target: action.target, partial: null, from: explainCache(explain) } };
+      return { ...state, explain: { kind: "running", target: action.target, partial: null, from: explainCache(explain), ...queueOf(action.queued ?? []) } };
 
     case "explain_partial":
       if (explain.kind !== "running" || explain.target !== action.target) return state;
       return { ...state, explain: { ...explain, partial: action.partial } };
+
+    case "explain_queued": {
+      if (explain.kind !== "running" || explain.target === action.target || explain.queued?.includes(action.target) === true) return state;
+      return { ...state, explain: { ...explain, queued: [...(explain.queued ?? []), action.target] } };
+    }
+
+    case "explain_dequeued": {
+      if (explain.kind !== "running" || explain.queued?.includes(action.target) !== true) return state;
+      const { queued, ...rest } = explain;
+      return { ...state, explain: { ...rest, ...queueOf(queued.filter((t) => t !== action.target)) } };
+    }
 
     case "explain_cancelled":
       if (explain.kind !== "running") return state;

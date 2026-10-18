@@ -11,6 +11,7 @@ use super::plan::{PLAN_TTL, Plan, PlanLine, Running};
 use super::privileged::{self, ADMIN_TIMEOUT, STEP_TIMEOUT};
 use super::run::{self, FixPhase, FixStatus};
 use super::{FixChoice, FixError, admin};
+use crate::journal::ExitWord;
 use crate::state::SectionKey;
 
 pub struct BatchPlan {
@@ -69,6 +70,9 @@ pub struct BatchItemOutcome {
     pub error: Option<FixError>,
     /// Failed only: 0-based step within the item, when the launch itself failed.
     pub step: Option<usize>,
+    /// Failed admin items only: the reaped exit as a word. The webview ignores it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exit: Option<ExitWord>,
 }
 
 impl BatchItemOutcome {
@@ -78,15 +82,17 @@ impl BatchItemOutcome {
             status: ItemStatus::Done,
             error: None,
             step: None,
+            exit: None,
         }
     }
 
-    fn failed(rule: &str, error: FixError, step: Option<usize>) -> Self {
+    fn failed(rule: &str, error: FixError, step: Option<usize>, exit: Option<ExitWord>) -> Self {
         BatchItemOutcome {
             rule_id: rule.to_owned(),
             status: ItemStatus::Failed,
             error: Some(error),
             step,
+            exit,
         }
     }
 
@@ -96,6 +102,7 @@ impl BatchItemOutcome {
             status: ItemStatus::NotRun,
             error: None,
             step: None,
+            exit: None,
         }
     }
 }
@@ -264,7 +271,12 @@ pub fn apply_batch_with(
             set(
                 &mut slots,
                 i,
-                BatchItemOutcome::failed(item.spec.rule, FixError::PreconditionChanged, None),
+                BatchItemOutcome::failed(
+                    item.spec.rule,
+                    FixError::PreconditionChanged,
+                    None,
+                    None,
+                ),
             );
         }
     }
@@ -311,9 +323,12 @@ pub fn apply_batch_with(
         for (k, (i, p)) in admin.iter().enumerate() {
             let outcome = match report.items.get(k).copied() {
                 Some(AdminItemResult::Done) => BatchItemOutcome::done(p.spec.rule),
-                Some(AdminItemResult::Failed(step)) => {
-                    BatchItemOutcome::failed(p.spec.rule, FixError::CommandFailed, step)
-                }
+                Some(AdminItemResult::Failed(step, exit)) => BatchItemOutcome::failed(
+                    p.spec.rule,
+                    FixError::CommandFailed,
+                    step,
+                    Some(exit.into()),
+                ),
                 Some(AdminItemResult::NotRun) | None => BatchItemOutcome::not_run(p.spec.rule),
             };
             set(&mut slots, *i, outcome);
@@ -342,7 +357,7 @@ pub fn apply_batch_with(
                 }
             });
             if let Err(err) = result {
-                outcome = BatchItemOutcome::failed(item.spec.rule, err, Some(j));
+                outcome = BatchItemOutcome::failed(item.spec.rule, err, Some(j), None);
                 break;
             }
         }

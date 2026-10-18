@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RuleId } from "@talos/core";
-import { ACTIVITY } from "../guided/copy";
+import { ACTIVITY, RECIPE } from "../guided/copy";
 import { openWalkRow, syncWalk, visibleWalkRows, walkChecklist } from "./walk";
 import { AT, openedAction, planFor, run, stepById } from "./testing";
 import { seedForStep } from "./cards";
@@ -64,5 +64,28 @@ describe("the walk checklist after a recipe", () => {
     const between = syncWalk(checklist, done.messages);
     expect(between.rows.find((r) => r.ruleId === b)?.icon).toBe("pending");
     expect(between.done).toBe(2);
+  });
+
+  it("an idle recipe card folds its rows to one checklist row under its headline and its later ids out of the next two; the fold lifts once it runs", () => {
+    const steps = PLAN_L.steps.filter((s) => s.kind !== "paywall");
+    const checklist = walkChecklist(steps);
+    const batch = stepById(PLAN_L, "batch");
+    if (batch.kind !== "batch") throw new Error("no batch");
+    const document = { version: 1 as const, reportId: PLAN_L.reportId, source: "app" as const, run: batch.ruleIds, later: [{ ruleId: "TL-MAC-022" as RuleId, reason: "needs_choice" as const }], locked: [] };
+    const opened = run([openedAction(PLAN_L)]);
+    const landed = reduce(opened, { type: "card_appended", at: AT, seed: { ...seedForStep(batch), recipe: { document, ticked: batch.ruleIds } } });
+    const synced = syncWalk(checklist, landed.messages);
+    expect(synced.rows.filter((r) => r.stepId === "batch").every((r) => r.folded === true && r.icon === "running")).toBe(true);
+    expect(synced.rows.find((r) => r.ruleId === "TL-MAC-022")).toMatchObject({ icon: "pending", folded: true });
+    const visible = visibleWalkRows(synced);
+    expect(visible.rows.filter((r) => r.stepId === "batch")).toHaveLength(1);
+    expect(visible.rows[0]).toMatchObject({ stepId: "batch", text: RECIPE.title, icon: "running", tag: ACTIVITY.rows.waitingForYou });
+    expect(visible.rows.some((r) => r.ruleId === "TL-MAC-022")).toBe(false);
+    expect(visible.rows).toHaveLength(3);
+    expect(visible.rows.length + visible.more).toBe(synced.rows.filter(openWalkRow).length);
+    const started = reduce(landed, { type: "card_started", cardId: landed.live as string });
+    const working = syncWalk(checklist, started.messages);
+    expect(working.rows.some((r) => r.folded === true)).toBe(false);
+    expect(visibleWalkRows(working).rows.filter((r) => r.stepId === "batch")).toHaveLength(batch.ruleIds.length);
   });
 });

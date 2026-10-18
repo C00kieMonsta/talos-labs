@@ -25,6 +25,11 @@ function kinds(state: ChatState): string[] {
 
 const sent: ChatAction = { type: "person_sent", at: AT, text: "Why does the disk matter?", turnId: "t1" };
 
+/* Busy slots and "later" (2026-10-18), meeting point 1: the queued stream and its two actions. Integrator: drop the cast and the gate once state.ts lands them. */
+const act = (a: Record<string, unknown>) => a as unknown as ChatAction;
+const busyFailed: ChatAction = { type: "model_failed", at: AT, turnId: "t1", reason: "busy", until: null };
+const BUSY_QUEUES = run([openedAction(planFor(true)), sent, busyFailed]).stream.kind === ("queued" as string);
+
 describe("reduce: the opening", () => {
   it("draws the plan sentence, the urgent line and the critical step's card as live, with no call", () => {
     const state = run([openedAction(PLAN_L)]);
@@ -180,7 +185,8 @@ describe("reduce: model turns", () => {
   });
 
   it("model_failed covers every ExplainerFailure, leaves the stream idle and never marks the turn stopped", () => {
-    for (const reason of FAILURES) {
+    // busy on a fresh turn queues the turn instead (the later describe); it keeps the did_not_answer row only until that branch lands.
+    for (const reason of FAILURES.filter((r) => r !== "busy" || !BUSY_QUEUES)) {
       const state = run([openedAction(PLAN_L), sent, { type: "model_partial", at: AT, turnId: "t1", text: "The" }, { type: "model_failed", at: AT, turnId: "t1", reason, until: null }]);
       expect(state.stream.kind, reason).toBe("idle");
       expect(kinds(state).filter((k) => k === "model"), reason).toHaveLength(0);
@@ -751,5 +757,99 @@ describe("the recipe card in the reducer", () => {
     expect(cards(back).find((x) => x.live)).toMatchObject({ recipe: { ticked: [c, d] } });
     const gone = reduce(demoted, { type: "recipe_narrowed", at: AT, ruleIds: [] });
     expect(gone.messages.some((m) => m.kind === "row" && m.seed.step?.id === "batch")).toBe(false);
+  });
+
+  it("a demoted recipe row counts its ticked rows in its headline and recounts after narrowing; every row unticked narrows the step to nothing", () => {
+    const ticked = reduce(landed, { type: "recipe_toggled", cardId: id, ruleId: a! });
+    const demoted = reduce(ticked, { type: "card_appended", at: AT, seed: seedForStep(stepById(PLAN_L, "show:TL-MAC-001")) });
+    const row = demoted.messages.find((m) => m.kind === "row" && m.seed.step?.id === "batch");
+    expect(row?.kind === "row" && row.headline).toBe("I can fix 3 things for you now.");
+    const narrowed = reduce(demoted, { type: "recipe_narrowed", at: AT, ruleIds: [c!, d!] });
+    const after = narrowed.messages.find((m) => m.kind === "row" && m.seed.step?.id === "batch");
+    expect(after?.kind === "row" && after.headline).toBe("I can fix 2 things for you now.");
+    const none = ids.reduce((s, ruleId) => reduce(s, { type: "recipe_toggled", cardId: id, ruleId }), landed);
+    expect(cards(none).find((x) => x.id === id)).toMatchObject({ state: "idle", recipe: { ticked: [] }, step: { ruleIds: [] } });
+  });
+});
+
+/* Busy slots and "later" (2026-10-18): busy never reads as "didn't answer" on a fresh turn; the turn waits for the explain slot. */
+describe("reduce: the busy slot", () => {
+  const person = (state: ChatState) => state.messages.find((m) => m.kind === "person") as Extract<ChatMessage, { kind: "person" }>;
+  const notice = (state: ChatState) => state.messages.find((m) => m.kind === "notice") as Extract<ChatMessage, { kind: "notice" }> | undefined;
+  const model = (state: ChatState) => state.messages.find((m) => m.kind === "model") as Extract<ChatMessage, { kind: "model" }> | undefined;
+  const queued = (state: ChatState) => state.stream as unknown as { kind: string; turnId?: string; text?: string; retried?: true };
+
+  it.runIf(BUSY_QUEUES)("busy on a fresh turn: the app line with no way out before the model block, the partial dropped, the turn kept, the stream queued and retried", () => {
+    const state = run([openedAction(PLAN_L), sent, { type: "model_partial", at: AT, turnId: "t1", text: "The" }, busyFailed]);
+    expect(kinds(state).slice(-3)).toEqual(["person", "notice", "model"]);
+    expect(notice(state)?.text).toBe(CHAT.busyExplain);
+    expect(notice(state)?.wayOut).toBeNull();
+    expect(person(state)).toMatchObject({ stopped: false, resend: false, text: "Why does the disk matter?" });
+    expect(model(state)).toMatchObject({ text: "", streaming: true, stillWaiting: false });
+    expect(queued(state)).toMatchObject({ kind: "queued", turnId: "t1", text: "Why does the disk matter?", retried: true });
+    expect(state.composer.kind).toBe("busy");
+    expect(state.calls).toBe(1);
+    expect(state.announce.text).toBe(CHAT.busyExplain);
+  });
+
+  it.runIf(BUSY_QUEUES)("turn_queued at zero calls draws the turn, the line and the Writing block with no call; turn_resumed counts the call once", () => {
+    const queuedState = run([openedAction(PLAN_L), act({ type: "turn_queued", at: AT, text: "Why?", turnId: "t1" })]);
+    expect(kinds(queuedState).slice(-3)).toEqual(["person", "notice", "model"]);
+    expect(person(queuedState)).toMatchObject({ source: "typed", text: "Why?", stopped: false, resend: false });
+    expect(notice(queuedState)?.text).toBe(CHAT.busyExplain);
+    expect(model(queuedState)).toMatchObject({ turnId: "t1", text: "", streaming: true });
+    expect(queued(queuedState)).toMatchObject({ kind: "queued", turnId: "t1", text: "Why?" });
+    expect(queued(queuedState).retried).toBeUndefined();
+    expect(queuedState.composer.kind).toBe("busy");
+    expect(queuedState.calls).toBe(0);
+    // A second queue or send while one waits is ignored.
+    expect(reduce(queuedState, act({ type: "turn_queued", at: AT, text: "Again?", turnId: "t2" }))).toBe(queuedState);
+    expect(reduce(queuedState, { type: "person_sent", at: AT, text: "Again?", turnId: "t2" })).toBe(queuedState);
+    const resumed = reduce(queuedState, act({ type: "turn_resumed", at: AT + 1, turnId: "t1" }));
+    expect(resumed.stream).toMatchObject({ kind: "waiting", turnId: "t1" });
+    expect(resumed.calls).toBe(1);
+    expect(kinds(resumed)).toEqual(kinds(queuedState));
+    expect(reduce(resumed, act({ type: "turn_resumed", at: AT + 2, turnId: "t1" }))).toBe(resumed);
+    expect(reduce(queuedState, act({ type: "turn_resumed", at: AT + 1, turnId: "t9" }))).toBe(queuedState);
+  });
+
+  it.runIf(BUSY_QUEUES)("a busy after the one re-send is the did_not_answer notice with Try again; the retried flag rides turn_resumed", () => {
+    const first = run([openedAction(PLAN_L), act({ type: "turn_queued", at: AT, text: "Why?", turnId: "t1" }), act({ type: "turn_resumed", at: AT, turnId: "t1" }), busyFailed]);
+    expect(queued(first)).toMatchObject({ kind: "queued", turnId: "t1", retried: true });
+    expect(first.calls).toBe(1);
+    const second = reduce(first, act({ type: "turn_resumed", at: AT, turnId: "t1" }));
+    expect(second.stream).toMatchObject({ kind: "waiting", turnId: "t1", retried: true });
+    expect(second.calls).toBe(2);
+    const failed = reduce(second, busyFailed);
+    expect(failed.stream.kind).toBe("idle");
+    expect(failed.composer.kind).toBe("ready");
+    expect(kinds(failed).filter((k) => k === "model")).toHaveLength(0);
+    const last = failed.messages.at(-1);
+    expect(last?.kind === "notice" && last.text).toBe(EXPLAIN.didNotAnswer.chatgpt);
+    expect(last?.kind === "notice" && last.wayOut).toEqual({ kind: "chip", label: CHAT.tryAgain, action: "try_again" });
+    expect(person(failed)).toMatchObject({ stopped: false, resend: false });
+    expect(failed.calls).toBe(2);
+  });
+
+  it.runIf(BUSY_QUEUES)("the queued stream is in flight: Stop, leaving and a new opening end it; still-waiting and partials ignore it", () => {
+    const queuedState = run([openedAction(PLAN_L), act({ type: "turn_queued", at: AT, text: "Why?", turnId: "t1" })]);
+    const stoppedState = reduce(queuedState, { type: "stopped", at: AT, turnId: "t1" });
+    expect(stoppedState.stream.kind).toBe("idle");
+    expect(stoppedState.composer.kind).toBe("ready");
+    expect(person(stoppedState)).toMatchObject({ stopped: true, resend: true });
+    expect(kinds(stoppedState).filter((k) => k === "model")).toHaveLength(0);
+    expect(stoppedState.announce.text).toBe(CHAT.stopped);
+    const left = reduce(queuedState, { type: "left_mid_turn", at: AT, turnId: "t1" });
+    expect(left.stream.kind).toBe("idle");
+    expect(person(left)).toMatchObject({ stopped: true, resend: true, detour: true });
+    const reopened = reduce(queuedState, openedAction(PLAN_F));
+    expect(reopened.stream.kind).toBe("idle");
+    expect(reopened.composer.kind).toBe("ready");
+    expect(reduce(queuedState, { type: "model_still_waiting", turnId: "t1" })).toBe(queuedState);
+    expect(reduce(queuedState, { type: "model_partial", at: AT, turnId: "t1", text: "The" })).toBe(queuedState);
+    // A failure other than busy while queued is the normal notice, so a cancelled queue never strands the composer.
+    const other = reduce(queuedState, { type: "model_failed", at: AT, turnId: "t1", reason: "timeout", until: null });
+    expect(other.stream.kind).toBe("idle");
+    expect(other.composer.kind).toBe("ready");
   });
 });

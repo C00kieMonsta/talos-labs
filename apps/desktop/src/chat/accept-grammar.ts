@@ -22,8 +22,8 @@ export const ACCEPT_SYNONYMS: Readonly<Partial<Record<RuleId, readonly string[]>
   "TL-MAC-029": ["login key", "ssh key", "key"],
 };
 
-/** Words that carry no item on their own. */
-const STOP = new Set(["the", "a", "an", "my", "your", "it", "that", "this", "these", "those", "one", "thing", "is", "are", "not", "no", "on", "off", "do", "does", "has", "have", "mac", "me", "about", "alone", "its", "for", "of", "to", "from", "with", "and", "or", "in", "own", "their", "they", "them"]);
+/** Words that carry no item on their own; "now" and "later" so "leave it for now" falls through to the grammar's later forms. */
+const STOP = new Set(["the", "a", "an", "my", "your", "it", "that", "this", "these", "those", "one", "thing", "is", "are", "not", "no", "on", "off", "do", "does", "has", "have", "mac", "me", "about", "alone", "its", "for", "of", "to", "from", "with", "and", "or", "in", "own", "their", "they", "them", "now", "later"]);
 
 function words(text: string): string[] {
   return text

@@ -1364,3 +1364,30 @@ Still open: `BATCH.password` is two sentences until P9; the Developer-mode JSON 
 | `VITE_TALOS_DEMO=1 vite build --outDir /tmp/talos-demo-dist-1542`, `vite preview --port 1542` | built twice (before and after the chat.css line); stopped at the end |
 | `pnpm exec tsx qa/snap.ts --port 1542 --out qa/screenshots/recipe --only chat` | exit 0 both runs, 345 shots, no warning |
 | `pnpm exec tsx qa/axe.ts --port 1542 --only chat` | exit 0 both runs, 0 violations |
+
+## Iteration 5 P8: the recipe card, final check (2026-10-18)
+
+The integrated tree: the chat lane's card and controller, the pins lane's tests and harness shots, the integration lane's one CSS line, and the review fixes that followed. The card is the batch card in a recipe mode (`data-kind="batch"`, `data-recipe="true"`) drawn from `buildRecipe` with `RECIPE.title`, one ticked row per id in `allowed.batch` (the model's `ruleIds` pre-ticked and the rest unticked; the "Do it for me" chip ticks all), the password line only when a ticked id needs one, "Then I'll ask you about:" over the `needs_choice` and `needs_passphrase` entries of `document.later` (the shared folder and the SSH key), `BATCH.button`, `BATCH.later` and the foot `ACTIVITY.recipe.rest`. The primary is one path for the recipe and the plain batch card: it waits while the scan is busy, filters the ticks against the live `allowed.batch` at the tap, runs the plan's batch step narrowed to that set and marks the card stale with `CHAT.staleDone` only when every ticked row has gone; with rows and no tick it is disabled. While the card works it lists its ticked headlines above the activity rows; the walk's checklist folds the recipe's rows into one row under `RECIPE.title` and keeps the later ids out of the next-two slice (`WalkRow.folded`); the lead line is null under a recipe card. A model `fix_recipe` lands the same card after the model block and starts the walk before `model_ready`, so a typed "fix everything" goes on after the run as the chip does. A recipe never lists an id in `bridge.active`; `recipe_narrowed` runs after each settle and only while the scan is ready, so a section recheck leaves idle cards and demoted rows (now "I can fix N things for you now.") whole.
+
+The fall-throughs: `run` empty (the free version, one choice-free fix) draws the walk's own fix card and no recipe card; nothing to land gives `endIfDone()` or `CHAT.stillChecking` while the only undone step is active; after a partial run `chat-bridge.ts` narrows the plan's batch step to the ids neither fixed, routed nor left alone and the walk lands the next undone card (`walkNext` can land 022 before a routed show step; reported, not changed).
+
+Review fixes on this tree, all pinned by tests: the unified batch primary (findings 1, 3, 7), the recipe seed sorted ahead of the other Mac-changing cards and the typed path walking (6), `startWalk`'s `lead` parameter (9), `narrowRecipes` and the `useChat` stale effect guarded on `allowed.kinds` and `scanState.kind === "ready"` (5), the demoted row's count (12), `explainRuleId` from the first tick (14), the disabled all-unticked primary and the working card's row list (3, 11), the fold (10), the later rows' indent (13), `chat-recipe-later` unticking a row and pinning the preview arg to `["TL-MAC-002","TL-MAC-003","TL-MAC-011"]` (2), one SECURITY-MODEL sentence (4).
+
+Read on this build (light and dark, 1100 and 900): `chat-recipe-card` draws the headline, four ticked rows, the password line, "Then I'll ask you about:" with the shared folder indented to the ticked text, the primary, the link and the foot; `chat-recipe-partial` two ticked and two unticked under the model block; `chat-recipe-later` "Done. 3 things fixed." with three done rows and then the shared folder's own card with its primary and "Do this later"; `chat-recipe-stale` three rows without the firewall after the accept; `chat-recipe-unlicensed` no recipe card, the walk's "Do it for me" message with the one-at-a-time lead and "0 of 3 done", then the firewall fix card. At 900x600 the idle card is scrolled to its foot, so the folded checklist above it is not in frame; `walk.test.ts` pins the fold. Nothing to fix from the shots.
+
+| Command | Result |
+|---|---|
+| `pnpm -r typecheck` | core and desktop (app and qa tsconfigs), exit 0 |
+| `pnpm -r test` | core 90 files, 996 tests; desktop 134 files, 1582 tests; no todo |
+| `CARGO_TARGET_DIR=target-check cargo test` | green, untouched by the chat side |
+| `CARGO_TARGET_DIR=target-check cargo clippy --all-targets -- -D warnings` | clean |
+| `cargo fmt --check` | clean |
+| `pnpm --filter @talos/desktop build` | exit 0 (main chunk 681 kB, the usual size warning) |
+| `VITE_TALOS_DEMO=1 vite build --outDir /tmp/talos-demo-dist-1543`, `vite preview --port 1543` | built after the last source edit; the preview was stopped at the end |
+| `pnpm exec tsx qa/snap.ts --port 1543 --out qa/screenshots/recipe` (the whole walk) | exit 0, 1256 shots, no warning; the dir is git-ignored |
+| `pnpm exec tsx qa/axe.ts --port 1543` | exit 0, 32 violations, 0 serious or critical; reruns `--only chat` 0 violations and `--only watch` 32 moderate `page-has-heading-one` on the watch-window states (no h1 by design, as before) |
+| `pnpm exec tsx qa/motion.ts --port 1543` | every moment measured, exit 0 |
+| `pnpm exec tsx qa/webkit.ts --port 1543` | 2 shots, exit 0 |
+| `pnpm exec tsx scripts/contrast.ts` | all pairs pass |
+
+Only a real Mac can verify: a real recipe run (one macOS dialog for the admin block, the user-level AirDrop row running without one, the rows in Rust's preview order), the 034 recheck through `launchctl print`, a partial run's failed item and the show step that follows it, and the model's own `fix_recipe` from a live provider. Still open: `BATCH.password` is two sentences until P9; the Developer-mode JSON block (`RECIPE.json`, FixSheet.tsx) is not built; no typed grammar form for "fix everything"; docs/DESIGN-CHAT.md:328, DESIGN-AGENT.md section 1 and DESIGN-AI.md:256 are not edited; the "nobody can do from an app" rows are not drawn.

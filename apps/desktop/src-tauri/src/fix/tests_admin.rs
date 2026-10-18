@@ -283,7 +283,7 @@ fn a_failed_launch_names_its_step_and_the_next_item_still_runs() {
         report.items,
         [
             AdminItemResult::Done,
-            AdminItemResult::Failed(Some(1)),
+            AdminItemResult::Failed(Some(1), Exit::Unknown),
             AdminItemResult::Done
         ]
     );
@@ -352,7 +352,8 @@ fn a_tool_that_holds_its_pipe_fails_its_item_and_the_batch_goes_on() {
     let report = run(&backend, &items, &running, DIALOG, Duration::from_secs(1));
     assert_eq!(
         report.items,
-        [AdminItemResult::Failed(Some(0)), AdminItemResult::Done]
+        [AdminItemResult::Failed(Some(0), Exit::Pending), AdminItemResult::Done],
+        "a held pipe leaves the child running"
     );
     assert_eq!(report.error, None);
     assert_eq!(counts.get(), (1, 2, 1));
@@ -377,8 +378,8 @@ fn a_pipe_that_errors_fails_its_step_and_the_next_item_still_runs() {
     assert_eq!(
         report.items,
         [
-            AdminItemResult::Failed(Some(0)),
-            AdminItemResult::Failed(Some(0))
+            AdminItemResult::Failed(Some(0), Exit::Unknown),
+            AdminItemResult::Failed(Some(0), Exit::Unknown)
         ]
     );
     assert_eq!(report.error, None);
@@ -445,9 +446,9 @@ fn a_non_zero_status_fails_the_step_and_the_next_item_still_runs() {
         report.items,
         [
             AdminItemResult::Done,
-            AdminItemResult::Failed(Some(0)),
+            AdminItemResult::Failed(Some(0), Exit::Code(1)),
             AdminItemResult::Done,
-            AdminItemResult::Failed(Some(0)),
+            AdminItemResult::Failed(Some(0), Exit::Code(2)),
             AdminItemResult::Done
         ]
     );
@@ -522,7 +523,10 @@ fn a_signal_fails_the_step_and_the_next_item_still_runs() {
     let report = run(&backend, &items, &running, DIALOG, STEP);
     assert_eq!(
         report.items,
-        [AdminItemResult::Failed(Some(0)), AdminItemResult::Done]
+        [
+            AdminItemResult::Failed(Some(0), Exit::Signal(libc::SIGTERM)),
+            AdminItemResult::Done
+        ]
     );
     assert_eq!(report.error, None);
     assert_eq!(counts.get(), (1, 2, 1));
@@ -543,7 +547,7 @@ fn a_child_still_running_after_eof_fails_its_step() {
     let report = run(&backend, &items, &running, DIALOG, STEP);
     assert_eq!(
         report.items,
-        [AdminItemResult::Failed(Some(0)), AdminItemResult::Done]
+        [AdminItemResult::Failed(Some(0), Exit::Pending), AdminItemResult::Done]
     );
     assert_eq!(report.error, None);
 }
@@ -566,7 +570,7 @@ fn a_tolerated_exit_is_done_and_the_same_code_elsewhere_is_not() {
     let report = run(&backend, &items, &running, DIALOG, STEP);
     assert_eq!(
         report.items,
-        [AdminItemResult::Done, AdminItemResult::Failed(Some(0))]
+        [AdminItemResult::Done, AdminItemResult::Failed(Some(0), Exit::Code(3))]
     );
     assert_eq!(report.error, None);
 }

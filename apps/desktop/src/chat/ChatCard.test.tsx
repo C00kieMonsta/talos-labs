@@ -6,7 +6,7 @@ import type { ActivityEvent } from "@talos/core";
 import { DEV_MACHINE } from "@talos/core";
 import { AppContext } from "../app/context";
 import { fakeAdapters, fakeBatchPlan, fakeContextValue } from "../app/testing";
-import { ACTIVITY, BATCH, CHAT, EXPLAIN, FIX, PAYWALL, PERMISSION, QUESTION, RECIPE } from "../guided/copy";
+import { ACTIVITY, BATCH, CHAT, EXPLAIN, FIX, PAYWALL, PERMISSION, QUESTION, RECIPE, SHOW } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
 import type { BriefState, FixingState } from "../scan/machine";
 import { EMPTY_BRIEF } from "../scan/machine";
@@ -198,6 +198,34 @@ describe("ChatCard: the step line", () => {
     const resolved = mount({ ...card(), state: "resolved", live: false, outcome: "fixed", result: "Done." }, { brief: brief(first) });
     expect(resolved.container.querySelector(".chat-step-line")).toBeNull();
   });
+
+  /* Busy slots and "later" (2026-10-18), decision 4: the show card keeps its line while the watcher runs (DESIGN-AI-PRESENCE moment 2, the chat's exception). */
+  // Integrator: lands with the chat lane's ChatCard.tsx gate (`state === "idle" || (state === "working" && card.kind === "show")`); drop the runIf then.
+  const showWorking = () => mount({ ...card(seedForStep(stepById(PLAN, "show:TL-MAC-026"))), state: "working", live: false, result: SHOW.opened }, { brief: brief("TL-MAC-026") });
+  const SHOW_LINE_LANDED = (() => {
+    const yes = showWorking().container.querySelector(".chat-step-line") !== null;
+    cleanup();
+    return yes;
+  })();
+
+  it.runIf(SHOW_LINE_LANDED)("a show card working with the watcher draws its line after Check again and before the disclosure; a working batch card still draws none", () => {
+    const { container } = showWorking();
+    const root = container.querySelector(".chat-card") as HTMLElement;
+    expect(root.getAttribute("data-kind")).toBe("show");
+    expect(root.getAttribute("data-state")).toBe("working");
+    const block = container.querySelector("div.guided-model.chat-step-line") as HTMLElement;
+    expect(block.querySelector(".model-text p")?.textContent).toBe(LINE);
+    expect(block.querySelector("p.chat-badge")).toBeNull();
+    const link = container.querySelector(".guided-link") as HTMLElement;
+    expect(link.textContent).toBe(FIX.checkAgain);
+    const explain = container.querySelector(".guided-explain") as HTMLElement;
+    expect(link.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(block.compareDocumentPosition(explain) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container.querySelectorAll(".button-primary")).toHaveLength(0);
+    cleanup();
+    const batch = mount({ ...card(), state: "working", live: false }, { brief: brief(first) });
+    expect(batch.container.querySelector(".chat-step-line")).toBeNull();
+  });
 });
 
 /* Iteration 5 section 8: the recipe card's DOM. */
@@ -243,9 +271,15 @@ describe("ChatCard: the recipe", () => {
     expect(quiet.container.querySelector(".chat-recipe-then")).toBeNull();
     expect(quiet.container.querySelectorAll("input[type=checkbox]")).toHaveLength(ids.length);
     cleanup();
-    const working = mount({ ...recipe(ids), state: "working", live: false }, { fixing: batchFixing("waiting_for_password") });
+    const working = mount({ ...recipe([ids[0]!, ids[2]!]), state: "working", live: false }, { fixing: batchFixing("waiting_for_password") });
     expect(working.container.querySelectorAll("input[type=checkbox]")).toHaveLength(0);
     expect(working.container.querySelectorAll(".button-primary, .guided-link")).toHaveLength(0);
+    // The ticked rows stay on the card while it runs, as plain rows, so "these" points at something.
+    expect([...working.container.querySelectorAll("ul.guided-list:not(.recipe-list) .guided-row-text")].map((r) => r.textContent)).toEqual([guidedFor(ids[0]!).headline, guidedFor(ids[2]!).headline]);
+    cleanup();
+    const unticked = mount(recipe([]));
+    expect((unticked.container.querySelector(".button-primary") as HTMLButtonElement).disabled).toBe(true);
+    expect(unticked.container.querySelectorAll("input[type=checkbox]")).toHaveLength(ids.length);
     cleanup();
     const resolved = mount({ ...recipe(ids), state: "resolved", live: false, outcome: "fixed", result: "Done. 4 things fixed.", rows: ids.map((ruleId) => ({ ruleId, ok: true, text: "x" })) });
     expect(resolved.container.querySelectorAll("input[type=checkbox]")).toHaveLength(0);

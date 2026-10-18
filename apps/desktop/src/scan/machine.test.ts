@@ -263,7 +263,8 @@ describe("scan reducer", () => {
 
   it("explain: ready -> running -> ready with byRule and order", () => {
     let state = reduce(ready(), { type: "explain_started", target: "TL-MAC-001" });
-    expect(state.kind === "ready" && state.explain).toEqual({ kind: "running", target: "TL-MAC-001", partial: null, from: EMPTY });
+    // toMatchObject: the running state may carry an empty `queued` list (the Explain queue, 2026-10-18).
+    expect(state.kind === "ready" && state.explain).toMatchObject({ kind: "running", target: "TL-MAC-001", partial: null, from: EMPTY });
     const order: RuleId[] = ["TL-MAC-001", "TL-MAC-002"];
     state = reduce(state, { type: "explain_ready", byRule: { "TL-MAC-001": EXPLANATION }, order });
     expect(state.kind === "ready" && state.explain).toEqual({
@@ -277,7 +278,7 @@ describe("scan reducer", () => {
 
   it("explain: prioritise target and failure", () => {
     let state = reduce(ready(), { type: "explain_started", target: "prioritise" });
-    expect(state.kind === "ready" && state.explain).toEqual({ kind: "running", target: "prioritise", partial: null, from: EMPTY });
+    expect(state.kind === "ready" && state.explain).toMatchObject({ kind: "running", target: "prioritise", partial: null, from: EMPTY });
     state = reduce(state, { type: "explain_failed", reason: "no_api_key", target: "prioritise", byRule: {}, order: null });
     expect(state.kind === "ready" && state.explain).toEqual({
       kind: "failed",
@@ -428,5 +429,51 @@ describe("scan reducer: the brief", () => {
     for (const [moment, key] of [["plan", "p"], ["daily", "d"], ["end", "e1"], ["end", "e2"]] as const) state = started(state, moment, key);
     expect(briefOf(state).calls).toEqual({ plan: 1, end: 2, daily: 1 });
     expect(briefCallAllowed(briefOf(state), "end")).toBe(false);
+  });
+});
+
+/* Busy slots and "later" (2026-10-18): the Explain queue on the running slot (meeting point 3, `queued` optional on the type). */
+describe("scan reducer: the Explain queue", () => {
+  type ScanActionLoose = Parameters<typeof reduce>[1];
+  // Integrator: drop the cast once machine.ts lands explain_queued and explain_dequeued.
+  const act = (a: Record<string, unknown>) => a as unknown as ScanActionLoose;
+  const queued = (state: ScanState): readonly string[] => (state.kind === "ready" && state.explain.kind === "running" ? ((state.explain as { queued?: readonly string[] }).queued ?? []) : []);
+  const running = () => reduce(ready(), { type: "explain_started", target: "TL-MAC-001" });
+  const LANDED = queued(reduce(running(), act({ type: "explain_queued", target: "TL-MAC-002" }))).length === 1;
+
+  it.runIf(LANDED)("explain_queued appends targets in tap order and explain_dequeued removes one; the running target and partial are untouched", () => {
+    let state = reduce(running(), act({ type: "explain_queued", target: "TL-MAC-002" }));
+    state = reduce(state, act({ type: "explain_queued", target: "TL-MAC-010" }));
+    expect(queued(state)).toEqual(["TL-MAC-002", "TL-MAC-010"]);
+    expect(state.kind === "ready" && state.explain).toMatchObject({ kind: "running", target: "TL-MAC-001", partial: null });
+    state = reduce(state, { type: "explain_partial", target: "TL-MAC-001", partial: { whyItMattersForYou: "Anyone" } });
+    expect(queued(state)).toEqual(["TL-MAC-002", "TL-MAC-010"]);
+    state = reduce(state, act({ type: "explain_dequeued", target: "TL-MAC-002" }));
+    expect(queued(state)).toEqual(["TL-MAC-010"]);
+    expect(queued(reduce(state, act({ type: "explain_dequeued", target: "TL-MAC-026" })))).toEqual(["TL-MAC-010"]);
+  });
+
+  it.runIf(LANDED)("a queue event outside a running slot changes nothing", () => {
+    const r = ready();
+    expect(reduce(r, act({ type: "explain_queued", target: "TL-MAC-002" }))).toBe(r);
+    const c = collecting();
+    expect(reduce(c, act({ type: "explain_queued", target: "TL-MAC-002" }))).toBe(c);
+  });
+
+  it.runIf(LANDED)("the queue is gone once the slot settles, on a section recheck, a rescan and a new landing", () => {
+    const withQueue = reduce(running(), act({ type: "explain_queued", target: "TL-MAC-002" }));
+    const settled = reduce(withQueue, { type: "explain_ready", byRule: { "TL-MAC-001": EXPLANATION }, order: null });
+    expect(settled.kind === "ready" && settled.explain.kind).toBe("ready");
+    expect(queued(settled)).toEqual([]);
+    const failed = reduce(withQueue, { type: "explain_failed", reason: "timeout", target: "TL-MAC-001", byRule: {}, order: null });
+    expect(failed.kind === "ready" && failed.explain.kind).toBe("failed");
+    const cancelled = reduce(withQueue, { type: "explain_cancelled" });
+    expect(cancelled.kind === "ready" && cancelled.explain).toEqual({ kind: "off" });
+    const rechecking = reduce(withQueue, { type: "recheck_started", key: "firewall" });
+    expect(rechecking.kind === "rechecking" && rechecking.explain).toEqual({ kind: "off" });
+    const rescanned = reduce(withQueue, { type: "scan_started", startedAt: STARTED });
+    expect(rescanned.kind === "collecting" && rescanned.previous?.explain).toEqual({ kind: "off" });
+    const landed = reduce(reduce(reduce(rescanned, { type: "collected", state: DEV_MACHINE }), { type: "evaluated", report: REPORT_B }), { type: "presented" });
+    expect(landed.kind === "ready" && landed.explain).toEqual({ kind: "off" });
   });
 });

@@ -414,6 +414,11 @@
   padding: var(--space-1) 0;
 }
 
+/* The authored why above the model's text while it is written (busy slots and "later", 2026-10-18). */
+.guided-explain-why {
+  margin: 0 0 var(--space-2);
+}
+
 .guided-explain-others .link-button {
   margin-right: var(--space-2);
 }

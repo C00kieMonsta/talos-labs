@@ -334,26 +334,34 @@ fn work<L: Launcher>(
                 break 'items;
             }
             let Some((program, args)) = step.tokens.split_first() else {
-                result = AdminItemResult::Failed(Some(step.step));
+                result = AdminItemResult::Failed(Some(step.step), Exit::Unknown);
                 break;
             };
             match launcher.launch(&session, program, args) {
                 Ok(launched) => {
-                    let passed = match read_to_eof(&launched.pipe, job.step_timeout) {
+                    let (passed, exit) = match read_to_eof(&launched.pipe, job.step_timeout) {
                         Read::Eof => match launched.pid {
                             // With no pid to reap, EOF alone passes the step, as before.
-                            None => true,
-                            Some(pid) => match launcher.wait(pid, REAP_BUDGET) {
-                                Exit::Code(code) => code == 0 || step.tolerate_exit == Some(code),
-                                Exit::Signal(_) | Exit::Pending => false,
-                                // Reaped elsewhere, so no status; EOF alone passes, as before.
-                                Exit::Unknown => true,
-                            },
+                            None => (true, Exit::Unknown),
+                            Some(pid) => {
+                                let exit = launcher.wait(pid, REAP_BUDGET);
+                                let passed = match exit {
+                                    Exit::Code(code) => {
+                                        code == 0 || step.tolerate_exit == Some(code)
+                                    }
+                                    Exit::Signal(_) | Exit::Pending => false,
+                                    // Reaped elsewhere, so no status; EOF alone passes, as before.
+                                    Exit::Unknown => true,
+                                };
+                                (passed, exit)
+                            }
                         },
-                        Read::Timeout | Read::Error => false,
+                        // The tool still held its pipe at the deadline, so it is still running.
+                        Read::Timeout => (false, Exit::Pending),
+                        Read::Error => (false, Exit::Unknown),
                     };
                     if !passed {
-                        result = AdminItemResult::Failed(Some(step.step));
+                        result = AdminItemResult::Failed(Some(step.step), exit);
                         break;
                     }
                 }
@@ -362,7 +370,7 @@ fn work<L: Launcher>(
                     break 'items;
                 }
                 Err(_) => {
-                    result = AdminItemResult::Failed(Some(step.step));
+                    result = AdminItemResult::Failed(Some(step.step), Exit::Unknown);
                     break;
                 }
             }

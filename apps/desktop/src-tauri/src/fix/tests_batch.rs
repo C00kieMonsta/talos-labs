@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use super::FixError;
 use super::admin::{AdminBackend, AdminItem, AdminItemResult, AdminJob, AdminReport};
+use super::admin_authorization::Exit;
 use super::admin_osascript::{
     OSASCRIPT, admin_source_batch, as_quote, batch_script, classify, item_block, outcome_for_code,
     parse_markers, plan_lines, shell_line,
@@ -14,6 +15,7 @@ use super::catalog::{Arg, Choice, FixBin, FixSpec, Privilege, Reversible, Secret
 use super::plan::{Bound, PLAN_TTL, Plan, PlanStore, Running, Stored};
 use super::privileged::{ADMIN_TIMEOUT, STEP_TIMEOUT};
 use super::run::{FixPhase, FixStatus, PRECONDITION_STUB};
+use crate::journal::ExitWord;
 use crate::state::SectionKey;
 
 fn tokens(parts: &[&str]) -> Vec<String> {
@@ -397,9 +399,18 @@ fn dialog_failures_leave_every_item_not_run() {
 #[test]
 fn item_codes_map_to_outcomes() {
     assert_eq!(outcome_for_code(Some(0)), AdminItemResult::Done);
-    assert_eq!(outcome_for_code(Some(11)), AdminItemResult::Failed(Some(1)));
-    assert_eq!(outcome_for_code(Some(1)), AdminItemResult::Failed(None));
-    assert_eq!(outcome_for_code(None), AdminItemResult::Failed(None));
+    assert_eq!(
+        outcome_for_code(Some(11)),
+        AdminItemResult::Failed(Some(1), Exit::Unknown)
+    );
+    assert_eq!(
+        outcome_for_code(Some(1)),
+        AdminItemResult::Failed(None, Exit::Unknown)
+    );
+    assert_eq!(
+        outcome_for_code(None),
+        AdminItemResult::Failed(None, Exit::Unknown)
+    );
 }
 
 /// A user-level spec that only touches the temp dir bound as `SshDir`.
@@ -521,7 +532,7 @@ fn the_batch_hands_the_backend_its_admin_items_in_order_after_one_status_event()
     let fake = FakeAdmin::new(AdminReport {
         items: vec![
             AdminItemResult::Done,
-            AdminItemResult::Failed(Some(1)),
+            AdminItemResult::Failed(Some(1), Exit::Code(1)),
             AdminItemResult::NotRun,
         ],
         error: None,
@@ -624,17 +635,21 @@ fn the_single_path_maps_the_one_item_result() {
         ),
         (
             AdminReport {
-                items: vec![AdminItemResult::Failed(None)],
+                items: vec![AdminItemResult::Failed(None, Exit::Unknown)],
                 error: None,
             },
-            super::FixOutcome::failed(FixError::CommandFailed, None),
+            super::FixOutcome::failed_with_exit(FixError::CommandFailed, None, ExitWord::Unknown),
         ),
         (
             AdminReport {
-                items: vec![AdminItemResult::Failed(Some(0))],
+                items: vec![AdminItemResult::Failed(Some(0), Exit::Code(2))],
                 error: None,
             },
-            super::FixOutcome::failed(FixError::CommandFailed, Some(0)),
+            super::FixOutcome::failed_with_exit(
+                FixError::CommandFailed,
+                Some(0),
+                ExitWord::Nonzero
+            ),
         ),
         (
             AdminReport::nothing_ran(1, FixError::Cancelled),

@@ -3,7 +3,7 @@ import type { ChatCard as CatalogueCard } from "@talos/core";
 import { AI_UNAVAILABLE_COPY, formatTime } from "../app/labels";
 import { ACTIVITY, CHAT, END, EXPLAIN, FISHY, PLAN, SHOW, WATCH_ON } from "../guided/copy";
 import { guidedFor, planText, ruleIdsOf, severityFor } from "../guided/plan";
-import { cardHeadline, seedForStep, severityOf, watchCard } from "./cards";
+import { cardHeadline, seedForStep, severityOf, things, watchCard } from "./cards";
 import { remoteOf, waitingKey } from "./providers";
 import { CHAT_ROUTE } from "./routes";
 import type { AppAnswer, CardSeed, ChatAction, ChatAppRow, ChatMessage, ChatState, RecipeCardState, RoundRefusal, WayOut } from "./state";
@@ -31,9 +31,10 @@ function patch(state: ChatState, id: string, change: (m: ChatMessage) => ChatMes
   return { ...state, messages: state.messages.map((m) => (m.id === id ? change(m) : m)) };
 }
 
-/** A related row reads "Details: ..." so it is not mistaken for a step row. */
+/** A related row reads "Details: ..." so it is not mistaken for a step row; a demoted recipe counts its ticked rows, since the row has no list to point at. */
 function rowHeadline(seed: CardSeed): string {
   if (seed.rowHeadline !== undefined) return seed.rowHeadline;
+  if (seed.recipe !== undefined) return `I can fix ${things(seed.recipe.ticked.length)} for you now.`;
   const headline = cardHeadline(seed);
   return seed.card.kind === "details" ? CHAT.detailsRow.replace("{headline}", headline) : headline;
 }
@@ -248,17 +249,39 @@ function failureNotice(state: ChatState, reason: ExplainerFailure, until: string
   }
 }
 
+/** The busy line before a turn's model block goes with the block: a stopped queue leaves no stale "One moment". */
+function withoutBusyLine(state: ChatState, turnId: string): ChatState {
+  const index = state.messages.findIndex((m) => m.kind === "model" && m.turnId === turnId);
+  const before = index > 0 ? state.messages[index - 1] : undefined;
+  if (before === undefined || before.kind !== "notice" || before.text !== CHAT.busyExplain) return state;
+  return { ...state, messages: state.messages.filter((m) => m.id !== before.id) };
+}
+
 function stopped(state: ChatState, turnId: string): ChatState {
   if (state.stream.kind === "idle" || state.stream.turnId !== turnId) return state;
   const person = lastPerson(state);
-  let next = withoutTurn(state, turnId);
+  let next = withoutTurn(state.stream.kind === "queued" ? withoutBusyLine(state, turnId) : state, turnId);
   if (person !== null) next = patch(next, person.id, (m) => (m.kind === "person" ? { ...m, stopped: true, resend: true } : m));
   return announce({ ...next, stream: { kind: "idle" }, composer: next.composer.kind === "busy" ? { kind: "ready" } : next.composer }, CHAT.stopped);
+}
+
+/** The slot was busy on a turn's first try: the partial goes, the busy line lands before the block, and the turn waits for one re-send. */
+function busyQueued(state: ChatState, at: number, turnId: string): ChatState {
+  const person = lastPerson(state);
+  const index = state.messages.findIndex((m) => m.kind === "model" && m.turnId === turnId);
+  if (index === -1) return state;
+  const [id, s1] = alloc(state);
+  const line: ChatMessage = { id, kind: "notice", at, text: CHAT.busyExplain, wayOut: null };
+  const messages = s1.messages.map((m): ChatMessage => (m.kind === "model" && m.turnId === turnId ? { ...m, text: "", streaming: true, stillWaiting: false } : m));
+  const next = { ...s1, messages: [...messages.slice(0, index), line, ...messages.slice(index)] };
+  return announce({ ...next, stream: { kind: "queued", turnId, text: person?.text ?? "", since: at, retried: true }, composer: { kind: "busy" } }, CHAT.busyExplain);
 }
 
 function modelFailed(state: ChatState, action: Extract<ChatAction, { type: "model_failed" }>): ChatState {
   const { at, turnId, reason, until } = action;
   if (state.stream.kind === "idle" || state.stream.turnId !== turnId) return state;
+  // Busy on the first try waits for the slot; busy on the re-send, or while queued, is the did-not-answer line.
+  if (reason === "busy" && state.stream.kind !== "queued" && state.stream.retried !== true) return busyQueued(state, at, turnId);
   const notice = failureNotice(state, reason, until);
   if (notice === null) return stopped(state, turnId);
   // A provider notice carries its own way out; a dropped reply has none, so the person's turn gains "Send again".
@@ -381,6 +404,22 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
       next = push(next, { id: mid, kind: "model", at: action.at, turnId: action.turnId, text: "", provider: state.provider, streaming: true, stillWaiting: false, outsideScope: false });
       return announce({ ...next, stream: { kind: "waiting", turnId: action.turnId, since: action.at }, composer: { kind: "busy" }, calls: state.calls + 1 }, CHAT.writing);
     }
+    case "turn_queued": {
+      if (state.stream.kind !== "idle") return state;
+      const [pid, s1] = alloc(state);
+      const [nid, s2] = alloc(s1);
+      const [mid, s3] = alloc(s2);
+      let next = push(s3, { id: pid, kind: "person", at: action.at, text: action.text, source: "typed", stopped: false, resend: false });
+      next = push(next, { id: nid, kind: "notice", at: action.at, text: CHAT.busyExplain, wayOut: null });
+      next = push(next, { id: mid, kind: "model", at: action.at, turnId: action.turnId, text: "", provider: state.provider, streaming: true, stillWaiting: false, outsideScope: false });
+      return announce({ ...next, stream: { kind: "queued", turnId: action.turnId, text: action.text, since: action.at }, composer: { kind: "busy" } }, CHAT.busyExplain);
+    }
+    case "turn_resumed": {
+      if (state.stream.kind !== "queued" || state.stream.turnId !== action.turnId) return state;
+      const retried = state.stream.retried;
+      const stream: ChatState["stream"] = retried === true ? { kind: "waiting", turnId: action.turnId, since: action.at, retried } : { kind: "waiting", turnId: action.turnId, since: action.at };
+      return announce({ ...state, stream, calls: state.calls + 1 }, CHAT.writing);
+    }
     case "chip_pressed": {
       const [id, s1] = alloc(state);
       return push(s1, { id, kind: "person", at: action.at, text: action.text, source: "chip", stopped: false, resend: false });
@@ -406,17 +445,18 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
       return announce(next, answer.headline ?? answer.body ?? "");
     }
     case "model_partial": {
-      if (state.stream.kind === "idle" || state.stream.turnId !== action.turnId) return state;
+      if (state.stream.kind === "idle" || state.stream.kind === "queued" || state.stream.turnId !== action.turnId) return state;
       const next = patch(state, modelId(state, action.turnId), (m) => (m.kind === "model" ? { ...m, text: action.text, stillWaiting: false } : m));
-      return { ...next, stream: { kind: "streaming", turnId: action.turnId, since: state.stream.since, lastPartialAt: action.at } };
+      const retried = state.stream.retried;
+      return { ...next, stream: { kind: "streaming", turnId: action.turnId, since: state.stream.since, lastPartialAt: action.at, ...(retried === true ? { retried } : {}) } };
     }
     case "model_still_waiting": {
-      if (state.stream.kind === "idle" || state.stream.turnId !== action.turnId) return state;
+      if (state.stream.kind === "idle" || state.stream.kind === "queued" || state.stream.turnId !== action.turnId) return state;
       const next = patch(state, modelId(state, action.turnId), (m) => (m.kind === "model" ? { ...m, stillWaiting: true } : m));
       return announce(next, CHAT.stillWaiting[waitingKey(state.provider)]);
     }
     case "model_ready": {
-      if (state.stream.kind === "idle" || state.stream.turnId !== action.turnId) return state;
+      if (state.stream.kind === "idle" || state.stream.kind === "queued" || state.stream.turnId !== action.turnId) return state;
       let next = patch(state, modelId(state, action.turnId), (m) => (m.kind === "model" ? { ...m, text: action.result.reply, streaming: false, stillWaiting: false, outsideScope: action.result.outsideScope } : m));
       if (action.result.outsideScope) {
         const [oid, s] = alloc(next);
@@ -576,7 +616,8 @@ function narrowRecipes(state: ChatState, at: number, ruleIds: readonly RuleId[])
     if (m.kind === "card") {
       next = rows.length === 0 ? staleCard(next, at, m.id, CHAT.staleDone) : patch(next, m.id, (c) => (c.kind === "card" ? withRecipe(c, rows, kept) : c));
     } else if (m.kind === "row") {
-      next = rows.length === 0 ? { ...next, messages: next.messages.filter((r) => r.id !== m.id) } : patch(next, m.id, (r) => (r.kind === "row" ? { ...r, seed: withRecipe(r.seed, rows, kept) } : r));
+      const seed = withRecipe(m.seed, rows, kept);
+      next = rows.length === 0 ? { ...next, messages: next.messages.filter((r) => r.id !== m.id) } : patch(next, m.id, (r) => (r.kind === "row" ? { ...r, seed, headline: rowHeadline(seed) } : r));
     }
   }
   return next;

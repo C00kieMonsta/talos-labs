@@ -40,6 +40,10 @@ export const CHAT_PARTIAL_MS = 80;
 export const CHAT_REDUCED_PARTIAL_MS = 400;
 /** "Check now" with no watch:state answer: the row reads "couldn't check". Also the round's fallback: this long after its last row it is rated from the state on hand. */
 export const CHAT_WATCH_CHECK_MS = 20_000;
+/** A turn the provider answered busy is sent again after this long; the Rust bridge's own wait on a yielding holder is five seconds, so the re-send lands inside it. */
+export const CHAT_BUSY_RETRY_MS = 1500;
+/** The re-send is never instant, whatever the pace: a provider that just said busy is not asked again in the same tick. */
+export const CHAT_BUSY_RETRY_FLOOR_MS = 200;
 
 /** A round the chat shows: the cycle its rows run in (the tap's until the first row), its rows so far, the once-per-round refusal, the fallback timer. */
 interface OpenRound {
@@ -427,13 +431,30 @@ export function useChat(bridge: ChatBridge): UseChat {
     if (reportId !== null) bridge.transcript.write(reportId, state);
   }, [state, reportId, bridge.transcript]);
 
-  // Eight seconds with no partial, before or between partials: one line under the caret, removed by the next partial.
+  // Eight seconds with no partial, before or between partials: one line under the caret, removed by the next partial. A queued turn has nothing out, so no timer.
   const stream = state.stream;
   useEffect(() => {
-    if (stream.kind === "idle") return;
+    if (stream.kind === "idle" || stream.kind === "queued") return;
     const timer = setTimeout(() => dispatch({ type: "model_still_waiting", turnId: stream.turnId }), paced(CHAT_STILL_WAITING_MS));
     return () => clearTimeout(timer);
   }, [stream]);
+
+  // Busy slots (2026-10-18): a queued turn goes out once the explain slot is not running, in the same commit when it was queued behind the slot, after the retry wait when the provider itself answered busy. Once per queued stream.
+  const explainRunning = (scan.scan.kind === "ready" || scan.scan.kind === "rechecking") && scan.scan.explain.kind === "running";
+  const resumedFor = useRef<ChatState["stream"] | null>(null);
+  useEffect(() => {
+    if (stream.kind !== "queued" || explainRunning || resumedFor.current === stream) return;
+    const go = () => {
+      resumedFor.current = stream;
+      controllerRef.current?.resume(stream.turnId);
+    };
+    if (stream.retried !== true) {
+      go();
+      return;
+    }
+    const timer = setTimeout(go, Math.max(paced(CHAT_BUSY_RETRY_MS), CHAT_BUSY_RETRY_FLOOR_MS));
+    return () => clearTimeout(timer);
+  }, [stream, explainRunning]);
 
   // The working card follows the scan machine: a settled fix or batch, a passed or expired watcher, the open pane.
   const working = state.working;
@@ -467,6 +488,21 @@ export function useChat(bridge: ChatBridge): UseChat {
     dispatch({ type: "card_stale", at: Date.now(), cardId: working, line: passes ? CHAT.staleDone : CHAT.staleWaiting });
   }, [working, workingCard, scanState, bridge, controller, setRow, bridge.permission]);
 
+  // A watching card put off by a typed "later" (busy slots and "later", 2026-10-18): the bridge stopped its watcher, so its rows go with the primary.
+  const prevWorking = useRef<string | null>(null);
+  useEffect(() => {
+    const before = prevWorking.current;
+    prevWorking.current = working;
+    if (before === null || working === before) return;
+    const card = stateRef.current.messages.find((m) => m.kind === "card" && m.id === before);
+    if (card?.kind !== "card" || card.outcome !== "snoozed") return;
+    setExtras((prev) => {
+      if (!(before in prev)) return prev;
+      const { [before]: _dropped, ...rest } = prev;
+      return rest;
+    });
+  }, [working]);
+
   // A watcher with no change for ten seconds reads "no change yet" and keeps running; only the expiry fails the row.
   const watchingSince = working === null ? null : bridge.watchingSince();
   useEffect(() => {
@@ -485,7 +521,8 @@ export function useChat(bridge: ChatBridge): UseChat {
       const passes = report !== null && ruleIdsOf(m.step).length > 0 && ruleIdsOf(m.step).every((id) => report.results.find((r) => r.ruleId === id)?.status === "pass");
       dispatch({ type: "card_stale", at: Date.now(), cardId: m.id, line: passes ? CHAT.staleDone : CHAT.staleWaiting });
     }
-    if (stateRef.current.messages.some((m) => (m.kind === "card" && m.state === "idle" && m.recipe !== null) || (m.kind === "row" && m.seed.recipe !== undefined))) {
+    // A recheck empties allowed.batch for its duration, so only a ready scan narrows the rows.
+    if (scanState.kind === "ready" && stateRef.current.messages.some((m) => (m.kind === "card" && m.state === "idle" && m.recipe !== null) || (m.kind === "row" && m.seed.recipe !== undefined))) {
       dispatch({ type: "recipe_narrowed", at: Date.now(), ruleIds: allowed().batch });
     }
   }, [done, scanState, plan, allowed]);

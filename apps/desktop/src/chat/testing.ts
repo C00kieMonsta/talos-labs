@@ -72,6 +72,8 @@ export interface ScriptedChat {
   /** Fail with this reason after `failAfter` partials. */
   readonly fail?: ExplainerFailure;
   readonly failAfter?: number;
+  /** One outcome per call in order, the last one repeating; it overrides `result` and `fail` (the busy-then-resend cases). */
+  readonly results?: readonly ExplainerResult<ChatResult>[];
 }
 
 /** An ExplainerPort whose chat follows a script and records every call; nothing else answers. */
@@ -86,6 +88,11 @@ export function scriptedExplainer(script: ScriptedChat = {}) {
     async chat(call: ChatCall, options?: ExplainOptions<ChatResult>): Promise<ExplainerResult<ChatResult>> {
       calls.push(call);
       handle.onPartial = options?.onPartial ?? null;
+      if (script.results !== undefined && script.results.length > 0) {
+        await Promise.resolve();
+        if (options?.signal?.aborted === true) return { ok: false, reason: "cancelled" };
+        return script.results[Math.min(calls.length, script.results.length) - 1]!;
+      }
       const partials = script.partials ?? [];
       for (const [index, reply] of partials.entries()) {
         if (script.fail !== undefined && index === (script.failAfter ?? 0)) return { ok: false, reason: script.fail };

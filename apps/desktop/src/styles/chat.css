@@ -96,9 +96,13 @@
   margin-top: var(--space-3);
 }
 
-/* The later rows sit close under their label so the two read as one block. */
+/* The later rows sit close under their label so the two read as one block, and line up with the ticked rows' text (the 13px checkbox and its gap). */
 .chat-card .chat-recipe-then + .guided-list {
   margin-top: 2px;
+}
+
+.chat-card .chat-recipe-then + .guided-list .guided-row-text {
+  padding-left: calc(13px + var(--space-2));
 }
 
 .chat-headline {

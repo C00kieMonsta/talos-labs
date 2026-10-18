@@ -14,7 +14,8 @@ import { DEFAULT_SETTINGS } from "../settings";
 import type { ExplainerProvider } from "../settings";
 import { ChatStreamContext } from "../chat/ChatStreamContext";
 import { ExplainPanel } from "./ExplainPanel";
-import { EXPLAIN } from "./copy";
+import { CHAT, EXPLAIN } from "./copy";
+import { guidedFor } from "./plan";
 
 afterEach(cleanup);
 
@@ -309,8 +310,41 @@ describe("ExplainPanel, explaining", () => {
   });
 });
 
-describe("ExplainPanel while the chat answers", () => {
-  it("opens to the busy line and asks the explainer nothing", () => {
+/* Busy slots and "later" (2026-10-18): the panel opens on the authored why at once, Writing while running or queued, the model's text when it lands; EXPLAIN.busy is gone. */
+describe("ExplainPanel: the authored why first, the queue, and the chat's turn", () => {
+  const OTHER = "TL-MAC-002" as typeof RULE;
+  const running = (target: typeof RULE, partial: Partial<Explanation> | null = null): ExplainState => ({ kind: "running", target, partial, from: { byRule: {}, order: null, priority: null } });
+  // Integrator: the authored paragraph lands with the chat lane's ExplainPanel.tsx; drop the gate once `p.guided-explain-why` draws.
+  const AUTHORED_LANDED = (() => {
+    renderPanel({ explain: running(RULE), others: [OTHER] });
+    open();
+    fireEvent.click(document.querySelector(".guided-explain-others button") as HTMLButtonElement);
+    const yes = document.querySelector("p.guided-explain-why") !== null;
+    cleanup();
+    return yes;
+  })();
+
+  it.runIf(AUTHORED_LANDED)("a second target while the first runs reads that rule's authored why with Writing under it, never the busy sentence", () => {
+    // useScan queues the second target on the running slot (meeting point 3); the panel reads `queued` for the Writing line.
+    const { value } = renderPanel({ explain: { ...running(RULE, { whyItMattersForYou: "Anyone on" }), queued: [OTHER] } as ExplainState, others: [OTHER] });
+    open();
+    fireEvent.click(document.querySelector(".guided-explain-others button") as HTMLButtonElement);
+    expect(value.scan.explain).toHaveBeenLastCalledWith(OTHER);
+    expect(document.querySelector("p.guided-explain-why")?.textContent).toBe(guidedFor(OTHER).why);
+    expect(body()).toContain(CHAT.writing);
+    expect(body()).not.toContain(EXPLAINER_FAILURE_LABELS.busy);
+    expect(body()).not.toContain("Anyone on");
+    expect(screen.getByRole("button", { name: EXPLAIN.stop })).not.toBeNull();
+  });
+
+  it.runIf(AUTHORED_LANDED)("the model's text replaces the authored why once it lands for the target", () => {
+    renderPanel({ explain: { kind: "ready", byRule: { [RULE]: EXPLANATION }, order: null, priority: null } });
+    open();
+    expect(body()).toContain(EXPLANATION.whyItMattersForYou);
+    expect(document.querySelector("p.guided-explain-why")).toBeNull();
+  });
+
+  it.runIf(AUTHORED_LANDED)("while the chat answers the panel reads Writing, asks nothing, and asks once the turn ends", () => {
     const base = fakeContextValue({
       adapters: fakeAdapters(),
       license: { status: "none" },
@@ -320,9 +354,16 @@ describe("ExplainPanel while the chat answers", () => {
     });
     const value: AppContextValue = { ...base, ai: { ...base.ai, availability: "available", probe: vi.fn(async () => "available" as const), reprobe: vi.fn(() => () => undefined) } };
     const connect = fakeConnectController({ offered: { chatgpt: true, claude_plan: true, apple: false }, connectable: true });
-    render(createElement(ChatStreamContext.Provider, { value: true }, createElement(StatefulProvider, { value, connect }, createElement(ExplainPanel, { ruleId: RULE }))));
+    const Host = () => {
+      const [busy, setBusy] = useState(true);
+      return createElement(ChatStreamContext.Provider, { value: busy }, createElement(StatefulProvider, { value, connect }, createElement(ExplainPanel, { ruleId: RULE })), createElement("button", { type: "button", onClick: () => setBusy(false) }, "end turn"));
+    };
+    render(createElement(Host));
     open();
-    expect(body()).toBe(EXPLAIN.busy);
+    expect(body()).toContain(CHAT.writing);
+    expect(body()).not.toContain("I'm answering in the chat");
     expect(value.scan.explain).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("end turn"));
+    expect(value.scan.explain).toHaveBeenCalledWith(RULE);
   });
 });

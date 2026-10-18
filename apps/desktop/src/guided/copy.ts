@@ -679,7 +679,10 @@ export const CHAT = {
   tryAgain: "Try again",
   stillWaiting: { chatgpt: "Still waiting for ChatGPT.", claude_plan: "Still waiting for Claude.", apple: "Still working on this Mac." },
   guard: "I can't read file paths or instructions. Say it in words.",
-  busyExplain: "I'm still on the last one. Stop it, or wait a moment.",
+  /** A typed turn or "Why?" while an explanation is being written: the turn waits, no way out but Stop. */
+  busyExplain: "One moment. I'm still writing the last one.",
+  /** A typed "later" with no card on screen to put off. */
+  laterNoCard: "Nothing is open to put off. Tap a card first.",
   couldNotUse: "I couldn't use that answer. Try asking another way.",
   tooLong: "Too much for this Mac in one go. Ask a shorter question.",
   outside: "That's outside what the check-up covers.",

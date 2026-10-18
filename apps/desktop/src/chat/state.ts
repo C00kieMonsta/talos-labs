@@ -37,6 +37,8 @@ export interface WalkRow {
   readonly text: string;
   readonly icon: "running" | "pending" | "ok" | "failed";
   readonly tag?: string;
+  /** The idle recipe card lists this row itself, so the checklist folds it (section 8). */
+  readonly folded?: true;
 }
 
 export interface WalkChecklist {
@@ -155,7 +157,15 @@ export type ChatMessage =
   | { readonly id: string; readonly kind: "row"; readonly at: number; readonly cardId: string; readonly seed: CardSeed; readonly headline: string }
   | { readonly id: string; readonly kind: "notice"; readonly at: number; readonly text: string; readonly wayOut: WayOut };
 
-export type ChatStream = { readonly kind: "idle" } | { readonly kind: "waiting"; readonly turnId: string; readonly since: number } | { readonly kind: "streaming"; readonly turnId: string; readonly since: number; readonly lastPartialAt: number };
+/**
+ * The turn in flight. `queued` is a turn the explain slot holds back (busy slots and "later", 2026-10-18): drawn, no call out,
+ * resumed by the hook once the slot settles. `retried` marks a turn already sent once that came back busy: a second busy ends it.
+ */
+export type ChatStream =
+  | { readonly kind: "idle" }
+  | { readonly kind: "queued"; readonly turnId: string; readonly text: string; readonly since: number; readonly retried?: true }
+  | { readonly kind: "waiting"; readonly turnId: string; readonly since: number; readonly retried?: true }
+  | { readonly kind: "streaming"; readonly turnId: string; readonly since: number; readonly lastPartialAt: number; readonly retried?: true };
 
 export type ChatComposer =
   | { readonly kind: "ready" }
@@ -216,6 +226,10 @@ export type ChatAction =
   | { readonly type: "draft_received"; readonly text: string; readonly autoSend: boolean }
   | { readonly type: "draft_consumed" }
   | { readonly type: "person_sent"; readonly at: number; readonly text: string; readonly turnId: string; readonly source?: "typed" | "chip" }
+  /** A typed turn or "Why?" while an explanation is being written: the turn, the busy line and the Writing block, no call. */
+  | { readonly type: "turn_queued"; readonly at: number; readonly text: string; readonly turnId: string }
+  /** The queued turn goes out: waiting, and the call counted here. */
+  | { readonly type: "turn_resumed"; readonly at: number; readonly turnId: string }
   | { readonly type: "chip_pressed"; readonly at: number; readonly chipId?: ChipId; readonly text: string }
   | { readonly type: "card_copied"; readonly at: number; readonly cardId: string }
   | { readonly type: "app_answered"; readonly at: number; readonly answer: AppAnswer }

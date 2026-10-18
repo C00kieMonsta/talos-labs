@@ -259,6 +259,7 @@ export function fakeScanController(scan: ScanState): ScanController {
     explain: vi.fn(async () => undefined),
     prioritise: vi.fn(async () => undefined),
     stopExplain: vi.fn(),
+    dequeueExplain: vi.fn(),
     revealRow: vi.fn(),
     markPreparing: vi.fn(),
     present: vi.fn(async () => undefined),

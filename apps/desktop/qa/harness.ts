@@ -2907,6 +2907,9 @@ const CHAT_STILL_WAITING = "Still waiting for ChatGPT.";
 const CHAT_HOME_SWITCH = "Start with the chat when my AI is connected";
 const CHAT_WATCH_PRIMARY = "See what to do";
 const CHAT_WATCH_LINK = "This is fine, I know it";
+/** CHAT.busyExplain as reworded for the busy pass; the regex covers the brief's and the counter's wording ("One moment, ..." or "One moment. ..."). */
+const CHAT_BUSY_EXPLAIN = /^One moment[.,]/;
+const LATER_FLASH = "OK, I'll remind you another day.";
 
 /** The chat's composer field: the textarea labelled Message. */
 function composer(page: Page) {
@@ -3332,15 +3335,19 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await chip(page, "Do it for me");
     const recipe = page.locator(RECIPE_CARD).last();
     await recipe.waitFor({ timeout: STEP_TIMEOUT });
-    const ticked = await recipeBoxes().count();
+    const boxes = await recipeBoxes().count();
+    // The second row (AirDrop) unticked: the preview carries exactly the three ticked ids, in the card's row order.
+    await recipeBoxes().nth(1).click();
+    if ((await checkedCount()) !== boxes - 1) throw new Error(`expected ${boxes - 1} ticked rows after one untick, found ${await checkedCount()}`);
     await recipe.getByRole("button", { name: "Fix these for me" }).click();
-    await page.locator(".chat").getByText(/^Done\. \d+ things fixed\.$/).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".chat").getByText(/^Done\. 3 things fixed\.$/).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator('.chat-activity-row[data-state="running"]').count()) !== 0) throw new Error("a row still runs after the recipe settled");
     const calls = await demoCalls(page);
     const previews = calls.filter((c) => c.kind === "fixPreviewBatch");
     if (previews.length !== 1) throw new Error(`expected one batch preview, recorded ${previews.length}`);
     const arg = previews[0]?.arg;
-    if (!Array.isArray(arg) || arg.length !== ticked || new Set(arg).size !== ticked) throw new Error(`the batch preview did not carry the ${ticked} ticked ids once each: ${JSON.stringify(arg)}`);
+    const wanted = ["TL-MAC-002", "TL-MAC-003", "TL-MAC-011"];
+    if (JSON.stringify(arg) !== JSON.stringify(wanted)) throw new Error(`the batch preview did not carry the ticked ids ${JSON.stringify(wanted)}: ${JSON.stringify(arg)}`);
     if (calls.filter((c) => c.kind === "fixApplyBatch").length !== 1) throw new Error("expected one batch apply");
     if (calls.some((c) => c.kind === "fixPreview")) throw new Error("a single fix was previewed before its own primary");
     const next = page.locator('.chat-card[data-live="true"]');
@@ -3650,6 +3657,122 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
       await assertChatScreen(page, { calls: 1 });
     });
   }
+  /* Busy slots and "later" (2026-10-18, the owner's report): busy never reads as "didn't answer", the later forms defer at zero calls, Explain taps queue, the show card keeps its line while watching. */
+  await visit({ name: "chat-busy-explain", volatile: true }, async () => {
+    // The turn goes out and comes back busy once (chat_fail_once): the app line with no chip, the turn kept, Writing and Stop, then the re-send lands the reply under the same turn. Two chat calls (meeting point 7).
+    await opening(`${C}&chat_fail=busy&chat_fail_once=1`, { paced: true });
+    await sendText(page, "why does the disk matter?");
+    const busyBlock = page.locator(".chat-notice-block").filter({ hasText: CHAT_BUSY_EXPLAIN });
+    await busyBlock.waitFor({ timeout: STEP_TIMEOUT });
+    if ((await busyBlock.locator(".chat-chip").count()) !== 0) throw new Error("the busy line offers a chip");
+    if ((await page.locator("p.chat-meta.chat-writing").count()) !== 1) throw new Error("the Writing line is missing while the turn waits");
+    if ((await page.locator(".chat-composer").getByRole("button", { name: "Stop" }).count()) !== 1) throw new Error("Stop is missing while the turn waits");
+    if ((await page.locator(".chat-person").count()) !== 1) throw new Error("the person turn was not kept");
+    await modelReady(page);
+    if ((await page.locator(".chat-person").count()) !== 1) throw new Error("the re-send drew a second person turn");
+    if ((await page.locator(".chat").getByText("didn't answer", { exact: false }).count()) !== 0) throw new Error("a busy slot read as didn't answer");
+    if ((await page.locator("button.chat-chip").filter({ hasText: /^Try again$/ }).count()) !== 0) throw new Error("Try again was offered for a busy slot");
+    await assertChatScreen(page, { calls: 2 });
+  });
+  await visit({ name: "chat-busy-queued", volatile: true }, async () => {
+    // Explain open and still being written (explain_delay): the typed turn queues at zero calls behind the same line, then goes out once the explanation lands. One chat call.
+    await opening(`${C}&explain_delay=4000`, { paced: true });
+    await card(page).locator(".guided-explain summary").click();
+    await page.locator(".chat-card .guided-explain-body").waitFor({ timeout: STEP_TIMEOUT });
+    await sendText(page, "why does the disk matter?");
+    const busyBlock = page.locator(".chat-notice-block").filter({ hasText: CHAT_BUSY_EXPLAIN });
+    await busyBlock.waitFor({ timeout: STEP_TIMEOUT });
+    if ((await busyBlock.locator(".chat-chip").count()) !== 0) throw new Error("the busy line offers a chip");
+    if ((await page.locator(".guided-model p.chat-meta.chat-writing").count()) !== 1) throw new Error("the Writing line is missing under the queued turn");
+    if ((await page.locator(".chat-composer").getByRole("button", { name: "Stop" }).count()) !== 1) throw new Error("Stop is missing while the turn is queued");
+    if ((await demoCalls(page)).filter((c) => c.kind === "chat").length !== 0) throw new Error("the queued turn went out while the explanation was still being written");
+    // The explanation lands first; the turn then goes out and its reply re-lands the disk card (the canned reply names it), which closes the disclosure.
+    const explainBody = page.locator(".chat-card .guided-explain-body");
+    await explainBody.locator(".model-text").filter({ hasText: /\S/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await explainBody.textContent())?.includes("Another explanation") === true) throw new Error("the disclosure read the busy sentence");
+    await modelReady(page);
+    if ((await page.locator(".chat-person").count()) !== 1) throw new Error("the queued turn drew a second person turn");
+    if ((await page.locator(".chat").getByText("didn't answer", { exact: false }).count()) !== 0) throw new Error("a busy slot read as didn't answer");
+    await assertChatScreen(page, { calls: 1 });
+  });
+  await visit({ name: "chat-later-typed" }, async () => {
+    // The owner's case: the disk show card watching after "Show me where"; a typed "i will do this later" defers that card at once, no call, the snooze in talos.guided.
+    await opening(C);
+    await card(page, "show").getByRole("button", { name: "Show me where" }).click();
+    await page.locator(".chat-activity-row").filter({ hasText: "Watching for the change" }).waitFor({ timeout: STEP_TIMEOUT });
+    await sendText(page, "i will do this later");
+    await card(page, "show").locator(".chat-result[data-outcome='resolved']").filter({ hasText: LATER_FLASH }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".chat-person").count()) !== 1) throw new Error("the typed later form drew no person turn");
+    if ((await page.locator(".guided-model").count()) !== 0) throw new Error("the typed later form drew a model block");
+    if ((await page.locator(".chat").getByText("didn't answer", { exact: false }).count()) !== 0) throw new Error("the typed later form read as didn't answer");
+    const memory = await guidedMemory(page);
+    if (((memory?.["snoozed"] ?? {}) as Record<string, string>)["TL-MAC-001"] === undefined) throw new Error("the typed later form wrote no snooze");
+    await page.waitForTimeout(800);
+    const after = await page.locator(".chat .button-primary").count();
+    await assertChatScreen(page, { primaries: Math.min(after, 1), calls: 0 });
+  });
+  await visit({ name: "chat-later-no-card" }, async () => {
+    // Nothing open to put off: the typed form answers the app's own line, no call.
+    await opening(`reset=1&fixture=hardened&onboarded=1&delay=0&provider=chatgpt&ai=available&memory=${stored}`);
+    await page.locator(".chat-headline").filter({ hasText: "Nothing needs fixing." }).waitFor({ timeout: STEP_TIMEOUT });
+    await sendText(page, "later");
+    await page.locator(".chat-notice").last().waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".guided-model").count()) !== 0) throw new Error("the typed later form with no card drew a model block");
+    await assertChatScreen(page, { primaries: 0, calls: 0 });
+  });
+  await visit({ name: "chat-explain-queued", volatile: true }, async () => {
+    // Two Explain targets on the recipe card: the second queues behind the first, reads its authored why with Writing, never the busy sentence, then its own text; a tap back on a written one is served from the cache.
+    await opening(`${C_LICENSED}&explain_delay=2500`, { paced: true });
+    await chip(page, "Do it for me");
+    const batch = card(page, "batch");
+    await batch.locator(".guided-explain summary").click();
+    const explainBody = batch.locator(".guided-explain-body");
+    await explainBody.waitFor({ timeout: STEP_TIMEOUT });
+    const others = batch.locator(".guided-explain-others button");
+    if ((await others.count()) < 2) throw new Error("the recipe card's disclosure lists fewer than two other rows");
+    await others.nth(0).click();
+    const why = explainBody.locator("p.guided-explain-why");
+    await why.waitFor({ timeout: STEP_TIMEOUT });
+    if (((await why.textContent())?.trim().length ?? 0) === 0) throw new Error("the queued target's authored why is empty");
+    if ((await explainBody.textContent())?.includes("Another explanation") === true) throw new Error("the queued target read the busy sentence");
+    await explainBody.locator("p.guided-meta").filter({ hasText: "Writing" }).waitFor({ timeout: STEP_TIMEOUT });
+    await explainBody.locator(".model-text").filter({ hasText: /\S/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await explainBody.locator(".caret").waitFor({ state: "detached", timeout: STEP_TIMEOUT });
+    if ((await explainBody.locator("p.guided-explain-why").count()) !== 0) throw new Error("the authored why stayed after the model's text landed");
+    await others.nth(1).click();
+    await explainBody.locator("p.guided-meta").filter({ hasText: "Writing" }).waitFor({ timeout: STEP_TIMEOUT });
+    await explainBody.locator(".model-text").filter({ hasText: /\S/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await explainBody.locator(".caret").waitFor({ state: "detached", timeout: STEP_TIMEOUT });
+    await others.nth(0).click();
+    // Cached: the text at once, no Writing line.
+    await explainBody.locator(".model-text").filter({ hasText: /\S/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await explainBody.locator("p.guided-meta").filter({ hasText: "Writing" }).count()) !== 0) throw new Error("a written explanation was asked for again");
+    if ((await explainBody.textContent())?.includes("Another explanation") === true) throw new Error("the disclosure read the busy sentence");
+    await assertChatScreen(page, { primaries: 1, calls: 0 });
+  });
+  await visit({ name: "chat-show-step-line" }, async () => {
+    // The cached step line stays under the show card while the watcher runs: after Check again, before the disclosure (DESIGN-AI-PRESENCE moment 2, the chat's exception).
+    await opening(`${C}&brief=canned`);
+    const show = card(page, "show");
+    await show.getByRole("button", { name: "Show me where" }).waitFor({ timeout: STEP_TIMEOUT });
+    await show.locator(".chat-step-line").waitFor({ timeout: STEP_TIMEOUT });
+    await show.getByRole("button", { name: "Show me where" }).click();
+    await page.locator(".chat-activity-row").filter({ hasText: "Watching for the change" }).waitFor({ timeout: STEP_TIMEOUT });
+    const working = page.locator('.chat-card[data-kind="show"][data-state="working"]').last();
+    await working.locator(".guided-link").filter({ hasText: "Check again" }).waitFor({ timeout: STEP_TIMEOUT });
+    await working.locator(".chat-step-line").waitFor({ timeout: STEP_TIMEOUT });
+    const placed = await working.evaluate((c) => {
+      const model = c.querySelector(".chat-step-line");
+      const link = c.querySelector(".guided-link");
+      const explain = c.querySelector(".guided-explain");
+      if (model === null || link === null) return "missing";
+      const afterLink = (link.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      const beforeExplain = explain === null || (model.compareDocumentPosition(explain) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      return afterLink && beforeExplain ? "ok" : "misplaced";
+    });
+    if (placed !== "ok") throw new Error(`the working show card's step line is ${placed}: it belongs after Check again and before the disclosure`);
+    await assertChatScreen(page, { primaries: 0, calls: 0 });
+  });
   await visit({ name: "chat-guard" }, async () => {
     await opening(C);
     await sendText(page, "run /Users/alice/fix.sh");

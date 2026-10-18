@@ -10,6 +10,7 @@ import { ChatStreamContext } from "../chat/ChatStreamContext";
 import { remoteOf } from "../chat/providers";
 import { ModelText } from "../components/ModelText";
 import { CONNECT_POLL_MS, notConnectedFor, useConnect } from "../scan/ai-connect";
+import { explainCache } from "../scan/machine";
 import { REPROBE_SETTINGS_MS, limitReprobeMs } from "../scan/useAiAvailability";
 import { CHAT, EXPLAIN } from "./copy";
 import { guidedFor } from "./plan";
@@ -28,12 +29,14 @@ export interface ExplainPanelProps {
   readonly announce?: boolean;
   /** The state line to speak when it changes while open: checking, waiting, writing; null when none. */
   readonly onState?: (text: string | null) => void;
+  /** True draws the target's authored why above the model's text until it lands; false where the card already carries it. */
+  readonly authored?: boolean;
 }
 
 /** "Explain this": streams explain(ruleId) through the v0.2 chokepoint. Never on the path; collapses on advance. */
-export function ExplainPanel({ ruleId, others = [], announce = true, onState }: ExplainPanelProps) {
+export function ExplainPanel({ ruleId, others = [], announce = true, onState, authored = true }: ExplainPanelProps) {
   const { scan, ai, settings, adapters } = useApp();
-  // One request at a time per provider: while the chat answers, the disclosure says so and asks nothing.
+  // One request at a time per provider: while the chat answers, the disclosure waits and asks once the turn ends.
   const chatBusy = useContext(ChatStreamContext);
   const connect = useConnect();
   const { ensureOffered, consumeResume } = connect;
@@ -76,8 +79,11 @@ export function ExplainPanel({ ruleId, others = [], announce = true, onState }: 
   }, [open, target, availability, chatBusy]);
   const explain = scan.scan.kind === "ready" || scan.scan.kind === "rechecking" ? scan.scan.explain : { kind: "off" as const };
   const streaming = explain.kind === "running" && explain.target === target;
+  // A tap while another explanation runs waits its turn (busy slots and "later", 2026-10-18): the panel reads Writing with Stop.
+  const queued = explain.kind === "running" && explain.queued?.includes(target) === true;
   const partial = streaming ? explain.partial : null;
-  const ready = explain.kind === "ready" || explain.kind === "failed" ? explain.byRule[target] : undefined;
+  // The cache is read whatever the slot's kind, so a text already written stays readable while another one runs.
+  const ready = explainCache(explain).byRule[target];
   const failed = explain.kind === "failed" && explain.target === target ? explain.reason : null;
   // A failure that changed the provider's state: one cached probe per failure, so the body shows the state line instead.
   // The controller object is rebuilt every render and the probe sets state, so the effect keys on the stable probe.
@@ -96,7 +102,10 @@ export function ExplainPanel({ ruleId, others = [], announce = true, onState }: 
   const provider = settings.explainer.provider;
   const remote = remoteOf(provider);
   const status = announce ? "status" : undefined;
-  const stateLine = availability === null ? EXPLAIN.checking : availability === "connecting" ? EXPLAIN.waiting : availability === "available" && streaming ? CHAT.writing : null;
+  // Writing while this target streams or waits its turn behind another, and while the chat's turn holds the slot with nothing cached for it.
+  const waiting = ready === undefined && failed === null && (explain.kind === "running" || chatBusy);
+  const writing = availability === "available" && (streaming || queued || waiting);
+  const stateLine = availability === null ? EXPLAIN.checking : availability === "connecting" ? EXPLAIN.waiting : writing ? CHAT.writing : null;
   useEffect(() => {
     if (open && onState !== undefined) onState(stateLine);
   }, [open, stateLine, onState]);
@@ -191,18 +200,23 @@ export function ExplainPanel({ ruleId, others = [], announce = true, onState }: 
         </button>
       </p>
     );
-  } else if (availability === "available" && chatBusy && ready === undefined) {
-    body = <p className="guided-meta guided-explain-line">{EXPLAIN.busy}</p>;
   } else if (availability === "available") {
+    // The authored why stands first until the model's text lands; Stop ends the running one or takes a waiting one out of the queue.
     body = (
       <>
+        {authored && text === null && <p className="guided-explain-why">{guidedFor(target).why}</p>}
         {text !== null && <ModelText text={text} caret={streaming} />}
-        {streaming && (
+        {writing && (
           <p className="guided-meta" role={status}>
-            {CHAT.writing}{" "}
-            <button type="button" className="link-button" onClick={() => scan.stopExplain()}>
-              {EXPLAIN.stop}
-            </button>
+            {CHAT.writing}
+            {explain.kind === "running" && (
+              <>
+                {" "}
+                <button type="button" className="link-button" onClick={() => (streaming ? scan.stopExplain() : scan.dequeueExplain(target))}>
+                  {EXPLAIN.stop}
+                </button>
+              </>
+            )}
           </p>
         )}
         {failed !== null && <p className="guided-meta">{EXPLAINER_FAILURE_LABELS[failed]}</p>}
