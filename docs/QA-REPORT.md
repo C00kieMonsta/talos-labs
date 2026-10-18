@@ -761,3 +761,57 @@ Date: 18 October 2026. The whole-product regression walk on the owner's editor c
 Nothing the walks show is unowned. `qa/screenshots/state` was emptied at 10:33 by something outside both sessions (git-ignored, no commit touches it); the walk was re-shot into `qa/screenshots/state-422795e` for reference. The visual pass over the shots is folded into the next iteration's QA, which the owner opened on 18 October with a new brief (code blocks for commands, agent-run fixes as recipes, the Full Disk Access listing, shorter copy, a responsive wide layout, the model badge replaced by a disclaimer at connect time, a sidebar with back buttons): `docs/DESIGN-ITERATION-5.md` when written.
 
 The preview on 1431 is stopped at the end of this check. No git command other than the commit of this section was run.
+
+## Wide windows, iteration 5 layout lane
+
+Date: 18 October 2026. The owner's screenshot showed the end screen at full width with the column sitting left. Reproduced on a static demo build (`VITE_TALOS_DEMO=1 vite build --outDir /tmp/talos-demo-dist-95`, `vite preview --port 1521`) with a read-only Playwright probe (`qa/scratch/wide-95-layout/probe.ts`, git-ignored, 36 PNGs under `before/` and `after/`) that measures `main.guided`, `.content` scroll against client width, `.chat-foot`, `.chat-composer`, `.screen`, `.expert-grid`, `.findings-layout`, `.detail > .card` and `.settings` at 1512x900, 1800x1000 and 2200x1200 on twelve screens.
+
+### Before, HEAD d61ffad
+
+| Screen | 1512 | 1800 | 2200 | Cause |
+|---|---|---|---|---|
+| Welcome, plan, step, end partial, end all done, chat opening, week, What I watch | `main.guided` 476+560, offset from centre 0, `.content` 1512/1512 | 620+560, 0, 1800/1800 | 820+560, 0, 2200/2200 | None in HEAD. `guided.css` centres the column (`width: min(var(--guided-width), 100%); margin: 0 auto`); the spiral band is a 400 px clip at the right edge (1112, 1400, 1800) and the horizon band spans the viewport; `.chat-foot` and `.chat-composer` share the column's box. The owner's shot is the pre-seamless state the earlier section recorded as fixed; only `chat-wide` pinned it. |
+| Overview | `.expert-grid` 250+820 in a `.screen` of 220+1292 | 250+820 in 1580 | 250+820 in 1980 | `screens.css` `.expert-grid { max-width: 820px }`; `components.css` `.expert-head { max-width: 870px }` put Rescan at x 1090 at every width. |
+| Findings | `.findings-layout` 250+1232 (with the aside) | 250+1520 | 250+1920 | Filled already with the aside; without it `.findings-layout { max-width: 820px }` pinned it left. The head's 870 cap left Rescan 400 px short of the list's right edge. |
+| Finding (the firewall) | `.detail > .card` 250+700 | 250+700 | 250+700 | The 700 px measure under a left-anchored toolbar; `accept.css` `.accept-strip` 700 as well. |
+| Settings | `.settings` 220+1292 | 220+1580 | 220+1980 | None: the 740 cap loses to `.shell-expert .screen { max-width: none }`. |
+
+No screen scrolled sideways (`document.scrollWidth` equal to the width, `.content.scrollWidth` equal to its `clientWidth` on all 36 measurements).
+
+### Fix, CSS only
+
+`src/styles/screens.css`, a wide region appended after the 960 px media block: `.expert-grid, .findings-layout { max-width: none }`, `.detail { --expert-measure: 820px }`, `.detail > .card, .detail > .ai-card-host { max-width: var(--expert-measure) }`. `src/styles/components.css`: the `max-width: 870px` line removed from `.expert-head`. `src/styles/accept.css`: `.accept-strip { max-width: var(--expert-measure, 700px) }`, the strip being a sibling of the cards inside `.detail`. The grid's `minmax(200px, 1fr)` column is unchanged: a later `grid-template-columns` in the appended region would override the 960 px media rule, and 200 px is never the binding constraint at these widths. No markup moved; `Overview.tsx`, `Findings.tsx` and `Settings.tsx` keep their wrappers. `scripts/contrast.ts` unchanged, all pairs pass.
+
+### After
+
+| Screen | 1512 | 1800 | 2200 |
+|---|---|---|---|
+| Overview `.expert-grid` | 250+1232 | 250+1520 | 250+1920 |
+| Findings `.findings-layout` | 250+1232 | 250+1520 | 250+1920 |
+| Finding `.detail > .card` | 250+820 | 250+820 | 250+820 |
+| Settings `.settings` | 220+1292 | 220+1580 | 220+1980 |
+| `.toolbar.expert-head` (every expert screen) | 220+1292 | 220+1580 | 220+1980 |
+| Guided and chat screens | unchanged, offset 0 | unchanged | unchanged |
+
+Baselines that move: every finding-detail and accept-strip shot at 1100x760 widens from 700 to 820 px (the screen's inner width at 1100 is exactly 820); the Overview and Findings at 900 and 1100 do not move (636 and 820 px before and after).
+
+### Harness
+
+`qa/harness.ts` gains a module-level `assertWide(page, width, kind)` with `assertWideExpert` (the region before the chat constants) and five visits at 1512x900 light with their own `Shot.size`: `expert-wide` in `walk` (Findings, the firewall finding, Settings, the Overview, the Overview again at 1800x1000), `guided-wide` in `walkGuided` (welcome, plan, the firewall step, the all-done end and the partial end, both ends again at 1800x1000), `coverage-wide` in `walkWatch`, `chat-wide` in `walkChat` (switched from its own closure to the shared function, which also checks the foot and the composer against the column), `daily-wide` in `walkDaily`. The rules are in `qa/README.md`, "Wide windows". `tsc --noEmit -p qa/tsconfig.json` is clean.
+
+### Checks
+
+| Command | Result |
+|---|---|
+| `pnpm exec tsc --noEmit -p qa/tsconfig.json` | Clean. The desktop `typecheck` script's first step failed mid-pass on the voice lane's in-flight badge test edits, not on these files; it was clean again once 060e23d landed. |
+| `pnpm exec tsx scripts/contrast.ts` | All pairs pass. |
+| Scratch runner over the five `*-wide` visits only (`qa/scratch/wide-95-layout/run-wide.ts`, port 1521) | `expert-wide` 2.1 s, `guided-wide` 23.4 s, `coverage-wide`, `chat-wide`, `daily-wide` all pass. |
+| `pnpm exec tsx qa/snap.ts --port 1521 --only watch --out qa/screenshots/wide-95/watch` | 193 shots, exit 0 (`coverage-wide` included). |
+| First run of `--only expert`, `guided`, `chat`, `daily` | Each failed before its wide visit on the old badge pins (`Written on this Mac by Apple Intelligence. Not verified.`, `.chat-badge`): the bundle already carried the voice lane's badge removal while `harness.ts` still pinned it. Not a layout defect. |
+| Rebuilt on 060e23d and rerun, `--only expert`, `guided`, `chat`, `daily` | 241, 242, 317 and 61 shots, all exit 0, no layout warning; `expert-wide`, `guided-wide`, `daily-wide` and `chat-wide` captured at 1512x900 light. |
+| `pnpm exec tsx qa/axe.ts --port 1521` (every walk, on 060e23d) | Exit 0: 32 moderate `page-has-heading-one` on the 320 px watch-window states, 0 serious or critical, none on a wide shot; the same count as the 422795e baseline. |
+| `pnpm exec tsx qa/motion.ts --port 1521` | Exit 0, "every moment measured". |
+| `pnpm exec tsx qa/webkit.ts --port 1521` | Exit 0: the chat opening and the first frame after Enter in WebKit. |
+| Accept strip on a finding left alone (`qa/scratch/wide-95-layout/probe-accept.ts`) | `.detail > .accept-strip` 250+820 at 1100, 1512 and 2200, so the strip follows `--expert-measure`. |
+
+The preview on 1521 (vite pid 44419) was stopped at the end. No git command was run by this lane; the owner's commit 060e23d swept the three CSS files and the first harness and README edits in with the voice lane's work, and the checks table above was run against that commit.

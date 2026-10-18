@@ -217,7 +217,8 @@
             "kind",
             "ruleId",
             "signalId",
-            "when"
+            "when",
+            "ruleIds"
           ],
           "properties": {
             "kind": {
@@ -225,6 +226,7 @@
               "enum": [
                 "fix_rule",
                 "fix_batch",
+                "fix_recipe",
                 "show_where",
                 "explain_rule",
                 "open_details",
@@ -267,6 +269,18 @@
                 "sunday",
                 null
               ]
+            },
+            "ruleIds": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "maxItems": 16,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
+              }
             }
           }
         }

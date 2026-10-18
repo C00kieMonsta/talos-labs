@@ -66,6 +66,10 @@ const FORCED_FAILURES: ReadonlyMap<string, ForcedFailure> = new Map([
   ["TL-MAC-013", "TL-MAC-013"],
   ["001", "TL-MAC-001"],
   ["TL-MAC-001", "TL-MAC-001"],
+  ["005", "TL-MAC-005"],
+  ["TL-MAC-005", "TL-MAC-005"],
+  ["034", "TL-MAC-034"],
+  ["TL-MAC-034", "TL-MAC-034"],
 ]);
 
 export type WatchDemoState = "calm" | "look" | "act" | "unreadable" | "first-run" | "paused" | "not-connected" | "look-empty" | "no-report";
@@ -90,7 +94,7 @@ export interface WatchDemoFlags {
   readonly fishyGate: boolean;
   /** ?fishyWired=1 sets details.wifiAvailable false. */
   readonly fishyWired: boolean;
-  /** ?watchAi= picks the badge and whether a model sentence appears. */
+  /** ?watchAi= picks the judge's provider and whether a model sentence appears. */
   readonly watchAi: WatchDemoAi | null;
   /** ?ransomNote=1 shows the do-not-pay row. */
   readonly ransomNote: boolean;

@@ -1,10 +1,11 @@
 import type { RuleId } from "../domain/finding";
 import type { SignalId } from "../ports/watch-port";
 
-/** DESIGN-CHAT section 4's eleven, then DESIGN-AGENT part B's five, in that order. */
+/** DESIGN-CHAT section 4's eleven with iteration 5's fix_recipe beside fix_batch, then DESIGN-AGENT part B's five. */
 export const INTENT_KINDS = [
   "fix_rule",
   "fix_batch",
+  "fix_recipe",
   "show_where",
   "explain_rule",
   "open_details",
@@ -27,7 +28,7 @@ export const REMIND_WHENS = ["tomorrow", "sunday"] as const;
 export type RemindWhen = (typeof REMIND_WHENS)[number];
 
 /** Kinds that take no ruleId; a ruleId on them is ignored by the validator. investigate takes a signalId or a ruleId and is handled on its own. */
-export const INTENT_KINDS_WITHOUT_RULE: readonly IntentKind[] = ["fix_batch", "show_list", "rescan", "change_ai", "open_watch", "close_watch", "write_up"];
+export const INTENT_KINDS_WITHOUT_RULE: readonly IntentKind[] = ["fix_batch", "show_list", "rescan", "change_ai", "open_watch", "close_watch", "write_up", "fix_recipe"];
 
 export interface ChatIntent {
   readonly kind: IntentKind;
@@ -37,4 +38,6 @@ export interface ChatIntent {
   readonly signalId?: SignalId | null;
   /** remind_rule only; the validator emits null on every other kind. */
   readonly when?: RemindWhen | null;
+  /** fix_recipe only: the validated ids, each in allowed.batch or allowed.fix; absent on every other kind. */
+  readonly ruleIds?: readonly RuleId[] | null;
 }

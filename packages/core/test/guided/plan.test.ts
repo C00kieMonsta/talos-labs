@@ -44,26 +44,23 @@ describe("buildGuidedPlan on dev-machine", () => {
     expect(first?.kind === "show" && [first.pane, first.watch, first.watchEvery]).toEqual(["filevault", ["diskEncryption"], 3000]);
   });
 
-  it("licensed: batch, the share fix, the backup question, the AirDrop pane, the restart shows, permission, no paywall", () => {
+  it("licensed: batch with AirDrop in it, the share fix, the backup question, the restart shows, permission, no paywall", () => {
     const plan = buildGuidedPlan(DEV, gateFor(DEV, true), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
     expect(plan.steps.map((s) => s.id)).toEqual([
       "batch",
       "fix:TL-MAC-022:/Users/alice/Public",
       "show:TL-MAC-026",
-      "show:TL-MAC-032",
       "show:TL-MAC-001",
       "show:TL-MAC-010",
       "permission:full_disk_access",
     ]);
     const batch = plan.steps[0];
-    expect(batch?.kind === "batch" && batch.ruleIds).toEqual(["TL-MAC-002", "TL-MAC-003", "TL-MAC-011"]);
+    expect(batch?.kind === "batch" && batch.ruleIds).toEqual(["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"]);
     const share = plan.steps[1];
     expect(share?.kind === "fix" && share.choice).toEqual({ kind: "share", path: "/Users/alice/Public" });
     const backup = plan.steps[2];
     expect(backup?.kind === "show" && backup.question).toBe("backup_disk");
-    const airdrop = plan.steps[3];
-    expect(airdrop?.kind === "show" && [airdrop.pane, airdrop.watch, airdrop.watchEvery]).toEqual(["airdrop", ["remoteAccess"], 3000]);
-    const permission = plan.steps[6];
+    const permission = plan.steps[5];
     expect(permission?.kind === "permission" && permission.unlocks).toEqual(["TL-MAC-028"]);
     expect(plan.locked).toEqual([]);
     expect(plan.technical).toEqual(["TL-MAC-029"]);

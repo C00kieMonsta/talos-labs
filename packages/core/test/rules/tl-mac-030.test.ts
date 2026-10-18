@@ -47,14 +47,14 @@ describeRule(TL_MAC_030, [
 describe("TL-MAC-030 fix commands", () => {
   it("carries the folder command first, then the per-key command, and no step spells either out", () => {
     expect(TL_MAC_030.fix.commands).toEqual([
-      { program: "chmod", args: ["700", "~/.ssh"], needsAdmin: false, interactive: false, appliesTo: null },
-      { program: "chmod", args: ["600", "{path}"], needsAdmin: false, interactive: false, appliesTo: "keyPath" },
+      { program: "chmod", args: ["700", "~/.ssh"], needsAdmin: false, interactive: false, appliesTo: null, step: 1 },
+      { program: "chmod", args: ["600", "{path}"], needsAdmin: false, interactive: false, appliesTo: "keyPath", step: 2 },
     ]);
     expect(TL_MAC_030.fix.steps).toHaveLength(2);
     for (const step of TL_MAC_030.fix.steps) {
       expect(step).not.toMatch(/\bchmod\b/);
     }
-    expect(TL_MAC_030.fix.steps[0]).toMatch(/first command/);
-    expect(TL_MAC_030.fix.steps[1]).toMatch(/second command/);
+    expect(TL_MAC_030.fix.steps[0]).toMatch(/line under Step 1/);
+    expect(TL_MAC_030.fix.steps[1]).toMatch(/line under Step 2/);
   });
 });

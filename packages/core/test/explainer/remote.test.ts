@@ -377,6 +377,8 @@ describe("turn envelopes", () => {
     expect(CHAT_INSTRUCTIONS_BLOCK).toContain("Answer in at most two short sentences unless the person asks for more");
     expect(CHAT_INSTRUCTIONS_BLOCK).toContain("paragraphs of at most three sentences with a blank line between them");
     expect(CHAT_INSTRUCTIONS_BLOCK).toContain("Leave `relatedRuleIds` empty for a greeting or small talk.");
+    // The recipe sentence of DESIGN-ITERATION-5 section 8: ids from allowed.batch, a reason each, never an order.
+    expect(CHAT_INSTRUCTIONS_BLOCK).toContain("To fix several things at once, name one fix_recipe intent with ruleIds from allowed.batch and say in one short line each why you chose them; name no order.");
     expect(CHAT_INSTRUCTIONS_BLOCK).not.toContain("second person");
     expect(chatInstructions).not.toContain("IGNORE");
     for (const rule of MACOS_CATALOG.rules) expect(plainNamesBlock()).toContain(`${rule.id}: ${rule.guided.headline}`);

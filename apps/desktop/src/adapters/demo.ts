@@ -147,10 +147,10 @@ export const DEMO_LICENSE_PAYLOAD: LicensePayload = {
   tag: "deadbeef",
 };
 
-/** The rules `fail=` can force: 013 (the screen saver idle time) and 001 (the dev machine's unencrypted disk). */
-export type ForcedFailure = "TL-MAC-013" | "TL-MAC-001";
+/** The rules `fail=` can force: 013 (the screen saver idle time), 001 (the dev machine's unencrypted disk), 005 (SIP off) and 034 (Internet Sharing on). */
+export type ForcedFailure = "TL-MAC-013" | "TL-MAC-001" | "TL-MAC-005" | "TL-MAC-034";
 
-/** A fixture variant where the named rules fail; 013 gets a cheap failing shape, 001 takes the dev machine's disk section. */
+/** A fixture variant where the named rules fail; 013, 005 and 034 get a cheap failing shape, 001 takes the dev machine's disk section. */
 export function withForcedFailures(state: SystemState, fail: readonly RuleId[]): SystemState {
   let sections = state.sections;
   if (fail.includes("TL-MAC-013") && sections.screenLock.status === "ok") {
@@ -158,6 +158,12 @@ export function withForcedFailures(state: SystemState, fail: readonly RuleId[]):
   }
   if (fail.includes("TL-MAC-001") && sections.diskEncryption.status === "ok") {
     sections = { ...sections, diskEncryption: DEV_MACHINE.sections.diskEncryption };
+  }
+  if (fail.includes("TL-MAC-005") && sections.platformIntegrity.status === "ok") {
+    sections = { ...sections, platformIntegrity: { ...sections.platformIntegrity, data: { ...sections.platformIntegrity.data, systemProtectionEnabled: false } } };
+  }
+  if (fail.includes("TL-MAC-034") && sections.remoteAccess.status === "ok") {
+    sections = { ...sections, remoteAccess: { ...sections.remoteAccess, data: { ...sections.remoteAccess.data, internetSharing: true } } };
   }
   return sections === state.sections ? state : { ...state, sections };
 }

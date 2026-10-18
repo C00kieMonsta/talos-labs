@@ -25,7 +25,7 @@ describe("macOS catalog invariants", () => {
   });
 
   it("pins the catalog version and benchmark edition", () => {
-    expect(MACOS_CATALOG.version).toBe("0.3.0");
+    expect(MACOS_CATALOG.version).toBe("0.3.1");
     expect(MACOS_CATALOG.cisEdition).toBe("CIS Apple macOS 26 Tahoe Benchmark v1.0.0");
   });
 
@@ -130,6 +130,22 @@ describe("macOS catalog invariants", () => {
         for (const step of rule.fix.steps) {
           expect(step, `${rule.id} step names ${command.program}`).not.toMatch(program);
         }
+      }
+    }
+  });
+
+  it("every command step points at a step the list has, and no step spells out a block's program", () => {
+    const BLOCK_PROGRAM = /\b(ssh-keygen|ssh-add|csrutil|chmod|pwpolicy)\b/;
+    for (const rule of MACOS_CATALOG.rules) {
+      for (const command of rule.fix.commands) {
+        if (command.step !== undefined) {
+          expect(Number.isInteger(command.step), `${rule.id} ${command.program} step`).toBe(true);
+          expect(command.step, `${rule.id} ${command.program} step`).toBeGreaterThanOrEqual(1);
+          expect(command.step, `${rule.id} ${command.program} step`).toBeLessThanOrEqual(rule.fix.steps.length);
+        }
+      }
+      for (const step of rule.fix.steps) {
+        expect(step, rule.id).not.toMatch(BLOCK_PROGRAM);
       }
     }
   });

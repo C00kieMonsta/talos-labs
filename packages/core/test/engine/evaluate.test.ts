@@ -96,7 +96,7 @@ describe("evaluate on dev-machine", () => {
   it("fills the report header from the inputs", () => {
     expect(report.schemaVersion).toBe(1);
     expect(report.coreVersion).toBe(CORE_VERSION);
-    expect(report.catalogVersion).toBe("0.3.0");
+    expect(report.catalogVersion).toBe("0.3.1");
     expect(report.cisEdition).toBe("CIS Apple macOS 26 Tahoe Benchmark v1.0.0");
     expect(report.collectedAt).toBe(DEV_MACHINE.collectedAt);
     expect(report.scannedAt).toBe(ctxFor(DEV_MACHINE).now);

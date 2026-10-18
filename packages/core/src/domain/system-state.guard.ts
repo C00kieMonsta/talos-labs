@@ -234,6 +234,7 @@ const SECTION_CHECKS: Readonly<Record<(typeof SECTION_KEYS)[number], Check>> = {
       remoteManagement: nullable(serviceState),
       remoteAppleEvents: nullable(serviceState),
       internetSharing: tri,
+      internetSharingService: nullable(serviceState),
       airdrop: oneOf(AIRDROP_MODES, "AirdropMode"),
     }),
   ),

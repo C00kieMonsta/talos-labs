@@ -130,7 +130,7 @@ describe("FindingDetail lock overlay", () => {
 
   it("fills {path} in the rendered commands from path evidence in Developer mode", () => {
     renderDetail("TL-MAC-029", VALID, true);
-    const commands = Array.from(document.querySelectorAll(".command code")).map((c) => c.textContent);
+    const commands = Array.from(document.querySelectorAll("figure.code-block code.code-line")).map((c) => c.textContent);
     expect(commands.length).toBeGreaterThan(0);
     expect(commands.every((c) => c !== null && !c.includes("{path}"))).toBe(true);
     expect(commands.some((c) => c?.includes("/Users/alice/.ssh/id_ed25519"))).toBe(true);

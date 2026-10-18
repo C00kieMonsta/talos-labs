@@ -17,12 +17,12 @@ export const TL_MAC_034: Rule = {
   guided: {
     headline: "Your Mac is passing its internet on to others",
     why: "Anyone on your network could use that to get in.",
-    verb: "Show me where",
+    verb: "Turn it off",
     done: "Done. Your Mac keeps its internet to itself now.",
-    where: "Switch \"Internet Sharing\" off.",
+    where: null,
   },
   fix: {
-    summary: "Turn off Internet Sharing in the Sharing settings.",
+    summary: "Turn Internet Sharing off.",
     settingsPath: ["System Settings", "General", "Sharing", "Internet Sharing"],
     settingsPane: "sharing",
     commands: [],
@@ -31,16 +31,21 @@ export const TL_MAC_034: Rule = {
     effort: "two_minutes",
     sideEffects: "none",
     apply: {
-      kind: "deep_link",
-      pane: "sharing",
-      watch: ["remoteAccess"],
-      watchEvery: 3,
-      reveal: null,
+      kind: "in_app",
+      choice: "none",
+      passphrase: false,
+      needsPassword: true,
+      recheck: ["remoteAccess"],
+      confirmTitle: "Keep its internet to itself?",
+      confirmVerb: "Turn it off",
+      confirmNote: null,
+      reversible: "You can turn it back on in System Settings > General > Sharing > Internet Sharing.",
     },
   },
   evaluate(state) {
     const data = section(state, "remoteAccess");
     const evidence = [ev.tri("internetSharing", "Internet Sharing on", data.internetSharing)];
-    return data.internetSharing === true ? fail(evidence) : pass(evidence);
+    const serviceLoaded = data.internetSharingService?.serviceLoaded === true;
+    return data.internetSharing === true || serviceLoaded ? fail(evidence) : pass(evidence);
   },
 };

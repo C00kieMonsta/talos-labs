@@ -48,12 +48,23 @@ describeRule(TL_MAC_029, [
 ]);
 
 describe("TL-MAC-029 fix commands keep the key format", () => {
-  it("has one command per path evidence key; only the PEM and PKCS8 ones pass -m", () => {
-    const byKey = new Map(TL_MAC_029.fix.commands.map((command) => [command.appliesTo, command.args]));
+  it("has one Step 1 line per path evidence key; only the PEM and PKCS8 ones pass -m", () => {
+    const keygen = TL_MAC_029.fix.commands.filter((command) => command.program === "ssh-keygen");
+    const byKey = new Map(keygen.map((command) => [command.appliesTo, command.args]));
     expect([...byKey.keys()]).toEqual(["keyPath", "pemKeyPath", "pkcs8KeyPath"]);
     expect(byKey.get("keyPath")).toEqual(["-p", "-f", "{path}"]);
     expect(byKey.get("pemKeyPath")).toEqual(["-p", "-m", "PEM", "-f", "{path}"]);
     expect(byKey.get("pkcs8KeyPath")).toEqual(["-p", "-m", "PKCS8", "-f", "{path}"]);
+    for (const command of keygen) expect(command).toMatchObject({ step: 1, interactive: true, needsAdmin: false });
+  });
+
+  it("has one Step 3 keychain line per path evidence key, not interactive", () => {
+    const add = TL_MAC_029.fix.commands.filter((command) => command.program === "ssh-add");
+    expect(add.map((command) => command.appliesTo)).toEqual(["keyPath", "pemKeyPath", "pkcs8KeyPath"]);
+    for (const command of add) expect(command).toEqual({ program: "ssh-add", args: ["--apple-use-keychain", "{path}"], needsAdmin: false, interactive: false, appliesTo: command.appliesTo, step: 3 });
+    expect(TL_MAC_029.fix.steps).toHaveLength(3);
+    expect(TL_MAC_029.fix.steps[0]).toMatch(/line under Step 1/);
+    expect(TL_MAC_029.fix.steps[2]).toMatch(/line under Step 3/);
   });
 
   it("puts the dev machine's .pem under pemKeyPath and the OpenSSH key under keyPath", () => {

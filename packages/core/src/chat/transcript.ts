@@ -29,6 +29,7 @@ export interface ChatCard {
 const CARD_KIND_FOR: Readonly<Record<IntentKind, ChatCardKind | null>> = {
   fix_rule: "fix",
   fix_batch: "batch",
+  fix_recipe: "batch",
   show_where: "show",
   explain_rule: "explain",
   open_details: "details",

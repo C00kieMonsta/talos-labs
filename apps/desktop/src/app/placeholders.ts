@@ -4,6 +4,8 @@ export interface RenderedCommand {
   readonly text: string;
   readonly needsAdmin: boolean;
   readonly interactive: boolean;
+  /** The 1-based step the line sits under; null means after the list. */
+  readonly step: number | null;
 }
 
 const PLACEHOLDER = "{path}";
@@ -30,6 +32,7 @@ export function renderCommand(command: FixCommand, evidence: readonly Evidence[]
         text: join(command.program, command.args, command.needsAdmin),
         needsAdmin: command.needsAdmin,
         interactive: command.interactive,
+        step: command.step ?? null,
       },
     ];
   }
@@ -46,6 +49,7 @@ export function renderCommand(command: FixCommand, evidence: readonly Evidence[]
     ),
     needsAdmin: command.needsAdmin,
     interactive: command.interactive,
+    step: command.step ?? null,
   }));
 }
 

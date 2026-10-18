@@ -16,6 +16,7 @@ import {
 import { ALLOWED_LIST_FOR, type Allowed } from "../chat/allowed";
 import type { ChatResult } from "../chat/input";
 import { INTENT_KINDS, INTENT_KINDS_WITHOUT_RULE, REMIND_WHENS, type ChatIntent, type IntentKind, type RemindWhen } from "../chat/intents";
+import { RECIPE_LIMITS } from "../chat/recipe";
 import { CHAT_LIMITS } from "./limits";
 import { claimsAction, claimsAppIdentity, containsDayNumbers, containsMachineText, containsReassurance } from "./prose";
 import { hasBannedGuidedWord } from "../guided/words";
@@ -198,10 +199,13 @@ export function validateChat(raw: unknown, report: KnownRules, allowed: Allowed,
       seen.add(key);
       kept.push(intent);
     }
-    const batchKept = kept.some((intent) => intent.kind === "fix_batch");
+    // A kept recipe owns its ids: the batch and any fix_rule naming one of them go; a kept batch owns allowed.batch as before.
+    const recipeIds = new Set<string>(kept.find((intent) => intent.kind === "fix_recipe")?.ruleIds ?? []);
+    const batchKept = kept.some((intent) => intent.kind === "fix_batch") && recipeIds.size === 0;
     const batchIds = new Set<string>(allowed.batch);
     const intents = kept
-      .filter((intent) => !(batchKept && intent.kind === "fix_rule" && intent.ruleId !== null && batchIds.has(intent.ruleId)))
+      .filter((intent) => !(recipeIds.size > 0 && intent.kind === "fix_batch"))
+      .filter((intent) => !(intent.kind === "fix_rule" && intent.ruleId !== null && (recipeIds.has(intent.ruleId) || (batchKept && batchIds.has(intent.ruleId)))))
       .slice(0, CHAT_LIMITS.maxIntents);
     return { reply, relatedRuleIds, outsideScope, intents, locked: [...new Set(lockedOut)] };
   });
@@ -258,7 +262,7 @@ function readRelated(value: unknown, known: ReadonlySet<string>, allowed: Allowe
 }
 
 /** Kinds kept at most once per reply, whatever ids they carry. */
-const ONE_EACH: readonly IntentKind[] = ["fix_batch", "show_list", "rescan", "change_ai", "open_watch", "investigate", "close_watch", "write_up"];
+const ONE_EACH: readonly IntentKind[] = ["fix_batch", "fix_recipe", "show_list", "rescan", "change_ai", "open_watch", "investigate", "close_watch", "write_up"];
 
 /** One intent entry, or null when dropped. A locked fix, show or explain id lands in lockedOut instead. */
 function readIntent(entry: unknown, known: ReadonlySet<string>, allowed: Allowed, locked: ReadonlySet<string>, lockedOut: RuleId[]): ChatIntent | null {
@@ -267,6 +271,7 @@ function readIntent(entry: unknown, known: ReadonlySet<string>, allowed: Allowed
   if (typeof kind !== "string" || !INTENT_KINDS.includes(kind as IntentKind) || !allowed.kinds.includes(kind as IntentKind)) return null;
   const intentKind = kind as IntentKind;
   if (intentKind === "investigate") return readInvestigate(entry, known, allowed);
+  if (intentKind === "fix_recipe") return readRecipe(entry, known, allowed, locked, lockedOut);
   if (INTENT_KINDS_WITHOUT_RULE.includes(intentKind)) {
     if (intentKind === "fix_batch" && allowed.batch.length === 0) return null;
     return { kind: intentKind, ruleId: null, signalId: null, when: null };
@@ -286,6 +291,30 @@ function readIntent(entry: unknown, known: ReadonlySet<string>, allowed: Allowed
     return { kind: intentKind, ruleId: id, signalId: null, when: when as RemindWhen };
   }
   return { kind: intentKind, ruleId: id, signalId: null, when: null };
+}
+
+/**
+ * The recipe's ids, per entry: a safe id in the report that is in allowed.batch or allowed.fix is kept (an allowed.fix id with a choice or a
+ * passphrase becomes a later entry of the document, a choice-free one joins), a locked id lands in lockedOut, a duplicate and anything else drops;
+ * at most RECIPE_LIMITS.maxRun kept; an empty list drops the intent.
+ */
+function readRecipe(entry: Record<string, unknown>, known: ReadonlySet<string>, allowed: Allowed, locked: ReadonlySet<string>, lockedOut: RuleId[]): ChatIntent | null {
+  const raw = entry["ruleIds"];
+  if (!Array.isArray(raw)) return null;
+  const ruleIds: RuleId[] = [];
+  for (const value of raw) {
+    if (ruleIds.length >= RECIPE_LIMITS.maxRun) break;
+    if (typeof value !== "string" || !SAFE_STRING_PATTERN.test(value) || !known.has(value)) continue;
+    const id = value as RuleId;
+    if (ruleIds.includes(id)) continue;
+    if (locked.has(id)) {
+      lockedOut.push(id);
+      continue;
+    }
+    if (allowed.batch.includes(id) || allowed.fix.includes(id)) ruleIds.push(id);
+  }
+  if (ruleIds.length === 0) return null;
+  return { kind: "fix_recipe", ruleId: null, signalId: null, when: null, ruleIds };
 }
 
 /** A signal in allowed.investigate (membership only, never SAFE_STRING_PATTERN), else a rule in allowed.details, else dropped. */

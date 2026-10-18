@@ -406,17 +406,17 @@ exports[`packages/core/fixtures/fix-catalog.json > matches the snapshot 1`] = `
     ],
   },
   {
-    "batchable": false,
-    "choice": null,
-    "kind": "deep_link",
+    "batchable": true,
+    "choice": "none",
+    "kind": "in_app",
     "needsPassword": false,
-    "pane": "airdrop",
+    "pane": null,
     "passphrase": false,
-    "recheck": [],
-    "ruleId": "TL-MAC-032",
-    "watch": [
+    "recheck": [
       "remoteAccess",
     ],
+    "ruleId": "TL-MAC-032",
+    "watch": [],
   },
   {
     "batchable": true,
@@ -433,17 +433,17 @@ exports[`packages/core/fixtures/fix-catalog.json > matches the snapshot 1`] = `
     "watch": [],
   },
   {
-    "batchable": false,
-    "choice": null,
-    "kind": "deep_link",
-    "needsPassword": false,
-    "pane": "sharing",
+    "batchable": true,
+    "choice": "none",
+    "kind": "in_app",
+    "needsPassword": true,
+    "pane": null,
     "passphrase": false,
-    "recheck": [],
-    "ruleId": "TL-MAC-034",
-    "watch": [
+    "recheck": [
       "remoteAccess",
     ],
+    "ruleId": "TL-MAC-034",
+    "watch": [],
   },
   {
     "batchable": false,

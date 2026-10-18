@@ -80,7 +80,11 @@ export const PERMISSION_TITLES: Readonly<Record<PermissionKind, string>> = {
   automation: "Automation",
 };
 /** Under the Full Disk Access row when the binary runs outside an app bundle (pnpm tauri dev). */
-export const DEV_BUILD_FDA_COPY = "This is a development build, so it is not in the list. Press the + button and add the app that launched it (your terminal or editor), or build the app bundle.";
+export const DEV_BUILD_FDA_COPY = "This is a test build, so it is not listed.";
+/** Expert-shell follow-up to the test-build line; the guided step never shows it. */
+const DEV_BUILD_FDA_HOW = "Build the app (pnpm desktop:app) and switch Talos Labs on, or add the app that launched it with +.";
+/** Under the Full Disk Access row when the bundle asks, so nobody looks for a row by another name. */
+const BUNDLED_FDA_COPY = "Listed as Talos Labs.";
 
 const CLAUDE_MODEL = /^claude-[a-z0-9-]+$/;
 const OLLAMA_MODEL = /^[a-z0-9._:-]+$/;
@@ -240,7 +244,13 @@ function PermissionsSection({ capabilities, onPermission }: Pick<SettingsProps, 
               <span className="setting-text">
                 <strong>{PERMISSION_TITLES[kind]}</strong>
                 <small data-status={status ?? "checking"}>{status === null ? "Checking" : PERMISSION_STATUS_LABELS[status]}</small>
-                {kind === "full_disk_access" && capabilities?.bundled === false && status !== "granted" && <small>{DEV_BUILD_FDA_COPY}</small>}
+                {kind === "full_disk_access" && capabilities?.bundled === false && status !== "granted" && (
+                  <>
+                    <small>{DEV_BUILD_FDA_COPY}</small>
+                    <small>{DEV_BUILD_FDA_HOW}</small>
+                  </>
+                )}
+                {kind === "full_disk_access" && capabilities?.bundled === true && status !== "granted" && <small>{BUNDLED_FDA_COPY}</small>}
               </span>
               {status !== null && action !== null && (
                 <button type="button" className="toolbar-button" onClick={() => onPermission(kind, status)}>
@@ -454,7 +464,6 @@ function DeveloperSection({ guided, providerInfo }: Pick<SettingsProps, "guided"
       <Switch label="Developer mode" checked={developer.enabled} onChange={setEnabled} />
       {developer.enabled && (
         <div className="subsection">
-          <Switch label="Show Terminal commands next to fixes" checked={developer.showCommands} onChange={(showCommands) => setDeveloper({ showCommands })} />
           <Switch label="Show the plan expanded in fix sheets" checked={developer.showPlanExpanded} onChange={(showPlanExpanded) => setDeveloper({ showPlanExpanded })} />
           <fieldset>
             <legend>Provider</legend>

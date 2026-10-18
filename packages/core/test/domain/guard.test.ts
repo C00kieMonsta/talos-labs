@@ -74,6 +74,8 @@ describe("assertSystemState", () => {
     bad((s) => (s["sections"]["remoteAccess"]["data"]["remoteManagement"] = {}), "$.sections.remoteAccess.data.remoteManagement.serviceLoaded");
     bad((s) => (s["sections"]["remoteAccess"]["data"]["remoteAppleEvents"] = {}), "$.sections.remoteAccess.data.remoteAppleEvents.serviceLoaded");
     bad((s) => (s["sections"]["remoteAccess"]["data"]["internetSharing"] = "maybe"), "$.sections.remoteAccess.data.internetSharing");
+    bad((s) => (s["sections"]["remoteAccess"]["data"]["internetSharingService"] = {}), "$.sections.remoteAccess.data.internetSharingService.serviceLoaded");
+    bad((s) => delete s["sections"]["remoteAccess"]["data"]["internetSharingService"], "$.sections.remoteAccess.data.internetSharingService: missing");
     bad((s) => (s["sections"]["remoteAccess"]["data"]["airdrop"] = "Everyone"), "$.sections.remoteAccess.data.airdrop");
     bad((s) => delete s["sections"]["remoteAccess"]["data"]["airdrop"], "$.sections.remoteAccess.data.airdrop: missing");
     bad((s) => delete s["sections"]["platformIntegrity"]["data"]["apps"], "$.sections.platformIntegrity.data.apps: missing");

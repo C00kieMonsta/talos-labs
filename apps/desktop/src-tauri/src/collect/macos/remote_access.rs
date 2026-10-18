@@ -26,6 +26,8 @@ pub const REMOTE_MANAGEMENT_FILE: &str =
     "/Library/Application Support/Apple/Remote Desktop/RemoteManagement.launchd";
 /// Internet Sharing: `Enabled` under the `NAT` dictionary; the domain is absent until it was ever used.
 pub const NAT_DOMAIN: &str = "/Library/Preferences/SystemConfiguration/com.apple.nat";
+/// Internet Sharing's daemon, read with `launchctl print system/<label>`.
+pub const NETWORK_SHARING_LABEL: &str = "com.apple.NetworkSharing";
 pub const SHARINGD_DOMAIN: &str = "com.apple.sharingd";
 pub const DISCOVERABLE_MODE_KEY: &str = "DiscoverableMode";
 
@@ -121,6 +123,22 @@ fn nat_enabled(text: &str) -> Option<bool> {
     None
 }
 
+/// `launchctl print system/<label>`: a service block gives true; "Could not find service" gives
+/// false; anything else (a tool failure, an empty dump) gives None.
+pub fn parse_launchctl_print(stdout: &str, stderr: &str, exit_code: Option<i32>) -> Option<bool> {
+    let loaded = stdout
+        .lines()
+        .map(str::trim)
+        .any(|line| line.starts_with("state = ") || line.ends_with(" = {"));
+    if exit_code == Some(0) && loaded {
+        return Some(true);
+    }
+    if exit_code.is_some_and(|code| code != 0) && stderr.contains("Could not find service") {
+        return Some(false);
+    }
+    None
+}
+
 /// `defaults read com.apple.sharingd DiscoverableMode`: the three words, else `Unset`.
 pub fn parse_airdrop(value: Option<&str>) -> AirdropMode {
     match value.map(str::trim) {
@@ -150,6 +168,14 @@ fn inner(shared: &Shared) -> Result<RemoteAccess, Fail> {
     let overrides = parse_print_disabled(&out.stdout);
     let nat = defaults::read_domain(NAT_DOMAIN, "nat", cancel)?;
     let airdrop = defaults::read_key(SHARINGD_DOMAIN, DISCOVERABLE_MODE_KEY, "sharingd", cancel)?;
+    // A failed read gives a null field, not a failed section.
+    let sharing_service = run(
+        Bin::Launchctl,
+        &["print", &format!("system/{NETWORK_SHARING_LABEL}")],
+        cancel,
+    )
+    .ok()
+    .and_then(|out| parse_launchctl_print(&out.stdout, &out.stderr, out.exit_code));
     Ok(RemoteAccess {
         ssh: ServiceState {
             service_loaded: service_loaded(overrides.as_ref(), SSHD_LABEL),
@@ -168,6 +194,10 @@ fn inner(shared: &Shared) -> Result<RemoteAccess, Fail> {
             listening_port: non_loopback_port(listeners, &[AE_SERVER_PORT]),
         }),
         internet_sharing: parse_internet_sharing(nat.as_deref()),
+        internet_sharing_service: Some(ServiceState {
+            service_loaded: sharing_service,
+            listening_port: None,
+        }),
         airdrop: parse_airdrop(airdrop.as_deref()),
     })
 }
@@ -266,6 +296,21 @@ mod tests {
         );
         assert_eq!(parse_airdrop(Some("Friends")), AirdropMode::Unset);
         assert_eq!(parse_airdrop(Some("")), AirdropMode::Unset);
+    }
+
+    #[test]
+    fn launchctl_print_reads_loaded_missing_and_junk() {
+        let loaded = "system/com.apple.NetworkSharing = {\n\tactive count = 0\n\tpath = /System/Library/LaunchDaemons/com.apple.NetworkSharing.plist\n\tstate = not running\n\n\tprogram = /usr/libexec/InternetSharing\n}\n";
+        assert_eq!(parse_launchctl_print(loaded, "", Some(0)), Some(true));
+        let missing = "Could not find service \"com.apple.NetworkSharing\" in domain for system\n";
+        assert_eq!(parse_launchctl_print("", missing, Some(113)), Some(false));
+        assert_eq!(parse_launchctl_print("", "", Some(0)), None, "empty dump");
+        assert_eq!(parse_launchctl_print("", "Bad request.\n", Some(1)), None);
+        assert_eq!(
+            parse_launchctl_print(loaded, "", None),
+            None,
+            "no exit code"
+        );
     }
 
     #[test]

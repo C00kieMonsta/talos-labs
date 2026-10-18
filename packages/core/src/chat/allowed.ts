@@ -55,6 +55,11 @@ function unique<T>(ids: readonly T[]): T[] {
   return [...new Set(ids)];
 }
 
+/** Ids whose rule passes now, so a recipe run on 3 of 5 leaves allowed.batch with 2 before any plan rebuild. */
+function passingRuleIds(report: ScanReport): RuleId[] {
+  return report.results.filter((result) => result.status === "pass").map((result) => result.ruleId);
+}
+
 function stepRuleIds(step: GuidedStep): readonly RuleId[] {
   switch (step.kind) {
     case "batch":
@@ -72,8 +77,8 @@ function stepRuleIds(step: GuidedStep): readonly RuleId[] {
 export function buildAllowed(source: AllowedSource, portsReady: boolean = WATCH_AGENT_PORTS_READY): Allowed {
   const { plan, report, scanReady, watchEnabled, memory } = source;
   const done = new Set(source.doneStepIds);
-  // Nothing accepted, snoozed or left alone may reach an action list, whatever the steps say.
-  const barred = new Set<RuleId>([...plan.accepted, ...plan.later, ...plan.leftAlone]);
+  // Nothing accepted, snoozed, left alone or passing in the held report may reach an action list, whatever the steps say.
+  const barred = new Set<RuleId>([...plan.accepted, ...plan.later, ...plan.leftAlone, ...passingRuleIds(report)]);
   const undone = plan.steps.filter((step) => !done.has(step.id) && (step.kind === "batch" || step.kind === "fix" || step.kind === "show"));
   const idsOf = (kind: GuidedStep["kind"]): RuleId[] =>
     unique(undone.filter((step) => step.kind === kind).flatMap(stepRuleIds).filter((id) => !barred.has(id)));
@@ -82,7 +87,7 @@ export function buildAllowed(source: AllowedSource, portsReady: boolean = WATCH_
   const snooze = explain.filter((id) => (memory.laterCount[id] ?? 0) < LATER_ASK_COUNT);
   const watchAgent = portsReady && watchEnabled;
   const kinds: IntentKind[] = [];
-  if (scanReady) kinds.push("fix_rule", "fix_batch", "show_where");
+  if (scanReady) kinds.push("fix_rule", "fix_batch", "fix_recipe", "show_where");
   kinds.push(...ALWAYS_KINDS);
   if (watchEnabled) kinds.push("open_watch");
   if (watchAgent) kinds.push("investigate");
@@ -145,11 +150,13 @@ export function cardsFromRelated(relatedRuleIds: readonly RuleId[], allowed: All
 
 /**
  * True when the intent's kind is in allowed.kinds and its id is still in its list; the batch needs a non-empty
- * allowed.batch; investigate needs its signal in allowed.investigate or its rule in allowed.details.
+ * allowed.batch; a recipe needs one of its ids still in allowed.batch; investigate needs its signal in
+ * allowed.investigate or its rule in allowed.details.
  */
 export function stillAllowed(intent: ChatIntent, allowed: Allowed): boolean {
   if (!allowed.kinds.includes(intent.kind)) return false;
   if (intent.kind === "fix_batch") return allowed.batch.length > 0;
+  if (intent.kind === "fix_recipe") return (intent.ruleIds ?? []).some((id) => allowed.batch.includes(id));
   if (intent.kind === "investigate") {
     if (typeof intent.signalId === "string") return allowed.investigate.includes(intent.signalId);
     return intent.ruleId !== null && allowed.details.includes(intent.ruleId);

@@ -3,6 +3,7 @@ import type { RuleId } from "../../src/domain/finding";
 import type { ScanReport } from "../../src/domain/report";
 import { evaluate } from "../../src/engine/evaluate";
 import { WATCH_AGENT_PORTS_READY, buildAllowed, type Allowed } from "../../src/chat/allowed";
+import { RECIPE_LIMITS } from "../../src/chat/recipe";
 import { validateChat, validateChatAnswer } from "../../src/explainer/validate";
 import { DEV_MACHINE } from "../../src/fixtures/dev-machine";
 import { EMPTY_GUIDED_MEMORY } from "../../src/guided/memory";
@@ -21,14 +22,14 @@ const WATCH_ITEMS = ["sig.persistence_new", "sig.persistence_in_temp_or_hidden"]
 /** The validator fills both agent fields on every kept intent. */
 const N = { signalId: null, when: null };
 
-function allowedFor(report: ScanReport, licensed: boolean, portsReady = WATCH_AGENT_PORTS_READY): { allowed: Allowed; locked: readonly RuleId[] } {
+function allowedFor(report: ScanReport, licensed: boolean, portsReady = WATCH_AGENT_PORTS_READY, profile: ExplainerProfile = PROFILE): { allowed: Allowed; locked: readonly RuleId[] } {
   const gate: GuidedGate = { freeFixes: freeFixRuleIds(report), licensed };
-  const plan = buildGuidedPlan(report, gate, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+  const plan = buildGuidedPlan(report, gate, profile, EMPTY_GUIDED_MEMORY, NOW);
   const allowed = buildAllowed({ plan, report, gate, scanReady: true, watchEnabled: true, memory: EMPTY_GUIDED_MEMORY, doneStepIds: [], watchItems: WATCH_ITEMS }, portsReady);
   return { allowed, locked: licensed ? [] : plan.locked };
 }
 
-// Licensed: batch 002/003/011, fix 022, show 026/001/010. Unlicensed: fix 002, show 001/010; locked 003/011/022/026.
+// Licensed: batch 002/032/003/011, fix 022, show 026/001/010. Unlicensed: fix 002, show 001/010; locked 003/011/022/026/032.
 const LICENSED = allowedFor(DEV, true);
 const FREE = allowedFor(DEV, false);
 const READY = allowedFor(DEV, true, true);
@@ -146,6 +147,98 @@ describe("validateChat intents", () => {
       { kind: "snooze_rule", ruleId: "TL-MAC-022", ...N },
       { kind: "show_list", ruleId: null, ...N },
     ]);
+  });
+});
+
+describe("validateChat fix_recipe (DESIGN-ITERATION-5 section 8)", () => {
+  const recipe = (ruleIds: unknown) => ({ kind: "fix_recipe", ruleId: null, signalId: null, when: null, ruleIds });
+  const intentsOf = (intents: unknown, allowed: Allowed = LICENSED.allowed, locked: readonly RuleId[] = LICENSED.locked) => {
+    const result = validateChat({ ...good, intents }, DEV, allowed, locked);
+    return result.ok ? result.value.intents : "rejected";
+  };
+
+  it("is kept only when the scan is ready, so fix_recipe is in allowed.kinds", () => {
+    expect(LICENSED.allowed.kinds).toContain("fix_recipe");
+    expect(intentsOf([recipe(["TL-MAC-002"])])).toEqual([{ kind: "fix_recipe", ruleId: null, ...N, ruleIds: ["TL-MAC-002"] }]);
+    const gate: GuidedGate = { freeFixes: freeFixRuleIds(DEV), licensed: true };
+    const plan = buildGuidedPlan(DEV, gate, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    const notReady = buildAllowed({ plan, report: DEV, gate, scanReady: false, watchEnabled: true, memory: EMPTY_GUIDED_MEMORY, doneStepIds: [], watchItems: WATCH_ITEMS });
+    expect(notReady.kinds).not.toContain("fix_recipe");
+    expect(intentsOf([recipe(["TL-MAC-002"])], notReady)).toEqual([]);
+  });
+
+  it("drops per entry every id outside allowed.batch and allowed.fix: a show id, a left-alone id, an unknown id, an injection, a non-string; never the reply", () => {
+    const result = validateChat({ ...good, intents: [recipe(["TL-MAC-001", "TL-MAC-014", "TL-MAC-999", INJECT, 7, "/Users/alice", "TL-MAC-003", "TL-MAC-002"])] }, DEV, LICENSED.allowed, []);
+    expect(result.ok && result.value.intents).toEqual([{ kind: "fix_recipe", ruleId: null, ...N, ruleIds: ["TL-MAC-003", "TL-MAC-002"] }]);
+    expect(result.ok && result.value.reply).toBe(good.reply);
+    expect(result.ok && result.value.locked).toEqual([]);
+  });
+
+  it("an allowed.fix id with a choice (022) or a passphrase (029) is kept on the intent; the document sorts it into later with the row's reason", () => {
+    const high = allowedFor(DEV, true, WATCH_AGENT_PORTS_READY, { ...PROFILE, technical: "high" });
+    expect(high.allowed.fix).toEqual(["TL-MAC-022", "TL-MAC-029"]);
+    expect(intentsOf([recipe(["TL-MAC-022", "TL-MAC-029", "TL-MAC-002"])], high.allowed)).toEqual([{ kind: "fix_recipe", ruleId: null, ...N, ruleIds: ["TL-MAC-022", "TL-MAC-029", "TL-MAC-002"] }]);
+    // Under the low profile 029 is a technical row in no list, so it drops.
+    expect(intentsOf([recipe(["TL-MAC-029", "TL-MAC-022"])])).toEqual([{ kind: "fix_recipe", ruleId: null, ...N, ruleIds: ["TL-MAC-022"] }]);
+  });
+
+  it("a choice-free single fix id (the unlicensed dev machine's 002) joins the recipe", () => {
+    expect(FREE.allowed.batch).toEqual([]);
+    expect(FREE.allowed.fix).toEqual(["TL-MAC-002"]);
+    expect(intentsOf([recipe(["TL-MAC-002"])], FREE.allowed, FREE.locked)).toEqual([{ kind: "fix_recipe", ruleId: null, ...N, ruleIds: ["TL-MAC-002"] }]);
+  });
+
+  it("moves locked ids into locked and keeps the rest; a recipe of locked ids alone drops", () => {
+    const result = validateChat({ ...good, intents: [recipe(["TL-MAC-003", "TL-MAC-022", "TL-MAC-002", "TL-MAC-003"])] }, DEV, FREE.allowed, FREE.locked);
+    expect(result.ok && result.value.intents).toEqual([{ kind: "fix_recipe", ruleId: null, ...N, ruleIds: ["TL-MAC-002"] }]);
+    expect(result.ok && result.value.locked).toEqual(["TL-MAC-003", "TL-MAC-022"]);
+    const onlyLocked = validateChat({ ...good, intents: [recipe(["TL-MAC-003", "TL-MAC-011"])] }, DEV, FREE.allowed, FREE.locked);
+    expect(onlyLocked.ok && onlyLocked.value.intents).toEqual([]);
+    expect(onlyLocked.ok && onlyLocked.value.locked).toEqual(["TL-MAC-003", "TL-MAC-011"]);
+  });
+
+  it("collapses duplicates and keeps the model's order", () => {
+    expect(intentsOf([recipe(["TL-MAC-011", "TL-MAC-002", "TL-MAC-011", "TL-MAC-002", "TL-MAC-003"])])).toEqual([{ kind: "fix_recipe", ruleId: null, ...N, ruleIds: ["TL-MAC-011", "TL-MAC-002", "TL-MAC-003"] }]);
+  });
+
+  it("keeps sixteen ids at most", () => {
+    const ids = DEV.results.slice(0, 20).map((r) => r.ruleId);
+    const wide: Allowed = { ...LICENSED.allowed, batch: ids };
+    expect(ids).toHaveLength(20);
+    const out = intentsOf([recipe(ids)], wide);
+    expect(out !== "rejected" && out[0]?.ruleIds).toEqual(ids.slice(0, 16));
+    expect(out !== "rejected" && out[0]?.ruleIds).toHaveLength(RECIPE_LIMITS.maxRun);
+  });
+
+  it("drops a list that is not an array, an empty list, a list that empties, and a second recipe", () => {
+    expect(intentsOf([recipe(null)])).toEqual([]);
+    expect(intentsOf([recipe("TL-MAC-002")])).toEqual([]);
+    expect(intentsOf([{ kind: "fix_recipe", ruleId: "TL-MAC-002", signalId: null, when: null }])).toEqual([]);
+    expect(intentsOf([recipe([])])).toEqual([]);
+    expect(intentsOf([recipe(["TL-MAC-001", "TL-MAC-999"])])).toEqual([]);
+    expect(intentsOf([recipe(["TL-MAC-002"]), recipe(["TL-MAC-003"])])).toEqual([{ kind: "fix_recipe", ruleId: null, ...N, ruleIds: ["TL-MAC-002"] }]);
+  });
+
+  it("a kept recipe drops fix_batch and any fix_rule naming one of its ids; a fix_rule outside it stays", () => {
+    // 002 is in allowed.batch, so fix_rule 002 would drop on its own list; the single-fix case below is the one the recipe rule decides.
+    const intents = [{ kind: "fix_rule", ruleId: "TL-MAC-002" }, recipe(["TL-MAC-002", "TL-MAC-003"]), { kind: "fix_batch", ruleId: null }, { kind: "fix_rule", ruleId: "TL-MAC-022" }];
+    expect(intentsOf(intents)).toEqual([
+      { kind: "fix_recipe", ruleId: null, ...N, ruleIds: ["TL-MAC-002", "TL-MAC-003"] },
+      { kind: "fix_rule", ruleId: "TL-MAC-022", ...N },
+    ]);
+    const withFix = [{ kind: "fix_rule", ruleId: "TL-MAC-022" }, recipe(["TL-MAC-022", "TL-MAC-003"])];
+    expect(intentsOf(withFix)).toEqual([{ kind: "fix_recipe", ruleId: null, ...N, ruleIds: ["TL-MAC-022", "TL-MAC-003"] }]);
+    // A dropped recipe leaves the batch rule as it was: the batch owns allowed.batch.
+    const noRecipe = [{ kind: "fix_rule", ruleId: "TL-MAC-002" }, recipe(["TL-MAC-999"]), { kind: "fix_batch", ruleId: null }, { kind: "fix_rule", ruleId: "TL-MAC-022" }];
+    expect(intentsOf(noRecipe)).toEqual([
+      { kind: "fix_batch", ruleId: null, ...N },
+      { kind: "fix_rule", ruleId: "TL-MAC-022", ...N },
+    ]);
+  });
+
+  it("the other kinds never carry ruleIds, whatever the model sent", () => {
+    expect(intentsOf([{ kind: "fix_batch", ruleId: null, signalId: null, when: null, ruleIds: ["TL-MAC-002"] }])).toEqual([{ kind: "fix_batch", ruleId: null, ...N }]);
+    expect(intentsOf([{ kind: "fix_rule", ruleId: "TL-MAC-022", signalId: null, when: null, ruleIds: ["TL-MAC-002"] }])).toEqual([{ kind: "fix_rule", ruleId: "TL-MAC-022", ...N }]);
   });
 });
 

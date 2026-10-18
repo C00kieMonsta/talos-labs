@@ -6,6 +6,7 @@ import { SIDE_EFFECT_LABELS } from "../app/labels";
 import type { DeveloperSettings } from "../settings";
 import type { SingleFixingState } from "../scan/machine";
 import { useApp } from "../app/context";
+import { CodeBlock } from "./CodeBlock";
 import { choiceFor, pathChoices } from "./FixCard";
 import { Icon } from "./Icon";
 import { PassphraseForm } from "./PassphraseSheet";
@@ -16,7 +17,6 @@ import {
   NO_PASSWORD_SENTENCE,
   PASSWORD_SENTENCE,
   RESTART_SENTENCE,
-  SSH_ADD_NOTE,
   doneLabel,
   fixErrorCopy,
   recheckCopy,
@@ -118,13 +118,10 @@ export function FixSheet(props: FixSheetProps) {
     const result = fixing.result ?? "pass";
     if (result === "pass") {
       body = (
-        <>
-          <p className="sheet-result" role="status" tabIndex={-1} autoFocus>
-            <Icon icon={ICONS.check} size={20} />
-            <span>{doneLabel(plan.ruleId, finding.title, finding.points)}</span>
-          </p>
-          {plan.ruleId === "TL-MAC-029" && <p className="muted small">{SSH_ADD_NOTE}</p>}
-        </>
+        <p className="sheet-result" role="status" tabIndex={-1} autoFocus>
+          <Icon icon={ICONS.check} size={20} />
+          <span>{doneLabel(plan.ruleId, finding.title, finding.points)}</span>
+        </p>
       );
       actions = (
         <button type="button" className="button button-primary" onClick={onClose} autoFocus>
@@ -190,14 +187,7 @@ function Confirm({
       {previous !== null && <p className="muted">{previous}</p>}
       <details className="fix-plan" open={developer.showPlanExpanded && developer.enabled}>
         <summary>What will run</summary>
-        <ul className="command-list">
-          {plan.lines.map((line, index) => (
-            <li key={index} className="command">
-              <code className="mono">{line.text}</code>
-              {line.privilege === "admin" && <span className="muted small command-note">as administrator</span>}
-            </li>
-          ))}
-        </ul>
+        <CodeBlock lines={plan.lines.map((line) => ({ text: line.text, privilege: line.privilege }))} copy={false} />
       </details>
       <p className="muted small">
         Side effects: {sideEffects === "none" ? "none" : SIDE_EFFECT_LABELS[sideEffects].toLowerCase()}. {reversible}

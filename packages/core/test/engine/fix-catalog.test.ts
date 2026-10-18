@@ -95,11 +95,13 @@ describe("FixApply catalog invariants", () => {
 });
 
 describe("batchable", () => {
-  it("is true for the 14 in_app rules with no choice or secret and false for 022 and 029", () => {
+  it("is true for the 16 in_app rules with no choice or secret and false for 022 and 029", () => {
     const batchable = fixCatalogEntries(MACOS_CATALOG)
       .filter((entry) => entry.batchable)
       .map((entry) => entry.ruleId);
-    expect(batchable).toHaveLength(14);
+    expect(batchable).toHaveLength(16);
+    expect(batchable).toContain("TL-MAC-032");
+    expect(batchable).toContain("TL-MAC-034");
     expect(batchable).not.toContain("TL-MAC-022");
     expect(batchable).not.toContain("TL-MAC-029");
     expect(batchable).toContain("TL-MAC-030");

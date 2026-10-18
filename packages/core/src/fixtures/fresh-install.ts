@@ -91,6 +91,7 @@ export const FRESH_INSTALL: SystemState = {
         remoteManagement: { serviceLoaded: false, listeningPort: null },
         remoteAppleEvents: { serviceLoaded: false, listeningPort: null },
         internetSharing: "unset",
+        internetSharingService: { serviceLoaded: false, listeningPort: null },
         airdrop: "unset",
       },
     },

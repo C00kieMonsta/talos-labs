@@ -808,15 +808,14 @@ describe("FindingDetail", () => {
     expect(document.querySelector(".detail-meta .status")?.textContent).toBe("Couldn't check");
   });
 
-  it("hides Terminal commands unless Developer mode is on", () => {
+  it("shows the command block without Developer mode, folded under the manual route of an in-app fix", () => {
     renderDetail(readyContext({ state: DEV_MACHINE, license: VALID }), "TL-MAC-002");
-    expect(screen.queryByRole("button", { name: "Copy command" })).toBeNull();
-    expect(document.querySelector(".command")).toBeNull();
+    const block = document.querySelector("details.fix-manual figure.code-block") as HTMLElement;
+    expect(block).not.toBeNull();
+    expect(block.querySelector("pre > code.code-line")?.textContent).toBe("sudo /usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate on");
+    expect(screen.getByRole("button", { name: "Copy command 1" })).toBeTruthy();
     expect(screen.getByText("Switch Firewall on.")).toBeTruthy();
-    cleanup();
-    renderDetail(readyContext({ state: DEV_MACHINE, license: VALID, developerMode: true }), "TL-MAC-002");
-    expect(screen.getByRole("button", { name: "Copy command" })).toBeTruthy();
-    expect(screen.getByText(/socketfilterfw --setglobalstate on/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("Turn on Developer mode");
   });
 
   it("explains every rule when the AI is connected, free or paid, and never when it is not connected", () => {
@@ -1148,13 +1147,18 @@ describe("Settings", () => {
     const hint = screen.getByText(DEV_BUILD_FDA_COPY);
     expect(hint.tagName).toBe("SMALL");
     expect(hint.closest(".setting-row")?.textContent).toContain("Full Disk Access");
+    expect(screen.getByText(/pnpm desktop:app/).tagName).toBe("SMALL");
+    expect(screen.queryByText("Listed as Talos Labs.")).toBeNull();
     expect(screen.getByRole("button", { name: "Open Full Disk Access" })).toBeTruthy();
     cleanup();
     mount({ capabilities: { fullDiskAccess: true, automation: "denied", bundled: false } });
     expect(screen.queryByText(DEV_BUILD_FDA_COPY)).toBeNull();
+    expect(screen.queryByText(/pnpm desktop:app/)).toBeNull();
     cleanup();
     mount({ capabilities: { fullDiskAccess: false, automation: "denied", bundled: true } });
     expect(screen.queryByText(DEV_BUILD_FDA_COPY)).toBeNull();
+    expect(screen.queryByText(/pnpm desktop:app/)).toBeNull();
+    expect(screen.getByText("Listed as Talos Labs.").closest(".setting-row")?.textContent).toContain("Full Disk Access");
   });
 
   it("offers the inline licence field with the free line, then the licensed line with Remove", async () => {
@@ -1188,7 +1192,7 @@ describe("Settings", () => {
     expect(value.updateSettings).toHaveBeenCalledWith({ developer: { ...value.settings.developer, enabled: true }, explainer: value.settings.explainer });
     cleanup();
     const on = mount({}, { settings: dev("ollama") });
-    expect((screen.getByRole("switch", { name: "Show Terminal commands next to fixes" }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByRole("switch", { name: "Show Terminal commands next to fixes" })).toBeNull();
     expect((screen.getByRole("switch", { name: "Show the plan expanded in fix sheets" }) as HTMLInputElement).checked).toBe(true);
     // The Watch section's interval radios come first on the page; only the provider group is read here.
     const radios = screen.getAllByRole("radio").filter((r) => (r as HTMLInputElement).name === "provider").map((r) => (r.closest("label") as HTMLElement).textContent?.trim());
@@ -1198,8 +1202,8 @@ describe("Settings", () => {
     expect(screen.getByText(claudeCodeLine(null))).toBeTruthy();
     expect(screen.getByText(chatgptClientLine(null))).toBeTruthy();
     expect(screen.queryByLabelText("Anthropic API key")).toBeNull();
-    fireEvent.click(screen.getByRole("switch", { name: "Show Terminal commands next to fixes" }));
-    expect(on.value.updateSettings).toHaveBeenCalledWith({ developer: { ...on.value.settings.developer, showCommands: false } });
+    fireEvent.click(screen.getByRole("switch", { name: "Show the plan expanded in fix sheets" }));
+    expect(on.value.updateSettings).toHaveBeenCalledWith({ developer: { ...on.value.settings.developer, showPlanExpanded: false } });
     fireEvent.click(screen.getByRole("switch", { name: "Developer mode" }));
     expect(on.value.updateSettings).toHaveBeenCalledWith({ developer: { ...on.value.settings.developer, enabled: false }, explainer: { ...on.value.settings.explainer, provider: "apple" } });
     cleanup();

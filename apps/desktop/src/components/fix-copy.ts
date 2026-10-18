@@ -79,5 +79,5 @@ export function doneLabel(ruleId: string, title: string, points: number): string
   return points > 0 ? `Done. ${title}. +${points} points.` : `Done. ${title}.`;
 }
 
-export const SSH_ADD_NOTE =
-  "If you use the key often, ssh-add --apple-use-keychain stores the passphrase in the Keychain. Talos Labs does not run it.";
+/** Under the Step 1 line of TL-MAC-029 when a .pem key is among the evidence. */
+export const PEM_NOTE = "Older .pem keys need -m PEM on the Step 1 line.";

@@ -36,7 +36,7 @@ import { TL_MAC_034 } from "./tl-mac-034";
 import { TL_MAC_035 } from "./tl-mac-035";
 import { TL_MAC_036 } from "./tl-mac-036";
 
-export const MACOS_CATALOG_VERSION = "0.3.0";
+export const MACOS_CATALOG_VERSION = "0.3.1";
 export const MACOS_CIS_EDITION = "CIS Apple macOS 26 Tahoe Benchmark v1.0.0";
 
 export const MACOS_CATALOG: RuleCatalog = {

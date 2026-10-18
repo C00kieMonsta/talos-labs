@@ -31,7 +31,7 @@ export const TL_MAC_017: Rule = {
     commands: [],
     steps: [
       "Choose a login password or passphrase of 15 or more characters. This is good practice even though it does not change the policy.",
-      "Advanced, optional: an administrator can enforce the 15-character minimum from Terminal with the pwpolicy tool and a CIS policy file.",
+      "An administrator can raise the minimum with a management profile. Talos Labs does not change it.",
     ],
     verify:
       "Run the check-up again; the minimum password length shows 15 or more. This check reads the policy, not your password.",

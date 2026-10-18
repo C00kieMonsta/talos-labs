@@ -24,7 +24,7 @@ const guestOff: FixCommand = { program: "sysadminctl", args: ["-guestAccount", "
 describe("renderCommand", () => {
   it("renders a command with appliesTo null exactly once, with sudo when admin", () => {
     expect(renderCommand(guestOff, [keyPath("/x")])).toEqual([
-      { text: "sudo sysadminctl -guestAccount off", needsAdmin: true, interactive: false },
+      { text: "sudo sysadminctl -guestAccount off", needsAdmin: true, interactive: false, step: null },
     ]);
   });
 
@@ -46,6 +46,12 @@ describe("renderCommand", () => {
 
   it("renders nothing when a placeholder command has no matching evidence", () => {
     expect(renderCommand(chmod, [])).toEqual([]);
+  });
+
+  it("carries the step number through, null when the command names none", () => {
+    expect(renderCommand({ ...chmod, step: 2 }, [keyPath("/x")])[0]?.step).toBe(2);
+    expect(renderCommand({ ...guestOff, step: 1 }, [])[0]?.step).toBe(1);
+    expect(renderCommand(chmod, [keyPath("/x")])[0]?.step).toBeNull();
   });
 
   it("quotes a filled path that contains spaces and keeps $UID unquoted", () => {

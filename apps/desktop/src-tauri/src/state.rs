@@ -357,6 +357,8 @@ pub struct RemoteAccess {
     pub remote_apple_events: Option<ServiceState>,
     /// `Enabled` under `NAT` in `/Library/Preferences/SystemConfiguration/com.apple.nat`; domain absent is unset.
     pub internet_sharing: Tri,
+    /// `launchctl print system/com.apple.NetworkSharing`; `service_loaded` is None when the output did not parse.
+    pub internet_sharing_service: Option<ServiceState>,
     pub airdrop: AirdropMode,
 }
 
@@ -765,11 +767,16 @@ mod tests {
                 listening_port: None,
             }),
             internet_sharing: Tri::Unset,
+            internet_sharing_service: Some(ServiceState {
+                service_loaded: Some(false),
+                listening_port: None,
+            }),
             airdrop: AirdropMode::Everyone,
         };
         let json = serde_json::to_value(&remote).unwrap();
         assert_eq!(json["remoteAppleEvents"]["serviceLoaded"], false);
         assert_eq!(json["internetSharing"], "unset");
+        assert_eq!(json["internetSharingService"]["serviceLoaded"], false);
         assert_eq!(json["airdrop"], "everyone");
     }
 

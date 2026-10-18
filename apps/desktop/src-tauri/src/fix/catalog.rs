@@ -71,22 +71,25 @@ pub enum Arg {
     WifiDevice,
     /// watch.stop_user_agent: `gui/<uid>` from `getuid()`.
     GuiDomain,
+    /// 032: `gui/<uid>/<label>` from `getuid()` and a fixed label.
+    GuiService(&'static str),
     /// watch.stop_*: a plist from Rust's own fresh persistence listing.
     PlistPath,
 }
 
 impl Arg {
     /// The placeholder shown in plan lines and the JSON dump.
-    pub fn placeholder(self) -> &'static str {
+    pub fn placeholder(self) -> String {
         match self {
-            Arg::Lit(text) => text,
-            Arg::ShareName => "<share>",
-            Arg::KeyPath => "<key>",
-            Arg::SshDir => "<~/.ssh>",
-            Arg::KeyFormatFlags => "<format>",
-            Arg::WifiDevice => "<device>",
-            Arg::GuiDomain => "gui/<uid>",
-            Arg::PlistPath => "<plist>",
+            Arg::Lit(text) => text.to_owned(),
+            Arg::ShareName => "<share>".to_owned(),
+            Arg::KeyPath => "<key>".to_owned(),
+            Arg::SshDir => "<~/.ssh>".to_owned(),
+            Arg::KeyFormatFlags => "<format>".to_owned(),
+            Arg::WifiDevice => "<device>".to_owned(),
+            Arg::GuiDomain => "gui/<uid>".to_owned(),
+            Arg::GuiService(label) => format!("gui/<uid>/{label}"),
+            Arg::PlistPath => "<plist>".to_owned(),
         }
     }
 }
@@ -198,6 +201,9 @@ const FIREWALL: &[SectionKey] = &[SectionKey::Firewall];
 const UPDATES: &[SectionKey] = &[SectionKey::Updates];
 const ACCOUNTS: &[SectionKey] = &[SectionKey::Accounts];
 const REMOTE: &[SectionKey] = &[SectionKey::RemoteAccess, SectionKey::Listeners];
+const REMOTE_ONLY: &[SectionKey] = &[SectionKey::RemoteAccess];
+const NAT: &str = "/Library/Preferences/SystemConfiguration/com.apple.nat";
+const SHARINGD: &str = "com.apple.sharingd";
 const SSH: &[SectionKey] = &[SectionKey::Ssh];
 
 const fn plain(
@@ -443,6 +449,32 @@ pub static FIX_CATALOG: &[FixSpec] = &[
         "remoteAccess.remoteManagement.serviceLoaded == false",
     ),
     plain(
+        "TL-MAC-032",
+        &[
+            user(
+                FixBin::Defaults,
+                &[
+                    Arg::Lit("write"),
+                    Arg::Lit(SHARINGD),
+                    Arg::Lit("DiscoverableMode"),
+                    Arg::Lit("-string"),
+                    Arg::Lit("Off"),
+                ],
+            ),
+            user(
+                FixBin::Launchctl,
+                &[
+                    Arg::Lit("kickstart"),
+                    Arg::Lit("-k"),
+                    Arg::GuiService(SHARINGD),
+                ],
+            ),
+        ],
+        Reversible::InSettings("System Settings > General > AirDrop & Handoff"),
+        REMOTE_ONLY,
+        "remoteAccess.airdrop == off",
+    ),
+    plain(
         "TL-MAC-033",
         &[
             admin(
@@ -462,6 +494,36 @@ pub static FIX_CATALOG: &[FixSpec] = &[
         ),
         REMOTE,
         "remoteAccess.remoteAppleEvents.serviceLoaded == false",
+    ),
+    plain(
+        "TL-MAC-034",
+        &[
+            admin(
+                FixBin::Defaults,
+                &[
+                    Arg::Lit("write"),
+                    Arg::Lit(NAT),
+                    Arg::Lit("NAT"),
+                    Arg::Lit("-dict-add"),
+                    Arg::Lit("Enabled"),
+                    Arg::Lit("-int"),
+                    Arg::Lit("0"),
+                ],
+            ),
+            Step {
+                tolerate_exit: Some(3),
+                ..admin(
+                    FixBin::Launchctl,
+                    &[
+                        Arg::Lit("bootout"),
+                        Arg::Lit("system/com.apple.NetworkSharing"),
+                    ],
+                )
+            },
+        ],
+        Reversible::InSettings("System Settings > General > Sharing > Internet Sharing"),
+        REMOTE_ONLY,
+        "remoteAccess.internetSharing == false && remoteAccess.internetSharingService.serviceLoaded == false",
     ),
     FixSpec {
         choice: Choice::Share,
@@ -620,8 +682,8 @@ pub fn watch_spec_for(id: &str) -> Option<&'static FixSpec> {
 }
 
 /// Which catalog rows may join a batch: a FIX_CATALOG rule with no choice to make, no secret,
-/// no pty. 002, 003, 007, 008, 009, 011, 013, 015, 016, 019, 020, 021, 033, 030. A test pins the set;
-/// no WATCH_CATALOG row ever qualifies.
+/// no pty. 002, 003, 007, 008, 009, 011, 013, 015, 016, 019, 020, 021, 032, 033, 034, 030. A test
+/// pins the set; no WATCH_CATALOG row ever qualifies.
 pub fn batchable(spec: &FixSpec) -> bool {
     FIX_CATALOG.iter().any(|s| s.rule == spec.rule)
         && matches!(spec.choice, Choice::None | Choice::AllSshKeys)
@@ -653,7 +715,7 @@ fn dump_specs(specs: &[FixSpec]) -> String {
                 .steps
                 .iter()
                 .map(|step| {
-                    let text = std::iter::once(step.bin.path()).chain(step.args.iter().map(|a| a.placeholder())).collect::<Vec<_>>().join(" ");
+                    let text = std::iter::once(step.bin.path().to_owned()).chain(step.args.iter().map(|a| a.placeholder())).collect::<Vec<_>>().join(" ");
                     serde_json::json!({ "text": text, "privilege": step.privilege, "tolerateExit": step.tolerate_exit, "perKey": step.per_key })
                 })
                 .collect();
@@ -753,7 +815,33 @@ mod tests {
     }
 
     #[test]
-    fn batchable_is_the_fourteen_rule_set() {
+    fn gui_service_labels_are_fixed_and_the_only_one_is_sharingd() {
+        let label = regex::Regex::new(r"^[A-Za-z0-9.]+$").unwrap();
+        let mut labels = Vec::new();
+        for spec in FIX_CATALOG.iter().chain(WATCH_CATALOG) {
+            for step in spec.steps {
+                for arg in step.args {
+                    if let Arg::GuiService(text) = arg {
+                        assert!(label.is_match(text), "{}: {text:?}", spec.rule);
+                        assert_eq!(step.privilege, Privilege::User, "{}", spec.rule);
+                        labels.push(*text);
+                    }
+                }
+            }
+        }
+        assert_eq!(labels, ["com.apple.sharingd"]);
+        assert_eq!(
+            Arg::GuiService("com.apple.sharingd").placeholder(),
+            "gui/<uid>/com.apple.sharingd"
+        );
+        let airdrop = spec_for("TL-MAC-032").unwrap();
+        assert!(!airdrop.needs_password());
+        assert_eq!(airdrop.steps.len(), 2);
+        assert_eq!(airdrop.steps[0].args[4], Arg::Lit("Off"));
+    }
+
+    #[test]
+    fn batchable_is_the_sixteen_rule_set() {
         let set: Vec<&str> = FIX_CATALOG
             .iter()
             .filter(|s| batchable(s))
@@ -774,7 +862,9 @@ mod tests {
                 "TL-MAC-019",
                 "TL-MAC-020",
                 "TL-MAC-021",
+                "TL-MAC-032",
                 "TL-MAC-033",
+                "TL-MAC-034",
                 "TL-MAC-030",
             ]
         );
@@ -782,6 +872,14 @@ mod tests {
         assert!(events.needs_password());
         assert_eq!(events.steps.len(), 2);
         assert_eq!(events.steps[1].tolerate_exit, Some(3));
+        let sharing = spec_for("TL-MAC-034").unwrap();
+        assert!(sharing.needs_password());
+        assert_eq!(sharing.steps.len(), 2);
+        assert_eq!(sharing.steps[1].tolerate_exit, Some(3));
+        assert_eq!(
+            crate::fix::run::prompt_for(sharing),
+            "Talos Labs wants to turn Internet Sharing off."
+        );
         assert!(!batchable(spec_for("TL-MAC-022").unwrap()));
         assert!(!batchable(spec_for("TL-MAC-029").unwrap()));
         let dump: serde_json::Value = serde_json::from_str(&dump_json()).unwrap();

@@ -45,6 +45,7 @@ describe("PermissionStep dev-build hint", () => {
     expect(screen.getByText(PERMISSION.where)).toBeTruthy();
     const hint = screen.getByText(DEV_BUILD_FDA_COPY);
     expect(hint.closest(".guided-body")).not.toBeNull();
+    expect(screen.queryByText(/pnpm desktop:app/)).toBeNull();
   });
 
   it("keeps the bundled copy unchanged when bundled or before the probe answers", () => {

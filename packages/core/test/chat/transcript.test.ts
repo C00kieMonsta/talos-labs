@@ -14,6 +14,7 @@ describe("cardKindFor", () => {
     expect(cardKindFor("write_up")).toBe("write_up");
     expect(cardKindFor("fix_rule")).toBe("fix");
     expect(cardKindFor("fix_batch")).toBe("batch");
+    expect(cardKindFor("fix_recipe")).toBe("batch");
     expect(cardKindFor("show_where")).toBe("show");
     expect(cardKindFor("explain_rule")).toBe("explain");
     expect(cardKindFor("open_details")).toBe("details");

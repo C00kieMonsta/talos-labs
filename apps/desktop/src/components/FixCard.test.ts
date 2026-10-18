@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Evidence, Fix } from "@talos/core";
-import { FixCard, TERMINAL_HINT, TERMINAL_ONLY_HINT, needsTerminalHint } from "./FixCard";
+import { FixCard, TERMINAL_LABEL, codeLinesByStep } from "./FixCard";
+import { ADMIN_CAPTION, INTERACTIVE_CAPTION } from "./CodeBlock";
+import { PEM_NOTE } from "./fix-copy";
 
 afterEach(cleanup);
 
@@ -20,14 +22,18 @@ const BASE: Fix = {
 
 const KEY: Evidence = { key: "keyPath", label: "Key", value: { kind: "path", value: "/Users/a/.ssh/id_ed25519" } };
 
-const DEV = { enabled: true, showCommands: true, showPlanExpanded: true };
+const DEV = { enabled: true, showPlanExpanded: true };
 const NO_DEV = { ...DEV, enabled: false };
+
+function finding(fix: Fix, evidence: readonly Evidence[], points: number) {
+  const status = "fail" as const;
+  return { ruleId: "TL-MAC-001" as const, title: "Your firewall is on", headline: "Firewall is off", severity: "high" as const, category: "network" as const, cis: null, requires: ["firewall" as const], status, evidence, unknownReason: null, points, explanation: "x", fix, guided: { headline: "Firewall is off", why: "It matters.", verb: "Turn it on", done: "Done. Firewall on.", where: null } };
+}
 
 // The card now takes a whole finding; this keeps the old test shape.
 function card(fix: Fix, evidence: readonly Evidence[], points: number, developerMode: boolean) {
-  const status = "fail" as const;
   return {
-    finding: { ruleId: "TL-MAC-001" as const, title: "Your firewall is on", headline: "Firewall is off", severity: "high" as const, category: "network" as const, cis: null, requires: ["firewall" as const], status, evidence, unknownReason: null, points, explanation: "x", fix, guided: { headline: "Firewall is off", why: "It matters.", verb: "Turn it on", done: "Done. Firewall on.", where: null } },
+    finding: finding(fix, evidence, points),
     developer: developerMode ? DEV : NO_DEV,
     fixing: null,
     watching: null,
@@ -46,67 +52,80 @@ const TERMINAL_ONLY: Fix = {
   steps: [],
 };
 
-describe("needsTerminalHint", () => {
-  it("is false when there are no commands", () => {
-    expect(needsTerminalHint({ ...BASE, commands: [] })).toBe(false);
-    expect(needsTerminalHint({ ...BASE, commands: [], settingsPath: null, steps: [] })).toBe(false);
+describe("codeLinesByStep", () => {
+  it("groups filled lines by step and keeps step-less lines for after the list", () => {
+    const fix: Fix = { ...BASE, steps: ["One.", "Two."], commands: [{ ...BASE.commands[0]!, step: 2 }, { program: "ls", args: ["-la"], needsAdmin: false, interactive: false, appliesTo: null }] };
+    const { byStep, rest } = codeLinesByStep(finding(fix, [], 1));
+    expect([...byStep.keys()]).toEqual([2]);
+    expect(byStep.get(2)).toEqual([{ text: "sudo socketfilterfw --setglobalstate on", privilege: "admin", interactive: false }]);
+    expect(rest).toEqual([{ text: "ls -la", privilege: "user", interactive: false }]);
   });
 
-  it("is false when the settings path and steps stand on their own", () => {
-    expect(needsTerminalHint(BASE)).toBe(false);
+  it("drops a step number the list does not have to the rest", () => {
+    const fix: Fix = { ...BASE, steps: ["One."], commands: [{ ...BASE.commands[0]!, step: 3 }] };
+    const { byStep, rest } = codeLinesByStep(finding(fix, [], 1));
+    expect(byStep.size).toBe(0);
+    expect(rest.length).toBe(1);
   });
 
-  it("is true when nothing but the command describes the fix", () => {
-    expect(needsTerminalHint(TERMINAL_ONLY)).toBe(true);
-  });
-
-  it("is true when a step points at a command or at Terminal", () => {
-    expect(needsTerminalHint({ ...BASE, steps: ["Run the command shown for each key."] })).toBe(true);
-    expect(needsTerminalHint({ ...BASE, steps: ["Open Terminal and run chmod 700 ~/.ssh."] })).toBe(true);
-    expect(needsTerminalHint({ ...BASE, steps: ["If you prefer Terminal, run the commands above."] })).toBe(true);
-    expect(needsTerminalHint({ ...BASE, steps: ["Commanding officer."] })).toBe(false);
+  it("captions the Step 1 lines with the PEM note only when a .pem key is in the evidence", () => {
+    const pem: Evidence = { key: "pemKeyPath", label: "Key (PEM)", value: { kind: "path", value: "/Users/a/.ssh/aws.pem" } };
+    const fix: Fix = {
+      ...BASE,
+      steps: ["One.", "Two.", "Three."],
+      commands: [
+        { program: "ssh-keygen", args: ["-p", "-f", "{path}"], needsAdmin: false, interactive: true, appliesTo: "keyPath", step: 1 },
+        { program: "ssh-keygen", args: ["-p", "-m", "PEM", "-f", "{path}"], needsAdmin: false, interactive: true, appliesTo: "pemKeyPath", step: 1 },
+        { program: "ssh-add", args: ["--apple-use-keychain", "{path}"], needsAdmin: false, interactive: false, appliesTo: "keyPath", step: 3 },
+      ],
+    };
+    const both = codeLinesByStep(finding(fix, [KEY, pem], 1));
+    expect(both.byStep.get(1)?.map((line) => line.caption)).toEqual([PEM_NOTE, PEM_NOTE]);
+    expect(both.byStep.get(3)?.map((line) => line.caption)).toEqual([undefined]);
+    const one = codeLinesByStep(finding(fix, [KEY], 1));
+    expect(one.byStep.get(1)?.map((line) => line.caption)).toEqual([undefined]);
   });
 });
 
 describe("FixCard", () => {
-  it("renders no commands and no hint when Developer mode is off and the steps are enough", () => {
-    render(createElement(FixCard, card(BASE, [], 8, false)));
-    expect(document.querySelector(".command")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Copy command" })).toBeNull();
-    expect(screen.queryByText(TERMINAL_HINT)).toBeNull();
+  it("renders the steps and no block when a fix has no commands, Developer mode off", () => {
+    render(createElement(FixCard, card({ ...BASE, commands: [] }, [], 8, false)));
+    expect(document.querySelector("figure.code-block")).toBeNull();
+    expect(screen.queryByText(TERMINAL_LABEL)).toBeNull();
     expect(screen.getByText("Switch it on.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open this settings pane" })).toBeTruthy();
   });
 
-  it("says the fix is done in Terminal when there is no Settings path, and part of it otherwise", () => {
+  it("shows the filled line in a block without Developer mode, with a Copy button", () => {
     render(createElement(FixCard, card(TERMINAL_ONLY, [KEY], 2, false)));
-    expect(document.querySelector(".command")).toBeNull();
-    expect(document.body.textContent).not.toContain("chmod");
-    expect(screen.getByText(TERMINAL_ONLY_HINT)).toBeTruthy();
-    expect(screen.queryByText(TERMINAL_HINT)).toBeNull();
-    cleanup();
-    const partly: Fix = { ...BASE, steps: ["Run the command shown for each key."] };
-    render(createElement(FixCard, card(partly, [], 2, false)));
-    expect(screen.getByText(TERMINAL_HINT)).toBeTruthy();
-    expect(screen.queryByText(TERMINAL_ONLY_HINT)).toBeNull();
+    expect(document.querySelector("figure.code-block pre > code.code-line")?.textContent).toBe("chmod 600 /Users/a/.ssh/id_ed25519");
+    expect(screen.getByRole("button", { name: "Copy command 1" })).toBeTruthy();
+    expect(document.body.textContent).not.toContain("Developer mode");
   });
 
-  it("shows the filled command with a Copy button in Developer mode, headed by whether Terminal is the only way", () => {
-    render(createElement(FixCard, card(TERMINAL_ONLY, [KEY], 2, true)));
-    expect(screen.getByText("chmod 600 /Users/a/.ssh/id_ed25519")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Copy command" })).toBeTruthy();
-    expect(screen.getByText("In Terminal")).toBeTruthy();
+  it("puts a command with a step inside that step's li, and one without a step after the list under In Terminal", () => {
+    const fix: Fix = {
+      ...BASE,
+      commands: [{ ...BASE.commands[0]!, step: 2 }, { program: "ls", args: ["-la"], needsAdmin: false, interactive: false, appliesTo: null }],
+      apply: { kind: "manual", watch: [], watchEvery: 3, reveal: null },
+    };
+    render(createElement(FixCard, card(fix, [], 8, false)));
+    const items = document.querySelectorAll(".fix-steps ol > li");
+    expect(items.length).toBe(2);
+    expect(items[0]!.querySelector("figure.code-block")).toBeNull();
+    expect(items[1]!.querySelector("figure.code-block code.code-line")?.textContent).toBe("sudo socketfilterfw --setglobalstate on");
+    expect(items[1]!.textContent).toContain(ADMIN_CAPTION);
+    const after = document.querySelector(".fix-commands") as HTMLElement;
+    expect(after.querySelector(".label")?.textContent).toBe(TERMINAL_LABEL);
+    expect(after.querySelector("code.code-line")?.textContent).toBe("ls -la");
+    expect(after.compareDocumentPosition(document.querySelector(".fix-steps")!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     expect(screen.queryByText("If you prefer Terminal")).toBeNull();
-    expect(screen.queryByText(TERMINAL_HINT)).toBeNull();
-    expect(screen.queryByText(TERMINAL_ONLY_HINT)).toBeNull();
-    cleanup();
-    render(createElement(FixCard, card(BASE, [], 8, true)));
-    expect(screen.getByText("If you prefer Terminal")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("Turn on Developer mode");
   });
 
-  it("numbers the Copy buttons when a fix has several commands", () => {
+  it("gives each line of a block its own numbered Copy button", () => {
     const two: Fix = { ...BASE, commands: [...BASE.commands, { program: "ls", args: ["-la"], needsAdmin: false, interactive: false, appliesTo: null }] };
-    render(createElement(FixCard, card(two, [], 8, true)));
+    render(createElement(FixCard, card(two, [], 8, false)));
     expect(screen.getByRole("button", { name: "Copy command 1" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy command 2" })).toBeTruthy();
   });
@@ -118,6 +137,7 @@ describe("FixCard", () => {
     expect(details.querySelector("summary")?.textContent).toBe("Do it in System Settings instead");
     expect(details.querySelector(".settings-path")).not.toBeNull();
     expect(details.querySelector(".fix-steps")).not.toBeNull();
+    expect(details.querySelector(".fix-commands figure.code-block")).not.toBeNull();
     expect(screen.queryByText("In System Settings")).toBeNull();
     cleanup();
     const appStore: Fix = { ...BASE, settingsPath: ["App Store", "Settings", "Automatic Updates"], settingsPane: null };
@@ -127,16 +147,19 @@ describe("FixCard", () => {
   });
 
   it("shows the path and steps in the open for a manual fix, and only the steps for a deep link", () => {
-    const manual: Fix = { ...BASE, commands: [], verify: "The switch shows on.", apply: { kind: "manual", watch: [], watchEvery: 3, reveal: null } };
+    const manual: Fix = { ...BASE, verify: "The switch shows on.", apply: { kind: "manual", watch: [], watchEvery: 3, reveal: null } };
     render(createElement(FixCard, card(manual, [], 8, false)));
     expect(document.querySelector("details.fix-manual")).toBeNull();
     expect(document.querySelector("p.settings-path")).not.toBeNull();
     expect(screen.getByText("Switch it on.")).toBeTruthy();
+    expect(document.querySelector("figure.code-block")).not.toBeNull();
     expect(screen.getByText("How to check it worked")).toBeTruthy();
     cleanup();
-    const deep: Fix = { ...BASE, commands: [], apply: { kind: "deep_link", pane: "firewall", watch: [], watchEvery: 3, reveal: null } };
+    const deep: Fix = { ...BASE, apply: { kind: "deep_link", pane: "firewall", watch: [], watchEvery: 3, reveal: null } };
     render(createElement(FixCard, card(deep, [], 8, false)));
     expect(document.querySelector("p.settings-path")).toBeNull();
+    expect(document.querySelector("details.fix-manual")).toBeNull();
+    expect(document.querySelector("figure.code-block")).not.toBeNull();
     expect(screen.getByText("Switch it on.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open System Settings" })).toBeTruthy();
   });
@@ -148,12 +171,15 @@ describe("FixCard", () => {
     expect(meta.closest(".fix-action-row + .fix-meta")).not.toBeNull();
   });
 
-  it("marks the interactive note so it always lands under the command", () => {
-    const prompts: Fix = { ...BASE, commands: [{ ...BASE.commands[0]!, interactive: true }] };
-    render(createElement(FixCard, card(prompts, [], 8, true)));
-    const note = screen.getByText("Prompts for input");
-    expect(note.classList.contains("command-note")).toBe(true);
-    expect(note.closest(".command")).not.toBeNull();
+  it("captions an interactive line under its own pre", () => {
+    const prompts: Fix = { ...BASE, commands: [{ ...BASE.commands[0]!, needsAdmin: false, interactive: true }] };
+    render(createElement(FixCard, card(prompts, [], 8, false)));
+    const note = screen.getByText(INTERACTIVE_CAPTION);
+    expect(note.classList.contains("code-block-caption")).toBe(true);
+    const figure = note.closest("figure.code-block") as HTMLElement;
+    const pre = figure.querySelector("pre") as HTMLElement;
+    expect(pre.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText(ADMIN_CAPTION)).toBeNull();
   });
 
   it("reads the Settings path with a spoken separator and no prohibited label", () => {
@@ -170,8 +196,8 @@ describe("CopyButton", () => {
   it("names itself by its visible text and announces Copied through a status region", async () => {
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    render(createElement(FixCard, card(TERMINAL_ONLY, [KEY], 2, true)));
-    const button = screen.getByRole("button", { name: "Copy command" });
+    render(createElement(FixCard, card(TERMINAL_ONLY, [KEY], 2, false)));
+    const button = screen.getByRole("button", { name: "Copy command 1" });
     expect(button.getAttribute("aria-live")).toBeNull();
     expect(screen.getByRole("status").textContent).toBe("");
     fireEvent.click(button);

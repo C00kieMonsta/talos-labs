@@ -34,6 +34,8 @@ describeRule(TL_MAC_017, [
 describe("TL-MAC-017 fix text", () => {
   it("keeps the tool name out of the summary every reader sees", () => {
     expect(TL_MAC_017.fix.summary).toBe("Use a login password of 15 or more characters.");
-    expect(TL_MAC_017.fix.steps[1]).toMatch(/^Advanced, optional:/);
+    expect(TL_MAC_017.fix.steps).toHaveLength(2);
+    expect(TL_MAC_017.fix.steps.join(" ")).not.toMatch(/\b(pwpolicy|Terminal)\b/);
+    expect(TL_MAC_017.fix.commands).toEqual([]);
   });
 });

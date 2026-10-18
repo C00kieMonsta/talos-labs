@@ -129,6 +129,7 @@ export const CHAT_INSTRUCTIONS_BLOCK = [
   "Answer in at most two short sentences unless the person asks for more; when you write more, use paragraphs of at most three sentences with a blank line between them.",
   "Never write what to click, type or run; never name a command, a file path or a setting's menu path.",
   "Name actions only in `intents`, as ids from `allowed`, at most three, most useful first; leave `intents` empty when nothing in `allowed` fits.",
+  "To fix several things at once, name one fix_recipe intent with ruleIds from allowed.batch and say in one short line each why you chose them; name no order.",
   "Other tasks have no `intents` field.",
   "When the person asks to leave something alone, use `accept_rule`.",
   "investigate names one thing the app may re-read, close_watch asks the app to check more often for an hour, remind_rule carries when as tomorrow or sunday, write_up asks for a plain summary, what_if asks what leaving one item costs; name them only when the person asked for that.",

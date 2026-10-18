@@ -27,7 +27,7 @@ describe("settings defaults", () => {
       explainer: { provider: "apple", aiEnabled: true, claudeModel: "claude-opus-5", ollamaModel: "llama3.1", chatgptModel: "" },
       profile: { role: "individual", technical: "low", handlesClientData: false, laptopLeavesHome: true },
       onboarded: false,
-      developer: { enabled: false, showCommands: true, showPlanExpanded: true },
+      developer: { enabled: false, showPlanExpanded: true },
       guided: { home: true, autoScan: true, chatHome: true },
       watch: { enabled: true, startAtLogin: false, everyMinutes: 60, notify: true },
     });
@@ -53,7 +53,7 @@ describe("settings round trip", () => {
       explainer: { provider: "claude", aiEnabled: false, claudeModel: "claude-sonnet-5", ollamaModel: "mistral", chatgptModel: "gpt-5" },
       profile: { role: "small_business", technical: "high", handlesClientData: true, laptopLeavesHome: false },
       onboarded: true,
-      developer: { enabled: true, showCommands: false, showPlanExpanded: false },
+      developer: { enabled: true, showPlanExpanded: false },
       guided: { home: false, autoScan: false, chatHome: false },
       watch: { enabled: false, startAtLogin: true, everyMinutes: 15, notify: false },
     };
@@ -100,7 +100,7 @@ describe("tolerant parsing", () => {
   });
 
   it("migrates a stored developerMode boolean into developer.enabled", () => {
-    expect(parseSettings({ developerMode: true }).developer).toEqual({ enabled: true, showCommands: true, showPlanExpanded: true });
+    expect(parseSettings({ developerMode: true }).developer).toEqual({ enabled: true, showPlanExpanded: true });
     expect(parseSettings({ developerMode: false }).developer.enabled).toBe(false);
     expect(parseSettings({ developerMode: true, developer: { enabled: false } }).developer.enabled).toBe(false);
   });
@@ -127,7 +127,7 @@ describe("tolerant parsing", () => {
       explainer: { provider: "ollama", aiEnabled: true, claudeModel: "claude-opus-5", ollamaModel: "llama3.1", chatgptModel: "" },
       profile: { role: "individual", technical: "medium", handlesClientData: false, laptopLeavesHome: false },
       onboarded: true,
-      developer: { enabled: true, showCommands: false, showPlanExpanded: true },
+      developer: { enabled: true, showPlanExpanded: true },
       guided: { home: true, autoScan: true, chatHome: true },
       watch: { enabled: true, startAtLogin: false, everyMinutes: 60, notify: true },
     });

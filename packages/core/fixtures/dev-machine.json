@@ -226,6 +226,10 @@
       "data": {
         "airdrop": "everyone",
         "internetSharing": "unset",
+        "internetSharingService": {
+          "listeningPort": null,
+          "serviceLoaded": false
+        },
         "remoteAppleEvents": {
           "listeningPort": null,
           "serviceLoaded": false

@@ -169,6 +169,10 @@
       "data": {
         "airdrop": "contacts_only",
         "internetSharing": false,
+        "internetSharingService": {
+          "listeningPort": null,
+          "serviceLoaded": false
+        },
         "remoteAppleEvents": {
           "listeningPort": null,
           "serviceLoaded": false

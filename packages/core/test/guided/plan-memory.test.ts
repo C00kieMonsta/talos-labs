@@ -50,8 +50,8 @@ describe("buildGuidedPlan and memory", () => {
   it("a snoozed batch member shrinks the batch; one left converts to a single fix", () => {
     const one = { ...EMPTY_GUIDED_MEMORY, snoozed: { "TL-MAC-003": daysFrom(NOW, 7) } };
     const plan = buildGuidedPlan(DEV, LICENSED, PROFILE, one, NOW);
-    expect(plan.steps[0]).toEqual({ id: "batch", kind: "batch", ruleIds: ["TL-MAC-002", "TL-MAC-011"] });
-    const two = { ...one, snoozed: { ...one.snoozed, "TL-MAC-011": daysFrom(NOW, 7) } };
+    expect(plan.steps[0]).toEqual({ id: "batch", kind: "batch", ruleIds: ["TL-MAC-002", "TL-MAC-032", "TL-MAC-011"] });
+    const two = { ...one, snoozed: { ...one.snoozed, "TL-MAC-011": daysFrom(NOW, 7), "TL-MAC-032": daysFrom(NOW, 7) } };
     expect(buildGuidedPlan(DEV, LICENSED, PROFILE, two, NOW).steps[0]).toEqual({
       id: "fix:TL-MAC-002",
       kind: "fix",
@@ -104,10 +104,10 @@ describe("buildGuidedPlan and accepted", () => {
 
   it("an accepted batch member shrinks the batch; two leave a single fix", () => {
     const one = buildGuidedPlan(DEV, LICENSED, PROFILE, accepted("TL-MAC-003"), NOW);
-    expect(one.steps[0]).toEqual({ id: "batch", kind: "batch", ruleIds: ["TL-MAC-002", "TL-MAC-011"] });
-    const two = buildGuidedPlan(DEV, LICENSED, PROFILE, accepted("TL-MAC-003", "TL-MAC-011"), NOW);
+    expect(one.steps[0]).toEqual({ id: "batch", kind: "batch", ruleIds: ["TL-MAC-002", "TL-MAC-032", "TL-MAC-011"] });
+    const two = buildGuidedPlan(DEV, LICENSED, PROFILE, accepted("TL-MAC-003", "TL-MAC-011", "TL-MAC-032"), NOW);
     expect(two.steps[0]).toEqual({ id: "fix:TL-MAC-002", kind: "fix", ruleId: "TL-MAC-002", choice: { kind: "none" }, passphrase: false });
-    expect(two.accepted).toEqual(["TL-MAC-003", "TL-MAC-011"]);
+    expect(two.accepted).toEqual(["TL-MAC-003", "TL-MAC-011", "TL-MAC-032"]);
   });
 
   it("an accepted locked rule leaves lockedRuleIds; accepting all five removes the paywall", () => {

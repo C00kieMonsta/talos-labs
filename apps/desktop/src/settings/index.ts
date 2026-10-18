@@ -23,8 +23,6 @@ export interface ExplainerSettings {
 
 export interface DeveloperSettings {
   enabled: boolean;
-  /** Terminal commands next to fixes and the reversing command in the sheet. */
-  showCommands: boolean;
   /** The "What will run" disclosure opens by default. */
   showPlanExpanded: boolean;
 }
@@ -78,7 +76,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     laptopLeavesHome: true,
   },
   onboarded: false,
-  developer: { enabled: false, showCommands: true, showPlanExpanded: true },
+  developer: { enabled: false, showPlanExpanded: true },
   guided: { home: true, autoScan: true, chatHome: true },
   watch: { enabled: true, startAtLogin: false, everyMinutes: 60, notify: true },
 };
@@ -165,7 +163,6 @@ export function parseSettings(raw: unknown): AppSettings {
     onboarded: pickBoolean(root["onboarded"], d.onboarded),
     developer: {
       enabled: developerEnabled,
-      showCommands: pickBoolean(developer["showCommands"], d.developer.showCommands),
       showPlanExpanded: pickBoolean(developer["showPlanExpanded"], d.developer.showPlanExpanded),
     },
     guided: {

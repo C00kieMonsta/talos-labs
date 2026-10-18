@@ -88,6 +88,7 @@ export const HARDENED: SystemState = {
         remoteManagement: { serviceLoaded: false, listeningPort: null },
         remoteAppleEvents: { serviceLoaded: false, listeningPort: null },
         internetSharing: false,
+        internetSharingService: { serviceLoaded: false, listeningPort: null },
         airdrop: "contacts_only",
       },
     },

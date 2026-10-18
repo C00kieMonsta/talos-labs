@@ -52,7 +52,7 @@ describe("packages/core/fixtures/explainer-schemas.json", () => {
     expect(CHAT_JSON_SCHEMA["additionalProperties"]).toBe(false);
     expect(props["intents"]?.["maxItems"]).toBe(3);
     const intent = props["intents"]?.["items"] as { required: string[]; additionalProperties: boolean; properties: Record<string, Record<string, unknown>> };
-    expect(intent.required).toEqual(["kind", "ruleId", "signalId", "when"]);
+    expect(intent.required).toEqual(["kind", "ruleId", "signalId", "when", "ruleIds"]);
     expect(intent.additionalProperties).toBe(false);
     expect(intent.properties["kind"]).toEqual({ type: "string", enum: [...INTENT_KINDS] });
     expect(intent.properties["ruleId"]).toEqual({ type: ["string", "null"], minLength: 1, maxLength: 32 });
@@ -65,10 +65,20 @@ describe("packages/core/fixtures/explainer-schemas.json", () => {
     const intent = props["intents"]?.["items"] as { properties: Record<string, Record<string, unknown>> };
     expect(intent.properties["signalId"]).toEqual({ type: ["string", "null"], minLength: 1, maxLength: 48 });
     expect(intent.properties["when"]).toEqual({ type: ["string", "null"], enum: [...REMIND_WHENS, null] });
-    expect(Object.keys(intent.properties)).toEqual(["kind", "ruleId", "signalId", "when"]);
+    expect(Object.keys(intent.properties)).toEqual(["kind", "ruleId", "signalId", "when", "ruleIds"]);
     const strict = strictSchema(CHAT_JSON_SCHEMA) as { properties: { intents: { items: { properties: { signalId: unknown; when: unknown } } } } };
     expect(strict.properties.intents.items.properties.signalId).toEqual({ type: ["string", "null"] });
     expect(strict.properties.intents.items.properties.when).toEqual({ type: ["string", "null"], enum: ["tomorrow", "sunday", null] });
+  });
+
+  it("an intent carries ruleIds for fix_recipe: a nullable list of 16 safe ids at most, flat and closed, no anyOf; strict mode drops the caps only", () => {
+    const props = CHAT_JSON_SCHEMA["properties"] as Record<string, Record<string, unknown>>;
+    const intent = props["intents"]?.["items"] as { properties: Record<string, Record<string, unknown>> };
+    expect(intent.properties["ruleIds"]).toEqual({ type: ["array", "null"], maxItems: 16, items: { type: "string", minLength: 1, maxLength: 32 } });
+    expect(keysDeep(CHAT_JSON_SCHEMA)).not.toContain("anyOf");
+    expect(keysDeep(CHAT_JSON_SCHEMA)).not.toContain("oneOf");
+    const strict = strictSchema(CHAT_JSON_SCHEMA) as { properties: { intents: { items: { properties: { ruleIds: unknown } } } } };
+    expect(strict.properties.intents.items.properties.ruleIds).toEqual({ type: ["array", "null"], items: { type: "string" } });
   });
 
   it("the watch schema is the contract: five required keys, the rating enum, the three caps", () => {

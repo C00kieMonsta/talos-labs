@@ -43,9 +43,9 @@ describe("buildAllowed on the licensed dev machine", () => {
   const undone = undoneIds(source.plan);
 
   it("fix, show, batch and explain are subsets of the undone step ids", () => {
-    expect(allowed.batch).toEqual(["TL-MAC-002", "TL-MAC-003", "TL-MAC-011"]);
+    expect(allowed.batch).toEqual(["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"]);
     expect(allowed.fix).toEqual(["TL-MAC-022"]);
-    expect(allowed.show).toEqual(["TL-MAC-026", "TL-MAC-032", "TL-MAC-001", "TL-MAC-010"]);
+    expect(allowed.show).toEqual(["TL-MAC-026", "TL-MAC-001", "TL-MAC-010"]);
     expect(allowed.explain).toEqual(undone);
     for (const list of [allowed.fix, allowed.show, allowed.batch, allowed.explain, allowed.snooze]) {
       for (const id of list) expect(undone).toContain(id);
@@ -63,6 +63,7 @@ describe("buildAllowed on the licensed dev machine", () => {
     expect(allowed.kinds).toEqual([
       "fix_rule",
       "fix_batch",
+      "fix_recipe",
       "show_where",
       "explain_rule",
       "open_details",
@@ -131,7 +132,7 @@ describe("buildAllowed on the licensed dev machine", () => {
   it("a done step leaves every action list", () => {
     const done = buildAllowed({ ...source, doneStepIds: ["batch", "show:TL-MAC-001"] });
     expect(done.batch).toEqual([]);
-    expect(done.show).toEqual(["TL-MAC-026", "TL-MAC-032", "TL-MAC-010"]);
+    expect(done.show).toEqual(["TL-MAC-026", "TL-MAC-010"]);
     expect(done.explain).not.toContain("TL-MAC-002");
     expect(done.explain).not.toContain("TL-MAC-001");
     expect(done.snooze).not.toContain("TL-MAC-001");
@@ -169,8 +170,23 @@ describe("buildAllowed on the licensed dev machine", () => {
     expect(out.explain).toEqual(undone);
     expect(out.kinds).not.toContain("fix_rule");
     expect(out.kinds).not.toContain("fix_batch");
+    expect(out.kinds).not.toContain("fix_recipe");
     expect(out.kinds).not.toContain("show_where");
     expect(out.kinds).toContain("open_watch");
+  });
+
+  it("an id whose rule passes in the held report leaves every action list, so a recipe run on some of the batch narrows allowed.batch without a plan rebuild", () => {
+    // The batch is 002, 032, 003 and 011; after a recipe fixed three the recheck's report passes them and the plan is the old one.
+    const fixed = new Set<RuleId>(["TL-MAC-002", "TL-MAC-032", "TL-MAC-003"]);
+    const rechecked: ScanReport = { ...DEV, results: DEV.results.map((r) => (fixed.has(r.ruleId) ? { ...r, status: "pass", points: 0 } : r)) };
+    const out = buildAllowed({ ...source, report: rechecked });
+    expect(source.plan.steps.find((step) => step.kind === "batch")?.ruleIds).toEqual(["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"]);
+    expect(out.batch).toEqual(["TL-MAC-011"]);
+    for (const list of [out.fix, out.show, out.explain, out.snooze, out.accept, out.remind]) {
+      for (const id of fixed) expect(list).not.toContain(id);
+    }
+    expect(out.details).toContain("TL-MAC-002");
+    expect(buildAllowed({ ...source, report: { ...rechecked, results: rechecked.results.map((r) => (r.ruleId === "TL-MAC-011" ? { ...r, status: "pass", points: 0 } : r)) } }).batch).toEqual([]);
   });
 
   it("open_watch leaves kinds when the watch is off", () => {
@@ -225,6 +241,20 @@ describe("stillAllowed", () => {
     expect(stillAllowed({ kind: "fix_batch", ruleId: null }, allowed)).toBe(true);
     expect(stillAllowed({ kind: "fix_batch", ruleId: null }, { ...allowed, batch: [] })).toBe(false);
     expect(stillAllowed({ kind: "rescan", ruleId: null }, allowed)).toBe(true);
+  });
+
+  it("a recipe stays allowed while one of its ids is in allowed.batch and not once every id left it", () => {
+    const recipe = { kind: "fix_recipe", ruleId: null, ruleIds: ["TL-MAC-002", "TL-MAC-003"] } as const;
+    expect(stillAllowed(recipe, allowed)).toBe(true);
+    expect(stillAllowed(recipe, { ...allowed, batch: ["TL-MAC-003", "TL-MAC-011"] })).toBe(true);
+    expect(stillAllowed(recipe, { ...allowed, batch: ["TL-MAC-011"] })).toBe(false);
+    expect(stillAllowed(recipe, { ...allowed, batch: [] })).toBe(false);
+    expect(stillAllowed({ kind: "fix_recipe", ruleId: null, ruleIds: [] }, allowed)).toBe(false);
+    expect(stillAllowed({ kind: "fix_recipe", ruleId: null, ruleIds: null }, allowed)).toBe(false);
+    expect(stillAllowed({ kind: "fix_recipe", ruleId: null }, allowed)).toBe(false);
+    // An id in allowed.fix alone does not hold a recipe: the card's rows are allowed.batch.
+    expect(stillAllowed({ kind: "fix_recipe", ruleId: null, ruleIds: ["TL-MAC-022"] }, allowed)).toBe(false);
+    expect(stillAllowed(recipe, { ...allowed, kinds: allowed.kinds.filter((k) => k !== "fix_recipe") })).toBe(false);
     expect(stillAllowed({ kind: "open_watch", ruleId: null }, { ...allowed, kinds: allowed.kinds.filter((k) => k !== "open_watch") })).toBe(false);
   });
 

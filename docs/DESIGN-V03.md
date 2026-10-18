@@ -368,7 +368,7 @@ pub fn prompt_for_batch(count: usize) -> String;
 
 **Preview.** Each rule goes through the existing `run::preview(rule, &FixChoice::None)`, so binding, `read_previous` (013) and the precondition check (020) are the same code as a single fix. Batch-level refusals, which reject the whole call with `invalid_choice`: a duplicate rule id, a rule whose spec is not `batchable`, and an empty list after exclusion. An unknown rule rejects with `not_in_catalog`. An item whose own preview returns `precondition_changed` lands in `excluded` with that error instead of failing the batch. There is no item cap: the batchable set is 13 rules by construction. The plan is stored in `PlanStore` beside single plans with the same five-minute `PLAN_TTL`.
 
-**Ordering inside a batch.** Admin items first, in catalog order (002, 003, 007, 008, 009, 011, 015, 016, 019, 020, 021), then user-level items (013, 030). There is no dependency between 020 and 021: rule 020 passes with evidence `coveredByRemoteManagement` whenever Remote Management is loaded, so the two never fail together and 020's precondition only needs the re-check it already gets.
+**Ordering inside a batch.** Admin items first, in catalog order (002, 003, 007, 008, 009, 011, 015, 016, 019, 020, 021, 033), then user-level items (013, 030). There is no dependency between 020 and 021: rule 020 passes with evidence `coveredByRemoteManagement` whenever Remote Management is loaded, so the two never fail together and 020's precondition only needs the re-check it already gets.
 
 **Apply, three phases.**
 
@@ -712,7 +712,7 @@ Assertions: exactly one `.button-primary` and at most one `.guided-link` on ever
 
 **Rust (`cargo test`).**
 
-- `batchable` over `FIX_CATALOG` equals the 13-rule set and is false for 022 and 029; the contract test reads `batchable` from `fix-catalog.json`.
+- `batchable` over `FIX_CATALOG` equals the 14-rule set and is false for 022 and 029; the contract test reads `batchable` from `fix-catalog.json`.
 - `item_block` for 019 contains two silenced groups, one `test $? -eq 3`, `exit 10` and `exit 11`, and ends with `echo R 3 $?`; the full script for a four-item plan round-trips through `/bin/sh -c` with `echo` and `false` as the programs and yields four `R` lines in order with codes 0, 0, 11, 0, and the failing item's second step does not run; the script exits 0.
 - `parse_markers` on LF, CR, CRLF, interleaved junk, a missing item, an out-of-range index, and a forged `R` line (the later line wins, documented).
 - `batch_timeout(17)` is 375 s; `prompt_for_batch(3)` is the fixed sentence.

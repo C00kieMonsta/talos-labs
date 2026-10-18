@@ -161,6 +161,71 @@ fn a_batch_script_survives_the_applescript_string_layer() {
     );
 }
 
+#[test]
+fn airdrop_and_internet_sharing_share_one_script_and_the_applescript_layer_keeps_it() {
+    let plan = preview_batch(&tokens(&["TL-MAC-032", "TL-MAC-034"])).unwrap();
+    let order: Vec<&str> = plan.items.iter().map(|p| p.spec.rule).collect();
+    assert_eq!(order, ["TL-MAC-034", "TL-MAC-032"], "admin first");
+    let sharing = item_block(0, &item_lines(&plan.items[0]));
+    assert!(
+        sharing.contains("'/usr/bin/defaults' 'write' '/Library/Preferences/SystemConfiguration/com.apple.nat' 'NAT' '-dict-add' 'Enabled' '-int' '0'"),
+        "{sharing}"
+    );
+    assert!(
+        sharing.contains(
+            "'/bin/launchctl' 'bootout' 'system/com.apple.NetworkSharing' || test $? -eq 3"
+        ),
+        "{sharing}"
+    );
+    // SAFETY: getuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    let airdrop = item_block(1, &item_lines(&plan.items[1]));
+    assert!(
+        airdrop.contains(
+            "'/usr/bin/defaults' 'write' 'com.apple.sharingd' 'DiscoverableMode' '-string' 'Off'"
+        ),
+        "{airdrop}"
+    );
+    assert!(
+        airdrop.contains(&format!(
+            "'/bin/launchctl' 'kickstart' '-k' 'gui/{uid}/com.apple.sharingd'"
+        )),
+        "{airdrop}"
+    );
+    assert!(
+        plan.items[1]
+            .spec
+            .steps
+            .iter()
+            .all(|s| s.privilege == Privilege::User)
+    );
+    let script = batch_script(&[sharing, airdrop]).join("; ");
+    let source = format!("return \"{}\"", as_quote(&script));
+    let mut child = Command::new(super::privileged::OSASCRIPT)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(source.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim_end(), script);
+    let json = serde_json::to_value(plan.wire()).unwrap();
+    assert_eq!(json["needsPassword"], true);
+    assert_eq!(json["recheck"], serde_json::json!(["remoteAccess"]));
+    assert_eq!(json["items"][1]["lines"][1]["privilege"], "user");
+}
+
 fn with_precondition<T>(holds: bool, f: impl FnOnce() -> T) -> T {
     PRECONDITION_STUB.with(|s| s.set(Some(holds)));
     let out = f();

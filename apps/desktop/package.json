@@ -9,6 +9,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
+    "desktop:app": "tauri build --debug --bundles app && open \"src-tauri/target/debug/bundle/macos/Talos Labs.app\"",
     "typecheck": "tsc --noEmit && tsc --noEmit -p qa/tsconfig.json",
     "test": "vitest run",
     "sidecar:build": "sh sidecar/build.sh"

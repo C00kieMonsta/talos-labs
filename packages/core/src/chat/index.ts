@@ -6,6 +6,8 @@ export { ALLOWED_LIST_FOR, WATCH_AGENT_PORTS_READY, buildAllowed, toAllowedInput
 export type { Allowed, AllowedSource } from "./allowed";
 export { cardKindFor, historyFor, exchangeLabel, EXCHANGE_LABEL_CHARS, DIVIDER_GAP_MS, dividerBefore, intentToCard } from "./transcript";
 export type { ChatCardKind, ChatCard, HistoryMessage } from "./transcript";
+export { RECIPE_LIMITS, buildRecipe } from "./recipe";
+export type { LaterReason, RecipeLater, RecipeDocument } from "./recipe";
 export { buildWriteUp, DONE_PREFIX } from "./writeup";
 export type { WriteUpWatch, WriteUpBrief, WriteUpInput, WriteUpStrings, WriteUpText } from "./writeup";
 export { whatIfFor } from "./whatif";

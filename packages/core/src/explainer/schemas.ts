@@ -88,15 +88,17 @@ export const WATCH_JSON_SCHEMA: Record<string, unknown> = {
   },
 };
 
+/** Flat and closed; ruleIds is the fix_recipe list and null on every other kind (DESIGN-ITERATION-5 section 8). */
 const INTENT = {
   type: "object",
   additionalProperties: false,
-  required: ["kind", "ruleId", "signalId", "when"],
+  required: ["kind", "ruleId", "signalId", "when", "ruleIds"],
   properties: {
     kind: { type: "string", enum: [...INTENT_KINDS] },
     ruleId: { type: ["string", "null"], minLength: 1, maxLength: 32 },
     signalId: { type: ["string", "null"], minLength: 1, maxLength: 48 },
     when: { type: ["string", "null"], enum: [...REMIND_WHENS, null] },
+    ruleIds: { type: ["array", "null"], maxItems: 16, items: { type: "string", minLength: 1, maxLength: 32 } },
   },
 } as const;
 

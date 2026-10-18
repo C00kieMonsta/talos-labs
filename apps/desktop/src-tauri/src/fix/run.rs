@@ -7,7 +7,9 @@ use std::sync::atomic::AtomicBool;
 use serde::Serialize;
 use zeroize::Zeroizing;
 
-use super::catalog::{Choice, FixSpec, Precondition, Privilege, Secret, spec_for, watch_spec_for};
+use super::catalog::{
+    Arg, Choice, FixSpec, Precondition, Privilege, Secret, spec_for, watch_spec_for,
+};
 use super::plan::{Bound, Plan, Running};
 use super::{FixChoice, FixError, FixOutcome, inputs, privileged, pty};
 use crate::state::SshKey;
@@ -140,15 +142,28 @@ pub(crate) fn bind_plist(
     Err(FixError::InvalidChoice)
 }
 
+/// `gui/<uid>` for the current user; `Arg::GuiService` appends its fixed label to it.
+fn gui_domain() -> String {
+    // SAFETY: getuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    format!("gui/{uid}")
+}
+
 fn bind(spec: &FixSpec, choice: &FixChoice) -> Result<Bound, FixError> {
     let mut bound = Bound::default();
     match (spec.choice, choice) {
-        (Choice::None, FixChoice::None) => {}
+        (Choice::None, FixChoice::None) => {
+            let needs_gui = spec
+                .steps
+                .iter()
+                .any(|s| s.args.iter().any(|a| matches!(a, Arg::GuiService(_))));
+            if needs_gui {
+                bound.gui_domain = Some(gui_domain());
+            }
+        }
         (Choice::Plist, FixChoice::Plist { path }) => {
             bound.plist_path = Some(bind_plist(spec, path, &super::reveal::fresh_plists())?);
-            // SAFETY: getuid has no preconditions and cannot fail.
-            let uid = unsafe { libc::getuid() };
-            bound.gui_domain = Some(format!("gui/{uid}"));
+            bound.gui_domain = Some(gui_domain());
         }
         (Choice::WifiDevice, FixChoice::None) => {
             bound.wifi_device = Some(inputs::bind_wifi_device(&fresh_hardware_ports()?)?);
@@ -180,7 +195,7 @@ fn bind(spec: &FixSpec, choice: &FixChoice) -> Result<Bound, FixError> {
 fn read_previous(spec: &FixSpec) -> Option<String> {
     let read = spec.previous?;
     let tokens: Vec<String> = std::iter::once(read.bin.path().to_owned())
-        .chain(read.args.iter().map(|a| a.placeholder().to_owned()))
+        .chain(read.args.iter().map(|a| a.placeholder()))
         .collect();
     let out = privileged::read_user(&tokens).ok()?;
     inputs::parse_previous(&out.stdout, out.status == Some(0))
@@ -321,6 +336,7 @@ pub fn prompt_for(spec: &FixSpec) -> String {
         "TL-MAC-020" => "turn Screen Sharing off",
         "TL-MAC-021" => "turn Remote Management off",
         "TL-MAC-022" => "stop sharing a folder with everyone",
+        "TL-MAC-034" => "turn Internet Sharing off",
         "watch.wifi_off" => "turn Wi-Fi off",
         "watch.wifi_on" => "turn Wi-Fi on",
         "watch.block_incoming" => "block all incoming connections",

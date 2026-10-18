@@ -27,7 +27,7 @@ pub struct Bound {
     pub plist_path: Option<PathBuf>,
     /// watch.wifi_*: the device bound from the hardware-ports listing.
     pub wifi_device: Option<String>,
-    /// watch.stop_user_agent: `gui/<uid>`.
+    /// watch.stop_user_agent and 032: `gui/<uid>`.
     pub gui_domain: Option<String>,
 }
 
@@ -56,6 +56,10 @@ impl Bound {
                 }
                 Arg::WifiDevice => out.push(self.wifi_device.clone().unwrap_or_default()),
                 Arg::GuiDomain => out.push(self.gui_domain.clone().unwrap_or_default()),
+                Arg::GuiService(label) => out.push(format!(
+                    "{}/{label}",
+                    self.gui_domain.clone().unwrap_or_default()
+                )),
                 Arg::PlistPath => out.push(
                     self.plist_path
                         .as_ref()

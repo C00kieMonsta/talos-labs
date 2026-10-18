@@ -36,6 +36,7 @@ export const TL_MAC_030: Rule = {
         needsAdmin: false,
         interactive: false,
         appliesTo: null,
+        step: 1,
       },
       {
         program: "chmod",
@@ -43,11 +44,12 @@ export const TL_MAC_030: Rule = {
         needsAdmin: false,
         interactive: false,
         appliesTo: "keyPath",
+        step: 2,
       },
     ],
     steps: [
-      "Make the folder itself private with the first command, so only your account can open it.",
-      "Run the second command for each key listed in the evidence, so only your account can read it.",
+      "Make the folder itself private with the line under Step 1, so only your account can open it.",
+      "Run the line under Step 2 for each key listed in the evidence, so only your account can read it.",
     ],
     verify: "Run the check-up again; the folder shows as readable by you only and no key is listed.",
     effort: "two_minutes",

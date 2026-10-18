@@ -13,14 +13,26 @@ describeRule(TL_MAC_032, [
 ]);
 
 describe("TL-MAC-032 text", () => {
-  it("is a partial pin on 2.3.1.1 that opens the AirDrop pane and declares every mode", () => {
+  it("is a partial pin on 2.3.1.1 with an in-app fix that keeps the AirDrop pane and declares every mode", () => {
     expect(TL_MAC_032.cis).toBe("2.3.1.1");
-    expect(TL_MAC_032.fix.apply).toEqual({ kind: "deep_link", pane: "airdrop", watch: ["remoteAccess"], watchEvery: 3, reveal: null });
+    expect(TL_MAC_032.fix.apply).toEqual({
+      kind: "in_app",
+      choice: "none",
+      passphrase: false,
+      needsPassword: false,
+      recheck: ["remoteAccess"],
+      confirmTitle: "Turn AirDrop off?",
+      confirmVerb: "Turn it off",
+      confirmNote: "AirDrop and Handoff restart for a moment.",
+      reversible: "You can pick Contacts Only or Everyone again in System Settings > General > AirDrop & Handoff.",
+    });
     expect(TL_MAC_032.fix.settingsPane).toBe("airdrop");
+    expect(TL_MAC_032.fix.summary).toBe("Turn AirDrop off.");
     expect(TL_MAC_032.evidenceVocabulary["airdrop"]).toEqual(AIRDROP_VOCABULARY);
     expect(AIRDROP_VOCABULARY).toEqual(["everyone", "contacts_only", "off", "unset"]);
     expect(TL_MAC_032.guided.headline).toBe("Anyone nearby can send you files");
-    expect(TL_MAC_032.guided.verb).toBe("Show me where");
+    expect(TL_MAC_032.guided.verb).toBe("Turn it off");
+    expect(TL_MAC_032.guided.where).toBeNull();
     expect(TL_MAC_032.fix.steps[0]).toContain("Contacts Only");
   });
 });

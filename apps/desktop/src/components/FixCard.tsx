@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import type { Evidence, Finding, Fix, FixChoice, SettingsPane } from "@talos/core";
-import { CopyButton } from "./CopyButton";
+import type { Evidence, Finding, FixChoice, SettingsPane } from "@talos/core";
+import { CodeBlock } from "./CodeBlock";
+import type { CodeLine } from "./CodeBlock";
+import { PEM_NOTE } from "./fix-copy";
 import { Icon } from "./Icon";
 import { renderCommands } from "../app/placeholders";
 import { ICONS } from "../app/icons";
@@ -8,24 +10,30 @@ import { EFFORT_LABELS, SIDE_EFFECT_LABELS, formatTime } from "../app/labels";
 import type { DeveloperSettings } from "../settings";
 import type { FixingState, WatchingState } from "../scan/machine";
 
-/** A step that points at a command or at Terminal makes no sense on its own once commands are hidden. */
-const MENTIONS_COMMAND = /\b(command|commands|terminal)\b/i;
-
-/** Shown without Developer mode when a settings path or steps exist but a command is still needed. */
-export const TERMINAL_HINT = "Part of this fix needs Terminal. Turn on Developer mode in Settings to see the exact command.";
-
-/** Shown without Developer mode when Terminal is the only way to do the fix. */
-export const TERMINAL_ONLY_HINT = "This fix is done in Terminal. Turn on Developer mode in Settings to see the commands.";
-
 export const WATCH_LABEL = "Watch for the change";
 export const REVEAL_LABEL = "Reveal in Finder";
 export const OPEN_SETTINGS_LABEL = "Open System Settings";
+/** Heads the lines that belong to no step; the expert shell may say Terminal. */
+export const TERMINAL_LABEL = "In Terminal";
 
-/** True when hiding the commands would leave the reader without a complete fix. */
-export function needsTerminalHint(fix: Fix): boolean {
-  if (fix.commands.length === 0) return false;
-  if (fix.settingsPath === null && fix.steps.length === 0) return true;
-  return fix.steps.some((step) => MENTIONS_COMMAND.test(step));
+/** The filled lines grouped by the step they sit under; the rest go after the list. */
+export function codeLinesByStep(finding: Finding): { byStep: ReadonlyMap<number, readonly CodeLine[]>; rest: readonly CodeLine[] } {
+  const { fix, evidence } = finding;
+  const pemNote = evidence.some((entry) => entry.key === "pemKeyPath" && entry.value.kind === "path") ? PEM_NOTE : undefined;
+  const byStep = new Map<number, CodeLine[]>();
+  const rest: CodeLine[] = [];
+  for (const command of renderCommands(fix, evidence)) {
+    const line: CodeLine = { text: command.text, privilege: command.needsAdmin ? "admin" : "user", interactive: command.interactive };
+    const step = command.step;
+    if (step === null || step < 1 || step > fix.steps.length) {
+      rest.push(line);
+      continue;
+    }
+    const group = byStep.get(step) ?? [];
+    group.push(step === 1 && pemNote !== undefined ? { ...line, caption: pemNote } : line);
+    byStep.set(step, group);
+  }
+  return { byStep, rest };
 }
 
 /** Every path the evidence names, for the choice a fix needs. */
@@ -60,13 +68,10 @@ export interface FixCardProps {
   onWatch(): void;
 }
 
-export function FixCard({ finding, developer, fixing, watching, busy = false, onApply, onOpenPane, onReveal, onWatch }: FixCardProps) {
+export function FixCard({ finding, fixing, watching, busy = false, onApply, onOpenPane, onReveal, onWatch }: FixCardProps) {
   const { fix, evidence, points } = finding;
   const apply = fix.apply;
-  const showCommands = developer.enabled && developer.showCommands;
-  const commands = showCommands ? renderCommands(fix, evidence) : [];
-  const hint = !showCommands && needsTerminalHint(fix);
-  const terminalOnly = fix.settingsPath === null;
+  const { byStep, rest } = codeLinesByStep(finding);
   const paths = pathChoices(evidence);
   const [picked, setPicked] = useState<string | null>(paths[0]?.path ?? null);
   const needsPath = apply.kind === "in_app" ? apply.choice === "share" || apply.choice === "ssh_key" : apply.reveal !== null;
@@ -106,10 +111,22 @@ export function FixCard({ finding, developer, fixing, watching, busy = false, on
     <div className="fix-steps">
       <p className="label">Steps</p>
       <ol>
-        {fix.steps.map((step, index) => (
-          <li key={index}>{step}</li>
-        ))}
+        {fix.steps.map((step, index) => {
+          const lines = byStep.get(index + 1);
+          return (
+            <li key={index}>
+              {step}
+              {lines !== undefined && <CodeBlock lines={lines} copy />}
+            </li>
+          );
+        })}
       </ol>
+    </div>
+  );
+  const commands = rest.length > 0 && (
+    <div className="fix-commands">
+      <p className="label">{TERMINAL_LABEL}</p>
+      <CodeBlock lines={rest} copy />
     </div>
   );
   const verify = fix.verify !== null && (
@@ -118,19 +135,21 @@ export function FixCard({ finding, developer, fixing, watching, busy = false, on
       <p>{fix.verify}</p>
     </div>
   );
-  const hasManual = breadcrumb !== false || steps !== false || verify !== false;
+  const hasManual = breadcrumb !== false || steps !== false || commands !== false || verify !== false;
   // An in-app fix leads with its button; the manual route folds away under one line instead of repeating it.
   const manualRoute = !hasManual ? null : apply.kind === "in_app" ? (
     <details className="fix-manual">
       <summary>Do it in {fix.settingsPath?.[0] ?? "System Settings"} instead</summary>
       {breadcrumb}
       {steps}
+      {commands}
       {verify}
     </details>
   ) : (
     <>
       {breadcrumb}
       {steps}
+      {commands}
       {verify}
     </>
   );
@@ -220,23 +239,6 @@ export function FixCard({ finding, developer, fixing, watching, busy = false, on
       )}
 
       {manualRoute}
-
-      {commands.length > 0 && (
-        <div className="fix-commands">
-          <p className="label">{terminalOnly ? "In Terminal" : "If you prefer Terminal"}</p>
-          <ul className="command-list">
-            {commands.map((command, index) => (
-              <li key={index} className="command">
-                <code className="mono">{command.text}</code>
-                <CopyButton text={command.text} subject={commands.length > 1 ? `command ${index + 1}` : "command"} />
-                {command.interactive && <span className="muted small command-note">Prompts for input</span>}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {hint && <p className="muted small fix-terminal-hint">{terminalOnly ? TERMINAL_ONLY_HINT : TERMINAL_HINT}</p>}
     </section>
   );
 }

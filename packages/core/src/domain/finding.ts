@@ -98,6 +98,8 @@ export interface FixCommand {
   readonly interactive: boolean;
   /** Evidence key that feeds {path}. null when args hold no placeholder; rendered once. */
   readonly appliesTo: string | null;
+  /** 1-based step the line belongs to; absent means it renders after the list. */
+  readonly step?: number;
 }
 
 /** What the webview must pick before an in-app fix can be planned. all_ssh_keys means Rust binds every key itself. */

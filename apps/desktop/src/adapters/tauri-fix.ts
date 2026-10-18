@@ -36,7 +36,7 @@ export const FIX_ERRORS: readonly FixError[] = [
 const CHOICE_KINDS = ["none", "share", "ssh_key", "plist", "file"] as const;
 const PHASES = ["waiting_for_password", "running"] as const;
 const BATCH_STATUSES: readonly BatchItemStatus[] = ["done", "failed", "not_run"];
-/** Longest list of rule ids sent in one batch; the catalog has 13 batchable rules. */
+/** Longest list of rule ids sent in one batch; the catalog has 14 batchable rules. */
 export const MAX_BATCH_RULES = 32;
 const RULE_ID_PATTERN = /^TL-MAC-\d{3}$/;
 

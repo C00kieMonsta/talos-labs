@@ -323,6 +323,15 @@ export const AI_BADGES: Readonly<Record<ExplainerProvider, string>> = {
   ollama: "Written by a local model. Not verified.",
 };
 
+/** The model's own name, for the hidden span in a model block and the watch line (DESIGN-ITERATION-5 section 6); never the route's name. */
+export const MODEL_MARK_NAMES: Readonly<Record<ExplainerProvider, string>> = {
+  apple: "Apple Intelligence",
+  chatgpt: "ChatGPT",
+  claude_plan: "Claude",
+  claude: "Claude",
+  ollama: "a local model",
+};
+
 /** The expert sidebar row that opens the chat in the guided shell; the chat's own strings are CHAT in guided/copy.ts. */
 export const CHAT_LABEL = "Chat";
 

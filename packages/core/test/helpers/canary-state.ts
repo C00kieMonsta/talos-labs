@@ -55,6 +55,7 @@ export const CANARY: SystemState = {
         remoteManagement: { serviceLoaded: true, listeningPort: 3283 },
         remoteAppleEvents: { serviceLoaded: true, listeningPort: 3031 },
         internetSharing: true,
+        internetSharingService: { serviceLoaded: true, listeningPort: null },
         airdrop: "everyone",
       },
     },
