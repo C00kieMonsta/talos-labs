@@ -160,7 +160,7 @@ describe("evaluate on the other fixtures", () => {
     expect(headline("029")).toBe("Couldn't check whether your SSH keys have a passphrase");
     expect(headline("030")).toBe("Couldn't check whether your SSH folder is private");
     expect(headline("031")).toBe("Couldn't check whether no password or key is stored in a plain-text config file");
-    expect(headline("032")).toBe("Couldn't check whether AirDrop is not open to everyone");
+    expect(headline("032")).toBe("Couldn't check whether AirDrop is off or for contacts only");
     expect(headline("033")).toBe("Couldn't check whether Remote Apple Events is off");
     expect(headline("034")).toBe("Couldn't check whether Internet Sharing is off");
     expect(headline("035")).toBe("Couldn't check whether every app came through the usual safety checks");

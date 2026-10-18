@@ -891,7 +891,7 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
         "For each extension named, open Details and set Site access to On click, or to the sites it needs.",
         "If a browser shows as not checked, give Talos Labs Full Disk Access and run the check-up again.",
       ],
-      "summary": "Limit the extension to the sites it needs, or to when you click it.",
+      "summary": "Let the extension run only on some sites, or only when you click it.",
       "verify": "Run the check-up again; no extension is listed with access to every site.",
     },
     "guided": {
@@ -1139,7 +1139,7 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
     "ruleId": "TL-MAC-032",
     "severity": "medium",
     "status": "fail",
-    "title": "AirDrop is not open to everyone",
+    "title": "AirDrop is off or for contacts only",
     "unknownReason": null,
   },
 ]

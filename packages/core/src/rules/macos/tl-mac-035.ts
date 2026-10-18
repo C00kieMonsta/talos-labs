@@ -15,7 +15,7 @@ export const TL_MAC_035: Rule = {
   evidenceKeys: ["bundleCount", "checkedCount", "flaggedCount", "bundlePath", "signature"],
   evidenceVocabulary: { signature: SIGNATURE_WORDS },
   explanation:
-    "macOS checks a downloaded app the first time it opens. An app in your Applications folder with no signature was never checked. That is how bad software gets in by another route.",
+    "macOS checks a downloaded app the first time it opens. An app in your Applications folder with no signature and no download mark was never checked. That is how bad software gets in by another route.",
   guided: {
     headline: "An app skipped the usual safety checks",
     why: "macOS did not check this app before it opened.",

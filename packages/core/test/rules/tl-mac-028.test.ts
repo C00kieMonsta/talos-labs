@@ -64,7 +64,7 @@ describeRule(TL_MAC_028, [
 
 describe("TL-MAC-028 fix text", () => {
   it("summarises the extension fix alone and leaves Full Disk Access to the permission card", () => {
-    expect(TL_MAC_028.fix.summary).toBe("Limit the extension to the sites it needs, or to when you click it.");
+    expect(TL_MAC_028.fix.summary).toBe("Let the extension run only on some sites, or only when you click it.");
     expect(TL_MAC_028.fix.settingsPath).toBeNull();
     expect(TL_MAC_028.fix.settingsPane).toBeNull();
   });

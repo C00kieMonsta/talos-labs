@@ -22,7 +22,7 @@ export const TL_MAC_006: Rule = {
     where: "Click \"Update Now\" and wait for it to finish.",
   },
   fix: {
-    summary: "Run Software Update so macOS puts its virus checks back.",
+    summary: "Run Software Update so macOS gets its malware checker back.",
     settingsPath: ["System Settings", "General", "Software Update"],
     settingsPane: "software_update",
     commands: [],

@@ -417,7 +417,7 @@ export const AI_ACTIONS = {
 export const YOUR_AI = {
   title: "Your AI",
   switch: "Explain things with my AI",
-  sentence: "Your AI gets a short summary of what passed and what failed. Never file names, passwords or your Mac's name.",
+  sentence: "Your AI gets a short summary of the results and how you use your Mac. Never file names, passwords or your Mac's name.",
   change: "Change",
   disconnect: "Disconnect",
   disconnectFailed: "The sign-in couldn't be cleared. Try again.",
@@ -440,7 +440,7 @@ export const PERMISSION_STATUS_LABELS: Readonly<Record<PermissionStatus, string>
 
 export const PRIVACY_SENTENCE = "Nothing leaves this Mac. AI explanations are written here by Apple Intelligence.";
 export const PRIVACY_SENTENCE_REMOTE =
-  "Your check-up never leaves this Mac. A connected AI gets a short summary and nothing else.";
+  "Your files never leave this Mac. A connected AI gets a short summary and nothing else.";
 
 /** The About sentence: the v0.2 line for On this Mac, the two-part statement for every other provider. */
 export function privacySentence(provider: ExplainerProvider): string {

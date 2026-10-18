@@ -7,7 +7,7 @@ import { usePermissionFlow, type PermissionCardState, type PermissionKind } from
 export const PERMISSION_CARD_COPY: Readonly<Record<PermissionKind, { title: string; body: string; open: string }>> = {
   full_disk_access: {
     title: "Full Disk Access",
-    body: "Talos Labs needs Full Disk Access to read the extension folders of Chrome, Brave, Edge, Arc and Firefox. Nothing else is read.",
+    body: "Talos Labs needs Full Disk Access to read your browser add-ons. Nothing else is read.",
     open: "Open Full Disk Access",
   },
   automation: {

@@ -19,7 +19,7 @@ export const TL_MAC_033: Rule = {
     headline: "Other Macs can send events to this one",
     why: "Another computer can tell your Mac what to do over the network.",
     verb: "Turn it off",
-    done: "Done. Remote Apple Events is off.",
+    done: "Done. Other Macs can't drive your apps.",
     where: null,
   },
   fix: {
@@ -27,7 +27,7 @@ export const TL_MAC_033: Rule = {
     settingsPath: ["System Settings", "General", "Sharing", "Remote Application Scripting"],
     settingsPane: "sharing",
     commands: [],
-    steps: ["Open System Settings, then General, then Sharing, and switch Remote Application Scripting off."],
+    steps: ["In Sharing, switch off Remote Application Scripting; that row is Remote Apple Events."],
     verify: "Sharing shows Remote Application Scripting off.",
     effort: "two_minutes",
     sideEffects: "none",

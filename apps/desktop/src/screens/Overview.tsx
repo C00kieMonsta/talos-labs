@@ -275,7 +275,7 @@ function OverviewBody({
                       <h3 id={id}>{label}</h3>
                       <p className="muted">{affectsLine(group.findings.map((f) => f.title))}</p>
                       <button type="button" className="toolbar-button" onClick={onAll}>
-                        See in Findings
+                        See all checks
                       </button>
                     </section>
                   );

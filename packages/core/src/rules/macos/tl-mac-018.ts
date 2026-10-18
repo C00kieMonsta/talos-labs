@@ -40,7 +40,7 @@ export const TL_MAC_018: Rule = {
     why: "Other computers can reach that program, which you may not want.",
     verb: "Show me where",
     done: "Done. Nothing is waiting for connections.",
-    where: "Click \"Options\" and turn on \"Block all incoming connections\", or quit the program.",
+    where: "Turn on \"Block all incoming connections\" under Options, or quit the program in Details.",
   },
   fix: {
     summary: "Quit the program, or block all incoming traffic in the firewall.",
@@ -56,7 +56,7 @@ export const TL_MAC_018: Rule = {
       },
     ],
     steps: [
-      "Find the program by its name or port number (445 is File Sharing). If you do not use it, quit or remove it.",
+      "Find the program by its name or port. Quit or remove it; for port 445, switch File Sharing off.",
       "If you need it, set it to listen on 127.0.0.1 only; most tools have a setting or flag for this.",
       "Or open Network, then Firewall, click Options and switch on Block all incoming connections.",
     ],

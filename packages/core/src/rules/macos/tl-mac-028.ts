@@ -26,7 +26,7 @@ export const TL_MAC_028: Rule = {
     where: null,
   },
   fix: {
-    summary: "Limit the extension to the sites it needs, or to when you click it.",
+    summary: "Let the extension run only on some sites, or only when you click it.",
     settingsPath: null,
     settingsPane: null,
     commands: [],

@@ -54,7 +54,7 @@ export const TL_MAC_007: Rule = {
       passphrase: false,
       needsPassword: true,
       recheck: ["updates"],
-      confirmTitle: "Fetch updates on their own?",
+      confirmTitle: "Let your Mac fetch updates on its own?",
       confirmVerb: "Turn on",
       confirmNote: null,
       reversible: "You can switch it off again in System Settings > General > Software Update.",

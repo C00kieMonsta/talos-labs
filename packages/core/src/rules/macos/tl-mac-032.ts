@@ -5,7 +5,7 @@ export const AIRDROP_VOCABULARY: readonly string[] = ["everyone", "contacts_only
 
 export const TL_MAC_032: Rule = {
   id: "TL-MAC-032",
-  title: "AirDrop is not open to everyone",
+  title: "AirDrop is off or for contacts only",
   failTitle: "AirDrop is open to everyone",
   severity: "medium",
   category: "sharing",

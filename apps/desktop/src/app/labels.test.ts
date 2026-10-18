@@ -4,6 +4,7 @@ import * as labels from "./labels";
 import { AI_UNAVAILABLE_COPY, GRADE_SUMMARY, PERMISSION_COPY, PRIVACY_SENTENCE_REMOTE, SECTION_LABELS, SECTION_PROGRESS_LABELS, SOCKET_TABLE_COPY, YOUR_AI, providerLines } from "./labels";
 import { EXPLANATION_LEAD, LOCKED_FIX_BODY, LOCKED_RECHECK_NOTE } from "../screens/FindingDetail";
 import { CAPPED_SCORE_NOTE, INCOMPLETE_SCORE_NOTE, NO_SCORE_BODY } from "../screens/Overview";
+import { PERMISSION_CARD_COPY } from "../components/PermissionCard";
 import { DEV_BUILD_FDA_COPY, FREE_LINE, PAID_LINE, PERMISSION_TITLES } from "../screens/Settings";
 import { NEVER_READS, READS, WELCOME_FOOTNOTE, WELCOME_LEAD } from "../screens/Welcome";
 
@@ -43,7 +44,7 @@ const providerStrings = (["apple", "chatgpt", "claude_plan", "claude", "ollama"]
   return [...strings(Object.fromEntries(Object.entries(lines).filter(([, v]) => typeof v === "string"))), lines.limitReachedAt("2026-10-18T18:00:00.000Z")];
 });
 
-const SCREEN_CONSTANTS: Readonly<Record<string, string | readonly string[] | Readonly<Record<string, string | null>>>> = {
+const SCREEN_CONSTANTS: Readonly<Record<string, string | readonly string[] | Readonly<Record<string, string | null | Readonly<Record<string, string>>>>>> = {
   WELCOME_LEAD,
   WELCOME_FOOTNOTE,
   READS,
@@ -58,6 +59,7 @@ const SCREEN_CONSTANTS: Readonly<Record<string, string | readonly string[] | Rea
   EXPLANATION_LEAD,
   LOCKED_FIX_BODY,
   LOCKED_RECHECK_NOTE,
+  PERMISSION_CARD_COPY,
 };
 const screenStrings = strings(SCREEN_CONSTANTS);
 
@@ -99,8 +101,9 @@ describe("fixed app copy", () => {
     expect(PERMISSION_COPY.full_disk_access.body).toBe("Talos Labs needs Full Disk Access to read browser add-ons. Switch it on in the list, then check again.");
     expect(PERMISSION_COPY.automation.body).toBe("Talos Labs needs to ask System Events for your login items. Allow it, then check again.");
     expect(AI_UNAVAILABLE_COPY.model_not_ready).toBe("Apple Intelligence is still loading. Keep the Mac plugged in and on Wi-Fi.");
-    expect(YOUR_AI.sentence).toBe("Your AI gets a short summary of what passed and what failed. Never file names, passwords or your Mac's name.");
-    expect(PRIVACY_SENTENCE_REMOTE).toBe("Your check-up never leaves this Mac. A connected AI gets a short summary and nothing else.");
+    expect(YOUR_AI.sentence).toBe("Your AI gets a short summary of the results and how you use your Mac. Never file names, passwords or your Mac's name.");
+    expect(PRIVACY_SENTENCE_REMOTE).toBe("Your files never leave this Mac. A connected AI gets a short summary and nothing else.");
+    expect(PERMISSION_CARD_COPY.full_disk_access.body).toBe("Talos Labs needs Full Disk Access to read your browser add-ons. Nothing else is read.");
     expect(GRADE_SUMMARY.fair).toBe("Your Mac is in fair shape.");
     expect(PAID_LINE).toBe("A licence adds every fix, Check again and the menu bar watch.");
     expect(WELCOME_LEAD).toBe("Talos Labs reads your Mac's security settings and shows you what to fix. It changes a setting only when you ask.");
