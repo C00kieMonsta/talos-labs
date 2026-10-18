@@ -475,7 +475,7 @@
       "sig.pam_auth_changed"
     ],
     "title": "Change your passwords",
-    "whatExpertsDo": "Experts change passwords once the machine is clean, from another device.",
+    "whatExpertsDo": "Experts change passwords from another device, after the bad software is gone.",
     "phase": "recovery",
     "outcome": "RC"
   },

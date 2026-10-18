@@ -430,7 +430,7 @@ pub static PLAYBOOK: [PlaybookAction; 26] = [
         Rating::ActNow,
         &ALARM,
         "Change your passwords",
-        "Experts change passwords once the machine is clean, from another device.",
+        "Experts change passwords from another device, after the bad software is gone.",
         "recovery",
         "RC",
     ),
