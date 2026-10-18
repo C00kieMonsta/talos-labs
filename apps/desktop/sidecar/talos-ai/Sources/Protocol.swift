@@ -14,6 +14,7 @@ enum AiTask: String, Codable {
   case prioritise
   case ask
   case watch
+  case checkup
 }
 
 struct Request: Decodable {

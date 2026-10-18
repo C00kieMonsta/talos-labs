@@ -1,4 +1,4 @@
-// The three static output shapes, chosen by task. Field names match core's validators.
+// The static output shapes, chosen by task. Field names match core's validators.
 
 import FoundationModels
 
@@ -46,6 +46,14 @@ struct ProbeOut {
 struct ActionOut {
   var actionId: String
   var sentence: String
+}
+
+// The check-up brief on this Mac: the summary only. No stepLines field, so the 3B model cannot fill one
+// (docs/DESIGN-AI-PRESENCE.md, moment 2); core treats the missing list as empty. No partials.
+@Generable
+struct CheckupOnDeviceOutput {
+  @Guide(description: "Two short sentences, at most 300 characters, written to the reader as you. Plain words. No commands, no paths, no file names. Never as the app, never safe, protected or done.")
+  var summary: String
 }
 
 // The watch verdict: a rating, the ids it rests on, and ids to re-read or suggest. No partials.
