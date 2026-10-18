@@ -142,6 +142,12 @@ describe("FixCard", () => {
     expect(screen.queryByRole("button", { name: "Open this settings pane" })).toBeNull();
   });
 
+  it("folds a Terminal-only in-app fix under Do it in Terminal instead", () => {
+    const fix: Fix = { ...BASE, settingsPath: null, settingsPane: null, commands: [{ program: "chmod", args: ["600", "{path}"], needsAdmin: false, interactive: false, appliesTo: "keyPath", step: 1 }], steps: ["Run the line under Step 1."] };
+    render(createElement(FixCard, card(fix, [KEY], 2)));
+    expect(screen.getByText("Do it in Terminal instead")).toBeTruthy();
+  });
+
   it("shows the path and steps in the open for a manual fix, and only the steps for a deep link", () => {
     const manual: Fix = { ...BASE, verify: "The switch shows on.", apply: { kind: "manual", watch: [], watchEvery: 3, reveal: null } };
     render(createElement(FixCard, card(manual, [], 8)));

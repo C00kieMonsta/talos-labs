@@ -137,7 +137,7 @@ export function FixCard({ finding, fixing, watching, busy = false, onApply, onOp
   // An in-app fix leads with its button; the manual route folds away under one line instead of repeating it.
   const manualRoute = !hasManual ? null : apply.kind === "in_app" ? (
     <details className="fix-manual">
-      <summary>Do it in {fix.settingsPath?.[0] ?? "System Settings"} instead</summary>
+      <summary>Do it in {fix.settingsPath?.[0] ?? (byStep.size > 0 || rest.length > 0 ? "Terminal" : "System Settings")} instead</summary>
       {breadcrumb}
       {steps}
       {commands}
