@@ -87,6 +87,16 @@ cd apps/desktop
 pnpm dev:demo                                                   # http://localhost:1430/?reset=1
 pnpm exec tsx qa/snap.ts --port 1430 --out qa/screenshots/mine  # screenshots, light and dark, two sizes
 pnpm exec tsx qa/axe.ts --port 1430                             # axe-core, exits 1 on serious or critical
+pnpm exec tsx qa/motion.ts --port 1430                          # every motion moment at pace=1 and under reduced motion
+```
+
+While sources are being edited, a dev server re-bundles under the harness and shots drift. A static build is stable:
+
+```sh
+cd apps/desktop
+VITE_TALOS_DEMO=1 pnpm exec vite build --outDir /tmp/talos-demo-dist
+pnpm exec vite preview --outDir /tmp/talos-demo-dist --port 1431
+pnpm exec tsx qa/snap.ts --port 1431 --out qa/screenshots/mine
 ```
 
 The v0.3 harness walks the guided check-up as well: every `guided-*` shot from DESIGN-V03.md section 7 "Harness", in both schemes and both sizes, with axe on all of them, plus the assertions listed there (one primary button per step, the 6 s floor, the progress total never shrinking, the recorded `fixPreviewBatch` and `fixApplyBatch` calls). The v0.2 walk runs unchanged with `guided=0`.
@@ -121,7 +131,7 @@ apps/desktop/src/
   scan/          the scan state machine
   guided/        useGuided (phases and timers), memory.ts (talos.guided), continue.ts (talos.continue), copy.ts, the step components (v0.3)
   screens/       Guided (v0.3 home), Welcome, Scanning, Overview, Findings, Finding detail, Ask, Settings (About is its last section)
-apps/desktop/qa/    snap.ts and axe.ts, browser QA against the demo build (see above)
+apps/desktop/qa/    snap.ts, axe.ts and motion.ts, browser QA against the demo build (see above)
 apps/desktop/brand/mineral/   icons, logos, app icon and DMG background copied from the Mineral kit
 apps/desktop/scripts/         gen-icons.ts (kit SVG to React), contrast.ts (CONTRAST.md)
 apps/desktop/src/components/icons/   generated kit icon components; do not edit

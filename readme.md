@@ -1,12 +1,26 @@
 # Talos Labs
 
-Talos Labs is a desktop app with a yearly licence, €24 a year. It reads the security settings of the Mac it runs on, judges them against the CIS Apple macOS Benchmark, explains to a non-expert what is wrong and why it matters for them, and fixes most of it in place. There is no account and no server. The only background work is the optional menu bar watch, which re-reads the same settings on a timer and can be switched off. The scan runs locally and the report stays on the machine. Explanations come from the AI you already use, ChatGPT or Claude, connected once in the browser, or from Apple Intelligence on this Mac; the AI receives a short summary of the results and nothing else. Talos Labs lives at taloslabs.si; the shop is https://taloslabs.si/shop.
+Talos Labs is a desktop app with a yearly licence, €24 a year. It reads the security settings of the Mac it runs on, judges them against the CIS Apple macOS Benchmark, explains to a non-expert what is wrong and why it matters for them, and fixes most of it in place. There is no account and no server. The only background work is the optional menu bar watch, which re-reads the same settings on a timer, compares them with its own baseline and can be switched off. The scan runs locally and the report stays on the machine. Explanations, and the chat that becomes the home once an AI is connected, come from the AI you already use, ChatGPT or Claude, connected once in the browser, or from Apple Intelligence on this Mac; the AI receives a short summary of the results and nothing else. Talos Labs lives at taloslabs.si; the shop is https://taloslabs.si/shop.
+
+The task ledger, every request the owner made and its state, is [docs/TASKS.md](docs/TASKS.md). The design documents are listed under "Repo layout".
 
 ## The check-up
 
 The guided check-up is the home screen. Open the app and it checks your Mac. It then fixes what it can with one administrator password, shows you where in System Settings for the rest and watches the setting until you have changed it, and asks nothing else. Each step is one plain sentence, one button and one link. "Details" is one link away on every step and opens the expert screens (Overview, Findings, Ask, Settings) that v0.2 shipped; the two views read the same report, so a fix made in either is seen by the other.
 
-The main window speaks only when it is opened. The menu bar watch re-reads your settings on a timer you choose, shows a small icon, and tells you once when something needs doing now, never about anything else. It is not antivirus: it reads settings and start-up lists, never your files. See [docs/DESIGN-WATCH.md](docs/DESIGN-WATCH.md). A step you put off with "Do this later" stays away for 7 days and, after three times, for good. Settings has two switches to turn the automatic check and the guided home off. The flow is specified in [docs/DESIGN-V03.md](docs/DESIGN-V03.md).
+The main window speaks only when it is opened. A step you put off with "Do this later" stays away for 7 days; the third time, the app asks "Shall I stop asking about this?" instead of retiring it in silence. A failing check you know about and do not want to change gets "Leave it alone, I know the risk": the check stays in the report with its points, the score card says how many things you chose to leave, the step never comes back and nothing nags. It clears itself when the check passes, and "Ask me again" on the finding's detail undoes it before then. See [docs/DESIGN-ACCEPT.md](docs/DESIGN-ACCEPT.md). Settings has two switches to turn the automatic check and the guided home off. The flow is specified in [docs/DESIGN-V03.md](docs/DESIGN-V03.md).
+
+## The menu bar watch
+
+With a licence, Talos Labs can live in the menu bar. A Rust loop re-reads the Mac every 15, 60 or 240 minutes through 27 fixed read-only probes (settings, start-up lists, listening ports, the hosts file, `sudo` and SSH server config, installed apps and their signatures, profiles, system extensions, scheduled jobs, login hooks, shell start-up files, network config, logins) and compares each with its own stored baseline. The first cycle writes the baseline and rates nothing. A pure function rates every change: calm, worth a look, or act now. A lone new item is worth a look; act now needs a guard that flipped, a change in System Settings you say was not you ("Did you just change this?"), or two signals from different listings within a day. Nothing the watch reads is a file's content: it runs `codesign` on a new start-up program or app bundle and reads sizes, modes and dates for the rest.
+
+When an AI is connected, the watch makes one model call per cycle, at most 24 a day, with ids, booleans and counts only. The model may explain the rating in one sentence, pick up to three probes to re-read, and name steps from a fixed playbook. The playbook is compiled in, 25 actions, each mapped to a published source and step: NIST SP 800-61 (the 2025 revision for outcomes, the 2012 edition for the single-machine wording), CISA's #StopRansomware Guide and Apple's Platform Security Guide. Containment is a choice with its trade-off, never automatic: the disconnect step is titled "First, cut it off from the internet", says "This may not stop everything", turns Wi-Fi off only when the person presses the button, and turning it back on is one tap on the same screen.
+
+The window under the icon shows the verdict word, when it last and next checks, the model's one sentence with the provider's name, the top item with its headline and why, one primary, and a field to ask the main window a question. "Look into this" on an item runs one counted judge call plus the item's probes as a visible list of steps. "Watch closer for an hour" (or a day) tightens the interval to 15 minutes and then lets it go back. "What I watch" in the main window lists every probe grouped by the five Cyber Essentials controls, with what needs a signed build, root or Full Disk Access, and what the app cannot see at all. The watch sends one notification when something needs doing now, and nothing else. It is not antivirus and says so. See [docs/DESIGN-WATCH.md](docs/DESIGN-WATCH.md), [docs/DESIGN-WATCH-WINDOW.md](docs/DESIGN-WATCH-WINDOW.md), [docs/DESIGN-THREATS-V2.md](docs/DESIGN-THREATS-V2.md) and [docs/DESIGN-AGENT.md](docs/DESIGN-AGENT.md).
+
+## The daily reading
+
+One line on the plan screen says how today went, in a word and a clause built from counts: "Calm. No change today.", "Worth a look.", "Act now.", "Couldn't check." or "Checked." (the check-up ran, the watch did not). Rust keeps one row per local day in `<app data>/daily.json`, scores, grades, counts and enums only, capped at 90 rows. "Your week" draws a 7 and 30 day score chart from those rows. No model text is in that file; the model paragraph for the day is designed and waits for the check-up brief (docs/DESIGN-DAILY.md section 4). See [docs/DESIGN-DAILY.md](docs/DESIGN-DAILY.md).
 
 ## Design rule
 
@@ -21,7 +35,7 @@ The boundaries are described in [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md)
 
 ## Design
 
-The look follows the Mineral design kit at `Talos-Labs-Mineral-Design-Kit-v1/`: warm sand, paper and clay surfaces, hairline borders, the system font, a rust accent that is only ever an action colour, and a status that always has a word and an icon. The app icon is the Mineral spiral, generated from `apps/desktop/brand/mineral/app-icon/icon-1024.png`. Tokens, the severity and grade colours with their contrast numbers, and the icon policy are in [docs/DESIGN-MINERAL.md](docs/DESIGN-MINERAL.md).
+The look follows the Mineral design system: warm sand, paper and clay surfaces, hairline borders, the system font, a rust accent that is only ever an action colour, and a status that always has a word and an icon. The kit's prototype was ported class for class and the kit folder itself is no longer in the repo; the app icon is the Mineral spiral, generated from `apps/desktop/brand/mineral/app-icon/icon-1024.png`. Tokens, the severity and grade colours with their contrast numbers, and the icon policy are in [docs/DESIGN-MINERAL.md](docs/DESIGN-MINERAL.md); the voice and the copy rules are in [docs/DESIGN-WARMTH.md](docs/DESIGN-WARMTH.md); motion is in [docs/DESIGN-PLAYFUL.md](docs/DESIGN-PLAYFUL.md). Every motion marks an event and stops; nothing loops while the app waits, except the spiral's fade while a model request runs.
 
 <img src="apps/desktop/brand/mineral/app-icon/icon-1024.png" width="96" alt="Talos Labs app icon: a thin spiral on a sand square">
 
@@ -30,6 +44,7 @@ The look follows the Mineral design kit at `Talos-Labs-Mineral-Design-Kit-v1/`: 
 - macOS 26 or later. The app is a universal build and runs on Apple silicon and Intel.
 - For AI explanations: a ChatGPT Plus or Pro account, a Claude Pro or Max account, or Apple silicon with Apple Intelligence turned on. Without any of them the AI card says so and everything else works.
 - Optional: Full Disk Access, to read browser extension folders. Optional: Automation permission for System Events, to read login items. Both are asked for in place when a check needs them, never during onboarding.
+- For the menu bar watch: a licence key. Without one there is no tray item.
 
 ## What it reads
 
@@ -44,8 +59,11 @@ The look follows the Mineral design kit at `Talos-Labs-Mineral-Design-Kit-v1/`: 
 | Accounts | admin group membership, guest and automatic login settings |
 | Password policy | `pwpolicy getaccountpolicies` |
 | Listening ports | `netstat -anv -p tcp` |
-| Remote Login, Screen Sharing, Remote Management | `launchctl print-disabled system` and ports 22, 5900, 3283 |
+| Remote Login, Screen Sharing, Remote Management, Remote Apple Events | `launchctl print-disabled system` and ports 22, 5900, 3283; the `com.apple.AEServer` row, absent meaning off |
 | File Sharing | `sharing -l` share paths and guest access, port 445 |
+| AirDrop, Internet Sharing | `defaults read com.apple.sharingd DiscoverableMode`; the `com.apple.nat` preference |
+| Installed apps | `/Applications` and `~/Applications`: extended attribute names through `listxattr(2)`, then `codesign --verify --strict` and `-dvv` per bundle, capped at 60 bundles and 15 s |
+| Code loaded into every app | `launchctl getenv DYLD_INSERT_LIBRARIES`, the loginwindow LoginHook and LogoutHook keys, whether `/etc/launchd.conf` exists |
 | Background programs | plists in the LaunchAgents and LaunchDaemons folders: label, program path, run at load |
 | Login items | System Events via `osascript` |
 | Backups | `tmutil destinationinfo`, `tmutil latestbackup` |
@@ -53,21 +71,24 @@ The look follows the Mineral design kit at `Talos-Labs-Mineral-Design-Kit-v1/`: 
 | SSH | `~/.ssh` permissions and the header of each key, to tell whether it has a passphrase |
 | Shell config files | a fixed list (`.zshrc`, `.bashrc`, `.netrc`, `.aws/credentials` and a few more) matched against secret patterns |
 
+The menu bar watch reads the same areas through its own probes plus a few the check-up does not: `/etc/hosts`, the two `sudo` entries under `/etc/pam.d`, the SSH server config and `authorized_keys` (size, mode and date only), profiles and MDM enrolment, system and kernel extensions, `cron` and `at` jobs, the shell start-up files under `/etc`, network services, DNS and proxy settings, recent logins, and app bundles under `~/Library` through `mdfind`. The full list with each probe's source and its ATT&CK technique is in [docs/DESIGN-THREATS-V2.md](docs/DESIGN-THREATS-V2.md) section 2, and in the app under "What I watch".
+
 ## What it never does
 
-- Read file contents, with two narrow exceptions: the first 4 KiB of an SSH key, to classify its header, and the fixed list of shell config files, scanned line by line for secret patterns. In both cases the bytes stay inside the collector. A dotfile hit records the file, the pattern name and the line number, never the matched value. The menu bar watch opens no file contents of its own: it runs `codesign` on a new start-up program, which hashes the file itself, and reads `/etc/hosts`, the two `sudo` entries under `/etc/pam.d` and the SSH server and `authorized_keys` files for size, mode and date only, plus a count of the SSH server's config folder.
+- Read file contents, with two narrow exceptions: the first 4 KiB of an SSH key, to classify its header, and the fixed list of shell config files, scanned line by line for secret patterns. In both cases the bytes stay inside the collector. A dotfile hit records the file, the pattern name and the line number, never the matched value. The app scan and the menu bar watch open no file contents of their own: they run `codesign` on a new start-up program or app bundle, which hashes the file itself, read extended attribute names and never their values, and read `/etc/hosts`, the two `sudo` entries under `/etc/pam.d` and the SSH server and `authorized_keys` files for size, mode and date only, plus a count of the SSH server's config folder.
 - Read documents, mail, messages, photos, browser history, saved passwords or the Keychain.
 - Send the hostname, the names of shared folders, the arguments of background programs or any file path anywhere. Your account name is part of file paths shown in the report (an SSH key under your home folder, for example). Those paths stay on this Mac and never reach a model.
 - Run as root. Collectors never need an administrator password. A fix that does (the firewall, remote access, sharing, updates, the guest account) shows the exact commands first, then asks macOS to show its own administrator dialog once for the whole fix, or once for the whole batch in the check-up. The app never sees the password, never stores it and never runs a shell.
 - Run anything the catalog does not list, apart from the fixed programs it starts itself: the read-only collectors, the `talos-ai` helper and Anthropic's signature-checked Claude Code, each with literal arguments and no shell. There is no free-form command path, in the app or in the AI.
-- Talk to the network, except to the AI you connected. The check-up and the fixes open no connection. With ChatGPT or Claude connected, the only outbound traffic is the sign-in (the provider's own page in your browser and, for Claude, a fetch of Claude Code from Anthropic unless a signed copy is already installed), the short summary sent for each explanation and, for ChatGPT, a token refresh to OpenAI when the sign-in is about to expire or once after OpenAI rejects the current token on an explanation request. Developer mode adds a Claude API key or a local Ollama server. With AI switched off, or with On this Mac, there is no outbound connection at all.
-- Open a web page to explain a finding. The only pages it opens are the provider's own sign-in page when you connect ChatGPT or Claude, and the shop when you click Buy. Explanations come back into the app from the AI you connected, or are written on this Mac by Apple Intelligence.
+- Talk to the network, except to the AI you connected. The check-up and the fixes open no connection. With ChatGPT or Claude connected, the only outbound traffic is the sign-in (the provider's own page in your browser and, for Claude, a fetch of Claude Code from Anthropic unless a signed copy is already installed), the short summary sent for each explanation, each chat turn you type, the watch's one judge call per cycle (at most 24 a day, a "Look into this" you start counting as one) and, for ChatGPT, a token refresh to OpenAI when the sign-in is about to expire or once after OpenAI rejects the current token on a request. Developer mode adds a Claude API key or a local Ollama server. With AI switched off, or with On this Mac, there is no outbound connection at all.
+- Open a web page to explain a finding. The only pages it opens are the provider's own sign-in page when you connect ChatGPT or Claude, the shop when you click Buy, and a playbook source (NIST, CISA, Apple) when you open it from the Details of a watch step; each URL is fixed in Rust and the webview never passes one. Explanations come back into the app from the AI you connected, or are written on this Mac by Apple Intelligence.
+- Let the model act. The model names ids from closed lists: rule ids, probe ids, playbook action ids, chat intents. The app draws the card; nothing runs until you tap its button, and macOS asks for the password as before. A reply that claims to have changed something, or speaks as the app, is dropped.
 
 ## In-app fixes
 
 Most failing findings have an Apply button. The app shows a sheet with the plain-words change, the commands it will run, and the line that reverses it. User-level changes run straight away. Administrator changes run through one native macOS password dialog per fix, then the affected sections are rechecked and the finding turns green or tells you what happened. A fix for an SSH key without a passphrase asks for the new passphrase in the app and runs `ssh-keygen -p` on that key only.
 
-The check-up groups the fixes that need no choice and no secret (13 of the 15 in-app rules; never the shared folder or the SSH key) into one batch with one password dialog. Each item is the same catalog command line as the single fix, rechecked one by one afterwards, and an item that fails does not stop the others. The batch engine is described in DESIGN-V03.md section 3 and [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md).
+The check-up groups the fixes that need no choice and no secret (14 of the 16 in-app rules; never the shared folder or the SSH key) into one batch with one password dialog. Each item is the same catalog command line as the single fix, rechecked one by one afterwards, and an item that fails does not stop the others. The batch engine is described in DESIGN-V03.md section 3 and [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md).
 
 Settings the app will not change for you (FileVault, SIP, password policy, account changes, deleting launch items) get a button that opens the right System Settings pane. The app then watches the setting while you are away and rechecks on its own when you come back.
 
@@ -75,18 +96,18 @@ Rules, their fix kind and the exact commands are in [docs/RULES.md](docs/RULES.m
 
 ## Rules
 
-31 rules, ids `TL-MAC-001` to `TL-MAC-031`, pinned to the CIS Apple macOS 26 Tahoe Benchmark v1.0.0 where a control exists.
+36 rules, ids `TL-MAC-001` to `TL-MAC-036`, pinned to the CIS Apple macOS 26 Tahoe Benchmark v1.0.0 where a control exists. The last five (032 to 036) came with the watch's second detection layer and cite Apple's Platform Security Guide or an ATT&CK technique where CIS has no control.
 
 | Category | Rules | Covers |
 |---|---|---|
 | encryption | 1 | FileVault |
 | network | 3 | firewall on, stealth mode, no program listening on the network |
-| platform | 3 | Gatekeeper, SIP, XProtect present |
+| platform | 4 | Gatekeeper, SIP, XProtect present, every installed app came through the usual safety checks |
 | updates | 5 | automatic check, download and install; nothing pending; App Store updates |
 | access_control | 6 | password after lock, screen saver timeout, non-admin daily account, guest off, no auto-login, password policy |
-| remote_access | 3 | Remote Login, Screen Sharing and Remote Management off |
-| sharing | 1 | no guest access to shared folders |
-| persistence | 3 | background programs, orphaned launch items, login items |
+| remote_access | 4 | Remote Login, Screen Sharing, Remote Management and Remote Apple Events off |
+| sharing | 3 | no guest access to shared folders, AirDrop limited to contacts, Internet Sharing off |
+| persistence | 4 | background programs, orphaned launch items, login items, nothing loaded into every app |
 | backup | 2 | Time Machine configured, backup within 7 days |
 | browser | 1 | no extension reads every website |
 | developer | 3 | SSH keys have a passphrase, `~/.ssh` is private, no secrets in shell config |
@@ -99,7 +120,7 @@ The full table with pass conditions and fixes is [docs/RULES.md](docs/RULES.md).
 
 Free, before any purchase: the full scan, the score and grade, every finding with its title, status, evidence and explanation, the complete fix (including Apply) for the three highest-point failing findings, connecting your AI, and everything it does once connected: explanations for every finding, the suggested order and Ask. Fixes for "worth a look" findings are always free, and so is the recheck bundled into every Apply. FileVault is the only critical rule, so an unencrypted disk is always in the free three.
 
-Paid, one licence key at €24 a year: fixes for every finding, "Check again" per finding, and the menu bar watch. What happens after the licence year ends is not decided yet (docs/LICENSING.md).
+Paid, one licence key at €24 a year: fixes for every finding, "Check again" per finding, and the menu bar watch with everything built on it ("Look into this", the closer watch, the playbook steps, the daily rows the watch writes). The chat, the daily reading of the check-ups and "Leave it alone" are free. What happens after the licence year ends is not decided yet (docs/LICENSING.md).
 
 In the check-up the free three are fixed first, and the paywall is one step after them with the key field inline. The free set is frozen when the check-up lands, so fixing one free finding does not unlock the next (DESIGN-V03.md section 1 and section 8).
 
@@ -111,7 +132,9 @@ Talos Labs explains things with the AI you already pay for. You connect ChatGPT 
 
 Your check-up and your fixes never leave this Mac. With ChatGPT or Claude connected, Talos Labs sends them a short summary of the results and nothing else: rule ids, statuses, severities, points, counts and your profile. No path, process name, file name or other machine text is in it. Model output is schema-checked and rendered as plain text in a card marked with the provider's name and "Not verified". One switch in Settings turns it off.
 
-Once your AI has answered, the check-up opens as a conversation: Talos Labs tells you what it found and you type or tap what you want ("fix what you can", "why does the disk matter", "leave the disk alone"). The AI may only point at things the check-up already holds, by id; the app draws the card and nothing runs until you tap its button, with macOS asking for your password as before. Without a connected AI there is no chat and the step-by-step check-up is the home; a Settings switch puts the step-by-step first even with an AI connected. See [docs/DESIGN-CHAT.md](docs/DESIGN-CHAT.md).
+Once your AI has answered, the check-up opens as a conversation: Talos Labs tells you what it found and you type or tap what you want. The chips are authored and most of them cost no model call: "Fix what you can", "Do them all", "What is urgent?", "What should I do first?", "What's next?", "Show me the list", "Check again", "Leave it alone", "Ask me again tomorrow", "Remind me on Sunday", "What if I leave it?" (answered from the score's own points), "Write this up" (a plain-text summary with no path or name in it, copied or saved through a macOS dialog) and "Why?". A typed turn goes to the model with the last six turns; the AI may only point at things the check-up already holds, by id. The app draws the card, one live card at a time, and nothing runs until you tap its button, with macOS asking for your password as before. A "Do them all" walk is one card per change, each with its own tap. Every step the app takes (a section re-read, a probe, a fix, a recheck) is a row with a word and a tick in the transcript. Without a connected AI there is no chat and the step-by-step check-up is the home; a Settings switch puts the step-by-step first even with an AI connected. The transcript lives for one check-up and never touches disk. See [docs/DESIGN-CHAT.md](docs/DESIGN-CHAT.md), [docs/DESIGN-CHAT-UI.md](docs/DESIGN-CHAT-UI.md) and [docs/DESIGN-AGENT.md](docs/DESIGN-AGENT.md).
+
+On Claude the chat holds one Claude Code process for the whole conversation and streams the reply word by word; on ChatGPT the reply streams from the Responses API; On this Mac answers in text and the app derives the cards itself.
 
 Developer mode adds two more providers for people who want them: Claude with your own Anthropic API key (stored in the macOS Keychain), and Ollama on `127.0.0.1:11434`. They receive the same derived document.
 
@@ -134,17 +157,27 @@ Toolchain versions and the full command list are in [docs/DEVELOPMENT.md](docs/D
 ## Repo layout
 
 ```
-packages/core        rule engine, catalog, fix catalog, guided plan, explainer chokepoint, licence parsing; pure TypeScript
-apps/desktop         Tauri 2 app: React UI, guided flow and adapters in src/, Rust collectors and fix engine in src-tauri/, Swift helper in sidecar/
+packages/core        pure TypeScript: rules and the engine, the fix catalog, the guided plan, the explainer chokepoint, the chat
+                     intents and grammars, the watch mirror (signals, rating, playbook, fishy flow), the daily reading, the
+                     activity timeline, licence parsing
+apps/desktop/src     React UI: guided flow, chat, watch window, daily screens, settings, the adapters that talk to Rust
+apps/desktop/src-tauri
+                     Rust: collectors (collect/), fix engine (fix/), the AI routes (ai/: ChatGPT OAuth, Claude Code, the
+                     on-device helper), the watch cycle (watch/), the daily store, the tray; vendor/tray-icon carries a
+                     one-line patch for macOS 26+ status items
+apps/desktop/sidecar Swift helper talos-ai for Apple Intelligence
+apps/desktop/qa      browser QA against the demo build: screenshots, axe, motion
 scripts/keygen       licence keygen (keypair, issue, verify); never shipped with the app
 scripts/scan-cli.ts  run the collector and the engine from the terminal (pnpm scan)
-docs                 design, rules, CIS map, development, signing, licensing, security model
+docs                 rules, CIS map, development, signing, licensing, security model, the task ledger, the QA report, and the
+                     design documents: V02, V03 (guided), MINERAL, WARMTH, AI, AI-PRESENCE, WATCH, WATCH-WINDOW, THREATS-V2,
+                     CHAT, CHAT-UI, ACCEPT, AGENT, DAILY, PLAYFUL, ITERATION-4 (the index)
 ```
 
 ## Status
 
-v0.3 (the guided check-up) is in development on top of v0.2. Builds are unsigned and not notarised, so they are not for distribution. Do not hand an unsigned build to anyone. See [docs/SIGNING.md](docs/SIGNING.md).
+In development. Built on top of v0.2 and the v0.3 guided check-up: the AI layer (ChatGPT, Claude, On this Mac), the menu bar watch and its window, the second detection layer, the chat home, "Leave it alone", the agent capabilities and the daily reading. The owner has verified the two AI connections and the menu bar item on a real Mac; the rest is verified in the demo build only (docs/QA-REPORT.md) and listed in [docs/TASKS.md](docs/TASKS.md) under "Not yet verified". Builds are unsigned and not notarised, so they are not for distribution. Do not hand an unsigned build to anyone. See [docs/SIGNING.md](docs/SIGNING.md).
 
 ## Known limitations in unsigned builds
 
-In an ad-hoc signed build (every `pnpm desktop` and unsigned `pnpm desktop:build`) the kernel returns an empty TCP socket table to the app, so the listeners, remote access and file sharing sections show as "Couldn't check" and rules TL-MAC-018 to TL-MAC-022 come back `unknown`, never a false pass. A Developer ID signed build gets the full table. This also means the fixes for TL-MAC-019 to TL-MAC-022 cannot be seen to pass under `pnpm desktop`; their recheck comes back `unreadable`. The measurements are in [docs/notes/socket-table-signing.md](docs/notes/socket-table-signing.md).
+In an ad-hoc signed build (every `pnpm desktop` and unsigned `pnpm desktop:build`) the kernel returns an empty TCP socket table to the app, so the listeners, remote access and file sharing sections show as "Couldn't check" and rules TL-MAC-018 to TL-MAC-022 come back `unknown`, never a false pass. A Developer ID signed build gets the full table. This also means the fixes for TL-MAC-019 to TL-MAC-022 cannot be seen to pass under `pnpm desktop`; their recheck comes back `unreadable`. The watch's listener probe reads the same table, so its network signals read "couldn't check" in those builds too, and its notification arrives under Terminal's name rather than the app's. The measurements are in [docs/notes/socket-table-signing.md](docs/notes/socket-table-signing.md).
