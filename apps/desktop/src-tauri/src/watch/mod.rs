@@ -129,6 +129,7 @@ closed_enum! {
         Chat = "chat",
         Connect = "connect",
         Coverage = "coverage",
+        Week = "week",
     }
 }
 
@@ -1561,7 +1562,8 @@ mod tests {
         assert_eq!(OpenScreen::parse("chat"), Some(OpenScreen::Chat));
         assert_eq!(OpenScreen::parse("connect"), Some(OpenScreen::Connect));
         assert_eq!(OpenScreen::parse("coverage"), Some(OpenScreen::Coverage));
-        assert_eq!(OpenScreen::ALL.len(), 6);
+        assert_eq!(OpenScreen::parse("week"), Some(OpenScreen::Week));
+        assert_eq!(OpenScreen::ALL.len(), 7);
         assert_eq!(Grade::parse("at_risk"), Some(Grade::AtRisk));
         assert_eq!(NextKind::parse("details"), Some(NextKind::Details));
         assert_eq!(ProbeReason::ALL.len(), 11);

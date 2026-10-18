@@ -7,7 +7,7 @@ import { FISHY, WATCH } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
 import { connectOffer } from "./connect-offer";
 import { AI_BADGES_SHORT, WATCH_WINDOW } from "./copy";
-import { calmLine, lookEmptyLine, unavailableIsMixed, unavailableLine, WatchWindow } from "./WatchWindow";
+import { calmLine, lookEmptyLine, unavailableIsMixed, unavailableLine, WatchWindow, lookEmptyTarget } from "./WatchWindow";
 import type { WatchWindowPort } from "./WatchWindow";
 
 afterEach(cleanup);
@@ -505,7 +505,7 @@ describe("WatchWindow, look", () => {
     expect(fake.openMain).toHaveBeenCalledWith("noticed");
   });
 
-  it("look with no item: the appeared count, else the changes of the last day, a Show me opening home, the reason line and the link", async () => {
+  it("look with no item: the appeared count, else the changes of the last day, a Show me opening home or the week, the reason line and the link", async () => {
     const empty: WatchState = { ...CALM, rating: "keep_an_eye", items: [], recentCount: 1, judge: judge("keep_an_eye") };
     const fake = await renderWindow({ ...empty, rulesSince: { reportId: "r-1", appeared: 1 } });
     expect(text(".watch-status-word")).toBe(WATCH.look);
@@ -524,6 +524,14 @@ describe("WatchWindow, look", () => {
     expect(lookEmptyLine({ ...empty, rulesSince: { reportId: "r-1", appeared: 3 } })).toBe("At your last check-up, 3 new things to fix.");
     expect(lookEmptyLine({ ...empty, rulesSince: { reportId: "r-1", appeared: 0 } })).toBe("1 change in the last day.");
     expect(lookEmptyLine({ ...empty, recentCount: 4 })).toBe("4 changes in the last day.");
+    // The changes of the day live on the week screen; the check-up has nothing to show for them.
+    expect(lookEmptyTarget({ ...empty, rulesSince: { reportId: "r-1", appeared: 2 } })).toBe("home");
+    expect(lookEmptyTarget({ ...empty, rulesSince: null })).toBe("week");
+    cleanup();
+    const changes = await renderWindow({ ...empty, rulesSince: null, recentCount: 23 });
+    expect(text(".watch-look-empty")).toBe("23 changes in the last day.");
+    fireEvent.click(screen.getByRole("button", { name: WATCH.showMe }));
+    expect(changes.openMain).toHaveBeenCalledWith("week");
   });
 
   it("look and act keep the unreadable count on the meta line as text, with no title and no unreadable row", async () => {

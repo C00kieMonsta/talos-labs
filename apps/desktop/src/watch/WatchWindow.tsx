@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ArrowUp } from "lucide-react";
-import type { WatchJudge, WatchPort, WatchState } from "@talos/core";
+import type { WatchJudge, WatchPort, WatchState, WatchOpenScreen } from "@talos/core";
 import { WATCH_LIMITS } from "@talos/core";
 import { ICONS, SEVERITY_ICONS } from "../app/icons";
 import { formatTime, GRADE_LABELS, WATCH_PROBE_LABELS } from "../app/labels";
@@ -87,6 +87,11 @@ export function calmLine(lastChangeAt: string | null, now: Date): string {
   if (elapsed < HOUR_MS) return WATCH_WINDOW.calmRecent;
   if (elapsed < DAY_MS) return plural(Math.floor(elapsed / HOUR_MS), WATCH_WINDOW.calmHour, WATCH_WINDOW.calmHours);
   return plural(Math.floor(elapsed / DAY_MS), WATCH_WINDOW.calmDay, WATCH_WINDOW.calmDays);
+}
+
+/** Where "Show me" lands with no item: the check-up when a rule appeared there, else "Your week", which counts the day's changes. */
+export function lookEmptyTarget(state: WatchState): WatchOpenScreen {
+  return state.rulesSince !== null && state.rulesSince.appeared > 0 ? "home" : "week";
 }
 
 /** The look state with no item: the appeared count from the last check-up, else the changes of the last day. */
@@ -357,7 +362,7 @@ export function WatchWindow({
         </button>
       )}
       {lookEmptyPrimary && (
-        <button type="button" className="button button-primary watch-primary" onClick={() => void port.openMain("home")}>
+        <button type="button" className="button button-primary watch-primary" onClick={() => void port.openMain(lookEmptyTarget(state))}>
           {WATCH.showMe}
         </button>
       )}

@@ -349,8 +349,8 @@ export const WATCH_LIMITS = {
 export type WatchInterval = 15 | 60 | 240;
 export const WATCH_INTERVALS: readonly WatchInterval[] = [15, 60, 240];
 
-export type WatchOpenScreen = "home" | "noticed" | "settings_watch" | "chat" | "connect" | "coverage";
-export const WATCH_OPEN_SCREENS: readonly WatchOpenScreen[] = ["home", "noticed", "settings_watch", "chat", "connect", "coverage"];
+export type WatchOpenScreen = "home" | "noticed" | "settings_watch" | "chat" | "connect" | "coverage" | "week";
+export const WATCH_OPEN_SCREENS: readonly WatchOpenScreen[] = ["home", "noticed", "settings_watch", "chat", "connect", "coverage", "week"];
 
 /** What the small window hands the main one: the screen, and with "chat" the person's own question as a draft. */
 export interface WatchOpenEvent {

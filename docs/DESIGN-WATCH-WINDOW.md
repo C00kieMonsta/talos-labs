@@ -77,7 +77,7 @@ Rows:
 
 Rows: status with the kit `info` icon and the word with the count as today; meta, one line (the next-check line is calm's); the top item's `FISHY.noticed.headline[kind]` and `WATCH.why[kind]`; the reason line when `judge` is non-null with `rating` `keep_an_eye`, under the why and above "and N more things" (moment 8's placement); the primary "Show me" (`openMain("noticed")`); one text link "Ask why this matters" when `ai.enabled`, which calls `openMain("chat", question)` with `WATCH.askWhy(headline)`: `Why does "A new program starts when you log in" matter?`, the form of DESIGN-CHAT's "Why?" chip; the footer. The answer is prose about the item. A watch item is a signal id and a kind, not a rule, so the chat's intents cannot offer a fix on it; at most the chat's own "open the watch" intent and the watch card when the state is act now.
 
-Look with no item (a rule appeared in the full check, a good flip, a hysteresis hold): the headline rows are replaced by one authored line: "At your last check-up, 1 new thing to fix." when `rulesSince.appeared` is above zero, else "1 change in the last day." from `recentCount`; the primary is "Show me" and opens `home`, where the Since screen or the chat's opening lists the diff. The reason line follows the same rule as with an item.
+Look with no item (a rule appeared in the full check, a good flip, a hysteresis hold): the headline rows are replaced by one authored line: "At your last check-up, 1 new thing to fix." when `rulesSince.appeared` is above zero, else "1 change in the last day." from `recentCount`; the primary is "Show me" and opens `home` when the line counts appeared rules (the Since screen or the chat's opening lists the diff), else `week`, where "Your week" counts the day's changes; `home` for a changes line showed the person the screen they were already on (owner report, 2026-10-18). The reason line follows the same rule as with an item.
 
 ### Act now
 
@@ -186,7 +186,7 @@ Resulting heights, computed from the rule: first run 170 (58 + 32 + 32, two gaps
 | Open Talos Labs | footer, every state | `watch_open_main("home")` | none at the window; the open requests a full check on the next tick, which may open the judge gate once |
 | Up next: … | calm, check-up row | `watch_open_main("home")` | as above |
 | See what to do | act now primary | `watch_open_main("noticed")`, the fishy flow | as above |
-| Show me | look primary | `watch_open_main("noticed")`; with no item, `home` | as above |
+| Show me | look primary | `watch_open_main("noticed")`; with no item, `home` when a rule appeared at the last check-up, else `week` (the day's changes are on "Your week"; the check-up has nothing to show for them, owner report 2026-10-18) | as above |
 | Ask (the field) | calm | `watch_open_main("chat", text)`; the text lands as a draft | one call after the person's tap in the main window, plus the open's full check as above |
 | Ask why this matters | look | `watch_open_main("chat", WATCH.askWhy(headline))`; sent at once by the main webview when it matches its own authored string, else a draft | one call, plus the open's full check as above |
 | Connect my AI | calm, switch on and nothing connected | `watch_open_main("connect")` | none |
