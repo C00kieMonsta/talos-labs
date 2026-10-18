@@ -156,9 +156,9 @@ function AcceptedRows() {
 function GuidedDevBlock({ controller, onResetMemory, onSkipCooldown }: NonNullable<SettingsProps["guided"]>) {
   const { settings } = useApp();
   const { phase } = controller;
-  const plan = phase.kind === "since" || phase.kind === "plan" || phase.kind === "step" || phase.kind === "end" ? phase.plan : null;
+  // The chat is the one phase with a plan; first_run, scanning, stopped and failed have none.
+  const plan = phase.kind === "chat" ? phase.plan : null;
   const memory = loadGuidedMemory();
-  const current = phase.kind === "step" ? phase.index : -1;
   return (
     <div className="subsection" data-testid="guided-dev">
       <h3>Guided</h3>
@@ -167,12 +167,12 @@ function GuidedDevBlock({ controller, onResetMemory, onSkipCooldown }: NonNullab
         <p className="muted small">No plan yet.</p>
       ) : (
         <ol className="plain-list mono small">
-          {plan.steps.map((step, index) => {
+          {plan.steps.map((step) => {
             const snooze = "ruleId" in step ? memory.snoozed[step.ruleId] : undefined;
             const acceptedAt = "ruleId" in step ? memory.accepted[step.ruleId] : undefined;
             return (
               <li key={step.id}>
-                {step.id} · {step.kind} · {index < current ? "passed" : index === current ? (phase.kind === "step" ? phase.state.kind : "current") : "pending"}
+                {step.id} · {step.kind} · {phase.kind === "chat" && phase.active?.id === step.id ? "active" : "pending"}
                 {snooze !== undefined && ` · snoozed until ${snooze}`}
                 {acceptedAt !== undefined && ` · accepted ${acceptedAt}`}
               </li>
