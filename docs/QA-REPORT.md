@@ -741,3 +741,23 @@ docs/DESIGN-AI-PRESENCE.md section 11 (a final-check paragraph), docs/DESIGN-DAI
 The real plan reading on ChatGPT and on Claude Code (the demo's text is canned); the daily paragraph's drop rate under the numbers rule, which a live model may fail often enough to leave the card bare; the on-device checkup once Apple Intelligence reports the model ready (this Mac answers `model_not_ready`); the busy rule on Claude Code, where a person's request must stop a running brief on the one long-lived session.
 
 The preview server on 1516 (vite pid 80292) was stopped. No git commands were run.
+
+## State of the tree, 422795e
+
+Date: 18 October 2026. The whole-product regression walk on the owner's editor commit 422795e (the agent-B chat side, the checkup task and the daily paragraph, the brief store's three commands), run by the watch-side session from a static demo build (`VITE_TALOS_DEMO=1 vite build --outDir /tmp/talos-demo-dist`, `vite preview --port 1431`). The only file that changed after the bundle was built was `src/styles/CONTRAST.md`, regenerated with no diff, so every row below is of 422795e.
+
+| Command | Result |
+|---|---|
+| `pnpm -r typecheck` | Clean, core and desktop (app and qa). |
+| `pnpm -r test` | Core 89 files, 957 passed. Desktop 131 files, 1519 passed, 0 failed. |
+| `cargo fmt -- --check`, `cargo clippy --all-targets`, `cargo test` (src-tauri) | fmt clean after two reflows of the brief-store pass, clippy 0 warnings, 509 lib tests plus the integration suites, 0 failed, 11 ignored (the live-Mac ones). |
+| `pnpm exec tsx qa/snap.ts --port 1431 --out qa/screenshots/state` | 1193 shots, exit 0, no warning line (no clipped window, no stray primary). |
+| `pnpm exec tsx qa/snap.ts --port 1431 --only daily` | 60 shots, exit 0. |
+| `pnpm exec tsx qa/axe.ts --port 1431` | Exit 0: 32 moderate `page-has-heading-one` on the 16 watch-window states in both schemes (the 320 px window, by design, as in every earlier round); 0 serious or critical. |
+| `pnpm exec tsx qa/webkit.ts --port 1431` | Exit 0: the chat opening and the first frame after Enter in WebKit. |
+| `pnpm exec tsx qa/motion.ts --port 1431` | Exit 0, "every moment measured": every moment in motion and under reduced motion, `motion-reading` included, plus the idle screen. |
+| `pnpm exec tsx scripts/contrast.ts` | All pairs pass; `CONTRAST.md` unchanged. |
+
+Nothing the walks show is unowned. `qa/screenshots/state` was emptied at 10:33 by something outside both sessions (git-ignored, no commit touches it); the walk was re-shot into `qa/screenshots/state-422795e` for reference. The visual pass over the shots is folded into the next iteration's QA, which the owner opened on 18 October with a new brief (code blocks for commands, agent-run fixes as recipes, the Full Disk Access listing, shorter copy, a responsive wide layout, the model badge replaced by a disclaimer at connect time, a sidebar with back buttons): `docs/DESIGN-ITERATION-5.md` when written.
+
+The preview on 1431 is stopped at the end of this check. No git command other than the commit of this section was run.
