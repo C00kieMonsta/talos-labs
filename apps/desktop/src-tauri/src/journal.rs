@@ -507,6 +507,16 @@ closed_words! {
     }
 }
 
+impl From<ModelProvider> for CallProvider {
+    fn from(provider: ModelProvider) -> Self {
+        match provider {
+            ModelProvider::Apple => CallProvider::Apple,
+            ModelProvider::Chatgpt => CallProvider::Chatgpt,
+            ModelProvider::ClaudePlan => CallProvider::ClaudePlan,
+        }
+    }
+}
+
 closed_words! {
     StartedBy { App = "app", Person = "person" }
 }

@@ -25,6 +25,10 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::journal::{
+    self, ControlAction, JournalEvent, SignalAction, WatchAiSetting, WatchControl, WatchSettings,
+    WatchSignal,
+};
 use crate::state::UnavailableReason;
 
 use baseline::Baseline;
@@ -570,6 +574,8 @@ pub struct WatchStore {
     /// One cycle at a time. Commands never take it: they edit the baseline under its own lock.
     pub cycle_lock: Mutex<()>,
     pub pending: Mutex<Vec<ProbeOutcome>>,
+    /// The index of the cycle whose judge chose `pending`, for their `probe_reread` lines.
+    pub pending_cycle: Mutex<u64>,
     pub probe_last_run: Mutex<BTreeMap<ProbeId, Instant>>,
     pub limit_until: Mutex<Option<DateTime<Utc>>>,
     pub details: Mutex<Vec<WatchDetailsItem>>,
@@ -596,6 +602,42 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 fn data_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
     crate::commands::app_data_dir(app).ok()
+}
+
+/// Appends one Rust line; a failed append never changes a command's result.
+fn note(app: &AppHandle, event: JournalEvent) {
+    if let Some(dir) = data_dir(app) {
+        let _ = journal::append(&dir, event);
+    }
+}
+
+fn note_signal(app: &AppHandle, signal_id: SignalId, action: SignalAction) {
+    note(
+        app,
+        JournalEvent::WatchSignal(WatchSignal { signal_id, action }),
+    );
+}
+
+fn note_control(app: &AppHandle, action: ControlAction, minutes: Option<u32>) {
+    note(
+        app,
+        JournalEvent::WatchControl(WatchControl { action, minutes }),
+    );
+}
+
+/// The journaled fields of the settings file: the switches, the interval, the licence flag
+/// and the AI pair; never the profile, the accepted ids or the next step.
+pub fn settings_line(file: &WatchSettingsFile) -> WatchSettings {
+    WatchSettings {
+        enabled: file.enabled,
+        every_minutes: file.every_minutes,
+        notify: file.notify,
+        licensed: file.licensed,
+        ai: WatchAiSetting {
+            enabled: file.ai.enabled,
+            provider: file.ai.provider,
+        },
+    }
 }
 
 impl WatchStore {
@@ -634,10 +676,22 @@ impl WatchStore {
         app: &AppHandle,
         f: impl FnOnce(&mut WatchSettingsFile),
     ) -> Result<(), String> {
-        let mut settings = self.settings(app);
-        f(&mut settings);
+        let before = self.settings(app);
         let dir = data_dir(app).ok_or_else(|| "no_app_data_dir".to_owned())?;
-        settings::save(&dir, &settings).map_err(|e| e.to_string())?;
+        self.apply_settings(&dir, before, f)
+    }
+
+    /// `set_settings` with the folder and the file it replaces given. A `watch_settings` line
+    /// is written only when one of its fields differs from that file.
+    pub fn apply_settings(
+        &self,
+        dir: &Path,
+        before: WatchSettingsFile,
+        f: impl FnOnce(&mut WatchSettingsFile),
+    ) -> Result<(), String> {
+        let mut settings = before.clone();
+        f(&mut settings);
+        settings::save(dir, &settings).map_err(|e| e.to_string())?;
         self.update(|s| {
             s.enabled = settings.enabled;
             s.licensed = settings.licensed;
@@ -646,7 +700,11 @@ impl WatchStore {
             s.ai = settings.ai;
             s.next = settings.next.clone();
         });
+        let line = settings_line(&settings);
         *lock(&self.settings) = Some(settings);
+        if line != settings_line(&before) {
+            let _ = journal::append(dir, JournalEvent::WatchSettings(line));
+        }
         Ok(())
     }
 
@@ -978,6 +1036,7 @@ pub fn request_check_now(app: &AppHandle) {
     store.manual_requested.store(true, Ordering::SeqCst);
     store.full_check_requested.store(true, Ordering::SeqCst);
     store.notify.notify_one();
+    note_control(app, ControlAction::CheckNow, None);
 }
 
 /// A scan or fix just ended: a check or an investigation the person asked for while it ran goes now.
@@ -1082,6 +1141,7 @@ pub fn request_investigation(app: &AppHandle, signal: SignalId, busy_now: bool) 
 /// Not a manual check, so the 60 s guard, a pause and the mains-only rule all still apply.
 pub fn request_full_check(app: &AppHandle) {
     app.state::<WatchStore>().request_full_check();
+    note_control(app, ControlAction::FullCheckRequested, None);
 }
 
 /// A `--watch` login launch keeps the main window hidden: the webview reads this and holds its
@@ -1122,6 +1182,7 @@ pub fn pause(app: &AppHandle, minutes: u32) {
     let until = Utc::now() + chrono::Duration::minutes(i64::from(minutes));
     apply_pause(&app.state::<WatchStore>(), cycle::iso(until));
     publish(app);
+    note_control(app, ControlAction::Paused, Some(minutes));
 }
 
 /// Records the pause and wakes the loop as a reconfigure, so the wait is re-read against the
@@ -1379,6 +1440,7 @@ pub fn acknowledge(app: &AppHandle, signal: SignalId) -> Result<(), String> {
             at: cycle::iso(Utc::now()),
         },
     )?;
+    note_signal(app, signal, SignalAction::Acknowledged);
     forget_judge(&store);
     request_refresh(app);
     Ok(())
@@ -1394,6 +1456,15 @@ pub fn answer_gate(app: &AppHandle, signal: SignalId, mine: bool) -> Result<(), 
             at: cycle::iso(Utc::now()),
         },
     )?;
+    note_signal(
+        app,
+        signal,
+        if mine {
+            SignalAction::ThatWasMe
+        } else {
+            SignalAction::NotMine
+        },
+    );
     forget_judge(&store);
     request_refresh(app);
     Ok(())
@@ -1420,6 +1491,7 @@ pub fn snooze(app: &AppHandle, signal: SignalId) -> Result<(), String> {
     let at = Utc::now();
     for target in snooze_targets(&store.snapshot(), signal) {
         store.edit(app, Edit::Snooze { signal: target, at })?;
+        note_signal(app, target, SignalAction::Snoozed);
     }
     forget_judge(&store);
     request_refresh(app);
@@ -1462,6 +1534,12 @@ pub fn close_watch(app: &AppHandle, minutes: u32) {
     store.reconfigure.store(true, Ordering::SeqCst);
     store.notify.notify_one();
     publish(app);
+    let action = if minutes == cycle::CLOSE_WATCH_HOUR_MINUTES {
+        ControlAction::CloserHour
+    } else {
+        ControlAction::CloserDay
+    };
+    note_control(app, action, Some(minutes));
 }
 
 /// The last context, or an empty one before the first cycle.
@@ -2547,5 +2625,68 @@ mod tests {
             Some("2026-10-18T12:00:00.000Z"),
             "an hour never shortens the day"
         );
+    }
+
+    #[test]
+    fn set_settings_with_an_equal_file_writes_nothing_and_a_changed_field_one_line() {
+        let dir = std::env::temp_dir().join(format!(
+            "talos-watch-mod-settings-journal-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = WatchStore::default();
+        // The lines written, minus the `day_started` line the store puts first.
+        let lines = |dir: &Path| -> Vec<JournalEvent> {
+            crate::journal::read(dir, None)
+                .unwrap()
+                .entries
+                .into_iter()
+                .map(|e| e.event)
+                .filter(|e| !matches!(e, JournalEvent::DayStarted(_)))
+                .collect()
+        };
+        let before = WatchSettingsFile::default();
+        store.apply_settings(&dir, before.clone(), |_| {}).unwrap();
+        assert!(lines(&dir).is_empty(), "an equal file writes nothing");
+        store
+            .apply_settings(&dir, before.clone(), |s| {
+                s.accepted = vec!["TL-MAC-001".into()];
+            })
+            .unwrap();
+        assert!(
+            lines(&dir).is_empty(),
+            "the accepted ids are not a journaled field"
+        );
+        store
+            .apply_settings(&dir, before.clone(), |s| {
+                s.notify = false;
+                s.licensed = true;
+                s.ai.provider = Some(ModelProvider::Chatgpt);
+            })
+            .unwrap();
+        let written = lines(&dir);
+        assert_eq!(written.len(), 1);
+        assert_eq!(
+            written[0],
+            JournalEvent::WatchSettings(WatchSettings {
+                enabled: true,
+                every_minutes: 60,
+                notify: false,
+                licensed: true,
+                ai: WatchAiSetting {
+                    enabled: true,
+                    provider: Some(ModelProvider::Chatgpt),
+                },
+            })
+        );
+        let now = settings::load(&dir);
+        assert!(!now.notify && now.licensed);
+        store
+            .apply_settings(&dir, now, |s| s.notify = false)
+            .unwrap();
+        assert_eq!(lines(&dir).len(), 1, "the same value again writes nothing");
+        assert!(!store.snapshot().notify);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

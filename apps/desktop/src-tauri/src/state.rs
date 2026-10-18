@@ -561,6 +561,35 @@ impl SystemStateSections {
             dotfiles: Section::unavailable(reason, detail),
         }
     }
+
+    /// Every section's key and, when it could not be read, its reason, in `SectionKey::ALL` order.
+    pub fn reasons(&self) -> Vec<(SectionKey, Option<UnavailableReason>)> {
+        vec![
+            (SectionKey::DiskEncryption, self.disk_encryption.reason()),
+            (SectionKey::Firewall, self.firewall.reason()),
+            (
+                SectionKey::PlatformIntegrity,
+                self.platform_integrity.reason(),
+            ),
+            (
+                SectionKey::MalwareProtection,
+                self.malware_protection.reason(),
+            ),
+            (SectionKey::Updates, self.updates.reason()),
+            (SectionKey::ScreenLock, self.screen_lock.reason()),
+            (SectionKey::Accounts, self.accounts.reason()),
+            (SectionKey::PasswordPolicy, self.password_policy.reason()),
+            (SectionKey::Listeners, self.listeners.reason()),
+            (SectionKey::RemoteAccess, self.remote_access.reason()),
+            (SectionKey::FileSharing, self.file_sharing.reason()),
+            (SectionKey::Persistence, self.persistence.reason()),
+            (SectionKey::LoginItems, self.login_items.reason()),
+            (SectionKey::Backup, self.backup.reason()),
+            (SectionKey::Browsers, self.browsers.reason()),
+            (SectionKey::Ssh, self.ssh.reason()),
+            (SectionKey::Dotfiles, self.dotfiles.reason()),
+        ]
+    }
 }
 
 /// Stable section order shared with `SECTION_KEYS` in core.

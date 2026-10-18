@@ -2,6 +2,7 @@
 //! (docs/DESIGN-WATCH.md section 5). The item is built and changed from Rust only; no webview
 //! can reach it. Nothing here may print: tests/ai_no_logging.rs covers this file.
 
+use std::path::Path;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -21,6 +22,7 @@ use tauri::{
 };
 use tauri_plugin_notification::NotificationExt;
 
+use crate::journal::{self, AppOpened, JournalEvent, OpenHow};
 use crate::watch::{ModelProvider, OpenScreen, ProbeReason, Rating, WatchState};
 
 /// The custom Quit item, shared by the app menu and the tray menu; `menu::on_event` exits for both.
@@ -380,7 +382,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
 
 fn run_action(app: &AppHandle, id: &str) {
     match menu_action(id) {
-        Some(TrayAction::Open) => open_main(app, OpenScreen::Home, None),
+        Some(TrayAction::Open) => open_main(app, OpenHow::TrayMenu, OpenScreen::Home, None),
         Some(TrayAction::CheckNow) => crate::watch::request_check_now(app),
         Some(TrayAction::Pause) => crate::watch::pause(app, 60),
         Some(TrayAction::TurnOff) => {
@@ -401,7 +403,7 @@ fn hook_notification_tap(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.notification().on_action(move |action| {
         if action.action_id() == TAP_ACTION {
-            open_main(&handle, OpenScreen::Noticed, None);
+            open_main(&handle, OpenHow::Notification, OpenScreen::Noticed, None);
         }
     });
 }
@@ -488,20 +490,43 @@ pub fn send_notification(app: &AppHandle, body: &str) -> Result<(), String> {
 }
 
 /// Regular activation, show and focus main, then emit `watch:open { screen, question? }`.
-pub fn open_main(app: &AppHandle, screen: OpenScreen, question: Option<String>) {
-    show_main(app, Some(screen), question);
+/// `how` names the caller for the journal: the tray menu, the notification or the watch window.
+pub fn open_main(app: &AppHandle, how: OpenHow, screen: OpenScreen, question: Option<String>) {
+    show_main(app, how, Some(screen), question);
 }
 
-/// The same with no `watch:open`: the Dock reopen and the second-instance callback.
-pub fn open_main_plain(app: &AppHandle) {
-    show_main(app, None, None);
+/// The same with no `watch:open`: the Dock reopen and the second-instance callback, which say
+/// which through `how` since the window cannot tell them apart.
+pub fn open_main_plain(app: &AppHandle, how: OpenHow) {
+    show_main(app, how, None, None);
+}
+
+/// The `app_opened` line: what opened the window, the screen asked for, and whether the launch
+/// kept it hidden. The question never travels. A failed append is dropped.
+pub fn note_opened(dir: Option<&Path>, how: OpenHow, screen: Option<OpenScreen>, hidden: bool) {
+    if let Some(dir) = dir {
+        let _ = journal::append(
+            dir,
+            JournalEvent::AppOpened(AppOpened {
+                how,
+                screen,
+                hidden,
+            }),
+        );
+    }
 }
 
 /// Every open asks the watch for a full check (spec section 2); the loop's own guards decide
 /// when it runs. A window that was hidden also gets `main:shown { screen }`, which is what
 /// runs the launch check-up: with the watch on, closing the window hides it, so the webview
 /// never remounts and "Check my Mac when I open Talos Labs" would otherwise never fire again.
-fn show_main(app: &AppHandle, screen: Option<OpenScreen>, question: Option<String>) {
+fn show_main(app: &AppHandle, how: OpenHow, screen: Option<OpenScreen>, question: Option<String>) {
+    note_opened(
+        crate::commands::app_data_dir(app).ok().as_deref(),
+        how,
+        screen,
+        false,
+    );
     let _ = app.set_activation_policy(ActivationPolicy::Regular);
     let was_hidden = app
         .try_state::<TrayState>()
@@ -551,7 +576,8 @@ pub fn after_watch_off(app: &AppHandle) {
         .try_state::<TrayState>()
         .is_some_and(|state| state.main_hidden.load(Ordering::SeqCst));
     match turn_off_follow_up(has_main, hidden) {
-        TurnOffFollowUp::Show => open_main_plain(app),
+        // Only the tray's "Turn the watch off" can reach this with the window hidden.
+        TurnOffFollowUp::Show => open_main_plain(app, OpenHow::TrayMenu),
         TurnOffFollowUp::Exit => app.exit(0),
         TurnOffFollowUp::Nothing => {}
     }
@@ -559,7 +585,7 @@ pub fn after_watch_off(app: &AppHandle) {
 
 /// The second launch's argv and cwd are machine text and are dropped unread.
 pub fn on_second_instance(app: &AppHandle, _argv: Vec<String>, _cwd: String) {
-    open_main_plain(app);
+    open_main_plain(app, OpenHow::SecondInstance);
 }
 
 /// The window events lib.rs forwards: main's close with the watch active hides instead; with the
@@ -1382,5 +1408,82 @@ mod tests {
         assert_eq!(*state.last_click.lock().unwrap(), None);
         assert_eq!(*state.shown_rating.lock().unwrap(), None);
         assert_eq!(*state.shown_height.lock().unwrap(), None);
+    }
+
+    #[test]
+    fn app_opened_is_written_with_each_how_and_the_launch_says_hidden() {
+        let dir = std::env::temp_dir().join(format!("talos-tray-journal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        note_opened(Some(&dir), OpenHow::Launch, None, true);
+        for how in OpenHow::ALL
+            .iter()
+            .copied()
+            .filter(|h| *h != OpenHow::Launch)
+        {
+            note_opened(Some(&dir), how, Some(OpenScreen::Noticed), false);
+        }
+        note_opened(None, OpenHow::Reopen, None, false);
+        // The lines written, minus the `day_started` line the store puts first.
+        let written: Vec<JournalEvent> = crate::journal::read(&dir, None)
+            .unwrap()
+            .entries
+            .into_iter()
+            .map(|e| e.event)
+            .filter(|e| !matches!(e, JournalEvent::DayStarted(_)))
+            .collect();
+        let hows: Vec<OpenHow> = written
+            .iter()
+            .map(|e| match e {
+                JournalEvent::AppOpened(opened) => opened.how,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(hows, OpenHow::ALL);
+        assert_eq!(
+            written[0],
+            JournalEvent::AppOpened(AppOpened {
+                how: OpenHow::Launch,
+                screen: None,
+                hidden: true,
+            })
+        );
+        assert!(written[1..].iter().all(|e| matches!(
+            e,
+            JournalEvent::AppOpened(AppOpened {
+                screen: Some(OpenScreen::Noticed),
+                hidden: false,
+                ..
+            })
+        )));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_dock_reopen_and_the_second_instance_name_themselves() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let lib = std::fs::read_to_string(root.join("src/lib.rs")).unwrap();
+        assert!(
+            lib.contains("RunEvent::Reopen { .. } => tray::open_main_plain(app, OpenHow::Reopen)"),
+            "the Dock reopen writes how: reopen"
+        );
+        assert!(
+            lib.contains("OpenHow::Launch,"),
+            "the launch writes how: launch"
+        );
+        let tray = std::fs::read_to_string(root.join("src/tray.rs")).unwrap();
+        let body: String = tray
+            .split("pub fn on_second_instance(")
+            .nth(1)
+            .unwrap()
+            .chars()
+            .take(200)
+            .collect();
+        assert!(
+            body.contains("open_main_plain(app, OpenHow::SecondInstance)"),
+            "{body}"
+        );
+        let commands = std::fs::read_to_string(root.join("src/commands.rs")).unwrap();
+        assert!(commands.contains("open_main(&app, OpenHow::WatchWindow, screen, question)"));
     }
 }

@@ -648,7 +648,7 @@ fn the_single_path_maps_the_one_item_result() {
             super::FixOutcome::failed_with_exit(
                 FixError::CommandFailed,
                 Some(0),
-                ExitWord::Nonzero
+                ExitWord::Nonzero,
             ),
         ),
         (
@@ -717,4 +717,131 @@ fn the_single_path_status_has_no_item_key() {
         json,
         serde_json::json!({ "planId": "x", "phase": "waiting_for_password", "step": 1, "of": 2 })
     );
+}
+
+#[test]
+fn a_fake_backend_batch_writes_the_item_statuses_errors_steps_and_exit_words() {
+    use crate::commands::{batch_applied_event, batch_rows};
+    use crate::journal::{
+        self, BatchApplied, BatchItem, FixId, ItemStatus as Word, JournalEvent, RuleId,
+    };
+    let dir = temp_dir("fake-journal");
+    let plan = with_precondition(true, || {
+        batch(vec![
+            plan("TL-MAC-002"),
+            plan("TL-MAC-019"),
+            plan("TL-MAC-020"),
+            dir_item(&dir),
+        ])
+    });
+    let fake = FakeAdmin::new(AdminReport {
+        items: vec![
+            AdminItemResult::Done,
+            AdminItemResult::Failed(Some(1), Exit::Code(1)),
+            AdminItemResult::NotRun,
+        ],
+        error: None,
+    });
+    let running = Arc::new(Running::default());
+    let outcome = with_precondition(true, || {
+        apply_batch_with(&plan, &running, &|_| {}, &fake).unwrap()
+    });
+    assert_eq!(outcome.items[1].exit, Some(ExitWord::Nonzero));
+    assert_eq!(
+        serde_json::to_value(&outcome.items[1]).unwrap()["exit"],
+        serde_json::json!("nonzero"),
+        "the exit word rides on the wire; the webview ignores it"
+    );
+    assert!(
+        serde_json::to_value(&outcome.items[0])
+            .unwrap()
+            .get("exit")
+            .is_none(),
+        "a done item carries no exit word"
+    );
+    journal::append(
+        &dir,
+        batch_applied_event(&batch_rows(&plan), &Ok(outcome), 9400),
+    )
+    .unwrap();
+    let rows = batch_rows(&plan);
+    assert_eq!(rows.len(), 4);
+    assert!(rows[3].0 == "TL-TEST-DIR" && !rows[3].1);
+    // The lines written, minus the `day_started` line the store puts first.
+    let lines = |dir: &std::path::Path| -> Vec<JournalEvent> {
+        journal::read(dir, None)
+            .unwrap()
+            .entries
+            .into_iter()
+            .map(|e| e.event)
+            .filter(|e| !matches!(e, JournalEvent::DayStarted(_)))
+            .collect()
+    };
+    let written = lines(&dir);
+    assert_eq!(written.len(), 1);
+    let rule = |id: &str| FixId::Rule(RuleId::parse(id).unwrap());
+    // The test-only `TL-TEST-DIR` row is outside the rule pattern, so the line leaves it out.
+    assert_eq!(
+        written[0],
+        JournalEvent::BatchApplied(BatchApplied {
+            items: vec![
+                BatchItem {
+                    id: rule("TL-MAC-002"),
+                    status: Word::Done,
+                    error: None,
+                    step: None,
+                    exit: None,
+                },
+                BatchItem {
+                    id: rule("TL-MAC-019"),
+                    status: Word::Failed,
+                    error: Some(FixError::CommandFailed),
+                    step: Some(1),
+                    exit: Some(ExitWord::Nonzero),
+                },
+                BatchItem {
+                    id: rule("TL-MAC-020"),
+                    status: Word::NotRun,
+                    error: None,
+                    step: None,
+                    exit: None,
+                },
+            ],
+            error: None,
+            admin: 3,
+            backend: super::admin::default_backend_word(),
+            duration_ms: 9400,
+        })
+    );
+    // A dialog that stopped early: every admin item not run under the error.
+    let stopped = with_precondition(true, || {
+        apply_batch_with(
+            &plan,
+            &running,
+            &|_| {},
+            &FakeAdmin::new(AdminReport::nothing_ran(3, FixError::Timeout)),
+        )
+        .unwrap()
+    });
+    journal::append(&dir, batch_applied_event(&rows, &Ok(stopped), 120_000)).unwrap();
+    // A batch refused before it ran: every item not run under that error too.
+    journal::append(
+        &dir,
+        batch_applied_event(&rows, &Err(FixError::PreconditionChanged), 1),
+    )
+    .unwrap();
+    let written = lines(&dir);
+    let JournalEvent::BatchApplied(stopped) = &written[1] else {
+        panic!("{:?}", written[1]);
+    };
+    assert_eq!(stopped.error, Some(FixError::Timeout));
+    assert!(stopped.items.iter().all(|i| i.status == Word::NotRun));
+    let JournalEvent::BatchApplied(refused) = &written[2] else {
+        panic!("{:?}", written[2]);
+    };
+    assert_eq!(refused.error, Some(FixError::PreconditionChanged));
+    assert_eq!(refused.items.len(), 3);
+    let text = std::fs::read_to_string(dir.join(journal::FILE_NAME)).unwrap();
+    assert!(!text.contains("TL-TEST-DIR") && !text.contains("/tmp") && !text.contains("/var"));
+    let _ = std::fs::remove_dir_all(&dir);
 }

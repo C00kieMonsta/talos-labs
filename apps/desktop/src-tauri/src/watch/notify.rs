@@ -10,6 +10,7 @@ use tauri::{AppHandle, Emitter};
 
 use super::signals::parse_ms;
 use super::{FishyKind, SignalId};
+use crate::journal::{self, JournalEvent, NotificationShown};
 
 pub const NOTIFIED_EVENT: &str = "watch:notified";
 pub const TAIL: &str = "Open me to see what experts suggest.";
@@ -72,10 +73,21 @@ pub struct NotifiedPayload {
 }
 
 /// Sends the banner through the tray module and emits `watch:notified` whether the banner was
-/// delivered or fell back to the window. Returns true when the banner call succeeded.
+/// delivered or fell back to the window. Returns true when the banner call succeeded. Every
+/// decision writes one `notification_shown` line: the signal, the kind, never the body.
 pub fn send(app: &AppHandle, signal: SignalId, kind: FishyKind) -> bool {
     let delivered = crate::tray::send_notification(app, &body_for(kind)).is_ok();
     let _ = app.emit(NOTIFIED_EVENT, NotifiedPayload { signal_id: signal });
+    if let Ok(dir) = crate::commands::app_data_dir(app) {
+        let _ = journal::append(
+            &dir,
+            JournalEvent::NotificationShown(NotificationShown {
+                signal_id: signal,
+                fishy_kind: kind,
+                delivered,
+            }),
+        );
+    }
     delivered
 }
 

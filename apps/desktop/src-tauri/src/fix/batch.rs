@@ -271,12 +271,7 @@ pub fn apply_batch_with(
             set(
                 &mut slots,
                 i,
-                BatchItemOutcome::failed(
-                    item.spec.rule,
-                    FixError::PreconditionChanged,
-                    None,
-                    None,
-                ),
+                BatchItemOutcome::failed(item.spec.rule, FixError::PreconditionChanged, None, None),
             );
         }
     }

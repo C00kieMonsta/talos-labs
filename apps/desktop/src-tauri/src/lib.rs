@@ -31,6 +31,8 @@ pub mod watch;
 use tauri::{ActivationPolicy, Manager, RunEvent};
 use tauri_plugin_autostart::MacosLauncher;
 
+use journal::OpenHow;
+
 /// The login-item launch (docs/DESIGN-WATCH.md section 5): `--watch` opens the tray only.
 pub const WATCH_FLAG: &str = "--watch";
 
@@ -72,7 +74,14 @@ pub fn run() {
             tray::build(app.handle())?;
             tray::observe_wake(app.handle());
             let settings = app.state::<watch::WatchStore>().settings(app.handle());
-            if start_hidden(watch_only, watch::active(&settings)) {
+            let hidden = start_hidden(watch_only, watch::active(&settings));
+            tray::note_opened(
+                commands::app_data_dir(app.handle()).ok().as_deref(),
+                OpenHow::Launch,
+                None,
+                hidden,
+            );
+            if hidden {
                 // Hide, Accessory and the hidden flag `tray::show_main` reads.
                 tray::hide_main(app.handle());
                 // The webview still boots; it holds its launch check-up until the window shows.
@@ -177,7 +186,7 @@ pub fn run() {
         } if watch::is_active(app) => {
             api.prevent_exit();
         }
-        RunEvent::Reopen { .. } => tray::open_main_plain(app),
+        RunEvent::Reopen { .. } => tray::open_main_plain(app, OpenHow::Reopen),
         // `app.exit(0)` ends the process without unwinding the thread that holds a run folder.
         RunEvent::Exit => ai::provider::end_chat_at_exit(app),
         _ => {}

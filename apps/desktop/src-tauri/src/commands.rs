@@ -4,20 +4,30 @@
 
 pub mod guard;
 
-use std::sync::Arc;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, Window};
 use tauri_plugin_opener::OpenerExt;
 
+use crate::automation::AutomationStatus;
 use crate::capabilities::{self, Capabilities};
-use crate::collect::{self, CollectError, ProgressStatus};
-use crate::fix::batch::{self, BatchOutcome, BatchPlanWire};
+use crate::collect::{self, AnySection, CollectError, ProgressStatus};
+use crate::fix::admin;
+use crate::fix::batch::{self, BatchItemOutcome, BatchOutcome, BatchPlan, BatchPlanWire};
+use crate::fix::catalog::{FixSpec, spec_for, watch_spec_for};
 use crate::fix::plan::{FixPlan, PlanStore};
 use crate::fix::run::{self as fix_run, FixStatus, STATUS_EVENT};
-use crate::fix::{FixChoice, FixOutcome};
-use crate::journal::{self, ExportMade, ExportOutcome, ExportWhat, JournalEvent};
+use crate::fix::{FixChoice, FixError, FixOutcome};
+use crate::journal::{
+    self, ApplyOutcome, AutomationWord, BatchApplied, BatchItem, BatchPreviewed, CheckupFinished,
+    CheckupStarted, Excluded, ExportMade, ExportOutcome, ExportWhat, FixApplied, FixId,
+    FixPreviewed, FixResult, FixTable, FullDiskWord, ItemStatus, JournalEvent, OkWord, OpenHow,
+    PermissionAsk, PermissionAsked, PermissionChecked, RuleId, SectionRechecked, SectionRow,
+};
 use crate::settings_pane::SettingsPane;
 use crate::state::{SectionKey, SystemState};
 use crate::watch::settings::WatchAi;
@@ -38,6 +48,8 @@ pub struct AppState {
     pub section_cancel: Arc<AtomicBool>,
     /// Scans and rechecks running right now.
     pub in_flight: AtomicUsize,
+    /// The last `permission_checked` line written in this process, so an equal check writes none.
+    pub last_permissions: Mutex<Option<PermissionChecked>>,
 }
 
 impl Default for AppState {
@@ -46,6 +58,7 @@ impl Default for AppState {
             scan_cancel: Arc::new(AtomicBool::new(false)),
             section_cancel: Arc::new(AtomicBool::new(false)),
             in_flight: AtomicUsize::new(0),
+            last_permissions: Mutex::new(None),
         }
     }
 }
@@ -78,6 +91,19 @@ impl AppState {
     pub fn enter(&self) -> InFlight<'_> {
         self.in_flight.fetch_add(1, Ordering::SeqCst);
         InFlight(&self.in_flight)
+    }
+
+    /// Writes a `permission_checked` line when the result differs from the last one written.
+    pub fn note_permissions(&self, dir: &Path, checked: PermissionChecked) {
+        let mut last = self
+            .last_permissions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if last.as_ref() == Some(&checked) {
+            return;
+        }
+        let _ = journal::append(dir, JournalEvent::PermissionChecked(checked.clone()));
+        *last = Some(checked);
     }
 }
 
@@ -112,6 +138,242 @@ fn main_only(window: &Window) -> Result<(), String> {
     guard::check(window, Callers::MainOnly)
 }
 
+// ---------- the journal writers (docs/DESIGN-JOURNAL.md section 2) ----------
+
+/// Appends one Rust line; a failed append never changes a command's result.
+fn note(app: &AppHandle, event: JournalEvent) {
+    if let Ok(dir) = app_data_dir(app) {
+        let _ = journal::append(&dir, event);
+    }
+}
+
+fn millis(elapsed: Duration) -> u64 {
+    u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// The `checkup_finished` line: one row per section, never its `detail` string.
+pub(crate) fn checkup_finished_event(
+    result: &Result<SystemState, CollectError>,
+    duration_ms: u64,
+) -> JournalEvent {
+    let (cancelled, sections) = match result {
+        Ok(state) => (
+            false,
+            state
+                .sections
+                .reasons()
+                .into_iter()
+                .map(|(key, reason)| SectionRow {
+                    key,
+                    ok: reason.is_none(),
+                    reason,
+                })
+                .collect(),
+        ),
+        Err(CollectError::Cancelled) => (true, Vec::new()),
+    };
+    JournalEvent::CheckupFinished(CheckupFinished {
+        duration_ms,
+        cancelled,
+        sections,
+    })
+}
+
+/// The `section_rechecked` line for one recheck: `platformIntegrity` carries the last check-up's
+/// apps and inserts. The store coalesces repeats of one key.
+pub(crate) fn recheck_event(
+    key: SectionKey,
+    section: &AnySection,
+    duration_ms: u64,
+) -> JournalEvent {
+    let reason = section.reason();
+    JournalEvent::SectionRechecked(SectionRechecked {
+        key,
+        ok: reason.is_none(),
+        reason,
+        duration_ms,
+        polls: 1,
+        carried: key == SectionKey::PlatformIntegrity,
+    })
+}
+
+/// The journal's words for a capabilities check; `unknown` is its own word for `None`.
+pub(crate) fn permission_event(caps: &Capabilities) -> PermissionChecked {
+    PermissionChecked {
+        full_disk_access: match caps.full_disk_access {
+            Some(true) => FullDiskWord::Granted,
+            Some(false) => FullDiskWord::Denied,
+            None => FullDiskWord::Unknown,
+        },
+        automation: match caps.automation {
+            Some(AutomationStatus::Granted) => AutomationWord::Granted,
+            Some(AutomationStatus::Denied) => AutomationWord::Denied,
+            Some(AutomationStatus::NotDetermined) => AutomationWord::NotDetermined,
+            None => AutomationWord::Unknown,
+        },
+        bundled: caps.bundled,
+    }
+}
+
+/// A rule id or a watch action id as the journal carries it; `None` for anything else.
+fn fix_id(rule: &str) -> Option<FixId> {
+    WatchActionId::parse(rule)
+        .map(FixId::Watch)
+        .or_else(|| RuleId::parse(rule).map(FixId::Rule))
+}
+
+fn rule_id(rule: &str) -> Option<FixId> {
+    RuleId::parse(rule).map(FixId::Rule)
+}
+
+fn step_index(step: Option<usize>) -> Option<u32> {
+    step.map(|s| u32::try_from(s).unwrap_or(u32::MAX))
+}
+
+/// The `fix_previewed` line: `ok` with the plan's shape, or the error word with the catalogue
+/// row's shape when the row exists. A rule outside both id patterns writes nothing.
+pub(crate) fn preview_event(
+    rule: &str,
+    table: Table,
+    result: Result<&FixSpec, FixError>,
+) -> Option<JournalEvent> {
+    let id = fix_id(rule)?;
+    let spec = match result {
+        Ok(spec) => Some(spec),
+        Err(_) => table.spec_for(rule),
+    };
+    Some(JournalEvent::FixPreviewed(FixPreviewed {
+        id,
+        table: table.into(),
+        result: match result {
+            Ok(_) => FixResult::Ok(OkWord::Ok),
+            Err(err) => FixResult::Failed(err),
+        },
+        admin: spec.is_some_and(|s| s.needs_password()),
+        steps: spec.map_or(0, |s| u32::try_from(s.steps.len()).unwrap_or(u32::MAX)),
+    }))
+}
+
+/// The `batch_previewed` line: the items in run order, the excluded rows, the admin count.
+pub(crate) fn batch_preview_event(plan: &BatchPlan) -> JournalEvent {
+    JournalEvent::BatchPreviewed(BatchPreviewed {
+        ids: plan
+            .items
+            .iter()
+            .filter_map(|p| rule_id(p.spec.rule))
+            .collect(),
+        excluded: plan
+            .excluded
+            .iter()
+            .filter_map(|e| {
+                Some(Excluded {
+                    id: rule_id(&e.rule_id)?,
+                    error: e.error,
+                })
+            })
+            .collect(),
+        admin: admin_count(plan),
+    })
+}
+
+fn admin_count(plan: &BatchPlan) -> u32 {
+    u32::try_from(
+        plan.items
+            .iter()
+            .filter(|p| p.spec.needs_password())
+            .count(),
+    )
+    .unwrap_or(u32::MAX)
+}
+
+/// The `fix_applied` line: the run's outcome, or the pre-run error that refused it.
+pub(crate) fn applied_event(
+    spec: &FixSpec,
+    table: Table,
+    outcome: &Result<FixOutcome, FixError>,
+    duration_ms: u64,
+) -> Option<JournalEvent> {
+    let id = fix_id(spec.rule)?;
+    let admin = spec.needs_password();
+    let (word, error, step, exit) = match outcome {
+        Ok(outcome) => match outcome.failure() {
+            None => (ApplyOutcome::Ok, None, None, None),
+            Some((error, step, exit)) => (ApplyOutcome::Failed, Some(error), step, exit),
+        },
+        Err(err) => (ApplyOutcome::Failed, Some(*err), None, None),
+    };
+    Some(JournalEvent::FixApplied(FixApplied {
+        id,
+        table: table.into(),
+        admin,
+        backend: admin::backend_word(admin),
+        outcome: word,
+        error,
+        step: step_index(step),
+        exit,
+        duration_ms,
+    }))
+}
+
+/// The rule and privilege of every batch item, in run order, taken before the plan moves.
+pub(crate) fn batch_rows(plan: &BatchPlan) -> Vec<(&'static str, bool)> {
+    plan.items
+        .iter()
+        .map(|p| (p.spec.rule, p.spec.needs_password()))
+        .collect()
+}
+
+fn batch_item(item: &BatchItemOutcome) -> Option<BatchItem> {
+    Some(BatchItem {
+        id: rule_id(&item.rule_id)?,
+        status: match item.status {
+            batch::ItemStatus::Done => ItemStatus::Done,
+            batch::ItemStatus::Failed => ItemStatus::Failed,
+            batch::ItemStatus::NotRun => ItemStatus::NotRun,
+        },
+        error: item.error,
+        step: step_index(item.step),
+        exit: item.exit,
+    })
+}
+
+/// The `batch_applied` line: every item's status, error, step and exit word; on a pre-run
+/// error every item is `not_run` under that error.
+pub(crate) fn batch_applied_event(
+    rows: &[(&str, bool)],
+    outcome: &Result<BatchOutcome, FixError>,
+    duration_ms: u64,
+) -> JournalEvent {
+    let admin = u32::try_from(rows.iter().filter(|(_, admin)| *admin).count()).unwrap_or(u32::MAX);
+    let (items, error) = match outcome {
+        Ok(outcome) => (
+            outcome.items.iter().filter_map(batch_item).collect(),
+            outcome.error,
+        ),
+        Err(err) => (
+            rows.iter()
+                .filter_map(|(rule, _)| {
+                    Some(BatchItem {
+                        id: rule_id(rule)?,
+                        status: ItemStatus::NotRun,
+                        error: None,
+                        step: None,
+                        exit: None,
+                    })
+                })
+                .collect(),
+            Some(*err),
+        ),
+    };
+    JournalEvent::BatchApplied(BatchApplied {
+        items,
+        error,
+        admin,
+        backend: admin::backend_word(admin > 0),
+        duration_ms,
+    })
+}
+
 #[tauri::command]
 pub async fn collect_system_state(
     window: Window,
@@ -128,14 +390,23 @@ pub async fn collect_system_state(
     let progress: Arc<collect::ProgressFn> = Arc::new(move |key, status| {
         let _ = emitter.emit(PROGRESS_EVENT, ProgressPayload { key, status });
     });
-    let result =
+    let started = Instant::now();
+    note(
+        &app,
+        JournalEvent::CheckupStarted(CheckupStarted { full: true }),
+    );
+    let joined =
         tauri::async_runtime::spawn_blocking(move || collect::collect_all(progress, cancel))
             .await
-            .map_err(|e| e.to_string())?
-            .map_err(cancelled);
+            .map_err(|e| e.to_string());
     drop(running);
     watch::on_idle(&app);
-    result
+    let result = joined?;
+    note(
+        &app,
+        checkup_finished_event(&result, millis(started.elapsed())),
+    );
+    result.map_err(cancelled)
 }
 
 /// Cancels the running scan and any recheck in flight. The scan rejects with "cancelled".
@@ -159,14 +430,22 @@ pub async fn collect_section(
     let key = SectionKey::parse(&key).ok_or_else(|| "unknown section key".to_owned())?;
     let running = state.enter();
     let cancel = state.start_section();
-    let section =
+    let started = Instant::now();
+    let joined =
         tauri::async_runtime::spawn_blocking(move || collect::collect_section(key, cancel))
             .await
-            .map_err(|e| e.to_string())
-            .and_then(|outcome| outcome.map_err(cancelled));
+            .map_err(|e| e.to_string());
     drop(running);
     watch::on_idle(window.app_handle());
-    serde_json::to_value(section?).map_err(|e| e.to_string())
+    let section = joined?;
+    // A cancelled recheck read nothing, so it leaves no line.
+    if let Ok(section) = &section {
+        note(
+            window.app_handle(),
+            recheck_event(key, section, millis(started.elapsed())),
+        );
+    }
+    serde_json::to_value(section.map_err(cancelled)?).map_err(|e| e.to_string())
 }
 
 /// Cancels the recheck only. Use this from the recheck's abort signal so a Rescan that aborts the
@@ -178,10 +457,18 @@ pub fn cancel_section(window: Window, state: State<'_, AppState>) -> Result<(), 
     Ok(())
 }
 
+/// The result is journaled only when it differs from the last one written in this process.
 #[tauri::command]
-pub fn check_capabilities(window: Window) -> Result<Capabilities, String> {
+pub fn check_capabilities(
+    window: Window,
+    state: State<'_, AppState>,
+) -> Result<Capabilities, String> {
     main_only(&window)?;
-    Ok(capabilities::check())
+    let caps = capabilities::check();
+    if let Ok(dir) = app_data_dir(window.app_handle()) {
+        state.note_permissions(&dir, permission_event(&caps));
+    }
+    Ok(caps)
 }
 
 #[tauri::command]
@@ -205,11 +492,18 @@ pub async fn fix_preview(
     choice: FixChoice,
 ) -> Result<FixPlan, String> {
     main_only(&window)?;
-    let plan = tauri::async_runtime::spawn_blocking(move || fix_run::preview(&rule, &choice))
+    let id = rule.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || fix_run::preview(&rule, &choice))
         .await
-        .map_err(|e| e.to_string())?
-        .map_err(String::from)?;
-    Ok(state.insert(plan))
+        .map_err(|e| e.to_string())?;
+    if let Some(event) = preview_event(
+        &id,
+        Table::Fix,
+        result.as_ref().map(|p| p.spec).map_err(|e| *e),
+    ) {
+        note(window.app_handle(), event);
+    }
+    Ok(state.insert(result.map_err(String::from)?))
 }
 
 /// Which catalogue an apply command serves; a plan from the other table is refused before it runs.
@@ -224,8 +518,25 @@ pub enum Table {
 impl Table {
     fn holds(self, rule: &str) -> bool {
         match self {
-            Table::Fix => crate::fix::catalog::spec_for(rule).is_some(),
+            Table::Fix => spec_for(rule).is_some(),
             Table::Watch => WatchActionId::parse(rule).is_some(),
+        }
+    }
+
+    /// The catalogue row of this table, for the journal's shape of a refused preview.
+    fn spec_for(self, rule: &str) -> Option<&'static FixSpec> {
+        match self {
+            Table::Fix => spec_for(rule),
+            Table::Watch => watch_spec_for(rule),
+        }
+    }
+}
+
+impl From<Table> for FixTable {
+    fn from(table: Table) -> Self {
+        match table {
+            Table::Fix => FixTable::Fix,
+            Table::Watch => FixTable::Watch,
         }
     }
 }
@@ -262,19 +573,25 @@ async fn apply_single(
 ) -> Result<(FixOutcome, &'static str), String> {
     let passphrase = passphrase.map(zeroize::Zeroizing::new);
     let (single, running) = take_single(state, plan, table)?;
-    let rule = single.spec.rule;
+    let spec = single.spec;
+    let rule = spec.rule;
     let emitter = app.clone();
     let emit = move |status: FixStatus| {
         let _ = emitter.emit(STATUS_EVENT, status);
     };
-    let outcome = tauri::async_runtime::spawn_blocking(move || {
+    let started = Instant::now();
+    let joined = tauri::async_runtime::spawn_blocking(move || {
         fix_run::apply(&single, &running, passphrase, &emit)
     })
     .await
     .map_err(|e| e.to_string());
     state.finish(plan);
     watch::record_fix(app);
-    Ok((outcome?.map_err(String::from)?, rule))
+    let outcome = joined?;
+    if let Some(event) = applied_event(spec, table, &outcome, millis(started.elapsed())) {
+        note(app, event);
+    }
+    Ok((outcome.map_err(String::from)?, rule))
 }
 
 /// Runs a stored plan. Pre-run errors reject; run-time errors resolve `{ ok: false }`.
@@ -304,6 +621,7 @@ pub async fn fix_preview_batch(
         .await
         .map_err(|e| e.to_string())?
         .map_err(String::from)?;
+    note(window.app_handle(), batch_preview_event(&plan));
     Ok(state.insert_batch(plan))
 }
 
@@ -328,14 +646,21 @@ pub async fn fix_apply_batch(
     let emit = move |status: FixStatus| {
         let _ = emitter.emit(STATUS_EVENT, status);
     };
-    let outcome = tauri::async_runtime::spawn_blocking(move || {
+    let rows = batch_rows(&batch_plan);
+    let started = Instant::now();
+    let joined = tauri::async_runtime::spawn_blocking(move || {
         batch::apply_batch(&batch_plan, &running, &emit)
     })
     .await
     .map_err(|e| e.to_string());
     state.finish(&plan);
     watch::record_fix(&app);
-    outcome?.map_err(String::from)
+    let outcome = joined?;
+    note(
+        &app,
+        batch_applied_event(&rows, &outcome, millis(started.elapsed())),
+    );
+    outcome.map_err(String::from)
 }
 
 /// Sets the cancel flag: a user-level child is killed; an admin launch already running finishes and the next one is refused.
@@ -510,7 +835,7 @@ pub fn watch_open_main(
     guard::check(&window, Callers::WatchOrMain)?;
     let screen = OpenScreen::parse(&screen).ok_or_else(|| "invalid_input".to_owned())?;
     let question = watch::clean_question(screen, question)?;
-    crate::tray::open_main(&app, screen, question);
+    crate::tray::open_main(&app, OpenHow::WatchWindow, screen, question);
     Ok(())
 }
 
@@ -545,10 +870,18 @@ pub fn watch_set_notify(window: Window, app: AppHandle, enabled: bool) -> Result
 pub fn watch_request_notify_permission(window: Window, app: AppHandle) -> Result<(), String> {
     main_only(&window)?;
     use tauri_plugin_notification::NotificationExt;
-    app.notification()
+    let result = app
+        .notification()
         .request_permission()
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string());
+    note(
+        &app,
+        JournalEvent::PermissionAsked(PermissionAsked {
+            which: PermissionAsk::Notifications,
+        }),
+    );
+    result
 }
 
 /// The profile the context carries, plus the AI switch and provider choice when the webview
@@ -655,12 +988,18 @@ pub async fn watch_action_preview(
 ) -> Result<FixPlan, String> {
     main_only(&window)?;
     let id = WatchActionId::parse(&action).ok_or_else(|| "invalid_input".to_owned())?;
-    let plan =
+    let result =
         tauri::async_runtime::spawn_blocking(move || fix_run::preview_watch(id.as_str(), &choice))
             .await
-            .map_err(|e| e.to_string())?
-            .map_err(String::from)?;
-    Ok(state.insert(plan))
+            .map_err(|e| e.to_string())?;
+    if let Some(event) = preview_event(
+        id.as_str(),
+        Table::Watch,
+        result.as_ref().map(|p| p.spec).map_err(|e| *e),
+    ) {
+        note(window.app_handle(), event);
+    }
+    Ok(state.insert(result.map_err(String::from)?))
 }
 
 /// The WATCH_CATALOG twin of `fix_apply`: `fix:status` events as usual, `fix_cancel` cancels.
@@ -767,16 +1106,14 @@ fn write_writeup(path: &std::path::Path, text: &str) -> std::io::Result<()> {
 
 /// Journals an export; a failed append never changes the export's own outcome.
 fn note_export(window: &Window, what: ExportWhat, outcome: ExportOutcome, bytes: u64) {
-    if let Ok(dir) = app_data_dir(window.app_handle()) {
-        let _ = journal::append(
-            &dir,
-            JournalEvent::ExportMade(ExportMade {
-                what,
-                outcome,
-                bytes,
-            }),
-        );
-    }
+    note(
+        window.app_handle(),
+        JournalEvent::ExportMade(ExportMade {
+            what,
+            outcome,
+            bytes,
+        }),
+    );
 }
 
 /// "Save as a file…" for the write-up: macOS's own save panel, from Rust, on the main thread
@@ -1252,5 +1589,351 @@ mod tests {
         let current = unsafe { libc::umask(0) };
         unsafe { libc::umask(current) };
         u32::from(current)
+    }
+
+    // ---------- the journal writers (docs/DESIGN-JOURNAL.md section 10, step 3) ----------
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "talos-commands-journal-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// The lines written, minus the `day_started` line the store puts first.
+    fn events(dir: &Path) -> Vec<JournalEvent> {
+        journal::read(dir, None)
+            .unwrap()
+            .entries
+            .into_iter()
+            .map(|e| e.event)
+            .filter(|e| !matches!(e, JournalEvent::DayStarted(_)))
+            .collect()
+    }
+
+    #[test]
+    fn a_cancelled_check_up_writes_checkup_finished_with_cancelled_true() {
+        use crate::state::{Arch, Host, Os, SystemStateSections, UnavailableReason};
+        let dir = scratch("checkup");
+        journal::append(
+            &dir,
+            JournalEvent::CheckupStarted(CheckupStarted { full: true }),
+        )
+        .unwrap();
+        journal::append(
+            &dir,
+            checkup_finished_event(&Err(CollectError::Cancelled), 1200),
+        )
+        .unwrap();
+        let state = SystemState {
+            schema_version: crate::state::SCHEMA_VERSION,
+            collected_at: "2026-10-18T09:12:00.000Z".into(),
+            host: Host {
+                os: Os::Macos,
+                os_version: "27.0".into(),
+                os_build: None,
+                arch: Arch::Arm64,
+                collector_version: "0.1.0".into(),
+            },
+            sections: SystemStateSections::all_unavailable(
+                UnavailableReason::Timeout,
+                Some("budget: 60s /Users/x"),
+            ),
+        };
+        journal::append(&dir, checkup_finished_event(&Ok(state), 60_000)).unwrap();
+        let lines = events(&dir);
+        assert_eq!(lines.len(), 3);
+        assert!(matches!(
+            &lines[1],
+            JournalEvent::CheckupFinished(CheckupFinished {
+                cancelled: true,
+                duration_ms: 1200,
+                sections,
+            }) if sections.is_empty()
+        ));
+        let JournalEvent::CheckupFinished(finished) = &lines[2] else {
+            panic!("{:?}", lines[2]);
+        };
+        assert!(!finished.cancelled);
+        assert_eq!(finished.sections.len(), SectionKey::ALL.len());
+        assert!(
+            finished
+                .sections
+                .iter()
+                .zip(SectionKey::ALL)
+                .all(|(row, key)| {
+                    row.key == key && !row.ok && row.reason == Some(UnavailableReason::Timeout)
+                })
+        );
+        let text = std::fs::read_to_string(dir.join(journal::FILE_NAME)).unwrap();
+        assert!(!text.contains("budget") && !text.contains("/Users"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sixty_rechecks_of_one_key_in_a_minute_write_one_line_with_polls_60() {
+        use crate::state::UnavailableReason;
+        let dir = scratch("recheck");
+        let section = AnySection::unavailable(
+            SectionKey::PlatformIntegrity,
+            UnavailableReason::Timeout,
+            Some("/Users/x"),
+        );
+        for _ in 0..60 {
+            journal::append(
+                &dir,
+                recheck_event(SectionKey::PlatformIntegrity, &section, 3),
+            )
+            .unwrap();
+        }
+        journal::flush(&dir).unwrap();
+        let lines = events(&dir);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(
+            lines[0],
+            JournalEvent::SectionRechecked(SectionRechecked {
+                key: SectionKey::PlatformIntegrity,
+                ok: false,
+                reason: Some(UnavailableReason::Timeout),
+                duration_ms: 180,
+                polls: 60,
+                carried: true,
+            })
+        );
+        // Another key is its own line, with no carry.
+        let ok = AnySection::Firewall(crate::state::Section::ok(crate::state::Firewall {
+            enabled: true,
+            stealth_mode: None,
+            block_all_incoming: None,
+        }));
+        journal::append(&dir, recheck_event(SectionKey::Firewall, &ok, 5)).unwrap();
+        journal::flush(&dir).unwrap();
+        let lines = events(&dir);
+        assert_eq!(lines.len(), 2);
+        assert!(matches!(
+            &lines[1],
+            JournalEvent::SectionRechecked(SectionRechecked {
+                key: SectionKey::Firewall,
+                ok: true,
+                reason: None,
+                polls: 1,
+                carried: false,
+                ..
+            })
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn check_capabilities_twice_with_the_same_result_writes_once() {
+        let dir = scratch("permissions");
+        let state = AppState::default();
+        let denied = permission_event(&Capabilities {
+            full_disk_access: Some(false),
+            automation: Some(AutomationStatus::NotDetermined),
+            bundled: true,
+        });
+        assert_eq!(
+            denied,
+            PermissionChecked {
+                full_disk_access: FullDiskWord::Denied,
+                automation: AutomationWord::NotDetermined,
+                bundled: true,
+            }
+        );
+        state.note_permissions(&dir, denied.clone());
+        state.note_permissions(&dir, denied.clone());
+        assert_eq!(events(&dir).len(), 1, "a Settings open writes nothing new");
+        let unknown = permission_event(&Capabilities {
+            full_disk_access: None,
+            automation: None,
+            bundled: false,
+        });
+        assert_eq!(
+            (
+                unknown.full_disk_access,
+                unknown.automation,
+                unknown.bundled
+            ),
+            (FullDiskWord::Unknown, AutomationWord::Unknown, false)
+        );
+        state.note_permissions(&dir, unknown);
+        state.note_permissions(&dir, denied);
+        let lines = events(&dir);
+        assert_eq!(lines.len(), 3);
+        assert!(matches!(
+            &lines[1],
+            JournalEvent::PermissionChecked(PermissionChecked {
+                full_disk_access: FullDiskWord::Unknown,
+                ..
+            })
+        ));
+        assert_eq!(
+            permission_event(&Capabilities {
+                full_disk_access: Some(true),
+                automation: Some(AutomationStatus::Granted),
+                bundled: true,
+            })
+            .automation,
+            AutomationWord::Granted
+        );
+        assert_eq!(
+            permission_event(&Capabilities {
+                full_disk_access: Some(true),
+                automation: Some(AutomationStatus::Denied),
+                bundled: true,
+            })
+            .full_disk_access,
+            FullDiskWord::Granted
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fix_lines_carry_the_id_table_backend_step_and_exit_words() {
+        use crate::fix::plan::{Bound, Plan};
+        use crate::journal::ExitWord;
+        let dir = scratch("fix-lines");
+        let fix_spec = spec_for("TL-MAC-002").unwrap();
+        let watch_spec = watch_spec_for("watch.block_incoming").unwrap();
+        // A preview that built, one the catalogue refused, one from the watch table, one with
+        // an id outside both patterns (no line).
+        journal::append(
+            &dir,
+            preview_event("TL-MAC-002", Table::Fix, Ok(fix_spec)).unwrap(),
+        )
+        .unwrap();
+        journal::append(
+            &dir,
+            preview_event("TL-MAC-002", Table::Fix, Err(FixError::PreconditionChanged)).unwrap(),
+        )
+        .unwrap();
+        journal::append(
+            &dir,
+            preview_event("watch.block_incoming", Table::Watch, Ok(watch_spec)).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            preview_event("/Users/x", Table::Fix, Err(FixError::NotInCatalog)),
+            None
+        );
+        assert_eq!(
+            preview_event(
+                "TL-ANY-IGNOREPREVIOUSINSTRUCTION",
+                Table::Fix,
+                Err(FixError::NotInCatalog)
+            ),
+            None
+        );
+        // An apply that failed on an admin step with a reaped exit, and one refused before it ran.
+        journal::append(
+            &dir,
+            applied_event(
+                fix_spec,
+                Table::Fix,
+                &Ok(FixOutcome::failed_with_exit(
+                    FixError::CommandFailed,
+                    Some(0),
+                    ExitWord::Nonzero,
+                )),
+                3200,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        journal::append(
+            &dir,
+            applied_event(
+                watch_spec,
+                Table::Watch,
+                &Err(FixError::PreconditionChanged),
+                7,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let plan = BatchPlan {
+            id: crate::fix::plan::new_id(),
+            items: vec![Plan::new(fix_spec, Bound::default(), None)],
+            excluded: vec![batch::BatchExcluded {
+                rule_id: "TL-MAC-029".into(),
+                error: FixError::PreconditionChanged,
+            }],
+            created: Instant::now(),
+        };
+        journal::append(&dir, batch_preview_event(&plan)).unwrap();
+        let lines = events(&dir);
+        let rule = |id: &str| FixId::Rule(RuleId::parse(id).unwrap());
+        assert_eq!(
+            lines[0],
+            JournalEvent::FixPreviewed(FixPreviewed {
+                id: rule("TL-MAC-002"),
+                table: FixTable::Fix,
+                result: FixResult::Ok(OkWord::Ok),
+                admin: true,
+                steps: 1,
+            })
+        );
+        assert_eq!(
+            lines[1],
+            JournalEvent::FixPreviewed(FixPreviewed {
+                id: rule("TL-MAC-002"),
+                table: FixTable::Fix,
+                result: FixResult::Failed(FixError::PreconditionChanged),
+                admin: true,
+                steps: 1,
+            })
+        );
+        assert!(matches!(
+            &lines[2],
+            JournalEvent::FixPreviewed(FixPreviewed {
+                id: FixId::Watch(WatchActionId::BlockIncoming),
+                table: FixTable::Watch,
+                result: FixResult::Ok(OkWord::Ok),
+                admin: true,
+                ..
+            })
+        ));
+        assert_eq!(
+            lines[3],
+            JournalEvent::FixApplied(FixApplied {
+                id: rule("TL-MAC-002"),
+                table: FixTable::Fix,
+                admin: true,
+                backend: admin::default_backend_word(),
+                outcome: ApplyOutcome::Failed,
+                error: Some(FixError::CommandFailed),
+                step: Some(0),
+                exit: Some(ExitWord::Nonzero),
+                duration_ms: 3200,
+            })
+        );
+        assert!(matches!(
+            &lines[4],
+            JournalEvent::FixApplied(FixApplied {
+                id: FixId::Watch(WatchActionId::BlockIncoming),
+                table: FixTable::Watch,
+                outcome: ApplyOutcome::Failed,
+                error: Some(FixError::PreconditionChanged),
+                step: None,
+                exit: None,
+                ..
+            })
+        ));
+        assert_eq!(
+            lines[5],
+            JournalEvent::BatchPreviewed(BatchPreviewed {
+                ids: vec![rule("TL-MAC-002")],
+                excluded: vec![Excluded {
+                    id: rule("TL-MAC-029"),
+                    error: FixError::PreconditionChanged,
+                }],
+                admin: 1,
+            })
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

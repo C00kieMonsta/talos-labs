@@ -280,7 +280,7 @@ pub const FULL_CHECK_SECTIONS: [(SectionKey, Needs); 2] = [
 pub const FULL_CHECK_PROBES: [ProbeId; 1] = [ProbeId::LibraryApps];
 
 /// The probes that never run on their own: their signals come from another probe's listing.
-const DERIVED_PROBES: [ProbeId; 2] = [ProbeId::PersistenceSignatures, ProbeId::AppSignatures];
+pub const DERIVED_PROBES: [ProbeId; 2] = [ProbeId::PersistenceSignatures, ProbeId::AppSignatures];
 
 pub fn probe_for(id: ProbeId) -> Option<&'static Probe> {
     PROBES.iter().find(|p| p.id == id)

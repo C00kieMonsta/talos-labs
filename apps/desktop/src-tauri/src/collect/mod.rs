@@ -172,6 +172,29 @@ impl AnySection {
         }
     }
 
+    /// The reason the section could not be read; `None` when it was.
+    pub fn reason(&self) -> Option<UnavailableReason> {
+        match self {
+            AnySection::DiskEncryption(s) => s.reason(),
+            AnySection::Firewall(s) => s.reason(),
+            AnySection::PlatformIntegrity(s) => s.reason(),
+            AnySection::MalwareProtection(s) => s.reason(),
+            AnySection::Updates(s) => s.reason(),
+            AnySection::ScreenLock(s) => s.reason(),
+            AnySection::Accounts(s) => s.reason(),
+            AnySection::PasswordPolicy(s) => s.reason(),
+            AnySection::Listeners(s) => s.reason(),
+            AnySection::RemoteAccess(s) => s.reason(),
+            AnySection::FileSharing(s) => s.reason(),
+            AnySection::Persistence(s) => s.reason(),
+            AnySection::LoginItems(s) => s.reason(),
+            AnySection::Backup(s) => s.reason(),
+            AnySection::Browsers(s) => s.reason(),
+            AnySection::Ssh(s) => s.reason(),
+            AnySection::Dotfiles(s) => s.reason(),
+        }
+    }
+
     pub fn is_ok(&self) -> bool {
         match self {
             AnySection::DiskEncryption(s) => s.is_ok(),

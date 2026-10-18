@@ -6,7 +6,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -37,6 +37,12 @@ use super::{
     ActivityStatus, Change, FishyKind, Freshness, JudgeLine, ModelProvider, ProbeId,
     ProbeOutcomeWord, ProbeReason, Rating, RoundReason, RulesSince, SignalId, UnavailableProbe,
     WatchItem, WatchState, WatchStore,
+};
+use crate::journal::{
+    self, CallOutcome, CycleProbes, CycleTrigger, DerivedProbe, JournalEvent, JudgeWord,
+    ModelCall as CallLine, ModelTask, ProbeReread as RereadLine, RoundId, StartedBy,
+    UnavailableProbe as UnavailableLine, WatchCycle as CycleLine,
+    WatchInvestigation as InvestigationLine,
 };
 use crate::state::Os;
 
@@ -1394,13 +1400,75 @@ fn choose_judge(app: &AppHandle, settings: &WatchSettingsFile) -> Option<Box<dyn
     None
 }
 
+/// Appends one Rust line to the data folder, when there is one; a failed append is dropped.
+fn note(dir: Option<&Path>, event: JournalEvent) {
+    if let Some(dir) = dir {
+        let _ = journal::append(dir, event);
+    }
+}
+
+fn millis(elapsed: Duration) -> u64 {
+    u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// The journal's outcome word for `ask`'s error string: a closed match, never the string.
+pub fn call_outcome(err: &str) -> CallOutcome {
+    if err.starts_with("limit_reached") {
+        return CallOutcome::LimitReached;
+    }
+    match err {
+        "not_offered" | "provider_unavailable" => CallOutcome::ProviderUnavailable,
+        "busy" => CallOutcome::Busy,
+        "cancelled" => CallOutcome::Cancelled,
+        "timeout" => CallOutcome::Timeout,
+        "needs_sign_in" => CallOutcome::NeedsSignIn,
+        "rejected_output" => CallOutcome::RejectedOutput,
+        _ => CallOutcome::Unknown,
+    }
+}
+
+/// The cycle's or the round's judge word from `ask`'s result.
+pub fn judge_word(result: &Result<Option<WatchVerdict>, String>) -> JudgeWord {
+    match result {
+        Ok(Some(_)) => JudgeWord::Answered,
+        Ok(None) => JudgeWord::Rejected,
+        Err(err) if err.starts_with("limit_reached") => JudgeWord::Limit,
+        Err(_) => JudgeWord::Failed,
+    }
+}
+
 /// Calls the judge, retrying once on a transport error; a rejected answer stands as rejected,
-/// and a call the person's own request cancelled is not tried again.
-pub fn ask(judge: &dyn Judge, context: &WatchContext) -> Result<Option<WatchVerdict>, String> {
+/// and a call the person's own request cancelled is not tried again. Every attempt writes one
+/// `model_call` line to `dir` with its mapped outcome word, never the error string.
+pub fn ask(
+    dir: Option<&Path>,
+    judge: &dyn Judge,
+    context: &WatchContext,
+    started_by: StartedBy,
+) -> Result<Option<WatchVerdict>, String> {
     let mut last_err = String::new();
     for _ in 0..2 {
-        match judge.judge(context) {
-            Ok(raw) => return Ok(validate::validate(&raw, context).ok()),
+        let started = Instant::now();
+        let (outcome, result) = match judge.judge(context) {
+            Ok(raw) => match validate::validate(&raw, context) {
+                Ok(verdict) => (CallOutcome::Ok, Ok(Some(verdict))),
+                Err(_) => (CallOutcome::RejectedOutput, Ok(None)),
+            },
+            Err(err) => (call_outcome(&err), Err(err)),
+        };
+        note(
+            dir,
+            JournalEvent::ModelCall(CallLine {
+                task: ModelTask::Watch,
+                moment: None,
+                provider: judge.provider().into(),
+                started_by,
+                outcome,
+                duration_ms: millis(started.elapsed()),
+            }),
+        );
+        match result {
+            Ok(verdict) => return Ok(verdict),
             Err(err) => {
                 if err.starts_with("limit_reached")
                     || err == "not_offered"
@@ -1414,6 +1482,128 @@ pub fn ask(judge: &dyn Judge, context: &WatchContext) -> Result<Option<WatchVerd
         }
     }
     Err(last_err)
+}
+
+// ---------- the cycle's journal lines (docs/DESIGN-JOURNAL.md section 2) ----------
+
+/// What started the cycle: the person's round, the person's check, the full check, else the timer.
+pub fn cycle_trigger(investigation: bool, manual: bool, full_check: bool) -> CycleTrigger {
+    if investigation {
+        CycleTrigger::Investigation
+    } else if manual {
+        CycleTrigger::Manual
+    } else if full_check {
+        CycleTrigger::FullCheck
+    } else {
+        CycleTrigger::Timer
+    }
+}
+
+/// Every probe by what this cycle saw: the ones that ran by `word_of` (a failed read by its
+/// reason), the two derived ones from the compare, and the rest skipped.
+pub fn cycle_probes(outcomes: &[ProbeOutcome], compared: &Compared) -> CycleProbes {
+    let mut rows = CycleProbes {
+        same: Vec::new(),
+        changed: Vec::new(),
+        unavailable: Vec::new(),
+        skipped: Vec::new(),
+        derived: Vec::new(),
+    };
+    for id in ProbeId::ALL.iter().copied() {
+        if probes::DERIVED_PROBES.contains(&id) {
+            rows.derived.push(DerivedProbe {
+                id,
+                outcome: word_of(compared, id),
+            });
+            continue;
+        }
+        let Some(outcome) = outcomes.iter().find(|o| o.probe == id) else {
+            rows.skipped.push(id);
+            continue;
+        };
+        if let Err(reason) = &outcome.result {
+            rows.unavailable.push(UnavailableLine {
+                id,
+                reason: *reason,
+            });
+            continue;
+        }
+        match word_of(compared, id) {
+            ProbeOutcomeWord::Same => rows.same.push(id),
+            ProbeOutcomeWord::Changed => rows.changed.push(id),
+            ProbeOutcomeWord::Unavailable => rows.unavailable.push(UnavailableLine {
+                id,
+                reason: compared
+                    .unavailable
+                    .iter()
+                    .find(|u| u.probe_id == id)
+                    .map_or(ProbeReason::CollectorError, |u| u.reason),
+            }),
+        }
+    }
+    rows
+}
+
+/// What the `watch_cycle` line needs beside the compare and the conclusion.
+pub struct CycleSummary {
+    pub trigger: CycleTrigger,
+    pub started: Instant,
+    pub judge: JudgeWord,
+    pub provider: Option<ModelProvider>,
+}
+
+/// The kept cycle's own line, every probe named so the line stands alone.
+pub fn cycle_line(
+    index: u64,
+    summary: &CycleSummary,
+    outcomes: &[ProbeOutcome],
+    compared: &Compared,
+    context: &WatchContext,
+    conclusion: &Conclusion,
+) -> JournalEvent {
+    let signals_changed = compared
+        .readings
+        .iter()
+        .filter(|r| !matches!(r.change, Change::Same | Change::FirstSeen))
+        .count();
+    JournalEvent::WatchCycle(CycleLine {
+        index,
+        trigger: summary.trigger,
+        duration_ms: millis(summary.started.elapsed()),
+        probes: cycle_probes(outcomes, compared),
+        signals_changed: u32::try_from(signals_changed).unwrap_or(u32::MAX),
+        rating: conclusion.rating,
+        floor: context.floor,
+        ceiling: context.ceiling,
+        judge: summary.judge,
+        provider: summary.provider,
+        notified: conclusion.notify.is_some(),
+    })
+}
+
+/// A model-chosen probe's line, written in the cycle after the one that judged it.
+pub fn reread_line(probe_id: ProbeId, cycle: u64, outcome: ProbeOutcomeWord) -> JournalEvent {
+    JournalEvent::ProbeReread(RereadLine {
+        probe_id,
+        cycle,
+        outcome,
+    })
+}
+
+/// `finish_cycle` plus the kept cycle's lines, in the order `lines` gives them; a discarded
+/// cycle writes none.
+pub fn finish_and_journal(
+    store: &WatchStore,
+    dir: Option<&Path>,
+    active: impl FnOnce() -> bool,
+    baseline: Baseline,
+    lines: impl FnOnce(&Baseline) -> Vec<JournalEvent>,
+) -> Option<Baseline> {
+    let kept = store.finish_cycle(dir, active, baseline)?;
+    for event in lines(&kept) {
+        note(dir, event);
+    }
+    Some(kept)
 }
 
 // ---------- the cycle ----------
@@ -1619,7 +1809,17 @@ pub fn run_once(app: &AppHandle, now: DateTime<Utc>) {
     publish(app, &store);
     let started = iso(now);
 
+    let cycle_started = Instant::now();
     let pending = std::mem::take(&mut *store.pending.lock().unwrap_or_else(|p| p.into_inner()));
+    // The cycle that chose them and whether each read failed, for the `probe_reread` lines.
+    let pending_cycle = *store
+        .pending_cycle
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    let rereads: Vec<(ProbeId, bool)> = pending
+        .iter()
+        .map(|o| (o.probe, o.result.is_err()))
+        .collect();
     // Model-chosen probes ran last cycle: this sweep holds what the model asked for.
     let follow_up = !pending.is_empty();
     let mut outcomes = merge_pending(
@@ -1737,6 +1937,8 @@ pub fn run_once(app: &AppHandle, now: DateTime<Utc>) {
     };
 
     let mut judged: Option<(WatchVerdict, ModelProvider)> = None;
+    let mut judge_word_of_cycle = JudgeWord::NotCalled;
+    let mut provider_of_cycle: Option<ModelProvider> = None;
     let limit_blocked = store
         .limit_until
         .lock()
@@ -1779,12 +1981,15 @@ pub fn run_once(app: &AppHandle, now: DateTime<Utc>) {
                 run: &run,
                 probe_last_run: &store.probe_last_run,
                 probe_last_outcome: &last_outcome,
+                dir: dir.as_deref(),
             },
             &mut emit,
         );
         outcomes = investigated.outcomes;
         judged = investigated.judged;
         gate_open = investigated.call_made;
+        judge_word_of_cycle = investigated.judge;
+        provider_of_cycle = investigated.provider;
         if let Some(until) = investigated.limit_until {
             *store.limit_until.lock().unwrap_or_else(|p| p.into_inner()) = Some(until);
         }
@@ -1807,9 +2012,13 @@ pub fn run_once(app: &AppHandle, now: DateTime<Utc>) {
     {
         baseline.count_call(&today);
         baseline.last_model_call_at = Some(started.clone());
-        match ask(judge.as_ref(), &context) {
+        let asked = ask(dir.as_deref(), judge.as_ref(), &context, StartedBy::App);
+        judge_word_of_cycle = judge_word(&asked);
+        provider_of_cycle = Some(judge.provider());
+        match asked {
             Ok(Some(v)) => {
-                run_model_probes(&store, &v);
+                // The index this cycle's line will carry: `conclude` adds one below.
+                run_model_probes(&store, &v, baseline.cycle_index + 1);
                 judged = Some((v, judge.provider()));
             }
             Ok(None) => {}
@@ -1837,11 +2046,41 @@ pub fn run_once(app: &AppHandle, now: DateTime<Utc>) {
         refresh || investigation.is_some(),
     );
     // The watch may have been turned off or the licence dropped while the cycle ran: then
-    // nothing is written or shown.
-    let Some(baseline) = store.finish_cycle(
+    // nothing is written or shown. A kept cycle journals the model-chosen rereads with the
+    // words this compare gave them, then its own line.
+    let summary = CycleSummary {
+        trigger: cycle_trigger(investigation.is_some(), manual, full_check),
+        started: cycle_started,
+        judge: judge_word_of_cycle,
+        provider: provider_of_cycle,
+    };
+    let Some(baseline) = finish_and_journal(
+        &store,
         dir.as_deref(),
         || super::active(&store.settings(app)),
         baseline,
+        |kept| {
+            let mut lines: Vec<JournalEvent> = rereads
+                .iter()
+                .map(|(probe, failed)| {
+                    let word = if *failed {
+                        ProbeOutcomeWord::Unavailable
+                    } else {
+                        word_of(&compared, *probe)
+                    };
+                    reread_line(*probe, pending_cycle, word)
+                })
+                .collect();
+            lines.push(cycle_line(
+                kept.cycle_index,
+                &summary,
+                &outcomes,
+                &compared,
+                &context,
+                &conclusion,
+            ));
+            lines
+        },
     ) else {
         return;
     };
@@ -1917,8 +2156,12 @@ pub fn run_once(app: &AppHandle, now: DateTime<Utc>) {
 }
 
 /// Runs the model's probe choices (at most three, model-choosable, min interval honoured); the
-/// results feed the next cycle.
-fn run_model_probes(store: &WatchStore, verdict: &WatchVerdict) {
+/// results feed the next cycle, which journals them under `cycle`, the index of this one.
+fn run_model_probes(store: &WatchStore, verdict: &WatchVerdict, cycle: u64) {
+    *store
+        .pending_cycle
+        .lock()
+        .unwrap_or_else(|p| p.into_inner()) = cycle;
     let mut ran = Vec::new();
     for choice in verdict.probes.iter().take(MAX_MODEL_PROBES) {
         let Some(row) = probes::probe_for(choice.probe_id) else {
@@ -2059,8 +2302,9 @@ fn round_word(
 }
 
 /// The judge's probe choices checked again (model-choosable, no duplicate, at most
-/// `MAX_MODEL_PROBES`), plus the item's own probe when the model left it out.
-fn chosen_rows(verdict: &WatchVerdict, signal: SignalId) -> Vec<ProbeId> {
+/// `MAX_MODEL_PROBES`), then the item's own probe when the model left it out: the model's
+/// rows and the app's, in that order.
+fn chosen_rows(verdict: &WatchVerdict, signal: SignalId) -> (Vec<ProbeId>, Vec<ProbeId>) {
     let mut rows: Vec<ProbeId> = Vec::new();
     for choice in &verdict.probes {
         if rows.len() >= MAX_MODEL_PROBES {
@@ -2073,12 +2317,13 @@ fn chosen_rows(verdict: &WatchVerdict, signal: SignalId) -> Vec<ProbeId> {
             rows.push(choice.probe_id);
         }
     }
+    let mut own_rows = Vec::new();
     if let Some(own) = probes::investigation_set(signal).first()
         && !rows.contains(own)
     {
-        rows.push(*own);
+        own_rows.push(*own);
     }
-    rows
+    (rows, own_rows)
 }
 
 /// What the round needs beside the baseline and the sweep.
@@ -2095,6 +2340,8 @@ pub struct Investigation<'a> {
     pub run: &'a dyn Fn(ProbeId) -> ProbeOutcome,
     pub probe_last_run: &'a Mutex<BTreeMap<ProbeId, Instant>>,
     pub probe_last_outcome: &'a BTreeMap<ProbeId, ProbeOutcomeWord>,
+    /// The data folder the round's journal lines go to; none in tests that keep no journal.
+    pub dir: Option<&'a Path>,
 }
 
 /// What the round leaves for the rest of the cycle.
@@ -2106,6 +2353,10 @@ pub struct Investigated {
     pub call_made: bool,
     /// The provider's limit window, when the call hit it.
     pub limit_until: Option<DateTime<Utc>>,
+    /// The round's judge word, which the cycle's line carries too.
+    pub judge: JudgeWord,
+    /// The provider the round asked, when it asked one.
+    pub provider: Option<ModelProvider>,
 }
 
 /// "Look into this" (docs/DESIGN-AGENT.md section 4): the judge's context from a scratch copy
@@ -2134,10 +2385,14 @@ pub fn investigate_cycle(
         context
     };
     let mut rows: Vec<ProbeId> = Vec::new();
+    let mut model_chosen: Vec<ProbeId> = Vec::new();
+    let mut app_chosen: Vec<ProbeId> = Vec::new();
     let mut reasons: BTreeMap<ProbeId, String> = BTreeMap::new();
     let mut judged = None;
     let mut call_made = false;
     let mut limit_until = None;
+    let mut judge_word_of_round = JudgeWord::NotCalled;
+    let mut provider = None;
     let mut round_reason = if !settings.ai.enabled {
         Some(RoundReason::AiOff)
     } else if baseline.calls_on(&today) >= DAILY_CAP {
@@ -2161,11 +2416,17 @@ pub fn investigate_cycle(
         )
     {
         call_made = true;
+        provider = Some(judge.provider());
         baseline.count_call(&today);
         baseline.last_model_call_at = Some(iso(round.now));
-        match ask(judge, &context) {
+        let asked = ask(round.dir, judge, &context, StartedBy::Person);
+        judge_word_of_round = judge_word(&asked);
+        match asked {
             Ok(Some(v)) => {
-                rows = chosen_rows(&v, round.signal);
+                let (from_model, from_app) = chosen_rows(&v, round.signal);
+                rows = from_model.iter().chain(&from_app).copied().collect();
+                model_chosen = from_model;
+                app_chosen = from_app;
                 for choice in &v.probes {
                     if !choice.reason.is_empty() && rows.contains(&choice.probe_id) {
                         reasons.insert(choice.probe_id, choice.reason.clone());
@@ -2187,6 +2448,7 @@ pub fn investigate_cycle(
     }
     if rows.is_empty() {
         rows = probes::investigation_set(round.signal);
+        app_chosen = rows.clone();
     }
     let count = rows.len();
     let mut round_outcomes: Vec<ProbeOutcome> = Vec::new();
@@ -2246,11 +2508,29 @@ pub fn investigate_cycle(
             },
         });
     }
+    // The round's line goes before the cycle's: the rating is the judge's answer when it gave
+    // one, else the floor the rules set going in.
+    if let Some(round_id) = RoundId::parse(round.round_id) {
+        note(
+            round.dir,
+            JournalEvent::WatchInvestigation(InvestigationLine {
+                round_id,
+                signal_id: round.signal,
+                reason: round_reason,
+                judge: judge_word_of_round,
+                model_chosen,
+                app_chosen,
+                rating: judged.as_ref().map_or(context.floor, |(v, _)| v.rating),
+            }),
+        );
+    }
     Investigated {
         outcomes: merge_pending(outcomes.to_vec(), round_outcomes),
         judged,
         call_made,
         limit_until,
+        judge: judge_word_of_round,
+        provider,
     }
 }
 
@@ -4033,7 +4313,9 @@ mod tests {
         );
         let verdict = serde_json::json!({ "rating": "act_now", "ratingReason": "A guard went off on its own.", "basedOn": ["sig.sip"], "probes": [], "actions": [] });
         let judge = Scripted(vec![Ok(verdict)], std::cell::RefCell::new(0));
-        let verdict = ask(&judge, &context).unwrap().unwrap();
+        let verdict = ask(None, &judge, &context, StartedBy::App)
+            .unwrap()
+            .unwrap();
         assert_eq!(verdict.rating_reason, "A guard went off on its own.");
         let conclusion = conclude(
             &mut baseline,
@@ -4108,7 +4390,9 @@ mod tests {
         // Scripted answers as Apple Intelligence, the on-device model.
         let judge = Scripted(vec![Ok(calm)], std::cell::RefCell::new(0));
         assert_eq!(judge.provider(), ModelProvider::Apple);
-        let verdict = ask(&judge, &context).unwrap().unwrap();
+        let verdict = ask(None, &judge, &context, StartedBy::App)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             verdict.rating_reason, "The one thing still open is your unlocked disk.",
             "the sentence passes the window rule"
@@ -4290,7 +4574,9 @@ mod tests {
             std::cell::RefCell::new(0),
         );
         assert_eq!(
-            ask(&judge, &context).unwrap().map(|v| v.rating),
+            ask(None, &judge, &context, StartedBy::App)
+                .unwrap()
+                .map(|v| v.rating),
             Some(Rating::Calm)
         );
         assert_eq!(*judge.1.borrow(), 2);
@@ -4302,7 +4588,7 @@ mod tests {
             std::cell::RefCell::new(0),
         );
         assert!(
-            ask(&judge, &context)
+            ask(None, &judge, &context, StartedBy::App)
                 .unwrap_err()
                 .starts_with("limit_reached")
         );
@@ -4312,7 +4598,7 @@ mod tests {
             std::cell::RefCell::new(0),
         );
         assert_eq!(
-            ask(&judge, &context).unwrap(),
+            ask(None, &judge, &context, StartedBy::App).unwrap(),
             None,
             "a rejected answer is not retried"
         );
@@ -5357,6 +5643,7 @@ mod tests {
         last_run: &'a Mutex<BTreeMap<ProbeId, Instant>>,
         last_outcome: BTreeMap<ProbeId, ProbeOutcomeWord>,
         run: &'a dyn Fn(ProbeId) -> ProbeOutcome,
+        dir: Option<PathBuf>,
     }
 
     impl Round<'_> {
@@ -5386,6 +5673,7 @@ mod tests {
                     run: self.run,
                     probe_last_run: self.last_run,
                     probe_last_outcome: &self.last_outcome,
+                    dir: self.dir.as_deref(),
                 },
                 &mut emit,
             );
@@ -5500,6 +5788,7 @@ mod tests {
             last_run: &last_run,
             last_outcome: BTreeMap::new(),
             run: &run,
+            dir: None,
         };
         let before = baseline.clone();
         let (emits, result) = round.go(
@@ -5613,6 +5902,7 @@ mod tests {
             last_run: &last_run,
             last_outcome: BTreeMap::new(),
             run: &run,
+            dir: None,
         };
         let (emits, result) = round.go(
             &mut baseline,
@@ -5650,6 +5940,7 @@ mod tests {
             last_run: &last_run,
             last_outcome: BTreeMap::new(),
             run: &run,
+            dir: None,
         };
         let (emits, result) = round.go(
             &mut baseline,
@@ -5693,6 +5984,7 @@ mod tests {
             last_run: &last_run,
             last_outcome: BTreeMap::new(),
             run: &run,
+            dir: None,
         };
         let (emits, result) = round.go(
             &mut baseline,
@@ -5822,6 +6114,7 @@ mod tests {
             last_run: &last_run,
             last_outcome: BTreeMap::new(),
             run: &run,
+            dir: None,
         };
         let (emits, result) = round.go(
             &mut baseline,
@@ -5869,6 +6162,7 @@ mod tests {
             last_run: &last_run,
             last_outcome,
             run: &run,
+            dir: None,
         };
         let (emits, result) = round.go(
             &mut baseline,
@@ -5948,6 +6242,7 @@ mod tests {
             last_run: &last_run,
             last_outcome: BTreeMap::new(),
             run: &run,
+            dir: None,
         };
         let (emits, result) = round.go(
             &mut baseline,
@@ -6032,6 +6327,7 @@ mod tests {
             last_run: &last_run,
             last_outcome,
             run: &run,
+            dir: None,
         };
         let (emits, result) = round.go(
             &mut baseline,
@@ -6076,6 +6372,7 @@ mod tests {
             last_run: &last_run,
             last_outcome: BTreeMap::new(),
             run: &run,
+            dir: None,
         };
         let input = with_build(&updated, &settings, T2, Some("26B100"));
         let (emits, result) = round.go(&mut baseline, &updated, &settings, &input);
@@ -6268,6 +6565,7 @@ mod tests {
             last_run: &last_run,
             last_outcome: BTreeMap::new(),
             run: &run,
+            dir: None,
         };
         let (emits, _) = round.go(
             &mut baseline,
@@ -6292,5 +6590,422 @@ mod tests {
             Some("The jobs list is worth a second read."),
             "the one safe line is the only text"
         );
+    }
+
+    // ---------- the journal lines (docs/DESIGN-JOURNAL.md section 10, step 3) ----------
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("talos-cycle-journal-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// The lines written, minus the `day_started` line the store puts first.
+    fn lines(dir: &Path) -> Vec<JournalEvent> {
+        journal::read(dir, None)
+            .unwrap()
+            .entries
+            .into_iter()
+            .map(|e| e.event)
+            .filter(|e| !matches!(e, JournalEvent::DayStarted(_)))
+            .collect()
+    }
+
+    fn summary(trigger: CycleTrigger, judge: JudgeWord) -> CycleSummary {
+        CycleSummary {
+            trigger,
+            started: Instant::now(),
+            judge,
+            provider: None,
+        }
+    }
+
+    #[test]
+    fn a_kept_cycle_writes_one_watch_cycle_line_with_every_probe_and_a_discarded_one_none() {
+        let dir = scratch("kept");
+        let settings = WatchSettingsFile::default();
+        let store = WatchStore::default();
+        // The first cycle seeds the baseline; its line reads every probe as first seen.
+        let mut baseline = store.begin_cycle(Some(&dir));
+        let first = sweep(vec![], true);
+        let (context, compared) = prepare(&mut baseline, &input(&first, &settings, T0, &all_valid));
+        let conclusion = conclude(
+            &mut baseline,
+            &context,
+            &compared,
+            None,
+            &settings,
+            at(T0),
+            false,
+        );
+        let kept = finish_and_journal(
+            &store,
+            Some(&dir),
+            || true,
+            baseline,
+            |kept| {
+                vec![cycle_line(
+                    kept.cycle_index,
+                    &summary(CycleTrigger::Timer, JudgeWord::NotCalled),
+                    &first,
+                    &compared,
+                    &context,
+                    &conclusion,
+                )]
+            },
+        )
+        .unwrap();
+        assert_eq!(kept.cycle_index, 1);
+        // The second cycle flips SIP: one probe changed, one same, one unavailable, the rest
+        // skipped, the two derived ones under `derived`, and the reread line before it.
+        let mut baseline = store.begin_cycle(Some(&dir));
+        let second = sweep(vec![], false);
+        let (context, compared) =
+            prepare(&mut baseline, &input(&second, &settings, T1, &all_valid));
+        let conclusion = conclude(
+            &mut baseline,
+            &context,
+            &compared,
+            None,
+            &settings,
+            at(T1),
+            false,
+        );
+        let kept = finish_and_journal(
+            &store,
+            Some(&dir),
+            || true,
+            baseline,
+            |kept| {
+                vec![
+                    reread_line(ProbeId::Firewall, 1, word_of(&compared, ProbeId::Firewall)),
+                    cycle_line(
+                        kept.cycle_index,
+                        &summary(CycleTrigger::Manual, JudgeWord::NotCalled),
+                        &second,
+                        &compared,
+                        &context,
+                        &conclusion,
+                    ),
+                ]
+            },
+        )
+        .unwrap();
+        let written = lines(&dir);
+        assert_eq!(written.len(), 3, "{written:?}");
+        assert_eq!(
+            written[1],
+            JournalEvent::ProbeReread(RereadLine {
+                probe_id: ProbeId::Firewall,
+                cycle: 1,
+                outcome: ProbeOutcomeWord::Same,
+            })
+        );
+        let JournalEvent::WatchCycle(line) = &written[2] else {
+            panic!("{:?}", written[2]);
+        };
+        assert_eq!(line.index, kept.cycle_index);
+        assert_eq!(line.index, 2);
+        assert_eq!(line.trigger, CycleTrigger::Manual);
+        assert_eq!(line.probes.same, [ProbeId::Persistence]);
+        assert_eq!(line.probes.changed, [ProbeId::PlatformIntegrity]);
+        assert_eq!(
+            line.probes.unavailable,
+            [UnavailableLine {
+                id: ProbeId::Listeners,
+                reason: ProbeReason::PermissionDenied,
+            }]
+        );
+        assert_eq!(
+            line.probes.derived.iter().map(|d| d.id).collect::<Vec<_>>(),
+            probes::DERIVED_PROBES
+        );
+        assert!(
+            line.probes
+                .derived
+                .iter()
+                .all(|d| d.outcome == ProbeOutcomeWord::Same)
+        );
+        assert_eq!(
+            line.probes.skipped.len(),
+            ProbeId::ALL.len() - probes::DERIVED_PROBES.len() - 3
+        );
+        assert!(line.probes.skipped.contains(&ProbeId::LibraryApps));
+        assert!(!line.probes.skipped.contains(&ProbeId::Persistence));
+        assert!(line.signals_changed >= 1);
+        assert_eq!(line.rating, conclusion.rating);
+        assert_eq!((line.floor, line.ceiling), (context.floor, context.ceiling));
+        assert_eq!(line.judge, JudgeWord::NotCalled);
+        assert_eq!(line.provider, None);
+        assert_eq!(line.notified, conclusion.notify.is_some());
+        assert!(line.notified, "SIP going off is an act-now transition");
+        // With the full-check probe in the sweep nothing is skipped.
+        let mut everything = second.clone();
+        everything.extend(
+            probes::sweep_probes()
+                .into_iter()
+                .chain(probes::FULL_CHECK_PROBES)
+                .filter(|id| !second.iter().any(|o| o.probe == *id))
+                .map(|id| ok(id, vec![])),
+        );
+        let rows = cycle_probes(&everything, &compared);
+        assert!(rows.skipped.is_empty(), "{:?}", rows.skipped);
+        assert_eq!(rows.derived.len(), 2);
+        // The watch went off while the third cycle ran: nothing is written.
+        let mut baseline = store.begin_cycle(Some(&dir));
+        let (context, compared) =
+            prepare(&mut baseline, &input(&second, &settings, T2, &all_valid));
+        let conclusion = conclude(
+            &mut baseline,
+            &context,
+            &compared,
+            None,
+            &settings,
+            at(T2),
+            false,
+        );
+        assert!(
+            finish_and_journal(
+                &store,
+                Some(&dir),
+                || false,
+                baseline,
+                |kept| {
+                    vec![cycle_line(
+                        kept.cycle_index,
+                        &summary(CycleTrigger::Timer, JudgeWord::NotCalled),
+                        &second,
+                        &compared,
+                        &context,
+                        &conclusion,
+                    )]
+                }
+            )
+            .is_none()
+        );
+        assert_eq!(lines(&dir).len(), 3, "a discarded cycle writes none");
+        assert_eq!(cycle_trigger(true, true, true), CycleTrigger::Investigation);
+        assert_eq!(cycle_trigger(false, true, true), CycleTrigger::Manual);
+        assert_eq!(cycle_trigger(false, false, true), CycleTrigger::FullCheck);
+        assert_eq!(cycle_trigger(false, false, false), CycleTrigger::Timer);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_investigation_writes_its_line_after_its_call_and_before_the_cycles() {
+        let dir = scratch("investigation");
+        let settings = WatchSettingsFile::default();
+        let (baseline, outcomes) = seeded(&settings);
+        let store = WatchStore::default();
+        store.put_baseline(baseline.clone());
+        let judge = Scripted(
+            vec![Ok(verdict_json(&[(
+                "probe.scheduled_jobs",
+                "Cron may hold it.",
+            )]))],
+            std::cell::RefCell::new(0),
+        );
+        let ran = RefCell::new(Vec::new());
+        let run = recording_runner(&ran);
+        let last_run = ran_now(&AGENT_SWEEP);
+        let round = Round {
+            signal: SignalId::PersistenceNew,
+            judge: Some(&judge),
+            limit_blocked: false,
+            last_run: &last_run,
+            last_outcome: BTreeMap::new(),
+            run: &run,
+            dir: Some(dir.clone()),
+        };
+        let input = input(&outcomes, &settings, T1, &all_unsigned);
+        let mut baseline = store.begin_cycle(Some(&dir));
+        let (_, investigated) = round.go(&mut baseline, &outcomes, &settings, &input);
+        assert!(investigated.call_made);
+        assert_eq!(investigated.judge, JudgeWord::Answered);
+        assert_eq!(investigated.provider, Some(ModelProvider::Apple));
+        let (context, compared) = prepare(
+            &mut baseline,
+            &PrepareInput {
+                outcomes: &investigated.outcomes,
+                ..input
+            },
+        );
+        let conclusion = conclude(
+            &mut baseline,
+            &context,
+            &compared,
+            investigated.judged.as_ref().map(|(v, p)| (v, *p)),
+            &settings,
+            at(T1),
+            true,
+        );
+        finish_and_journal(
+            &store,
+            Some(&dir),
+            || true,
+            baseline,
+            |kept| {
+                vec![cycle_line(
+                    kept.cycle_index,
+                    &CycleSummary {
+                        trigger: CycleTrigger::Investigation,
+                        started: Instant::now(),
+                        judge: investigated.judge,
+                        provider: investigated.provider,
+                    },
+                    &investigated.outcomes,
+                    &compared,
+                    &context,
+                    &conclusion,
+                )]
+            },
+        )
+        .unwrap();
+        let written = lines(&dir);
+        assert_eq!(written.len(), 3, "{written:?}");
+        assert!(matches!(
+            &written[0],
+            JournalEvent::ModelCall(CallLine {
+                task: ModelTask::Watch,
+                started_by: StartedBy::Person,
+                outcome: CallOutcome::Ok,
+                provider: crate::journal::CallProvider::Apple,
+                ..
+            })
+        ));
+        assert_eq!(
+            written[1],
+            JournalEvent::WatchInvestigation(InvestigationLine {
+                round_id: RoundId::parse(ROUND).unwrap(),
+                signal_id: SignalId::PersistenceNew,
+                reason: None,
+                judge: JudgeWord::Answered,
+                model_chosen: vec![ProbeId::ScheduledJobs],
+                app_chosen: vec![ProbeId::Persistence],
+                rating: Rating::KeepAnEye,
+            })
+        );
+        assert!(matches!(
+            &written[2],
+            JournalEvent::WatchCycle(CycleLine {
+                trigger: CycleTrigger::Investigation,
+                judge: JudgeWord::Answered,
+                provider: Some(ModelProvider::Apple),
+                ..
+            })
+        ));
+        let text = std::fs::read_to_string(dir.join(journal::FILE_NAME)).unwrap();
+        assert!(
+            !text.contains("Cron may hold it") && !text.contains("start-up item"),
+            "no reason sentence travels"
+        );
+        // A round with no provider: no call, the rules' rows under `appChosen`, the floor.
+        let mut baseline = store.begin_cycle(Some(&dir));
+        let (_, investigated) = Round {
+            judge: None,
+            ..round
+        }
+        .go(&mut baseline, &outcomes, &settings, &input);
+        assert!(!investigated.call_made);
+        assert_eq!(investigated.judge, JudgeWord::NotCalled);
+        let written = lines(&dir);
+        assert_eq!(written.len(), 4);
+        let JournalEvent::WatchInvestigation(line) = &written[3] else {
+            panic!("{:?}", written[3]);
+        };
+        assert_eq!(line.reason, Some(RoundReason::NoProvider));
+        assert_eq!(line.judge, JudgeWord::NotCalled);
+        assert!(line.model_chosen.is_empty());
+        assert_eq!(
+            line.app_chosen,
+            probes::investigation_set(SignalId::PersistenceNew)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ask_writes_one_model_call_line_per_attempt_with_the_mapped_word_and_never_the_string() {
+        let dir = scratch("ask");
+        let settings = WatchSettingsFile::default();
+        let mut baseline = Baseline::new();
+        baseline.cycle_index = 2;
+        let (context, _) = prepare(
+            &mut baseline,
+            &input(&sweep(vec![], true), &settings, T0, &all_valid),
+        );
+        let verdict = serde_json::json!({ "rating": "calm", "ratingReason": "Nothing changed.", "basedOn": [], "probes": [], "actions": [] });
+        let judge = Scripted(
+            vec![Err("internal".into()), Ok(verdict.clone())],
+            std::cell::RefCell::new(0),
+        );
+        let asked = ask(Some(&dir), &judge, &context, StartedBy::App);
+        assert_eq!(judge_word(&asked), JudgeWord::Answered);
+        let limited = Scripted(
+            vec![Err("limit_reached|2026-10-18T00:00:00Z".into())],
+            std::cell::RefCell::new(0),
+        );
+        let asked = ask(Some(&dir), &limited, &context, StartedBy::Person);
+        assert_eq!(judge_word(&asked), JudgeWord::Limit);
+        let rejected = Scripted(
+            vec![Ok(serde_json::json!({ "rating": "nope" }))],
+            std::cell::RefCell::new(0),
+        );
+        let asked = ask(Some(&dir), &rejected, &context, StartedBy::App);
+        assert_eq!(judge_word(&asked), JudgeWord::Rejected);
+        let busy = Scripted(vec![Err("busy".into())], std::cell::RefCell::new(0));
+        let asked = ask(Some(&dir), &busy, &context, StartedBy::App);
+        assert_eq!(judge_word(&asked), JudgeWord::Failed);
+        let odd = Scripted(
+            vec![Err("some /Users/x text".into()), Err("timeout".into())],
+            std::cell::RefCell::new(0),
+        );
+        let asked = ask(Some(&dir), &odd, &context, StartedBy::App);
+        assert_eq!(judge_word(&asked), JudgeWord::Failed);
+        let words: Vec<(StartedBy, CallOutcome)> = lines(&dir)
+            .into_iter()
+            .map(|event| match event {
+                JournalEvent::ModelCall(call) => {
+                    assert_eq!(call.task, ModelTask::Watch);
+                    assert_eq!(call.moment, None);
+                    assert_eq!(call.provider, crate::journal::CallProvider::Apple);
+                    (call.started_by, call.outcome)
+                }
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            words,
+            [
+                (StartedBy::App, CallOutcome::Unknown),
+                (StartedBy::App, CallOutcome::Ok),
+                (StartedBy::Person, CallOutcome::LimitReached),
+                (StartedBy::App, CallOutcome::RejectedOutput),
+                (StartedBy::App, CallOutcome::Busy),
+                (StartedBy::App, CallOutcome::Unknown),
+                (StartedBy::App, CallOutcome::Timeout),
+            ]
+        );
+        let text = std::fs::read_to_string(dir.join(journal::FILE_NAME)).unwrap();
+        assert!(
+            !text.contains("2026-10-18T00:00:00Z"),
+            "the limit's date is dropped"
+        );
+        assert!(!text.contains("internal") && !text.contains("/Users"));
+        assert_eq!(
+            call_outcome("not_offered"),
+            CallOutcome::ProviderUnavailable
+        );
+        assert_eq!(
+            call_outcome("provider_unavailable"),
+            CallOutcome::ProviderUnavailable
+        );
+        assert_eq!(call_outcome("needs_sign_in"), CallOutcome::NeedsSignIn);
+        assert_eq!(call_outcome("cancelled"), CallOutcome::Cancelled);
+        assert_eq!(call_outcome("rejected_output"), CallOutcome::RejectedOutput);
+        assert_eq!(call_outcome("limit_reached"), CallOutcome::LimitReached);
+        assert_eq!(call_outcome(""), CallOutcome::Unknown);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
