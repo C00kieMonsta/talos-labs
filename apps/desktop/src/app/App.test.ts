@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, WATCH_REPORT_ID, buildGuidedPlan, evaluate, nextAction } from "@talos/core";
@@ -13,8 +13,6 @@ import { DEFAULT_SETTINGS } from "../settings";
 import { FISHY, WATCH_SETTINGS } from "../guided/copy";
 import { resetLaunchGuard } from "../guided/timing";
 
-// The guided switches the settings mock reads; the launch-scan tests turn them on.
-const guidedFlags = vi.hoisted(() => ({ home: false, autoScan: false, chatHome: true }));
 // The provider the settings mock reads; the not-connected test swaps in ChatGPT with developer mode off.
 const providerFlags = vi.hoisted(() => ({ provider: "claude" as "claude" | "chatgpt", developer: true }));
 // The recovery test makes the finding screen throw; every other test gets the real one.
@@ -80,8 +78,6 @@ vi.mock("../settings", async (importOriginal) => {
     loadSettings: () => ({
       ...original.DEFAULT_SETTINGS,
       onboarded: true,
-      // Most tests cover the expert home; the guided check-up has its own tests under src/guided.
-      guided: { ...guidedFlags },
       explainer: { ...original.DEFAULT_SETTINGS.explainer, provider: providerFlags.provider },
       developer: { ...original.DEFAULT_SETTINGS.developer, enabled: providerFlags.developer },
     }),
@@ -104,50 +100,95 @@ afterEach(() => {
   vi.mocked(adapters.license.install).mockReset().mockResolvedValue({ status: "invalid", reason: "format" });
   watchState = fakeWatchState();
   vi.mocked(adapters.createExplainer).mockReset().mockResolvedValue(noExplainer);
-  guidedFlags.home = false;
-  guidedFlags.autoScan = false;
   providerFlags.provider = "claude";
   providerFlags.developer = true;
   throwFlags.finding = false;
   delete window.__talosDemoPace;
 });
 
-/** The guided home with the launch check-up on, the 60 s guard cleared and the collect count at zero. */
+// P0 (DESIGN-SIMPLE section 1): the home is the chat column for everyone and the launch check-up runs on every open.
+// Until P0's second stage makes landed() always land the chat, the stored "available" for Claude lands it; pace 0 collapses the reveal.
+beforeEach(() => {
+  localStorage.setItem("talos.guided", JSON.stringify({ ...EMPTY_GUIDED_MEMORY, aiLastAvailable: { provider: "claude", at: new Date().toISOString() } }));
+  window.__talosDemoPace = 0;
+  armLaunchScan();
+});
+
+/** The 60 s launch guard cleared and the collect count at zero. */
 function armLaunchScan(): void {
-  guidedFlags.home = true;
-  guidedFlags.autoScan = true;
   resetLaunchGuard();
   vi.mocked(adapters.systemState.collect).mockClear();
 }
 
+async function boot(): Promise<void> {
+  const { default: App } = await import("../App");
+  render(createElement(App));
+}
+
+/** The opening's one "Details" link is the way into the Overview; the chat lands once the launch check-up has. */
+function detailsLink(): HTMLButtonElement | null {
+  return document.querySelector('.chat-app[data-label="opening"] button.chat-details');
+}
+
+async function openOverview(): Promise<void> {
+  await waitFor(() => expect(detailsLink()).toBeTruthy(), { timeout: 5000 });
+  fireEvent.click(detailsLink() as HTMLButtonElement);
+  await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+}
+
+/** The strip's gear, named Settings; absent on Settings itself and while a check runs. */
+function gear(): HTMLButtonElement | null {
+  return document.querySelector("header.title-strip button.strip-gear");
+}
+
+async function openSettings(): Promise<void> {
+  // The gear hides while the launch check-up runs: wait for the chat or an expert screen before pressing it.
+  await waitFor(() => expect(document.querySelector(".chat-composer, main.screen-host")).toBeTruthy(), { timeout: 5000 });
+  await waitFor(() => expect(gear()).toBeTruthy());
+  fireEvent.click(gear() as HTMLButtonElement);
+  await waitFor(() => expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy());
+}
+
+/** The Overview's own way into the list: "See everything" on the next-fixes card. */
+async function openList(): Promise<void> {
+  fireEvent.click(screen.getByRole("button", { name: "See everything" }));
+  await waitFor(() => expect(screen.getByRole("heading", { name: "All checks" })).toBeTruthy());
+}
+
+/** The last profile pushed to the watch: [profile, ai, licensed, accepted, next]. */
+function lastProfile(): readonly unknown[] {
+  return vi.mocked(watch.setProfile).mock.lastCall ?? [];
+}
+
 describe("App", () => {
-  it("boots onto the Overview with the stored report and the free fixes", async () => {
-    const { default: App } = await import("../App");
-    render(createElement(App));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+  it("boots onto the home, and the opening's Details opens the Overview with the free fixes; no sidebar on either", async () => {
+    await boot();
+    expect(document.querySelector(".guided-shell")).toBeTruthy();
+    expect(document.querySelector("aside.sidebar")).toBeNull();
+    await openOverview();
     expect(adapters.reports.loadLast).toHaveBeenCalled();
     expect(adapters.license.current).toHaveBeenCalled();
-    expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Chat" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Ask" })).toBeNull();
+    expect(adapters.systemState.collect).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+    expect(document.querySelector("aside.sidebar")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Chat" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Rescan" })).toBeNull();
+    expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Home");
     const titles = Array.from(document.querySelectorAll(".finding-card-title")).map((n) => n.textContent);
     expect(titles.length).toBe(3);
     expect(titles[0]).toBe("Your disk is not encrypted");
   });
 
-  it("leaves focus alone on launch, so the first heading is not drawn with a focus ring", async () => {
-    const { default: App } = await import("../App");
-    render(createElement(App));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+  it("leaves focus alone on launch, so nothing is drawn with a focus ring; a screen reached from the home focuses its heading", async () => {
+    await boot();
     expect(document.activeElement).toBe(document.body);
-    fireEvent.click(screen.getByRole("navigation", { name: "Main" }).querySelector("button.nav-row:not(.active)") as HTMLElement);
+    await openOverview();
     await waitFor(() => expect(document.activeElement?.tagName).toBe("H1"));
   });
 
   it("moves focus to the new screen's heading when opening a finding, and back to the card on Back", async () => {
-    const { default: App } = await import("../App");
-    render(createElement(App));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    await boot();
+    await openOverview();
     const card = document.querySelector(".finding-card") as HTMLElement;
     const ruleId = card.getAttribute("data-rule-id");
     const link = card.querySelector("a.finding-card-title") as HTMLAnchorElement;
@@ -165,65 +206,62 @@ describe("App", () => {
     expect(document.activeElement?.closest(".finding-card")?.getAttribute("data-rule-id")).toBe(ruleId);
   });
 
-  it("lights the Overview row on a finding opened from the Overview, and the Chat row opens Connect while the provider is not connected", async () => {
-    providerFlags.provider = "chatgpt";
-    providerFlags.developer = false;
-    const { default: App } = await import("../App");
-    render(createElement(App));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
-    const row = (name: string) => within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name });
-    expect(row("Overview").getAttribute("aria-current")).toBe("page");
+  it("draws the gear on the home, the Overview and a finding, never on Settings nor a sidebar, and the gear opens Settings", async () => {
+    await boot();
+    await waitFor(() => expect(detailsLink()).toBeTruthy(), { timeout: 5000 });
+    expect(gear()).toBeTruthy();
+    expect(gear()?.getAttribute("aria-label")).toBe("Settings");
+    expect(gear()?.getAttribute("title")).toBe("Settings");
+    await openOverview();
+    expect(gear()).toBeTruthy();
     fireEvent.click(document.querySelector("a.finding-card-title") as HTMLAnchorElement);
     await waitFor(() => expect(document.querySelector("button.toolbar-back")).toBeTruthy());
-    // The lit row and the Back agree about where the person is.
-    expect(row("Overview").getAttribute("aria-current")).toBe("page");
-    expect(row("All checks").getAttribute("aria-current")).toBeNull();
-    // ChatGPT chosen, not connected: the row is there and leads to Connect, with Check-up lit under it.
-    fireEvent.click(row("Chat"));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Which AI do you use?" })).toBeTruthy());
-    expect(row("Chat").getAttribute("aria-current")).toBeNull();
-    expect(row("Check-up").getAttribute("aria-current")).toBe("page");
+    expect(gear()).toBeTruthy();
+    expect(document.querySelector("aside.sidebar")).toBeNull();
+    await openSettings();
+    expect(gear()).toBeNull();
+    expect(document.querySelector("aside.sidebar")).toBeNull();
+    expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Details");
+    fireEvent.click(document.querySelector("header.title-strip button.toolbar-back") as HTMLButtonElement);
+    await waitFor(() => expect(gear()).toBeTruthy());
   });
 
-  it("names the chat in Back from a finding opened off a chat card, and returns focus to the chat's heading", async () => {
-    armLaunchScan();
+  it("draws no gear while the launch check-up collects, and Cancel in its place", async () => {
+    vi.mocked(adapters.systemState.collect).mockImplementationOnce(() => new Promise(() => undefined));
+    await boot();
+    await waitFor(() => expect(adapters.systemState.collect).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(document.querySelector(".guided-strip-actions button[title='Cancel']")).toBeTruthy());
+    expect(gear()).toBeNull();
+    expect(document.querySelector("aside.sidebar")).toBeNull();
+  });
+
+  it("names the home in Back from a finding opened off a chat card, and returns focus to the chat's heading", async () => {
     const scripted = scriptedExplainer({ result: { ok: true, value: { reply: "The disk matters.", relatedRuleIds: ["TL-MAC-026"], outsideScope: false, intents: [], locked: [] } } });
     vi.mocked(adapters.createExplainer).mockResolvedValue(scripted.port);
-    window.__talosDemoPace = 0;
-    const { default: App } = await import("../App");
-    render(createElement(App));
+    await boot();
     await waitFor(() => expect(adapters.systemState.collect).toHaveBeenCalledTimes(1));
-    const row = (name: string) => within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name });
-    // The stored availability is not "available", so the plan is the home; the Chat row enters the chat.
-    await waitFor(() => expect(screen.getByRole("button", { name: "Let's go" })).toBeTruthy(), { timeout: 4000 });
-    expect(row("Check-up").getAttribute("aria-current")).toBe("page");
-    fireEvent.click(row("Chat"));
-    await waitFor(() => expect(document.querySelector(".guided-shell .chat")).toBeTruthy());
-    expect(row("Chat").getAttribute("aria-current")).toBe("page");
+    await waitFor(() => expect(document.querySelector(".guided-shell .chat")).toBeTruthy(), { timeout: 4000 });
     // One typed turn: the scripted reply names a related rule, which lands as a Details card.
     fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Why does the disk matter?" } });
     fireEvent.submit(document.querySelector(".chat-composer form, form.chat-composer") as HTMLFormElement);
     await waitFor(() => expect(screen.getByRole("button", { name: /^Details: / })).toBeTruthy(), { timeout: 4000 });
     // The related row promotes to a card; the card's Details opens the finding.
     fireEvent.click(screen.getByRole("button", { name: /^Details: / }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Details" })).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    await waitFor(() => expect(document.querySelector(".chat-card[data-kind='details']")).toBeTruthy());
+    fireEvent.click(within(document.querySelector(".chat-card[data-kind='details']") as HTMLElement).getByRole("button", { name: "Details" }));
     await waitFor(() => expect(document.querySelector("header.title-strip button.toolbar-back")).toBeTruthy());
-    expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Chat");
+    expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Home");
     expect(document.querySelector("main .toolbar-back")).toBeNull();
-    expect(row("Chat").getAttribute("aria-current")).toBe("page");
     fireEvent.click(document.querySelector("header.title-strip button.toolbar-back") as HTMLButtonElement);
     await waitFor(() => expect(document.querySelector(".guided-shell .chat")).toBeTruthy());
     expect(document.querySelector("button.toolbar-back")).toBeNull();
     expect(document.activeElement?.tagName).toBe("H1");
   });
 
-  it("focuses the card on Back, but the heading when the list is reached from the nav", async () => {
-    const { default: App } = await import("../App");
-    render(createElement(App));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "All checks" }));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "All checks" })).toBeTruthy());
+  it("focuses the card on Back, but the heading when the list is reached afresh from the Overview", async () => {
+    await boot();
+    await openOverview();
+    await openList();
     fireEvent.change(screen.getByLabelText("Severity"), { target: { value: "high" } });
     fireEvent.click(document.querySelector("a.finding-card-title") as HTMLAnchorElement);
     await waitFor(() => expect(document.querySelector("button.toolbar-back")).toBeTruthy());
@@ -233,32 +271,35 @@ describe("App", () => {
     fireEvent.change(screen.getByLabelText("Severity"), { target: { value: "critical" } });
     fireEvent.click(document.querySelector("a.finding-card-title") as HTMLAnchorElement);
     await waitFor(() => expect(document.querySelector("button.toolbar-back")).toBeTruthy());
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: "All checks" }));
+    fireEvent.click(document.querySelector("button.toolbar-back") as HTMLButtonElement);
     await waitFor(() => expect(screen.getByRole("heading", { name: "All checks" })).toBeTruthy());
+    fireEvent.click(document.querySelector("button.toolbar-back") as HTMLButtonElement);
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    await openList();
     expect(document.activeElement?.tagName).toBe("H1");
   });
 
-  it("a sidebar row is a root: after a finding from the Overview, the Overview row leaves no Back", async () => {
-    const { default: App } = await import("../App");
-    render(createElement(App));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
-    expect(document.querySelector("header.title-strip button.toolbar-back")).toBeNull();
-    fireEvent.click(document.querySelector("a.finding-card-title") as HTMLAnchorElement);
-    await waitFor(() => expect(document.querySelector("header.title-strip button.toolbar-back")).toBeTruthy());
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: "Overview" }));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
-    expect(document.querySelector("header.title-strip button.toolbar-back")).toBeNull();
+  it("the expert screens sit over the home: Back from the Overview lands on the home with its transcript, and no Rescan is offered", async () => {
+    await boot();
+    await openOverview();
+    expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Home");
     expect(document.querySelector(".top-actions")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Findings" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Settings" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Rescan" })).toBeNull();
+    await openList();
+    expect(screen.queryByRole("button", { name: "Rescan" })).toBeNull();
+    fireEvent.click(document.querySelector("header.title-strip button.toolbar-back") as HTMLButtonElement);
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    fireEvent.click(document.querySelector("header.title-strip button.toolbar-back") as HTMLButtonElement);
+    await waitFor(() => expect(document.querySelector(".guided-shell .chat")).toBeTruthy());
+    expect(detailsLink()).toBeTruthy();
+    expect(document.querySelector("button.toolbar-back")).toBeNull();
+    expect(adapters.systemState.collect).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the Findings filters when a finding is opened and closed, and clears them on a fresh visit", async () => {
-    const { default: App } = await import("../App");
-    render(createElement(App));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "All checks" }));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "All checks" })).toBeTruthy());
+    await boot();
+    await openOverview();
+    await openList();
     const all = document.querySelectorAll(".finding-card").length;
     fireEvent.change(screen.getByLabelText("Severity"), { target: { value: "high" } });
     fireEvent.change(screen.getByLabelText("Category"), { target: { value: "network" } });
@@ -272,36 +313,24 @@ describe("App", () => {
     expect((screen.getByLabelText("Severity") as HTMLSelectElement).value).toBe("high");
     expect((screen.getByLabelText("Category") as HTMLSelectElement).value).toBe("network");
     expect(document.querySelectorAll(".finding-card").length).toBe(filtered);
-    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    fireEvent.click(document.querySelector("header.title-strip button.toolbar-back") as HTMLButtonElement);
     await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "All checks" }));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "All checks" })).toBeTruthy());
+    await openList();
     expect((screen.getByLabelText("Severity") as HTMLSelectElement).value).toBe("all");
     expect(document.querySelectorAll(".finding-card").length).toBe(all);
-  });
-
-  it("focuses the Scanning heading when a check-up starts", async () => {
-    vi.mocked(adapters.systemState.collect).mockImplementationOnce(() => new Promise(() => undefined));
-    const { default: App } = await import("../App");
-    render(createElement(App));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Rescan" }));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Checking your Mac" })).toBeTruthy());
-    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Checking your Mac" }));
   });
 
   it("shows a recovery card instead of a blank window when a screen throws, and recovers on the next route", async () => {
     const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
-      const { default: App } = await import("../App");
-      render(createElement(App));
-      await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+      await boot();
+      await openOverview();
       throwFlags.finding = true;
       fireEvent.click(document.querySelector("a.finding-card-title") as HTMLAnchorElement);
       const heading = await screen.findByRole("heading", { name: "This screen could not be shown" });
       expect(document.activeElement).toBe(heading);
       expect(screen.getByText(/Something went wrong while drawing this screen/)).toBeTruthy();
-      expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
+      expect(document.querySelector("aside.sidebar")).toBeNull();
       expect(screen.getByRole("button", { name: "Rescan" })).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Open Settings" }));
       await waitFor(() => expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy());
@@ -311,30 +340,13 @@ describe("App", () => {
     }
   });
 
-  it("lets the user dismiss a failed check-up instead of carrying the banner to every screen", async () => {
-    vi.mocked(adapters.systemState.collect).mockRejectedValueOnce("cancelled");
-    const { default: App } = await import("../App");
-    render(createElement(App));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Rescan" }));
-    await waitFor(() => expect(screen.getByText(/You cancelled the check-up/)).toBeTruthy());
-    expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss this message" }));
-    await waitFor(() => expect(screen.queryByText(/You cancelled the check-up/)).toBeNull());
-    expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Rescan" })).toBeTruthy();
-  });
-
-  it("mounts the watch controller: status() and autostartIsEnabled() once, the profile pushed with the AI choice, and no setter on its own", async () => {
-    const { default: App } = await import("../App");
-    render(createElement(App));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+  it("mounts the watch controller: status() once, the profile pushed with the AI choice, and no setter on its own", async () => {
+    await boot();
     await waitFor(() => expect(watch.setProfile).toHaveBeenCalled());
     expect(watch.status).toHaveBeenCalled();
-    expect(watch.autostartIsEnabled).toHaveBeenCalled();
     // Developer mode with the Claude API provider: the AI layer is on in the webview, but the watch has no consumer provider to call. No licence: false.
-    expect(watch.setProfile).toHaveBeenLastCalledWith(expect.objectContaining({ role: "individual" }), { enabled: false, provider: null }, false, [], null);
+    // The fifth argument is null until the launch check-up lands a plan (the case below covers the row).
+    expect(watch.setProfile).toHaveBeenCalledWith(expect.objectContaining({ role: "individual" }), { enabled: false, provider: null }, false, [], null);
     expect(watch.setEnabled).not.toHaveBeenCalled();
     expect(watch.setInterval).not.toHaveBeenCalled();
     expect(watch.setNotify).not.toHaveBeenCalled();
@@ -346,21 +358,22 @@ describe("App", () => {
   it("pushes the gate only once the licence is read: true for a valid licence, nothing while the read is pending, nothing when it rejects", async () => {
     let resolve: (state: LicenseState) => void = () => undefined;
     vi.mocked(adapters.license.current).mockImplementationOnce(() => new Promise<LicenseState>((r) => (resolve = r)));
-    const { default: App } = await import("../App");
-    render(createElement(App));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    await boot();
     await waitFor(() => expect(watch.status).toHaveBeenCalled());
     await act(async () => undefined);
     expect(watch.setProfile).not.toHaveBeenCalled();
     await act(async () => resolve(VALID));
     await waitFor(() => expect(watch.setProfile).toHaveBeenCalledTimes(1));
-    expect(watch.setProfile).toHaveBeenLastCalledWith(expect.objectContaining({ role: "individual" }), { enabled: false, provider: null }, true, [], null);
+    expect(lastProfile()[0]).toEqual(expect.objectContaining({ role: "individual" }));
+    expect(lastProfile()[1]).toEqual({ enabled: false, provider: null });
+    expect(lastProfile()[2]).toBe(true);
+    expect(lastProfile()[3]).toEqual([]);
     expect(watch.requestNotifyPermission).not.toHaveBeenCalled();
     cleanup();
     vi.mocked(watch.setProfile).mockClear();
     vi.mocked(adapters.license.current).mockRejectedValueOnce("command_failed");
-    render(createElement(App));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    armLaunchScan();
+    await boot();
     await waitFor(() => expect(watch.status).toHaveBeenCalled());
     await act(async () => undefined);
     expect(watch.setProfile).not.toHaveBeenCalled();
@@ -368,13 +381,10 @@ describe("App", () => {
 
   it("the paste that licenses asks for notification permission once, a second paste does not, and a boot with a licence never does", async () => {
     vi.mocked(adapters.license.install).mockResolvedValue(VALID);
-    const { default: App } = await import("../App");
-    render(createElement(App));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    await boot();
     await waitFor(() => expect(watch.setProfile).toHaveBeenCalledWith(expect.anything(), expect.anything(), false, [], null));
     expect(watch.requestNotifyPermission).not.toHaveBeenCalled();
-    fireEvent.click(document.querySelector(".sidebar-foot button.nav-row") as HTMLElement);
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy());
+    await openSettings();
     expect(document.getElementById("watch-heading")).toBeNull();
     const paste = async () => {
       const input = screen.getByLabelText("Licence key") as HTMLInputElement;
@@ -384,11 +394,11 @@ describe("App", () => {
     };
     await paste();
     await waitFor(() => expect(watch.requestNotifyPermission).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(watch.setProfile).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), true, [], null));
+    await waitFor(() => expect(lastProfile()[2]).toBe(true));
     expect(JSON.parse(localStorage.getItem("talos.watch") ?? "{}").notifyAskedAt).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(screen.getByLabelText("Licence key")).toBeTruthy());
-    await waitFor(() => expect(watch.setProfile).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), false, [], null));
+    await waitFor(() => expect(lastProfile()[2]).toBe(false));
     await paste();
     await act(async () => undefined);
     expect(watch.requestNotifyPermission).toHaveBeenCalledTimes(1);
@@ -396,21 +406,16 @@ describe("App", () => {
 
   it("a boot with a licence pushes true and never asks for notification permission", async () => {
     vi.mocked(adapters.license.current).mockResolvedValueOnce(VALID);
-    const { default: App } = await import("../App");
-    render(createElement(App));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    await boot();
     await waitFor(() => expect(watch.setProfile).toHaveBeenCalled());
-    expect(watch.setProfile).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), true, [], null);
+    expect(lastProfile()[2]).toBe(true);
+    expect(lastProfile()[3]).toEqual([]);
     await act(async () => undefined);
     expect(watch.requestNotifyPermission).not.toHaveBeenCalled();
   });
 
   it("pushes the plan's next action as the fifth argument once the launch check-up lands, and null while there is no plan", async () => {
-    armLaunchScan();
-    // Pace 0 collapses the reveal so the plan lands at once.
-    window.__talosDemoPace = 0;
-    const { default: App } = await import("../App");
-    render(createElement(App));
+    await boot();
     await waitFor(() => expect(watch.setProfile).toHaveBeenCalled());
     expect(watch.setProfile).toHaveBeenCalledWith(expect.anything(), expect.anything(), false, [], null);
     // The same plan the guide builds for an unlicensed dev machine; the paywall kind reads as the finding on the wire.
@@ -425,9 +430,8 @@ describe("App", () => {
 
   it("opens the fishy flow on watch:open noticed when the watch has an item, and the link leads back", async () => {
     watchState = fakeWatchState({ rating: "act_now", items: [ACT_ITEM] });
-    const { default: App } = await import("../App");
-    render(createElement(App));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    await boot();
+    await openOverview();
     await waitFor(() => expect(watch.status).toHaveBeenCalled());
     await waitFor(() => expect(openListener).not.toBeNull());
     // The controller holds the state only after status() resolved; give it a turn.
@@ -435,8 +439,9 @@ describe("App", () => {
     act(() => openListener?.({ screen: "noticed" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: FISHY.noticed.headline.persistence })).toBeTruthy());
     expect(document.querySelectorAll(".button-primary").length).toBe(1);
-    // The guided shell draws the same sidebar; the flow sits over the Overview, so the strip's Back leads there.
-    expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
+    // The guided shell draws no sidebar and the gear; the flow sits over the Overview, so the strip's Back leads there.
+    expect(document.querySelector("aside.sidebar")).toBeNull();
+    expect(gear()).toBeTruthy();
     expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Overview");
     // A second noticed while the flow is on screen (the window's button pressed again, a tap on the banner) adds no second entry.
     act(() => openListener?.({ screen: "noticed" }));
@@ -450,9 +455,8 @@ describe("App", () => {
 
   it("leaves the screen alone on watch:open noticed when the state reports licensed false, whatever it carries", async () => {
     watchState = fakeWatchState({ licensed: false, rating: "act_now", items: [ACT_ITEM] });
-    const { default: App } = await import("../App");
-    render(createElement(App));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    await boot();
+    await openOverview();
     await waitFor(() => expect(openListener).not.toBeNull());
     await act(async () => undefined);
     act(() => openListener?.({ screen: "noticed" }));
@@ -462,9 +466,8 @@ describe("App", () => {
   });
 
   it("leaves the screen alone on watch:open noticed with no item, and on home", async () => {
-    const { default: App } = await import("../App");
-    render(createElement(App));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    await boot();
+    await openOverview();
     await waitFor(() => expect(openListener).not.toBeNull());
     await act(async () => undefined);
     act(() => openListener?.({ screen: "noticed" }));
@@ -475,10 +478,8 @@ describe("App", () => {
   });
 
   it("holds the launch check-up on a hidden --watch launch until the window is shown on home", async () => {
-    armLaunchScan();
     watchState = fakeWatchState({ hiddenLaunch: true });
-    const { default: App } = await import("../App");
-    render(createElement(App));
+    await boot();
     await waitFor(() => expect(watch.status).toHaveBeenCalled());
     await waitFor(() => expect(shownListener).not.toBeNull());
     await act(async () => undefined);
@@ -492,10 +493,8 @@ describe("App", () => {
   });
 
   it("a chat open from the menu bar window on a hidden launch counts as home: the launch check-up runs", async () => {
-    armLaunchScan();
     watchState = fakeWatchState({ hiddenLaunch: true });
-    const { default: App } = await import("../App");
-    render(createElement(App));
+    await boot();
     await waitFor(() => expect(shownListener).not.toBeNull());
     await act(async () => undefined);
     expect(adapters.systemState.collect).not.toHaveBeenCalled();
@@ -504,11 +503,9 @@ describe("App", () => {
   });
 
   it("runs the launch check-up again when the hidden window is shown, as closing it no longer ends the process", async () => {
-    armLaunchScan();
     // The launch scan ends at once so the second start is not refused as a scan in flight.
     vi.mocked(adapters.systemState.collect).mockRejectedValueOnce("cancelled");
-    const { default: App } = await import("../App");
-    render(createElement(App));
+    await boot();
     await waitFor(() => expect(adapters.systemState.collect).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(shownListener).not.toBeNull());
     await act(async () => undefined);
@@ -521,17 +518,15 @@ describe("App", () => {
     await waitFor(() => expect(adapters.systemState.collect).toHaveBeenCalledTimes(2));
   });
 
-  it("opens the chat in the guided shell on watch:open chat and holds the question as a draft; connect opens the Connect screen", async () => {
-    const { default: App } = await import("../App");
-    render(createElement(App));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+  it("lands the home on watch:open chat from the Overview, over it; connect opens the Connect screen", async () => {
+    await boot();
+    await openOverview();
     await waitFor(() => expect(openListener).not.toBeNull());
     act(() => openListener?.({ screen: "chat", question: "why does the firewall matter" }));
-    await waitFor(() => expect(document.querySelector(".guided-shell")).toBeTruthy());
-    expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
+    await waitFor(() => expect(document.querySelector(".guided-shell .chat")).toBeTruthy());
+    expect(document.querySelector("aside.sidebar")).toBeNull();
     expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Overview");
-    // No report was scanned, so no chat can open and nothing was asked of a model; the draft waits in App.
-    expect(document.querySelector(".chat-composer")).toBeNull();
+    expect(document.querySelector(".chat-composer")).toBeTruthy();
     act(() => openListener?.({ screen: "connect" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: "Which AI do you use?" })).toBeTruthy());
     // A second connect while the screen is up adds no second entry.
@@ -541,9 +536,8 @@ describe("App", () => {
   });
 
   it("opens Your week on watch:open week with Back to where the person was, and a second open is a no-op", async () => {
-    const { default: App } = await import("../App");
-    render(createElement(App));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    await boot();
+    await openOverview();
     await waitFor(() => expect(openListener).not.toBeNull());
     act(() => openListener?.({ screen: "week" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: "Your week" })).toBeTruthy());
@@ -562,11 +556,8 @@ describe("App", () => {
     vi.mocked(adapters.journal.clear).mockClear();
     vi.mocked(adapters.daily.clear).mockClear();
     vi.mocked(adapters.briefs.clear).mockClear();
-    const { default: App } = await import("../App");
-    render(createElement(App));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy());
+    await boot();
+    await openSettings();
     fireEvent.click(within(screen.getByTestId("guided-dev")).getByRole("button", { name: "Reset" }));
     await waitFor(() => expect(adapters.journal.clear).toHaveBeenCalledTimes(1));
     expect(adapters.daily.clear).toHaveBeenCalledTimes(1);
@@ -579,9 +570,7 @@ describe("App", () => {
     Element.prototype.scrollIntoView = scroll;
     // The tray exists only while licensed, so the anchor is reached on a licensed Mac.
     vi.mocked(adapters.license.current).mockResolvedValueOnce(VALID);
-    const { default: App } = await import("../App");
-    render(createElement(App));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    await boot();
     await waitFor(() => expect(openListener).not.toBeNull());
     act(() => openListener?.({ screen: "settings_watch" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy());

@@ -26,8 +26,10 @@ export const WELCOME = {
   allowNotifications: "Tell me when something needs doing now",
 } as const;
 
+/** The first run's one sentence and one button (DESIGN-SIMPLE section 1); WELCOME.body by reference until P2 deletes the welcome. */
+export const FIRST_RUN = { body: WELCOME.body, button: "Check my Mac" } as const;
 export const SCANNING_TITLE = "Checking your Mac";
-export const STOPPED = { title: "I stopped before finishing.", button: "Check again" } as const;
+export const STOPPED = { title: "I stopped before the end.", button: "Check again" } as const;
 /** The guided home with the automatic check-up switched off, or reached before any check-up ran. */
 export const READY = { title: "Ready when you are.", body: "I'll look at your Mac's safety settings and fix what I can.", button: "Check my Mac" } as const;
 export const FAILED = {
@@ -733,6 +735,36 @@ export const CHAT = {
   watchBody: "I check your Mac on a timer. Ask me to look now.",
   list: "The plan",
   checkFailed: "I couldn't check just now.",
+  /** The check-up as one line in the chat column (DESIGN-SIMPLE section 1): the areas as the pacer reveals them, then the last phase. */
+  progress: "Checking your Mac. {n} of {m} areas.",
+  progressPreparing: "Nearly done.",
+  progressPrompting: "macOS is asking whether Talos Labs may read your login items",
+} as const;
+
+/* JOURNAL region: the "What did you check?" message (docs/DESIGN-JOURNAL.md section 5). Templates use {when}, {n}, {of}, {list}, {d}, {c}, {w}, {k}, {time} and the unit words {times}, {days}, {changes}. */
+export const JOURNAL = {
+  chip: "What did you check?",
+  lead: "Here is what I checked.",
+  empty: "I haven't kept a log yet. Run a check-up and I'll have one.",
+  checkup: "Last full check: {when}. I read {n} of {of} areas.",
+  checkupNone: "I haven't run a full check yet.",
+  unreadable: "I couldn't read: {list}.",
+  watch: "The menu bar watch ran {n} {times} in {d} {days} and saw {c} {changes}.",
+  watchOff: "The menu bar watch is off, so nothing was checked in between.",
+  watchOffRan: "The menu bar watch is off now. It ran {n} {times} in {d} {days} and saw {c} {changes}.",
+  fixes: "Fixed in Talos in the last 30 days: {n}.",
+  fixesNone: "Nothing was fixed in Talos in the last 30 days.",
+  fixesNotHeld: "Fix attempts that did not hold: {n}.",
+  calls: "Your AI was asked {n} {times}: {w} by the watch, {c} in the chat, {k} about the check-up.",
+  callsNone: "Your AI was not asked.",
+  gapsLead: "What I can't see:",
+  exportHint: "You can save the whole log from Settings.",
+  openSettings: "Open Settings",
+  todayAt: "today at {time}",
+  /** Singular and plural, picked by the count at render. */
+  units: { time: ["time", "times"], day: ["day", "days"], change: ["change", "changes"] },
+  /** The area names: the overview's labels, with two banned words reworded and the browsers named as the gap sentence names them. */
+  areas: { ...SECTION_LABELS, passwordPolicy: "Password settings", ssh: "Login keys", browsers: "Browser add-ons" } as Readonly<Record<SectionKey, string>>,
 } as const;
 
 /* DAILY region: the daily reading's strings (docs/DESIGN-DAILY.md section 6). Templates use {n}, {m}, {score}, {grade}, {headline} and {values}. */

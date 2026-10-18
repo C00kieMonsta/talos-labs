@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { GUIDED_BANNED_WORDS, MACOS_CATALOG, PROBE_IDS, PRODUCT_LABELS } from "@talos/core";
+import { GUIDED_BANNED_WORDS, MACOS_CATALOG, PROBE_IDS, PRODUCT_LABELS, SECTION_KEYS } from "@talos/core";
 import * as copy from "./copy";
-import { ACCEPT, ACTIVITY, CHAT, CONNECT, CONNECTING, CONNECT_FAILED, COVERAGE, DAILY, END, EXPLAIN, FISHY, GUIDED_SECTION_LABELS, NOT_ANTIVIRUS, PAYWALL, RECIPE, WATCH, WATCH_ON, WATCH_SETTINGS, WELCOME, chosenLine, failureCopy } from "./copy";
+import { ACCEPT, ACTIVITY, CHAT, CONNECT, CONNECTING, CONNECT_FAILED, COVERAGE, DAILY, END, EXPLAIN, FIRST_RUN, FISHY, GUIDED_SECTION_LABELS, NOT_ANTIVIRUS, PAYWALL, RECIPE, STOPPED, WATCH, WATCH_ON, WATCH_SETTINGS, WELCOME, chosenLine, failureCopy } from "./copy";
 import { AI_BADGES, AI_OPEN_APPLE_SETTINGS, AI_UNAVAILABLE_COPY, DECIDED_BY_APP, GRADE_LABELS, UNKNOWN_REASON_LABELS, WATCH_PROBE_LABELS } from "../app/labels";
 import { guidedFor } from "./plan";
 import { PROVIDERS } from "../settings";
@@ -302,6 +302,63 @@ describe("journal legend", () => {
   });
 });
 
+/* JOURNAL region (Session B): the "What did you check?" block (docs/DESIGN-JOURNAL.md section 5). */
+describe("journal chat copy", () => {
+  const { JOURNAL } = copy;
+
+  it("every string, the areas included, passes the banned list with no em-dash and no exclamation mark", () => {
+    const all = strings(JOURNAL);
+    expect(all.length).toBeGreaterThan(30);
+    for (const text of all) {
+      expect(text, text).not.toMatch(BANNED_PATTERN);
+      expect(text, text).not.toContain("—");
+      expect(text, text).not.toContain("!");
+    }
+  });
+
+  it("the sentences read under 1.6 syllables per word, the templates scored as written", () => {
+    const perString = [JOURNAL.lead, JOURNAL.empty, JOURNAL.checkup, JOURNAL.checkupNone, JOURNAL.unreadable, JOURNAL.watch, JOURNAL.watchOff, JOURNAL.watchOffRan, JOURNAL.fixes, JOURNAL.fixesNone, JOURNAL.fixesNotHeld, JOURNAL.calls, JOURNAL.callsNone, JOURNAL.gapsLead, JOURNAL.exportHint, JOURNAL.todayAt];
+    expect(perString.length).toBe(16);
+    for (const text of perString) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
+  });
+
+  it("the chip is the spec's and fits, the fixed strings are pinned and the templates keep their placeholders", () => {
+    expect(JOURNAL.chip).toBe("What did you check?");
+    expect(JOURNAL.chip.length).toBeLessThanOrEqual(25);
+    expect(JOURNAL.lead).toBe("Here is what I checked.");
+    expect(JOURNAL.empty).toBe("I haven't kept a log yet. Run a check-up and I'll have one.");
+    expect(JOURNAL.checkupNone).toBe("I haven't run a full check yet.");
+    expect(JOURNAL.watchOff).toBe("The menu bar watch is off, so nothing was checked in between.");
+    expect(JOURNAL.fixesNone).toBe("Nothing was fixed in Talos in the last 30 days.");
+    expect(JOURNAL.callsNone).toBe("Your AI was not asked.");
+    expect(JOURNAL.gapsLead).toBe("What I can't see:");
+    expect(JOURNAL.exportHint).toBe("You can save the whole log from Settings.");
+    expect(JOURNAL.openSettings).toBe("Open Settings");
+    for (const token of ["{when}", "{n}", "{of}"]) expect(JOURNAL.checkup).toContain(token);
+    expect(JOURNAL.unreadable).toContain("{list}");
+    for (const token of ["{n}", "{times}", "{d}", "{days}", "{c}", "{changes}"]) {
+      expect(JOURNAL.watch).toContain(token);
+      expect(JOURNAL.watchOffRan).toContain(token);
+    }
+    expect(JOURNAL.fixes).toContain("{n}");
+    expect(JOURNAL.fixesNotHeld).toContain("{n}");
+    for (const token of ["{n}", "{times}", "{w}", "{c}", "{k}"]) expect(JOURNAL.calls).toContain(token);
+    expect(JOURNAL.todayAt).toContain("{time}");
+    expect(JOURNAL.units).toEqual({ time: ["time", "times"], day: ["day", "days"], change: ["change", "changes"] });
+  });
+
+  it("the areas cover the 17 sections in order, reword three labels and keep the rest", () => {
+    expect(Object.keys(JOURNAL.areas)).toEqual([...SECTION_KEYS]);
+    expect(JOURNAL.areas.passwordPolicy).toBe("Password settings");
+    expect(JOURNAL.areas.ssh).toBe("Login keys");
+    expect(JOURNAL.areas.browsers).toBe("Browser add-ons");
+    for (const text of Object.values(JOURNAL.areas)) {
+      expect(text, text).not.toMatch(/policy|SSH/i);
+      expect(text, text).not.toMatch(BANNED_PATTERN);
+    }
+  });
+});
+
 describe("accept copy", () => {
   it("the ask screen, the offer, the strip and the two END strings carry no banned word and never the word accept", () => {
     const all = [...strings({ ACCEPT }), END.chosen, END.nothingLeft, chosenLine(1), chosenLine(2)];
@@ -373,8 +430,8 @@ describe("chat copy", () => {
   });
 
   it("the sentences a person reads whole stay under 1.6 syllables per word", () => {
-    const perString = [CHAT.guard, CHAT.busyExplain, CHAT.laterNoCard, CHAT.couldNotUse, CHAT.tooLong, CHAT.outside, CHAT.noticedNoTime, CHAT.actHeadline, CHAT.moreLocked, CHAT.moreLockedOne, CHAT.acceptBody, CHAT.accepted, CHAT.staleDone, CHAT.staleWaiting, CHAT.lockHeadline, CHAT.watchBody, CHAT.leftMidTurn];
-    expect(perString.length).toBe(17);
+    const perString = [CHAT.guard, CHAT.busyExplain, CHAT.laterNoCard, CHAT.couldNotUse, CHAT.tooLong, CHAT.outside, CHAT.noticedNoTime, CHAT.actHeadline, CHAT.moreLocked, CHAT.moreLockedOne, CHAT.acceptBody, CHAT.accepted, CHAT.staleDone, CHAT.staleWaiting, CHAT.lockHeadline, CHAT.watchBody, CHAT.leftMidTurn, CHAT.progressPreparing, CHAT.progressPrompting];
+    expect(perString.length).toBe(19);
     for (const text of perString) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
   });
 
@@ -414,6 +471,24 @@ describe("chat copy", () => {
     expect(CHAT.placeholder).toBe("Ask me, or tell me what to do.");
     expect(CHAT.guard).toBe("I can't read file paths or instructions. Say it in words.");
     expect(CHAT.newMessages).toBe("New messages");
+  });
+
+  /* P0 (DESIGN-SIMPLE section 9): the first run, the stopped line and the progress line. */
+  it("the first run is the welcome's sentence and Check my Mac, the stopped line is reworded, and the progress line counts the areas", () => {
+    expect(FIRST_RUN.body).toBe(WELCOME.body);
+    expect(FIRST_RUN.button).toBe("Check my Mac");
+    expect(FIRST_RUN.button.length).toBe(12);
+    expect(STOPPED.title).toBe("I stopped before the end.");
+    expect(syllablesPerWord(STOPPED.title)).toBeLessThanOrEqual(1.6);
+    expect(CHAT.progress).toContain("{n}");
+    expect(CHAT.progress).toContain("{m}");
+    expect(CHAT.progressPreparing).toBe("Nearly done.");
+    expect(CHAT.progressPrompting).toBe("macOS is asking whether Talos Labs may read your login items");
+    for (const text of [FIRST_RUN.body, FIRST_RUN.button, STOPPED.title, STOPPED.button, CHAT.progress, CHAT.progressPreparing, CHAT.progressPrompting]) {
+      expect(text, text).not.toMatch(BANNED_PATTERN);
+      expect(text, text).not.toContain(String.fromCodePoint(0x2014));
+    }
+    for (const text of [FIRST_RUN.button, STOPPED.button]) expect(text.length, text).toBeLessThanOrEqual(28);
   });
 
   it("waitingKey and remoteOf cover every provider and land on a CHAT or EXPLAIN key", () => {

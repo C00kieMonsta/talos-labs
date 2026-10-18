@@ -73,6 +73,21 @@
   color: var(--fg);
 }
 
+/* The first run, the stopped and the failed lines: the sentence, then the one primary (DESIGN-SIMPLE section 1). */
+.chat-start-screen .chat-app-body {
+  margin-bottom: 20px;
+}
+
+/* The check-up as one line: the spinner and the count. */
+.chat-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font: var(--text-body);
+  color: var(--fg-secondary);
+}
+
 /* The guided list's 29 px bottom margin is the screens' rhythm, not a card's: inside the chat it was an empty block before the primary. */
 .chat-app .guided-list,
 .chat-card .guided-list {
@@ -601,4 +616,33 @@
 /* AI presence region (DESIGN-AI-PRESENCE moment 2, the chat's form): the cached step line under a card's link, before the disclosure. */
 .chat-card .chat-step-line {
   margin-top: 12px;
+}
+
+/* JOURNAL region (DESIGN-JOURNAL section 5): the "What did you check?" answer's lines, its gap list and the Settings link. */
+.chat-scope {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  font: var(--text-guided-body);
+  color: var(--fg);
+}
+
+.chat-scope p {
+  margin: 0;
+}
+
+.chat-scope-gaps {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.chat-scope-gaps li + li {
+  margin-top: 4px;
+}
+
+/* The column's gap spaces the link; the link's own 13 px would double it. */
+.chat-app[data-label="scope"] .guided-link {
+  align-self: flex-start;
+  margin-top: 0;
 }

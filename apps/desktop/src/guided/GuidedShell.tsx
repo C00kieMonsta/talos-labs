@@ -7,8 +7,7 @@ import type { Route } from "../app/router";
 import { Brand } from "../components/Brand";
 import { Hero } from "../components/Hero";
 import { Icon } from "../components/Icon";
-import { Sidebar } from "../components/Sidebar";
-import type { NavItem, SidebarKey } from "../components/Sidebar";
+import { StripGear } from "../components/StripGear";
 import type { ToolbarAction } from "../components/Toolbar";
 
 /** Which hero bands the screen in the shell wants: the spiral top-right, the horizon at the foot. */
@@ -30,23 +29,10 @@ export function useGuidedHero(spiral: boolean, horizon: boolean, writing = false
   }, [set, spiral, horizon, writing]);
 }
 
-/** The sidebar every onboarded shell draws (DESIGN-ITERATION-5 section 7); null before onboarding, so the welcome has the strip only. */
-export interface GuidedNav {
-  readonly items: readonly NavItem[];
-  readonly current: SidebarKey;
-  /** True while a scan runs: the rows dim and go inert. */
-  readonly dimmed: boolean;
-  /** What Back calls the guided route: "Chat" while the chat phase is on, else "Check-up". */
-  readonly homeLabel: string;
-  onSelect(name: SidebarKey): void;
+/** The Back label for the route under this one. */
+export function backLabelFor(route: Route): string {
+  return BACK_LABELS[route.name];
 }
-
-/** The Back label for the route under this one; the guided route reads as the chat while the chat is on it. */
-export function backLabelFor(route: Route, homeLabel: string | null): string {
-  return route.name === "guided" && homeLabel !== null ? homeLabel : BACK_LABELS[route.name];
-}
-
-export const GuidedNavContext = createContext<GuidedNav | null>(null);
 
 /** The strip's Back: visible text "Back", the aria-label names where it leads. */
 export interface GuidedBack {
@@ -54,16 +40,18 @@ export interface GuidedBack {
   onClick(): void;
 }
 
-/** The guided shell: the 52 px strip with the brand, Back when a route sits under this one, and the title; the sidebar; one centred column that is the main landmark. */
-export function GuidedShell({ title, actions = [], inactive, hero, back, children }: { title?: string; actions?: readonly ToolbarAction[]; inactive: boolean; hero?: ReactNode; back?: GuidedBack; children: ReactNode }) {
-  const { router, license } = useApp();
-  const nav = useContext(GuidedNavContext);
+/**
+ * The guided shell: the 52 px strip with the brand, Back when a route sits under this one, the title, then at the right
+ * the scan's Cancel (`actions`) or the gear; under it one centred column that is the main landmark (DESIGN-SIMPLE section 1).
+ */
+export function GuidedShell({ title, actions = [], inactive, hero, back, gear = false, children }: { title?: string; actions?: readonly ToolbarAction[]; inactive: boolean; hero?: ReactNode; back?: GuidedBack; /** True draws the gear when no action is drawn: onboarded, not scanning, not on Settings. */ gear?: boolean; children: ReactNode }) {
+  const { router } = useApp();
   const [wanted, setWanted] = useState<GuidedHero | null>(null);
   const previous = router.previous;
-  const derived: GuidedBack | null = router.canGoBack && previous !== null ? { label: backLabelFor(previous, nav?.homeLabel ?? null), onClick: () => router.back() } : null;
-  // While a scan runs the strip holds Cancel only, as the sidebar is inert then.
+  const derived: GuidedBack | null = router.canGoBack && previous !== null ? { label: backLabelFor(previous), onClick: () => router.back() } : null;
+  // While a scan runs the strip holds Cancel only.
   const strip = actions.length > 0 ? null : (back ?? derived);
-  const classes = ["shell", "guided-shell", inactive ? "window-inactive" : null, nav === null ? "shell-bare" : null].filter((c) => c !== null).join(" ");
+  const classes = ["shell", "guided-shell", "shell-bare", inactive ? "window-inactive" : null].filter((c) => c !== null).join(" ");
   return (
     <div className={classes}>
       <header className="title-strip guided-strip" data-tauri-drag-region="true">
@@ -75,7 +63,7 @@ export function GuidedShell({ title, actions = [], inactive, hero, back, childre
           </button>
         )}
         {title !== undefined && <h1 className="guided-strip-title">{title}</h1>}
-        {actions.length > 0 && (
+        {actions.length > 0 ? (
           <div className="guided-strip-actions">
             {actions.map((action) => (
               <button key={action.label} type="button" className="button icon-button" title={action.label} onClick={action.onClick} disabled={action.disabled} aria-disabled={action.disabled}>
@@ -84,10 +72,15 @@ export function GuidedShell({ title, actions = [], inactive, hero, back, childre
               </button>
             ))}
           </div>
+        ) : (
+          gear && (
+            <div className="guided-strip-actions">
+              <StripGear onOpen={() => router.navigate({ name: "settings" })} />
+            </div>
+          )
         )}
       </header>
       <div className="shell-body">
-        {nav !== null && <Sidebar items={nav.items} current={nav.current} license={license} dimmed={nav.dimmed} onSelect={nav.onSelect} />}
         <div className="content guided-content">
           {hero}
           {wanted?.spiral === true && <Hero kind="spiral" writing={wanted.writing} />}

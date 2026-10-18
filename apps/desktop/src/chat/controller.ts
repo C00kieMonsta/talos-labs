@@ -5,7 +5,7 @@ import { GRADE_LABELS, formatTime } from "../app/labels";
 import type { Route } from "../app/router";
 import { rulePasses } from "../scan/machine";
 import type { ChatBridge, ChatSettled, DoneRow } from "../guided/state";
-import { ACTIVITY, CHAT, END, LATER_FLASH, PAYWALL, QUESTION, SHOW, WATCH, WATCH_ON, failureCopy } from "../guided/copy";
+import { ACTIVITY, CHAT, END, JOURNAL, LATER_FLASH, PAYWALL, QUESTION, SHOW, WATCH, WATCH_ON, failureCopy } from "../guided/copy";
 import { findingFor, guidedFor, paneFor, ruleIdsOf, severityFor } from "../guided/plan";
 import { acceptMatches } from "./accept-grammar";
 import { cardFor, recipeSeed, seedForStep, severityOf, watchCard, writeUpCard } from "./cards";
@@ -14,6 +14,8 @@ import { grammarMatch } from "./grammar";
 import type { GrammarContext, GrammarMatch } from "./grammar";
 import { hasWords, machineText } from "./guard";
 import type { ChatHandlers } from "./handlers";
+import { readScope } from "../journal/scope";
+import { scopeLines } from "./scope-lines";
 import type { CardFailure, CardSeed, ChatAction, ChatMessage, ChatState, ChipId, RoundRefusal } from "./state";
 import { walkChecklist } from "./walk";
 
@@ -74,7 +76,7 @@ export interface ControllerDeps {
   scrollToRound(roundId: string): void;
 }
 
-const ALL_CHIPS: readonly ChipId[] = ["do_it_for_me", "what_is_urgent", "what_first", "whats_next", "show_list", "check_again", "leave_alone", "why", "try_again", "send_again", "remind_tomorrow", "remind_sunday", "what_if", "write_up", "look_into", "watch_closer"];
+const ALL_CHIPS: readonly ChipId[] = ["do_it_for_me", "what_is_urgent", "what_first", "whats_next", "show_list", "check_again", "leave_alone", "why", "try_again", "send_again", "remind_tomorrow", "remind_sunday", "what_if", "write_up", "look_into", "watch_closer", "what_checked"];
 
 /** The five app-answer kinds the model may name (DESIGN-AGENT 2b, 2e, 2f, 2g, 2h); they run after the cards land, in the model's order. */
 const PENDING_KINDS: readonly IntentKind[] = ["remind_rule", "what_if", "write_up", "investigate", "close_watch"];
@@ -603,8 +605,22 @@ export function createChatController(deps: ControllerDeps): ChatController {
       .finally(() => savesPending.delete(cardId));
   };
 
+  /* JOURNAL region (DESIGN-JOURNAL section 5): "What did you check?" answered from the scope document at zero calls. */
+  const whatChecked = () => {
+    void readScope()
+      .then((doc) => {
+        const { headline, scope } = scopeLines(doc, { watchOn: deps.watchActiveNow() });
+        dispatch({ type: "app_answered", at: at(), answer: { headline, body: null, label: "scope", cards: [], scope } });
+      })
+      // A read that fails answers with the empty line rather than leaving the chip echo alone.
+      .catch(() => dispatch({ type: "app_answered", at: at(), answer: { headline: null, body: null, label: "scope", cards: [], scope: { lines: [JOURNAL.empty], gaps: [], hint: null } } }));
+  };
+
   const agentTurn = (match: GrammarMatch) => {
     switch (match.kind) {
+      case "what_checked":
+        whatChecked();
+        return;
       case "remind":
         remindRule(match.ruleId, match.when);
         return;
@@ -829,6 +845,10 @@ export function createChatController(deps: ControllerDeps): ChatController {
       case "watch_closer":
         echo(id);
         closer();
+        return true;
+      case "what_checked":
+        echo(id);
+        whatChecked();
         return true;
       case "what_is_urgent": {
         const step = urgentStep();

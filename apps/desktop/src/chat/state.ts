@@ -9,10 +9,18 @@ import type { ExplainerProvider } from "../settings";
 /** The key into EXPLAIN.limit, signedOut and didNotAnswer. */
 export type Remote = "chatgpt" | "claude_plan";
 
-export type ChipId = "do_it_for_me" | "what_is_urgent" | "what_first" | "whats_next" | "show_list" | "check_again" | "leave_alone" | "why" | "try_again" | "send_again" | "remind_tomorrow" | "remind_sunday" | "what_if" | "write_up" | "look_into" | "watch_closer";
+export type ChipId = "do_it_for_me" | "what_is_urgent" | "what_first" | "whats_next" | "show_list" | "check_again" | "leave_alone" | "why" | "try_again" | "send_again" | "remind_tomorrow" | "remind_sunday" | "what_if" | "write_up" | "look_into" | "watch_closer" | "what_checked";
 
-/** walk, remind, what_if, round and closer are DESIGN-AGENT part B's app answers (2c, 2f, 2h, 2b, 2e); recover is the fishy flow's line. */
-export type ChatLabel = "opening" | "answer" | "list" | "end" | "watch" | "result" | "walk" | "remind" | "what_if" | "round" | "closer" | "recover";
+/** walk, remind, what_if, round and closer are DESIGN-AGENT part B's app answers (2c, 2f, 2h, 2b, 2e); recover is the fishy flow's line; scope is the journal's "What did you check?" answer. */
+export type ChatLabel = "opening" | "answer" | "list" | "end" | "watch" | "result" | "walk" | "remind" | "what_if" | "round" | "closer" | "recover" | "scope";
+
+/** The "What did you check?" answer (DESIGN-JOURNAL section 5): authored lines, the gap sentences and the export hint; never model text. */
+export interface ScopeLines {
+  readonly lines: readonly string[];
+  readonly gaps: readonly string[];
+  /** The export hint with its Settings link; null on the empty line. */
+  readonly hint: string | null;
+}
 
 /** The investigation round an app message stands for (DESIGN-AGENT 2b); its probe rows live outside the transcript, keyed by roundId. */
 export interface ChatRound {
@@ -114,6 +122,8 @@ export type ChatMessage =
       readonly checklist: WalkChecklist | null;
       /** The investigation round (2b), null on every other message. */
       readonly round: ChatRound | null;
+      /** The scope lines of a "What did you check?" answer; null on every other message. */
+      readonly scope?: ScopeLines | null;
     }
   | { readonly id: string; readonly kind: "person"; readonly at: number; readonly text: string; readonly source: "typed" | "chip"; readonly stopped: boolean; readonly resend: boolean; /** The turn was stopped by leaving the screen, not by Stop. */ readonly detour?: true }
   | {
@@ -212,6 +222,7 @@ export interface AppAnswer {
   readonly lead?: string | null;
   readonly checklist?: WalkChecklist | null;
   readonly round?: ChatRound | null;
+  readonly scope?: ScopeLines | null;
 }
 
 /** The events of docs/DESIGN-CHAT-UI.md section 4, every payload. `at` is Date.now() so the reducer stays pure. */

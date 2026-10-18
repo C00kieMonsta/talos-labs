@@ -89,3 +89,49 @@ describe("grammarMatch: the later forms", () => {
     expect(grammarMatch("remind me on sunday", CONTEXT)).toEqual({ kind: "remind", ruleId: "TL-MAC-002", when: "sunday" });
   });
 });
+
+/* JOURNAL region (DESIGN-JOURNAL section 5): the four coverage forms resolve to the "What did you check?" chip at zero calls. */
+describe("grammarMatch: the coverage forms", () => {
+  const FORMS = [
+    "what did you check",
+    "what do you check",
+    "what have you checked",
+    "what did you look at",
+    "what did you looked at",
+    "what did you read today",
+    "what have you read so far",
+    "what do you watch this week",
+    "what can't you see",
+    "what can\u2019t you see",
+    "what cant you see",
+    "what cannot you see",
+    "what don't you see",
+    "how much do you see",
+    "how far did you check",
+    "how much can you look",
+    "show me what you checked",
+    "tell me everything you did",
+    "show me what you looked at",
+  ];
+
+  it("every form matches in either case, with or without the question mark, and carries no rule", () => {
+    for (const text of FORMS) {
+      expect(grammarMatch(text, CONTEXT), text).toEqual({ kind: "what_checked" });
+      expect(grammarMatch(`${text}?`, CONTEXT), text).toEqual({ kind: "what_checked" });
+      expect(grammarMatch(text.toUpperCase(), CONTEXT), text).toEqual({ kind: "what_checked" });
+      expect(grammarMatch(`  ${text}  `, { ...CONTEXT, newestRuleId: null }), text).toEqual({ kind: "what_checked" });
+    }
+  });
+
+  it("near misses fall through, and the recheck and reminder forms keep their own intents", () => {
+    expect(grammarMatch("what did you check on the disk", CONTEXT)).toBeNull();
+    expect(grammarMatch("what did you check?!", CONTEXT)).toBeNull();
+    expect(grammarMatch("what can you see", CONTEXT)).toBeNull();
+    expect(grammarMatch("how often do you check", CONTEXT)).toBeNull();
+    expect(grammarMatch("show me the list", CONTEXT)).toBeNull();
+    expect(grammarMatch("tell me what you think", CONTEXT)).toBeNull();
+    expect(grammarMatch("check it again", CONTEXT)).toEqual({ kind: "investigate", ruleId: "TL-MAC-002" });
+    expect(grammarMatch("check that again", CONTEXT)).toEqual({ kind: "investigate", ruleId: "TL-MAC-002" });
+    expect(grammarMatch("remind me tomorrow", CONTEXT)).toEqual({ kind: "remind", ruleId: "TL-MAC-002", when: "tomorrow" });
+  });
+});

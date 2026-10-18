@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StrictMode, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { ReactNode } from "react";
@@ -9,11 +9,15 @@ import type { ChatBridge } from "../guided/state";
 import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, REMINDER_HOUR, WATCH_AGENT_PORTS_READY, askWhyQuestion, calmRow, convertedShowStep, localDayKey, reminderDate, validateChat } from "@talos/core";
 import { AppContext } from "../app/context";
 import type { AppContextValue } from "../app/context";
-import { fakeAdapters, fakeContextValue, fakeDailyPort, fakeWatchController, fakeWatchPort, fakeWatchState } from "../app/testing";
+import { fakeAdapters, fakeContextValue, fakeDailyPort, fakeJournalPort, fakeWatchController, fakeWatchPort, fakeWatchState } from "../app/testing";
 import { formatTime } from "../app/labels";
+import { weekSeed } from "../adapters/demo-journal-seed";
+import { bindJournalPort } from "../journal/record";
+import { invalidateScope, readScope } from "../journal/scope";
+import { scopeForModel } from "@talos/core";
 import { dailyNow } from "../daily/clock";
 import type { GuidedPlan } from "@talos/core";
-import { ACTIVITY, CHAT, END, EXPLAIN, FISHY, LATER_FLASH, WATCH } from "../guided/copy";
+import { ACTIVITY, CHAT, COVERAGE, END, EXPLAIN, FISHY, JOURNAL, LATER_FLASH, WATCH } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
 import { CHAT_PARTIAL_MS, CHAT_REDUCED_PARTIAL_MS } from "./useChat";
 import type { UseChat } from "./useChat";
@@ -2231,5 +2235,118 @@ describe("the busy slot and the later forms", () => {
     expect(h.explainer.calls).toHaveLength(1);
     act(() => h.hook.result.current.controller.send("not now but why"));
     await waitFor(() => expect(h.explainer.calls).toHaveLength(2));
+  });
+});
+
+/* JOURNAL region (DESIGN-JOURNAL section 5): the "What did you check?" chip, the typed forms, the rows and the scope in the remote context. */
+describe("useChat: the journal chip and the scope in the context", () => {
+  const WEEK = weekSeed(new Date());
+  const GAPS = Object.values(COVERAGE.gaps).map((pair) => pair[0]);
+  const bind = (entries: typeof WEEK) => bindJournalPort(fakeJournalPort({ read: vi.fn(async () => ({ entries, lines: entries.length, bytes: entries.length * 200 })) }));
+  type App = Extract<ChatMessage, { kind: "app" }>;
+  const scopeMessage = (messages: readonly ChatMessage[]): App | null => [...messages].reverse().find((m): m is App => m.kind === "app" && m.label === "scope") ?? null;
+  /** The mount read settles, so the first turn's context carries the scope. */
+  const settled = async () => {
+    await act(async () => {
+      await readScope();
+    });
+  };
+  const FORMS = ["What did you check?", "what did you check", "what can't you see?", "How far did you check?", "tell me everything you did"];
+
+  beforeEach(() => {
+    bind(WEEK);
+    invalidateScope();
+  });
+  afterEach(() => {
+    bindJournalPort(null);
+    invalidateScope();
+  });
+
+  it("the chip makes no call and renders the lead, the five gap sentences, the hint and no machine text; then the scope row", async () => {
+    const h = harness();
+    act(() => h.hook.result.current.controller.chip("what_checked"));
+    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "person", source: "chip", text: JOURNAL.chip });
+    await waitFor(() => expect(scopeMessage(h.hook.result.current.state.messages)).not.toBeNull());
+    const message = scopeMessage(h.hook.result.current.state.messages)!;
+    expect(message.headline).toBe(JOURNAL.lead);
+    expect(message.body).toBeNull();
+    expect(message.scope?.gaps).toEqual(GAPS);
+    expect(message.scope?.hint).toBe(JOURNAL.exportHint);
+    expect(message.scope?.lines[0]).toMatch(/^Last full check: .+\. I read 15 of 17 areas\.$/);
+    expect(message.scope?.lines).toContain("The menu bar watch ran 168 times in 7 days and saw 2 changes.");
+    expect(message.scope?.lines).toContain("Fixed in Talos in the last 30 days: 1.");
+    expect(message.scope?.lines).toContain("Fix attempts that did not hold: 2.");
+    expect(message.scope?.lines).toContain("Your AI was asked 31 times: 24 by the watch, 7 in the chat, 0 about the check-up.");
+    for (const text of [...(message.scope?.lines ?? []), ...(message.scope?.gaps ?? [])]) expect(text, text).not.toMatch(/\/|TL-MAC-|sig\.|probe\./);
+    expect(h.explainer.calls).toHaveLength(0);
+    expect(h.hook.result.current.state.calls).toBe(0);
+    expect(h.hook.result.current.chips.map((c) => c.id)).toEqual(["whats_next", "show_list", "check_again"]);
+  });
+
+  it("an empty journal gives the one empty line with no headline and reads it out, and the watch switched off keeps the past cycles on the off line", async () => {
+    bind([]);
+    invalidateScope();
+    const empty = harness();
+    act(() => empty.hook.result.current.controller.chip("what_checked"));
+    await waitFor(() => expect(scopeMessage(empty.hook.result.current.state.messages)).not.toBeNull());
+    expect(scopeMessage(empty.hook.result.current.state.messages)).toMatchObject({ headline: null, scope: { lines: [JOURNAL.empty], gaps: [], hint: null } });
+    expect(empty.hook.result.current.state.announce.text).toBe(JOURNAL.empty);
+    bind(WEEK);
+    invalidateScope();
+    const off = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { watch: fakeWatchState({ enabled: false }) });
+    act(() => off.hook.result.current.controller.chip("what_checked"));
+    await waitFor(() => expect(scopeMessage(off.hook.result.current.state.messages)).not.toBeNull());
+    const lines = scopeMessage(off.hook.result.current.state.messages)?.scope?.lines ?? [];
+    expect(lines).toContain("The menu bar watch is off now. It ran 168 times in 7 days and saw 2 changes.");
+    expect(lines.some((l) => l.startsWith("The menu bar watch ran"))).toBe(false);
+    expect(empty.explainer.calls).toHaveLength(0);
+    expect(off.explainer.calls).toHaveLength(0);
+  });
+
+  it("a scope read that fails answers the chip with the empty line and no call", async () => {
+    // A page with no entries array makes buildScope throw, which readScope does not swallow.
+    bindJournalPort(fakeJournalPort({ read: vi.fn(async () => ({ entries: null as unknown as typeof WEEK, lines: 0, bytes: 0 })) }));
+    invalidateScope();
+    const h = harness();
+    await expect(readScope()).rejects.toThrow();
+    act(() => h.hook.result.current.controller.chip("what_checked"));
+    await waitFor(() => expect(scopeMessage(h.hook.result.current.state.messages)).not.toBeNull());
+    expect(scopeMessage(h.hook.result.current.state.messages)).toMatchObject({ headline: null, scope: { lines: [JOURNAL.empty], gaps: [], hint: null } });
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("every typed form routes to the chip with no call, the chip row never exceeds four, and the chip label itself is the chip", async () => {
+    for (const text of FORMS) {
+      const h = harness();
+      act(() => {
+        expect(h.hook.result.current.controller.send(text)).toBe(true);
+      });
+      expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "person", text });
+      await waitFor(() => expect(scopeMessage(h.hook.result.current.state.messages)).not.toBeNull());
+      expect(scopeMessage(h.hook.result.current.state.messages)?.headline).toBe(JOURNAL.lead);
+      expect(h.explainer.calls).toHaveLength(0);
+      expect(h.hook.result.current.chips.length).toBeLessThanOrEqual(4);
+      expect(h.hook.result.current.chips.map((c) => c.id)).toEqual(["whats_next", "show_list", "check_again"]);
+    }
+    const h = harness();
+    act(() => h.hook.result.current.controller.send("what did you check on the disk?"));
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(1));
+    expect(scopeMessage(h.hook.result.current.state.messages)).toBeNull();
+  });
+
+  it("the gate: a typed turn on ChatGPT hands the port's chat the scope, and on this Mac the same context has no scope key", async () => {
+    const remote = harness();
+    await settled();
+    act(() => remote.hook.result.current.controller.send("hello there"));
+    await waitFor(() => expect(remote.explainer.calls).toHaveLength(1));
+    const context = remote.explainer.calls[0]!.input.context;
+    expect(context.scope).toEqual(scopeForModel(await readScope()));
+    expect(context.scope?.watch?.cycles).toBe(168);
+    expect(JSON.stringify(context.scope)).not.toMatch(/\/|sig\.|T\d\d:\d\d/);
+    const local = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { provider: "apple" });
+    await settled();
+    act(() => local.hook.result.current.controller.send("hello there"));
+    await waitFor(() => expect(local.explainer.calls).toHaveLength(1));
+    expect("scope" in local.explainer.calls[0]!.input.context).toBe(false);
   });
 });

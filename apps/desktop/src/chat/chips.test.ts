@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACTIVITY, CHAT } from "../guided/copy";
+import { ACTIVITY, CHAT, JOURNAL } from "../guided/copy";
 import { seedForStep } from "./cards";
 import type { ChipFacts } from "./chips";
 import { MAX_CHIP_CHARS, MAX_CHIPS, chipsFor } from "./chips";
@@ -17,7 +17,7 @@ describe("chipsFor", () => {
     expect(labels(opened)).toEqual([CHAT.chips.doItForMe, CHAT.chips.showList, ACTIVITY.chips.writeUp]);
     expect(labels(opened, { ...FACTS, urgentLive: false })).toEqual([CHAT.chips.doItForMe, CHAT.chips.whatIsUrgent, ACTIVITY.chips.writeUp, CHAT.chips.showList]);
     expect(labels(opened, { ...FACTS, urgentOrHigh: false })).toEqual([CHAT.chips.doItForMe, CHAT.chips.whatFirst, ACTIVITY.chips.writeUp, CHAT.chips.showList]);
-    expect(labels(opened, { ...FACTS, anyUndone: false })).toEqual([CHAT.chips.showList, CHAT.chips.checkAgain]);
+    expect(labels(opened, { ...FACTS, anyUndone: false })).toEqual([CHAT.chips.showList, CHAT.chips.checkAgain, JOURNAL.chip]);
     expect(labels(opened)).not.toContain("Do them all");
     expect(labels(opened)).not.toContain("Fix what you can");
   });
@@ -99,9 +99,39 @@ describe("chipsFor", () => {
 
   it("after the end message and after the watch's act-now card", () => {
     const end = reduce(opened, { type: "end_reached", at: AT, title: "Your Mac is in good shape.", body: null, groups: [], brief: null });
-    expect(labels(end, { ...FACTS, anyUndone: false })).toEqual([ACTIVITY.chips.writeUp, CHAT.chips.showList, CHAT.chips.checkAgain]);
+    expect(labels(end, { ...FACTS, anyUndone: false })).toEqual([ACTIVITY.chips.writeUp, CHAT.chips.showList, CHAT.chips.checkAgain, JOURNAL.chip]);
     const noticed = reduce(opened, { type: "watch_noticed", at: AT, item: ACT_ITEM, changedAt: null });
     expect(labels(noticed, { ...FACTS, ruleCard: false })).toEqual([CHAT.chips.whatsNext, CHAT.chips.showList]);
+  });
+});
+
+/* JOURNAL region (DESIGN-JOURNAL section 5): the "What did you check?" chip's three seats and the scope row. */
+describe("chipsFor: the journal chip", () => {
+  const opened = run([openedAction(PLAN)]);
+  const SCOPE = { lines: ["Here is what I checked."], gaps: [], hint: null };
+
+  it("sits third with nothing to fix and fourth after the end message; the offer row does not gain it", () => {
+    expect(labels(opened, { ...FACTS, anyUndone: false })).toEqual([CHAT.chips.showList, CHAT.chips.checkAgain, JOURNAL.chip]);
+    expect(labels(run([]))).toEqual([CHAT.chips.showList, CHAT.chips.checkAgain, JOURNAL.chip]);
+    const end = reduce(opened, { type: "end_reached", at: AT, title: "Done.", body: null, groups: [], brief: null });
+    expect(labels(end)).toEqual([ACTIVITY.chips.writeUp, CHAT.chips.showList, CHAT.chips.checkAgain, JOURNAL.chip]);
+    const offer = reduce(opened, { type: "app_answered", at: AT, answer: { headline: CHAT.firstLead, body: null, label: "answer", cards: [seedForStep(stepById(PLAN, "show:TL-MAC-026"))] } });
+    expect(labels(offer, { ...FACTS, onDeviceCard: true })).toEqual([CHAT.chips.leaveAlone, ACTIVITY.chips.whatIf, CHAT.chips.whatsNext, CHAT.chips.showList]);
+    expect(labels(opened)).not.toContain(JOURNAL.chip);
+  });
+
+  it("after the scope answer: What's next?, the list, Check again, never the chip again and never more than four", () => {
+    const answered = reduce(opened, { type: "app_answered", at: AT, answer: { headline: JOURNAL.lead, body: null, label: "scope", cards: [], scope: SCOPE } });
+    expect(labels(answered)).toEqual([CHAT.chips.whatsNext, CHAT.chips.showList, CHAT.chips.checkAgain]);
+    expect(labels(answered, { ...FACTS, anyUndone: false })).toEqual([CHAT.chips.showList, CHAT.chips.checkAgain]);
+    expect(labels(answered, { ...FACTS, onDeviceCard: true })).not.toContain(CHAT.chips.leaveAlone);
+    for (const state of [opened, answered, run([])]) {
+      for (const anyUndone of [true, false]) {
+        const chips = chipsFor(state, { ...FACTS, anyUndone });
+        expect(chips.length).toBeLessThanOrEqual(MAX_CHIPS);
+        for (const chip of chips) expect(chip.label.length, chip.label).toBeLessThanOrEqual(MAX_CHIP_CHARS);
+      }
+    }
   });
 });
 

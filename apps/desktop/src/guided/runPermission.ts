@@ -6,14 +6,14 @@ import { writeContinue } from "./continue";
 
 /** "Show me where": the continue note goes first, because System Settings may relaunch the app on its own. */
 export function startPermission(core: Core, open: () => void): void {
-  writeContinue({ kind: "guided" });
+  writeContinue({ kind: "home" });
   open();
   setStep(core, { kind: "permission", card: "watching" });
 }
 
-/** "Quit and reopen": the guide resumes at the first undone step after the relaunch. */
+/** "Quit and reopen": the chat opens on the relaunch and the line reads granted. */
 export function reopenForPermission(core: Core): void {
-  writeContinue({ kind: "guided" });
+  writeContinue({ kind: "home" });
   void core.deps.restart();
 }
 

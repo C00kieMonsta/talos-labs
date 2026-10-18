@@ -149,6 +149,8 @@ export function fakeBridge(plan: GuidedPlan, overrides: Partial<ChatBridge> = {}
     leaveChat: vi.fn(() => transcript.clear()),
     toChat: vi.fn(),
     rescan: vi.fn(() => transcript.clear()),
+    markPermissionAsked: vi.fn(),
+    reopen: vi.fn(),
   };
   const make = (): ChatBridge => ({
     plan,

@@ -35,8 +35,6 @@ export interface Core {
   watchSeen: boolean;
   /** Unlock moved the paywall before a step: "Not now" then carries on to that step instead of ending. */
   paywallMoved: boolean;
-  /** Set when the launch continue note was "guided": the next plan opens at its first step. */
-  resume: boolean;
   /** A free recheck is in flight for the current step ("Check again"). */
   checking: boolean;
   /** True from the first collecting render until the report lands, so the previous report is captured once. */

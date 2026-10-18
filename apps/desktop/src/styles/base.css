@@ -104,35 +104,11 @@ svg {
   overflow: hidden;
 }
 
-/* The body under the strip in both shells: the 220 px sidebar and the scrolling content. */
+/* The body under the strip in both shells: one column, the scrolling content (DESIGN-SIMPLE section 1). */
 .shell-body {
   display: grid;
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
-  min-height: 0;
-}
-
-/* Before onboarding the welcome has no sidebar, so the body is one column and the layers span the width. */
-.shell-bare .shell-body {
   grid-template-columns: minmax(0, 1fr);
-}
-
-.shell-bare .content::before,
-.shell-bare .content::after {
-  left: 0;
-}
-
-.sidebar {
-  display: flex;
-  flex-direction: column;
   min-height: 0;
-  background: var(--bg-sidebar);
-  border-right: 1px solid var(--border);
-  transition: opacity var(--motion-base) var(--ease-standard);
-}
-
-.sidebar.sidebar-dimmed,
-.sidebar[inert] {
-  opacity: 0.5;
 }
 
 /* Set on the root while the window is in the background; components.css swaps the selection colour. */
@@ -149,7 +125,7 @@ svg {
   background: var(--bg-canvas);
 }
 
-/* Title strips: the top 52 px of both columns; the traffic lights sit in the sidebar strip. */
+/* Title strips: the top 52 px of the window; the traffic lights sit at its left. */
 .title-strip {
   flex: 0 0 var(--toolbar-height);
   height: var(--toolbar-height);
@@ -227,7 +203,7 @@ svg {
   }
 }
 
-/* Brand row: the spiral mark and the wordmark at 13/600, used in the title strip and the sidebar. */
+/* Brand row: the spiral mark and the wordmark at 13/600, used in the title strip. */
 .brand {
   display: inline-flex;
   align-items: center;
@@ -255,7 +231,7 @@ svg {
   top: var(--toolbar-height);
   right: 0;
   bottom: 0;
-  left: var(--sidebar-width);
+  left: 0;
   z-index: -1;
   pointer-events: none;
 }

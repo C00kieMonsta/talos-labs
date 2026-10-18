@@ -7,16 +7,14 @@ import { adapters, buildContext, catalog, loadSettings, runEngine, saveSettings 
 import { buildGate } from "./app/gate";
 import { ICONS } from "./app/icons";
 import { parseWatchDemoQuery } from "./app/demo-boot";
-import { routeKey, useRouter } from "./app/router";
+import { HOME, routeKey, useRouter } from "./app/router";
 import type { Route, RouteMove } from "./app/router";
-import { NAV_LABELS, SCAN_ERROR_LABELS, formatDateTime } from "./app/labels";
+import { SCAN_ERROR_LABELS, formatDateTime } from "./app/labels";
 import { useScan } from "./scan/useScan";
 import type { ScanDeps } from "./scan/useScan";
-import { useScanPacer } from "./scan/useScanPacer";
 import { useAiAvailability, REPROBE_SETTINGS_MS, limitReprobeMs } from "./scan/useAiAvailability";
 import type { AiController } from "./scan/useAiAvailability";
 import { useDailyBrief } from "./daily/useDailyBrief";
-import { useAiLastAvailable } from "./scan/useAiLastAvailable";
 import { ChatDraftContext } from "./chat/draft";
 import type { ChatDraft, ChatDraftSlot } from "./chat/draft";
 import { chatProcessOff } from "./chat/useChat";
@@ -31,9 +29,8 @@ import { invalidateScope } from "./journal/scope";
 import { claimLaunchScan, resetLaunchGuard } from "./guided/timing";
 import { useGuided } from "./guided/useGuided";
 import type { GuidedController } from "./guided/useGuided";
-import { GuidedNavContext, GuidedShell, backLabelFor } from "./guided/GuidedShell";
-import type { GuidedNav } from "./guided/GuidedShell";
-import { Guided } from "./guided/screens/Guided";
+import { GuidedShell, backLabelFor } from "./guided/GuidedShell";
+import { Home } from "./guided/screens/Home";
 import { ConnectScreen } from "./guided/ConnectScreen";
 import { FishyFlow } from "./guided/FishyFlow";
 import { CoverageRoute } from "./guided/screens/CoverageScreen";
@@ -43,7 +40,6 @@ import { useFishy } from "./guided/fishy/useFishy";
 import { loadWatchMemory, saveWatchMemory } from "./watch/memory";
 import { useWatch } from "./watch/useWatch";
 import { WatchControllerContext } from "./watch/watch-controller";
-import { SCANNING_TITLE } from "./guided/copy";
 import { lastReport } from "./scan/machine";
 import type { ScanState } from "./scan/machine";
 import { aiUsable as computeAiUsable } from "./settings";
@@ -51,44 +47,14 @@ import type { AppSettings, WatchSettings } from "./settings";
 import { Brand } from "./components/Brand";
 import { Icon } from "./components/Icon";
 import { GradientDefs } from "./components/GradientDefs";
-import { Sidebar } from "./components/Sidebar";
-import type { NavItem, SidebarKey } from "./components/Sidebar";
+import { StripGear } from "./components/StripGear";
 import { Toolbar } from "./components/Toolbar";
-import type { ToolbarAction } from "./components/Toolbar";
 import { ScreenErrorBoundary } from "./components/ScreenErrorBoundary";
-import { Welcome } from "./screens/Welcome";
-import { Scanning } from "./screens/Scanning";
 import { Overview } from "./screens/Overview";
 import { Findings } from "./screens/Findings";
 import { FindingDetail } from "./screens/FindingDetail";
 import { Settings } from "./screens/Settings";
 import type { ProviderInfo } from "./screens/Settings";
-
-const NAV_ROUTES: Readonly<Record<SidebarKey, Route>> = {
-  checkup: { name: "guided" },
-  overview: { name: "overview" },
-  findings: { name: "findings" },
-  chat: { name: "chat" },
-  settings: { name: "settings" },
-};
-
-/** The sidebar row a route lights: a finding lights where it was opened from (the list when it is a root), a detour (connect, fishy, coverage, week) its origin, the guided and chat routes follow the phase. */
-function sidebarKeyFor(route: Route, inChat: boolean, previous: Route | null): SidebarKey {
-  switch (route.name) {
-    case "guided":
-    case "chat":
-      return inChat ? "chat" : "checkup";
-    case "finding":
-      return previous === null ? "findings" : sidebarKeyFor(previous, inChat, null);
-    case "connect":
-    case "fishy":
-    case "coverage":
-    case "week":
-      return sidebarKeyFor(route.returnTo, inChat, null);
-    default:
-      return route.name;
-  }
-}
 
 /** True inside the Tauri webview; the browser demo and jsdom have no window API. */
 function inTauri(): boolean {
@@ -197,7 +163,7 @@ function useProviderInfo(enabled: boolean): ProviderInfo {
   return info;
 }
 
-/** The continue note is read once per launch, before the first render, so the guided controller can resume. */
+/** The continue note is read once per launch, before the first render; readContinue() clears it, so the kind is only read here. */
 let continueNote: ContinuePayload | null | undefined;
 
 export default function App() {
@@ -212,8 +178,7 @@ export default function App() {
   acceptedRef.current = acceptedIds;
   const [watchMemory, setWatchMemory] = useState<WatchMemory>(() => loadWatchMemory());
   if (continueNote === undefined) continueNote = readContinue();
-  const resume = continueNote?.kind === "guided";
-  const router = useRouter(settings.guided.home ? { name: "guided" } : { name: "overview" });
+  const router = useRouter();
   const inactive = useWindowInactive();
   const reducedMotion = typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -254,11 +219,11 @@ export default function App() {
   // The report loadLast found, kept for the guide's "since last time" diff; the launch scan drops it from the machine.
   const loadedReport = useRef<ScanReport | null>(null);
 
-  // "Check my Mac when I open Talos Labs": once per launch and once per showing of a hidden window, never twice within 60 s,
+  // The check on every open (DESIGN-SIMPLE section 1): once per launch and once per showing of a hidden window, never twice within 60 s,
   // and never while a fix, a batch, a recheck or a watcher is in flight (DESIGN-V03 section 4).
   const launchScan = useCallback(() => {
     const current = settingsRef.current;
-    if (!current.onboarded || !current.guided.autoScan || !current.guided.home) return;
+    if (!current.onboarded) return;
     if (fixInFlight(scanStateRef.current)) return;
     if (!claimLaunchScan()) return;
     void start();
@@ -303,13 +268,10 @@ export default function App() {
       return null;
     }
   }, []);
-  // A Full Disk Access grant needs a relaunch; on the expert home the relaunch continues with a fresh scan when it took.
+  // The relaunch after a Full Disk Access grant runs the ordinary launch check-up; the capabilities are read once here.
   useEffect(() => {
-    const pending = continueNote;
-    void refreshCapabilities().then((caps) => {
-      if (pending?.kind === "fda" && caps?.fullDiskAccess === true && !settingsRef.current.guided.home) void start();
-    });
-  }, [refreshCapabilities, start]);
+    void refreshCapabilities();
+  }, [refreshCapabilities]);
 
   // JOURNAL region: one rule_action line per snooze, accept, undo and reminder, diffed against the memory last seen (DESIGN-JOURNAL section 2).
   const saveMemory = useMemo(
@@ -326,8 +288,6 @@ export default function App() {
   );
   const memoryRef = useRef(memory);
   memoryRef.current = memory;
-  // The chat home reads the last settled probe at boot (DESIGN-CHAT section 2).
-  useAiLastAvailable({ availability: ai.availability, provider: settings.explainer.provider, aiEnabled: settings.explainer.aiEnabled, memory, saveMemory });
   // A question from the watch window waits here until the chat is on screen (DESIGN-WATCH-WINDOW "Commands"); seq tells a repeat apart.
   const [chatDraft, setChatDraft] = useState<ChatDraft | null>(null);
   const draftSeq = useRef(0);
@@ -360,7 +320,6 @@ export default function App() {
     restart: () => adapters.restart(),
     reducedMotion,
     windowFocused: !inactive,
-    resume,
     loadedReport: () => loadedReport.current,
   });
   // The plan's "Do this next" for the watch window's "Up next" row; a paywall step reads as the finding, as the window only opens home.
@@ -397,13 +356,21 @@ export default function App() {
   const fishy = useFishy({ watch, adapters, router, settings, ransomNote: demoRansomNote() });
 
   const scanning = scan.scan.kind === "collecting" || scan.scan.kind === "evaluating" || scan.scan.kind === "presenting";
-  const showShell = settings.onboarded;
   // Skip the focus on the screen a launch lands on; keyed on the route so a repeated effect run (StrictMode) skips too.
   const launchKey = useRef<string | null | undefined>(undefined);
-  if (launchKey.current === undefined) launchKey.current = showShell && !scanning ? routeKey(router.route) : null;
+  if (launchKey.current === undefined) launchKey.current = settings.onboarded && !scanning ? routeKey(router.route) : null;
   useEffect(() => {
-    if (!showShell || scanning) launchKey.current = null;
-  }, [showShell, scanning]);
+    if (!settings.onboarded || scanning) launchKey.current = null;
+  }, [settings.onboarded, scanning]);
+  // The strip's Cancel while the check runs (DESIGN-SIMPLE section 1); the pressed state clears when the scan ends.
+  const [cancelling, setCancelling] = useState(false);
+  useEffect(() => {
+    if (!scanning) setCancelling(false);
+  }, [scanning]);
+  const cancelActions = useMemo(
+    () => [{ label: cancelling ? "Cancelling" : "Cancel", icon: ICONS.close, onClick: () => { setCancelling(true); scan.cancel(); }, disabled: cancelling }],
+    [cancelling, scan],
+  );
 
   const [pendingAnchor, setPendingAnchor] = useState<string | null>(null);
   useMenuNavigate((target) => {
@@ -427,10 +394,9 @@ export default function App() {
         draftSeq.current += 1;
         setChatDraft({ text: event.question.slice(0, 500), seq: draftSeq.current });
       }
-      const onChat = router.route.name === "chat" || (router.route.name === "guided" && guided.phase.kind === "chat");
-      if (!onChat) router.navigate({ name: "chat" });
+      if (router.route.name !== "home") router.navigate(HOME);
     } else if (screen === "connect") {
-      if (router.route.name !== "connect") connect.open({ name: "guided" });
+      if (router.route.name !== "connect") connect.open(HOME);
     } else if (screen === "coverage") {
       if (router.route.name !== "coverage") router.navigate({ name: "coverage", returnTo: router.route });
     } else if (screen === "week") {
@@ -442,20 +408,11 @@ export default function App() {
   // With the watch on, closing the window hides it, so a reopen is a show, not a relaunch: the launch scan
   // runs here. Not for noticed or settings_watch, which land the person on another screen.
   const onMainShown = useRef<(screen: WatchOpenScreen) => void>(() => undefined);
-  // A chat open from the menu bar window counts as home: the held question waits on the check-up.
+  // A chat or watch open from the menu bar window counts as home: the held question or card waits on the check-up.
   onMainShown.current = (screen) => {
-    if (screen === "home" || screen === "chat") launchScan();
+    if (screen === "home" || screen === "chat" || screen === "watch") launchScan();
   };
   useEffect(() => adapters.watch.onShown(({ screen }) => onMainShown.current(screen)), []);
-  // AI off, not_offered or plan_not_eligible while the chat is on screen: the plan or end screen on the same plan (DESIGN-CHAT section 2).
-  const inChat = guided.phase.kind === "chat";
-  const { leaveChat, toChat } = guided.chat;
-  const aiEnabled = settings.explainer.aiEnabled;
-  const availability = ai.availability;
-  useEffect(() => {
-    if (!inChat) return;
-    if (!aiEnabled || availability === "not_offered" || availability === "plan_not_eligible") leaveChat();
-  }, [inChat, aiEnabled, availability, leaveChat]);
   // The switch going off, or another provider chosen, ends the old provider's resident chat process (ExplainerPort.off) wherever the person is; Disconnect does the same below.
   const explainerSettings = settings.explainer;
   const lastExplainer = useRef(explainerSettings);
@@ -472,12 +429,6 @@ export default function App() {
   }, [explainerSettings, clearBriefs]);
   // AI presence region: the day's paragraph, queued behind the plan brief (DESIGN-DAILY section 4).
   useDailyBrief({ scan, adapters, settings, memory });
-  // The chat route reached with the plan on screen (the expert sidebar, chatHome off): enter the chat when the AI can answer.
-  const onChatRoute = router.route.name === "chat";
-  const hasPlan = guided.phase.kind === "since" || guided.phase.kind === "plan" || guided.phase.kind === "step" || guided.phase.kind === "end";
-  useEffect(() => {
-    if (onChatRoute && hasPlan && aiUsable) toChat();
-  }, [onChatRoute, hasPlan, aiUsable, toChat]);
   useEffect(() => {
     if (pendingAnchor === null || router.route.name !== "settings") return;
     // Settings sections carry their id on the heading.
@@ -490,93 +441,30 @@ export default function App() {
     [settings, updateSettings, license, gate, scan, router, aiUsable, ai, capabilities, refreshCapabilities, memory, acceptRule, unaccept],
   );
 
-  const guidedHome = settings.guided.home;
-  const onWelcomeStart = () => {
+  // The first run's one button: onboarded is saved, then the check starts (DESIGN-SIMPLE section 1).
+  const onStart = () => {
     updateSettings({ onboarded: true });
     guided.start();
   };
 
-  // One sidebar in both shells (DESIGN-ITERATION-5 section 7). Chat is listed while a remote provider is chosen but not yet connected; until the provider answers, the row opens Connect.
-  const { provider } = settings.explainer;
-  const showChat = aiUsable || (aiEnabled && (provider === "chatgpt" || provider === "claude_plan"));
-  const items: NavItem[] = [
-    { name: "checkup", label: NAV_LABELS.checkup },
-    ...(showChat ? [{ name: "chat" as const, label: NAV_LABELS.chat }] : []),
-    { name: "overview", label: NAV_LABELS.overview },
-    { name: "findings", label: NAV_LABELS.findings },
-  ];
-  const current = sidebarKeyFor(router.route, inChat, router.previous);
-  // A row is a root: the stack resets; Check-up also leaves the chat for the walk, Chat enters it (the effect above covers a plan that lands later).
-  const onSelect = (name: SidebarKey) => {
-    router.root(NAV_ROUTES[name]);
-    if (name === "checkup") guided.chat.stepByStep();
-    if (name === "chat" && aiUsable) toChat();
-    else if (name === "chat") connect.open({ name: "chat" });
-  };
-  const homeLabel = inChat ? NAV_LABELS.chat : NAV_LABELS.checkup;
-  const nav: GuidedNav = { items, current, dimmed: scanning, homeLabel, onSelect };
+  // The gear: once onboarded, outside a scan, never on Settings (DESIGN-SIMPLE section 1).
+  const gear = settings.onboarded && !scanning && router.route.name !== "settings";
 
-  if (!showShell && guidedHome) {
+  // The one home (DESIGN-SIMPLE section 1): the guided shell, bare of sidebar, with Cancel while the check runs and the gear otherwise.
+  if (router.route.name === "home") {
     return (
       <AiConnectContext.Provider value={connect}>
       <AppContext.Provider value={value}>
       <WatchControllerContext.Provider value={watch}>
       <FishyContext.Provider value={fishy}>
-      <GuidedNavContext.Provider value={null}>
-        <GradientDefs />
-        <GuidedShell inactive={inactive}>
-          <Guided controller={guided} onWelcomeStart={onWelcomeStart} />
-        </GuidedShell>
-      </GuidedNavContext.Provider>
-      </FishyContext.Provider>
-      </WatchControllerContext.Provider>
-      </AppContext.Provider>
-      </AiConnectContext.Provider>
-    );
-  }
-  if (!showShell) {
-    return (
-      <AiConnectContext.Provider value={connect}>
-      <AppContext.Provider value={value}>
-      <WatchControllerContext.Provider value={watch}>
-      <FishyContext.Provider value={fishy}>
-        <GradientDefs />
-        <Welcome
-          initial={settings.profile}
-          onStart={(profile) => {
-            updateSettings({ profile, onboarded: true });
-            void scan.start();
-          }}
-          onSkip={() => updateSettings({ onboarded: true })}
-        />
-      </FishyContext.Provider>
-      </WatchControllerContext.Provider>
-      </AppContext.Provider>
-      </AiConnectContext.Provider>
-    );
-  }
-
-  // The chat is a guided phase: both routes draw the guided screens, and the chat screen when the phase is chat.
-  if (router.route.name === "guided" || router.route.name === "chat") {
-    return (
-      <AiConnectContext.Provider value={connect}>
-      <AppContext.Provider value={value}>
-      <WatchControllerContext.Provider value={watch}>
-      <FishyContext.Provider value={fishy}>
-      <GuidedNavContext.Provider value={nav}>
       <ChatDraftContext.Provider value={draftSlot}>
         <GradientDefs />
-        {scanning ? (
-          <ScanningShell guided inactive={inactive} />
-        ) : (
-          <GuidedShell inactive={inactive}>
-            <ScreenErrorBoundary resetKey={`${router.route.name}:${guided.phase.kind}`} onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
-              <Guided controller={guided} onWelcomeStart={onWelcomeStart} />
-            </ScreenErrorBoundary>
-          </GuidedShell>
-        )}
+        <GuidedShell inactive={inactive} actions={scanning ? cancelActions : []} gear={gear}>
+          <ScreenErrorBoundary resetKey={`home:${guided.phase.kind}`} onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
+            <Home controller={guided} onStart={onStart} />
+          </ScreenErrorBoundary>
+        </GuidedShell>
       </ChatDraftContext.Provider>
-      </GuidedNavContext.Provider>
       </FishyContext.Provider>
       </WatchControllerContext.Provider>
       </AppContext.Provider>
@@ -590,14 +478,12 @@ export default function App() {
       <AppContext.Provider value={value}>
       <WatchControllerContext.Provider value={watch}>
       <FishyContext.Provider value={fishy}>
-      <GuidedNavContext.Provider value={nav}>
         <GradientDefs />
-        <GuidedShell inactive={inactive}>
+        <GuidedShell inactive={inactive} gear={gear}>
           <ScreenErrorBoundary resetKey="connect" onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
             <ConnectScreen />
           </ScreenErrorBoundary>
         </GuidedShell>
-      </GuidedNavContext.Provider>
       </FishyContext.Provider>
       </WatchControllerContext.Provider>
       </AppContext.Provider>
@@ -611,14 +497,12 @@ export default function App() {
       <AppContext.Provider value={value}>
       <WatchControllerContext.Provider value={watch}>
       <FishyContext.Provider value={fishy}>
-      <GuidedNavContext.Provider value={nav}>
         <GradientDefs />
-        <GuidedShell inactive={inactive}>
+        <GuidedShell inactive={inactive} gear={gear}>
           <ScreenErrorBoundary resetKey="fishy" onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
             <FishyFlow />
           </ScreenErrorBoundary>
         </GuidedShell>
-      </GuidedNavContext.Provider>
       </FishyContext.Provider>
       </WatchControllerContext.Provider>
       </AppContext.Provider>
@@ -633,12 +517,10 @@ export default function App() {
       <AppContext.Provider value={value}>
       <WatchControllerContext.Provider value={watch}>
       <FishyContext.Provider value={fishy}>
-      <GuidedNavContext.Provider value={nav}>
         <GradientDefs />
         <ScreenErrorBoundary resetKey="coverage" onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
           <CoverageRoute />
         </ScreenErrorBoundary>
-      </GuidedNavContext.Provider>
       </FishyContext.Provider>
       </WatchControllerContext.Provider>
       </AppContext.Provider>
@@ -653,12 +535,10 @@ export default function App() {
       <AppContext.Provider value={value}>
       <WatchControllerContext.Provider value={watch}>
       <FishyContext.Provider value={fishy}>
-      <GuidedNavContext.Provider value={nav}>
         <GradientDefs />
         <ScreenErrorBoundary resetKey="week" onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
           <WeekRoute />
         </ScreenErrorBoundary>
-      </GuidedNavContext.Provider>
       </FishyContext.Provider>
       </WatchControllerContext.Provider>
       </AppContext.Provider>
@@ -673,21 +553,16 @@ export default function App() {
     <FishyContext.Provider value={fishy}>
       <GradientDefs />
       <div className={inactive ? "shell shell-expert window-inactive" : "shell shell-expert"}>
-        <ExpertTitlebar scanning={scanning} homeLabel={homeLabel} />
+        <ExpertTitlebar gear={gear} />
         <div className="shell-body">
-          <Sidebar items={items} current={current} license={license} dimmed={scanning} onSelect={onSelect} />
           <div className="content">
-            {scanning ? (
-              <ScanningShell guided={false} inactive={inactive} />
-            ) : (
-              <ScreenErrorBoundary
-                resetKey={routeKey(router.route)}
-                onRescan={() => void scan.start()}
-                onSettings={() => router.navigate({ name: "settings" })}
-              >
-                <Screen launchKey={launchKey} guided={guided} onResetMemory={() => { saveMemory(EMPTY_GUIDED_MEMORY); void adapters.daily.clear().catch(() => undefined); scan.clearBriefs(); void adapters.briefs.clear().catch(() => undefined); void adapters.journal.clear().then(invalidateScope).catch(() => undefined); }} />
-              </ScreenErrorBoundary>
-            )}
+            <ScreenErrorBoundary
+              resetKey={routeKey(router.route)}
+              onRescan={() => void scan.start()}
+              onSettings={() => router.navigate({ name: "settings" })}
+            >
+              <Screen launchKey={launchKey} guided={guided} onResetMemory={() => { saveMemory(EMPTY_GUIDED_MEMORY); void adapters.daily.clear().catch(() => undefined); scan.clearBriefs(); void adapters.briefs.clear().catch(() => undefined); void adapters.journal.clear().then(invalidateScope).catch(() => undefined); }} />
+            </ScreenErrorBoundary>
           </div>
         </div>
       </div>
@@ -698,57 +573,25 @@ export default function App() {
   );
 }
 
-/** The 52 px strip across the expert shell: the brand after the traffic lights, then Back when a route sits under this one; the sidebar holds the rest. */
-function ExpertTitlebar({ scanning, homeLabel }: { scanning: boolean; homeLabel: string }) {
+/** The 52 px strip across the expert shell: the brand after the traffic lights, Back when a route sits under this one, then the gear at the right. */
+function ExpertTitlebar({ gear }: { gear: boolean }) {
   const { router } = useApp();
   const previous = router.previous;
   return (
     <header className="titlebar title-strip" data-tauri-drag-region="true">
       <Brand />
-      {!scanning && router.canGoBack && previous !== null && (
-        <button type="button" className="toolbar-back" aria-label={`Back to ${backLabelFor(previous, homeLabel)}`} onClick={() => router.back()}>
+      {router.canGoBack && previous !== null && (
+        <button type="button" className="toolbar-back" aria-label={`Back to ${backLabelFor(previous)}`} onClick={() => router.back()}>
           <Icon icon={ICONS.chevronLeft} />
           <span>Back</span>
         </button>
       )}
+      {gear && (
+        <div className="guided-strip-actions">
+          <StripGear onOpen={() => router.navigate({ name: "settings" })} />
+        </div>
+      )}
     </header>
-  );
-}
-
-/** The content column during a check-up: the Cancel icon button lives in the toolbar so it is always above the fold. */
-function ScanningShell({ guided, inactive }: { guided: boolean; inactive: boolean }) {
-  const { scan } = useApp();
-  const [cancelling, setCancelling] = useState(false);
-  const reducedMotion = typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const pacer = useScanPacer(scan, { reducedMotion });
-  const report = scan.scan.kind === "presenting" ? scan.scan.report : null;
-  const disabled = cancelling || pacer.phase === "done";
-  // This column replaces the routed screen, so it moves focus to its toolbar title the way routed screens do.
-  useEffect(() => {
-    const heading = document.querySelector<HTMLElement>(".toolbar h1");
-    if (heading === null) return;
-    heading.tabIndex = -1;
-    heading.focus();
-  }, []);
-  const cancel = () => {
-    if (disabled) return;
-    setCancelling(true);
-    scan.cancel();
-  };
-  const actions = [{ label: cancelling ? "Cancelling" : "Cancel", icon: ICONS.close, onClick: cancel, disabled }];
-  if (guided) {
-    return (
-      <GuidedShell title={SCANNING_TITLE} actions={actions} inactive={inactive}>
-        <Scanning pacer={pacer} report={report} guided />
-      </GuidedShell>
-    );
-  }
-  // The expert column is the main landmark here, as the routed host is, so the page head sits inside it.
-  return (
-    <main className="screen-host">
-      <Toolbar title="Checking your Mac" actions={actions} />
-      <Scanning pacer={pacer} report={report} />
-    </main>
   );
 }
 
@@ -779,25 +622,20 @@ function Banners() {
   );
 }
 
-/** Toolbar contents per route. A finding owns its h1 and its Back is the strip's, so it gets no page head. */
+/** Toolbar contents per route. A finding owns its h1 and its Back is the strip's, so it gets no page head; a check is started from the home only. */
 function RouteToolbar({ route }: { route: Route }) {
   const { scan } = useApp();
   const report = lastReport(scan.scan);
-  const rescan: ToolbarAction = { label: "Rescan", icon: ICONS.rescan, onClick: () => void scan.start() };
   switch (route.name) {
+    case "home":
+      return null;
     case "guided":
       return null;
     case "overview":
-      return (
-        <Toolbar
-          title="Overview"
-          subtitle={report === null ? undefined : `Last check-up ${formatDateTime(report.scannedAt)}`}
-          actions={report === null ? [] : [rescan]}
-        />
-      );
+      return <Toolbar title="Overview" subtitle={report === null ? undefined : `Last check-up ${formatDateTime(report.scannedAt)}`} />;
     case "findings":
       return (
-        <Toolbar title={NAV_LABELS.findings} actions={report === null ? [] : [rescan]}>
+        <Toolbar title="All checks">
           <div id="toolbar-slot" className="toolbar-slot" />
         </Toolbar>
       );
@@ -908,11 +746,10 @@ function SettingsRoute({ guided, onResetMemory }: { guided: GuidedController; on
       onChangeAi={() => connect.open({ name: "settings" })}
       // With nothing to connect and On this Mac hidden the Connect screen has no row, so Change is not offered.
       canChangeAi={connect.offered === null || connect.connectable || connect.offered.apple}
-      // Disconnect removes the chat home as AI off does (DESIGN-CHAT section 2).
+      // The chat stays the home with or without an AI (DESIGN-SIMPLE section 1); Disconnect ends the provider's process and the readings.
       onDisconnect={async () => {
         const cleared = await connect.disconnect();
         if (cleared) {
-          guided.chat.leaveChat();
           chatProcessOff(ports, settings.explainer);
           // AI presence region: the readings go with the connection.
           scan.clearBriefs();
@@ -927,6 +764,8 @@ function SettingsRoute({ guided, onResetMemory }: { guided: GuidedController; on
 
 function screenFor(route: Route, guided: GuidedController, onResetMemory: () => void) {
   switch (route.name) {
+    case "home":
+      return null;
     case "guided":
       return null;
     case "overview":

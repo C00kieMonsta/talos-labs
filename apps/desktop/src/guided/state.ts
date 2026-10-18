@@ -6,6 +6,8 @@ import type { ChatStore } from "../chat/store";
 import type { AppSettings } from "../settings";
 
 export type GuidedPhase =
+  /** Before the first press of "Check my Mac" (DESIGN-SIMPLE section 1); `welcome` stays typed until P2 deletes the walk-through. */
+  | { readonly kind: "first_run" }
   | { readonly kind: "welcome" }
   | { readonly kind: "scanning" }
   /** `cancelled` is true after a cancelled check-up; false when the guide is waiting with the automatic check-up off. */
@@ -153,8 +155,12 @@ export interface ChatBridge {
   leaveChat(): void;
   /** The "Chat" strip link and the expert sidebar: the chat phase on the current plan. A no-op while a step is in flight or there is no plan. */
   toChat(): void;
-  /** "Check again" from the chat: a fresh check-up; landed() decides the home again. */
+  /** "Check again" from the chat: a fresh check-up; landed() lands the chat again. */
   rescan(): void;
+  /** The Full Disk Access line's "Show me where" is drawn as a notice, never a card: the asked-at date is written now so the step counts as done. */
+  markPermissionAsked(): void;
+  /** "Quit and reopen" on the permission line: the continue note, then the restart. */
+  reopen(): void;
   /** The chat's transcript across Details, Step by step and the expert screens, keyed by plan.reportId; a new report starts empty. */
   readonly transcript: ChatStore;
 }
@@ -173,8 +179,6 @@ export interface GuidedDeps {
   restart(): Promise<void>;
   readonly reducedMotion: boolean;
   readonly windowFocused: boolean;
-  /** True when the launch read a `{ kind: "guided" }` continue note: the plan and since screens are skipped. */
-  readonly resume?: boolean;
   /** The report loadLast returned, for the "since last time" diff; the launch scan drops it from the machine. */
   loadedReport?(): ScanReport | null;
 }

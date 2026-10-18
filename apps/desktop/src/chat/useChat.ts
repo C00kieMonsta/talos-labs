@@ -1,6 +1,8 @@
 import { useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import type { ActivityEvent, AiAvailability, Allowed, CheckupInput, ExplainerFailure, ExplainerPort, RuleId, WatchState } from "@talos/core";
-import { MACOS_CATALOG, askWhyQuestion, buildAllowed, toExplainerContext } from "@talos/core";
+import type { ActivityEvent, AiAvailability, Allowed, CheckupInput, ExplainerFailure, ExplainerPort, ModelScope, RuleId, WatchState } from "@talos/core";
+import { MACOS_CATALOG, askWhyQuestion, buildAllowed, scopeForModel, toExplainerContext } from "@talos/core";
+import { subscribeJournal } from "../journal/record";
+import { readScope } from "../journal/scope";
 import type { Adapters } from "../adapters";
 import { useApp } from "../app/context";
 import { watchActive } from "../app/gate";
@@ -154,6 +156,20 @@ export function useChat(bridge: ChatBridge): UseChat {
   const rounds = useRef(new Map<string, OpenRound>());
   const noticed = useRef<string | null>(null);
 
+  // JOURNAL region (DESIGN-JOURNAL section 5): the model scope for a remote chat turn, read at mount and after every desktop append.
+  const scopeRef = useRef<ModelScope | null>(null);
+  const loadScope = useCallback(() => {
+    void readScope()
+      .then((doc) => {
+        scopeRef.current = scopeForModel(doc);
+      })
+      .catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    loadScope();
+    return subscribeJournal(loadScope);
+  }, [loadScope]);
+
   // The switch, the licence and the published state all agree before the chat reaches the watch port (section 11 point 11).
   const watchActiveNow = useCallback((): boolean => {
     const w = live.current.watch.state;
@@ -259,7 +275,11 @@ export function useChat(bridge: ChatBridge): UseChat {
       watchOn: () => watchActive(live.current.settings, live.current.gate),
       context: () => {
         const report = lastReport(live.current.scan.scan);
-        return report === null ? null : toExplainerContext(report, MACOS_CATALOG, live.current.settings.profile, Object.keys(live.current.guidedMemory.accepted) as RuleId[]);
+        if (report === null) return null;
+        // The scope goes to remote providers only; on this Mac nothing is passed and buildOnDevicePrompt's strip is the second fence.
+        const remote = live.current.settings.explainer.provider !== "apple";
+        if (remote) loadScope();
+        return toExplainerContext(report, MACOS_CATALOG, live.current.settings.profile, Object.keys(live.current.guidedMemory.accepted) as RuleId[], remote ? scopeRef.current : null);
       },
       explainer: () => live.current.adapters.createExplainer(live.current.settings.explainer).then((port) => personFirst(port, live.current.scan)),
       explainRunning: () => {
@@ -350,7 +370,7 @@ export function useChat(bridge: ChatBridge): UseChat {
         if (message !== undefined) setScrolledTo((prev) => ({ id: message.id, seq: (prev?.seq ?? 0) + 1 }));
       },
     });
-  }, [allowed, setRow, liveBridge, watchActiveNow]);
+  }, [allowed, setRow, liveBridge, watchActiveNow, loadScope]);
   const controllerRef = useRef<ChatController | null>(null);
   controllerRef.current = controller;
 

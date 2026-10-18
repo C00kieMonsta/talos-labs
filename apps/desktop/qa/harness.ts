@@ -147,17 +147,40 @@ export interface Shot {
 /** Called once per screen. `reach` performs the steps that lead to it and may be called again when the shot is volatile. */
 export type Visit = (shot: Shot, reach: () => Promise<void>) => Promise<void>;
 
-const NAV = { name: "Main" } as const;
 const STEP_TIMEOUT = 20_000;
 
-/** The list row reads "All checks" (NAV_LABELS.findings, pinned by Sidebar.test.ts); the walks still say "Findings". */
-const NAV_LABEL_FOR: Readonly<Record<string, string>> = { Findings: "All checks" };
+/* P0 (DESIGN-SIMPLE section 1): no sidebar. The home is the one root; the expert screens are reached through the opening's "Details" link and Settings through the strip's gear. */
 
-/** Sidebar rows in both shells: the main nav holds the screens; Settings is the foot row outside it. */
-async function nav(page: Page, label: string): Promise<void> {
-  const sidebar = page.locator("aside.sidebar");
-  const row = label === "Settings" ? sidebar.locator(".sidebar-foot") : sidebar.getByRole("navigation", NAV);
-  await row.getByRole("button", { name: NAV_LABEL_FOR[label] ?? label, exact: true }).click();
+/** Presses the strip's Back until none remains: the home. */
+async function goHome(page: Page): Promise<void> {
+  const backButton = page.locator("header.title-strip button.toolbar-back");
+  while ((await backButton.count()) !== 0) {
+    await backButton.first().click();
+    await page.waitForTimeout(50);
+  }
+}
+
+/** Home, then the opening's "Details" link, then the Overview with its score settled. */
+async function openOverview(page: Page): Promise<void> {
+  await goHome(page);
+  await page.locator('.chat-app[data-label="opening"]').first().waitFor({ timeout: STEP_TIMEOUT });
+  await page.locator('.chat-app[data-label="opening"] button.guided-link', { hasText: "Details" }).click();
+  await heading(page, "Overview");
+  await settleScore(page);
+}
+
+/** The Overview, then its own "See everything" into the list. */
+async function openFindings(page: Page): Promise<void> {
+  await openOverview(page);
+  await page.getByRole("button", { name: /^See (everything|all checks)$/ }).first().click();
+  await heading(page, "All checks");
+}
+
+/** The strip's gear, unless Settings is already up. */
+async function openSettings(page: Page): Promise<void> {
+  if ((await page.getByRole("heading", { name: "Settings", level: 1 }).count()) !== 0) return;
+  await page.locator("header.title-strip button.strip-gear").click();
+  await heading(page, "Settings");
 }
 
 /** The strip's "‹ Back" in both shells, drawn when a route sits under the current one. */
@@ -167,13 +190,6 @@ async function back(page: Page): Promise<void> {
 
 async function heading(page: Page, name: string | RegExp, level: 1 | 2 | 3 = 1): Promise<void> {
   await page.getByRole("heading", { name, level }).first().waitFor({ timeout: STEP_TIMEOUT });
-}
-
-async function runCheckUp(page: Page): Promise<void> {
-  await heading(page, "Overview");
-  await page.getByRole("button", { name: "Run check-up" }).click();
-  await page.getByText("Last check-up").waitFor({ timeout: STEP_TIMEOUT });
-  await settleScore(page);
 }
 
 /** The score ring eases up over 900 ms; waits until its figure matches the meter value, or there is no ring. */
@@ -285,7 +301,7 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     if ((await rows.and(page.locator(".finding-fail.finding-sev-critical, .finding-fail.finding-sev-high")).count()) === 0) throw new Error("a critical or high row carries the severity cue class");
   });
   await visit({ name: "findings-dev-machine" }, async () => {
-    await nav(page, "Findings");
+    await openFindings(page);
     await heading(page, "All checks");
   });
   await visit({ name: "findings-cost-words" }, async () => {
@@ -304,8 +320,8 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   // The valid line shows for 800 ms before the lock gives way, so every capture pastes afresh.
   await visit({ name: "lock-licence-pasted", volatile: true }, async () => {
     await goto("reset=1&fixture=dev-machine&onboarded=1&delay=0");
-    await runCheckUp(page);
-    await nav(page, "Findings");
+    await openOverview(page);
+    await openFindings(page);
     await heading(page, "All checks");
     await openCard(page, /A shared folder is open to Everyone/);
     const lock = page.getByRole("region", { name: "This fix is part of the full version" });
@@ -315,7 +331,7 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   });
   await visit({ name: "settings-reduced" }, async () => {
     await goto("reset=1&fixture=dev-machine&onboarded=1&delay=0");
-    await nav(page, "Settings");
+    await openSettings(page);
     await heading(page, "Settings");
     await page.getByText("Not granted").first().waitFor({ timeout: STEP_TIMEOUT });
   });
@@ -331,23 +347,23 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   await visit({ name: "chat-from-sidebar" }, async () => {
     // The sidebar's "Chat" opens the chat in the guided shell on the same plan, with the same sidebar; its "Overview" row leads back.
     await goto(FREE_CONNECTED);
-    await runCheckUp(page);
-    await nav(page, "Chat");
+    await openOverview(page);
+    await goHome(page);
     await page.locator(".guided-shell .chat").waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator("aside.sidebar").count()) !== 1) throw new Error("the chat's guided shell draws no sidebar");
+    if ((await page.locator("aside.sidebar").count()) !== 0) throw new Error("a sidebar is drawn");
     if ((await page.getByPlaceholder("Paste your licence key").count()) !== 0) throw new Error("the chat draws a licence field for an unlicensed person");
     await page.locator(".chat-composer").waitFor({ timeout: STEP_TIMEOUT });
-    await nav(page, "Overview");
+    await openOverview(page);
     await heading(page, "Overview");
-    await nav(page, "Chat");
+    await goHome(page);
     await page.locator(".guided-shell .chat").waitFor({ timeout: STEP_TIMEOUT });
     await assertNoUrlRecorded(page);
   });
   // A non-free failing finding: the explanation is free, the fix stays behind its lock with the new body.
   await visit({ name: "explain-free" }, async () => {
     await goto(FREE_CONNECTED);
-    await runCheckUp(page);
-    await nav(page, "Findings");
+    await openOverview(page);
+    await openFindings(page);
     await heading(page, "All checks");
     await openCard(page, /Your Mac answers network probes/);
     const card = page.locator(".ai-card[data-ai-state='available_idle']");
@@ -364,8 +380,8 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   // The explanation is cached once it lands, so every capture starts from a fresh report.
   await visit({ name: "ai-streaming", volatile: true }, async () => {
     await goto(LICENSED);
-    await runCheckUp(page);
-    await nav(page, "Findings");
+    await openOverview(page);
+    await openFindings(page);
     await heading(page, "All checks");
     await openCard(page, /Your disk is not encrypted/);
     await page.getByRole("button", { name: "Explain this for me" }).click();
@@ -382,19 +398,19 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await page.locator(".findings-aside").getByText("Start with").waitFor({ timeout: STEP_TIMEOUT });
   });
   await visit({ name: "settings-licensed" }, async () => {
-    await nav(page, "Settings");
+    await openSettings(page);
     await page.getByText(/^Licensed, personal plan/).waitFor({ timeout: STEP_TIMEOUT });
   });
   for (const state of ["device_not_eligible", "apple_intelligence_not_enabled", "model_not_ready", "helper_unavailable"] as const) {
     await visit({ name: `ai-${state.replace(/_/g, "-")}` }, async () => {
       await goto(`${LICENSED}&ai=${state}`);
-      await runCheckUp(page);
+      await openOverview(page);
       await page.locator(`.ai-card[data-ai-state="${state}"]`).waitFor({ timeout: STEP_TIMEOUT });
     });
   }
   await visit({ name: "ai-failed" }, async () => {
     await goto(`${LICENSED}&explainer=network`);
-    await runCheckUp(page);
+    await openOverview(page);
     await page.getByRole("button", { name: "Suggest an order" }).click();
     await page.locator(".ai-card[data-ai-state='failed']").waitFor({ timeout: STEP_TIMEOUT });
   });
@@ -402,8 +418,8 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   // Fix sheet. Rule 002 is an admin fix; 013 (forced to fail) needs no password; 029 takes a passphrase.
   await visit({ name: "fix-confirm-admin" }, async () => {
     await goto(LICENSED);
-    await runCheckUp(page);
-    await nav(page, "Findings");
+    await openOverview(page);
+    await openFindings(page);
     await heading(page, "All checks");
     await openFixSheet(page, /The firewall is off/, /^Turn on/);
     await page.getByText("macOS will ask for your administrator password", { exact: false }).waitFor({ timeout: STEP_TIMEOUT });
@@ -413,8 +429,8 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   });
   await visit({ name: "fix-confirm-user" }, async () => {
     await goto(`${LICENSED}&fail=013`);
-    await runCheckUp(page);
-    await nav(page, "Findings");
+    await openOverview(page);
+    await openFindings(page);
     await heading(page, "All checks");
     await openFixSheet(page, /The screen does not lock itself/, /./);
     await page.getByRole("dialog").getByText("No password is needed.").waitFor({ timeout: STEP_TIMEOUT });
@@ -422,8 +438,8 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   });
   await visit({ name: "fix-waiting-password", volatile: true }, async () => {
     await goto(`${LICENSED}&fix_delay=4000`);
-    await runCheckUp(page);
-    await nav(page, "Findings");
+    await openOverview(page);
+    await openFindings(page);
     await heading(page, "All checks");
     await openFixSheet(page, /The firewall is off/, /^Turn on/);
     await page.getByRole("dialog").getByRole("button", { name: /^Turn on/ }).click();
@@ -442,8 +458,8 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   for (const error of ERRORS) {
     await visit({ name: `fix-${error.replace(/_/g, "-")}` }, async () => {
       await goto(`${LICENSED}&fix=${error}&fix_delay=0`);
-      await runCheckUp(page);
-      await nav(page, "Findings");
+      await openOverview(page);
+      await openFindings(page);
       await heading(page, "All checks");
       await openFixSheet(page, /The firewall is off/, /^Turn on/);
       await page.getByRole("dialog").getByRole("button", { name: /^Turn on/ }).click();
@@ -452,8 +468,8 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   }
   await visit({ name: "fix-still-failing" }, async () => {
     await goto(`${LICENSED}&fix=still_failing&fix_delay=0`);
-    await runCheckUp(page);
-    await nav(page, "Findings");
+    await openOverview(page);
+    await openFindings(page);
     await heading(page, "All checks");
     await openFixSheet(page, /The firewall is off/, /^Turn on/);
     await page.getByRole("dialog").getByRole("button", { name: /^Turn on/ }).click();
@@ -461,16 +477,16 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   });
   await visit({ name: "fix-passphrase" }, async () => {
     await goto(LICENSED);
-    await runCheckUp(page);
-    await nav(page, "Findings");
+    await openOverview(page);
+    await openFindings(page);
     await heading(page, "All checks");
     await openFixSheet(page, /An SSH key has no passphrase/, /./);
     await page.getByLabel("New passphrase").waitFor({ timeout: STEP_TIMEOUT });
   });
   await visit({ name: "fix-watching" }, async () => {
     await goto(LICENSED);
-    await runCheckUp(page);
-    await nav(page, "Findings");
+    await openOverview(page);
+    await openFindings(page);
     await heading(page, "All checks");
     await openCard(page, /Your disk is not encrypted/);
     await page.locator(".fix-action-row").getByRole("button", { name: "Open System Settings" }).click();
@@ -479,8 +495,8 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   });
   await visit({ name: "fix-passed" }, async () => {
     await goto(`${LICENSED}&poll_after=1`);
-    await runCheckUp(page);
-    await nav(page, "Findings");
+    await openOverview(page);
+    await openFindings(page);
     await heading(page, "All checks");
     await openCard(page, /Your disk is not encrypted/);
     await page.locator(".fix-action-row").getByRole("button", { name: "Open System Settings" }).click();
@@ -490,8 +506,8 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   // Iteration 5, watch side: the two new in-app rows (032 fails on the dev machine; 034 is forced), the code blocks, and the Full Disk Access lines of a test build.
   await visit({ name: "finding-032-fix" }, async () => {
     await goto(LICENSED);
-    await runCheckUp(page);
-    await nav(page, "Findings");
+    await openOverview(page);
+    await openFindings(page);
     await heading(page, "All checks");
     await openCard(page, /AirDrop is open to everyone/);
     await heading(page, "How to fix it", 2);
@@ -499,8 +515,8 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   });
   await visit({ name: "finding-034-fix" }, async () => {
     await goto(`${LICENSED}&fail=034`);
-    await runCheckUp(page);
-    await nav(page, "Findings");
+    await openOverview(page);
+    await openFindings(page);
     await heading(page, "All checks");
     await openCard(page, /Internet Sharing is on/);
     await heading(page, "How to fix it", 2);
@@ -509,8 +525,8 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   });
   await visit({ name: "finding-ssh-keys" }, async () => {
     await goto(LICENSED);
-    await runCheckUp(page);
-    await nav(page, "Findings");
+    await openOverview(page);
+    await openFindings(page);
     await heading(page, "All checks");
     await openCard(page, /An SSH key has no passphrase/);
     const fold = page.locator("details.fix-manual");
@@ -522,8 +538,8 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   });
   await visit({ name: "finding-sip" }, async () => {
     await goto(`${LICENSED}&fail=005`);
-    await runCheckUp(page);
-    await nav(page, "Findings");
+    await openOverview(page);
+    await openFindings(page);
     await heading(page, "All checks");
     await openCard(page, /System protection \(SIP\) is off/);
     const card = page.locator("section.fix-card");
@@ -534,8 +550,8 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   });
   await visit({ name: "fix-sheet-what-will-run" }, async () => {
     await goto(`${LICENSED}&dev=1`);
-    await runCheckUp(page);
-    await nav(page, "Findings");
+    await openOverview(page);
+    await openFindings(page);
     await heading(page, "All checks");
     await openFixSheet(page, /The firewall is off/, /^Turn on/);
     const plan = page.getByRole("dialog").locator("details.fix-plan");
@@ -545,7 +561,7 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   });
   await visit({ name: "settings-permissions-dev" }, async () => {
     await goto("reset=1&fixture=dev-machine&onboarded=1&delay=0&bundled=0");
-    await nav(page, "Settings");
+    await openSettings(page);
     await heading(page, "Settings");
     await page.getByText("Not granted").first().waitFor({ timeout: STEP_TIMEOUT });
     await page.getByText("This is a test build, so it is not listed.").waitFor({ timeout: STEP_TIMEOUT });
@@ -555,25 +571,25 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   // Permissions, on the fixture where nothing could be read.
   await visit({ name: "permission-watching" }, async () => {
     await goto("reset=1&fixture=all-unavailable&onboarded=1&delay=0");
-    await runCheckUp(page);
+    await openOverview(page);
     await page.getByRole("button", { name: "Open Full Disk Access" }).click();
     await page.locator("[data-permission-state='watching']").waitFor({ timeout: STEP_TIMEOUT });
   });
   await visit({ name: "permission-granted" }, async () => {
     await goto("reset=1&fixture=all-unavailable&onboarded=1&delay=0&fda_after=1");
-    await runCheckUp(page);
+    await openOverview(page);
     await page.getByRole("button", { name: "Open Full Disk Access" }).click();
     await page.locator("[data-permission-state='granted']").waitFor({ timeout: STEP_TIMEOUT });
   });
   await visit({ name: "permission-reopen" }, async () => {
     await goto("reset=1&fixture=all-unavailable&onboarded=1&delay=0");
-    await runCheckUp(page);
+    await openOverview(page);
     await page.getByRole("button", { name: "Open Full Disk Access" }).click();
     await page.locator("[data-permission-state='reopen_needed']").waitFor({ timeout: 25_000 });
   });
   await visit({ name: "permission-prompting" }, async () => {
     await goto("reset=1&fixture=all-unavailable&onboarded=1&delay=0&automation=not_determined");
-    await runCheckUp(page);
+    await openOverview(page);
     await page.getByRole("button", { name: "Allow" }).click();
     await page.locator("[data-permission-state='prompting']").waitFor({ timeout: STEP_TIMEOUT });
   });
@@ -627,12 +643,12 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   // Other fixtures.
   await visit({ name: "overview-all-unavailable" }, async () => {
     await goto("reset=1&fixture=all-unavailable&onboarded=1");
-    await runCheckUp(page);
+    await openOverview(page);
     await heading(page, "Nothing could be checked", 2);
     await heading(page, "Couldn't check", 2);
   });
   await visit({ name: "findings-all-unavailable" }, async () => {
-    await nav(page, "Findings");
+    await openFindings(page);
     await heading(page, "All checks");
     await page.locator("section[aria-labelledby='group-couldn-t-check'] article.finding-card").first().waitFor({ timeout: STEP_TIMEOUT });
   });
@@ -642,19 +658,19 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   });
   await visit({ name: "overview-hardened" }, async () => {
     await goto("reset=1&fixture=hardened&onboarded=1");
-    await runCheckUp(page);
+    await openOverview(page);
     await heading(page, "Nothing needs fixing", 2);
   });
   await visit({ name: "overview-fresh-install" }, async () => {
     await goto("reset=1&fixture=fresh-install&onboarded=1");
-    await runCheckUp(page);
+    await openOverview(page);
   });
   await visit({ name: "overview-windows-minimal" }, async () => {
     await goto("reset=1&fixture=windows-minimal&onboarded=1");
-    await runCheckUp(page);
+    await openOverview(page);
   });
   await visit({ name: "findings-windows-minimal" }, async () => {
-    await nav(page, "Findings");
+    await openFindings(page);
     await heading(page, "All checks");
     await page.getByText(/checks do not apply to this Mac\.$/).waitFor({ timeout: STEP_TIMEOUT });
   });
@@ -662,17 +678,17 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   await visit({ name: "expert-wide", size: WIDE, schemes: ["light"] }, async () => {
     await page.setViewportSize(WIDE);
     await goto("reset=1&fixture=dev-machine&onboarded=1&delay=0");
-    await runCheckUp(page);
-    await nav(page, "Findings");
+    await openOverview(page);
+    await openFindings(page);
     await heading(page, "All checks");
     await assertWide(page, WIDE.width, "expert");
     await openCard(page, /The firewall is off/);
     await heading(page, "How to fix it", 2);
     await assertWide(page, WIDE.width, "expert");
-    await nav(page, "Settings");
+    await openSettings(page);
     await heading(page, "Settings");
     await assertWide(page, WIDE.width, "expert");
-    await nav(page, "Overview");
+    await openOverview(page);
     await heading(page, "Overview");
     await assertWide(page, WIDE.width, "expert");
     await page.setViewportSize(WIDE_END);
@@ -1260,9 +1276,9 @@ export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Pro
   await visit({ name: "overview-with-checkup-row" }, async () => {
     await goto(DEV);
     await guidedTitle(page, "I found 3 things to fix.");
-    await nav(page, "Overview");
+    await openOverview(page);
     await heading(page, "Overview");
-    await page.locator("aside.sidebar").getByRole("button", { name: "Check-up", exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator("aside.sidebar").count()) !== 0) throw new Error("a sidebar is drawn");
     // A row is a root: nothing sits under the Overview, so the strip draws no Back and no right-hand link.
     if ((await page.locator("button.toolbar-back").count()) !== 0) throw new Error("the Overview reached from a row draws Back");
     if ((await page.locator(".top-actions, .titlebar-link").count()) !== 0) throw new Error("the expert strip still holds right-hand links");
@@ -1271,7 +1287,7 @@ export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Pro
     // A finding opened from the Overview: the strip's Back names the Overview and returns focus to the card it came from.
     await goto(DEV);
     await guidedTitle(page, "I found 3 things to fix.");
-    await nav(page, "Overview");
+    await openOverview(page);
     await heading(page, "Overview");
     await openCard(page, /Your disk is not encrypted/);
     const label = await page.locator("header.title-strip button.toolbar-back").getAttribute("aria-label");
@@ -1281,24 +1297,6 @@ export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Pro
     await heading(page, "Overview");
     const focused = await page.evaluate(() => ({ cls: document.activeElement?.className ?? "", tag: document.activeElement?.tagName ?? "" }));
     if (focused.tag !== "A" || !focused.cls.includes("finding-card-title")) throw new Error(`focus after Back is on ${focused.tag}.${focused.cls}, not the card's title`);
-  });
-  await visit({ name: "guided-sidebar-900", size: { width: 900, height: MIN_HEIGHT }, schemes: ["light"] }, async () => {
-    // The minimum window: the column fits beside the 220 px sidebar with the 28 px padding guided.css sets under 960 px, and nothing scrolls sideways.
-    // The size is set here, not by the runner, so the axe pass measures the same window as the shot.
-    await page.setViewportSize({ width: 900, height: MIN_HEIGHT });
-    await goto(DEV);
-    await guidedTitle(page, "I found 3 things to fix.");
-    await settle(page);
-    const sidebar = await page.locator("aside.sidebar").boundingBox();
-    const column = await page.locator("main.guided").boundingBox();
-    if (sidebar === null || column === null) throw new Error("no sidebar or column at 900 px wide");
-    if (Math.abs(sidebar.width - 220) > 1) throw new Error(`the sidebar is ${sidebar.width} px wide`);
-    if (column.x < 262 - 2 || column.x + column.width > 858 + 2) throw new Error(`the column spans ${column.x} to ${column.x + column.width} px beside the sidebar`);
-    const docWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-    if (docWidth > 900) throw new Error(`the document scrolls sideways: ${docWidth} px`);
-    const overflow = await page.locator(".content").first().evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
-    if (overflow.scroll > overflow.client + 1) throw new Error(`.content scrolls sideways: ${overflow.scroll} px against ${overflow.client} px`);
-    await assertGuidedScreen(page);
   });
   /* Wide window (iteration 5): the column centred and no sideways scroll on the welcome, plan, step and end screens; the end screens again at 1800x1000. */
   await visit({ name: "guided-wide", size: WIDE, schemes: ["light"] }, async () => {
@@ -1661,7 +1659,7 @@ export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise
   for (const row of SETTINGS_AI_STATES) {
     await visit({ name: `settings-your-ai-${row.name}` }, async () => {
       await goto(`${EXPERT}&ai=${row.ai}${row.ai === "limit_reached" ? `&ai_until=${AI_UNTIL}` : ""}`);
-      await nav(page, "Settings");
+      await openSettings(page);
       await heading(page, "Settings");
       await heading(page, "Your AI", 2);
       const section = page.locator("section[aria-labelledby='ai-heading']");
@@ -1678,7 +1676,7 @@ export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise
   }
   await visit({ name: "settings-your-ai-disconnected" }, async () => {
     await goto(`${EXPERT}&ai=available`);
-    await nav(page, "Settings");
+    await openSettings(page);
     await heading(page, "Your AI", 2);
     const section = page.locator("section[aria-labelledby='ai-heading']");
     await section.getByRole("button", { name: "Disconnect" }).click();
@@ -1701,18 +1699,17 @@ export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise
   await visit({ name: "chat-expert-not-connected" }, async () => {
     // ChatGPT chosen but not connected: the sidebar row is there and opens Connect; the Check-up row stays lit under it, and no chat opens.
     await goto(`${EXPERT}&ai=not_connected`);
-    await runCheckUp(page);
-    await nav(page, "Chat");
+    await openOverview(page);
+    await goHome(page);
     await guidedTitle(page, "Which AI do you use?");
-    await page.locator("aside.sidebar").waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator("aside.sidebar button.nav-row[aria-current='page']").filter({ hasText: /^Check-up$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator("aside.sidebar").count()) !== 0) throw new Error("a sidebar is drawn");
     if ((await page.locator(".chat").count()) !== 0) throw new Error("the chat opened without a connected AI");
     await assertNoUrlRecorded(page);
   });
   await visit({ name: "chat-expert-connected" }, async () => {
     await goto(`${EXPERT}&ai=available&licensed=1`);
-    await runCheckUp(page);
-    await nav(page, "Chat");
+    await openOverview(page);
+    await goHome(page);
     await page.locator(".guided-shell .chat").waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".chat-headline").filter({ hasText: /I found \d+ things to fix\./ }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".guided-model").count()) !== 0) throw new Error("the opening draws a model block with no brief on disk");
@@ -1722,7 +1719,7 @@ export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise
   for (const row of OVERVIEW_AI_STATES) {
     await visit({ name: `overview-ai-${row.ai.replace(/_/g, "-")}` }, async () => {
       await goto(`${EXPERT}&ai=${row.ai}${row.ai === "limit_reached" ? `&ai_until=${AI_UNTIL}` : ""}`);
-      await runCheckUp(page);
+      await openOverview(page);
       const card = page.locator(`.ai-card[data-ai-state="${row.ai}"]`);
       await card.waitFor({ timeout: STEP_TIMEOUT });
       await card.locator(".ai-card-head p").filter({ hasText: row.text }).waitFor({ timeout: STEP_TIMEOUT });
@@ -1747,7 +1744,7 @@ export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise
   }
   await visit({ name: "overview-ai-connected" }, async () => {
     await goto(`${EXPERT}&ai=available&licensed=1`);
-    await runCheckUp(page);
+    await openOverview(page);
     await page.getByRole("button", { name: "Suggest an order" }).click();
     await page.locator(".ai-card[data-ai-state='ready']").waitFor({ timeout: STEP_TIMEOUT });
     await assertModelMark(page);
@@ -1756,7 +1753,7 @@ export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise
   // The same card without a licence: the order is free once the AI is connected.
   await visit({ name: "overview-ai-free" }, async () => {
     await goto(`${EXPERT}&ai=available`);
-    await runCheckUp(page);
+    await openOverview(page);
     if ((await page.getByPlaceholder("Paste your licence key").count()) !== 0) throw new Error("the Overview card draws a licence field");
     await page.locator(".ai-card[data-ai-state='available_idle']").waitFor({ timeout: STEP_TIMEOUT });
     await page.getByRole("button", { name: "Suggest an order" }).click();
@@ -2328,7 +2325,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
   // Settings without a licence: no Watch section, no lock card; the Licence section names the watch in one line.
   await visit({ name: "settings-watch-locked" }, async () => {
     await goto(`${G_FREE}&guided=0`);
-    await nav(page, "Settings");
+    await openSettings(page);
     await heading(page, "Settings");
     await assertRecorded(page, "watch_set_profile", false);
     await assertNotRecorded(page, "watch_request_notify_permission");
@@ -2347,7 +2344,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
   // Pasting a key swaps the sections live: the Watch section appears first with its defaults, and the paste asks for the permission once.
   await visit({ name: "settings-watch-unlock" }, async () => {
     await goto(`${G_FREE}&guided=0`);
-    await nav(page, "Settings");
+    await openSettings(page);
     await heading(page, "Settings");
     await assertRecorded(page, "watch_set_profile", false);
     await page.getByPlaceholder("Paste your licence key").fill(GUIDED_KEY);
@@ -2373,7 +2370,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
   // Settings: the Watch section first, two switches, the interval radios, the notify switch, the not-antivirus sentence.
   await visit({ name: "settings-watch" }, async () => {
     await goto(`${G}&guided=0`);
-    await nav(page, "Settings");
+    await openSettings(page);
     await heading(page, "Settings");
     await assertNotRecorded(page, "watch_request_notify_permission");
     await assertRecorded(page, "watch_set_profile", true);
@@ -2424,7 +2421,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
   const coverageScreen = () => page.locator(".guided .coverage");
   const openCoverage = async (query: string) => {
     await goto(`${query}&guided=0`);
-    await nav(page, "Settings");
+    await openSettings(page);
     await heading(page, "Settings");
     await page.locator("section[aria-labelledby='watch-heading'] button.guided-link").filter({ hasText: COVERAGE_TITLE }).click();
     await page.locator(".guided-strip-title").filter({ hasText: COVERAGE_TITLE }).waitFor({ timeout: STEP_TIMEOUT });
@@ -2497,7 +2494,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
   // Settings with a licence: the link sits under the Watch section, after the not-antivirus sentence, and lands on the title.
   await visit({ name: "settings-watch-coverage-link" }, async () => {
     await goto(`${G}&guided=0`);
-    await nav(page, "Settings");
+    await openSettings(page);
     await heading(page, "Settings");
     const section = page.locator("section[aria-labelledby='watch-heading']");
     const coverageLink = section.locator("button.guided-link").filter({ hasText: COVERAGE_TITLE });
@@ -2514,7 +2511,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
   // DESIGN-SIMPLE section 5: "About you" is a disclosure inside Your AI, closed by default, holding the one profile form; nothing of it under Developer mode.
   await visit({ name: "settings-your-ai-about-you" }, async () => {
     await goto(`${G}&guided=0`);
-    await nav(page, "Settings");
+    await openSettings(page);
     await heading(page, "Settings");
     const ai = page.locator("section[aria-labelledby='ai-heading']");
     const disclosure = ai.locator(".settings-group > details.settings-disclosure");
@@ -2539,7 +2536,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
   const privacySection = () => page.locator("section[aria-labelledby='privacy-heading']");
   const openPrivacy = async (query: string) => {
     await goto(`${G}&guided=0&journal=week${query}`);
-    await nav(page, "Settings");
+    await openSettings(page);
     await heading(page, "Settings");
     const section = privacySection();
     await section.waitFor({ timeout: STEP_TIMEOUT });
@@ -2788,7 +2785,7 @@ export async function walkAccept(page: Page, baseUrl: string, visit: Visit): Pro
   });
   await visit({ name: "finding-detail-offer" }, async () => {
     await goto(`${DEV}&guided=0`);
-    await runCheckUp(page);
+    await openOverview(page);
     await openCard(page, DISK_FINDING);
     await heading(page, "How to fix it", 2);
     const offer = page.locator(".accept-offer");
@@ -2801,8 +2798,8 @@ export async function walkAccept(page: Page, baseUrl: string, visit: Visit): Pro
   });
   await visit({ name: "finding-detail-left-alone" }, async () => {
     await goto(`${DEV}&guided=0&memory=${ACCEPTED_001}`);
-    await runCheckUp(page);
-    await nav(page, "Findings");
+    await openOverview(page);
+    await openFindings(page);
     await openCard(page, DISK_FINDING);
     const strip = page.locator(".accept-strip[role='status']");
     await strip.getByText(ACCEPT_STRIP, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
@@ -2819,8 +2816,8 @@ export async function walkAccept(page: Page, baseUrl: string, visit: Visit): Pro
   // The shot above keeps the strip; the undo gets its own visit so the capture shows the state it asserts.
   await visit({ name: "finding-detail-ask-again" }, async () => {
     await goto(`${DEV}&guided=0&memory=${ACCEPTED_001}`);
-    await runCheckUp(page);
-    await nav(page, "Findings");
+    await openOverview(page);
+    await openFindings(page);
     await openCard(page, DISK_FINDING);
     const strip = page.locator(".accept-strip[role='status']");
     await strip.getByRole("button", { name: ACCEPT_UNDO }).click();
@@ -2833,9 +2830,9 @@ export async function walkAccept(page: Page, baseUrl: string, visit: Visit): Pro
   });
   await visit({ name: "findings-left-alone-pill" }, async () => {
     await goto(`${DEV}&guided=0&memory=${ACCEPTED_001}`);
-    await runCheckUp(page);
+    await openOverview(page);
     const tile = (await page.locator(".grid-stats li").filter({ hasText: "Needs fixing" }).locator("b").textContent())?.trim();
-    await nav(page, "Findings");
+    await openFindings(page);
     const group = page.locator("section[aria-labelledby='group-needs-fixing']");
     await group.waitFor({ timeout: STEP_TIMEOUT });
     const cards = group.locator(".finding-card");
@@ -2852,7 +2849,7 @@ export async function walkAccept(page: Page, baseUrl: string, visit: Visit): Pro
   });
   await visit({ name: "overview-chosen-line" }, async () => {
     await goto(`${DEV}&guided=0&provider=chatgpt&ai=available&memory=${ACCEPTED_001}`);
-    await runCheckUp(page);
+    await openOverview(page);
     const line = (await page.locator(".score-chosen").textContent())?.trim();
     if (line !== CHOSEN_LINE_ONE) throw new Error(`the score line reads "${line}"`);
     const next = page.locator("section[aria-labelledby='next-fixes']");
@@ -2893,10 +2890,10 @@ async function assertWide(page: Page, width: number, kind: WideKind): Promise<vo
     await assertWideExpert(page, width, box);
     return;
   }
-  // The column centres in the area right of the 220 px sidebar (DESIGN-ITERATION-5 section 5); the pre-onboarding welcome has none, so it centres in the window.
+  // The column centres in the window (DESIGN-SIMPLE section 1: no sidebar).
+  if ((await page.locator("aside.sidebar").count()) !== 0) throw new Error("a sidebar is drawn");
   const guided = await box("main.guided");
-  const sidebarWidth = (await page.locator("aside.sidebar").count()) === 0 ? 0 : 220;
-  const want = sidebarWidth + (width - sidebarWidth - guided.width) / 2;
+  const want = (width - guided.width) / 2;
   if (Math.abs(guided.x - want) > 2) throw new Error(`the column's left edge is at ${guided.x} px, expected ${want} at ${width} px wide`);
   if (kind !== "chat") return;
   // The composer and the foot share the column's box, so the field never drifts from the transcript.
@@ -2906,11 +2903,11 @@ async function assertWide(page: Page, width: number, kind: WideKind): Promise<vo
   }
 }
 
-/** The expert grid and list fill the screen minus its padding; a finding's cards and the Settings sections keep the measure, the finding page centred in the area right of the sidebar. */
+/** The expert grid and list fill the screen minus its padding; a finding's cards and the Settings sections keep the measure, the finding page centred in the window. */
 async function assertWideExpert(page: Page, width: number, box: (selector: string) => Promise<{ x: number; width: number }>): Promise<void> {
-  const sidebar = await box("aside.sidebar");
+  if ((await page.locator("aside.sidebar").count()) !== 0) throw new Error("a sidebar is drawn");
   const screen = await box(".screen");
-  const areaX = sidebar.x + sidebar.width;
+  const areaX = 0;
   // A finding has no page head since its Back moved to the strip (iteration 5 section 7); every other expert screen's head ends at the window's edge.
   if ((await page.locator(".expert-head").count()) !== 0) {
     const head = await box(".expert-head");
@@ -2933,12 +2930,12 @@ async function assertWideExpert(page: Page, width: number, box: (selector: strin
     }
   };
   if ((await page.locator(".screen.detail").count()) !== 0) {
-    const want = areaX + (width - areaX - screen.width) / 2;
-    if (Math.abs(screen.x - want) > 2) throw new Error(`the finding page starts at ${screen.x} px, expected ${want} centred right of the sidebar at ${width} px wide`);
+    const want = (width - screen.width) / 2;
+    if (Math.abs(screen.x - want) > 2) throw new Error(`the finding page starts at ${screen.x} px, expected ${want} centred at ${width} px wide`);
     await measured(".screen.detail", ".detail > .card, .detail > .ai-card-host, .detail > .accept-strip", "the finding page");
     return;
   }
-  if (Math.abs(screen.x - areaX) > 2) throw new Error(`the screen starts at ${screen.x} px, the sidebar ends at ${areaX} px`);
+  if (Math.abs(screen.x - areaX) > 2) throw new Error(`the screen starts at ${screen.x} px, expected the window's edge`);
   if (Math.abs(screen.x + screen.width - width) > 2) throw new Error(`the screen ends at ${screen.x + screen.width} px at ${width} px wide`);
   if ((await page.locator(".screen.settings").count()) !== 0) {
     await measured(".screen.settings", ".settings-section", "Settings");
@@ -3132,10 +3129,11 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     if ((await page.locator("button.chat-chip").filter({ hasText: /^Do it for me$/ }).count()) !== 1) throw new Error("the opening does not offer Do it for me");
     if ((await page.locator("button.chat-chip").filter({ hasText: "What is urgent?" }).count()) !== 0) throw new Error("the urgent opening still offers the urgent chip");
     if ((await composer(page).getAttribute("placeholder")) !== CHAT_PLACEHOLDER) throw new Error("the composer placeholder is wrong");
-    // The strip holds no link and no icon control; the sidebar is the way around, and the chat home is a root, so no Back.
+    // The strip holds no link and one icon control, the gear named Settings; the chat home is a root, so no Back.
     if ((await page.locator(".guided-strip .guided-strip-link").count()) !== 0) throw new Error("the strip holds a link");
-    if ((await page.locator(".guided-strip .icon-button").count()) !== 0) throw new Error("the strip holds an icon-only control");
-    if ((await page.locator("aside.sidebar nav[aria-label='Main']").count()) !== 1) throw new Error("the chat draws no sidebar");
+    if ((await page.locator(".guided-strip .icon-button").count()) !== 1) throw new Error("the strip holds more than the gear");
+    if ((await page.locator(".guided-strip button.strip-gear[aria-label='Settings'][title='Settings']").count()) !== 1) throw new Error("the strip draws no gear named Settings");
+    if ((await page.locator("aside.sidebar").count()) !== 0) throw new Error("a sidebar is drawn");
     if ((await page.locator("button.toolbar-back").count()) !== 0) throw new Error("the chat home draws Back on a root");
     // The opening is read from its headline: on the short window the log parks at the top, so the first headline sits fully inside it.
     const log = await page.locator(".chat").boundingBox();
@@ -3228,14 +3226,14 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   await visit({ name: "chat-strip" }, async () => {
     // The Check-up row enters the walk-through at the first undone step; the row is a root, so no Back.
     await opening(C);
-    await nav(page, "Check-up");
+    await goHome(page);
     await page.locator(".guided-progress").waitFor({ timeout: STEP_TIMEOUT });
     await assertGuidedScreen(page);
     if ((await page.locator("button.toolbar-back").count()) !== 0) throw new Error("the walk reached from a row draws Back on a root");
-    await page.locator("aside.sidebar button.nav-row[aria-current='page']").filter({ hasText: /^Check-up$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator("aside.sidebar").count()) !== 0) throw new Error("a sidebar is drawn");
   });
   await visit({ name: "guided-strip-step-by-step" }, async () => {
-    await nav(page, "Chat");
+    await goHome(page);
     await page.locator(".guided-shell .chat").waitFor({ timeout: STEP_TIMEOUT });
     // The opening and its live card land an effect after the screen mounts.
     await page.locator(".chat-headline").first().waitFor({ timeout: STEP_TIMEOUT });
@@ -3591,9 +3589,9 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await opening(`${C}&chat_first_partial=60000`);
     await sendText(page, "Why does the disk matter?");
     await page.locator(".guided-model .caret").waitFor({ timeout: STEP_TIMEOUT });
-    await nav(page, "Overview");
+    await openOverview(page);
     await heading(page, "Overview");
-    await nav(page, "Chat");
+    await goHome(page);
     await page.locator(".guided-shell .chat").waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".chat-headline").first().waitFor({ timeout: STEP_TIMEOUT });
     await assertRoundTrip(page, "Why does the disk matter?");
@@ -3604,9 +3602,9 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await opening(`${C}&chat_first_partial=60000`);
     await sendText(page, "Why does the disk matter?");
     await page.locator(".guided-model .caret").waitFor({ timeout: STEP_TIMEOUT });
-    await nav(page, "Check-up");
+    await goHome(page);
     await page.locator(".guided-progress").waitFor({ timeout: STEP_TIMEOUT });
-    await nav(page, "Chat");
+    await goHome(page);
     await page.locator(".guided-shell .chat").waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".chat-headline").first().waitFor({ timeout: STEP_TIMEOUT });
     await assertRoundTrip(page, "Why does the disk matter?");
@@ -4335,12 +4333,12 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await sendText(page, "What did you check?");
     await assertScope({ gaps: 5, link: true, row: SCOPE_ROW, primaries: 1 });
     await page.locator(`${SCOPE} h2.chat-headline`).filter({ hasText: "Here is what I checked." }).waitFor({ timeout: STEP_TIMEOUT });
-    for (const line of [/^Last full check: /, /I read 15 of 17 areas\./, /^I couldn't read: /, /^The menu bar watch ran 168 times in 7 days and saw 2 changes\.$/, /^Fixed in Talos in the last 30 days: 3\.$/, /^What I can't see:$/, /^You can save the whole log from Settings\.$/]) {
+    for (const line of [/^Last full check: /, /I read 15 of 17 areas\./, /^I couldn't read: /, /^The menu bar watch ran 168 times in 7 days and saw 2 changes\.$/, /^Fixed in Talos in the last 30 days: 1\.$/, /^Fix attempts that did not hold: 2\.$/, /^What I can't see:$/, /^You can save the whole log from Settings\.$/]) {
       await page.locator(`${SCOPE} .chat-scope > p`).filter({ hasText: line }).waitFor({ timeout: STEP_TIMEOUT });
     }
-    // The seed's 31 calls (24 by the watch, 7 in the chat) plus the readings the demo itself asked for on landing, which the log keeps: the three figures add up.
-    const calls = /^Your AI was asked (\d+) times: 24 by the watch, (\d+) in the chat\.$/.exec((await page.locator(`${SCOPE} .chat-scope > p`).filter({ hasText: /^Your AI was asked/ }).textContent()) ?? "");
-    if (calls === null || Number(calls[1]) !== 24 + Number(calls[2]) || Number(calls[2]) < 7) throw new Error(`the calls line does not add up: ${calls?.[0] ?? "missing"}`);
+    // The seed's 31 calls (24 by the watch, 7 in the chat) plus the readings the demo itself asked for on landing, which the log keeps in the check-up figure: the four figures add up.
+    const calls = /^Your AI was asked (\d+) times: 24 by the watch, 7 in the chat, (\d+) about the check-up\.$/.exec((await page.locator(`${SCOPE} .chat-scope > p`).filter({ hasText: /^Your AI was asked/ }).textContent()) ?? "");
+    if (calls === null || Number(calls[1]) !== 31 + Number(calls[2])) throw new Error(`the calls line does not add up: ${calls?.[0] ?? "missing"}`);
   });
   await visit({ name: "chat-scope-empty" }, async () => {
     // The hardened fixture has nothing to fix, so the chip sits third in the nothing row and is tapped; daily_reading=1 spares the demo's own reading call, so the empty seed stays empty.
@@ -4365,11 +4363,11 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertScope({ gaps: 5, link: true, row: SCOPE_ROW, primaries: 1 });
   });
   await visit({ name: "chat-scope-watch-off" }, async () => {
-    // coverage=off flips the published watch state, so the watch line reads off though the week seed's cycles ran.
+    // coverage=off flips the published watch state, so the watch line reads off now and keeps the week seed's cycles.
     await opening(`${C_LICENSED}&coverage=off&journal=week`);
     await sendText(page, "What did you check?");
     await assertScope({ gaps: 5, link: true, row: SCOPE_ROW, primaries: 1 });
-    await page.locator(`${SCOPE} .chat-scope > p`).filter({ hasText: /^The menu bar watch is off, so nothing was checked between check-ups\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(`${SCOPE} .chat-scope > p`).filter({ hasText: /^The menu bar watch is off now\. It ran 168 times in 7 days and saw 2 changes\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(`${SCOPE} .chat-scope > p`).filter({ hasText: /^The menu bar watch ran/ }).count()) !== 0) throw new Error("the count line is drawn with the watch off");
   });
   /* Wide window (iteration 5, was the seamless chat pass): the column centred, the composer and foot on it, no sideways scroll, on the chat and on the plan. */

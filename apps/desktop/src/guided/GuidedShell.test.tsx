@@ -9,8 +9,8 @@ import { fakeAdapters, fakeContextValue } from "../app/testing";
 import type { ExplainState, ReadyState } from "../scan/machine";
 import { EMPTY_BRIEF } from "../scan/machine";
 import type { AppContextValue } from "../app/context";
-import { GuidedNavContext, GuidedShell, useGuidedHero } from "./GuidedShell";
-import type { GuidedNav } from "./GuidedShell";
+import { ICONS } from "../app/icons";
+import { GuidedShell, useGuidedHero } from "./GuidedShell";
 
 afterEach(cleanup);
 
@@ -31,9 +31,7 @@ function WantsNothing() {
   return createElement("p", null, "step");
 }
 
-const NAV: GuidedNav = { items: [{ name: "checkup", label: "Check-up" }, { name: "overview", label: "Overview" }, { name: "findings", label: "All checks" }], current: "checkup", dimmed: false, homeLabel: "Check-up", onSelect: vi.fn() };
-
-function tree(explain: ExplainState, child: React.ReactNode, input: { nav?: GuidedNav | null; router?: Partial<AppContextValue["router"]> } = {}) {
+function tree(explain: ExplainState, child: React.ReactNode, input: { router?: Partial<AppContextValue["router"]>; gear?: boolean; actions?: readonly { label: string; icon: typeof ICONS.close; onClick(): void }[] } = {}) {
   const base = fakeContextValue({
     adapters: fakeAdapters(),
     license: { status: "none" },
@@ -41,8 +39,8 @@ function tree(explain: ExplainState, child: React.ReactNode, input: { nav?: Guid
     scanState: ready(explain),
   });
   const value: AppContextValue = { ...base, router: { ...base.router, ...input.router } };
-  const shell = createElement(GuidedShell, { inactive: false, children: child });
-  return createElement(AppContext.Provider, { value }, createElement(GuidedNavContext.Provider, { value: input.nav === undefined ? null : input.nav }, shell));
+  const shell = createElement(GuidedShell, { inactive: false, gear: input.gear, actions: input.actions, children: child });
+  return createElement(AppContext.Provider, { value }, shell);
 }
 
 describe("GuidedShell", () => {
@@ -61,46 +59,59 @@ describe("GuidedShell", () => {
     expect(container.querySelector("[data-testid='hero-spiral'][data-writing='true']")).not.toBeNull();
   });
 
-  it("draws the sidebar from the nav context once onboarded, and no strip link or icon button", () => {
-    const { container, rerender } = render(tree({ kind: "off" }, createElement(WantsNothing)));
+  it("never draws a sidebar, is always the bare shell, and holds no strip link", () => {
+    const { container } = render(tree({ kind: "off" }, createElement(WantsNothing)));
     expect(container.querySelector("aside.sidebar")).toBeNull();
     expect(container.querySelector(".shell-bare")).not.toBeNull();
-    rerender(tree({ kind: "off" }, createElement(WantsNothing), { nav: NAV }));
-    const aside = container.querySelector("aside.sidebar");
-    expect(aside?.querySelector("nav[aria-label='Main']")).not.toBeNull();
-    expect([...container.querySelectorAll("button.nav-row")].map((b) => b.textContent)).toEqual(["Check-up", "Overview", "All checks", "Settings"]);
-    expect(container.querySelector(".shell-bare")).toBeNull();
-    expect(container.querySelector(".shell-body > aside.sidebar + .content")).not.toBeNull();
+    expect(container.querySelector(".shell-body > .content")).not.toBeNull();
     expect(container.querySelectorAll(".guided-strip-link").length).toBe(0);
-    expect(container.querySelector(".guided-strip .icon-button")).toBeNull();
     expect(container.querySelector(".licence-pill")).toBeNull();
-    fireEvent.click(container.querySelector("button.nav-row") as HTMLButtonElement);
-    expect(NAV.onSelect).toHaveBeenCalledWith("checkup");
   });
 
-  it("dims the sidebar and makes it inert while a scan runs", () => {
-    const { container } = render(tree({ kind: "off" }, createElement(WantsNothing), { nav: { ...NAV, dimmed: true } }));
-    const aside = container.querySelector("aside.sidebar.sidebar-dimmed");
-    expect(aside).not.toBeNull();
-    expect(aside?.hasAttribute("inert")).toBe(true);
+  it("draws the gear when asked, named Settings, and it navigates to Settings", () => {
+    const navigate = vi.fn();
+    const { container } = render(tree({ kind: "off" }, createElement(WantsNothing), { gear: true, router: { navigate } }));
+    const gears = container.querySelectorAll("header.guided-strip button.strip-gear");
+    expect(gears.length).toBe(1);
+    const gear = gears[0] as HTMLButtonElement;
+    expect(gear.classList.contains("icon-button")).toBe(true);
+    expect(gear.getAttribute("aria-label")).toBe("Settings");
+    expect(gear.getAttribute("title")).toBe("Settings");
+    fireEvent.click(gear);
+    expect(navigate).toHaveBeenCalledWith({ name: "settings" });
+  });
+
+  it("draws no gear by default, and no icon control at all", () => {
+    const { container } = render(tree({ kind: "off" }, createElement(WantsNothing)));
+    expect(container.querySelector("button.strip-gear")).toBeNull();
+    expect(container.querySelector(".guided-strip .icon-button")).toBeNull();
+  });
+
+  it("an action (the scan's Cancel) takes the gear's place", () => {
+    const onClick = vi.fn();
+    const { container } = render(tree({ kind: "off" }, createElement(WantsNothing), { gear: true, actions: [{ label: "Cancel", icon: ICONS.close, onClick }] }));
+    expect(container.querySelector("button.strip-gear")).toBeNull();
+    const cancel = container.querySelector(".guided-strip-actions button.icon-button") as HTMLButtonElement;
+    expect(cancel.getAttribute("title")).toBe("Cancel");
+    fireEvent.click(cancel);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("button.toolbar-back")).toBeNull();
   });
 
   it("draws Back only when a route sits under this one, named after it, and pops the router", () => {
-    const { container, rerender } = render(tree({ kind: "off" }, createElement(WantsNothing), { nav: NAV }));
+    const { container, rerender } = render(tree({ kind: "off" }, createElement(WantsNothing)));
     expect(container.querySelector("button.toolbar-back")).toBeNull();
     const back = vi.fn();
-    rerender(tree({ kind: "off" }, createElement(WantsNothing), { nav: NAV, router: { canGoBack: true, previous: { name: "overview" }, back } }));
+    rerender(tree({ kind: "off" }, createElement(WantsNothing), { router: { canGoBack: true, previous: { name: "overview" }, back } }));
     const button = container.querySelector("header.guided-strip button.toolbar-back") as HTMLButtonElement;
     expect(button.getAttribute("aria-label")).toBe("Back to Overview");
     expect(button.textContent).toBe("Back");
     expect(button.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
     fireEvent.click(button);
     expect(back).toHaveBeenCalledTimes(1);
-    // The chat home sits on the guided route: Back from a detour names the chat while the chat phase is on.
-    rerender(tree({ kind: "off" }, createElement(WantsNothing), { nav: { ...NAV, homeLabel: "Chat" }, router: { canGoBack: true, previous: { name: "guided" }, back } }));
-    expect(container.querySelector("header.guided-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Chat");
-    rerender(tree({ kind: "off" }, createElement(WantsNothing), { nav: NAV, router: { canGoBack: true, previous: { name: "guided" }, back } }));
-    expect(container.querySelector("header.guided-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Check-up");
+    // Back from a detour names the home.
+    rerender(tree({ kind: "off" }, createElement(WantsNothing), { router: { canGoBack: true, previous: { name: "home" }, back } }));
+    expect(container.querySelector("header.guided-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Home");
   });
 
   it("the writing flip is an attribute on the mounted band and its svg, never a new band", () => {

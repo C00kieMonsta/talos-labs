@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import type { ActivityEvent, DailyReading } from "@talos/core";
 import { ACTIVITY } from "../guided/copy";
 import { ChatApp } from "./ChatApp";
@@ -46,6 +46,24 @@ describe("ChatApp", () => {
       expect(app.firstElementChild?.matches("h2.chat-headline")).toBe(true);
       cleanup();
     }
+  });
+});
+
+/* DESIGN-SIMPLE P0: the opening carries the one "Details" link into the Overview; P1 moves it onto the result card. */
+describe("ChatApp: the opening's Details link", () => {
+  it("draws one guided-link named Details on the opening only, and navigates to the Overview", () => {
+    const onNavigate = vi.fn();
+    const { container } = render(createElement(ChatApp, { message: opening(null), onNavigate }));
+    const links = container.querySelectorAll("button.guided-link.chat-details");
+    expect(links.length).toBe(1);
+    expect(links[0]?.textContent).toBe("Details");
+    fireEvent.click(links[0] as HTMLButtonElement);
+    expect(onNavigate).toHaveBeenCalledWith({ name: "overview" });
+    cleanup();
+    const ended = { ...opening(null), label: "end" as const };
+    expect(render(createElement(ChatApp, { message: ended, onNavigate })).container.querySelector(".chat-details")).toBeNull();
+    cleanup();
+    expect(render(createElement(ChatApp, { message: opening(null) })).container.querySelector(".chat-details")).toBeNull();
   });
 });
 

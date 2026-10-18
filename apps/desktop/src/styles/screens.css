@@ -1,6 +1,6 @@
 /* Per-screen rules. The shell grid, title strips and .screen body live in base.css. */
 
-/* Expert shell: the title strip across both columns, then .shell-body (base.css) with the sidebar and the scrolling content. */
+/* Expert shell: the title strip, then .shell-body (base.css) with the one scrolling content column. */
 .shell-expert {
   grid-template-rows: var(--toolbar-height) minmax(0, 1fr);
 }

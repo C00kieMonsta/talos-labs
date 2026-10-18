@@ -134,6 +134,7 @@ function appMessage(id: string, at: number, answer: AppAnswer, since: ReportDiff
     lead: answer.lead ?? null,
     checklist: answer.checklist ?? null,
     round: answer.round ?? null,
+    scope: answer.scope ?? null,
   };
 }
 
@@ -444,7 +445,8 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
         next = landCards(next, action.at, answer.cards ?? []);
       }
       if (answer.walking === true) next = { ...next, walking: true };
-      return announce(next, answer.headline ?? answer.body ?? "");
+      // The empty-journal scope answer has neither, so its one line is read out.
+      return announce(next, answer.headline ?? answer.body ?? answer.scope?.lines[0] ?? "");
     }
     case "model_partial": {
       if (state.stream.kind === "idle" || state.stream.kind === "queued" || state.stream.turnId !== action.turnId) return state;

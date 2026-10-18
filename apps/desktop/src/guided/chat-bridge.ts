@@ -11,7 +11,7 @@ import { daysAfter } from "./memory";
 import { findingFor, guidedFor, ruleIdsOf } from "./plan";
 import { batchLabel, readBatchOutcome, routeFailed, startBatch } from "./runBatch";
 import { fixLabel, readCheckOutcome, readFixOutcome, startFix } from "./runFix";
-import { startPermission } from "./runPermission";
+import { reopenForPermission, startPermission } from "./runPermission";
 import { markWatchPassed, noteWatchExpired, readShowOutcome, startShow } from "./runShow";
 import type { ChatBridge, ChatSettled, ChatSettledState, GuidedPhase } from "./state";
 
@@ -399,5 +399,10 @@ export function buildChatBridge(core: Core, bump: () => void, openPermission: ()
       transcript.clear();
       start(core);
     },
+    markPermissionAsked: () => {
+      if (chatPhase(core) === null) return;
+      after(bump, writeMemory(core, { permissionAskedAt: { ...core.memory.permissionAskedAt, full_disk_access: core.now() } }));
+    },
+    reopen: () => reopenForPermission(core),
   };
 }

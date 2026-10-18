@@ -1,4 +1,4 @@
-import { ACTIVITY, CHAT } from "../guided/copy";
+import { ACTIVITY, CHAT, JOURNAL } from "../guided/copy";
 import type { ChatMessage, ChatState, ChipId } from "./state";
 
 /** The chip table of docs/DESIGN-CHAT.md "Chips": at most four, each at most 25 characters, every one zero calls but "Why?". */
@@ -48,13 +48,14 @@ const LABELS: Readonly<Record<ChipId, string>> = {
   write_up: ACTIVITY.chips.writeUp,
   look_into: ACTIVITY.chips.lookInto,
   watch_closer: ACTIVITY.chips.watchCloser,
+  what_checked: JOURNAL.chip,
 };
 
 export function chipLabel(id: ChipId): string {
   return LABELS[id];
 }
 
-type Context = "opening" | "result" | "offer" | "end" | "nothing" | "later" | "what_if" | "reminded" | "watch" | "round" | "closer" | "list";
+type Context = "opening" | "result" | "offer" | "end" | "nothing" | "later" | "what_if" | "reminded" | "watch" | "round" | "closer" | "list" | "scope";
 
 /** A card the person just declined: resolved as snoozed and naming a rule (a batch names several). */
 function declined(m: ChatMessage): boolean {
@@ -99,6 +100,8 @@ function contextOf(messages: readonly ChatMessage[]): Context {
         if (m.label === "recover") return "watch";
         if (m.label === "round") return "round";
         if (m.label === "closer") return "closer";
+        // DESIGN-JOURNAL section 5: the scope answer has its own row and never falls to the offer's.
+        if (m.label === "scope") return "scope";
         return "offer";
       case "model":
         return "offer";
@@ -124,7 +127,7 @@ export function chipsFor(state: ChatState, facts: ChipFacts): readonly Chip[] {
   switch (contextOf(state.messages)) {
     case "opening":
       if (!facts.anyUndone) {
-        ids.push("show_list", "check_again");
+        ids.push("show_list", "check_again", "what_checked");
         break;
       }
       // DESIGN-ITERATION-5 section 2: Do it for me, What is urgent? (or the list while the urgent card is live), Write this up.
@@ -184,9 +187,14 @@ export function chipsFor(state: ChatState, facts: ChipFacts): readonly Chip[] {
       ids.push("show_list");
       break;
     case "end":
-      ids.push("write_up", "show_list", "check_again");
+      ids.push("write_up", "show_list", "check_again", "what_checked");
       break;
     case "nothing":
+      ids.push("show_list", "check_again", "what_checked");
+      break;
+    // DESIGN-JOURNAL section 5: after the scope answer, What's next?, the list, Check again.
+    case "scope":
+      next();
       ids.push("show_list", "check_again");
       break;
   }

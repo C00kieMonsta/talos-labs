@@ -24,7 +24,7 @@
   color: var(--fg);
 }
 
-/* Shell: the strip over the body; the sidebar and the content grid are .shell-body in base.css. */
+/* Shell: the strip over the body; the one-column content grid is .shell-body in base.css. */
 .guided-shell {
   grid-template-rows: var(--toolbar-height) minmax(0, 1fr);
 }
@@ -45,7 +45,7 @@
   margin: 0;
 }
 
-/* The Cancel icon button during a scan; the strip holds no other action. */
+/* Cancel during a scan, else the gear; the kit's .icon-button gives both their 32 px box. */
 .guided-strip-actions {
   margin-left: auto;
   display: inline-flex;

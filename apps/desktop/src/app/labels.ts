@@ -17,7 +17,6 @@ import type { ScanError } from "../scan/machine";
 import type { ConnectProvider } from "../scan/ai-connect";
 import type { ExplainerProvider } from "../settings";
 import type { RouteName } from "./router";
-import type { SidebarKey } from "../components/Sidebar";
 
 /** Shown while a section is being read. */
 export const SECTION_PROGRESS_LABELS: Readonly<Record<SectionKey, string>> = {
@@ -334,22 +333,11 @@ export const MODEL_MARK_NAMES: Readonly<Record<ExplainerProvider, string>> = {
   ollama: "a local model",
 };
 
-/** The expert sidebar row that opens the chat in the guided shell; the chat's own strings are CHAT in guided/copy.ts. */
-export const CHAT_LABEL = "Chat";
-
-/** The sidebar rows in both shells (DESIGN-ITERATION-5 section 7); the keys stay, only the words change. */
-export const NAV_LABELS: Readonly<Record<SidebarKey, string>> = {
-  checkup: "Check-up",
-  chat: "Chat",
-  overview: "Overview",
-  findings: "All checks",
-  settings: "Settings",
-};
-
 /** The strip's Back names where it leads: "Back to {label}" on the aria-label; the visible text is always "Back". */
 export const BACK_LABELS: Readonly<Record<RouteName, string>> = {
-  guided: "Check-up",
-  chat: "Chat",
+  home: "Home",
+  guided: "Home",
+  chat: "Home",
   overview: "Overview",
   findings: "All checks",
   finding: "Details",
@@ -359,6 +347,9 @@ export const BACK_LABELS: Readonly<Record<RouteName, string>> = {
   coverage: "What I watch",
   week: "Your week",
 };
+
+/** The gear's aria-label and title (DESIGN-SIMPLE section 1). */
+export const STRIP = { settings: "Settings" } as const;
 
 export type AppleAiState = "device_not_eligible" | "apple_intelligence_not_enabled" | "model_not_ready" | "helper_unavailable";
 
@@ -488,8 +479,6 @@ export const PRIVACY_NEVER_READS = [
   "What you type into macOS's own password dialog",
 ] as const;
 
-/** The sidebar row and the toolbar back label that lead to the guided check-up. */
-export const CHECKUP_LABEL = "Check-up";
 export const CHECKUP_SETTINGS = {
   title: "Check-up",
   autoScan: "Check my Mac when I open Talos Labs",

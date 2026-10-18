@@ -23,7 +23,7 @@ export function useGuidedEffects(core: Core, scan: ScanController, deps: GuidedD
   useEffect(() => {
     const phase = core.phase;
     if (!deps.settings.onboarded) {
-      if (phase.kind !== "welcome") core.setPhase({ kind: "welcome" });
+      if (phase.kind !== "first_run") core.setPhase({ kind: "first_run" });
       return;
     }
     if (state.kind === "collecting" || state.kind === "evaluating" || state.kind === "presenting") {
@@ -45,11 +45,11 @@ export function useGuidedEffects(core: Core, scan: ScanController, deps: GuidedD
     if (state.kind === "idle") {
       // A first check-up cancelled during its reveal leaves the machine idle with nothing held.
       if (wasScanning && phase.kind === "scanning") core.setPhase({ kind: "stopped", cancelled: true });
-      else if (phase.kind === "welcome") core.setPhase({ kind: "scanning" });
+      else if (phase.kind === "first_run") core.setPhase({ kind: "scanning" });
       return;
     }
     const report = state.report;
-    const fresh = phase.kind === "scanning" || phase.kind === "welcome" || phase.kind === "stopped" || phase.kind === "failed" || core.plannedReport === null;
+    const fresh = phase.kind === "scanning" || phase.kind === "first_run" || phase.kind === "stopped" || phase.kind === "failed" || core.plannedReport === null;
     if (fresh) landed(core, report);
     else if (report !== core.plannedReport) rebuilt(core, report);
   }, [core, state, deps.settings.onboarded]);

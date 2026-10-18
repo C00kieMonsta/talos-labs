@@ -47,6 +47,8 @@ export const INERT_CHAT_BRIDGE: ChatBridge = {
   leaveChat: () => undefined,
   toChat: () => undefined,
   rescan: () => undefined,
+  markPermissionAsked: () => undefined,
+  reopen: () => undefined,
   transcript: createChatStore(),
 };
 
@@ -65,7 +67,6 @@ export interface HarnessOptions {
   readonly memory?: GuidedMemory;
   readonly loadedReport?: ScanReport | null;
   readonly reducedMotion?: boolean;
-  readonly resume?: boolean;
   /** The brief side of the scan deps (the file, the AI gate, the provider); absent, no brief is ever requested. */
   readonly briefDeps?: Partial<Pick<ScanDeps, "briefs" | "ai" | "provider">>;
   readonly createExplainer?: () => Promise<ExplainerPort>;
@@ -108,7 +109,6 @@ export function renderGuided(options: HarnessOptions = {}) {
       restart: control.restart,
       reducedMotion: options.reducedMotion === true,
       windowFocused: control.focused,
-      resume: options.resume === true,
       loadedReport: () => options.loadedReport ?? null,
     };
     const guided = useGuided(scan, deps);

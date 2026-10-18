@@ -3,8 +3,9 @@ import { ICONS, SEVERITY_ICONS } from "../app/icons";
 import { ActivityList } from "../activity/ActivityList";
 import { Icon } from "../components/Icon";
 import { DailyLine, drawsDailyLine } from "../daily/DailyCard";
+import type { Route } from "../app/router";
 import { GuidedList, RowIcon } from "../guided/GuidedList";
-import { ACTIVITY, SINCE } from "../guided/copy";
+import { ACTIVITY, END, SINCE } from "../guided/copy";
 import type { ChatMessage, WalkChecklist } from "./state";
 import { openWalkRow, visibleWalkRows } from "./walk";
 
@@ -49,7 +50,7 @@ function WalkList({ checklist, onPromoteStep }: { checklist: WalkChecklist; onPr
  * The app's own voice: the daily line, headline, the urgent line, sentences, the since rows and the end groups. Authored copy only.
  * A round message (DESIGN-AGENT 2b) draws the lead, its probe rows from `activity` with the judge's reason on a grey line when `modelLines` is true, then the state line.
  */
-export function ChatApp({ message, headlineRef, onPromoteStep, activity = [], modelLines = false }: { message: App; headlineRef?: (el: HTMLHeadingElement | null) => void; onPromoteStep?: (stepId: string) => void; activity?: readonly ActivityEvent[]; modelLines?: boolean }) {
+export function ChatApp({ message, headlineRef, onPromoteStep, onNavigate, activity = [], modelLines = false }: { message: App; headlineRef?: (el: HTMLHeadingElement | null) => void; onPromoteStep?: (stepId: string) => void; /** The opening's one "Details" link, the way into the Overview (DESIGN-SIMPLE P0; P1 moves it onto the result card). */ onNavigate?: (route: Route) => void; activity?: readonly ActivityEvent[]; modelLines?: boolean }) {
   const { headline, body, urgent, rows, groups, since, reading, lead, checklist, round } = message;
   // The wait line stands until the first row; the lead once a row is on screen or the round was rated.
   const roundLead = round === null ? null : round.waiting && activity.length === 0 && round.state === null ? ACTIVITY.investigate.wait : ACTIVITY.investigate.lead;
@@ -84,6 +85,11 @@ export function ChatApp({ message, headlineRef, onPromoteStep, activity = [], mo
         </section>
       ))}
       {message.sourceLine !== null && <p className="chat-meta">{message.sourceLine}</p>}
+      {message.label === "opening" && onNavigate !== undefined && (
+        <button type="button" className="guided-link chat-details" onClick={() => onNavigate({ name: "overview" })}>
+          {END.details}
+        </button>
+      )}
     </div>
   );
 }

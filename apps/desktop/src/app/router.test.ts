@@ -6,9 +6,11 @@ import type { Route } from "./router";
 afterEach(cleanup);
 
 describe("useRouter", () => {
-  it("starts on the given route, or the overview", () => {
+  it("starts on the home; the guided and chat aliases fold to it", () => {
     expect(renderHook(() => useRouter()).result.current.route).toEqual(HOME);
-    expect(renderHook(() => useRouter({ name: "guided" })).result.current.route).toEqual({ name: "guided" });
+    expect(HOME).toEqual({ name: "home" });
+    expect(renderHook(() => useRouter({ name: "guided" })).result.current.route).toEqual({ name: "home" });
+    expect(renderHook(() => useRouter({ name: "chat" })).result.current.route).toEqual({ name: "home" });
   });
 
   it("navigate pushes, back pops, and back on the first route is a no-op", () => {
@@ -17,10 +19,10 @@ describe("useRouter", () => {
     expect(result.current.route).toEqual({ name: "settings" });
     expect(result.current.lastMove).toBe("navigate");
     act(() => result.current.back());
-    expect(result.current.route).toEqual({ name: "guided" });
+    expect(result.current.route).toEqual({ name: "home" });
     expect(result.current.lastMove).toBe("back");
     act(() => result.current.back());
-    expect(result.current.route).toEqual({ name: "guided" });
+    expect(result.current.route).toEqual({ name: "home" });
   });
 
   it("replace swaps the current route without growing the stack", () => {
@@ -30,7 +32,7 @@ describe("useRouter", () => {
     expect(result.current.route).toEqual({ name: "findings", severity: "high" });
     expect(result.current.lastMove).toBe("replace");
     act(() => result.current.back());
-    expect(result.current.route).toEqual({ name: "guided" });
+    expect(result.current.route).toEqual({ name: "home" });
   });
 
   it("the connect route carries where it was opened from and leaves with back", () => {
@@ -46,7 +48,7 @@ describe("useRouter", () => {
   });
 
   it("can open connect from every shell route and return to it", () => {
-    const origins: Route[] = [{ name: "guided" }, { name: "overview" }, { name: "chat" }, { name: "settings" }];
+    const origins: Route[] = [{ name: "home" }, { name: "overview" }, { name: "finding", ruleId: "TL-MAC-001" }, { name: "settings" }];
     for (const origin of origins) {
       const { result } = renderHook(() => useRouter(origin));
       act(() => result.current.navigate({ name: "connect", returnTo: origin }));
@@ -57,7 +59,7 @@ describe("useRouter", () => {
   });
 });
 
-describe("the sidebar rows and the strip's Back", () => {
+describe("the root reset and the strip's Back", () => {
   it("root collapses the stack to the one route", () => {
     const { result } = renderHook(() => useRouter({ name: "guided" }));
     act(() => result.current.navigate({ name: "overview" }));
@@ -71,14 +73,17 @@ describe("the sidebar rows and the strip's Back", () => {
     expect(result.current.route).toEqual({ name: "findings" });
   });
 
-  it("navigate to the current route's key is a no-op", () => {
+  it("navigate to the current route's key is a no-op, the aliases included", () => {
     const { result } = renderHook(() => useRouter({ name: "guided" }));
     act(() => result.current.navigate({ name: "guided" }));
+    expect(result.current.canGoBack).toBe(false);
+    act(() => result.current.navigate({ name: "chat" }));
+    expect(result.current.route).toEqual({ name: "home" });
     expect(result.current.canGoBack).toBe(false);
     act(() => result.current.navigate({ name: "finding", ruleId: "TL-MAC-001" }));
     act(() => result.current.navigate({ name: "finding", ruleId: "TL-MAC-001" }));
     act(() => result.current.back());
-    expect(result.current.route).toEqual({ name: "guided" });
+    expect(result.current.route).toEqual({ name: "home" });
     expect(result.current.canGoBack).toBe(false);
   });
 
@@ -107,9 +112,9 @@ describe("the sidebar rows and the strip's Back", () => {
     act(() => result.current.back());
     act(() => result.current.navigate({ name: "chat" }));
     act(() => result.current.navigate({ name: "finding", ruleId: "TL-MAC-001" }));
-    expect(result.current.previous).toEqual({ name: "chat" });
+    expect(result.current.previous).toEqual({ name: "home" });
     act(() => result.current.back());
-    expect(result.current.route).toEqual({ name: "chat" });
+    expect(result.current.route).toEqual({ name: "home" });
     act(() => result.current.back());
     expect(result.current.route).toEqual({ name: "overview" });
   });
@@ -118,9 +123,10 @@ describe("the sidebar rows and the strip's Back", () => {
     const { result } = renderHook(() => useRouter({ name: "chat" }));
     act(() => result.current.navigate({ name: "connect", returnTo: { name: "chat" } }));
     expect(result.current.canGoBack).toBe(true);
-    expect(result.current.previous).toEqual({ name: "chat" });
+    expect(result.current.route).toEqual({ name: "connect", returnTo: { name: "home" } });
+    expect(result.current.previous).toEqual({ name: "home" });
     act(() => result.current.back());
-    expect(result.current.route).toEqual({ name: "chat" });
+    expect(result.current.route).toEqual({ name: "home" });
     expect(result.current.canGoBack).toBe(false);
   });
 });
@@ -132,15 +138,15 @@ describe("the fishy route", () => {
     const route = result.current.route;
     expect(route.name).toBe("fishy");
     if (route.name === "fishy") {
-      expect(route.returnTo).toEqual({ name: "guided" });
+      expect(route.returnTo).toEqual({ name: "home" });
       expect(route.start).toBe("gate");
     }
     act(() => result.current.back());
-    expect(result.current.route).toEqual({ name: "guided" });
+    expect(result.current.route).toEqual({ name: "home" });
   });
 
   it("can open fishy from every shell route without a start", () => {
-    const origins: Route[] = [{ name: "guided" }, { name: "overview" }, { name: "chat" }, { name: "settings" }];
+    const origins: Route[] = [{ name: "home" }, { name: "overview" }, { name: "finding", ruleId: "TL-MAC-001" }, { name: "settings" }];
     for (const origin of origins) {
       const { result } = renderHook(() => useRouter(origin));
       act(() => result.current.navigate({ name: "fishy", returnTo: origin }));
@@ -148,5 +154,25 @@ describe("the fishy route", () => {
       act(() => result.current.back());
       expect(result.current.route).toEqual(origin);
     }
+  });
+});
+
+describe("the guided and chat aliases (until P2)", () => {
+  it("navigate, replace and root land on the home", () => {
+    const { result } = renderHook(() => useRouter({ name: "overview" }));
+    act(() => result.current.navigate({ name: "guided" }));
+    expect(result.current.route).toEqual({ name: "home" });
+    expect(result.current.previous).toEqual({ name: "overview" });
+    act(() => result.current.replace({ name: "chat" }));
+    expect(result.current.route).toEqual({ name: "home" });
+    act(() => result.current.root({ name: "chat" }));
+    expect(result.current.route).toEqual({ name: "home" });
+    expect(result.current.canGoBack).toBe(false);
+  });
+
+  it("a detour's returnTo folds too, through a nested detour", () => {
+    const { result } = renderHook(() => useRouter());
+    act(() => result.current.navigate({ name: "coverage", returnTo: { name: "fishy", returnTo: { name: "chat" } } }));
+    expect(result.current.route).toEqual({ name: "coverage", returnTo: { name: "fishy", returnTo: { name: "home" } } });
   });
 });

@@ -5,10 +5,11 @@ beforeEach(() => localStorage.clear());
 afterEach(() => localStorage.clear());
 
 describe("talos.continue", () => {
-  it("accepts the v0.2 bare string and both JSON kinds", () => {
+  it("accepts the v0.2 bare string, both JSON kinds, and the old guided kind as home", () => {
     expect(parseContinue("fda")).toEqual({ kind: "fda" });
     expect(parseContinue('{"kind":"fda"}')).toEqual({ kind: "fda" });
-    expect(parseContinue('{"kind":"guided"}')).toEqual({ kind: "guided" });
+    expect(parseContinue('{"kind":"home"}')).toEqual({ kind: "home" });
+    expect(parseContinue('{"kind":"guided"}')).toEqual({ kind: "home" });
     expect(parseContinue(null)).toBeNull();
     expect(parseContinue("nonsense")).toBeNull();
     expect(parseContinue('{"kind":"other"}')).toBeNull();
@@ -16,9 +17,9 @@ describe("talos.continue", () => {
   });
 
   it("reads and clears the note", () => {
-    writeContinue({ kind: "guided" });
-    expect(localStorage.getItem(CONTINUE_KEY)).toBe('{"kind":"guided"}');
-    expect(readContinue()).toEqual({ kind: "guided" });
+    writeContinue({ kind: "home" });
+    expect(localStorage.getItem(CONTINUE_KEY)).toBe('{"kind":"home"}');
+    expect(readContinue()).toEqual({ kind: "home" });
     expect(localStorage.getItem(CONTINUE_KEY)).toBeNull();
     expect(readContinue()).toBeNull();
   });

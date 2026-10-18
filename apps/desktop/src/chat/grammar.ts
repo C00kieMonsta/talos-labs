@@ -13,7 +13,9 @@ export type GrammarMatch =
   | { readonly kind: "investigate"; readonly ruleId: RuleId | null }
   | { readonly kind: "close_watch" }
   /** The later forms: the newest card's rule when allowed.snooze lists it, else null (the app's own line). */
-  | { readonly kind: "snooze"; readonly ruleId: RuleId | null };
+  | { readonly kind: "snooze"; readonly ruleId: RuleId | null }
+  /** The journal's coverage question (DESIGN-JOURNAL section 5): the "What did you check?" chip at zero calls. */
+  | { readonly kind: "what_checked" };
 
 export interface GrammarContext {
   /** The plan's undone and later ids: what a reminder may name. */
@@ -38,6 +40,13 @@ const WRITE_UP = [new RegExp(`^(?:write|type|put) (?:this|it) up(?: for .+)?${EN
 const LOOK_BARE = new RegExp(`^(?:look into (?:this|it|that)|look closer(?: at (?:this|it|that))?|check (?:this|that|it) again|dig into (?:this|it|that))${END}`, "i");
 const LOOK_PHRASE = new RegExp(`^(?:look into|look closer at|dig into) (.+?)(?: again)?${END}`, "i");
 const CLOSER = new RegExp(`^(?:watch|check) (?:this |it )?(?:closer|more often)(?: for an hour)?${END}`, "i");
+/** The four coverage forms of DESIGN-JOURNAL section 5, checked first since "check it again" is the recheck's. */
+const WHAT_CHECKED = [
+  /^what (did|do|have) you (check|checked|look(ed)? at|read|see|watch)( today| so far| this week)?\??$/i,
+  /^what (can'?t|cannot|don'?t) you see\??$/i,
+  /^how (much|far) (do|did|can) you (see|check|look)\??$/i,
+  /^(show|tell) me (what|everything) you (checked|did|looked at)\??$/i,
+];
 
 function whenOf(word: string): RemindWhen {
   return word.toLowerCase() === "tomorrow" ? "tomorrow" : "sunday";
@@ -51,7 +60,9 @@ function resolve(phrase: string | undefined, candidates: readonly RuleId[], fall
 
 /** The intent the typed text stands for, or null when no grammar matches or the phrase names nothing. */
 export function grammarMatch(text: string, context: GrammarContext): GrammarMatch | null {
-  const trimmed = text.trim();
+  // A curly apostrophe from the Mac's smart quotes reads as the plain one.
+  const trimmed = text.trim().replace(/[\u2018\u2019]/g, "'");
+  if (WHAT_CHECKED.some((p) => p.test(trimmed))) return { kind: "what_checked" };
   if (LATER.test(trimmed)) {
     const newest = context.newestRuleId;
     return { kind: "snooze", ruleId: newest !== null && context.snoozable.includes(newest) ? newest : null };

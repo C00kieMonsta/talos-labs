@@ -154,6 +154,8 @@ export const ICONS = {
   clock: WatchIcon,
   watch: WatchIcon,
   rescan: UpdatesIcon,
+  /** The strip's gear (DESIGN-SIMPLE section 1). */
+  settings: SettingsIcon,
   checkup: CheckUpIcon,
   brand: CheckUpIcon,
   mac: MacIcon,

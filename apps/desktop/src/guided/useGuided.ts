@@ -5,7 +5,6 @@ import type { ScanController } from "../scan/useScan";
 import { usePermissionFlow } from "../scan/useCapabilityPoll";
 import { initialPermissionState } from "../components/PermissionCard";
 import type { Core } from "./core";
-import { currentStep } from "./core";
 import * as act from "./actions";
 import { buildChatBridge, stepDone } from "./chat-bridge";
 import { useGuidedEffects } from "./effects";
@@ -23,8 +22,8 @@ function sameKeys(a: Readonly<Record<string, unknown>>, b: Readonly<Record<strin
 
 /** The guided controller: phase transitions, memory writes and timers on top of the scan machine. */
 export function useGuided(scan: ScanController, deps: GuidedDeps): GuidedController {
-  // With the automatic check-up off, the guide waits on its "Ready when you are." screen instead of a spinner.
-  const [phase, setPhaseState] = useState<GuidedPhase>(() => (!deps.settings.onboarded ? { kind: "welcome" } : deps.settings.guided.autoScan ? { kind: "scanning" } : { kind: "stopped" }));
+  // Before the first press the home is one sentence and one button; from then on the launch check-up starts on every open (DESIGN-SIMPLE section 1).
+  const [phase, setPhaseState] = useState<GuidedPhase>(() => (!deps.settings.onboarded ? { kind: "first_run" } : { kind: "scanning" }));
   const coreRef = useRef<Core | null>(null);
   if (coreRef.current === null) {
     const core: Core = {
@@ -42,7 +41,6 @@ export function useGuided(scan: ScanController, deps: GuidedDeps): GuidedControl
       batchFailures: 0,
       watchSeen: false,
       paywallMoved: false,
-      resume: deps.resume === true,
       checking: false,
       inScan: false,
       setPhase: (next) => {
@@ -113,25 +111,8 @@ export function useGuided(scan: ScanController, deps: GuidedDeps): GuidedControl
 
   useGuidedEffects(core, scan, deps, flow.state, bump);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Enter" || core.phase.kind !== "step") return;
-      const target = event.target;
-      if (target instanceof HTMLElement && target.closest("button, a, input, textarea, select, summary") !== null) return;
-      if (currentStep(core) === null || core.phase.state.kind !== "idle") return;
-      primary();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [core, primary]);
-
-  const progress = useMemo(() => {
-    if (phase.kind === "step") return { done: phase.index, of: Math.max(core.ofFloor, phase.plan.steps.length) };
-    if (phase.kind === "end") return { done: phase.plan.steps.length, of: Math.max(core.ofFloor, phase.plan.steps.length) };
-    if (phase.kind === "plan" || phase.kind === "since") return { done: 0, of: phase.plan.steps.length };
-    if (phase.kind === "chat") return { done: chat.doneStepIds.length, of: Math.max(core.ofFloor, phase.plan.steps.length) };
-    return { done: 0, of: 0 };
-  }, [phase, core, chat]);
+  // The walk-through's progress line is unreachable since P0; the chat's count is kept for the step screens until P2 deletes them.
+  const progress = useMemo(() => (phase.kind === "chat" ? { done: chat.doneStepIds.length, of: Math.max(core.ofFloor, phase.plan.steps.length) } : { done: 0, of: 0 }), [phase, core, chat]);
 
   return useMemo<GuidedController>(
     () => ({

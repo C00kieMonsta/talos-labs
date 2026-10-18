@@ -1443,7 +1443,7 @@ Only a real Mac can verify: the owner's moment itself on Claude, a long explanat
 
 ## Journal, chat side (Session B, chat lane, 2026-10-18)
 
-DESIGN-JOURNAL section 5 as built on this tree: the chip "What did you check?" (`what_checked`, third in the nothing row and the opening with nothing undone, fourth after the end message, its own `scope` row), the four typed coverage forms in `chat/grammar.ts`, `chat/scope-lines.ts` with `scopeLines(doc, { watchOn })` and `scopeEmpty(doc)`, `chat/ChatScope.tsx`, the `JOURNAL` copy block, the `.chat-scope` region in `styles/chat.css`, `useChat`'s `scopeRef` gated on `settings.explainer.provider !== "apple"`, and the four `chat-scope-*` shots. Read on a static demo build on port 1570, light and dark, 1100x760 and 900x600, through a throwaway runner over `walkChat` (the six shots `chat-opening-nothing`, `chat-end`, `chat-scope`, `chat-scope-empty`, `chat-scope-typed`, `chat-scope-watch-off`; the runner was deleted). Two readings changed the shots: the demo asks for its readings on landing and the log keeps those calls, so the week base reads "Your AI was asked 33 times: 24 by the watch, 9 in the chat." and the harness pins the sum, not the seed's 31; `chat-scope-empty` runs on the hardened fixture with `daily_reading=1`, so no reading call lands and the empty seed stays empty.
+DESIGN-JOURNAL section 5 as built on this tree: the chip "What did you check?" (`what_checked`, third in the nothing row and the opening with nothing undone, fourth after the end message, its own `scope` row), the four typed coverage forms in `chat/grammar.ts`, `chat/scope-lines.ts` with `scopeLines(doc, { watchOn })` and `scopeEmpty(doc)`, `chat/ChatScope.tsx`, the `JOURNAL` copy block, the `.chat-scope` region in `styles/chat.css`, `useChat`'s `scopeRef` gated on `settings.explainer.provider !== "apple"`, and the four `chat-scope-*` shots. Read on a static demo build on port 1570, light and dark, 1100x760 and 900x600, through a throwaway runner over `walkChat` (the six shots `chat-opening-nothing`, `chat-end`, `chat-scope`, `chat-scope-empty`, `chat-scope-typed`, `chat-scope-watch-off`; the runner was deleted). Two readings changed the shots: the demo asks for its readings on landing and the log keeps those calls, so the week base reads "Your AI was asked 33 times: 24 by the watch, 7 in the chat, 2 about the check-up." and the harness pins the watch and chat figures and the sum; `chat-scope-empty` runs on the hardened fixture with `daily_reading=1`, so no reading call lands and the empty seed stays empty. The review pass after the first walk changed four lines against section 5's copy table: the calls line splits the check-up readings and explanations out of the chat figure, the fixes line counts only fixes that held and adds "Fix attempts that did not hold: {n}." (the week seed reads 1 and 2, not the sample's 3), the watch-off line keeps the past cycles ("The menu bar watch is off now. It ran ...") and reads the short off line only when none ran, and the browsers area is "Browser add-ons" as the gap sentence names it. Open for the owner: a cleared log reads the same empty line as a fresh install ("I haven't kept a log yet"); a second string keyed on `doc.window.cleared` would be truer.
 
 | Command | Result |
 |---|---|
@@ -1459,8 +1459,8 @@ Integration run (2026-10-18, static demo build on port 1571, both lanes reconcil
 
 | Command | Result |
 |---|---|
-| `pnpm -r typecheck` | the chat lane's files clean (app and qa tsconfigs); the remaining errors sit in the other session's in-flight files only (`packages/core/test/journal/seed.ts` and `apps/desktop/src/adapters/demo-journal-seed.ts`, the new `grade` field on `notification_shown`) |
-| `pnpm -r test` | core 1059 of 1063, desktop 1613 of 1672 at the time of the run; every failing file is the other session's (`src/watch/**`, `demo-watch.test.ts`, `App.test.ts`, `shell.test.ts`, `screens.test.ts`, core `test/journal/scope.test.ts` and `test/watch/*`); `vitest run src/chat src/guided/copy.test.ts` green on the final tree |
+| `pnpm -r typecheck` | exit 0 on the final tree (core, app and qa tsconfigs); earlier runs during the other session's watch refactor failed in its files only, never in the chat lane's |
+| `pnpm -r test` | exit 0 on the final tree: core 93 files, 1063 tests; desktop 138 files, 1641 tests; an earlier run mid-refactor failed only in the other session's files (`src/watch/**`, `demo-watch.test.ts`, `App.test.ts`, `shell.test.ts`, `screens.test.ts`, core `test/journal/scope.test.ts` and `test/watch/*`), never in the chat lane's |
 | `pnpm exec tsx qa/snap.ts --port 1571 --out qa/screenshots/journal-chat --only chat` | exit 0, 381 shots; the four `chat-scope-*` shots read against DESIGN-JOURNAL section 5 in both schemes and sizes: the lead, the lines, the five bullets, the hint, "Open Settings", the three-chip row; the empty line alone; the watch-off line in place of the count line |
 | `pnpm exec tsx qa/axe.ts --port 1571 --only chat` | exit 0, 0 violations |
 
@@ -1478,3 +1478,22 @@ What is in: notifications graded by threat (nothing on calm; one quiet notificat
 
 Left for a real Mac: the quiet banner and its tap landing on the chat's watch card (the card is the chat side's P3 half); the login item written by the watch switch on a signed build; the window heights at 320 px with the judge's sentence.
 
+
+## The journal in the chat (2026-10-18, late evening)
+
+The chat side of docs/DESIGN-JOURNAL.md section 5 landed (TASKS row 39): the "What did you check?" chip with its zero-call app answer built by `scopeLines(doc)` from the scope document, the four typed forms (curly apostrophes normalised), `ChatScope.tsx` for the `scope` label, the `JOURNAL` copy block, and the scope document in the remote chat context only (`ExplainerContext.scope`, capped at 3 000 characters, stripped from every on-device prompt and from the explain, prioritise, ask and checkup tasks; the canary test proves a journal line with an injection string never reaches the context).
+
+Review fixes applied in the same pass: the fixes line counts attempts that held and names the ones that did not; the calls line splits the watch, the chat and the check-up readings; the watch-off line follows the live switch and reports the cycles already journaled; the empty-journal answer is announced; `readScope()` failures fall back to the empty line; the two time-dependent tests run in local time so every zone passes.
+
+| check | result |
+|---|---|
+| pnpm -r typecheck | pass |
+| pnpm -r test | core 93 files, 1 063 tests; desktop 138 files, 1 642 tests |
+| cargo test, clippy, fmt (target-check) | 580 passed, 11 ignored; clean; clean |
+| pnpm --filter @talos/desktop build | pass |
+| qa/snap.ts --only chat (port 1571, integration run) | 381 shots, exit 0 |
+| qa/axe.ts --only chat | 0 violations |
+| scripts/contrast.ts | all pairs pass |
+| whole walk, motion, WebKit | not re-run in this pass (the final-check agent was cut at 218 shots); the Simplification P0 pass below walks the whole tree |
+
+Shots: `apps/desktop/qa/screenshots/journal-chat` (the chat walk) and `journal-chat-fix` (the fix pass's captures). Only a real Mac can verify a scope built from a real journal over days, the model answering a coverage question on ChatGPT and Claude with the scope in the context, and the Apple provider sending none.

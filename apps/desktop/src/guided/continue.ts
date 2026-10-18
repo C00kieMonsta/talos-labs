@@ -1,8 +1,8 @@
-/** The relaunch note left in localStorage before a permission grant or a guided reopen. */
+/** The relaunch note left in localStorage before a permission grant or a reopen from the home. */
 
 export const CONTINUE_KEY = "talos.continue";
 
-export type ContinuePayload = { readonly kind: "fda" } | { readonly kind: "guided" };
+export type ContinuePayload = { readonly kind: "fda" } | { readonly kind: "home" };
 
 function storage(): Storage | null {
   try {
@@ -20,7 +20,9 @@ export function parseContinue(raw: string | null): ContinuePayload | null {
     const value: unknown = JSON.parse(raw);
     if (typeof value !== "object" || value === null || !("kind" in value)) return null;
     const kind = (value as { kind: unknown }).kind;
-    return kind === "fda" || kind === "guided" ? { kind } : null;
+    // The v0.3 kind "guided" is accepted as "home" for one version.
+    if (kind === "guided") return { kind: "home" };
+    return kind === "fda" || kind === "home" ? { kind } : null;
   } catch {
     return null;
   }

@@ -10,6 +10,7 @@ import { ChatModel } from "./ChatModel";
 import { ChatNotice } from "./ChatNotice";
 import { ChatPerson } from "./ChatPerson";
 import { ChatRow } from "./ChatRow";
+import { ChatScope } from "./ChatScope";
 import type { ActivityExtras, ChatHandlers } from "./handlers";
 import type { ChatMessage } from "./state";
 
@@ -78,8 +79,10 @@ export function ChatTranscript({ messages, handlers, extras, logRef, headlineRef
               {exchange.messages.map((m) => {
                 switch (m.kind) {
                   case "app":
+                    // The scope answer has its own lines and link (DESIGN-JOURNAL section 5).
+                    if (m.label === "scope" && m.scope !== undefined && m.scope !== null) return <ChatScope key={m.id} message={m} headlineRef={(el) => headlineRef(m.id, el)} onNavigate={handlers.navigate} />;
                     // A round's rows are keyed by its roundId, a card's by the card id.
-                    return <ChatApp key={m.id} message={m} headlineRef={(el) => headlineRef(m.id, el)} onPromoteStep={handlers.promoteStep} activity={m.round === null ? [] : (extras[m.round.roundId] ?? [])} modelLines={modelLines} />;
+                    return <ChatApp key={m.id} message={m} headlineRef={(el) => headlineRef(m.id, el)} onPromoteStep={handlers.promoteStep} onNavigate={handlers.navigate} activity={m.round === null ? [] : (extras[m.round.roundId] ?? [])} modelLines={modelLines} />;
                   case "person":
                     return <ChatPerson key={m.id} message={m} onResend={handlers.send} />;
                   case "model":
