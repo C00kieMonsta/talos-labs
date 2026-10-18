@@ -10,7 +10,7 @@ use zeroize::Zeroizing;
 use super::catalog::{
     Arg, Choice, FixSpec, Precondition, Privilege, Secret, spec_for, watch_spec_for,
 };
-use super::plan::{Bound, Plan, Running};
+use super::plan::{Bound, Plan, Running, gui_domain};
 use super::{FixChoice, FixError, FixOutcome, inputs, privileged, pty};
 use crate::state::SshKey;
 
@@ -140,13 +140,6 @@ pub(crate) fn bind_plist(
         }
     }
     Err(FixError::InvalidChoice)
-}
-
-/// `gui/<uid>` for the current user; `Arg::GuiService` appends its fixed label to it.
-fn gui_domain() -> String {
-    // SAFETY: getuid has no preconditions and cannot fail.
-    let uid = unsafe { libc::getuid() };
-    format!("gui/{uid}")
 }
 
 fn bind(spec: &FixSpec, choice: &FixChoice) -> Result<Bound, FixError> {

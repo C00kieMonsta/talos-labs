@@ -38,6 +38,6 @@ export interface ChatIntent {
   readonly signalId?: SignalId | null;
   /** remind_rule only; the validator emits null on every other kind. */
   readonly when?: RemindWhen | null;
-  /** fix_recipe only: the validated ids, each in allowed.batch or allowed.fix; absent on every other kind. */
+  /** fix_recipe only: the validated ids, each in allowed.batch or allowed.fix, at least one in allowed.batch; absent on every other kind. Only buildRecipe(...).run may reach fix_preview_batch, never this list. */
   readonly ruleIds?: readonly RuleId[] | null;
 }

@@ -31,6 +31,13 @@ pub struct Bound {
     pub gui_domain: Option<String>,
 }
 
+/// `gui/<uid>` for the current user; `Arg::GuiService` appends its fixed label to it.
+pub fn gui_domain() -> String {
+    // SAFETY: getuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    format!("gui/{uid}")
+}
+
 impl Bound {
     /// The argument tokens of a step, with slots filled. `key` picks the path for per-key steps.
     pub fn args(&self, step: &Step, key: Option<&PathBuf>) -> Vec<String> {
@@ -58,7 +65,7 @@ impl Bound {
                 Arg::GuiDomain => out.push(self.gui_domain.clone().unwrap_or_default()),
                 Arg::GuiService(label) => out.push(format!(
                     "{}/{label}",
-                    self.gui_domain.clone().unwrap_or_default()
+                    self.gui_domain.clone().unwrap_or_else(gui_domain)
                 )),
                 Arg::PlistPath => out.push(
                     self.plist_path

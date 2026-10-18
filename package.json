@@ -13,6 +13,7 @@
     "lint": "pnpm -r lint",
     "desktop": "pnpm --filter @talos/desktop tauri dev",
     "desktop:build": "pnpm --filter @talos/desktop tauri build",
+    "desktop:app": "pnpm --filter @talos/desktop desktop:app",
     "scan": "tsx scripts/scan-cli.ts",
     "sidecar:build": "pnpm --filter @talos/desktop sidecar:build"
   },

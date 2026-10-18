@@ -178,20 +178,26 @@ describe("validateChat fix_recipe (DESIGN-ITERATION-5 section 8)", () => {
     const high = allowedFor(DEV, true, WATCH_AGENT_PORTS_READY, { ...PROFILE, technical: "high" });
     expect(high.allowed.fix).toEqual(["TL-MAC-022", "TL-MAC-029"]);
     expect(intentsOf([recipe(["TL-MAC-022", "TL-MAC-029", "TL-MAC-002"])], high.allowed)).toEqual([{ kind: "fix_recipe", ruleId: null, ...N, ruleIds: ["TL-MAC-022", "TL-MAC-029", "TL-MAC-002"] }]);
-    // Under the low profile 029 is a technical row in no list, so it drops.
-    expect(intentsOf([recipe(["TL-MAC-029", "TL-MAC-022"])])).toEqual([{ kind: "fix_recipe", ruleId: null, ...N, ruleIds: ["TL-MAC-022"] }]);
+    // Under the low profile 029 is a technical row in no list, so it drops; 022 alone has nothing to run, so the recipe drops.
+    expect(intentsOf([recipe(["TL-MAC-029", "TL-MAC-022", "TL-MAC-002"])])).toEqual([{ kind: "fix_recipe", ruleId: null, ...N, ruleIds: ["TL-MAC-022", "TL-MAC-002"] }]);
+    expect(intentsOf([recipe(["TL-MAC-029", "TL-MAC-022"])])).toEqual([]);
   });
 
-  it("a choice-free single fix id (the unlicensed dev machine's 002) joins the recipe", () => {
+  it("a recipe with no id in allowed.batch drops, so the unlicensed dev machine's single 002 keeps its own fix_rule card", () => {
     expect(FREE.allowed.batch).toEqual([]);
     expect(FREE.allowed.fix).toEqual(["TL-MAC-002"]);
-    expect(intentsOf([recipe(["TL-MAC-002"])], FREE.allowed, FREE.locked)).toEqual([{ kind: "fix_recipe", ruleId: null, ...N, ruleIds: ["TL-MAC-002"] }]);
+    expect(intentsOf([recipe(["TL-MAC-002"])], FREE.allowed, FREE.locked)).toEqual([]);
+    expect(intentsOf([{ kind: "fix_rule", ruleId: "TL-MAC-002" }, recipe(["TL-MAC-002"])], FREE.allowed, FREE.locked)).toEqual([{ kind: "fix_rule", ruleId: "TL-MAC-002", ...N }]);
+    // Licensed: 022 alone is a later entry with nothing to run, so the recipe drops and the fix_rule stays.
+    expect(intentsOf([{ kind: "fix_rule", ruleId: "TL-MAC-022" }, recipe(["TL-MAC-022"])])).toEqual([{ kind: "fix_rule", ruleId: "TL-MAC-022", ...N }]);
   });
 
   it("moves locked ids into locked and keeps the rest; a recipe of locked ids alone drops", () => {
     const result = validateChat({ ...good, intents: [recipe(["TL-MAC-003", "TL-MAC-022", "TL-MAC-002", "TL-MAC-003"])] }, DEV, FREE.allowed, FREE.locked);
-    expect(result.ok && result.value.intents).toEqual([{ kind: "fix_recipe", ruleId: null, ...N, ruleIds: ["TL-MAC-002"] }]);
+    expect(result.ok && result.value.intents).toEqual([]);
     expect(result.ok && result.value.locked).toEqual(["TL-MAC-003", "TL-MAC-022"]);
+    const licensed = validateChat({ ...good, intents: [recipe(["TL-MAC-003", "TL-MAC-022", "TL-MAC-002", "TL-MAC-003"])] }, DEV, LICENSED.allowed, LICENSED.locked);
+    expect(licensed.ok && licensed.value.intents).toEqual([{ kind: "fix_recipe", ruleId: null, ...N, ruleIds: ["TL-MAC-003", "TL-MAC-022", "TL-MAC-002"] }]);
     const onlyLocked = validateChat({ ...good, intents: [recipe(["TL-MAC-003", "TL-MAC-011"])] }, DEV, FREE.allowed, FREE.locked);
     expect(onlyLocked.ok && onlyLocked.value.intents).toEqual([]);
     expect(onlyLocked.ok && onlyLocked.value.locked).toEqual(["TL-MAC-003", "TL-MAC-011"]);
@@ -226,8 +232,12 @@ describe("validateChat fix_recipe (DESIGN-ITERATION-5 section 8)", () => {
       { kind: "fix_recipe", ruleId: null, ...N, ruleIds: ["TL-MAC-002", "TL-MAC-003"] },
       { kind: "fix_rule", ruleId: "TL-MAC-022", ...N },
     ]);
+    // 022 is a later entry the recipe cannot run, so its own card stays beside the recipe.
     const withFix = [{ kind: "fix_rule", ruleId: "TL-MAC-022" }, recipe(["TL-MAC-022", "TL-MAC-003"])];
-    expect(intentsOf(withFix)).toEqual([{ kind: "fix_recipe", ruleId: null, ...N, ruleIds: ["TL-MAC-022", "TL-MAC-003"] }]);
+    expect(intentsOf(withFix)).toEqual([
+      { kind: "fix_rule", ruleId: "TL-MAC-022", ...N },
+      { kind: "fix_recipe", ruleId: null, ...N, ruleIds: ["TL-MAC-022", "TL-MAC-003"] },
+    ]);
     // A dropped recipe leaves the batch rule as it was: the batch owns allowed.batch.
     const noRecipe = [{ kind: "fix_rule", ruleId: "TL-MAC-002" }, recipe(["TL-MAC-999"]), { kind: "fix_batch", ruleId: null }, { kind: "fix_rule", ruleId: "TL-MAC-022" }];
     expect(intentsOf(noRecipe)).toEqual([

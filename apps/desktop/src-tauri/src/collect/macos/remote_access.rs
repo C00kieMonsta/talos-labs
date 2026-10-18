@@ -26,7 +26,7 @@ pub const REMOTE_MANAGEMENT_FILE: &str =
     "/Library/Application Support/Apple/Remote Desktop/RemoteManagement.launchd";
 /// Internet Sharing: `Enabled` under the `NAT` dictionary; the domain is absent until it was ever used.
 pub const NAT_DOMAIN: &str = "/Library/Preferences/SystemConfiguration/com.apple.nat";
-/// Internet Sharing's daemon, read with `launchctl print system/<label>`.
+/// Internet Sharing's daemon, read with `launchctl print system/<label>`; loaded at every boot, running only while a share is on.
 pub const NETWORK_SHARING_LABEL: &str = "com.apple.NetworkSharing";
 pub const SHARINGD_DOMAIN: &str = "com.apple.sharingd";
 pub const DISCOVERABLE_MODE_KEY: &str = "DiscoverableMode";
@@ -123,15 +123,21 @@ fn nat_enabled(text: &str) -> Option<bool> {
     None
 }
 
-/// `launchctl print system/<label>`: a service block gives true; "Could not find service" gives
-/// false; anything else (a tool failure, an empty dump) gives None.
+/// `launchctl print system/<label>`: `state = running` gives true; `state = not running` or
+/// "Could not find service" gives false; anything else (a tool failure, an empty dump, another
+/// state word) gives None. macOS bootstraps this daemon at every boot, so a service block alone
+/// never means a share is on.
 pub fn parse_launchctl_print(stdout: &str, stderr: &str, exit_code: Option<i32>) -> Option<bool> {
-    let loaded = stdout
-        .lines()
-        .map(str::trim)
-        .any(|line| line.starts_with("state = ") || line.ends_with(" = {"));
-    if exit_code == Some(0) && loaded {
-        return Some(true);
+    if exit_code == Some(0) {
+        let state = stdout
+            .lines()
+            .map(str::trim)
+            .find_map(|line| line.strip_prefix("state = "));
+        return match state {
+            Some("running") => Some(true),
+            Some("not running") => Some(false),
+            _ => None,
+        };
     }
     if exit_code.is_some_and(|code| code != 0) && stderr.contains("Could not find service") {
         return Some(false);
@@ -299,18 +305,27 @@ mod tests {
     }
 
     #[test]
-    fn launchctl_print_reads_loaded_missing_and_junk() {
-        let loaded = "system/com.apple.NetworkSharing = {\n\tactive count = 0\n\tpath = /System/Library/LaunchDaemons/com.apple.NetworkSharing.plist\n\tstate = not running\n\n\tprogram = /usr/libexec/InternetSharing\n}\n";
-        assert_eq!(parse_launchctl_print(loaded, "", Some(0)), Some(true));
+    fn launchctl_print_reads_running_idle_missing_and_junk() {
+        // Captured on macOS 27.0.1 with Internet Sharing off: the daemon is bootstrapped at boot on every Mac.
+        let idle = "system/com.apple.NetworkSharing = {\n\tactive count = 0\n\tpath = /System/Library/LaunchDaemons/com.apple.NetworkSharing.plist\n\ttype = LaunchDaemon\n\tstate = not running\n\n\tprogram = /usr/libexec/InternetSharing\n}\n";
+        assert_eq!(
+            parse_launchctl_print(idle, "", Some(0)),
+            Some(false),
+            "bootstrapped but idle is not a running share"
+        );
+        let running = idle.replace("state = not running", "state = running");
+        assert_eq!(parse_launchctl_print(&running, "", Some(0)), Some(true));
         let missing = "Could not find service \"com.apple.NetworkSharing\" in domain for system\n";
         assert_eq!(parse_launchctl_print("", missing, Some(113)), Some(false));
         assert_eq!(parse_launchctl_print("", "", Some(0)), None, "empty dump");
-        assert_eq!(parse_launchctl_print("", "Bad request.\n", Some(1)), None);
+        let odd = idle.replace("state = not running", "state = spawn scheduled");
         assert_eq!(
-            parse_launchctl_print(loaded, "", None),
+            parse_launchctl_print(&odd, "", Some(0)),
             None,
-            "no exit code"
+            "another state word"
         );
+        assert_eq!(parse_launchctl_print("", "Bad request.\n", Some(1)), None);
+        assert_eq!(parse_launchctl_print(idle, "", None), None, "no exit code");
     }
 
     #[test]

@@ -74,10 +74,12 @@ export function runningLabel(phase: "waiting_for_password" | "running" | "rechec
   return `Running (${step} of ${of})`;
 }
 
+/** The sheet's done line; 029 and 032 say what changed rather than the title, which the fix goes past. */
 export function doneLabel(ruleId: string, title: string, points: number): string {
-  if (ruleId === "TL-MAC-029") return "Done. Your key is protected.";
+  if (ruleId === "TL-MAC-029") return "Done. The key has a passphrase.";
+  if (ruleId === "TL-MAC-032") return "Done. AirDrop is off, so nobody can send you files.";
   return points > 0 ? `Done. ${title}. +${points} points.` : `Done. ${title}.`;
 }
 
-/** Under the Step 1 line of TL-MAC-029 when a .pem key is among the evidence. */
-export const PEM_NOTE = "Older .pem keys need -m PEM on the Step 1 line.";
+/** Under the Step 1 line of TL-MAC-029 that was filled from a .pem key. */
+export const PEM_NOTE = "This line keeps the .pem format so other tools can still read the key.";

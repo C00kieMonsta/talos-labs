@@ -195,7 +195,6 @@ export function FindingDetail({ ruleId }: { ruleId: RuleId }) {
         ) : (
           <FixCard
             finding={finding ?? { ...view, status: view.status === "review" ? "review" : "fail" }}
-            developer={settings.developer}
             fixing={fixing}
             watching={watching}
             busy={busy || !live}

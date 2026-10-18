@@ -22,19 +22,15 @@ const BASE: Fix = {
 
 const KEY: Evidence = { key: "keyPath", label: "Key", value: { kind: "path", value: "/Users/a/.ssh/id_ed25519" } };
 
-const DEV = { enabled: true, showPlanExpanded: true };
-const NO_DEV = { ...DEV, enabled: false };
-
 function finding(fix: Fix, evidence: readonly Evidence[], points: number) {
   const status = "fail" as const;
   return { ruleId: "TL-MAC-001" as const, title: "Your firewall is on", headline: "Firewall is off", severity: "high" as const, category: "network" as const, cis: null, requires: ["firewall" as const], status, evidence, unknownReason: null, points, explanation: "x", fix, guided: { headline: "Firewall is off", why: "It matters.", verb: "Turn it on", done: "Done. Firewall on.", where: null } };
 }
 
 // The card now takes a whole finding; this keeps the old test shape.
-function card(fix: Fix, evidence: readonly Evidence[], points: number, developerMode: boolean) {
+function card(fix: Fix, evidence: readonly Evidence[], points: number) {
   return {
     finding: finding(fix, evidence, points),
-    developer: developerMode ? DEV : NO_DEV,
     fixing: null,
     watching: null,
     onApply: vi.fn(),
@@ -68,7 +64,7 @@ describe("codeLinesByStep", () => {
     expect(rest.length).toBe(1);
   });
 
-  it("captions the Step 1 lines with the PEM note only when a .pem key is in the evidence", () => {
+  it("captions only the Step 1 line filled from a .pem key with the PEM note", () => {
     const pem: Evidence = { key: "pemKeyPath", label: "Key (PEM)", value: { kind: "path", value: "/Users/a/.ssh/aws.pem" } };
     const fix: Fix = {
       ...BASE,
@@ -80,7 +76,7 @@ describe("codeLinesByStep", () => {
       ],
     };
     const both = codeLinesByStep(finding(fix, [KEY, pem], 1));
-    expect(both.byStep.get(1)?.map((line) => line.caption)).toEqual([PEM_NOTE, PEM_NOTE]);
+    expect(both.byStep.get(1)?.map((line) => line.caption)).toEqual([undefined, PEM_NOTE]);
     expect(both.byStep.get(3)?.map((line) => line.caption)).toEqual([undefined]);
     const one = codeLinesByStep(finding(fix, [KEY], 1));
     expect(one.byStep.get(1)?.map((line) => line.caption)).toEqual([undefined]);
@@ -89,7 +85,7 @@ describe("codeLinesByStep", () => {
 
 describe("FixCard", () => {
   it("renders the steps and no block when a fix has no commands, Developer mode off", () => {
-    render(createElement(FixCard, card({ ...BASE, commands: [] }, [], 8, false)));
+    render(createElement(FixCard, card({ ...BASE, commands: [] }, [], 8)));
     expect(document.querySelector("figure.code-block")).toBeNull();
     expect(screen.queryByText(TERMINAL_LABEL)).toBeNull();
     expect(screen.getByText("Switch it on.")).toBeTruthy();
@@ -97,7 +93,7 @@ describe("FixCard", () => {
   });
 
   it("shows the filled line in a block without Developer mode, with a Copy button", () => {
-    render(createElement(FixCard, card(TERMINAL_ONLY, [KEY], 2, false)));
+    render(createElement(FixCard, card(TERMINAL_ONLY, [KEY], 2)));
     expect(document.querySelector("figure.code-block pre > code.code-line")?.textContent).toBe("chmod 600 /Users/a/.ssh/id_ed25519");
     expect(screen.getByRole("button", { name: "Copy command 1" })).toBeTruthy();
     expect(document.body.textContent).not.toContain("Developer mode");
@@ -109,7 +105,7 @@ describe("FixCard", () => {
       commands: [{ ...BASE.commands[0]!, step: 2 }, { program: "ls", args: ["-la"], needsAdmin: false, interactive: false, appliesTo: null }],
       apply: { kind: "manual", watch: [], watchEvery: 3, reveal: null },
     };
-    render(createElement(FixCard, card(fix, [], 8, false)));
+    render(createElement(FixCard, card(fix, [], 8)));
     const items = document.querySelectorAll(".fix-steps ol > li");
     expect(items.length).toBe(2);
     expect(items[0]!.querySelector("figure.code-block")).toBeNull();
@@ -125,13 +121,13 @@ describe("FixCard", () => {
 
   it("gives each line of a block its own numbered Copy button", () => {
     const two: Fix = { ...BASE, commands: [...BASE.commands, { program: "ls", args: ["-la"], needsAdmin: false, interactive: false, appliesTo: null }] };
-    render(createElement(FixCard, card(two, [], 8, false)));
+    render(createElement(FixCard, card(two, [], 8)));
     expect(screen.getByRole("button", { name: "Copy command 1" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy command 2" })).toBeTruthy();
   });
 
   it("folds the manual route of an in-app fix under one line named by the app it starts in", () => {
-    render(createElement(FixCard, card(BASE, [], 8, false)));
+    render(createElement(FixCard, card(BASE, [], 8)));
     const details = document.querySelector("details.fix-manual") as HTMLDetailsElement;
     expect(details.open).toBe(false);
     expect(details.querySelector("summary")?.textContent).toBe("Do it in System Settings instead");
@@ -141,14 +137,14 @@ describe("FixCard", () => {
     expect(screen.queryByText("In System Settings")).toBeNull();
     cleanup();
     const appStore: Fix = { ...BASE, settingsPath: ["App Store", "Settings", "Automatic Updates"], settingsPane: null };
-    render(createElement(FixCard, card(appStore, [], 2, false)));
+    render(createElement(FixCard, card(appStore, [], 2)));
     expect(screen.getByText("Do it in App Store instead")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Open this settings pane" })).toBeNull();
   });
 
   it("shows the path and steps in the open for a manual fix, and only the steps for a deep link", () => {
     const manual: Fix = { ...BASE, verify: "The switch shows on.", apply: { kind: "manual", watch: [], watchEvery: 3, reveal: null } };
-    render(createElement(FixCard, card(manual, [], 8, false)));
+    render(createElement(FixCard, card(manual, [], 8)));
     expect(document.querySelector("details.fix-manual")).toBeNull();
     expect(document.querySelector("p.settings-path")).not.toBeNull();
     expect(screen.getByText("Switch it on.")).toBeTruthy();
@@ -156,7 +152,7 @@ describe("FixCard", () => {
     expect(screen.getByText("How to check it worked")).toBeTruthy();
     cleanup();
     const deep: Fix = { ...BASE, apply: { kind: "deep_link", pane: "firewall", watch: [], watchEvery: 3, reveal: null } };
-    render(createElement(FixCard, card(deep, [], 8, false)));
+    render(createElement(FixCard, card(deep, [], 8)));
     expect(document.querySelector("p.settings-path")).toBeNull();
     expect(document.querySelector("details.fix-manual")).toBeNull();
     expect(document.querySelector("figure.code-block")).not.toBeNull();
@@ -165,7 +161,7 @@ describe("FixCard", () => {
   });
 
   it("states effort and side effects as one fine-print line with no labels", () => {
-    render(createElement(FixCard, card(BASE, [], 8, false)));
+    render(createElement(FixCard, card(BASE, [], 8)));
     const meta = document.querySelector(".fix-meta") as HTMLElement;
     expect(meta.textContent).toBe("About two minutes · No side effects");
     expect(meta.closest(".fix-action-row + .fix-meta")).not.toBeNull();
@@ -173,7 +169,7 @@ describe("FixCard", () => {
 
   it("captions an interactive line under its own pre", () => {
     const prompts: Fix = { ...BASE, commands: [{ ...BASE.commands[0]!, needsAdmin: false, interactive: true }] };
-    render(createElement(FixCard, card(prompts, [], 8, false)));
+    render(createElement(FixCard, card(prompts, [], 8)));
     const note = screen.getByText(INTERACTIVE_CAPTION);
     expect(note.classList.contains("code-block-caption")).toBe(true);
     const figure = note.closest("figure.code-block") as HTMLElement;
@@ -183,7 +179,7 @@ describe("FixCard", () => {
   });
 
   it("reads the Settings path with a spoken separator and no prohibited label", () => {
-    render(createElement(FixCard, card(BASE, [], 8, false)));
+    render(createElement(FixCard, card(BASE, [], 8)));
     const path = document.querySelector("p.settings-path") as HTMLParagraphElement;
     expect(path.getAttribute("aria-label")).toBeNull();
     const spoken = path.cloneNode(true) as HTMLElement;
@@ -196,7 +192,7 @@ describe("CopyButton", () => {
   it("names itself by its visible text and announces Copied through a status region", async () => {
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    render(createElement(FixCard, card(TERMINAL_ONLY, [KEY], 2, false)));
+    render(createElement(FixCard, card(TERMINAL_ONLY, [KEY], 2)));
     const button = screen.getByRole("button", { name: "Copy command 1" });
     expect(button.getAttribute("aria-live")).toBeNull();
     expect(screen.getByRole("status").textContent).toBe("");

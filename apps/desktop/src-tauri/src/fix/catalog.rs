@@ -495,6 +495,11 @@ pub static FIX_CATALOG: &[FixSpec] = &[
         REMOTE,
         "remoteAccess.remoteAppleEvents.serviceLoaded == false",
     ),
+    // The NAT write keeps a share from coming back at boot; the bootout stops one that is running now.
+    // macOS bootstraps com.apple.NetworkSharing at every boot whether or not a share is on, so the
+    // recheck reads `state = running`, not the bootstrap. Verified on 27.0.1: `print` exits 113 when
+    // the service is not bootstrapped. Not verified: that the bootout stops a running share, and its
+    // exit code when it does (3 is tolerated as for 033).
     plain(
         "TL-MAC-034",
         &[

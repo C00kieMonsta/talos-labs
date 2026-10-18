@@ -24,7 +24,7 @@ describe("TL-MAC-032 text", () => {
       confirmTitle: "Turn AirDrop off?",
       confirmVerb: "Turn it off",
       confirmNote: "AirDrop and Handoff restart for a moment.",
-      reversible: "You can pick Contacts Only or Everyone again in System Settings > General > AirDrop & Handoff.",
+      reversible: "You can pick Contacts Only again in the same pane.",
     });
     expect(TL_MAC_032.fix.settingsPane).toBe("airdrop");
     expect(TL_MAC_032.fix.summary).toBe("Turn AirDrop off.");
@@ -34,5 +34,8 @@ describe("TL-MAC-032 text", () => {
     expect(TL_MAC_032.guided.verb).toBe("Turn it off");
     expect(TL_MAC_032.guided.where).toBeNull();
     expect(TL_MAC_032.fix.steps[0]).toContain("Contacts Only");
+    expect(TL_MAC_032.fix.steps).toHaveLength(2);
+    expect(TL_MAC_032.fix.steps[1]).toContain("No One");
+    expect(TL_MAC_032.guided.done).toBe("Done. AirDrop is off, so nobody can send you files.");
   });
 });

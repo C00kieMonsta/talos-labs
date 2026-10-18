@@ -58,10 +58,10 @@ describe("TL-MAC-029 fix commands keep the key format", () => {
     for (const command of keygen) expect(command).toMatchObject({ step: 1, interactive: true, needsAdmin: false });
   });
 
-  it("has one Step 3 keychain line per path evidence key, not interactive", () => {
+  it("has one Step 3 keychain line per path evidence key, each asking for the passphrase", () => {
     const add = TL_MAC_029.fix.commands.filter((command) => command.program === "ssh-add");
     expect(add.map((command) => command.appliesTo)).toEqual(["keyPath", "pemKeyPath", "pkcs8KeyPath"]);
-    for (const command of add) expect(command).toEqual({ program: "ssh-add", args: ["--apple-use-keychain", "{path}"], needsAdmin: false, interactive: false, appliesTo: command.appliesTo, step: 3 });
+    for (const command of add) expect(command).toEqual({ program: "ssh-add", args: ["--apple-use-keychain", "{path}"], needsAdmin: false, interactive: true, appliesTo: command.appliesTo, step: 3 });
     expect(TL_MAC_029.fix.steps).toHaveLength(3);
     expect(TL_MAC_029.fix.steps[0]).toMatch(/line under Step 1/);
     expect(TL_MAC_029.fix.steps[2]).toMatch(/line under Step 3/);

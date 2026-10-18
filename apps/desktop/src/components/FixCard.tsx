@@ -7,7 +7,6 @@ import { Icon } from "./Icon";
 import { renderCommands } from "../app/placeholders";
 import { ICONS } from "../app/icons";
 import { EFFORT_LABELS, SIDE_EFFECT_LABELS, formatTime } from "../app/labels";
-import type { DeveloperSettings } from "../settings";
 import type { FixingState, WatchingState } from "../scan/machine";
 
 export const WATCH_LABEL = "Watch for the change";
@@ -19,7 +18,6 @@ export const TERMINAL_LABEL = "In Terminal";
 /** The filled lines grouped by the step they sit under; the rest go after the list. */
 export function codeLinesByStep(finding: Finding): { byStep: ReadonlyMap<number, readonly CodeLine[]>; rest: readonly CodeLine[] } {
   const { fix, evidence } = finding;
-  const pemNote = evidence.some((entry) => entry.key === "pemKeyPath" && entry.value.kind === "path") ? PEM_NOTE : undefined;
   const byStep = new Map<number, CodeLine[]>();
   const rest: CodeLine[] = [];
   for (const command of renderCommands(fix, evidence)) {
@@ -30,7 +28,8 @@ export function codeLinesByStep(finding: Finding): { byStep: ReadonlyMap<number,
       continue;
     }
     const group = byStep.get(step) ?? [];
-    group.push(step === 1 && pemNote !== undefined ? { ...line, caption: pemNote } : line);
+    // Only the line filled from a .pem key carries the format note.
+    group.push(step === 1 && command.appliesTo === "pemKeyPath" ? { ...line, caption: PEM_NOTE } : line);
     byStep.set(step, group);
   }
   return { byStep, rest };
@@ -56,7 +55,6 @@ export function choiceFor(finding: Finding, path: string | null): FixChoice | nu
 
 export interface FixCardProps {
   finding: Finding;
-  developer: DeveloperSettings;
   /** The fix state for this rule, if any. */
   fixing: FixingState | null;
   watching: WatchingState | null;

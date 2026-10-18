@@ -293,7 +293,7 @@ Boundary 3 "The checkup task" (:171, "The readings add a sixth task"): "over 600
 Two rules, both already partly in the tree:
 
 1. Guided shell: the 560 px column centres in the area right of the sidebar (section 7). At 1512x900 the column spans x = 220 + 366 = 586 to 1146; at the 900 px minimum window 220 + 42 + 560 + 42 = 864 leaves 36 px. The spiral band stays clipped inside `.content` at its top right (base.css:278-290); the horizon stays full-bleed. The strip's right-hand links go (section 7), so nothing is pinned to the window's right edge beside the column.
-2. Expert shell: the boxes fill the content column (the in-flight `screens.css` wide region: `.expert-grid`, `.findings-layout` `max-width: none`; `.expert-head` uncapped), and a finding's cards keep one readable measure (`.detail { --expert-measure: 820px }`). Settings sections fill the column like the Findings list.
+2. Expert shell: the boxes fill the content column (the in-flight `screens.css` wide region: `.expert-grid`, `.findings-layout` `max-width: none`; `.expert-head` uncapped), and a finding's cards keep one readable measure (`.detail { --expert-measure: 820px }`). Settings keeps its 740 px measure: its rows already stretch to the right edge, so a wider column would only lengthen the lines (agreed 2026-10-18).
 
 Not done, and why: a centred 920 or 960 px cap (two proposals) would overwrite the in-flight rule and re-baseline the 1100x760 finding shots a second time; a growing guided column raises the line to about 85 characters; a second column on the end screen adds a reading order; a `maxWidth` on the window fights full screen.
 

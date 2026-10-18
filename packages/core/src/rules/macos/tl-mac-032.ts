@@ -20,7 +20,7 @@ export const TL_MAC_032: Rule = {
     headline: "Anyone nearby can send you files",
     why: "Strangers can push files and pictures to your Mac.",
     verb: "Turn it off",
-    done: "Done. Only people you know can send you files now.",
+    done: "Done. AirDrop is off, so nobody can send you files.",
     where: null,
   },
   fix: {
@@ -30,8 +30,7 @@ export const TL_MAC_032: Rule = {
     commands: [],
     steps: [
       "Open System Settings, then General, then AirDrop & Handoff, and set AirDrop to Contacts Only.",
-      "If you never use AirDrop, choose No One instead.",
-      "The AirDrop menu offers Everyone for 10 Minutes; it switches back on its own, so a one-off choice there is fine.",
+      "If you never use AirDrop, choose No One; that is what Turn it off does.",
     ],
     verify: "Run the check-up again; AirDrop reads Contacts Only or off.",
     effort: "two_minutes",
@@ -45,7 +44,7 @@ export const TL_MAC_032: Rule = {
       confirmTitle: "Turn AirDrop off?",
       confirmVerb: "Turn it off",
       confirmNote: "AirDrop and Handoff restart for a moment.",
-      reversible: "You can pick Contacts Only or Everyone again in System Settings > General > AirDrop & Handoff.",
+      reversible: "You can pick Contacts Only again in the same pane.",
     },
   },
   evaluate(state) {

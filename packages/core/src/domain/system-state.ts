@@ -208,9 +208,10 @@ export interface RemoteAccess {
   /** com.apple.nat Enabled; "unset" when the domain is absent. */
   readonly internetSharing: Tri;
   /**
-   * macOS: `launchctl print system/com.apple.NetworkSharing`. A service block gives true,
-   * "Could not find service" gives false, serviceLoaded is null when the output did not parse.
-   * listeningPort is always null. null on other platforms.
+   * macOS: `launchctl print system/com.apple.NetworkSharing`. `state = running` gives true;
+   * `state = not running` or "Could not find service" gives false; serviceLoaded is null when
+   * the output did not parse. The daemon is bootstrapped at every boot, so true means a share
+   * is running, not that the plist is loaded. listeningPort is always null. null on other platforms.
    */
   readonly internetSharingService: ServiceState | null;
   readonly airdrop: AirdropMode;

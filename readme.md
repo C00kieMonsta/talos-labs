@@ -88,7 +88,7 @@ The menu bar watch reads the same areas through its own probes plus a few the ch
 
 Most failing findings have an Apply button. The app shows a sheet with the plain-words change, the commands it will run, and the line that reverses it. User-level changes run straight away. Administrator changes run through one native macOS password dialog per fix, then the affected sections are rechecked and the finding turns green or tells you what happened. A fix for an SSH key without a passphrase asks for the new passphrase in the app and runs `ssh-keygen -p` on that key only.
 
-The check-up groups the fixes that need no choice and no secret (14 of the 16 in-app rules; never the shared folder or the SSH key) into one batch with one password dialog. Each item is the same catalog command line as the single fix, rechecked one by one afterwards, and an item that fails does not stop the others. The batch engine is described in DESIGN-V03.md section 3 and [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md).
+The check-up groups the fixes that need no choice and no secret (16 of the 18 in-app rules; never the shared folder or the SSH key) into one batch with one password dialog. Each item is the same catalog command line as the single fix, rechecked one by one afterwards, and an item that fails does not stop the others. The batch engine is described in DESIGN-V03.md section 3 and [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md).
 
 Settings the app will not change for you (FileVault, SIP, password policy, account changes, deleting launch items) get a button that opens the right System Settings pane. The app then watches the setting while you are away and rechecks on its own when you come back.
 
