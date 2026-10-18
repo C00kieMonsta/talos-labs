@@ -13,8 +13,8 @@ import { DEFAULT_SETTINGS } from "../settings";
 import { FISHY, WATCH_SETTINGS } from "../guided/copy";
 import { resetLaunchGuard } from "../guided/timing";
 
-// The provider the settings mock reads; the not-connected test swaps in ChatGPT with developer mode off.
-const providerFlags = vi.hoisted(() => ({ provider: "claude" as "claude" | "chatgpt", developer: true }));
+// The provider the settings mock reads; the not-connected test swaps in ChatGPT with developer mode off. onboarded false draws the first run.
+const providerFlags = vi.hoisted(() => ({ provider: "claude" as "claude" | "chatgpt", developer: true, onboarded: true }));
 // The recovery test makes the finding screen throw; every other test gets the real one.
 const throwFlags = vi.hoisted(() => ({ finding: false }));
 
@@ -77,7 +77,7 @@ vi.mock("../settings", async (importOriginal) => {
     // Developer mode with Claude makes the Chat row show without an on-device probe.
     loadSettings: () => ({
       ...original.DEFAULT_SETTINGS,
-      onboarded: true,
+      onboarded: providerFlags.onboarded,
       explainer: { ...original.DEFAULT_SETTINGS.explainer, provider: providerFlags.provider },
       developer: { ...original.DEFAULT_SETTINGS.developer, enabled: providerFlags.developer },
     }),
@@ -102,14 +102,13 @@ afterEach(() => {
   vi.mocked(adapters.createExplainer).mockReset().mockResolvedValue(noExplainer);
   providerFlags.provider = "claude";
   providerFlags.developer = true;
+  providerFlags.onboarded = true;
   throwFlags.finding = false;
   delete window.__talosDemoPace;
 });
 
-// P0 (DESIGN-SIMPLE section 1): the home is the chat column for everyone and the launch check-up runs on every open.
-// Until P0's second stage makes landed() always land the chat, the stored "available" for Claude lands it; pace 0 collapses the reveal.
+// P0 (DESIGN-SIMPLE section 1): the home is the chat column for everyone and the launch check-up runs on every open; pace 0 collapses the reveal.
 beforeEach(() => {
-  localStorage.setItem("talos.guided", JSON.stringify({ ...EMPTY_GUIDED_MEMORY, aiLastAvailable: { provider: "claude", at: new Date().toISOString() } }));
   window.__talosDemoPace = 0;
   armLaunchScan();
 });
@@ -149,9 +148,9 @@ async function openSettings(): Promise<void> {
   await waitFor(() => expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy());
 }
 
-/** The Overview's own way into the list: "See everything" on the next-fixes card. */
+/** The Overview's own way into the list: the permanent "All checks" link under the score card. */
 async function openList(): Promise<void> {
-  fireEvent.click(screen.getByRole("button", { name: "See everything" }));
+  fireEvent.click(screen.getByRole("button", { name: "All checks" }));
   await waitFor(() => expect(screen.getByRole("heading", { name: "All checks" })).toBeTruthy());
 }
 
@@ -161,10 +160,13 @@ function lastProfile(): readonly unknown[] {
 }
 
 describe("App", () => {
-  it("boots onto the home, and the opening's Details opens the Overview with the free fixes; no sidebar on either", async () => {
+  it("boots onto the home, runs the launch check-up and lands the chat; the opening's Details opens the Overview with the free fixes; no sidebar on either", async () => {
     await boot();
     expect(document.querySelector(".guided-shell")).toBeTruthy();
     expect(document.querySelector("aside.sidebar")).toBeNull();
+    expect(document.querySelector(".chat-start-screen")).toBeNull();
+    await waitFor(() => expect(document.querySelector(".guided-chat")).toBeTruthy(), { timeout: 5000 });
+    expect(adapters.systemState.collect).toHaveBeenCalledTimes(1);
     await openOverview();
     expect(adapters.reports.loadLast).toHaveBeenCalled();
     expect(adapters.license.current).toHaveBeenCalled();
@@ -177,6 +179,47 @@ describe("App", () => {
     const titles = Array.from(document.querySelectorAll(".finding-card-title")).map((n) => n.textContent);
     expect(titles.length).toBe(3);
     expect(titles[0]).toBe("Your disk is not encrypted");
+  });
+
+  /* P0 (DESIGN-SIMPLE section 1): the first run, the progress line and the stopped line are the home's own phases. */
+  it("a fresh install draws Check my Mac and no gear; the press saves onboarded and starts the check", async () => {
+    providerFlags.onboarded = false;
+    const { saveSettings } = await import("../settings");
+    await boot();
+    await act(async () => undefined);
+    expect(document.querySelector(".chat-start-screen")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Check my Mac" })).toBeTruthy();
+    expect(gear()).toBeNull();
+    expect(document.querySelector("button.toolbar-back")).toBeNull();
+    expect(document.querySelector(".chat-composer")).toBeNull();
+    expect(adapters.systemState.collect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Check my Mac" }));
+    expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ onboarded: true }));
+    await waitFor(() => expect(adapters.systemState.collect).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(document.querySelector(".guided-chat")).toBeTruthy(), { timeout: 5000 });
+  });
+
+  it("the progress line is the one status element while collecting, with Cancel in the strip and no gear", async () => {
+    vi.mocked(adapters.systemState.collect).mockImplementationOnce(() => new Promise(() => undefined));
+    await boot();
+    await waitFor(() => expect(adapters.systemState.collect).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(document.querySelector("p.chat-progress[role='status']")).toBeTruthy());
+    expect(document.querySelector("p.chat-progress")?.textContent).toBe("Checking your Mac. 0 of 17 areas.");
+    expect(document.querySelectorAll("[role='status']").length).toBe(1);
+    expect(document.querySelector(".guided-strip-actions button[title='Cancel']")).toBeTruthy();
+    expect(gear()).toBeNull();
+    expect(document.querySelector(".chat-composer")).toBeNull();
+  });
+
+  it("Cancel lands the stopped line with Check again, and the gear comes back", async () => {
+    vi.mocked(adapters.systemState.collect).mockImplementationOnce(() => new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error("cancelled"), { kind: "cancelled" })), 50)));
+    await boot();
+    await waitFor(() => expect(document.querySelector(".guided-strip-actions button[title='Cancel']")).toBeTruthy());
+    fireEvent.click(document.querySelector(".guided-strip-actions button[title='Cancel']") as HTMLButtonElement);
+    await waitFor(() => expect(document.querySelector(".chat-start-screen")).toBeTruthy(), { timeout: 5000 });
+    expect(document.querySelector(".chat-app-body")?.textContent).toBe("I stopped before the end.");
+    expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
+    expect(gear()).toBeTruthy();
   });
 
   it("leaves focus alone on launch, so nothing is drawn with a focus ring; a screen reached from the home focuses its heading", async () => {
@@ -240,7 +283,7 @@ describe("App", () => {
     vi.mocked(adapters.createExplainer).mockResolvedValue(scripted.port);
     await boot();
     await waitFor(() => expect(adapters.systemState.collect).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(document.querySelector(".guided-shell .chat")).toBeTruthy(), { timeout: 4000 });
+    await waitFor(() => expect(document.querySelector(".guided-shell .guided-chat")).toBeTruthy(), { timeout: 4000 });
     // One typed turn: the scripted reply names a related rule, which lands as a Details card.
     fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Why does the disk matter?" } });
     fireEvent.submit(document.querySelector(".chat-composer form, form.chat-composer") as HTMLFormElement);
@@ -253,7 +296,7 @@ describe("App", () => {
     expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Home");
     expect(document.querySelector("main .toolbar-back")).toBeNull();
     fireEvent.click(document.querySelector("header.title-strip button.toolbar-back") as HTMLButtonElement);
-    await waitFor(() => expect(document.querySelector(".guided-shell .chat")).toBeTruthy());
+    await waitFor(() => expect(document.querySelector(".guided-shell .guided-chat")).toBeTruthy());
     expect(document.querySelector("button.toolbar-back")).toBeNull();
     expect(document.activeElement?.tagName).toBe("H1");
   });
@@ -290,7 +333,7 @@ describe("App", () => {
     fireEvent.click(document.querySelector("header.title-strip button.toolbar-back") as HTMLButtonElement);
     await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
     fireEvent.click(document.querySelector("header.title-strip button.toolbar-back") as HTMLButtonElement);
-    await waitFor(() => expect(document.querySelector(".guided-shell .chat")).toBeTruthy());
+    await waitFor(() => expect(document.querySelector(".guided-shell .guided-chat")).toBeTruthy());
     expect(detailsLink()).toBeTruthy();
     expect(document.querySelector("button.toolbar-back")).toBeNull();
     expect(adapters.systemState.collect).toHaveBeenCalledTimes(1);
@@ -523,8 +566,9 @@ describe("App", () => {
     await openOverview();
     await waitFor(() => expect(openListener).not.toBeNull());
     act(() => openListener?.({ screen: "chat", question: "why does the firewall matter" }));
-    await waitFor(() => expect(document.querySelector(".guided-shell .chat")).toBeTruthy());
+    await waitFor(() => expect(document.querySelector(".guided-shell .guided-chat")).toBeTruthy());
     expect(document.querySelector("aside.sidebar")).toBeNull();
+    expect(screen.queryByRole("navigation")).toBeNull();
     expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Overview");
     expect(document.querySelector(".chat-composer")).toBeTruthy();
     act(() => openListener?.({ screen: "connect" }));

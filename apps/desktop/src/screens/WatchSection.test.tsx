@@ -11,7 +11,7 @@ import type { AppSettings } from "../settings";
 import { useWatch } from "../watch/useWatch";
 import type { WatchController } from "../watch/watch-controller";
 import { INERT_WATCH, WatchControllerContext } from "../watch/watch-controller";
-import { INTERVAL_LABELS, WATCH_SETTINGS_COPY, WatchSection } from "./WatchSection";
+import { INTERVAL_LABELS, WatchSection } from "./WatchSection";
 
 afterEach(cleanup);
 
@@ -76,12 +76,12 @@ describe("WatchSection", () => {
     expect(section?.getAttribute("aria-labelledby")).toBe("watch-heading");
     expect(screen.getByRole("heading", { level: 2, name: WATCH_SETTINGS.title }).id).toBe("watch-heading");
     expect((screen.getByRole("switch", { name: WATCH_SETTINGS.enabled }) as HTMLInputElement).checked).toBe(true);
-    expect((screen.getByRole("switch", { name: WATCH_SETTINGS_COPY.notify }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole("switch", { name: WATCH_SETTINGS.notify }) as HTMLInputElement).checked).toBe(false);
     expect(screen.getAllByRole("switch").length).toBe(2);
     expect(screen.queryByRole("switch", { name: "Start when I log in" })).toBeNull();
     expect(screen.queryByText(/Allow in the Background/)).toBeNull();
-    expect(screen.getByText(WATCH_SETTINGS_COPY.sentence)).toBeTruthy();
-    expect(screen.getByText(WATCH_SETTINGS_COPY.notifyDescription)).toBeTruthy();
+    expect(screen.getByText(WATCH_SETTINGS.sentence)).toBeTruthy();
+    expect(screen.getByText(WATCH_SETTINGS.notifyDescription)).toBeTruthy();
     // "How often" is the kit's segmented control, the one the profile questions use.
     const group = screen.getByRole("group", { name: WATCH_SETTINGS.howOften });
     expect(group.className).toBe("segmented");
@@ -141,13 +141,13 @@ describe("WatchSection", () => {
       }),
     });
     renderSection({ notify: false }, watch);
-    fireEvent.click(screen.getByRole("switch", { name: WATCH_SETTINGS_COPY.notify }));
+    fireEvent.click(screen.getByRole("switch", { name: WATCH_SETTINGS.notify }));
     await waitFor(() => expect(calls).toEqual(["permission", "notify:true"]));
     expect(watch.requestNotifyPermission).toHaveBeenCalledTimes(1);
     cleanup();
     const off = fakeWatch();
     renderSection({ notify: true }, off);
-    fireEvent.click(screen.getByRole("switch", { name: WATCH_SETTINGS_COPY.notify }));
+    fireEvent.click(screen.getByRole("switch", { name: WATCH_SETTINGS.notify }));
     await waitFor(() => expect(off.setNotify).toHaveBeenCalledWith(false));
     expect(off.requestNotifyPermission).not.toHaveBeenCalled();
   });
@@ -171,20 +171,21 @@ describe("WatchSection", () => {
       }),
     });
     renderSection({ notify: false }, watch);
-    fireEvent.click(screen.getByRole("switch", { name: WATCH_SETTINGS_COPY.notify }));
+    fireEvent.click(screen.getByRole("switch", { name: WATCH_SETTINGS.notify }));
     await waitFor(() => expect(watch.setNotify).toHaveBeenCalledWith(true));
   });
 
-  it("the notify switch is named for both grades, and the three reworded strings are the spec's and pass the copy rules", () => {
-    expect(WATCH_SETTINGS_COPY).toEqual({
+  it("the notify switch is named for both grades, and the three reworded strings live in WATCH_SETTINGS, are the spec's and pass the copy rules", () => {
+    expect(WATCH_SETTINGS).toMatchObject({
       sentence: "It starts when you log in. With this off, I only check when you open me.",
       notify: "Tell me when something needs a look",
       notifyDescription: "One quiet note a day when something is worth a look, and at once when something needs doing now. Never about the full version or AI.",
     });
-    expect(WATCH_SETTINGS_COPY.notify).not.toBe(WATCH_SETTINGS.notify);
+    expect("startAtLogin" in WATCH_SETTINGS).toBe(false);
+    expect("startAtLoginDescription" in WATCH_SETTINGS).toBe(false);
     const banned = new RegExp(`\\b(${GUIDED_BANNED_WORDS.join("|")})\\b`, "i");
     const never = /\b(safe|protected|secure|clean|fine)\b/i;
-    for (const text of Object.values(WATCH_SETTINGS_COPY)) {
+    for (const text of [WATCH_SETTINGS.sentence, WATCH_SETTINGS.notify, WATCH_SETTINGS.notifyDescription]) {
       expect(text, text).not.toMatch(banned);
       expect(text, text).not.toMatch(never);
       expect(text, text).not.toContain(String.fromCodePoint(0x2014));

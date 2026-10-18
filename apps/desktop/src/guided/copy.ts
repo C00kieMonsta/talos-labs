@@ -427,19 +427,17 @@ export const WATCH = {
   } satisfies Readonly<Record<FishyKind, string>>,
 } as const;
 
-/** The Watch section in Settings, above Check-up. */
+/** The Watch section in Settings, after Your AI (DESIGN-SIMPLE sections 5 and 9). The login item follows the watch switch, so there is no login row. */
 export const WATCH_SETTINGS = {
   title: "Watch",
   enabled: "Keep an eye on my Mac from the menu bar",
-  sentence: "With this off, Talos Labs only checks when you open it.",
-  startAtLogin: "Start when I log in",
-  startAtLoginDescription: "Adds Talos Labs under Allow in the Background in System Settings. You can switch it off there too.",
+  sentence: "It starts when you log in. With this off, I only check when you open me.",
   howOften: "How often",
   every15: "Every 15 minutes",
   every60: "Every hour",
   every240: "Every 4 hours",
-  notify: "Tell me when something needs doing now",
-  notifyDescription: "Only for things that need doing now. Never about the full version or AI.",
+  notify: "Tell me when something needs a look",
+  notifyDescription: "One quiet note a day when something is worth a look, and at once when something needs doing now. Never about the full version or AI.",
 } as const;
 
 /** The "What I watch" screen (docs/DESIGN-THREATS-V2.md section 4a). "{interval}" is substituted at render. */

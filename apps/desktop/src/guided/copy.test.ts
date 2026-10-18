@@ -132,7 +132,6 @@ describe("watch copy", () => {
     expect(WELCOME.notAntivirus).toBe(NOT_ANTIVIRUS);
     expect(WELCOME.allowNotifications).toBe("Tell me when something needs doing now");
     expect(NOT_ANTIVIRUS.startsWith("I'm not antivirus.")).toBe(true);
-    expect(WATCH_SETTINGS.notify).toBe(WELCOME.allowNotifications);
   });
 
   it("the window, settings and probe labels carry no banned word", () => {

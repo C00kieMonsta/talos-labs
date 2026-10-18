@@ -23,7 +23,7 @@ import { fakeWatchController } from "../app/testing";
 import { WatchControllerContext } from "../watch/watch-controller";
 import { Findings } from "./Findings";
 import { FindingDetail, LOCKED_FIX_BODY } from "./FindingDetail";
-import { Overview } from "./Overview";
+import { ALL_CHECKS_LINK, Overview } from "./Overview";
 import { AI_UNAVAILABLE_COPY } from "../components/AiCard";
 import { PASSWORD_SENTENCE, NO_PASSWORD_SENTENCE } from "../components/fix-copy";
 import { DEV_BUILD_FDA_COPY, FREE_LINE, PAID_LINE, Settings, chatgptClientLine, claudeCodeLine } from "./Settings";
@@ -430,7 +430,7 @@ describe("Overview", () => {
     expect(value.scan.applyFix).toHaveBeenCalledWith(undefined);
   });
 
-  it("folds the checks that could not run into one card per reason, each leading to All checks", () => {
+  it("folds the checks that could not run into one card per reason, with no button of their own; the score card's All checks link leads to the list", () => {
     const value = readyContext({ state: ALL_UNAVAILABLE, license: NONE });
     render(createElement(AppContext.Provider, { value }, createElement(Overview)));
     expect(screen.getByRole("heading", { name: "Nothing could be checked" })).toBeTruthy();
@@ -448,10 +448,37 @@ describe("Overview", () => {
     expect(reasonCards.length).toBe(reasons.size);
     for (const card of reasonCards) {
       expect(card.textContent).toMatch(/Affects (\d+ checks|1 check: )/);
-      expect(card.querySelector("button")?.textContent).toBe("See all checks");
+      expect(card.querySelector("button")).toBeNull();
     }
-    fireEvent.click(screen.getAllByRole("button", { name: "See all checks" })[0] as HTMLElement);
+    expect(screen.queryByRole("button", { name: "See all checks" })).toBeNull();
+    const link = screen.getByRole("button", { name: ALL_CHECKS_LINK });
+    expect(link.closest(".score-card")?.getAttribute("aria-labelledby")).toBe("no-score");
+    fireEvent.click(link);
     expect(value.router.navigate).toHaveBeenCalledWith({ name: "findings" });
+  });
+
+  it("draws one All checks link under the score card whatever the report holds, and no other way into the list", () => {
+    for (const state of [HARDENED, DEV_MACHINE]) {
+      const value = readyContext({ state, license: NONE });
+      render(createElement(AppContext.Provider, { value }, createElement(Overview)));
+      const links = screen.getAllByRole("button", { name: ALL_CHECKS_LINK });
+      expect(links.length).toBe(1);
+      const link = links[0] as HTMLButtonElement;
+      expect(link.className).toContain("guided-link");
+      expect(link.closest(".score-card")?.getAttribute("aria-labelledby")).toBe("score-heading");
+      expect(link.compareDocumentPosition(screen.getByRole("list", { name: "Checks by status" })) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "See everything" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "See all checks" })).toBeNull();
+      fireEvent.click(link);
+      expect(value.router.navigate).toHaveBeenCalledWith({ name: "findings" });
+      cleanup();
+    }
+    render(createElement(AppContext.Provider, { value: readyContext({ state: HARDENED, license: NONE }) }, createElement(Overview)));
+    expect(screen.getByRole("heading", { name: "Nothing needs fixing" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Next three fixes" })).toBeNull();
+    cleanup();
+    render(createElement(AppContext.Provider, { value: readyContext({ state: DEV_MACHINE, license: NONE }) }, createElement(Overview)));
+    expect(screen.getByRole("heading", { name: "Next three fixes" }).closest("section")?.querySelector(".section-head")).toBeNull();
   });
 
   it("keeps a single Run check-up call to action when the last check-up failed and no report exists", () => {

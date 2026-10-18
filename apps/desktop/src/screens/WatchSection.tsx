@@ -10,13 +10,6 @@ import { Section, Switch } from "./YourAiSection";
 /** "What I watch" from Settings, returning here on Back. */
 const COVERAGE_ROUTE: Route = { name: "coverage", returnTo: { name: "settings" } };
 
-/** The three strings DESIGN-SIMPLE section 9 rewords; they belong to WATCH_SETTINGS in guided/copy.ts and move there once the welcome's notify button goes. */
-export const WATCH_SETTINGS_COPY = {
-  sentence: "It starts when you log in. With this off, I only check when you open me.",
-  notify: "Tell me when something needs a look",
-  notifyDescription: "One quiet note a day when something is worth a look, and at once when something needs doing now. Never about the full version or AI.",
-} as const;
-
 export const INTERVAL_LABELS: Readonly<Record<WatchInterval, string>> = {
   15: WATCH_SETTINGS.every15,
   60: WATCH_SETTINGS.every60,
@@ -35,9 +28,9 @@ export function WatchSection() {
   };
   return (
     <Section id="watch" title={WATCH_SETTINGS.title}>
-      <Switch label={WATCH_SETTINGS.enabled} description={WATCH_SETTINGS_COPY.sentence} checked={enabled} onChange={(next) => void watch.setEnabled(next).catch(() => undefined)} />
+      <Switch label={WATCH_SETTINGS.enabled} description={WATCH_SETTINGS.sentence} checked={enabled} onChange={(next) => void watch.setEnabled(next).catch(() => undefined)} />
       <Segmented legend={WATCH_SETTINGS.howOften} name="watch-interval" options={WATCH_INTERVALS} labels={INTERVAL_LABELS} value={everyMinutes} onChange={(minutes) => void watch.setInterval(minutes).catch(() => undefined)} />
-      <Switch label={WATCH_SETTINGS_COPY.notify} description={WATCH_SETTINGS_COPY.notifyDescription} checked={notify} onChange={(next) => void setNotify(next)} />
+      <Switch label={WATCH_SETTINGS.notify} description={WATCH_SETTINGS.notifyDescription} checked={notify} onChange={(next) => void setNotify(next)} />
       <p className="muted">{NOT_ANTIVIRUS}</p>
       <button type="button" className="guided-link watch-coverage-link" onClick={() => router.navigate(COVERAGE_ROUTE)}>
         {COVERAGE.title}

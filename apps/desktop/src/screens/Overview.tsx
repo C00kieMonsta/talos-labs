@@ -44,6 +44,9 @@ function groupByReason(findings: readonly Finding[]): { reason: UnknownReason | 
 
 const NO_REASON_LABEL = "Could not be checked";
 
+/** The Overview's one link into the list, under the score card. */
+export const ALL_CHECKS_LINK = "All checks";
+
 export const INCOMPLETE_SCORE_NOTE = "Some areas could not be checked, so the real score may be lower.";
 /** The score card when every area was out of reach. */
 export const NO_SCORE_BODY = "Nothing could be checked, so there is no score yet. Grant the permissions below, then check again.";
@@ -197,45 +200,46 @@ function OverviewBody({
     <div className="screen overview">
       <div className="expert-grid">
         {daily.reading !== null && <DailyCard size="card" reading={daily.reading} doc={daily.doc} plan={plan} report={report} onWeek={() => router.navigate({ name: "week", returnTo: { name: "overview" } })} model={dailyModel} />}
-        {score.value === null || score.grade === null ? (
-          <section className="card score-card" aria-labelledby="no-score">
-            <h2 id="no-score">Nothing could be checked</h2>
-            <p>{NO_SCORE_BODY}</p>
-          </section>
-        ) : (
-          <section className="card score-card" aria-labelledby="score-heading">
-            <ScoreMeter value={score.value} grade={score.grade} cappedByCritical={score.cappedByCritical} />
-            <h2 id="score-heading" className="score-description">
-              {GRADE_SUMMARY[score.grade]}
-            </h2>
-            {(!score.complete || score.cappedByCritical) && (
-              <p className="fine-print score-fine-print score-status" title={scoreStatusTitle(score.complete, score.cappedByCritical)}>
-                {!score.complete && <span>Incomplete</span>}
-                {!score.complete && score.cappedByCritical && <span aria-hidden="true"> · </span>}
-                {score.cappedByCritical && <span>{score.complete ? "Capped by a critical issue" : "capped by a critical issue"}</span>}
-              </p>
-            )}
-            {accepted.length > 0 && <p className="fine-print score-fine-print score-chosen">{chosenLine(accepted.length)}</p>}
-            <ul className="grid-stats" aria-label="Checks by status">
-              {tiles.map(({ label, count }) => (
-                <li key={label}>
-                  <b>{count}</b>
-                  <small>{label}</small>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
+        <section className="card score-card" aria-labelledby={score.value === null || score.grade === null ? "no-score" : "score-heading"}>
+          {score.value === null || score.grade === null ? (
+            <>
+              <h2 id="no-score">Nothing could be checked</h2>
+              <p>{NO_SCORE_BODY}</p>
+            </>
+          ) : (
+            <>
+              <ScoreMeter value={score.value} grade={score.grade} cappedByCritical={score.cappedByCritical} />
+              <h2 id="score-heading" className="score-description">
+                {GRADE_SUMMARY[score.grade]}
+              </h2>
+              {(!score.complete || score.cappedByCritical) && (
+                <p className="fine-print score-fine-print score-status" title={scoreStatusTitle(score.complete, score.cappedByCritical)}>
+                  {!score.complete && <span>Incomplete</span>}
+                  {!score.complete && score.cappedByCritical && <span aria-hidden="true"> · </span>}
+                  {score.cappedByCritical && <span>{score.complete ? "Capped by a critical issue" : "capped by a critical issue"}</span>}
+                </p>
+              )}
+              {accepted.length > 0 && <p className="fine-print score-fine-print score-chosen">{chosenLine(accepted.length)}</p>}
+              <ul className="grid-stats" aria-label="Checks by status">
+                {tiles.map(({ label, count }) => (
+                  <li key={label}>
+                    <b>{count}</b>
+                    <small>{label}</small>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {/* The one way into the list (DESIGN-SIMPLE section 5), drawn whatever the report holds. */}
+          <button type="button" className="guided-link overview-all-link" onClick={onAll}>
+            {ALL_CHECKS_LINK}
+          </button>
+        </section>
 
         <div className="expert-column">
           {nextThree.length > 0 && (
             <section className="card" aria-labelledby="next-fixes">
-              <div className="section-head">
-                <h2 id="next-fixes">Next three fixes</h2>
-                <button type="button" className="toolbar-button" onClick={onAll}>
-                  See everything
-                </button>
-              </div>
+              <h2 id="next-fixes">Next three fixes</h2>
               <div className="finding-rows">
                 {nextThree.map((finding) => (
                   <FindingCard key={finding.ruleId} finding={finding} onOpen={onOpenFinding} />
@@ -274,9 +278,6 @@ function OverviewBody({
                     <section key={id} className="card card-muted" aria-labelledby={id}>
                       <h3 id={id}>{label}</h3>
                       <p className="muted">{affectsLine(group.findings.map((f) => f.title))}</p>
-                      <button type="button" className="toolbar-button" onClick={onAll}>
-                        See all checks
-                      </button>
                     </section>
                   );
                 })}

@@ -169,10 +169,10 @@ async function openOverview(page: Page): Promise<void> {
   await settleScore(page);
 }
 
-/** The Overview, then its own "See everything" into the list. */
+/** The Overview, then the score card's own "All checks" link into the list. */
 async function openFindings(page: Page): Promise<void> {
   await openOverview(page);
-  await page.getByRole("button", { name: /^See (everything|all checks)$/ }).first().click();
+  await page.locator(".screen.overview .score-card button.guided-link", { hasText: "All checks" }).click();
   await heading(page, "All checks");
 }
 
@@ -237,14 +237,12 @@ async function assertAboveFold(locator: ReturnType<Page["locator"]>, what: strin
   if (box === null || box.y + box.height > MIN_HEIGHT) throw new Error(`${what} is below the ${MIN_HEIGHT}px fold: ${JSON.stringify(box)}`);
 }
 
-/** Runs a paced check-up and asserts the Overview is not reached before the floor. */
-async function pacedCheckUp(page: Page, floorMs: number): Promise<void> {
-  const started = Date.now();
-  await page.getByRole("button", { name: "Run check-up" }).click();
-  await heading(page, "Checking your Mac");
-  await page.getByText("Last check-up").waitFor({ timeout: STEP_TIMEOUT });
+/** Waits for a paced launch check-up to land the opening and asserts it is not reached before the floor, counted from `started`. */
+async function pacedCheckUp(page: Page, floorMs: number, started: number): Promise<void> {
+  await page.locator("p.chat-progress").waitFor({ timeout: STEP_TIMEOUT });
+  await page.locator('.chat-app[data-label="opening"]').first().waitFor({ timeout: 40_000 });
   const took = Date.now() - started;
-  if (took < floorMs) throw new Error(`the Overview was reached after ${took} ms, before the ${floorMs} ms floor`);
+  if (took < floorMs) throw new Error(`the opening was reached after ${took} ms, before the ${floorMs} ms floor`);
 }
 
 /** Opens the fix sheet for a finding's in-app fix. */
@@ -268,9 +266,9 @@ async function assertCodeBlocks(scope: ReturnType<Page["locator"]>, figures: num
 
 /** Every screen the QA scripts cover, in order. The walk keeps SPA state between shots. */
 export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<void> {
-  // Every shot that is not about pacing collapses the scan schedule.
-  // The v0.2 walk covers the expert home; guided=0 keeps it there (DESIGN-V03.md section 7, Harness).
-  const url = (query: string, options: { paced?: boolean } = {}) => `${baseUrl}/?${query}&guided=0${options.paced === true ? "" : "&pace=0"}`;
+  // Every shot that is not about pacing collapses the scan schedule. The expert screens sit over the home (DESIGN-SIMPLE section 1):
+  // every shot boots the home, lets the launch check-up land, and reaches the Overview through the opening's "Details" link.
+  const url = (query: string, options: { paced?: boolean } = {}) => `${baseUrl}/?${query}${options.paced === true ? "" : "&pace=0"}`;
   const goto = async (query: string, options: { paced?: boolean; reducedMotion?: boolean } = {}) => {
     await page.emulateMedia({ reducedMotion: options.reducedMotion === true ? "reduce" : "no-preference" });
     await page.goto(url(query, options));
@@ -278,18 +276,9 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   const LICENSED = "reset=1&fixture=dev-machine&licensed=1&onboarded=1&delay=0";
 
   // Dev machine, unlicensed, on-device AI.
-  await visit({ name: "welcome-single" }, async () => {
-    await goto("reset=1&fixture=dev-machine");
-    await heading(page, "A calm check-up for your Mac");
-  });
-  await visit({ name: "welcome-filled" }, async () => {
-    await page.getByRole("radio", { name: "As a freelancer" }).check();
-    await page.getByRole("radio", { name: "Somewhat" }).check();
-    await page.getByRole("switch", { name: /other people's data/ }).check();
-  });
   await visit({ name: "overview-dev-machine" }, async () => {
-    await page.getByRole("button", { name: "Start check-up" }).click();
-    await heading(page, "Overview");
+    await goto("reset=1&fixture=dev-machine&onboarded=1&delay=0");
+    await openOverview(page);
     await heading(page, "Next three fixes", 2);
   });
   // The shot keeps its name from v0.2; the rows now carry no inline action, so it asserts the row shape instead.
@@ -344,21 +333,6 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   });
   // AI is free once connected (owner decision 2026-10-17): no licence, ChatGPT connected, the composer and an answer.
   const FREE_CONNECTED = "reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=chatgpt&ai=available";
-  await visit({ name: "chat-from-sidebar" }, async () => {
-    // The sidebar's "Chat" opens the chat in the guided shell on the same plan, with the same sidebar; its "Overview" row leads back.
-    await goto(FREE_CONNECTED);
-    await openOverview(page);
-    await goHome(page);
-    await page.locator(".guided-shell .chat").waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator("aside.sidebar").count()) !== 0) throw new Error("a sidebar is drawn");
-    if ((await page.getByPlaceholder("Paste your licence key").count()) !== 0) throw new Error("the chat draws a licence field for an unlicensed person");
-    await page.locator(".chat-composer").waitFor({ timeout: STEP_TIMEOUT });
-    await openOverview(page);
-    await heading(page, "Overview");
-    await goHome(page);
-    await page.locator(".guided-shell .chat").waitFor({ timeout: STEP_TIMEOUT });
-    await assertNoUrlRecorded(page);
-  });
   // A non-free failing finding: the explanation is free, the fix stays behind its lock with the new body.
   await visit({ name: "explain-free" }, async () => {
     await goto(FREE_CONNECTED);
@@ -594,50 +568,19 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await page.locator("[data-permission-state='prompting']").waitFor({ timeout: STEP_TIMEOUT });
   });
 
-  // Scanning pacing. Reached afresh for every capture.
-  await visit({ name: "scanning-paced-2s", volatile: true }, async () => {
-    await goto("reset=1&fixture=dev-machine&onboarded=1&delay=0", { paced: true });
-    await heading(page, "Overview");
-    await page.getByRole("button", { name: "Run check-up" }).click();
-    await heading(page, "Checking your Mac");
-    await page.locator(".scanning-subline").filter({ hasText: /^[4-7] of 17 areas$/ }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertAboveFold(page.getByRole("button", { name: "Cancel" }), "the Cancel button");
-  });
-  await visit({ name: "scanning-paced-5s", volatile: true }, async () => {
-    await goto("reset=1&fixture=dev-machine&onboarded=1&delay=0", { paced: true });
-    await heading(page, "Overview");
-    await page.getByRole("button", { name: "Run check-up" }).click();
-    await page.locator(".scanning-subline").filter({ hasText: /^1[4-7] of 17 areas$/ }).waitFor({ timeout: STEP_TIMEOUT });
-    await page.getByText(/^\d+ found so far/).waitFor({ timeout: STEP_TIMEOUT });
-  });
-  await visit({ name: "scanning-preparing", volatile: true }, async () => {
-    await goto("reset=1&fixture=dev-machine&onboarded=1&delay=0", { paced: true });
-    await heading(page, "Overview");
-    await page.getByRole("button", { name: "Run check-up" }).click();
-    await page.getByText("Preparing your report").first().waitFor({ timeout: STEP_TIMEOUT });
-  });
+  // Scanning pacing: the launch check-up at the real pace lands the opening no earlier than the floor, then the Overview through Details.
   await visit({ name: "overview-transition", volatile: true }, async () => {
+    const started = Date.now();
     await goto("reset=1&fixture=dev-machine&onboarded=1&delay=0", { paced: true });
-    await heading(page, "Overview");
-    await pacedCheckUp(page, 6000);
+    await pacedCheckUp(page, 6000, started);
+    await openOverview(page);
     await sleep(100);
   });
-  await visit({ name: "scanning-prompting", volatile: true }, async () => {
-    await goto("reset=1&fixture=dev-machine&onboarded=1&delay=0&automation=not_determined", { paced: true });
-    await heading(page, "Overview");
-    await page.getByRole("button", { name: "Run check-up" }).click();
-    await page.getByText("macOS is asking whether Talos Labs may read your login items").waitFor({ timeout: STEP_TIMEOUT });
-  });
-  await visit({ name: "scanning-reduced-motion", volatile: true }, async () => {
-    await goto("reset=1&fixture=dev-machine&onboarded=1&delay=0", { paced: true, reducedMotion: true });
-    await heading(page, "Overview");
-    await page.getByRole("button", { name: "Run check-up" }).click();
-    await page.locator(".scanning-subline").filter({ hasText: /^[6-9] of 17 areas$/ }).waitFor({ timeout: STEP_TIMEOUT });
-  });
   await visit({ name: "overview-after-reduced-motion" }, async () => {
+    const started = Date.now();
     await goto("reset=1&fixture=dev-machine&onboarded=1&delay=0", { paced: true, reducedMotion: true });
-    await heading(page, "Overview");
-    await pacedCheckUp(page, 4500);
+    await pacedCheckUp(page, 4500, started);
+    await openOverview(page);
   });
 
   // Other fixtures.
@@ -669,6 +612,7 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await goto("reset=1&fixture=windows-minimal&onboarded=1");
     await openOverview(page);
   });
+  // The list is reached through the score card's "All checks" link, drawn on every fixture (DESIGN-SIMPLE section 5).
   await visit({ name: "findings-windows-minimal" }, async () => {
     await openFindings(page);
     await heading(page, "All checks");
@@ -757,22 +701,12 @@ const MIN_HEIGHT = 600;
 /** The pasted demo key, for the paywall step. */
 const GUIDED_KEY = DEMO_LICENSE_KEY_PASTED;
 /** copy.ts PAYWALL.body: the one sentence the free version reads about the watch on the guided path. */
-const PAYWALL_BODY = "The full version does them all and keeps an eye on your Mac from the menu bar.";
 /** Settings.tsx FREE_LINE and PAID_LINE: the Licence section's two lines while unlicensed. */
 const SETTINGS_FREE_LINE = "Free: the check-up, your AI and the three most valuable fixes";
 const SETTINGS_PAID_LINE = "A licence adds every fix, Check again and the menu bar watch.";
 const DEV = "reset=1&fixture=dev-machine&onboarded=1&delay=0";
-const DEV_LICENSED = `${DEV}&licensed=1`;
 
 /** A synthetic blur pauses the guide's auto-advance and stale timers, so a done line can be captured. */
-async function blur(page: Page): Promise<void> {
-  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
-}
-async function focus(page: Page): Promise<void> {
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-}
-
-/** Every guided shot: exactly one primary and at most one link, both above the 600 px fold at 900x600. The end screens keep "Check again" under the groups, so `foldLink: false` lets it scroll. */
 export async function assertGuidedScreen(page: Page, options: { primaries?: number; foldLink?: boolean; fold?: boolean } = {}): Promise<void> {
   const want = options.primaries ?? 1;
   const primaries = await page.locator(".guided .button-primary").count();
@@ -810,49 +744,6 @@ async function assertModelMark(page: Page): Promise<void> {
   for (const mark of marks) if (mark === null || !MODEL_MARK_NAMES.includes(mark)) throw new Error(`a model block lacks its hidden provider mark: ${JSON.stringify(mark)}`);
 }
 
-/** AI presence: one model block from `provider` (its data-provider attribute), no badge, in the DOM after the primary and the link (DESIGN-AI-PRESENCE section 1, "Below the controls"). */
-async function assertModelBelowLink(page: Page, selector: string, provider: string): Promise<void> {
-  const block = page.locator(`.guided ${selector}`);
-  await block.waitFor({ timeout: STEP_TIMEOUT });
-  if ((await page.locator(".guided .guided-model").count()) !== 1) throw new Error("the screen draws more than one model block");
-  const text = ((await block.locator(".model-text").textContent()) ?? "").trim();
-  if (text.length === 0) throw new Error("the model block is empty");
-  if ((await block.getAttribute("data-provider")) !== provider) throw new Error(`the model block is not from ${provider}`);
-  await assertModelMark(page);
-  if ((await block.locator("button, a").count()) !== 0) throw new Error("the model block holds a control");
-  const placed = await page.evaluate((sel) => {
-    const model = document.querySelector(`.guided ${sel}`);
-    if (model === null) return "missing";
-    const controls = [document.querySelector(".guided .button-primary"), document.querySelector(".guided .guided-link")].filter((el): el is Element => el !== null);
-    return controls.every((el) => (el.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) ? "ok" : "above";
-  }, selector);
-  if (placed !== "ok") throw new Error(`the model block is ${placed}: it belongs below the primary and the link`);
-}
-
-/** The end screen's "Do this next" card: the one primary, the cue class, and the spiral and horizon bands around it. */
-async function assertEndScreen(page: Page, next: { label: string; cue: "critical" | "high" | null } | null): Promise<void> {
-  await assertGuidedScreen(page, { primaries: next === null ? 0 : 1, foldLink: false });
-  // The bands are asked for in an effect, so they land a frame after the headline.
-  await page.locator(".guided-content > .hero-spiral").waitFor({ timeout: STEP_TIMEOUT });
-  await page.locator(".guided-content > .hero-horizon").waitFor({ timeout: STEP_TIMEOUT });
-  const cards = await page.locator(".guided-next-card").count();
-  if (next === null) {
-    if (cards !== 0) throw new Error("the end screen shows a next card with nothing to do");
-    return;
-  }
-  if (cards !== 1) throw new Error(`expected one next card, found ${cards}`);
-  const label = (await page.locator(".guided-next-card .button-primary").textContent())?.trim();
-  if (label !== next.label) throw new Error(`the next button reads "${label}", expected "${next.label}"`);
-  const className = (await page.locator(".guided-next-card").getAttribute("class")) ?? "";
-  const cue = className.includes("guided-next-critical") ? "critical" : className.includes("guided-next-high") ? "high" : null;
-  if (cue !== next.cue) throw new Error(`the next card cue is ${cue}, expected ${next.cue}`);
-  const rows = page.locator(".guided-end-row");
-  if ((await rows.count()) > 0) {
-    const box = await rows.first().boundingBox();
-    if (box !== null && box.height < 40) throw new Error(`the first end row is ${box.height} px tall, under 44`);
-  }
-}
-
 async function guidedTitle(page: Page, name: string | RegExp): Promise<void> {
   await page.locator(".guided h1").filter({ hasText: name }).first().waitFor({ timeout: STEP_TIMEOUT });
 }
@@ -865,430 +756,87 @@ async function link(page: Page, name: string | RegExp): Promise<void> {
   await page.locator(".guided .guided-link").filter({ hasText: name }).first().click();
 }
 
-async function progressTotal(page: Page): Promise<number> {
-  const text = await page.locator(".guided-progress .guided-meta").first().textContent();
-  const match = /of (\d+)/.exec(text ?? "");
-  return match === null ? 0 : Number(match[1]);
-}
-
-/** The guided screens, light and dark, both sizes. */
+/** The home (DESIGN-SIMPLE section 1): the first run, the progress line, the stopped and failed lines, then the one survivor of the walk-through's shots. */
 export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Promise<void> {
-  // The progress total may only grow within one walk; every goto starts a new one.
-  let lastTotal = 0;
   const goto = async (query: string, options: { paced?: boolean; reducedMotion?: boolean } = {}) => {
     await page.emulateMedia({ reducedMotion: options.reducedMotion === true ? "reduce" : "no-preference" });
     await page.goto(`${baseUrl}/?${query}${options.paced === true ? "" : "&pace=0"}`);
-    lastTotal = 0;
   };
-  const totalNeverDrops = async () => {
-    const total = await progressTotal(page);
-    if (total < lastTotal) throw new Error(`the progress total went down from ${lastTotal} to ${total}`);
-    lastTotal = total;
+  const FIRST_RUN = "reset=1&fixture=dev-machine&delay=0";
+  const start = page.locator(".guided button.chat-start");
+  const progress = page.locator("p.chat-progress");
+  const cancel = page.locator(".guided-strip-actions button[title='Cancel']");
+  /** The home before the first press: one sentence, one primary, no strip control, no Back, no composer, no chips, one status element. */
+  const assertFirstRun = async () => {
+    await start.filter({ hasText: "Check my Mac" }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".guided .chat-app-body").filter({ hasText: /^I'll look at your Mac's safety settings and fix what I can\. Nothing leaves your Mac\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".guided-content > .hero-spiral").waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator("header.title-strip").count()) !== 1) throw new Error("the first run draws more than one strip");
+    if ((await page.locator("button.toolbar-back").count()) !== 0) throw new Error("the first run draws Back");
+    if ((await page.locator("button.strip-gear, .guided-strip .icon-button").count()) !== 0) throw new Error("the first run draws a strip control");
+    if ((await page.locator("aside.sidebar").count()) !== 0) throw new Error("a sidebar is drawn");
+    if ((await page.locator(".chat-composer, button.chat-chip, .chat-foot").count()) !== 0) throw new Error("the first run draws the composer or chips");
+    if ((await page.locator("[role='status']").count()) !== 1) throw new Error("the first run draws more than one status element");
+    if ((await page.locator(".shell-bare").count()) !== 1) throw new Error("the home shell is not the bare one");
+    await assertGuidedScreen(page);
+  };
+  /** The progress line while the check runs: the spinner, the count, Cancel as the strip's one control, no gear, no primary, no composer. */
+  const assertProgress = async (line: RegExp | string) => {
+    await progress.filter({ hasText: line }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertAboveFold(cancel, "the Cancel button");
+    if ((await page.locator("button.strip-gear").count()) !== 0) throw new Error("the gear is drawn while the check runs");
+    if ((await page.locator(".guided-strip .icon-button").count()) !== 1) throw new Error("the strip holds more than Cancel while the check runs");
+    if ((await page.locator("[role='status']").count()) !== 1) throw new Error("the progress line is not the one status element");
+    if ((await page.locator(".guided .button-primary, .chat-composer, button.chat-chip").count()) !== 0) throw new Error("a primary, the composer or a chip is drawn while the check runs");
   };
 
-  await visit({ name: "guided-welcome" }, async () => {
-    await goto("reset=1&fixture=dev-machine&delay=0");
-    await guidedTitle(page, "Let's check your Mac.");
-    await page.locator(".guided-content > .hero-spiral").waitFor({ timeout: STEP_TIMEOUT });
-    await assertGuidedScreen(page);
-    if ((await page.getByRole("button", { name: "Skip" }).count()) !== 0) throw new Error("the guided welcome has no Skip");
+  await visit({ name: "home-first-run" }, async () => {
+    await goto(FIRST_RUN);
+    await assertFirstRun();
   });
-  await visit({ name: "welcome-no-sidebar", size: { width: 900, height: MIN_HEIGHT } }, async () => {
-    // Before onboarding the welcome keeps the strip only: no sidebar, no Back, one primary and nothing dead.
-    await goto("reset=1&fixture=dev-machine&delay=0");
-    await guidedTitle(page, "Let's check your Mac.");
-    if ((await page.locator("aside.sidebar").count()) !== 0) throw new Error("the pre-onboarding welcome draws a sidebar");
-    if ((await page.locator("header.title-strip").count()) !== 1) throw new Error("the welcome draws more than one strip");
-    if ((await page.locator("button.toolbar-back").count()) !== 0) throw new Error("the welcome draws Back");
-    if ((await page.locator(".shell-bare").count()) !== 1) throw new Error("the welcome shell is not the bare one");
-    await assertGuidedScreen(page);
+  await visit({ name: "home-progress", volatile: true }, async () => {
+    await goto(FIRST_RUN, { paced: true });
+    await start.click();
+    await assertProgress(/^Checking your Mac\. \d+ of 17 areas\.$/);
+    if ((await progress.locator("svg.spin").count()) !== 1) throw new Error("the progress line's spinner does not spin");
+    // The press saved the onboarded flag before the check started.
+    const settings = await page.evaluate(() => localStorage.getItem("talos.settings"));
+    if (!/"onboarded":true/.test(settings ?? "")) throw new Error(`onboarded was not saved by the press: ${settings}`);
   });
-  await visit({ name: "guided-scanning", volatile: true }, async () => {
-    await goto("reset=1&fixture=dev-machine&delay=0", { paced: true });
-    await primary(page, "Start");
-    await page.locator(".guided-strip-title").filter({ hasText: "Checking your Mac" }).waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".scanning-subline").filter({ hasText: /of 17 areas$/ }).waitFor({ timeout: STEP_TIMEOUT });
-  });
-  await visit({ name: "guided-stopped" }, async () => {
-    await page.getByRole("button", { name: "Cancel" }).click();
-    await guidedTitle(page, "I stopped before finishing.");
+  await visit({ name: "home-stopped" }, async () => {
+    await goto(FIRST_RUN, { paced: true });
+    await start.click();
+    await progress.filter({ hasText: /of 17 areas\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await cancel.click();
+    await page.locator(".guided .chat-app-body").filter({ hasText: "I stopped before the end." }).waitFor({ timeout: STEP_TIMEOUT });
+    await start.filter({ hasText: "Check again" }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator("button.strip-gear").count()) !== 1) throw new Error("the gear is missing on the stopped line");
+    if ((await page.locator(".chat-composer, button.chat-chip").count()) !== 0) throw new Error("the stopped line draws the composer or chips");
     await assertGuidedScreen(page);
   });
-  await visit({ name: "guided-plan" }, async () => {
-    const started = Date.now();
-    await goto(DEV, { paced: true });
-    await guidedTitle(page, "I found 3 things to fix.");
-    await page.locator(".guided-urgent").filter({ hasText: "One of these is urgent." }).waitFor({ timeout: STEP_TIMEOUT });
-    const took = Date.now() - started;
-    if (took < 6000) throw new Error(`the plan was reached after ${took} ms, before the 6000 ms floor`);
-    await assertGuidedScreen(page);
-    lastTotal = 0;
-    await totalNeverDrops();
+  await visit({ name: "home-progress-prompting", volatile: true }, async () => {
+    await goto("reset=1&fixture=dev-machine&onboarded=1&delay=0&automation=not_determined", { paced: true });
+    await assertProgress("macOS is asking whether Talos Labs may read your login items");
   });
-  await visit({ name: "guided-plan-list" }, async () => {
-    await link(page, "Show me the list");
-    await page.locator(".guided-list").waitFor({ timeout: STEP_TIMEOUT });
-    await assertGuidedScreen(page);
-  });
-  /* AI presence region (DESIGN-AI-PRESENCE section 7): the plan reading and the step lines; brief=canned opts the demo's checkup in. */
-  const BRIEF = `${DEV}&provider=chatgpt&ai=available&brief=canned`;
-  const BRIEF_LICENSED = `${DEV_LICENSED}&provider=chatgpt&ai=available&brief=canned`;
-  await visit({ name: "guided-plan-brief" }, async () => {
-    await goto(BRIEF);
-    await guidedTitle(page, "I found 3 things to fix.");
-    await assertModelBelowLink(page, ".guided-plan-brief", "chatgpt");
-    await assertGuidedScreen(page);
-    await assertCheckupCalls(page, ["plan"]);
-  });
-  await visit({ name: "guided-plan-brief-none" }, async () => {
-    await goto(`${DEV}&provider=chatgpt&ai=available`);
-    await guidedTitle(page, "I found 3 things to fix.");
-    await page.waitForTimeout(300);
-    if ((await page.locator(".guided-model").count()) !== 0) throw new Error("a model block is drawn with the brief refused");
-    await assertGuidedScreen(page);
-  });
-  await visit({ name: "guided-plan-brief-apple" }, async () => {
-    await goto(`${DEV}&brief=canned`);
-    await guidedTitle(page, "I found 3 things to fix.");
-    await assertModelBelowLink(page, ".guided-plan-brief", "apple");
-    await assertGuidedScreen(page);
-  });
-  await visit({ name: "guided-fix-step-line" }, async () => {
-    await goto(BRIEF);
-    await guidedTitle(page, "I found 3 things to fix.");
-    await page.locator(".guided-plan-brief").waitFor({ timeout: STEP_TIMEOUT });
-    await primary(page, "Let's go");
-    await guidedTitle(page, "The firewall is off");
-    await assertModelBelowLink(page, ".guided-step-line", "chatgpt");
-    await assertGuidedScreen(page);
-  });
-  await visit({ name: "guided-show-step-line" }, async () => {
-    await link(page, "Do this later");
-    await guidedTitle(page, "Your disk is not locked");
-    await assertModelBelowLink(page, ".guided-step-line", "chatgpt");
-    await assertGuidedScreen(page);
-  });
-  await visit({ name: "guided-batch-step-line" }, async () => {
-    await goto(`${BRIEF_LICENSED}&fix_delay=0`);
-    await guidedTitle(page, /^I found \d+ things to fix\.$/);
-    await page.locator(".guided-plan-brief").waitFor({ timeout: STEP_TIMEOUT });
-    await primary(page, "Let's go");
-    await guidedTitle(page, /^I can fix \d+ things for you now\.$/);
-    await assertModelBelowLink(page, ".guided-step-line", "chatgpt");
-    await assertGuidedScreen(page);
-  });
-  await visit({ name: "guided-since" }, async () => {
-    await goto(`${DEV}&since=1`);
-    await guidedTitle(page, "Since last time.");
-    await assertGuidedScreen(page);
-  });
-  await visit({ name: "guided-batch-confirm" }, async () => {
-    await goto(`${DEV_LICENSED}&fix_delay=0`);
-    await guidedTitle(page, "I found 8 things to fix.");
-    await primary(page, "Let's go");
-    await guidedTitle(page, "I can fix 4 things for you now.");
-    // The four names carry no circle, as the chat's batch card draws them.
-    if ((await page.locator(".guided-step .guided-list .guided-bullet").count()) !== 0) throw new Error("the batch confirm rows draw bullets");
-    await assertGuidedScreen(page);
-    await totalNeverDrops();
-  });
-  await visit({ name: "guided-batch-working", volatile: true }, async () => {
-    await goto(`${DEV_LICENSED}&fix_delay=4000`);
-    await primary(page, "Let's go");
-    await blur(page);
-    await primary(page, "Fix these for me");
-    // One idea while it runs: the password sentence is headline and body, the activity rows name the password step, the list is gone.
-    await guidedTitle(page, "Your Mac is asking for your password.");
-    await page.locator(".guided .guided-activity .activity-word").filter({ hasText: "your password" }).first().waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".guided .guided-list").count()) !== 0) throw new Error("the working batch shows no list");
-    await assertGuidedScreen(page, { primaries: 0 });
-    if ((await page.locator(".guided .guided-link").count()) !== 0) throw new Error("the batch exposes no cancel while it runs");
-  });
-  await visit({ name: "guided-batch-done" }, async () => {
-    await goto(`${DEV_LICENSED}&batch=ok&fix_delay=0`);
-    await primary(page, "Let's go");
-    await blur(page);
-    await primary(page, "Fix these for me");
-    await guidedTitle(page, "Done. 4 things fixed.");
-    await page.locator(".guided [role='status']").filter({ hasText: "Done. 4 things fixed." }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertGuidedScreen(page, { primaries: 0 });
-    const calls = await demoCalls(page);
-    const preview = calls.find((c) => c.kind === "fixPreviewBatch");
-    if (preview === undefined || JSON.stringify(preview.arg) !== JSON.stringify(["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"])) throw new Error(`no fixPreviewBatch for the four rules: ${JSON.stringify(calls)}`);
-    if (calls.filter((c) => c.kind === "fixApplyBatch").length !== 1) throw new Error(`expected one fixApplyBatch: ${JSON.stringify(calls)}`);
-    await assertNoUrlRecorded(page);
-  });
-  await visit({ name: "guided-batch-partial" }, async () => {
-    await goto(`${DEV_LICENSED}&batch=partial&fix_delay=0`);
-    await primary(page, "Let's go");
-    const before = await progressTotal(page);
-    await blur(page);
-    await primary(page, "Fix these for me");
-    await guidedTitle(page, "2 of 4 fixed.");
-    await assertGuidedScreen(page);
-    const after = await progressTotal(page);
-    if (after < before) throw new Error(`the total went from ${before} to ${after} on a partial batch`);
-  });
-  for (const outcome of ["cancelled", "wrong_password"] as const) {
-    await visit({ name: `guided-batch-${outcome.replace(/_/g, "-")}` }, async () => {
-      await goto(`${DEV_LICENSED}&batch=${outcome}&fix_delay=0`);
-      await primary(page, "Let's go");
-      await primary(page, "Fix these for me");
-      await guidedTitle(page, outcome === "cancelled" ? "You closed the password box." : "That password did not work.");
-      await assertGuidedScreen(page);
-    });
-  }
-  await visit({ name: "guided-fix-single" }, async () => {
-    await goto(`${DEV}&fix_delay=0`);
-    await primary(page, "Let's go");
-    await guidedTitle(page, "The firewall is off");
-    await assertGuidedScreen(page);
-  });
-  await visit({ name: "guided-fix-done" }, async () => {
-    await blur(page);
-    await primary(page, "Turn it on");
-    await guidedTitle(page, "Done. The firewall is on.");
-    await assertGuidedScreen(page, { primaries: 0 });
-    const calls = await demoCalls(page);
-    if (calls.filter((c) => c.kind === "fixPreview").length !== 1 || calls.filter((c) => c.kind === "fixApply").length !== 1) throw new Error(`expected one fixPreview and one fixApply: ${JSON.stringify(calls)}`);
-    await assertNoUrlRecorded(page);
-  });
-  await visit({ name: "guided-fix-failed" }, async () => {
-    await goto(`${DEV}&fix=command_failed&fix_delay=0`);
-    await primary(page, "Let's go");
-    await primary(page, "Turn it on");
-    await guidedTitle(page, "That did not work.");
-    await assertGuidedScreen(page);
-  });
-  await visit({ name: "guided-fix-still-failing" }, async () => {
-    await goto(`${DEV}&fix=still_failing&fix_delay=0`);
-    await primary(page, "Let's go");
-    await primary(page, "Turn it on");
-    await guidedTitle(page, "It ran, but the setting has not changed yet.");
-    await assertGuidedScreen(page);
-  });
-  await visit({ name: "guided-show" }, async () => {
-    await goto(DEV);
-    await primary(page, "Let's go");
-    await link(page, "Do this later");
-    await guidedTitle(page, "Your disk is not locked");
-    await assertGuidedScreen(page);
-  });
-  await visit({ name: "guided-show-watching" }, async () => {
-    await blur(page);
-    await primary(page, "Show me where");
-    await guidedTitle(page, "I've opened the right page.");
-    await page.locator(".guided-watch").waitFor({ timeout: STEP_TIMEOUT });
-    await assertGuidedScreen(page, { primaries: 0 });
-    await assertNoUrlRecorded(page);
-  });
-  await visit({ name: "guided-show-stale" }, async () => {
-    await focus(page);
-    await guidedTitle(page, "It doesn't look changed yet.");
-    await assertGuidedScreen(page);
-  });
-  await visit({ name: "guided-show-passed" }, async () => {
-    await goto(`${DEV}&poll_after=1`);
-    await primary(page, "Let's go");
-    await link(page, "Do this later");
-    await blur(page);
-    await primary(page, "Show me where");
-    await guidedTitle(page, "Done. Your disk is locked.");
-    await assertGuidedScreen(page, { primaries: 0 });
-  });
-  await visit({ name: "guided-later-notice" }, async () => {
-    await goto(`${DEV}&memory=${encodeURIComponent(JSON.stringify({ version: 1, snoozed: {}, laterCount: {}, waiting: {}, pendingRestart: [], paywallSnoozedUntil: null, permissionAskedAt: {} }))}`);
-    await primary(page, "Let's go");
-    await link(page, "Do this later");
-    await guidedTitle(page, "Your disk is not locked");
-    await assertGuidedScreen(page);
-  });
-  await visit({ name: "guided-question-backup" }, async () => {
-    await goto(`${DEV_LICENSED}&batch=ok&fix=ok&fix_delay=0`);
-    await primary(page, "Let's go");
-    await primary(page, "Fix these for me");
-    await guidedTitle(page, "A shared folder has no password");
-    await primary(page, "Stop sharing it");
-    await guidedTitle(page, "Your Mac has no backup");
-    await page.getByText("Do you have a disk for backups?").waitFor({ timeout: STEP_TIMEOUT });
-    await assertGuidedScreen(page);
-  });
-  await visit({ name: "guided-permission" }, async () => {
-    await goto("reset=1&fixture=all-unavailable&onboarded=1&delay=0");
-    await primary(page, "Let's go");
-    await guidedTitle(page, "Can I check your web browser too?");
-    await assertGuidedScreen(page);
-  });
-  await visit({ name: "guided-permission-watching" }, async () => {
-    await blur(page);
-    await primary(page, "Show me where");
-    await guidedTitle(page, "I've opened the right page.");
-    await assertGuidedScreen(page, { primaries: 0 });
-    const note = await page.evaluate(() => localStorage.getItem("talos.continue"));
-    if (note !== JSON.stringify({ kind: "guided" })) throw new Error(`talos.continue was not written before the pane opened: ${note}`);
-  });
-  await visit({ name: "guided-permission-reopen" }, async () => {
-    await focus(page);
-    await guidedTitle(page, "Nearly there.");
-    await assertGuidedScreen(page);
-  });
-  await visit({ name: "guided-paywall" }, async () => {
-    await goto(DEV);
-    await primary(page, "Let's go");
-    for (let i = 0; i < 3; i += 1) await link(page, "Do this later");
-    await link(page, "Not now");
-    await guidedTitle(page, "There are 5 more things to fix.");
-    await assertGuidedScreen(page);
-    await totalNeverDrops();
-  });
-  await visit({ name: "guided-paywall-pasted", volatile: true }, async () => {
-    await goto(DEV);
-    await primary(page, "Let's go");
-    for (let i = 0; i < 3; i += 1) await link(page, "Do this later");
-    await link(page, "Not now");
-    await guidedTitle(page, "There are 5 more things to fix.");
-    await page.getByPlaceholder("Paste your licence key").fill(GUIDED_KEY);
-    await page.locator(".licence-valid").waitFor({ timeout: STEP_TIMEOUT });
-    await assertNoUrlRecorded(page);
-  });
-  await visit({ name: "guided-explain", volatile: true }, async () => {
-    await goto(`${DEV_LICENSED}&fix_delay=0`);
-    await primary(page, "Let's go");
-    await page.locator(".guided-explain summary").click();
-    await page.locator(".guided-explain-body").waitFor({ timeout: STEP_TIMEOUT });
-    // The fold check covers the streamed state, so wait for the "Writing" line to go.
-    await page.locator(".guided-explain-body [role='status']").waitFor({ state: "detached", timeout: STEP_TIMEOUT });
-    await assertGuidedScreen(page);
-  });
-  await visit({ name: "guided-failed" }, async () => {
-    await goto(`${DEV}&scan_error=collector_crashed`);
-    await guidedTitle(page, "I couldn't finish checking.");
-    await assertGuidedScreen(page);
-    await primary(page, "Try again");
-    await guidedTitle(page, "I found 3 things to fix.");
-  });
-  await visit({ name: "guided-end-all-done" }, async () => {
-    await goto(`${DEV_LICENSED}&batch=ok&fix=ok&poll_after=1&fda_after=1&fix_delay=0`);
-    await primary(page, "Let's go");
-    await primary(page, "Fix these for me");
-    await guidedTitle(page, "A shared folder has no password");
-    await primary(page, "Stop sharing it");
-    await guidedTitle(page, "Your Mac has no backup");
-    await primary(page, "Yes, show me where");
-    // TL-MAC-032 (AirDrop to everyone) is in the batch since catalogue 0.3.1, so no step of its own follows the backup.
-    await guidedTitle(page, "Your disk is not locked");
-    await primary(page, "Show me where");
-    // The batch's recheck of the updates area clears 010 on this fixture, so the update step may already be gone.
-    await guidedTitle(page, /An update is waiting|Can I check your web browser too\?/);
-    if ((await page.locator(".guided h1").filter({ hasText: "An update is waiting" }).count()) > 0) {
-      await primary(page, "Show me where");
-      await guidedTitle(page, "Can I check your web browser too?");
-    }
-    await primary(page, "Show me where");
-    await guidedTitle(page, "Your Mac is in good shape.");
-    // 014 (automatic login, low) is left alone on this fixture; a low rule left alone is not raised again.
-    await assertEndScreen(page, null);
-  });
-  await visit({ name: "guided-end-partial" }, async () => {
-    await goto(`${DEV}&fix=ok&fix_delay=0`);
-    await primary(page, "Let's go");
-    await primary(page, "Turn it on");
-    await guidedTitle(page, "Your disk is not locked");
-    await link(page, "Do this later");
-    await link(page, "Do this later");
-    await link(page, "Not now");
-    await link(page, "Not now");
-    await guidedTitle(page, "Your Mac is safer than it was.");
-    await page.getByText(/^Your disk is not locked\. That is the biggest risk left\.$/).waitFor({ timeout: STEP_TIMEOUT });
-    await assertEndScreen(page, { label: "Show me where", cue: "critical" });
-  });
-  /* AI presence region (DESIGN-AI-PRESENCE moment 3): the close under the next card, only after a fix. */
-  await visit({ name: "guided-end-brief" }, async () => {
-    await goto(`${BRIEF}&fix=ok&fix_delay=0`);
-    await primary(page, "Let's go");
-    await primary(page, "Turn it on");
-    await guidedTitle(page, "Your disk is not locked");
-    await link(page, "Do this later");
-    await link(page, "Do this later");
-    await link(page, "Not now");
-    await link(page, "Not now");
-    await guidedTitle(page, "Your Mac is safer than it was.");
-    const block = page.locator(".guided-summary .guided-end-brief");
-    await block.waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".guided-model").count()) !== 1) throw new Error("the end screen draws more than one model block");
-    if ((await block.getAttribute("data-provider")) !== "chatgpt") throw new Error("the end reading is not from ChatGPT");
-    await assertModelMark(page);
-    const order = await page.evaluate(() => {
-      const card = document.querySelector(".guided-next-card");
-      const model = document.querySelector(".guided-summary .guided-end-brief");
-      const group = document.querySelector(".guided-end-group:not(.guided-next)");
-      if (card === null || model === null) return "missing";
-      const below = (card.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-      const above = group === null || (model.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-      return below && above ? "ok" : "misplaced";
-    });
-    if (order !== "ok") throw new Error(`the end reading is ${order}: it belongs under the next card and above the groups`);
-    await assertEndScreen(page, { label: "Show me where", cue: "critical" });
-    await assertCheckupCalls(page, ["plan", "end"]);
-  });
-  await visit({ name: "guided-end-brief-none" }, async () => {
-    await goto(`${DEV}&provider=chatgpt&ai=available&fix=ok&fix_delay=0`);
-    await primary(page, "Let's go");
-    await primary(page, "Turn it on");
-    await guidedTitle(page, "Your disk is not locked");
-    await link(page, "Do this later");
-    await link(page, "Do this later");
-    await link(page, "Not now");
-    await link(page, "Not now");
-    await guidedTitle(page, "Your Mac is safer than it was.");
-    await page.waitForTimeout(300);
-    if ((await page.locator(".guided-model").count()) !== 0) throw new Error("a model block is drawn with the brief refused");
-    await assertEndScreen(page, { label: "Show me where", cue: "critical" });
-  });
-  await visit({ name: "guided-end-nothing" }, async () => {
-    await goto("reset=1&fixture=hardened&onboarded=1&delay=0");
-    await guidedTitle(page, "Nothing needs fixing.");
-    await assertEndScreen(page, null);
-  });
-  await visit({ name: "guided-end-unreadable" }, async () => {
-    await goto("reset=1&fixture=all-unavailable&onboarded=1&delay=0");
-    await primary(page, "Let's go");
-    await link(page, "Not now");
-    await guidedTitle(page, "I couldn't check your Mac.");
-    await page.getByText(/^I couldn't check \d+ areas\./).waitFor({ timeout: STEP_TIMEOUT });
-    await assertEndScreen(page, null);
-  });
-  await visit({ name: "guided-reduced-motion" }, async () => {
-    const started = Date.now();
+  await visit({ name: "home-progress-reduced", volatile: true }, async () => {
     await goto(DEV, { paced: true, reducedMotion: true });
-    await guidedTitle(page, "I found 3 things to fix.");
-    const took = Date.now() - started;
-    if (took < 4500) throw new Error(`the plan was reached after ${took} ms, before the 4500 ms reduced-motion floor`);
+    await assertProgress(/^Checking your Mac\. [1-9]\d? of 17 areas\.$/);
+    const name = await progress.locator("svg").evaluate((el) => getComputedStyle(el).animationName);
+    if (name !== "none") throw new Error(`the spinner animates under reduced motion (${name})`);
+  });
+  await visit({ name: "home-failed" }, async () => {
+    await goto(`${DEV}&scan_error=timeout&dev=1`);
+    await page.locator(".guided .chat-app-body").filter({ hasText: "I couldn't finish checking." }).waitFor({ timeout: STEP_TIMEOUT });
+    await start.filter({ hasText: "Try again" }).waitFor({ timeout: STEP_TIMEOUT });
+    // Developer mode adds the error's own line under the sentence.
+    await page.locator(".guided .chat-meta").filter({ hasText: /\S/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator("button.strip-gear").count()) !== 1) throw new Error("the gear is missing on the failed line");
     await assertGuidedScreen(page);
-  });
-  await visit({ name: "guided-dev-what-will-run", volatile: true }, async () => {
-    await goto(`${DEV_LICENSED}&dev=1&fix_delay=4000`);
-    await primary(page, "Let's go");
-    await blur(page);
-    await primary(page, "Fix these for me");
-    await page.locator(".guided-dev").waitFor({ timeout: STEP_TIMEOUT });
-  });
-  await visit({ name: "overview-with-checkup-row" }, async () => {
-    await goto(DEV);
-    await guidedTitle(page, "I found 3 things to fix.");
-    await openOverview(page);
-    await heading(page, "Overview");
-    if ((await page.locator("aside.sidebar").count()) !== 0) throw new Error("a sidebar is drawn");
-    // A row is a root: nothing sits under the Overview, so the strip draws no Back and no right-hand link.
-    if ((await page.locator("button.toolbar-back").count()) !== 0) throw new Error("the Overview reached from a row draws Back");
-    if ((await page.locator(".top-actions, .titlebar-link").count()) !== 0) throw new Error("the expert strip still holds right-hand links");
   });
   await visit({ name: "finding-back-from-overview" }, async () => {
     // A finding opened from the Overview: the strip's Back names the Overview and returns focus to the card it came from.
     await goto(DEV);
-    await guidedTitle(page, "I found 3 things to fix.");
     await openOverview(page);
-    await heading(page, "Overview");
     await openCard(page, /Your disk is not encrypted/);
     const label = await page.locator("header.title-strip button.toolbar-back").getAttribute("aria-label");
     if (label !== "Back to Overview") throw new Error(`the finding's Back reads "${label}"`);
@@ -1298,51 +846,17 @@ export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Pro
     const focused = await page.evaluate(() => ({ cls: document.activeElement?.className ?? "", tag: document.activeElement?.tagName ?? "" }));
     if (focused.tag !== "A" || !focused.cls.includes("finding-card-title")) throw new Error(`focus after Back is on ${focused.tag}.${focused.cls}, not the card's title`);
   });
-  /* Wide window (iteration 5): the column centred and no sideways scroll on the welcome, plan, step and end screens; the end screens again at 1800x1000. */
-  await visit({ name: "guided-wide", size: WIDE, schemes: ["light"] }, async () => {
+  /* Wide window: the column centred and no sideways scroll on the first run and on the opening (DESIGN-SIMPLE section 1: (width - 560) / 2). */
+  await visit({ name: "home-wide", size: WIDE, schemes: ["light"] }, async () => {
     await page.setViewportSize(WIDE);
-    await goto("reset=1&fixture=dev-machine&delay=0");
-    await guidedTitle(page, "Let's check your Mac.");
+    await goto(FIRST_RUN);
+    await assertFirstRun();
     await assertWide(page, WIDE.width, "guided");
-    await goto(`${DEV}&fix=ok&fix_delay=0`);
-    await guidedTitle(page, "I found 3 things to fix.");
-    await assertWide(page, WIDE.width, "guided");
-    await primary(page, "Let's go");
-    await guidedTitle(page, "The firewall is off");
-    await assertWide(page, WIDE.width, "guided");
-    await goto(`${DEV_LICENSED}&batch=ok&fix=ok&poll_after=1&fda_after=1&fix_delay=0`);
-    await primary(page, "Let's go");
-    await primary(page, "Fix these for me");
-    // Each step's primary moves on, whatever the batch holds, until the end screen; twelve taps is the guard.
-    const END_TITLE = /Your Mac is (in good shape|safer than it was)\./;
-    for (let i = 0; i < 12; i += 1) {
-      await page.waitForFunction(() => document.querySelector(".guided .button-primary") !== null || /Your Mac is (in good shape|safer than it was)\./.test(document.querySelector(".guided h1")?.textContent ?? ""), undefined, { timeout: STEP_TIMEOUT });
-      const title = (await page.locator(".guided h1").first().textContent()) ?? "";
-      if (END_TITLE.test(title)) break;
-      await page.locator(".guided .button-primary").first().click();
-      await page.locator(".guided h1").filter({ hasNotText: title }).first().waitFor({ timeout: STEP_TIMEOUT });
-      await settle(page);
-    }
-    await guidedTitle(page, END_TITLE);
-    await assertWide(page, WIDE.width, "guided");
+    await goto(`${DEV}&provider=chatgpt&ai=available`);
+    await page.locator('.chat-app[data-label="opening"]').first().waitFor({ timeout: STEP_TIMEOUT });
+    await assertWide(page, WIDE.width, "chat");
     await page.setViewportSize(WIDE_END);
-    await assertWide(page, WIDE_END.width, "guided");
-    await page.setViewportSize(WIDE);
-    await goto(`${DEV}&fix=ok&fix_delay=0`);
-    await primary(page, "Let's go");
-    await primary(page, "Turn it on");
-    await guidedTitle(page, "Your disk is not locked");
-    await link(page, "Do this later");
-    await link(page, "Do this later");
-    await link(page, "Not now");
-    await link(page, "Not now");
-    await guidedTitle(page, "Your Mac is safer than it was.");
-    await assertWide(page, WIDE.width, "guided");
-    await page.setViewportSize(WIDE_END);
-    await assertWide(page, WIDE_END.width, "guided");
-    await page.setViewportSize(WIDE);
-    await assertWide(page, WIDE.width, "guided");
-    await assertGuidedScreen(page);
+    await assertWide(page, WIDE_END.width, "chat");
   });
   await page.setViewportSize(SIZES[0] ?? WIDE);
   await walkDaily(page, baseUrl, visit);
@@ -1390,35 +904,21 @@ export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise
   const G = "reset=1&onboarded=1&delay=0";
   const CHATGPT = `${G}&provider=chatgpt&ai=not_connected`;
   const CLAUDE = `${G}&provider=claude_plan&ai=not_connected`;
-  const EXPERT = `${G}&guided=0&provider=chatgpt`;
+  const EXPERT = `${G}&provider=chatgpt`;
   const AI_UNTIL = encodeURIComponent(limitUntil());
-  let lastTotal = 0;
   // pace=0 collapses the guided timers; the done tick needs a pace so it stays long enough to capture.
   const goto = async (query: string, options: { pace?: number } = {}) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto(`${baseUrl}/?${query}&pace=${options.pace ?? 0}`);
-    lastTotal = 0;
-  };
-  const totalNeverDrops = async () => {
-    const total = await progressTotal(page);
-    if (total < lastTotal) throw new Error(`the progress total went down from ${lastTotal} to ${total}`);
-    lastTotal = total;
   };
   const radio = (value: "chatgpt" | "claude_plan" | "apple") => page.locator(`.guided-choice input[name='ai-provider'][value='${value}']`);
 
-  /** The first fix step with its disclosure open on the not-connected body. */
-  const openExplainNotConnected = async (query: string, options: { pace?: number } = {}) => {
-    await goto(query, options);
-    await primary(page, "Let's go");
-    await guidedTitle(page, "The firewall is off");
-    await page.locator(".guided-explain summary").click();
-    await page.locator(".guided-explain-connect").waitFor({ timeout: STEP_TIMEOUT });
-    await totalNeverDrops();
-  };
-  /** The Connect screen, reached from the disclosure's "Connect my AI". */
+  /** The Connect screen, reached from the home through Settings' "Change" (P0 stage 3 re-targets this to the opening's connect line). */
   const openConnect = async (query: string, options: { pace?: number } = {}) => {
-    await openExplainNotConnected(query, options);
-    await page.locator(".guided-explain-connect").getByRole("button", { name: "Connect my AI" }).click();
+    await goto(query, options);
+    await page.locator('.chat-app[data-label="opening"]').first().waitFor({ timeout: STEP_TIMEOUT });
+    await openSettings(page);
+    await page.locator("section[aria-labelledby='ai-heading']").getByRole("button", { name: "Change" }).click();
     await guidedTitle(page, "Which AI do you use?");
     await page.getByRole("radiogroup", { name: "Which AI do you use?" }).waitFor({ timeout: STEP_TIMEOUT });
   };
@@ -1439,18 +939,8 @@ export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise
   };
   const primaryLabel = async (): Promise<string> => ((await page.locator(".guided .button-primary").first().textContent()) ?? "").trim();
 
-  await visit({ name: "guided-explain-not-connected" }, async () => {
-    await openExplainNotConnected(CHATGPT);
-    const body = page.locator(".guided-explain-connect");
-    await body.getByText(/^Connect ChatGPT(, Claude or Apple Intelligence| or Claude) and I'll explain each of these\. Nothing to install\.$/).waitFor({ timeout: STEP_TIMEOUT });
-    await body.getByRole("button", { name: "Connect my AI" }).waitFor({ timeout: STEP_TIMEOUT });
-    await body.getByRole("button", { name: "Not now" }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertGuidedScreen(page);
-  });
   await visit({ name: "guided-connect" }, async () => {
-    await page.locator(".guided-explain-connect").getByRole("button", { name: "Connect my AI" }).click();
-    await guidedTitle(page, "Which AI do you use?");
-    await page.getByRole("radiogroup", { name: "Which AI do you use?" }).waitFor({ timeout: STEP_TIMEOUT });
+    await openConnect(CHATGPT);
     // The rows are native radios; the demo offers all three, ChatGPT first and selected.
     if ((await page.locator(".guided-choice input[type='radio'][name='ai-provider']").count()) !== 3) throw new Error("the Connect screen lists three radios");
     if (!(await radio("chatgpt").isChecked())) throw new Error("ChatGPT is the default row");
@@ -1536,17 +1026,6 @@ export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise
     if ((await page.locator(".guided .guided-link").count()) !== 0) throw new Error("the done screen has no link");
     await assertConnectStarted("chatgpt");
   });
-  await visit({ name: "guided-explain-after-connect" }, async () => {
-    // Back on the step: the disclosure that asked to connect is open and the explanation streams, then stands with no badge.
-    await guidedTitle(page, "The firewall is off");
-    await page.locator(".guided-explain[open] .guided-explain-body").waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".guided-explain-body [role='status']").waitFor({ state: "detached", timeout: STEP_TIMEOUT });
-    await page.locator(".guided-explain-body .model-text").filter({ hasText: /\S/ }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".guided-explain-badge").count()) !== 0) throw new Error("the explanation carries a badge");
-    await assertModelMark(page);
-    await assertGuidedScreen(page);
-    await totalNeverDrops();
-  });
   for (const failure of CONNECT_FAILURES) {
     await visit({ name: `guided-connect-failed-${failure.name}` }, async () => {
       const seeded = failure.provider === "claude_plan" ? `${CLAUDE}&claude_fetch=1` : CHATGPT;
@@ -1573,86 +1052,11 @@ export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise
     await assertGuidedScreen(page);
   });
   await visit({ name: "guided-connect-not-now" }, async () => {
-    // "Not now" goes back to the step with the disclosure closed and writes aiAskedAt.
+    // "Not now" goes back to where Connect was opened from and writes aiAskedAt.
     await link(page, "Not now");
-    await guidedTitle(page, "The firewall is off");
-    if ((await page.locator(".guided-explain[open]").count()) !== 0) throw new Error("the disclosure is closed after Not now");
+    await heading(page, "Settings");
     const memory = await page.evaluate(() => localStorage.getItem("talos.guided"));
     if (!/"aiAskedAt":"\d{4}-/.test(memory ?? "")) throw new Error(`aiAskedAt was not written: ${memory}`);
-    await assertGuidedScreen(page);
-    await totalNeverDrops();
-  });
-
-  const walkToPartialEnd = async (query: string) => {
-    await goto(query);
-    await primary(page, "Let's go");
-    await primary(page, "Turn it on");
-    await guidedTitle(page, "Your disk is not locked");
-    await link(page, "Do this later");
-    await link(page, "Do this later");
-    await link(page, "Not now");
-    await link(page, "Not now");
-    await guidedTitle(page, "Your Mac is safer than it was.");
-  };
-  await visit({ name: "guided-end-connect-row" }, async () => {
-    await walkToPartialEnd(`${CHATGPT}&fix=ok&fix_delay=0`);
-    const row = page.locator(".guided-end-row-connect");
-    await row.waitFor({ timeout: STEP_TIMEOUT });
-    if ((await row.count()) !== 1) throw new Error("one connect row on the end screen");
-    if ((await row.getAttribute("aria-label")) !== "Get things explained. Connect the AI you already use") throw new Error(`the row's aria-label is ${await row.getAttribute("aria-label")}`);
-    const text = (await row.textContent()) ?? "";
-    if (/[·›]/.test(text)) throw new Error(`the row carries a literal separator: ${text}`);
-    if (!text.includes("Get things explained") || !text.includes("Connect the AI you already use")) throw new Error(`the row text is "${text}"`);
-    const box = await row.boundingBox();
-    if (box === null || box.height < 44) throw new Error(`the connect row is ${box?.height} px tall, under 44`);
-    if ((await page.locator(".guided-next-card .guided-end-row-connect").count()) !== 0) throw new Error("the connect row is never the next card");
-    await assertEndScreen(page, { label: "Show me where", cue: "critical" });
-  });
-  await visit({ name: "guided-connect-from-end" }, async () => {
-    await page.locator(".guided-end-row-connect").click();
-    await guidedTitle(page, "Which AI do you use?");
-    await assertGuidedScreen(page);
-  });
-  await visit({ name: "guided-end-after-not-now" }, async () => {
-    // Not now returns to the end screen; the row is gone for 14 days.
-    await link(page, "Not now");
-    await guidedTitle(page, "Your Mac is safer than it was.");
-    await page.locator(".guided-next-card").waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".guided-end-row-connect").count()) !== 0) throw new Error("the row is gone after Not now");
-    await assertEndScreen(page, { label: "Show me where", cue: "critical" });
-  });
-  await visit({ name: "guided-end-connect-row-asked" }, async () => {
-    const memory = encodeURIComponent(JSON.stringify({ version: 1, aiAskedAt: new Date().toISOString() }));
-    await walkToPartialEnd(`${CHATGPT}&fix=ok&fix_delay=0&memory=${memory}`);
-    await page.locator(".guided-next-card").waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".guided-end-row-connect").count()) !== 0) throw new Error("the connect row is skipped for 14 days after Not now");
-    await assertEndScreen(page, { label: "Show me where", cue: "critical" });
-  });
-  await visit({ name: "guided-paywall-yearly" }, async () => {
-    await goto(CHATGPT);
-    await primary(page, "Let's go");
-    for (let i = 0; i < 3; i += 1) await link(page, "Do this later");
-    await link(page, "Not now");
-    await guidedTitle(page, "There are 5 more things to fix.");
-    await page.getByText(PAYWALL_BODY, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await primaryLabel()) !== "Buy the full version, €24 a year") throw new Error(`the buy button reads "${await primaryLabel()}"`);
-    if ((await page.getByText("One payment, yours to keep.").count()) !== 0) throw new Error("the one-payment sentence is gone under the yearly price");
-    await assertGuidedScreen(page);
-  });
-  // The paywall with the AI connected: the sentence names the watch, not the AI; one primary, one link.
-  await visit({ name: "paywall-with-watch" }, async () => {
-    await goto(`${CHATGPT.replace("ai=not_connected", "ai=available")}`);
-    await primary(page, "Let's go");
-    for (let i = 0; i < 3; i += 1) await link(page, "Do this later");
-    await link(page, "Not now");
-    await guidedTitle(page, "There are 5 more things to fix.");
-    await page.getByText(PAYWALL_BODY, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
-    const body = (await page.locator(".guided-body").textContent()) ?? "";
-    if (/\bAI\b|ChatGPT|Claude|explain/i.test(body)) throw new Error(`the paywall body mentions the AI: ${body}`);
-    if ((await page.locator(".button-primary").count()) !== 1 || (await primaryLabel()) !== "Buy the full version, €24 a year") throw new Error("one primary, the buy button");
-    const links = page.locator(".guided-link");
-    if ((await links.count()) !== 1 || (await links.first().textContent())?.trim() !== "Not now") throw new Error("one link, Not now");
-    await assertGuidedScreen(page);
   });
 
   // Expert shell: Settings, Ask and the Overview card, ChatGPT seeded in each state.
@@ -1695,26 +1099,6 @@ export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise
     await heading(page, "Settings");
     await page.locator("section[aria-labelledby='ai-heading']").getByRole("button", { name: "Change" }).click();
     await guidedTitle(page, "Which AI do you use?");
-  });
-  await visit({ name: "chat-expert-not-connected" }, async () => {
-    // ChatGPT chosen but not connected: the sidebar row is there and opens Connect; the Check-up row stays lit under it, and no chat opens.
-    await goto(`${EXPERT}&ai=not_connected`);
-    await openOverview(page);
-    await goHome(page);
-    await guidedTitle(page, "Which AI do you use?");
-    if ((await page.locator("aside.sidebar").count()) !== 0) throw new Error("a sidebar is drawn");
-    if ((await page.locator(".chat").count()) !== 0) throw new Error("the chat opened without a connected AI");
-    await assertNoUrlRecorded(page);
-  });
-  await visit({ name: "chat-expert-connected" }, async () => {
-    await goto(`${EXPERT}&ai=available&licensed=1`);
-    await openOverview(page);
-    await goHome(page);
-    await page.locator(".guided-shell .chat").waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".chat-headline").filter({ hasText: /I found \d+ things to fix\./ }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".guided-model").count()) !== 0) throw new Error("the opening draws a model block with no brief on disk");
-    await page.locator(".chat-composer").waitFor({ timeout: STEP_TIMEOUT });
-    await assertNoUrlRecorded(page);
   });
   for (const row of OVERVIEW_AI_STATES) {
     await visit({ name: `overview-ai-${row.ai.replace(/_/g, "-")}` }, async () => {
@@ -1900,7 +1284,7 @@ async function assertDetailsSource(page: Page, step: RegExp): Promise<void> {
 
 /** The watch window and the "something seems fishy" flow (DESIGN-WATCH.md section 9). */
 export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Promise<void> {
-  // Base G: a hardened check-up, which lands on the end screen at once; the watch's act-now card sits there.
+  // Base G: a hardened check-up, which lands the chat with nothing to fix; the watch's act-now card sits in it (DESIGN-SIMPLE section 6).
   // The watch is part of the full version, so G carries the demo licence; G_FREE is the same Mac without it.
   const G_FREE = "reset=1&fixture=hardened&onboarded=1&delay=0";
   const G = `${G_FREE}&licensed=1`;
@@ -1908,12 +1292,11 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto(`${baseUrl}/?${query}&pace=0`);
   };
-  const actNowCard = () => page.locator(".guided-next-card.guided-next-watch");
-  /** The end screen with the act-now card (its title is the watch's "Act now"), then its one primary into the flow. */
+  /** The chat with the act card (its headline reads "Act now:"), then its one primary into the flow. */
   const openFishy = async (query: string) => {
     await goto(`${G}&${query}`);
-    await guidedTitle(page, "Act now");
-    await actNowCard().locator(".button-primary").click();
+    await page.locator(".chat-headline").filter({ hasText: /^Act now:/ }).first().waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".chat .button-primary").filter({ hasText: "See what to do" }).first().click();
   };
   /** The main expert list's rows; the Lockdown row under "More experts suggest" is a second list. */
   const expertRows = () => page.locator(".guided-fishy-experts .guided-end-list").first().locator(":scope > li > button.guided-end-row");
@@ -2029,43 +1412,6 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     });
   }
 
-  // The main window's end screen: the act-now card holds the one primary, and nothing above it reads calm.
-  await visit({ name: "guided-end-act-now" }, async () => {
-    await goto(`${G}&watch=act`);
-    await guidedTitle(page, "Act now");
-    await page.locator(".guided-body").getByText(`${FISHY_HEADLINES.persistence}.`, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".guided h1").filter({ hasText: "Nothing needs fixing." }).count()) !== 0) throw new Error("the calm title sits above the act-now card");
-    if ((await page.getByText("I'll keep checking from the menu bar.", { exact: true }).count()) !== 0) throw new Error("the calm sentence sits above the act-now card");
-    const card = actNowCard();
-    await card.waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".guided-next-card").count()) !== 1) throw new Error("one next card, the watch's");
-    if (!((await card.getAttribute("class")) ?? "").includes("guided-next-critical")) throw new Error("the act-now card carries the critical cue");
-    await card.locator(".guided-next-headline").filter({ hasText: FISHY_HEADLINES.persistence }).waitFor({ timeout: STEP_TIMEOUT });
-    await card.locator(".guided-next-why").filter({ hasText: EVIDENCE }).waitFor({ timeout: STEP_TIMEOUT });
-    await card.locator(".button-primary").filter({ hasText: "See what to do" }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertGuidedScreen(page, { primaries: 1, foldLink: false });
-    await assertRecorded(page, "watch:notified", "sig.persistence_new");
-    await assertNotRecorded(page, "watch_request_notify_permission");
-    await assertRecorded(page, "watch_set_profile", true);
-  });
-
-  // The same Mac without a licence: the webview pushes licensed false, the demo settles like Rust does, and the end screen is calm.
-  await visit({ name: "guided-end-unlicensed-watch" }, async () => {
-    await goto(`${G_FREE}&watch=act`);
-    await page.locator(".guided h1").filter({ hasText: "Nothing needs fixing." }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertRecorded(page, "watch_set_profile", false);
-    if ((await callsOf(page, "watch_set_profile")).some((c) => c.arg === true)) throw new Error("an unlicensed Mac pushed licensed true");
-    if ((await actNowCard().count()) !== 0) throw new Error("the act-now card is drawn for an unlicensed person");
-    if ((await page.locator(".guided-next-card").count()) !== 0) throw new Error("a next card is drawn on the calm hardened end screen");
-    if ((await page.getByText("I'll keep checking from the menu bar.", { exact: true }).count()) !== 0) throw new Error("the watch's calm sentence is drawn while the watch is locked");
-    await page.getByText("I'll check again next time you open me.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertNotRecorded(page, "watch_request_notify_permission");
-    // An unlicensed demo starts without the licence, so no act-now transition ever notified.
-    await assertNotRecorded(page, "watch:notified");
-    await assertGuidedScreen(page, { primaries: 0, foldLink: false });
-    await assertNoUrlRecorded(page);
-  });
-
   // Screen 0, the gate. A gated flip never notifies.
   await visit({ name: "guided-fishy-gate" }, async () => {
     await openFishy("watch=act&fishy=remote&fishyGate=1");
@@ -2149,19 +1495,6 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await assertNoUrlRecorded(page);
     await assertFishyScreen(page, { primary: "See what to do", link: "This is fine, I know it", sources: 1, detailsOpen: true });
   });
-  await visit({ name: "guided-end-after-fine" }, async () => {
-    // "This is fine, I know it" re-baselines the top signal and goes back; the memory holds the id and the date.
-    // The demo's act state carries a second, corroborating signal, so its card stays for that one (demo-watch.test.ts pins it).
-    await link(page, "This is fine, I know it");
-    await guidedTitle(page, "Nothing needs fixing.");
-    await assertRecorded(page, "watch_acknowledge", "sig.persistence_new");
-    const memory = await watchMemory(page);
-    const normal = (memory?.["normalForMe"] ?? {}) as Record<string, string>;
-    if (!/^\d{4}-/.test(normal["sig.persistence_new"] ?? "")) throw new Error(`normalForMe was not written: ${JSON.stringify(memory)}`);
-    if ((memory?.["acknowledgeCount"] as Record<string, number> | undefined)?.["sig.persistence_new"] !== 1) throw new Error(`acknowledgeCount was not written: ${JSON.stringify(memory)}`);
-    await assertGuidedScreen(page, { primaries: (await actNowCard().count()) === 0 ? 0 : 1, foldLink: false });
-  });
-
   // Screens 2 to 6 on the persistence item: disconnect, stop, keep it from starting again, experts, back to normal.
   await visit({ name: "guided-fishy-disconnect" }, async () => {
     await openFishy("watch=act&fishy=persistence");
@@ -2236,15 +1569,6 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await page.locator(".guided-meta-line").filter({ hasText: ADMIN_PASSWORD_LINE }).waitFor({ timeout: STEP_TIMEOUT });
     await assertFishyScreen(page, { primary: "Turn Wi-Fi on", link: "Not now", sources: 1 });
   });
-  await visit({ name: "guided-end-after-fishy" }, async () => {
-    // Wi-Fi back on ends the flow: the memory records that it ran, and the end screen is back. The
-    // demo's item is still there (no step removed it), so the screen still reads "Act now" above the card.
-    await runPrimary("Turn Wi-Fi on", "watch.wifi_on", "Act now");
-    const memory = await watchMemory(page);
-    if (!/^\d{4}-/.test(String(memory?.["fishyRanAt"] ?? ""))) throw new Error(`fishyRanAt was not written: ${JSON.stringify(memory)}`);
-    await assertGuidedScreen(page, { primaries: 1, foldLink: false });
-  });
-
   // The variants: a wired Mac, a listener with no start-up entry, the ransom row, a model sentence, "Not now".
   await visit({ name: "guided-fishy-disconnect-wired" }, async () => {
     await openFishy("watch=act&fishy=persistence&fishyWired=1");
@@ -2301,27 +1625,6 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await details.locator(".guided-explain-badge").filter({ hasText: "Written by ChatGPT. Not verified." }).waitFor({ timeout: STEP_TIMEOUT });
     await assertFishyScreen(page, { primary: "Done", link: null, sources: 0, detailsOpen: true, fold: false });
   });
-  await visit({ name: "guided-end-after-fishy-not-now" }, async () => {
-    // "Not now" on the disconnect screen snoozes the item for 14 days: the state drops to look and the card goes.
-    await openFishy("watch=act&fishy=persistence");
-    await primary(page, "See what to do");
-    await guidedTitle(page, "First, cut it off from the internet");
-    await link(page, "Not now");
-    await guidedTitle(page, "Nothing needs fixing.");
-    await assertRecorded(page, "watch_snooze", "sig.persistence_new");
-    await assertNotRecorded(page, "watch_action_preview");
-    const memory = await watchMemory(page);
-    const notNow = (memory?.["actionNotNow"] ?? {}) as Record<string, string>;
-    if (!/^\d{4}-/.test(notNow["act.disconnect_network"] ?? "")) throw new Error(`actionNotNow was not written: ${JSON.stringify(memory)}`);
-    const snoozed = (memory?.["snoozedSignals"] ?? {}) as Record<string, string>;
-    if (!/^\d{4}-/.test(snoozed["sig.persistence_new"] ?? "")) throw new Error(`snoozedSignals was not written: ${JSON.stringify(memory)}`);
-    // DESIGN-WATCH section 5: no act-now state survives a "Not now". The demo's act state holds a second item, which the controller snoozes with the first.
-    await assertRecorded(page, "watch_snooze", "sig.listener_new_ports");
-    if (!/^\d{4}-/.test(snoozed["sig.listener_new_ports"] ?? "")) throw new Error(`the second act-now item was not snoozed: ${JSON.stringify(memory)}`);
-    if ((await actNowCard().count()) !== 0) throw new Error('after "Not now", the act-now card is still on the end screen');
-    await assertGuidedScreen(page, { primaries: 0, foldLink: false });
-  });
-
   // Settings without a licence: no Watch section, no lock card; the Licence section names the watch in one line.
   await visit({ name: "settings-watch-locked" }, async () => {
     await goto(`${G_FREE}&guided=0`);
@@ -2613,34 +1916,6 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
   });
   await page.setViewportSize(SIZES[0] ?? WIDE);
 
-  // Welcome without a licence: nothing about the watch, the two read lists, no not-antivirus block and no permission button.
-  await visit({ name: "guided-welcome-free" }, async () => {
-    await goto("reset=1&fixture=dev-machine&delay=0");
-    await guidedTitle(page, "Let's check your Mac.");
-    await page.locator(".guided-body").getByText(/Nothing leaves your Mac\.$/).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".guided-body").getByText(/menu bar/).count()) !== 0) throw new Error("the welcome mentions the menu bar without a licence");
-    await link(page, "What do you look at?");
-    await page.locator(".guided-reads").getByRole("heading", { name: "Reads", level: 2, exact: true }).waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".guided-reads").getByRole("heading", { name: "Never reads", level: 2 }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".fishy-welcome-watch").count()) !== 0) throw new Error("the not-antivirus block is drawn without a licence");
-    await assertNotRecorded(page, "watch_request_notify_permission");
-    await assertGuidedScreen(page, { foldLink: false });
-  });
-  // Welcome with a licence: the one foreground button that asks for the notification permission.
-  await visit({ name: "guided-welcome-watch" }, async () => {
-    await goto("reset=1&fixture=dev-machine&delay=0&licensed=1");
-    await guidedTitle(page, "Let's check your Mac.");
-    await page.locator(".guided-body").getByText(/Nothing leaves your Mac\.$/).waitFor({ timeout: STEP_TIMEOUT });
-    await assertNotRecorded(page, "watch_request_notify_permission");
-    await link(page, "What do you look at?");
-    const block = page.locator(".fishy-welcome-watch");
-    await block.getByText(NOT_ANTIVIRUS, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
-    await block.getByRole("button", { name: "Tell me when something needs doing now" }).click();
-    await assertRecorded(page, "watch_request_notify_permission");
-    await assertRecorded(page, "watch_set_notify", true);
-    await assertGuidedScreen(page, { foldLink: false });
-    await assertNoUrlRecorded(page);
-  });
 }
 
 /* JOURNAL region: the Privacy section's strings (docs/DESIGN-JOURNAL.md section 7; PRIVACY_SETTINGS in src/app/labels.ts, pinned by labels.test.ts). */
@@ -2652,23 +1927,12 @@ const PRIVACY_CLEAR = "Clear the log";
 const PRIVACY_CLEARED = "Cleared.";
 
 /** DESIGN-ACCEPT.md section 4: the strings the accept walk reads. */
-const ACCEPT_TITLE = "Shall I stop asking about this?";
-const ACCEPT_TITLE_MANY = "Shall I stop asking about these?";
-const ACCEPT_BODY = "I've asked about this a few times. I can stop asking, but your Mac stays at risk until it's done.";
-const ACCEPT_PRIMARY = "No, keep asking";
 const ACCEPT_LINK = "Leave it alone, I know the risk";
-const ACCEPT_LINK_MANY = "Leave them alone, I know the risks";
-const ACCEPT_FLASH = "OK, I'll leave it alone.";
 const ACCEPT_OFFER = "Don't want to do this? I'll stop proposing it. It still counts against the score.";
 const ACCEPT_STRIP = "You chose to leave this on 10 October. It still counts against the score.";
 const ACCEPT_UNDO = "Ask me again";
 const ACCEPT_PILL = "Left alone";
-const END_CHOSEN = "Things you chose to leave";
-const END_NOTHING_LEFT = "Nothing left for me to do.";
-const END_PARTIAL = "Your Mac is safer than it was.";
-const END_NEXT_TIME = "I'll check again next time you open me.";
 const CHOSEN_LINE_ONE = "1 thing you chose to leave still counts.";
-const DISK_HEADLINE = "Your disk is not locked";
 const DISK_FINDING = /Your disk is not encrypted/;
 /** `memory=` with 001 left alone on 10 October. */
 const ACCEPTED_001 = encodeURIComponent(JSON.stringify({ version: 1, accepted: { "TL-MAC-001": "2026-10-10T09:00:00.000Z" } }));
@@ -2680,111 +1944,13 @@ async function guidedMemory(page: Page): Promise<Record<string, unknown> | null>
 }
 
 /** The ask screen: the given title, one primary "No, keep asking", one link, a progress line, never the word accept. */
-async function assertAskScreen(page: Page, title: string, linkLabel: string): Promise<void> {
-  await guidedTitle(page, title);
-  await assertGuidedScreen(page);
-  const primaryLabel = (await page.locator(".guided .button-primary").textContent())?.trim();
-  if (primaryLabel !== ACCEPT_PRIMARY) throw new Error(`the ask primary reads "${primaryLabel}"`);
-  const linkText = (await page.locator(".guided .guided-link").textContent())?.trim();
-  if (linkText !== linkLabel) throw new Error(`the ask link reads "${linkText}"`);
-  await page.locator(".guided-progress .guided-meta").first().waitFor({ timeout: STEP_TIMEOUT });
-  if ((await page.locator(".guided-ask-accept").count()) !== 1) throw new Error("the ask screen lacks its class");
-  const text = (await page.locator(".guided").textContent()) ?? "";
-  if (/accept/i.test(text)) throw new Error("the word accept reached the screen");
-}
-
-/** The end screen must never read calm over a rule the person chose to leave. */
-async function assertNoCalmTitle(page: Page): Promise<void> {
-  const text = (await page.locator(".guided").textContent()) ?? "";
-  for (const calm of ["in good shape", "Nothing needs fixing"]) if (text.includes(calm)) throw new Error(`the end screen reads "${calm}" over a rule left alone`);
-}
-
-/** "Leave it alone, I know the risk" (DESIGN-ACCEPT.md section 7), light and dark, both sizes, axe on all. */
 export async function walkAccept(page: Page, baseUrl: string, visit: Visit): Promise<void> {
   const goto = async (query: string, options: { paced?: boolean } = {}) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto(`${baseUrl}/?${query}${options.paced === true ? "" : "&pace=0"}`);
   };
-  const askAbout001 = async (options: { paced?: boolean } = {}) => {
-    await goto(`${DEV}&memory=${encodeURIComponent(JSON.stringify({ version: 1, laterCount: { "TL-MAC-001": 2 } }))}`, options);
-    await primary(page, "Let's go");
-    await guidedTitle(page, "The firewall is off");
-    await link(page, "Do this later");
-    await guidedTitle(page, DISK_HEADLINE);
-    await link(page, "Do this later");
-  };
-
-  await visit({ name: "guided-ask-accept" }, async () => {
-    await askAbout001();
-    await assertAskScreen(page, ACCEPT_TITLE, ACCEPT_LINK);
-    await page.locator(".guided-body").getByText(ACCEPT_BODY, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".guided details").count()) === 0) throw new Error("the single-rule ask keeps the Explain disclosure");
-    if ((await page.locator(".guided .guided-list").count()) !== 0) throw new Error("a single-rule ask lists nothing");
-    const memory = await guidedMemory(page);
-    const counts = (memory?.["laterCount"] ?? {}) as Record<string, number>;
-    if (counts["TL-MAC-001"] !== 3) throw new Error(`the third Later wrote a count of ${counts["TL-MAC-001"]}`);
-    if (((memory?.["snoozed"] ?? {}) as Record<string, string>)["TL-MAC-001"] === undefined) throw new Error("the third Later did not snooze");
-  });
-  await visit({ name: "guided-ask-accept-batch" }, async () => {
-    await goto(`${DEV_LICENSED}&memory=${encodeURIComponent(JSON.stringify({ version: 1, laterCount: { "TL-MAC-002": 2, "TL-MAC-003": 2, "TL-MAC-011": 0 } }))}`);
-    await primary(page, "Let's go");
-    await guidedTitle(page, "I can fix 4 things for you now.");
-    await link(page, "Do these later");
-    await assertAskScreen(page, ACCEPT_TITLE_MANY, ACCEPT_LINK_MANY);
-    const rows = await page.locator(".guided .guided-list .guided-row-text").allTextContents();
-    const want = ["The firewall is off", "Your Mac answers strangers on the network"];
-    if (JSON.stringify(rows.map((r) => r.trim())) !== JSON.stringify(want)) throw new Error(`the batch ask lists ${JSON.stringify(rows)}`);
-  });
-  await visit({ name: "guided-accept-flash", volatile: true }, async () => {
-    await askAbout001({ paced: true });
-    await guidedTitle(page, ACCEPT_TITLE);
-    const before = (await demoCalls(page)).length;
-    await link(page, ACCEPT_LINK);
-    await guidedTitle(page, ACCEPT_FLASH);
-    await assertGuidedScreen(page, { primaries: 0 });
-    if ((await page.locator(".guided .guided-link").count()) !== 0) throw new Error("the flash shows a link");
-    const memory = await guidedMemory(page);
-    const accepted = (memory?.["accepted"] ?? {}) as Record<string, string>;
-    if (accepted["TL-MAC-001"] === undefined) throw new Error("Leave it alone did not write accepted");
-    if (((memory?.["snoozed"] ?? {}) as Record<string, string>)["TL-MAC-001"] !== undefined) throw new Error("the snooze survived the acceptance");
-    if (((memory?.["laterCount"] ?? {}) as Record<string, number>)["TL-MAC-001"] !== undefined) throw new Error("the count survived the acceptance");
-    const after = (await demoCalls(page)).slice(before);
-    if (after.some((c) => FIX_CALLS.includes(c.kind))) throw new Error(`a fix call followed the acceptance: ${JSON.stringify(after)}`);
-    await assertNoUrlRecorded(page);
-  });
-  await visit({ name: "guided-end-chosen" }, async () => {
-    await goto(`${DEV}&fix=ok&fix_delay=0&memory=${ACCEPTED_001}`);
-    await primary(page, "Let's go");
-    await primary(page, "Turn it on");
-    await guidedTitle(page, "An update is waiting");
-    await link(page, "Do this later");
-    await link(page, "Not now");
-    await link(page, "Not now");
-    await guidedTitle(page, END_PARTIAL);
-    await assertNoCalmTitle(page);
-    const labels = (await page.locator(".guided-end-group:not(.guided-next) .guided-end-label").allTextContents()).map((t) => t.trim());
-    const at = labels.indexOf(END_CHOSEN);
-    if (at < 0) throw new Error(`no "${END_CHOSEN}" group: ${JSON.stringify(labels)}`);
-    if (labels.indexOf("In the full version") > at) throw new Error(`the chosen group comes before the locked one: ${JSON.stringify(labels)}`);
-    const leftAloneAt = labels.indexOf("Things I left alone");
-    if (leftAloneAt >= 0 && leftAloneAt < at) throw new Error(`the chosen group comes after the left-alone one: ${JSON.stringify(labels)}`);
-    const group = page.locator("section[aria-labelledby='guided-end-accepted']");
-    await group.getByRole("button", { name: `${DISK_HEADLINE} Details` }).waitFor({ timeout: STEP_TIMEOUT });
-    const nextHeadline = (await page.locator(".guided-next-headline").textContent())?.trim();
-    if (nextHeadline === DISK_HEADLINE) throw new Error("the rule left alone became the next card");
-    await assertEndScreen(page, { label: "Show me where", cue: "high" });
-  });
-  await visit({ name: "guided-end-nothing-left" }, async () => {
-    await goto(`reset=1&fixture=hardened&fail=001&onboarded=1&delay=0&memory=${ACCEPTED_001}`);
-    await guidedTitle(page, END_NOTHING_LEFT);
-    await assertNoCalmTitle(page);
-    await page.getByText(END_NEXT_TIME, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
-    const group = page.locator("section[aria-labelledby='guided-end-accepted']");
-    if ((await group.locator(".guided-end-row").count()) !== 1) throw new Error("the chosen group holds one row");
-    await assertEndScreen(page, null);
-  });
   await visit({ name: "finding-detail-offer" }, async () => {
-    await goto(`${DEV}&guided=0`);
+    await goto(DEV);
     await openOverview(page);
     await openCard(page, DISK_FINDING);
     await heading(page, "How to fix it", 2);
@@ -2797,7 +1963,7 @@ export async function walkAccept(page: Page, baseUrl: string, visit: Visit): Pro
     if (fix === null || box === null || box.y < fix.y + fix.height) throw new Error("the offer sits under the fix card");
   });
   await visit({ name: "finding-detail-left-alone" }, async () => {
-    await goto(`${DEV}&guided=0&memory=${ACCEPTED_001}`);
+    await goto(`${DEV}&memory=${ACCEPTED_001}`);
     await openOverview(page);
     await openFindings(page);
     await openCard(page, DISK_FINDING);
@@ -2815,7 +1981,7 @@ export async function walkAccept(page: Page, baseUrl: string, visit: Visit): Pro
   });
   // The shot above keeps the strip; the undo gets its own visit so the capture shows the state it asserts.
   await visit({ name: "finding-detail-ask-again" }, async () => {
-    await goto(`${DEV}&guided=0&memory=${ACCEPTED_001}`);
+    await goto(`${DEV}&memory=${ACCEPTED_001}`);
     await openOverview(page);
     await openFindings(page);
     await openCard(page, DISK_FINDING);
@@ -2829,7 +1995,7 @@ export async function walkAccept(page: Page, baseUrl: string, visit: Visit): Pro
     await assertNoUrlRecorded(page);
   });
   await visit({ name: "findings-left-alone-pill" }, async () => {
-    await goto(`${DEV}&guided=0&memory=${ACCEPTED_001}`);
+    await goto(`${DEV}&memory=${ACCEPTED_001}`);
     await openOverview(page);
     const tile = (await page.locator(".grid-stats li").filter({ hasText: "Needs fixing" }).locator("b").textContent())?.trim();
     await openFindings(page);
@@ -2848,7 +2014,7 @@ export async function walkAccept(page: Page, baseUrl: string, visit: Visit): Pro
     if (/accept/i.test(text)) throw new Error("the word accept reached the Findings screen");
   });
   await visit({ name: "overview-chosen-line" }, async () => {
-    await goto(`${DEV}&guided=0&provider=chatgpt&ai=available&memory=${ACCEPTED_001}`);
+    await goto(`${DEV}&provider=chatgpt&ai=available&memory=${ACCEPTED_001}`);
     await openOverview(page);
     const line = (await page.locator(".score-chosen").textContent())?.trim();
     if (line !== CHOSEN_LINE_ONE) throw new Error(`the score line reads "${line}"`);
@@ -3105,9 +2271,8 @@ async function assertRoundTrip(page: Page, question: string): Promise<void> {
 
 /** The chat home (docs/DESIGN-CHAT.md section 8, docs/DESIGN-CHAT-UI.md section 7), light and dark, both sizes, axe on all. */
 export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promise<void> {
-  // Base C: ChatGPT connected and remembered as available, so the chat is the home as the paced scan lands; pace=0 collapses every timer.
-  const stored = encodeURIComponent(JSON.stringify({ version: 1, aiLastAvailable: { provider: "chatgpt", at: new Date().toISOString() } }));
-  const C = `reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=chatgpt&ai=available&memory=${stored}`;
+  // Base C: ChatGPT connected; the chat is the home for everyone (DESIGN-SIMPLE section 1) and lands as the paced scan does; pace=0 collapses every timer.
+  const C = "reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=chatgpt&ai=available";
   const C_LICENSED = `${C}&licensed=1`;
   const goto = async (query: string, options: { reducedMotion?: boolean; paced?: boolean } = {}) => {
     await page.emulateMedia({ reducedMotion: options.reducedMotion === true ? "reduce" : "no-preference" });
@@ -3176,7 +2341,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertChatScreen(page, { calls: 0 });
   });
   await visit({ name: "chat-opening-nothing" }, async () => {
-    await opening(`reset=1&fixture=hardened&onboarded=1&delay=0&provider=chatgpt&ai=available&memory=${stored}`);
+    await opening("reset=1&fixture=hardened&onboarded=1&delay=0&provider=chatgpt&ai=available");
     await page.locator(".chat-headline").filter({ hasText: "Nothing needs fixing." }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator("button.chat-chip").count()) !== 3) throw new Error("the empty opening offers three chips (DESIGN-JOURNAL section 5 adds \"What did you check?\")");
     await assertChatScreen(page, { primaries: 0, calls: 0 });
@@ -3223,21 +2388,22 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await page.locator(".chat-foot").getByText("Calls this check-up: 0", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await assertChatScreen(page, { calls: 0 });
   });
-  await visit({ name: "chat-strip" }, async () => {
-    // The Check-up row enters the walk-through at the first undone step; the row is a root, so no Back.
+  await visit({ name: "home-gear" }, async () => {
+    // The strip's one control on the home: the gear, named Settings; it opens Settings, where no gear is drawn, and Back returns to the opening.
     await opening(C);
-    await goHome(page);
-    await page.locator(".guided-progress").waitFor({ timeout: STEP_TIMEOUT });
-    await assertGuidedScreen(page);
-    if ((await page.locator("button.toolbar-back").count()) !== 0) throw new Error("the walk reached from a row draws Back on a root");
+    const gear = page.locator("button.strip-gear[aria-label='Settings'][title='Settings']");
+    if ((await gear.count()) !== 1) throw new Error("the home draws no gear named Settings");
+    if ((await page.locator(".guided-strip .icon-button").count()) !== 1) throw new Error("the strip holds more than the gear");
     if ((await page.locator("aside.sidebar").count()) !== 0) throw new Error("a sidebar is drawn");
-  });
-  await visit({ name: "guided-strip-step-by-step" }, async () => {
-    await goHome(page);
-    await page.locator(".guided-shell .chat").waitFor({ timeout: STEP_TIMEOUT });
-    // The opening and its live card land an effect after the screen mounts.
-    await page.locator(".chat-headline").first().waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".chat .button-primary").first().waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator("button.toolbar-back").count()) !== 0) throw new Error("the home draws Back on a root");
+    await gear.click();
+    await heading(page, "Settings");
+    if ((await page.locator("button.strip-gear").count()) !== 0) throw new Error("Settings draws the gear");
+    const label = await page.locator("header.title-strip button.toolbar-back").getAttribute("aria-label");
+    if (label !== "Back to Home") throw new Error(`Settings' Back reads "${label}"`);
+    await back(page);
+    await page.locator('.chat-app[data-label="opening"]').first().waitFor({ timeout: STEP_TIMEOUT });
+    if ((await gear.count()) !== 1) throw new Error("the gear is missing after Back");
     await assertChatScreen(page, { calls: 0 });
   });
   await visit({ name: "finding-back-from-chat", volatile: true }, async () => {
@@ -3248,7 +2414,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await card(page, "details").getByRole("button", { name: "Details" }).click();
     await page.locator("main.screen-host .detail").waitFor({ timeout: STEP_TIMEOUT });
     const label = await page.locator("header.title-strip button.toolbar-back").getAttribute("aria-label");
-    if (label !== "Back to Chat") throw new Error(`the finding's Back reads "${label}"`);
+    if (label !== "Back to Home") throw new Error(`the finding's Back reads "${label}"`);
     if ((await page.locator("main .toolbar-back").count()) !== 0) throw new Error("the finding draws a Back of its own in the page head");
     await back(page);
     await page.locator(".guided-shell .chat").waitFor({ timeout: STEP_TIMEOUT });
@@ -3508,7 +2674,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   });
   await visit({ name: "chat-end" }, async () => {
     // One step, snoozed: the end message with its two chips.
-    await opening(`reset=1&fixture=hardened&fail=001&onboarded=1&delay=0&provider=chatgpt&ai=available&memory=${stored}`);
+    await opening(`reset=1&fixture=hardened&fail=001&onboarded=1&delay=0&provider=chatgpt&ai=available`);
     await card(page).locator(".guided-link").first().click();
     await page.locator(".chat-headline").filter({ hasText: /Your Mac is safer than it was\.|Your Mac is in good shape\.|Nothing left for me to do\.|No change today\./ }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator("button.chat-chip").count()) !== 4) throw new Error("the end message offers four chips (DESIGN-AGENT 2j adds \"Write this up\", DESIGN-JOURNAL section 5 \"What did you check?\")");
@@ -3516,7 +2682,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   });
   await visit({ name: "chat-end-brief" }, async () => {
     // One user-level fix, applied: the end message with the close under it, and the end checkup call after the plan's.
-    await opening(`reset=1&fixture=hardened&fail=013&onboarded=1&delay=0&provider=chatgpt&ai=available&brief=canned&fix=ok&fix_delay=0&memory=${stored}`);
+    await opening(`reset=1&fixture=hardened&fail=013&onboarded=1&delay=0&provider=chatgpt&ai=available&brief=canned&fix=ok&fix_delay=0`);
     await card(page).locator(".chat-card-primary").click();
     await page.locator(".chat-headline").filter({ hasText: /Your Mac is safer than it was\.|Your Mac is in good shape\./ }).waitFor({ timeout: STEP_TIMEOUT });
     const block = page.locator('.chat-app[data-label="end"] + .guided-model');
@@ -3568,7 +2734,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   });
   await visit({ name: "chat-check-again-opening" }, async () => {
     // Invariant 3: "Check again" rescans; the new chat opens with the opening first, no person turn and no call.
-    await opening(`reset=1&fixture=hardened&onboarded=1&delay=0&provider=chatgpt&ai=available&memory=${stored}`);
+    await opening("reset=1&fixture=hardened&onboarded=1&delay=0&provider=chatgpt&ai=available");
     await page.locator(".guided-shell .chat").evaluate((el) => el.setAttribute("data-qa-old", "1"));
     await chip(page, "Check again");
     await page.waitForFunction(() => document.querySelector(".guided-shell .chat") !== null && !document.querySelector(".guided-shell .chat")!.hasAttribute("data-qa-old"), undefined, { timeout: STEP_TIMEOUT });
@@ -3577,34 +2743,13 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     if ((await page.locator(".chat-person").count()) !== 0) throw new Error("a person turn survived Check again");
     await assertChatScreen(page, { primaries: 0, calls: 0 });
   });
-  await visit({ name: "chat-continue-opening" }, async () => {
-    // Invariant 3 on a relaunch: the opening is the first exchange and the resumed step's card follows it.
-    await opening(`${C}&continue=guided`);
-    if (!(await firstFrame(page)).opening) throw new Error("the opening is not the first exchange after a relaunch");
-    if ((await page.locator(".chat .chat-exchange").first().locator(".chat-card").count()) < 1) throw new Error("no card follows the opening after a relaunch");
-    await assertChatScreen(page, { calls: 0 });
-  });
   await visit({ name: "chat-details-round-trip", volatile: true }, async () => {
-    // D2: Details mid-turn and back through the sidebar: the transcript survives, the turn reads the detour line, the one call stays recorded.
+    // D2: Details mid-turn and Back: the transcript survives, the turn reads the detour line, the one call stays recorded.
     await opening(`${C}&chat_first_partial=60000`);
     await sendText(page, "Why does the disk matter?");
     await page.locator(".guided-model .caret").waitFor({ timeout: STEP_TIMEOUT });
     await openOverview(page);
-    await heading(page, "Overview");
-    await goHome(page);
-    await page.locator(".guided-shell .chat").waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".chat-headline").first().waitFor({ timeout: STEP_TIMEOUT });
-    await assertRoundTrip(page, "Why does the disk matter?");
-    await assertChatScreen(page, { calls: 1 });
-  });
-  await visit({ name: "chat-step-by-step-round-trip", volatile: true }, async () => {
-    // D2: "Step by step" mid-turn and "Chat" back: the same survival.
-    await opening(`${C}&chat_first_partial=60000`);
-    await sendText(page, "Why does the disk matter?");
-    await page.locator(".guided-model .caret").waitFor({ timeout: STEP_TIMEOUT });
-    await goHome(page);
-    await page.locator(".guided-progress").waitFor({ timeout: STEP_TIMEOUT });
-    await goHome(page);
+    await back(page);
     await page.locator(".guided-shell .chat").waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".chat-headline").first().waitFor({ timeout: STEP_TIMEOUT });
     await assertRoundTrip(page, "Why does the disk matter?");
@@ -3762,7 +2907,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   });
   await visit({ name: "chat-later-no-card" }, async () => {
     // Nothing open to put off: the typed form answers the app's own line, no call.
-    await opening(`reset=1&fixture=hardened&onboarded=1&delay=0&provider=chatgpt&ai=available&memory=${stored}`);
+    await opening(`reset=1&fixture=hardened&onboarded=1&delay=0&provider=chatgpt&ai=available`);
     await page.locator(".chat-headline").filter({ hasText: "Nothing needs fixing." }).waitFor({ timeout: STEP_TIMEOUT });
     await sendText(page, "later");
     await page.locator(".chat-notice").last().waitFor({ timeout: STEP_TIMEOUT });
@@ -4342,7 +3487,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   });
   await visit({ name: "chat-scope-empty" }, async () => {
     // The hardened fixture has nothing to fix, so the chip sits third in the nothing row and is tapped; daily_reading=1 spares the demo's own reading call, so the empty seed stays empty.
-    await opening(`reset=1&fixture=hardened&onboarded=1&delay=0&provider=chatgpt&ai=available&licensed=1&journal=empty&daily_reading=1&memory=${stored}`);
+    await opening(`reset=1&fixture=hardened&onboarded=1&delay=0&provider=chatgpt&ai=available&licensed=1&journal=empty&daily_reading=1`);
     const row = await page.locator("button.chat-chip").allTextContents();
     if (JSON.stringify(row) !== JSON.stringify(["Show me the list", "Check again", "What did you check?"])) throw new Error(`the nothing row is ${JSON.stringify(row)}`);
     await chip(page, "What did you check?");
@@ -4375,11 +3520,6 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await page.setViewportSize(WIDE);
     await opening(C);
     await assertWide(page, WIDE.width, "chat");
-    await goto(DEV);
-    await guidedTitle(page, "I found 3 things to fix.");
-    await assertWide(page, WIDE.width, "guided");
-    await opening(C);
-    await assertWide(page, WIDE.width, "chat");
     await assertChatScreen(page, { calls: 0 });
   });
   await page.setViewportSize(SIZES[0] ?? { width: 1100, height: 760 });
@@ -4387,8 +3527,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
 
 /** The WebKit pass (qa/webkit.ts): the chat opening and the first frame after Enter, read the way walkChat reads them. */
 export async function walkChatWebKit(page: Page, baseUrl: string, visit: Visit): Promise<void> {
-  const stored = encodeURIComponent(JSON.stringify({ version: 1, aiLastAvailable: { provider: "chatgpt", at: new Date().toISOString() } }));
-  const C = `reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=chatgpt&ai=available&memory=${stored}`;
+  const C = "reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=chatgpt&ai=available";
   const opening = async (query: string, options: { paced?: boolean } = {}) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto(`${baseUrl}/?${query}${options.paced === true ? "" : "&pace=0"}`);
@@ -4469,10 +3608,9 @@ async function assertWeekScreen(page: Page): Promise<void> {
   if ((await page.locator(".guided .daily-card li.daily-day-row").count()) === 0) throw new Error("the week screen has no day rows");
 }
 
-/** The expert home with the daily card first in the grid, then "Your week". */
+/** The Overview through the opening's Details, with the daily card first in the grid, then "Your week". */
 async function openWeek(page: Page): Promise<void> {
-  await heading(page, "Overview");
-  await page.getByRole("button", { name: "Run check-up" }).click();
+  await openOverview(page);
   await page.locator(".expert-grid .daily-card").waitFor({ timeout: STEP_TIMEOUT });
   await page.locator(".daily-card button.link-button").filter({ hasText: "Your week" }).click();
   await assertWeekScreen(page);
@@ -4488,14 +3626,14 @@ export async function walkDaily(page: Page, baseUrl: string, visit: Visit): Prom
   };
   const plan = async (query: string) => {
     await goto(query);
-    // Licensed, the plan counts every fix: "I found 8 things to fix." on the dev machine.
-    await guidedTitle(page, /^I found \d+ things to fix\.$/);
-    await assertGuidedScreen(page);
+    // P0: the word line sits on the chat's opening; licensed, it counts every fix: "I found 8 things to fix." on the dev machine.
+    await page.locator('.chat-app[data-label="opening"]').first().waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".chat-headline").filter({ hasText: /^I found \d+ things to fix\.$/ }).first().waitFor({ timeout: STEP_TIMEOUT });
   };
 
   await visit({ name: "daily-plan-calm" }, async () => {
     await plan("");
-    await assertDailyWord(page, ".guided p.guided-daily", "Calm.", "Day 30 of nothing changed.");
+    await assertDailyWord(page, '.chat-app[data-label="opening"] p.guided-daily', "Calm.", "Day 30 of nothing changed.");
     const calls = await demoCalls(page);
     const landings = calls.filter((c) => c.kind === "dailyRecordLanding").length;
     const scores = calls.filter((c) => c.kind === "dailyRecordScore").length;
@@ -4504,7 +3642,7 @@ export async function walkDaily(page: Page, baseUrl: string, visit: Visit): Prom
   });
   await visit({ name: "daily-plan-look" }, async () => {
     await plan("watch=look");
-    await assertDailyWord(page, ".guided p.guided-daily", "Worth a look.", "One thing to look at.");
+    await assertDailyWord(page, '.chat-app[data-label="opening"] p.guided-daily', "Worth a look.", "One thing to look at.");
   });
   await visit({ name: "daily-plan-act" }, async () => {
     await plan("watch=act");
@@ -4512,16 +3650,15 @@ export async function walkDaily(page: Page, baseUrl: string, visit: Visit): Prom
   });
   await visit({ name: "daily-plan-checked" }, async () => {
     await plan("daily=checked");
-    await assertDailyWord(page, ".guided p.guided-daily", "Checked.", "The watch didn't run.");
+    await assertDailyWord(page, '.chat-app[data-label="opening"] p.guided-daily', "Checked.", "The watch didn't run.");
   });
   await visit({ name: "daily-plan-none" }, async () => {
     await plan("daily=none");
     if ((await page.locator(".guided-daily").count()) !== 0) throw new Error("the plan line is drawn with no daily row");
   });
   await visit({ name: "daily-overview-calm" }, async () => {
-    await goto("guided=0");
-    await heading(page, "Overview");
-    await page.getByRole("button", { name: "Run check-up" }).click();
+    await goto("");
+    await openOverview(page);
     await page.locator(".expert-grid .daily-card").waitFor({ timeout: STEP_TIMEOUT });
     const first = await page.locator(".expert-grid > *").first().getAttribute("class");
     if (!(first ?? "").includes("daily-card")) throw new Error(`the grid starts with "${first}", not the daily card`);
@@ -4531,7 +3668,7 @@ export async function walkDaily(page: Page, baseUrl: string, visit: Visit): Prom
     if ((await page.locator(".daily-card button.link-button").filter({ hasText: "Your week" }).count()) !== 1) throw new Error("the Overview card has no Your week link");
   });
   await visit({ name: "daily-week-calm" }, async () => {
-    await goto("guided=0");
+    await goto("");
     await openWeek(page);
     await assertDailyWord(page, ".daily-card .daily-word-line", "Calm.", "Day 30 of nothing changed.");
     if ((await page.locator(".guided .guided-link").count()) !== 0) throw new Error("a calm week shows a link");
@@ -4540,14 +3677,14 @@ export async function walkDaily(page: Page, baseUrl: string, visit: Visit): Prom
   await back(page);
   await heading(page, "Overview");
   await visit({ name: "daily-week-fix" }, async () => {
-    await goto("daily=fix&guided=0");
+    await goto("daily=fix");
     await openWeek(page);
     await assertDailyWord(page, ".daily-card .daily-word-line", "Calm.");
     await page.locator(".daily-day-row").filter({ hasText: "1 thing got fixed" }).waitFor({ timeout: STEP_TIMEOUT });
   });
   /* AI presence region (DESIGN-DAILY section 4): the day's paragraph on the week screen and the Overview card, from the seeded slot. */
   await visit({ name: "daily-week-fix-reading" }, async () => {
-    await goto("daily=fix&daily_reading=1&provider=chatgpt&ai=available&guided=0");
+    await goto("daily=fix&daily_reading=1&provider=chatgpt&ai=available");
     await openWeek(page);
     await assertDailyWord(page, ".daily-card .daily-word-line", "Calm.");
     await assertDailyParagraph(page, ".guided .daily-card");
@@ -4556,14 +3693,13 @@ export async function walkDaily(page: Page, baseUrl: string, visit: Visit): Prom
   await back(page);
   await heading(page, "Overview");
   await visit({ name: "daily-overview-reading" }, async () => {
-    await goto("daily=fix&daily_reading=1&provider=chatgpt&ai=available&guided=0");
-    await heading(page, "Overview");
-    await page.getByRole("button", { name: "Run check-up" }).click();
+    await goto("daily=fix&daily_reading=1&provider=chatgpt&ai=available");
+    await openOverview(page);
     await page.locator(".expert-grid .daily-card").waitFor({ timeout: STEP_TIMEOUT });
     await assertDailyParagraph(page, ".expert-grid .daily-card");
   });
   await visit({ name: "daily-week-act" }, async () => {
-    await goto("daily=act&watch=act&guided=0");
+    await goto("daily=act&watch=act");
     await openWeek(page);
     await assertDailyWord(page, ".daily-card .daily-word-line", "Act now.");
     const cue = await page.locator(".guided .daily-card[data-daily='act']").count();
@@ -4573,7 +3709,7 @@ export async function walkDaily(page: Page, baseUrl: string, visit: Visit): Prom
   });
   await visit({ name: "daily-week-fog" }, async () => {
     // Every landing scores the dev machine, which would clear the fog; the unreadable fixture lands unscored and keeps it.
-    await goto("daily=fog&fixture=all-unavailable&guided=0");
+    await goto("daily=fog&fixture=all-unavailable");
     await openWeek(page);
     await assertDailyWord(page, ".daily-card .daily-word-line", "Couldn't check.", "Nothing I could read today.");
     await page.locator(".daily-card .daily-fog").filter({ hasText: /^I couldn't check \d+ areas\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
@@ -4581,23 +3717,22 @@ export async function walkDaily(page: Page, baseUrl: string, visit: Visit): Prom
     if ((await page.locator(".daily-card .daily-held").count()) !== 0) throw new Error("the held line is drawn on an unscored check-up");
   });
   await visit({ name: "daily-week-first" }, async () => {
-    await goto("daily=first&guided=0");
+    await goto("daily=first");
     await openWeek(page);
     await assertDailyWord(page, ".daily-card .daily-word-line", "Calm.", "First check-up.");
     const bars = await page.locator(".guided .daily-card svg.daily-bars").first().locator("rect.daily-bar:not(.daily-bar-null)").count();
     if (bars !== 1) throw new Error(`the first week draws ${bars} bars, expected one`);
   });
   await visit({ name: "daily-week-none" }, async () => {
-    await goto("daily=none&guided=0");
-    await heading(page, "Overview");
-    await page.getByRole("button", { name: "Run check-up" }).click();
+    await goto("daily=none");
+    await openOverview(page);
     await page.locator(".expert-grid .score-card").waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".daily-card").count()) !== 0) throw new Error("the daily card is drawn with no row");
     const first = await page.locator(".expert-grid > *").first().getAttribute("class");
     if (!(first ?? "").includes("score-card")) throw new Error(`the grid starts with "${first}", not the score card`);
   });
   await visit({ name: "daily-week-reduced-motion" }, async () => {
-    await goto("guided=0", { reducedMotion: true });
+    await goto("", { reducedMotion: true });
     await openWeek(page);
     const moving = await page.evaluate(() => Array.from(document.querySelectorAll(".daily-bars rect")).filter((rect) => getComputedStyle(rect).animationName !== "none" || getComputedStyle(rect).transform !== "none").length);
     if (moving !== 0) throw new Error(`${moving} bar(s) still animate under reduced motion`);
@@ -4605,7 +3740,7 @@ export async function walkDaily(page: Page, baseUrl: string, visit: Visit): Prom
   /* Wide window (iteration 5): the week screen is centred with no sideways scroll. */
   await visit({ name: "daily-wide", size: WIDE, schemes: ["light"] }, async () => {
     await page.setViewportSize(WIDE);
-    await goto("daily=fix&guided=0");
+    await goto("daily=fix");
     await openWeek(page);
     await assertWide(page, WIDE.width, "guided");
   });
