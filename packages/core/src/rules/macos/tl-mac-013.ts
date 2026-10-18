@@ -13,7 +13,7 @@ export const TL_MAC_013: Rule = {
   evidenceKeys: ["screensaverIdleSeconds", "usesOsDefault"],
   evidenceVocabulary: {},
   explanation:
-    "If you walk away from your Mac, the screen should lock itself before long. With the screen saver set to start after more than 20 minutes, or never, your open email and files stay available to anyone nearby. Twenty minutes or less is the usual recommendation.",
+    "If you walk away from your Mac, the screen should lock itself before long. With the screen saver set to more than 20 minutes, or never, your open email and files sit there for anyone nearby.",
   guided: {
     headline: "Your screen stays on too long when you step away",
     why: "A screen that locks itself keeps others out when you forget.",
@@ -22,7 +22,7 @@ export const TL_MAC_013: Rule = {
     where: null,
   },
   fix: {
-    summary: "Start the screen saver after 20 minutes of inactivity or less.",
+    summary: "Start the screen saver after 20 minutes or less.",
     settingsPath: ["System Settings", "Lock Screen"],
     settingsPane: "lock_screen",
     commands: [

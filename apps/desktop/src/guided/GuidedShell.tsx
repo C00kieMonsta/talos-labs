@@ -1,9 +1,12 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { useApp } from "../app/context";
+import { BACK_LABELS } from "../app/labels";
 import { Brand } from "../components/Brand";
 import { Hero } from "../components/Hero";
 import { Icon } from "../components/Icon";
+import { Sidebar } from "../components/Sidebar";
+import type { NavItem, SidebarKey } from "../components/Sidebar";
 import type { ToolbarAction } from "../components/Toolbar";
 
 /** Which hero bands the screen in the shell wants: the spiral top-right, the horizon at the foot. */
@@ -16,23 +19,6 @@ export interface GuidedHero {
 
 const HeroContext = createContext<(hero: GuidedHero | null) => void>(() => undefined);
 
-/** Text links drawn in the strip before "Details" and "Settings" (the chat's "Step by step", the walk-through's "Chat"). */
-export interface GuidedStrip {
-  readonly links: readonly { readonly label: string; onClick(): void }[];
-}
-
-const StripContext = createContext<(strip: GuidedStrip | null) => void>(() => undefined);
-
-/** A screen rendered inside the shell asks for its strip links; they go when the screen does. A null ask clears nothing, so a parent remounting with its child keeps the child's links. */
-export function useGuidedStrip(strip: GuidedStrip | null): void {
-  const set = useContext(StripContext);
-  useEffect(() => {
-    if (strip === null) return;
-    set(strip);
-    return () => set(null);
-  }, [set, strip]);
-}
-
 /** A screen asks the shell for its hero bands; they go when the screen does. */
 export function useGuidedHero(spiral: boolean, horizon: boolean, writing = false): void {
   const set = useContext(HeroContext);
@@ -42,50 +28,65 @@ export function useGuidedHero(spiral: boolean, horizon: boolean, writing = false
   }, [set, spiral, horizon, writing]);
 }
 
-/** The guided shell: no sidebar, a 52 px strip with the brand, "Details" and "Settings", one centred column that is the main landmark. */
-export function GuidedShell({ title, actions = [], inactive, hero, strip, children }: { title?: string; actions?: readonly ToolbarAction[]; inactive: boolean; hero?: ReactNode; strip?: GuidedStrip; children: ReactNode }) {
-  const { router } = useApp();
+/** The sidebar every onboarded shell draws (DESIGN-ITERATION-5 section 7); null before onboarding, so the welcome has the strip only. */
+export interface GuidedNav {
+  readonly items: readonly NavItem[];
+  readonly current: SidebarKey;
+  /** True while a scan runs: the rows dim and go inert. */
+  readonly dimmed: boolean;
+  onSelect(name: SidebarKey): void;
+}
+
+export const GuidedNavContext = createContext<GuidedNav | null>(null);
+
+/** The strip's Back: visible text "Back", the aria-label names where it leads. */
+export interface GuidedBack {
+  readonly label: string;
+  onClick(): void;
+}
+
+/** The guided shell: the 52 px strip with the brand, Back when a route sits under this one, and the title; the sidebar; one centred column that is the main landmark. */
+export function GuidedShell({ title, actions = [], inactive, hero, back, children }: { title?: string; actions?: readonly ToolbarAction[]; inactive: boolean; hero?: ReactNode; back?: GuidedBack; children: ReactNode }) {
+  const { router, license } = useApp();
+  const nav = useContext(GuidedNavContext);
   const [wanted, setWanted] = useState<GuidedHero | null>(null);
-  const [asked, setAsked] = useState<GuidedStrip | null>(null);
-  const links = strip?.links ?? asked?.links ?? [];
+  const previous = router.previous;
+  const derived: GuidedBack | null = router.canGoBack && previous !== null ? { label: BACK_LABELS[previous.name], onClick: () => router.back() } : null;
+  // While a scan runs the strip holds Cancel only, as the sidebar is inert then.
+  const strip = actions.length > 0 ? null : (back ?? derived);
+  const classes = ["shell", "guided-shell", inactive ? "window-inactive" : null, nav === null ? "shell-bare" : null].filter((c) => c !== null).join(" ");
   return (
-    <div className={inactive ? "shell guided-shell window-inactive" : "shell guided-shell"}>
+    <div className={classes}>
       <header className="title-strip guided-strip" data-tauri-drag-region="true">
         <Brand size={24} className="guided-brand" />
+        {strip !== null && (
+          <button type="button" className="toolbar-back" aria-label={`Back to ${strip.label}`} onClick={strip.onClick}>
+            <span aria-hidden="true">‹</span>
+            <span>Back</span>
+          </button>
+        )}
         {title !== undefined && <h1 className="guided-strip-title">{title}</h1>}
-        <div className="guided-strip-actions">
-          {actions.map((action) => (
-            <button key={action.label} type="button" className="button icon-button" title={action.label} onClick={action.onClick} disabled={action.disabled} aria-disabled={action.disabled}>
-              <Icon icon={action.icon} />
-              <span className="visually-hidden">{action.label}</span>
-            </button>
-          ))}
-          {actions.length === 0 && (
-            <>
-              {links.map((link) => (
-                <button key={link.label} type="button" className="guided-strip-link" onClick={link.onClick}>
-                  {link.label}
-                </button>
-              ))}
-              <button type="button" className="guided-strip-link" onClick={() => router.navigate({ name: "overview" })}>
-                Details
+        {actions.length > 0 && (
+          <div className="guided-strip-actions">
+            {actions.map((action) => (
+              <button key={action.label} type="button" className="button icon-button" title={action.label} onClick={action.onClick} disabled={action.disabled} aria-disabled={action.disabled}>
+                <Icon icon={action.icon} />
+                <span className="visually-hidden">{action.label}</span>
               </button>
-              <button type="button" className="guided-strip-link" onClick={() => router.navigate({ name: "settings" })}>
-                Settings
-              </button>
-            </>
-          )}
-        </div>
+            ))}
+          </div>
+        )}
       </header>
-      <div className="content guided-content">
-        {hero}
-        {wanted?.spiral === true && <Hero kind="spiral" writing={wanted.writing} />}
-        <HeroContext.Provider value={setWanted}>
-          <StripContext.Provider value={setAsked}>
+      <div className="shell-body">
+        {nav !== null && <Sidebar items={nav.items} current={nav.current} license={license} dimmed={nav.dimmed} onSelect={nav.onSelect} />}
+        <div className="content guided-content">
+          {hero}
+          {wanted?.spiral === true && <Hero kind="spiral" writing={wanted.writing} />}
+          <HeroContext.Provider value={setWanted}>
             <main className="guided">{children}</main>
-          </StripContext.Provider>
-        </HeroContext.Provider>
-        {wanted?.horizon === true && <Hero kind="horizon" />}
+          </HeroContext.Provider>
+          {wanted?.horizon === true && <Hero kind="horizon" />}
+        </div>
       </div>
     </div>
   );

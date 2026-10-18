@@ -32,7 +32,7 @@ describeRule(TL_MAC_031, [
 describe("TL-MAC-031 fix text is split by file kind", () => {
   it("gives one branch for shell start-up files and one for tool config files", () => {
     const steps = TL_MAC_031.fix.steps;
-    expect(steps.some((step) => step.startsWith("If it is a shell start-up file") && step.includes("delete the line"))).toBe(true);
+    expect(steps.some((step) => step.startsWith("For a shell start-up file") && step.includes("delete the line"))).toBe(true);
     expect(steps.some((step) => step.startsWith("For a tool's own config file") && step.includes("keep the line"))).toBe(true);
     expect(steps[4]).toMatch(/line under Step 5/);
     expect(TL_MAC_031.fix.commands).toEqual([{ program: "chmod", args: ["600", "{path}"], needsAdmin: false, interactive: false, appliesTo: "hitPath", step: 5 }]);

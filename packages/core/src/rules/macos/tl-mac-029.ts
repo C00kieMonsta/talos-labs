@@ -17,7 +17,7 @@ function keyPathEvidence(key: SshKey): Evidence {
 
 export const TL_MAC_029: Rule = {
   id: "TL-MAC-029",
-  title: "SSH keys are protected by a passphrase",
+  title: "Your SSH keys have a passphrase",
   failTitle: "An SSH key has no passphrase",
   severity: "high",
   category: "developer",
@@ -27,7 +27,7 @@ export const TL_MAC_029: Rule = {
   evidenceKeys: ["keyCount", "unprotectedCount", "unrecognisedCount", "keyPath", "pemKeyPath", "pkcs8KeyPath"],
   evidenceVocabulary: {},
   explanation:
-    "An SSH key is a file that logs you in to servers and services such as GitHub without a password. At least one of yours is stored with no passphrase, so anyone who copies the file, through malware, a stolen backup or a shared Mac, can use it as you straight away. Adding a passphrase means the file alone is useless to them.",
+    "An SSH key is a file that logs you in to servers and services such as GitHub without a password. At least one of yours has no passphrase, so anyone who copies the file can use it as you straight away.",
   guided: {
     headline: "A login key for other computers has no password",
     why: "Anyone who copies the key file can log in as you.",
@@ -36,7 +36,7 @@ export const TL_MAC_029: Rule = {
     where: null,
   },
   fix: {
-    summary: "Add a passphrase to each unprotected SSH key.",
+    summary: "Add a passphrase to each SSH key that has none.",
     settingsPath: null,
     settingsPane: null,
     commands: [
@@ -94,7 +94,7 @@ export const TL_MAC_029: Rule = {
       "Pick a passphrase you can remember; a few unrelated words works well.",
       "To stop typing it every time, run the line under Step 3 once per key.",
     ],
-    verify: "Run the check-up again; the unprotected key count is 0.",
+    verify: "Run the check-up again; no key is listed without a passphrase.",
     effort: "two_minutes",
     sideEffects: "workflow",
     apply: {

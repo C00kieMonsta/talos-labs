@@ -13,7 +13,7 @@ export const TL_MAC_009: Rule = {
   evidenceKeys: ["autoInstallSecurityResponses"],
   evidenceVocabulary: { autoInstallSecurityResponses: TRI_VOCABULARY },
   explanation:
-    "Security Responses are small, urgent fixes Apple sends between full updates, often for problems already being used in attacks. They install in minutes and rarely need a restart. Leaving this off means the fastest fixes Apple ships never reach you.",
+    "Security Responses are small, urgent fixes Apple sends between full updates, often for holes already under attack. Leaving this off means the fastest fixes Apple ships never reach you.",
   guided: {
     headline: "Safety fixes do not install on their own",
     why: "Apple sends small urgent fixes between updates, and these should just happen.",
@@ -22,7 +22,7 @@ export const TL_MAC_009: Rule = {
     where: null,
   },
   fix: {
-    summary: "Turn on automatic installation of Security Responses and system files.",
+    summary: "Let Apple's urgent fixes install on their own.",
     settingsPath: ["System Settings", "General", "Software Update"],
     settingsPane: "software_update",
     commands: [
@@ -45,7 +45,7 @@ export const TL_MAC_009: Rule = {
       "Open System Settings, then General, then Software Update, and click the (i) next to Automatic Updates.",
       "Switch on Install Security Responses and system files.",
     ],
-    verify: "Install Security Responses and system files shows as on in the Automatic Updates sheet.",
+    verify: "Install Security Responses and system files shows as on.",
     effort: "two_minutes",
     sideEffects: "none",
     apply: {

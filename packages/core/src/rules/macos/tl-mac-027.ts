@@ -16,7 +16,7 @@ export const TL_MAC_027: Rule = {
   evidenceKeys: ["hasBackup", "hoursSinceBackup", "destinationReachable"],
   evidenceVocabulary: {},
   explanation:
-    "Backups are set up, but the most recent one is more than a week old, or none has completed yet. A backup only protects the work you had done when it ran, so a long gap means days of files, photos and settings that could be lost. Plugging the backup disk in and running a backup now closes that gap.",
+    "Backups are set up, but the most recent one is more than a week old, or none has completed yet. A backup only covers the work you had done when it ran, so a long gap means days of files that could be lost.",
   guided: {
     headline: "Your last backup is over a week old",
     why: "A backup only helps if it is recent.",
@@ -39,10 +39,10 @@ export const TL_MAC_027: Rule = {
     ],
     steps: [
       "Plug in the backup disk, or make sure the network drive is reachable.",
-      "Click the Time Machine icon in the menu bar and choose Back Up Now. If the icon is hidden, turn it on under System Settings, then Control Centre.",
+      "Choose Back Up Now from the Time Machine icon in the menu bar, or from its page in System Settings.",
       "Leave the Mac on until the backup finishes.",
     ],
-    verify: "Time Machine shows a latest backup time within the last week, and the check-up passes while the backup disk is connected.",
+    verify: "Time Machine shows a backup within the last week.",
     effort: "ten_minutes",
     sideEffects: "none",
     apply: {

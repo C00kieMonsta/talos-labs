@@ -26,7 +26,7 @@ import { NOT_ANTIVIRUS, WELCOME } from "../guided/copy";
 import { fakeWatchController } from "../app/testing";
 import { WatchControllerContext } from "../watch/watch-controller";
 import { Findings } from "./Findings";
-import { FindingDetail } from "./FindingDetail";
+import { FindingDetail, LOCKED_FIX_BODY } from "./FindingDetail";
 import { Overview } from "./Overview";
 import { AI_UNAVAILABLE_COPY } from "../components/AiCard";
 import { PASSWORD_SENTENCE, NO_PASSWORD_SENTENCE } from "../components/fix-copy";
@@ -249,7 +249,7 @@ describe("Welcome", () => {
   it("is one screen: the lead, four Reads and four Never reads lines, and the on-device footnote", () => {
     render(createElement(Welcome, { initial: DEFAULT_SETTINGS.profile, onStart: vi.fn(), onSkip: vi.fn() }));
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("A calm check-up for your Mac");
-    expect(screen.getByText(/It changes a setting only when you ask it to, and tells you first\./)).toBeTruthy();
+    expect(screen.getByText(/It changes a setting only when you ask\./)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Reads" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Never reads" })).toBeTruthy();
     expect(screen.getAllByRole("listitem").length).toBe(8);
@@ -432,8 +432,8 @@ describe("Overview", () => {
     const value = readyContext({ state: DEV_MACHINE, license: NONE });
     render(createElement(AppContext.Provider, { value }, createElement(Overview)));
     const status = screen.getByText("Incomplete").closest("p") as HTMLElement;
-    expect(status.getAttribute("title")).toMatch(/real score may be lower than this/);
-    expect(screen.queryByText(/real score may be lower than this/)).toBeNull();
+    expect(status.getAttribute("title")).toMatch(/real score may be lower\./);
+    expect(screen.queryByText(/real score may be lower\./)).toBeNull();
     expect(status.getAttribute("title")).not.toMatch(/higher than it looks/);
   });
 
@@ -441,7 +441,7 @@ describe("Overview", () => {
     const value = readyContext({ state: UNSIGNED_STATE, license: NONE });
     render(createElement(AppContext.Provider, { value }, createElement(Overview)));
     expect(screen.getByRole("heading", { name: "Network checks are unavailable in this build" })).toBeTruthy();
-    expect(screen.getByText(/not signed, so macOS hides the list of network services/)).toBeTruthy();
+    expect(screen.getByText(/not signed, so macOS hides the network list/)).toBeTruthy();
     expect(screen.getByText(/^Affects \d+ checks$/)).toBeTruthy();
     expect(screen.queryByText(/Remote Login \(SSH\) is off/)).toBeNull();
     expect(screen.queryByText("Permission was denied")).toBeNull();
@@ -613,7 +613,7 @@ describe("FindingDetail", () => {
   it("explains the unsigned build and hides the fix, lock and recheck for a socket-table finding", () => {
     renderDetail(readyContext({ state: UNSIGNED_STATE, license: VALID }), "TL-MAC-019");
     expect(screen.getByText("Not available in this build")).toBeTruthy();
-    expect(screen.getByText(/not signed, so macOS hides the list of network services/)).toBeTruthy();
+    expect(screen.getByText(/not signed, so macOS hides the network list/)).toBeTruthy();
     expect(screen.queryByText("Permission was denied")).toBeNull();
     expect(screen.queryByRole("heading", { name: "How to fix it" })).toBeNull();
     expect(screen.queryByRole("button", { name: "I've done this, check again" })).toBeNull();
@@ -663,7 +663,7 @@ describe("FindingDetail", () => {
 
   it("frames the authored explanation by status so an unknown or passed check does not read as confirmed", () => {
     renderDetail(readyContext({ state: DEV_MACHINE, license: NONE }), "TL-MAC-028");
-    expect(screen.getByText(/This check could not run, so nothing below has been confirmed/)).toBeTruthy();
+    expect(screen.getByText(/This check could not run\. The text below says what it looks for\./)).toBeTruthy();
     cleanup();
     renderDetail(readyContext({ state: DEV_MACHINE, license: NONE }), "TL-MAC-004");
     expect(screen.getByText("Passed")).toBeTruthy();
@@ -832,7 +832,7 @@ describe("FindingDetail", () => {
     expect(document.querySelector(".ai-card")?.getAttribute("data-ai-state")).toBe("available_idle");
     // The fix stays behind its lock; the explanation does not.
     expect(screen.getByText("This fix is part of the full version")).toBeTruthy();
-    expect(screen.getByText("The three most valuable fixes are free. A licence unlocks every fix, Check again and the menu bar watch.")).toBeTruthy();
+    expect(screen.getByText(LOCKED_FIX_BODY)).toBeTruthy();
     expect(document.querySelectorAll("input[placeholder='Paste your licence key']").length).toBe(1);
     cleanup();
     renderDetail(readyContext({ state: DEV_MACHINE, license: NONE, provider: "claude_plan", ai: "not_connected" }), paid);
@@ -988,7 +988,7 @@ describe("Settings", () => {
       expect(syllablesPerWord(line), line).toBeLessThanOrEqual(1.6);
       expect(line).not.toMatch(banned);
     }
-    expect(PAID_LINE).toBe("A licence adds every fix, Check again and the menu bar watch, which starts when you paste a key.");
+    expect(PAID_LINE).toBe("A licence adds every fix, Check again and the menu bar watch.");
   });
 
   it("pasting the demo key mounts the Watch section first", async () => {

@@ -13,7 +13,7 @@ export const TL_MAC_034: Rule = {
   evidenceKeys: ["internetSharing", "internetSharingServiceLoaded"],
   evidenceVocabulary: { internetSharing: TRI_VOCABULARY },
   explanation:
-    "Internet Sharing turns this Mac into a router: it hands its internet connection to other devices over Wi-Fi, Ethernet or Bluetooth. Every device that joins sits on a network this Mac runs, one hop from its files and services, and the Wi-Fi it creates is visible to anyone nearby. Few people need it on at home, and it is easy to leave on by mistake.",
+    "Internet Sharing turns this Mac into a router for other devices over Wi-Fi, Ethernet or Bluetooth. Every device that joins sits one hop from this Mac's files, and the Wi-Fi it creates is visible to anyone nearby.",
   guided: {
     headline: "Your Mac is passing its internet on to others",
     why: "Anyone on your network could use that to get in.",
@@ -27,7 +27,7 @@ export const TL_MAC_034: Rule = {
     settingsPane: "sharing",
     commands: [],
     steps: ["Open System Settings, then General, then Sharing, and switch Internet Sharing off."],
-    verify: "Sharing shows Internet Sharing off. Run the check-up again; this check passes.",
+    verify: "Sharing shows Internet Sharing off and the check-up passes.",
     effort: "two_minutes",
     sideEffects: "workflow",
     apply: {
@@ -39,7 +39,7 @@ export const TL_MAC_034: Rule = {
       confirmTitle: "Keep its internet to itself?",
       confirmVerb: "Turn it off",
       confirmNote: "Devices that share this Mac's internet drop off.",
-      reversible: "You can turn it back on in System Settings > General > Sharing > Internet Sharing.",
+      reversible: "You can switch it on again in System Settings > General > Sharing.",
     },
   },
   evaluate(state) {

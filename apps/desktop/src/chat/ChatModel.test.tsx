@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { cleanup, render } from "@testing-library/react";
+import { MODEL_MARK_NAMES } from "../app/labels";
 import { CHAT } from "../guided/copy";
 import { ChatModel } from "./ChatModel";
 import type { ChatMessage } from "./state";
@@ -21,6 +22,8 @@ function draw(message: Model) {
     writing: container.querySelector(".guided-model p.chat-meta.chat-writing"),
     stillWaiting: container.querySelector(".guided-model p.chat-meta:not(.chat-writing)"),
     badge: container.querySelector(".guided-model .chat-badge"),
+    mark: container.querySelector(".guided-model > span.visually-hidden"),
+    block: container.querySelector(".guided-model"),
   };
 }
 
@@ -53,7 +56,21 @@ describe("ChatModel", () => {
     expect(done.badge).toBeNull();
     const { container } = render(createElement(ChatModel, { message: model({ text: "The disk matters.", streaming: false, provider: "apple" }) }));
     expect(container.querySelector(".guided-model")?.getAttribute("data-provider")).toBe("apple");
-    expect(container.textContent).toBe("The disk matters.");
+    expect(container.querySelector(".model-text")?.textContent).toBe("The disk matters.");
+    expect(container.textContent).not.toContain("Not verified");
+  });
+
+  it("the hidden mark is the first child and names the model; the Writing and still-waiting lines follow it", () => {
+    const waiting = draw(model());
+    expect(waiting.block?.firstElementChild).toBe(waiting.mark);
+    expect(waiting.mark?.textContent).toBe(MODEL_MARK_NAMES.chatgpt);
+    expect(waiting.mark!.compareDocumentPosition(waiting.writing!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    const still = draw(model({ stillWaiting: true, provider: "apple" }));
+    expect(still.mark?.textContent).toBe(MODEL_MARK_NAMES.apple);
+    expect(still.mark!.compareDocumentPosition(still.stillWaiting!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    const done = draw(model({ text: "The disk matters.", streaming: false, provider: "claude_plan" }));
+    expect(done.mark?.textContent).toBe(MODEL_MARK_NAMES.claude_plan);
+    expect(done.block?.querySelectorAll("button, a, input").length).toBe(0);
   });
 
   it("the still-waiting line names the provider and never sits beside text", () => {

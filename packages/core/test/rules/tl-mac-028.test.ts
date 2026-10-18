@@ -64,17 +64,17 @@ describeRule(TL_MAC_028, [
 
 describe("TL-MAC-028 fix text", () => {
   it("summarises the extension fix alone and leaves Full Disk Access to the permission card", () => {
-    expect(TL_MAC_028.fix.summary).toBe("Limit each extension to the sites it needs, or set it to run only when you click it.");
+    expect(TL_MAC_028.fix.summary).toBe("Limit the extension to the sites it needs, or to when you click it.");
     expect(TL_MAC_028.fix.settingsPath).toBeNull();
     expect(TL_MAC_028.fix.settingsPane).toBeNull();
   });
 
-  it("names Firefox alongside the Chrome family in the Full Disk Access step", () => {
+  it("names Firefox alongside the Chrome family in the first step and keeps the Full Disk Access step short", () => {
+    expect(TL_MAC_028.fix.steps[0]).toContain("Firefox");
+    expect(TL_MAC_028.fix.steps[0]).toContain("Chrome, Brave, Edge and Arc");
     const step = TL_MAC_028.fix.steps.find((s) => s.includes("Full Disk Access"));
     expect(step).toBeDefined();
-    expect(step).toContain("Firefox");
-    expect(step).toContain("Chrome, Brave, Edge, Arc");
-    expect(step).toMatch(/listed as not checked/);
+    expect(step).toMatch(/shows as not checked/);
   });
 
   it("labels the count as what was found, so 0 next to an unchecked browser does not read as clean", () => {

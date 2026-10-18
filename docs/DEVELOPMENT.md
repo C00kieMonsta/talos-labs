@@ -172,10 +172,11 @@ One file per rule, one test per rule, one row in `docs/RULES.md`.
 
 Every rule carries `guided: GuidedStrings` (`packages/core/src/domain/rule.ts`): `headline`, `why`, `verb`, `done` and `where`. They are the only words the guided check-up shows for a rule, and the catalog test enforces the shape, so write them against DESIGN-V03.md section 6 rather than from memory:
 
-- `headline`: the problem, no trailing stop, at most 60 characters. `why`: one sentence, at most 110 characters, ends with a stop. `done`: starts with "Done." `where`: non-null exactly when `fix.apply.kind` is `deep_link`, and says what to do on the opened page.
+- `headline`: the problem, no trailing stop, at most 60 characters. `why`: one sentence, at most 90 characters, ends with a stop. `done`: starts with "Done.", one sentence after it, at most 50 characters. `where`: non-null exactly when `fix.apply.kind` is `deep_link`, says what to do on the opened page, at most 90 characters and two sentences.
 - `verb`: at most 22 characters; "Show me where" for every `deep_link` rule and "Details" for every `manual` rule, both exactly.
 - No banned word, matched as a whole word: finding, findings, severity, CIS, rule, rules, policy, configuration, SSH, launchd, plist, daemon, sudo, Terminal, TCC, stealth, sysadminctl, command, points. macOS's own labels (FileVault, Remote Login, Time Machine) are allowed.
-- `headline` and `why` pass the syllable ceiling of 1.6 with the counter fixed in section 6. Run the core test; it names the string that fails.
+- `headline` and `why` pass the syllable ceiling of 1.6 with the counter fixed in section 6, after `PRODUCT_LABELS` (`packages/core/src/guided/words.ts`) are stripped; `where` is exempt. Run the core test; it names the string that fails.
+- The rest of the rule's text has caps too (`packages/core/test/engine/catalog.test.ts`): `explanation` 240 characters, at most two sentences, none over 120 (031 and 035 are the named three-sentence exceptions); `fix.summary` 70, one sentence, under the same 1.6 counter; `fix.steps` at most three (031 keeps five), each 110 and two sentences; `fix.verify` 80 and `fix.reversible` 80, one sentence each; `confirmTitle` 40.
 
 The table in section 6 is the source for all 31 rules. The fixed strings of the flow itself (welcome, plan sentences, status lines, the end states) live in `apps/desktop/src/guided/copy.ts` under the same banned-word test. Whether a rule becomes a step at all is decided by `buildGuidedPlan`, not by its strings: `LEFT_ALONE` in `packages/core/src/guided/plan.ts` lists the rules that only ever appear on the end screen.
 

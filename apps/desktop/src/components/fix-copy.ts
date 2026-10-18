@@ -77,7 +77,7 @@ export function runningLabel(phase: "waiting_for_password" | "running" | "rechec
 /** The sheet's done line; 029 and 032 say what changed rather than the title, which the fix goes past. */
 export function doneLabel(ruleId: string, title: string, points: number): string {
   if (ruleId === "TL-MAC-029") return "Done. The key has a passphrase.";
-  if (ruleId === "TL-MAC-032") return "Done. AirDrop is off, so nobody can send you files.";
+  if (ruleId === "TL-MAC-032") return "Done. AirDrop is off, so nobody can send files.";
   return points > 0 ? `Done. ${title}. +${points} points.` : `Done. ${title}.`;
 }
 

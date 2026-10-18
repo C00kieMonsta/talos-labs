@@ -298,7 +298,7 @@ export function fakeContextValue(input: {
     setLicense: vi.fn(),
     gate: input.gate,
     scan: fakeScanController(scanState),
-    router: { route: { name: "overview" }, lastMove: "navigate", navigate: vi.fn(), back: vi.fn(), replace: vi.fn() },
+    router: { route: { name: "overview" }, lastMove: "navigate", canGoBack: false, previous: null, navigate: vi.fn(), back: vi.fn(), replace: vi.fn(), root: vi.fn() },
     aiUsable: false,
     ai: { availability: null, until: null, probe: vi.fn(async () => "off" as const), reprobe: vi.fn(() => () => undefined), report: vi.fn() },
     capabilities: null,

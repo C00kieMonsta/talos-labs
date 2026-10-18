@@ -44,7 +44,9 @@ function groupByReason(findings: readonly Finding[]): { reason: UnknownReason | 
 
 const NO_REASON_LABEL = "Could not be checked";
 
-export const INCOMPLETE_SCORE_NOTE = "Some areas could not be checked. They are not counted, so the real score may be lower than this.";
+export const INCOMPLETE_SCORE_NOTE = "Some areas could not be checked, so the real score may be lower.";
+/** The score card when every area was out of reach. */
+export const NO_SCORE_BODY = "Nothing could be checked, so there is no score yet. Grant the permissions below, then check again.";
 export const CAPPED_SCORE_NOTE = "A critical issue caps the score at 59 until it is fixed.";
 
 /** The explanation behind the one-line status, as the line's title. */
@@ -198,7 +200,7 @@ function OverviewBody({
         {score.value === null || score.grade === null ? (
           <section className="card score-card" aria-labelledby="no-score">
             <h2 id="no-score">Nothing could be checked</h2>
-            <p>Every area was out of reach, so there is no score yet. Grant any permissions listed below, then run the check-up again.</p>
+            <p>{NO_SCORE_BODY}</p>
           </section>
         ) : (
           <section className="card score-card" aria-labelledby="score-heading">

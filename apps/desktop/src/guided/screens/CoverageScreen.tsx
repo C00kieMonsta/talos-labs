@@ -167,11 +167,10 @@ export function CoverageScreen() {
   );
 }
 
-/** The route: the shell with the title and one strip link, Back, which pops to where it was opened from. */
+/** The route: the shell with the title; Back comes from the strip through the router and pops to where it was opened from. */
 export function CoverageRoute() {
-  const { router } = useApp();
   return (
-    <GuidedShell title={COVERAGE.title} inactive={false} strip={{ links: [{ label: COVERAGE.back, onClick: () => router.back() }] }}>
+    <GuidedShell title={COVERAGE.title} inactive={false}>
       <CoverageScreen />
     </GuidedShell>
   );

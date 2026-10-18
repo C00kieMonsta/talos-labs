@@ -106,7 +106,7 @@ export { DEV_MACHINE, HARDENED, ALL_UNAVAILABLE, FRESH_INSTALL, WINDOWS_MINIMAL,
 export { LATER_ASK_COUNT, KEEP_ACCEPTED_THROUGH_PASS, isAccepted, acceptedFailing, acceptRules, unacceptRule, clearAcceptedThatPass } from "./guided/index";
 export { REMINDER_HOUR, reminderDate, remindRules, reminderDue, clearReminders, dueFirst } from "./guided/index";
 export { ACCEPTED_SENTENCE, EXPLAIN_SENTENCE, buildExplainerSystemPrompt, ON_DEVICE_BASE_INSTRUCTIONS, CHECKUP_SENTENCES } from "./explainer/index";
-export { GUIDED_BANNED_WORDS, GUIDED_BANNED_PATTERN, hasBannedGuidedWord } from "./guided/index";
+export { GUIDED_BANNED_WORDS, GUIDED_BANNED_PATTERN, PRODUCT_LABELS, hasBannedGuidedWord } from "./guided/index";
 
 // The daily unit (docs/DESIGN-DAILY.md): the history, the day document, the reading and its port.
 export * from "./daily/index";

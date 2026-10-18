@@ -13,7 +13,7 @@ export const TL_MAC_002: Rule = {
   evidenceKeys: ["enabled"],
   evidenceVocabulary: {},
   explanation:
-    "The firewall decides which programs may accept connections from other computers on the network. With it off, any program that opens a port is reachable from the cafe Wi-Fi or hotel network you are on. Turning it on costs nothing and most apps never notice.",
+    "The firewall decides which programs may accept connections from other computers on the network. With it off, any program that opens a port is reachable from the cafe Wi-Fi or hotel network you are on.",
   guided: {
     headline: "The firewall is off",
     why: "It keeps other computers on the same Wi-Fi from reaching your Mac.",

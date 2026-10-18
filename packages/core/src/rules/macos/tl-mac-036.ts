@@ -13,12 +13,12 @@ export const TL_MAC_036: Rule = {
   evidenceKeys: ["dyldInsertSet", "loginHookSet", "launchdConfPresent"],
   evidenceVocabulary: {},
   explanation:
-    "macOS keeps a few old switches that make it load extra code into every app you start or run a script at every login: an environment variable that inserts a library into each program, a login or logout hook, and a system file launchd stopped reading years ago. None of them is set on a normal Mac. Malware uses them to hide inside other apps and to come back after a restart. This check reads the running session and those files; a launch item that sets the variable again at login is listed by the background programs check, not here.",
+    "macOS keeps a few old switches that load extra code into every app or run a script at each login. None is set on a normal Mac; bad software uses them to hide and to come back after a restart.",
   guided: {
     headline: "An extra file is added to every app you open",
     why: "Bad software uses this to hide inside other apps.",
     verb: "Details",
-    done: "Done. Get help if this comes back after you log in again.",
+    done: "Done. Get help if it comes back after you log in.",
     where: null,
   },
   fix: {
@@ -29,9 +29,9 @@ export const TL_MAC_036: Rule = {
     steps: [
       "Get help from someone you trust; this is not something to fix alone.",
       "Write down what the check-up shows and when you first saw it.",
-      "Logging out and back in clears the inserted library for the session. If it comes back, something on the Mac sets it again at login, and that is the thing to find.",
+      "Log out and back in to clear it for now. If it comes back, something sets it again at login; find that.",
     ],
-    verify: "After logging out and back in, run the check-up again; this check passes and stays passed.",
+    verify: "After you log out and back in, the check-up passes and stays passed.",
     effort: "half_hour",
     sideEffects: "workflow",
     apply: {

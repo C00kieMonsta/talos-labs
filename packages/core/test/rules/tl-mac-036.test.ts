@@ -31,6 +31,6 @@ describe("TL-MAC-036 text", () => {
     expect(TL_MAC_036.fix.settingsPane).toBeNull();
     expect(TL_MAC_036.guided.verb).toBe("Details");
     expect(TL_MAC_036.fix.steps[0]).toBe("Get help from someone you trust; this is not something to fix alone.");
-    expect(TL_MAC_036.explanation).toContain("running session");
+    expect(TL_MAC_036.explanation).toContain("come back after a restart");
   });
 });

@@ -17,7 +17,7 @@ export const TL_MAC_030: Rule = {
   evidenceKeys: ["dirPrivate", "dirMode", "looseKeyCount", "keyPath", "keyMode"],
   evidenceVocabulary: {},
   explanation:
-    "Your .ssh folder, or a key inside it, can be read by other accounts on this Mac. The keys in that folder are what log you in to servers and services, so they should be readable by you alone. SSH itself refuses to use a key that is too open, so this also causes confusing login failures.",
+    "Your .ssh folder, or a key inside it, can be read by other accounts on this Mac. The keys in that folder log you in to servers and services, so they should be readable by you alone.",
   guided: {
     headline: "Others can see your login keys",
     why: "Only you should be able to read these files.",
@@ -51,7 +51,7 @@ export const TL_MAC_030: Rule = {
       "Make the folder itself private with the line under Step 1, so only your account can open it.",
       "Run the line under Step 2 for each key listed in the evidence, so only your account can read it.",
     ],
-    verify: "Run the check-up again; the folder shows as readable by you only and no key is listed.",
+    verify: "Run the check-up again; no key or folder is listed.",
     effort: "two_minutes",
     sideEffects: "none",
     apply: {

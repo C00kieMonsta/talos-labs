@@ -1,5 +1,6 @@
 import type { LicenseState } from "@talos/core";
 import { ICONS, NAV_ICONS } from "../app/icons";
+import { NAV_LABELS } from "../app/labels";
 import type { NavKey } from "../app/icons";
 import { Icon } from "./Icon";
 
@@ -12,8 +13,8 @@ export interface NavItem {
 }
 
 /**
- * The 220 px left column under the title strip: 34 px rows with a kit icon, Settings and the
- * licence pill at the foot. The brand lives in the title strip above.
+ * The 220 px left column under the title strip in both shells: 34 px rows with a kit icon, Settings and,
+ * once licensed, the pill at the foot. The brand lives in the title strip above.
  */
 export function Sidebar({
   items,
@@ -44,18 +45,15 @@ export function Sidebar({
       <div className="sidebar-foot">
         <ul>
           <li>
-            <NavRow name="settings" label="Settings" active={current === "settings"} onSelect={onSelect} />
+            <NavRow name="settings" label={NAV_LABELS.settings} active={current === "settings"} onSelect={onSelect} />
           </li>
         </ul>
-        <button
-          type="button"
-          className={licensed ? "pill pill-accent licence-pill" : "pill licence-pill"}
-          onClick={() => onSelect("settings")}
-          title="Licence settings"
-        >
-          {licensed ? "Licensed" : "Free"}
-          <span className="visually-hidden">, open licence settings</span>
-        </button>
+        {licensed && (
+          <button type="button" className="pill licence-pill" onClick={() => onSelect("settings")} title="Licence settings">
+            Licensed
+            <span className="visually-hidden">, open licence settings</span>
+          </button>
+        )}
       </div>
     </aside>
   );

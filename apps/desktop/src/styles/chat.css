@@ -144,13 +144,6 @@
   margin-bottom: 0;
 }
 
-.chat-badge {
-  margin: 8px 0 0;
-  font: var(--text-guided-meta);
-  font-weight: 400;
-  color: var(--fg-secondary);
-}
-
 /* Cards: paper, hairline, radius 12, the 3 px severity cue, the chat-in fade on arrival. */
 .chat-card {
   position: relative;

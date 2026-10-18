@@ -10,8 +10,10 @@ use zeroize::Zeroizing;
 use super::catalog::{
     Arg, Choice, FixSpec, Precondition, Privilege, Secret, spec_for, watch_spec_for,
 };
+use super::admin::{AdminBackend, AdminItem, AdminItemResult, AdminJob};
 use super::plan::{Bound, Plan, Running, gui_domain};
-use super::{FixChoice, FixError, FixOutcome, inputs, privileged, pty};
+use super::privileged::{ADMIN_TIMEOUT, STEP_TIMEOUT};
+use super::{FixChoice, FixError, FixOutcome, admin, inputs, privileged, pty};
 use crate::state::SshKey;
 
 pub const STATUS_EVENT: &str = "fix:status";
@@ -223,6 +225,17 @@ pub fn apply(
     passphrase: Option<Zeroizing<String>>,
     emit: &dyn Fn(FixStatus),
 ) -> Result<FixOutcome, FixError> {
+    apply_with(plan, running, passphrase, emit, admin::default_backend())
+}
+
+/// `apply` over a chosen admin backend; the tests pass a fake.
+pub fn apply_with(
+    plan: &Plan,
+    running: &Arc<Running>,
+    passphrase: Option<Zeroizing<String>>,
+    emit: &dyn Fn(FixStatus),
+    backend: &dyn AdminBackend,
+) -> Result<FixOutcome, FixError> {
     let spec = plan.spec;
     let passphrase = match spec.secret {
         Secret::None => None,
@@ -259,17 +272,27 @@ pub fn apply(
         .collect();
     let of = spec.steps.len();
     if spec.needs_password() {
-        let lines: Vec<String> = steps
-            .iter()
-            .map(|(i, tokens, tolerate, _)| privileged::shell_line(*i, tokens, *tolerate))
-            .collect();
+        let item = AdminItem::from_plan(plan);
+        let prompt = prompt_for(spec);
         status(FixPhase::WaitingForPassword, 1, of);
-        return Ok(
-            match privileged::run_admin(&lines, &prompt_for(spec), running) {
-                Ok(()) => FixOutcome::ok(),
-                Err((err, step)) => FixOutcome::failed(err, step),
+        let report = backend.run(
+            &AdminJob {
+                items: std::slice::from_ref(&item),
+                prompt: &prompt,
+                dialog_timeout: ADMIN_TIMEOUT,
+                step_timeout: STEP_TIMEOUT,
             },
+            running,
         );
+        return Ok(match report.items.first() {
+            Some(AdminItemResult::Done) => FixOutcome::ok(),
+            Some(AdminItemResult::Failed(step)) => {
+                FixOutcome::failed(FixError::CommandFailed, *step)
+            }
+            Some(AdminItemResult::NotRun) | None => {
+                FixOutcome::failed(report.error.unwrap_or(FixError::CommandFailed), None)
+            }
+        });
     }
     for (i, tokens, tolerate, _) in &steps {
         status(FixPhase::Running, i + 1, of);

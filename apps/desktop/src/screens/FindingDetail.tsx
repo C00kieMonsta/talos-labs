@@ -36,11 +36,16 @@ const STATUS_LABELS: Readonly<Record<RuleStatus, string>> = {
   not_applicable: "Doesn't apply to this Mac",
 };
 
+/** Under the lock on a paid fix while unlicensed. */
+export const LOCKED_FIX_BODY = "Three fixes are free. A licence unlocks every fix, Check again and the menu bar watch.";
+/** The recheck card while unlicensed. */
+export const LOCKED_RECHECK_NOTE = "Checking one item again is in the full version. You can rescan from the Overview.";
+
 /** The authored explanation is written for a failing check; other statuses get a lead line saying so. */
-const EXPLANATION_LEAD: Readonly<Record<RuleStatus, string | null>> = {
+export const EXPLANATION_LEAD: Readonly<Record<RuleStatus, string | null>> = {
   fail: null,
   review: null,
-  unknown: "This check could not run, so nothing below has been confirmed on this Mac. It describes what the check looks for.",
+  unknown: "This check could not run. The text below says what it looks for.",
   pass: "This check passed. The text below describes what it guards against.",
   not_applicable: "This check does not apply to this Mac. The text below describes what it guards against.",
 };
@@ -189,7 +194,7 @@ export function FindingDetail({ ruleId }: { ruleId: RuleId }) {
         (locked ? (
           <Lock
             title="This fix is part of the full version"
-            body="The three most valuable fixes are free. A licence unlocks every fix, Check again and the menu bar watch."
+            body={LOCKED_FIX_BODY}
             action={<LicenceField onBuy={() => void adapters.fixes.openBuyPage()} />}
           />
         ) : (
@@ -316,7 +321,7 @@ function RecheckCard({
         {checkedAgain === null ? "" : `Checked again at ${formatTime(checkedAgain.at)}. ${RECHECK_RESULT[status]}`}
       </p>
       {!actionable ? null : !allowed ? (
-        <p className="muted">Checking a single item again is part of the full version. You can always rescan from the Overview.</p>
+        <p className="muted">{LOCKED_RECHECK_NOTE}</p>
       ) : !live && !rechecking ? (
         <p className="muted">Run a fresh check-up first, then you can check this item again on its own.</p>
       ) : (

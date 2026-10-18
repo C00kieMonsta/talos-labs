@@ -46,7 +46,7 @@ describe("buildExplainerSystemPrompt", () => {
     expect(ACCEPTED_SENTENCE).toBe("A finding marked accepted is one the reader knows about and chose to leave. Never tell them to fix it; mention it only when asked.");
     const prompt = buildExplainerSystemPrompt(MACOS_CATALOG);
     expect(prompt).toBe(`${buildSystemPrompt(MACOS_CATALOG)}\n\n6. Accepted\n${ACCEPTED_SENTENCE}\n\n7. Length\n${EXPLAIN_SENTENCE}`);
-    expect(EXPLAIN_SENTENCE).toBe("For the explain task: whyItMattersForYou and whatCouldHappen are each at most two short sentences, at most 240 characters, unless the reader asked for more.");
+    expect(EXPLAIN_SENTENCE).toBe("For the explain task: whyItMattersForYou and whatCouldHappen are each at most two short sentences, at most 240 characters.");
     expect(prompt).toContain(ACCEPTED_SENTENCE);
     expect(buildSystemPrompt(MACOS_CATALOG)).not.toContain(ACCEPTED_SENTENCE);
     expect(buildSystemPrompt(MACOS_CATALOG)).not.toContain("6. Accepted");

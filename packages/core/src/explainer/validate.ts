@@ -199,12 +199,14 @@ export function validateChat(raw: unknown, report: KnownRules, allowed: Allowed,
       seen.add(key);
       kept.push(intent);
     }
-    // A kept recipe owns its ids: the batch and any fix_rule naming one of them go; a kept batch owns allowed.batch as before.
-    const recipeIds = new Set<string>(kept.find((intent) => intent.kind === "fix_recipe")?.ruleIds ?? []);
-    const batchKept = kept.some((intent) => intent.kind === "fix_batch") && recipeIds.size === 0;
+    // A kept recipe owns the batchable ids it names: the batch and any fix_rule naming one of them go; a fix_rule for an id the
+    // recipe cannot run (a later entry) keeps its own card. A kept batch owns allowed.batch as before.
     const batchIds = new Set<string>(allowed.batch);
+    const recipeKept = kept.some((intent) => intent.kind === "fix_recipe");
+    const recipeIds = new Set<string>((kept.find((intent) => intent.kind === "fix_recipe")?.ruleIds ?? []).filter((id) => batchIds.has(id)));
+    const batchKept = kept.some((intent) => intent.kind === "fix_batch") && !recipeKept;
     const intents = kept
-      .filter((intent) => !(recipeIds.size > 0 && intent.kind === "fix_batch"))
+      .filter((intent) => !(recipeKept && intent.kind === "fix_batch"))
       .filter((intent) => !(intent.kind === "fix_rule" && intent.ruleId !== null && (recipeIds.has(intent.ruleId) || (batchKept && batchIds.has(intent.ruleId)))))
       .slice(0, CHAT_LIMITS.maxIntents);
     return { reply, relatedRuleIds, outsideScope, intents, locked: [...new Set(lockedOut)] };
@@ -294,9 +296,9 @@ function readIntent(entry: unknown, known: ReadonlySet<string>, allowed: Allowed
 }
 
 /**
- * The recipe's ids, per entry: a safe id in the report that is in allowed.batch or allowed.fix is kept (an allowed.fix id with a choice or a
- * passphrase becomes a later entry of the document, a choice-free one joins), a locked id lands in lockedOut, a duplicate and anything else drops;
- * at most RECIPE_LIMITS.maxRun kept; an empty list drops the intent.
+ * The recipe's ids, per entry: a safe id in the report that is in allowed.batch or allowed.fix is kept (an allowed.fix id becomes a later
+ * entry of the document), a locked id lands in lockedOut, a duplicate and anything else drops; at most RECIPE_LIMITS.maxRun kept. A list
+ * with no id in allowed.batch drops the intent: the card would have nothing to run.
  */
 function readRecipe(entry: Record<string, unknown>, known: ReadonlySet<string>, allowed: Allowed, locked: ReadonlySet<string>, lockedOut: RuleId[]): ChatIntent | null {
   const raw = entry["ruleIds"];
@@ -313,7 +315,7 @@ function readRecipe(entry: Record<string, unknown>, known: ReadonlySet<string>, 
     }
     if (allowed.batch.includes(id) || allowed.fix.includes(id)) ruleIds.push(id);
   }
-  if (ruleIds.length === 0) return null;
+  if (!ruleIds.some((id) => allowed.batch.includes(id))) return null;
   return { kind: "fix_recipe", ruleId: null, signalId: null, when: null, ruleIds };
 }
 

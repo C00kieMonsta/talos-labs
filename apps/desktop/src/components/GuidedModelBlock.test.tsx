@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { cleanup, render } from "@testing-library/react";
+import { MODEL_MARK_NAMES } from "../app/labels";
 import { GuidedModelBlock } from "./GuidedModelBlock";
 
 afterEach(cleanup);
@@ -16,16 +17,23 @@ describe("GuidedModelBlock", () => {
     expect(block!.querySelector("b")).toBeNull();
     expect(block!.querySelector("p.chat-badge")).toBeNull();
     expect(block!.textContent).not.toContain("Not verified");
+    expect(block!.textContent).not.toContain("Written by");
     expect(block!.querySelector("button, a, input")).toBeNull();
     expect(block!.lastElementChild?.className).toBe("model-text");
   });
 
-  it("names the provider in data-provider only, for every provider", () => {
+  it("the hidden mark is the first child and names the model, for every provider; data-provider names it for the harness", () => {
     for (const provider of ["apple", "chatgpt", "claude_plan", "claude", "ollama"] as const) {
       const { container } = render(createElement(GuidedModelBlock, { text: "A line.", provider, className: "daily-brief" }));
-      expect(container.querySelector("div.guided-model")?.getAttribute("data-provider")).toBe(provider);
-      expect(container.textContent).toBe("A line.");
+      const block = container.querySelector("div.guided-model");
+      expect(block?.getAttribute("data-provider")).toBe(provider);
+      const mark = block?.firstElementChild;
+      expect(mark?.tagName).toBe("SPAN");
+      expect(mark?.className).toBe("visually-hidden");
+      expect(mark?.textContent).toBe(MODEL_MARK_NAMES[provider]);
+      expect(block?.querySelector(".model-text")?.textContent).toBe("A line.");
       cleanup();
     }
+    expect(MODEL_MARK_NAMES).toEqual({ apple: "Apple Intelligence", chatgpt: "ChatGPT", claude_plan: "Claude", claude: "Claude", ollama: "a local model" });
   });
 });

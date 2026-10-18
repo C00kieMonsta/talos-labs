@@ -35,9 +35,9 @@ describe("TL-MAC-033 text", () => {
       confirmTitle: "Turn Remote Apple Events off?",
       confirmVerb: "Turn off",
       confirmNote: null,
-      reversible: "You can turn it back on in System Settings > General > Sharing > Remote Application Scripting.",
+      reversible: "You can switch it on again in System Settings > General > Sharing.",
     });
     expect(TL_MAC_033.guided.verb).toBe("Turn it off");
-    expect(TL_MAC_033.explanation).toContain("off by default");
+    expect(TL_MAC_033.explanation).toContain("tell its apps what to do");
   });
 });

@@ -13,7 +13,7 @@ export const TL_MAC_016: Rule = {
   evidenceKeys: ["autoLoginEnabled"],
   evidenceVocabulary: {},
   explanation:
-    "Automatic login means the Mac goes straight to your desktop when it starts, with no password. Anyone who turns it on gets your files, email and saved passwords. It also undoes much of FileVault's benefit, because the disk is unlocked without a password being typed.",
+    "Automatic login means the Mac goes straight to your desktop when it starts, with no password. Anyone who turns it on gets your files, email and saved passwords.",
   guided: {
     headline: "Your Mac logs in without a password",
     why: "Anyone who turns it on is straight in.",
@@ -22,7 +22,7 @@ export const TL_MAC_016: Rule = {
     where: null,
   },
   fix: {
-    summary: "Set Automatically log in as to Off.",
+    summary: "Ask for a password when the Mac starts.",
     settingsPath: ["System Settings", "Users & Groups"],
     settingsPane: "users_groups",
     commands: [

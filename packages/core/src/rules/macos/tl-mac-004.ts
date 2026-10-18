@@ -13,7 +13,7 @@ export const TL_MAC_004: Rule = {
   evidenceKeys: ["execPolicyEnabled"],
   evidenceVocabulary: {},
   explanation:
-    "Gatekeeper checks that an app comes from the App Store or from a developer Apple knows before it is allowed to open. With that check off, a download that pretends to be a document or an installer can run without any warning. Keeping it on is the main thing that stops malware from being double-clicked into life.",
+    "Gatekeeper checks that an app comes from the App Store or from a developer Apple knows before it is allowed to open. With that check off, a download that pretends to be a document or an installer can run without any warning.",
   guided: {
     headline: "Apps from anywhere can open",
     why: "Letting only known apps open stops most bad downloads.",
@@ -22,7 +22,7 @@ export const TL_MAC_004: Rule = {
     where: "Under \"Allow applications from\", choose \"App Store & Known Developers\".",
   },
   fix: {
-    summary: "Set Allow applications from to App Store & Known Developers.",
+    summary: "Allow apps from the App Store and known developers only.",
     settingsPath: ["System Settings", "Privacy & Security", "Security"],
     settingsPane: "security",
     commands: [],
@@ -30,7 +30,7 @@ export const TL_MAC_004: Rule = {
       "Open System Settings, then Privacy & Security, and scroll to the Security heading.",
       "Under Allow applications from, choose App Store & Known Developers.",
     ],
-    verify: "Privacy & Security shows App Store & Known Developers under Allow applications from.",
+    verify: "Allow applications from shows App Store & Known Developers.",
     effort: "two_minutes",
     sideEffects: "none",
     apply: {

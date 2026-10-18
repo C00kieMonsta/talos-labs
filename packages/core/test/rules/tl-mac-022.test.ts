@@ -40,8 +40,9 @@ describe("TL-MAC-022 text matches what the rule reads", () => {
     expect(TL_MAC_022.fix.steps[0]).toContain("Everyone to No Access");
   });
 
-  it("says the Users & Groups guest switch is not read", () => {
-    expect(TL_MAC_022.fix.steps.some((step) => step.includes("does not read that switch"))).toBe(true);
+  it("never sends the reader to the Users & Groups guest switch, which the rule does not read", () => {
+    expect(TL_MAC_022.fix.steps.some((step) => step.includes("guest"))).toBe(false);
+    expect(TL_MAC_022.fix.steps).toHaveLength(2);
     expect(TL_MAC_022.fix.settingsPath).not.toContain("Users & Groups");
   });
 });

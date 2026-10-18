@@ -16,7 +16,7 @@ export const TL_MAC_017: Rule = {
   evidenceKeys: ["policySet", "minLength"],
   evidenceVocabulary: {},
   explanation:
-    "This checks the password rule set on the Mac itself, not your actual password. The security benchmark recommends requiring at least 15 characters, and your Mac does not enforce that, so a short password is allowed. A long passphrase is still the best thing you can choose, whatever the policy says.",
+    "This checks the password rule set on the Mac itself, not your actual password. The benchmark asks for at least 15 characters, and your Mac does not enforce that, so a short password is allowed.",
   guided: {
     headline: "Your Mac allows short passwords",
     why: "A longer password is much harder to guess.",
@@ -30,11 +30,11 @@ export const TL_MAC_017: Rule = {
     settingsPane: null,
     commands: [],
     steps: [
-      "Choose a login password or passphrase of 15 or more characters. This is good practice even though it does not change the policy.",
+      "Choose a login password or passphrase of 15 or more characters.",
       "An administrator can raise the minimum with a management profile. Talos Labs does not change it.",
     ],
     verify:
-      "Run the check-up again; the minimum password length shows 15 or more. This check reads the policy, not your password.",
+      "Run the check-up again; the minimum password length shows 15 or more.",
     effort: "ten_minutes",
     sideEffects: "none",
     apply: {

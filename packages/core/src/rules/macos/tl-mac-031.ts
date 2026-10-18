@@ -27,7 +27,7 @@ export const TL_MAC_031: Rule = {
   evidenceKeys: ["hitCount", "unreadableCount", "pattern", "hitPath", "line"],
   evidenceVocabulary: { pattern: SECRET_PATTERN_VOCABULARY },
   explanation:
-    "A shell start-up file (.zshrc, .bashrc, .zprofile, .profile, .env) or a tool's own config file (.npmrc, .netrc, .aws/credentials, .docker/config.json) contains what looks like a password, API key or access token. These files are plain text, get copied into backups and dotfile repositories, and can be read by any program running as you, so a secret in them is easy to leak. Only the kind of secret and the line number were recorded, never the value.",
+    "A start-up or tool config file holds what looks like a password or key. These files are plain text, so any program running as you can read them. Only the kind and line number were kept, never the value.",
   guided: {
     headline: "A password is saved in a plain text file",
     why: "Anything that reads the file gets the password.",
@@ -36,13 +36,13 @@ export const TL_MAC_031: Rule = {
     where: null,
   },
   fix: {
-    summary: "Move the secret into the Keychain or swap it for a short-lived credential, then rotate the old one.",
+    summary: "Move the secret into the Keychain, then replace the old one.",
     settingsPath: null,
     settingsPane: null,
     commands: [{ program: "chmod", args: ["600", "{path}"], needsAdmin: false, interactive: false, appliesTo: "hitPath", step: 5 }],
     steps: [
       "Open the file listed in the evidence and go to the line shown.",
-      "If it is a shell start-up file (.zshrc, .bashrc, .zprofile, .profile, .env): move the value into the macOS Keychain or a password manager, then delete the line.",
+      "For a shell start-up file, move the value into the macOS Keychain or a password manager, then delete the line.",
       "For a tool's own config file, keep the line and swap the secret for a short-lived one.",
       "Treat the old secret as exposed: create a new one with the service that issued it and revoke the old one.",
       "Run the line under Step 5 so only you can read the file.",

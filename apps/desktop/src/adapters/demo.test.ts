@@ -167,7 +167,8 @@ describe("createDemoAdapters: explainer", () => {
     if (!explained.ok) return;
     expect(validateExplanation(explained.value, report).ok).toBe(true);
     expect(explained.value.urgency).toBe("today");
-    expect(explained.value.whyItMattersForYou).toContain("Your disk is not encrypted");
+    expect(explained.value.whyItMattersForYou).toMatch(/^Because /);
+    expect(explained.value.whatCouldHappen).toMatch(/^Without it, anyone who takes the Mac/);
 
     const prioritised = await settled(explainer.prioritise({ context }));
     expect(prioritised.ok).toBe(true);

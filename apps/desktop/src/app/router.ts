@@ -31,10 +31,22 @@ export type RouteMove = "navigate" | "back" | "replace";
 export interface Router {
   readonly route: Route;
   readonly lastMove: RouteMove;
+  /** True when a route sits under the current one, so the strip draws Back. */
+  readonly canGoBack: boolean;
+  /** The route under the current one, or null on a root. */
+  readonly previous: Route | null;
+  /** Pushes, unless the route has the current route's key. */
   navigate(route: Route): void;
   back(): void;
   /** Swaps the current route without growing the stack, e.g. to record a filter change. */
   replace(route: Route): void;
+  /** A sidebar row: the stack becomes [route]. */
+  root(route: Route): void;
+}
+
+/** The identity of a route for focus and error boundaries: a finding is its rule, every other route its name. */
+export function routeKey(route: Route): string {
+  return route.name === "finding" ? `finding:${route.ruleId}` : route.name;
 }
 
 export const HOME: Route = { name: "overview" };
@@ -47,7 +59,11 @@ interface RouterState {
 export function useRouter(initial: Route = HOME): Router {
   const [state, setState] = useState<RouterState>({ stack: [initial], lastMove: "navigate" });
   const navigate = useCallback((route: Route) => {
-    setState((prev) => ({ stack: [...prev.stack, route], lastMove: "navigate" }));
+    setState((prev) => {
+      const top = prev.stack[prev.stack.length - 1];
+      if (top !== undefined && routeKey(top) === routeKey(route)) return prev;
+      return { stack: [...prev.stack, route], lastMove: "navigate" };
+    });
   }, []);
   const back = useCallback(() => {
     setState((prev) => (prev.stack.length > 1 ? { stack: prev.stack.slice(0, -1), lastMove: "back" } : prev));
@@ -55,6 +71,10 @@ export function useRouter(initial: Route = HOME): Router {
   const replace = useCallback((route: Route) => {
     setState((prev) => ({ stack: [...prev.stack.slice(0, -1), route], lastMove: "replace" }));
   }, []);
+  const root = useCallback((route: Route) => {
+    setState({ stack: [route], lastMove: "navigate" });
+  }, []);
   const route = state.stack[state.stack.length - 1] ?? initial;
-  return { route, lastMove: state.lastMove, navigate, back, replace };
+  const previous = state.stack[state.stack.length - 2] ?? null;
+  return { route, lastMove: state.lastMove, canGoBack: state.stack.length > 1, previous, navigate, back, replace, root };
 }

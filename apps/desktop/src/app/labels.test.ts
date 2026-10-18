@@ -1,0 +1,113 @@
+import { describe, expect, it } from "vitest";
+import { GUIDED_BANNED_WORDS } from "@talos/core";
+import * as labels from "./labels";
+import { AI_UNAVAILABLE_COPY, GRADE_SUMMARY, PERMISSION_COPY, PRIVACY_SENTENCE_REMOTE, SECTION_LABELS, SECTION_PROGRESS_LABELS, SOCKET_TABLE_COPY, YOUR_AI, providerLines } from "./labels";
+import { EXPLANATION_LEAD, LOCKED_FIX_BODY, LOCKED_RECHECK_NOTE } from "../screens/FindingDetail";
+import { CAPPED_SCORE_NOTE, INCOMPLETE_SCORE_NOTE, NO_SCORE_BODY } from "../screens/Overview";
+import { DEV_BUILD_FDA_COPY, FREE_LINE, PAID_LINE, PERMISSION_TITLES } from "../screens/Settings";
+import { NEVER_READS, READS, WELCOME_FOOTNOTE, WELCOME_LEAD } from "../screens/Welcome";
+
+/** Built from the code point so the character never sits in this file. */
+const EM_DASH = String.fromCodePoint(0x2014);
+
+/** DESIGN-ITERATION-5 section 4: a fixed app body is 120 characters, two sentences, none over 80. */
+const BODY_CAP = 120;
+const SENTENCE_CAP = 80;
+const SENTENCES_CAP = 2;
+
+const BANNED_PATTERN = new RegExp(`\\b(${GUIDED_BANNED_WORDS.join("|")})\\b`, "i");
+/** Words the app never says about a Mac (DESIGN-V03.md section 6). */
+const NEVER_WORDS = ["safe", "protected", "secure", "clean", "fine"];
+const NEVER_PATTERN = new RegExp(`\\b(${NEVER_WORDS.join("|")})\\b`, "i");
+
+/** Expert-shell section names; words.ts:1 scopes the banned list to guided screens. */
+const EXPERT_SECTION_TABLES: readonly unknown[] = [SECTION_LABELS, SECTION_PROGRESS_LABELS];
+
+function strings(value: unknown, out: string[] = []): string[] {
+  if (typeof value === "string") out.push(value);
+  else if (typeof value === "object" && value !== null) for (const v of Object.values(value)) strings(v, out);
+  return out;
+}
+
+function sentences(text: string): string[] {
+  return text
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+}
+
+const tables = Object.entries(labels).filter(([, v]) => typeof v !== "function");
+const tableStrings = strings(Object.fromEntries(tables));
+const providerStrings = (["apple", "chatgpt", "claude_plan", "claude", "ollama"] as const).flatMap((provider) => {
+  const lines = providerLines(provider);
+  return [...strings(Object.fromEntries(Object.entries(lines).filter(([, v]) => typeof v === "string"))), lines.limitReachedAt("2026-10-18T18:00:00.000Z")];
+});
+
+const SCREEN_CONSTANTS: Readonly<Record<string, string | readonly string[] | Readonly<Record<string, string | null>>>> = {
+  WELCOME_LEAD,
+  WELCOME_FOOTNOTE,
+  READS,
+  NEVER_READS,
+  FREE_LINE,
+  PAID_LINE,
+  DEV_BUILD_FDA_COPY,
+  PERMISSION_TITLES,
+  INCOMPLETE_SCORE_NOTE,
+  CAPPED_SCORE_NOTE,
+  NO_SCORE_BODY,
+  EXPLANATION_LEAD,
+  LOCKED_FIX_BODY,
+  LOCKED_RECHECK_NOTE,
+};
+const screenStrings = strings(SCREEN_CONSTANTS);
+
+const everything = [...tableStrings, ...providerStrings, ...screenStrings];
+
+describe("fixed app copy", () => {
+  it("walks more than a hundred strings", () => {
+    expect(tableStrings.length).toBeGreaterThan(100);
+    expect(screenStrings.length).toBeGreaterThan(15);
+  });
+
+  it("keeps every body under 120 characters, two sentences, none over 80", () => {
+    for (const text of everything) {
+      expect(text.length, text).toBeLessThanOrEqual(BODY_CAP);
+      const parts = sentences(text);
+      expect(parts.length, text).toBeLessThanOrEqual(SENTENCES_CAP);
+      for (const part of parts) expect(part.length, text).toBeLessThanOrEqual(SENTENCE_CAP);
+    }
+  });
+
+  it("has no em-dash anywhere", () => {
+    for (const text of everything) expect(text, text).not.toContain(EM_DASH);
+  });
+
+  it("has no banned word outside the expert section names", () => {
+    const expert = new Set(strings(EXPERT_SECTION_TABLES));
+    for (const text of everything) {
+      if (expert.has(text)) continue;
+      expect(text, text).not.toMatch(BANNED_PATTERN);
+    }
+  });
+
+  it("never calls the Mac safe, protected, secure, clean or fine", () => {
+    for (const text of everything) expect(text, text).not.toMatch(NEVER_PATTERN);
+  });
+
+  it("pins the section 4 cuts", () => {
+    expect(SOCKET_TABLE_COPY).toBe("This build is not signed, so macOS hides the network list from it. Signed releases do not have this limit.");
+    expect(PERMISSION_COPY.full_disk_access.body).toBe("Talos Labs needs Full Disk Access to read browser add-ons. Switch it on in the list, then check again.");
+    expect(PERMISSION_COPY.automation.body).toBe("Talos Labs needs to ask System Events for your login items. Allow it, then check again.");
+    expect(AI_UNAVAILABLE_COPY.model_not_ready).toBe("Apple Intelligence is still loading. Keep the Mac plugged in and on Wi-Fi.");
+    expect(YOUR_AI.sentence).toBe("Your AI gets a short summary of what passed and what failed. Never file names, passwords or your Mac's name.");
+    expect(PRIVACY_SENTENCE_REMOTE).toBe("Your check-up never leaves this Mac. A connected AI gets a short summary and nothing else.");
+    expect(GRADE_SUMMARY.fair).toBe("Your Mac is in fair shape.");
+    expect(PAID_LINE).toBe("A licence adds every fix, Check again and the menu bar watch.");
+    expect(WELCOME_LEAD).toBe("Talos Labs reads your Mac's security settings and shows you what to fix. It changes a setting only when you ask.");
+    expect(EXPLANATION_LEAD.unknown).toBe("This check could not run. The text below says what it looks for.");
+    expect(LOCKED_FIX_BODY).toBe("Three fixes are free. A licence unlocks every fix, Check again and the menu bar watch.");
+    expect(LOCKED_RECHECK_NOTE).toBe("Checking one item again is in the full version. You can rescan from the Overview.");
+    expect(NO_SCORE_BODY).toBe("Nothing could be checked, so there is no score yet. Grant the permissions below, then check again.");
+    expect(INCOMPLETE_SCORE_NOTE).toBe("Some areas could not be checked, so the real score may be lower.");
+  });
+});

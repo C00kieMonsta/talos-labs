@@ -36,6 +36,6 @@ describe("TL-MAC-032 text", () => {
     expect(TL_MAC_032.fix.steps[0]).toContain("Contacts Only");
     expect(TL_MAC_032.fix.steps).toHaveLength(2);
     expect(TL_MAC_032.fix.steps[1]).toContain("No One");
-    expect(TL_MAC_032.guided.done).toBe("Done. AirDrop is off, so nobody can send you files.");
+    expect(TL_MAC_032.guided.done).toBe("Done. AirDrop is off, so nobody can send files.");
   });
 });

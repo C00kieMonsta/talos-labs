@@ -16,6 +16,8 @@
   --text-title1: 600 28px/1.15 var(--font);
   --text-hero: 600 48px/1 var(--font);
   --text-mono: 400 12px/1.5 var(--mono);
+  /* Code blocks a person copies from; --text-mono stays for evidence cells. */
+  --text-code: 400 13px/1.6 var(--mono);
 
   /* Guided scale from tokens/type-scale.json: 26/17/16/14, button 17. */
   --text-guided-title: 600 26px/1.2 var(--font);

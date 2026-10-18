@@ -4,7 +4,7 @@ import type { ExplainerProfile } from "@talos/core";
 import { ProfileForm } from "../components/ProfileForm";
 
 export const WELCOME_LEAD =
-  "Talos Labs reads your Mac's security settings, compares them with the CIS benchmark, and shows you what to fix. It changes a setting only when you ask it to, and tells you first.";
+  "Talos Labs reads your Mac's security settings and shows you what to fix. It changes a setting only when you ask.";
 
 export const WELCOME_FOOTNOTE =
   "Explanations are written on this Mac by Apple Intelligence when it is available. Nothing leaves your Mac.";

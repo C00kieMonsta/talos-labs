@@ -13,7 +13,7 @@ export const TL_MAC_006: Rule = {
   evidenceKeys: ["engine", "present", "version"],
   evidenceVocabulary: { engine: ["xprotect", "defender", "none"] },
   explanation:
-    "XProtect is the malware checker built into macOS. Apple updates its list of known threats quietly through Software Update. If it is missing or its version cannot be read, your Mac may not recognise malware that everyone else is already protected against.",
+    "XProtect is the malware checker built into macOS; Apple updates its threat list quietly through Software Update. If it is missing or cannot be read, your Mac may not recognise malware that every other Mac already stops.",
   guided: {
     headline: "Virus checks are missing",
     why: "macOS checks downloads for known bad software, and this part is not there.",
@@ -22,7 +22,7 @@ export const TL_MAC_006: Rule = {
     where: "Click \"Update Now\" and wait for it to finish.",
   },
   fix: {
-    summary: "Run Software Update so macOS restores and updates its built-in protection.",
+    summary: "Run Software Update so macOS puts its virus checks back.",
     settingsPath: ["System Settings", "General", "Software Update"],
     settingsPane: "software_update",
     commands: [],

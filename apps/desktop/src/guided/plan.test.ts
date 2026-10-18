@@ -16,7 +16,7 @@ describe("plan helpers", () => {
     expect(planCounts(plan(false))).toEqual({ total: 3, forYou: 1, showWhere: 2 });
     expect(planText(plan(false), false)).toEqual({ title: "I found 3 things to fix.", body: "I can fix 1 of them for you now. The other 2 I'll show you where." });
     expect(planText(plan(false), true).body).toBe("Same 3 things as last time.");
-    expect(planCounts(plan(true))).toEqual({ total: 8, forYou: 4, showWhere: 4 });
+    expect(planCounts(plan(true))).toEqual({ total: 8, forYou: 5, showWhere: 3 });
     expect(planText(plan(true), false).title).toBe("I found 8 things to fix.");
   });
 
@@ -51,11 +51,11 @@ describe("plan helpers", () => {
 
   it("withoutAccepted shrinks a batch, converts one left to a single fix, and drops a step whose rule is accepted", () => {
     const batch = plan(true).steps[0] as Extract<GuidedStep, { kind: "batch" }>;
-    expect(batch.ruleIds).toEqual(["TL-MAC-002", "TL-MAC-003", "TL-MAC-011"]);
+    expect(batch.ruleIds).toEqual(["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"]);
     expect(withoutAccepted(batch, [])).toBe(batch);
-    expect(withoutAccepted(batch, ["TL-MAC-003"])).toEqual({ ...batch, ruleIds: ["TL-MAC-002", "TL-MAC-011"] });
-    expect(withoutAccepted(batch, ["TL-MAC-003", "TL-MAC-011"])).toMatchObject({ id: "fix:TL-MAC-002", kind: "fix", ruleId: "TL-MAC-002" });
-    expect(withoutAccepted(batch, ["TL-MAC-002", "TL-MAC-003", "TL-MAC-011"])).toBeNull();
+    expect(withoutAccepted(batch, ["TL-MAC-003"])).toEqual({ ...batch, ruleIds: ["TL-MAC-002", "TL-MAC-032", "TL-MAC-011"] });
+    expect(withoutAccepted(batch, ["TL-MAC-032", "TL-MAC-003", "TL-MAC-011"])).toMatchObject({ id: "fix:TL-MAC-002", kind: "fix", ruleId: "TL-MAC-002" });
+    expect(withoutAccepted(batch, ["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"])).toBeNull();
     const show: GuidedStep = { id: "show:TL-MAC-001", kind: "show", ruleId: "TL-MAC-001", pane: "filevault", watch: ["diskEncryption"], watchEvery: 3000, restart: false, question: null };
     expect(withoutAccepted(show, ["TL-MAC-001"])).toBeNull();
     expect(withoutAccepted(show, ["TL-MAC-002"])).toBe(show);
@@ -72,7 +72,7 @@ describe("plan helpers", () => {
     const merged = mergePlan({ old, index: 1, pinCurrent: false, fresh, report, extras: [batch], leftAlone: new Set() });
     expect(merged.steps.filter((s) => s.id === "fix:TL-MAC-003")).toEqual([single]);
     // The fresh plan's own batch stays, shrunk past the passed rule; the extra is not appended as a second fix:TL-MAC-003.
-    expect(merged.steps.find((s) => s.id === "batch")).toMatchObject({ ruleIds: ["TL-MAC-002", "TL-MAC-011"] });
+    expect(merged.steps.find((s) => s.id === "batch")).toMatchObject({ ruleIds: ["TL-MAC-002", "TL-MAC-032", "TL-MAC-011"] });
     expect(merged.steps.filter((s) => s.kind === "batch")).toHaveLength(1);
     // A passed paywall keeps its id and loses the accepted rule, so "Unlock" at the end lists only what is still proposed.
     const paywall: GuidedStep = { id: "paywall", kind: "paywall", lockedRuleIds: ["TL-MAC-022", "TL-MAC-026"] };
@@ -85,6 +85,7 @@ describe("plan helpers", () => {
     const old = plan(true);
     const extras: GuidedStep[] = [
       { id: "show:TL-MAC-002", kind: "show", ruleId: "TL-MAC-002", pane: "firewall", watch: ["firewall"], watchEvery: 3000, restart: false, question: null },
+      { id: "show:TL-MAC-032", kind: "show", ruleId: "TL-MAC-032", pane: "airdrop", watch: ["remoteAccess"], watchEvery: 3000, restart: false, question: null },
       { id: "show:TL-MAC-003", kind: "show", ruleId: "TL-MAC-003", pane: "firewall", watch: ["firewall"], watchEvery: 3000, restart: false, question: null },
     ];
     const merged = mergePlan({ old, index: 0, pinCurrent: false, fresh: old, report, extras, leftAlone: new Set() });

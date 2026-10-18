@@ -74,7 +74,7 @@ export function chatgptClientLine(clientId: string | null): string {
 
 export const FREE_LINE = "Free: the check-up, your AI and the three most valuable fixes";
 /** Under FREE_LINE while unlicensed: the one sentence that names the watch (DESIGN-WATCH.md section 11, note 48). */
-export const PAID_LINE = "A licence adds every fix, Check again and the menu bar watch, which starts when you paste a key.";
+export const PAID_LINE = "A licence adds every fix, Check again and the menu bar watch.";
 export const PERMISSION_TITLES: Readonly<Record<PermissionKind, string>> = {
   full_disk_access: "Full Disk Access",
   automation: "Automation",

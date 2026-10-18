@@ -15,16 +15,16 @@ export const TL_MAC_035: Rule = {
   evidenceKeys: ["bundleCount", "checkedCount", "flaggedCount", "bundlePath", "signature"],
   evidenceVocabulary: { signature: SIGNATURE_WORDS },
   explanation:
-    "When you download an app, macOS marks it and checks its signature the first time it opens. Those checks, Gatekeeper and notarisation, are what stop known bad software. An app in your Applications folder with no signature and no mark was never checked, which is how a program slips in by another route: a copied folder, an installer script, or a file put there by something that was already running. Apps whose signature breaks in place, and apps a developer signed only for themselves, are listed for information and do not fail this check.",
+    "macOS checks a downloaded app the first time it opens. An app in your Applications folder with no signature was never checked. That is how bad software gets in by another route.",
   guided: {
     headline: "An app skipped the usual safety checks",
     why: "macOS did not check this app before it opened.",
     verb: "Details",
-    done: "Done. Have a look at the app, and get help if you don't know it.",
+    done: "Done. Get help if you don't know the app.",
     where: null,
   },
   fix: {
-    summary: "Look at the app named and ask someone you trust before opening it again.",
+    summary: "Look at the app named and ask someone you trust before opening it.",
     settingsPath: null,
     settingsPane: null,
     commands: [],

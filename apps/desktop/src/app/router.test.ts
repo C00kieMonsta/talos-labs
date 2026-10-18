@@ -57,6 +57,74 @@ describe("useRouter", () => {
   });
 });
 
+describe("the sidebar rows and the strip's Back", () => {
+  it("root collapses the stack to the one route", () => {
+    const { result } = renderHook(() => useRouter({ name: "guided" }));
+    act(() => result.current.navigate({ name: "overview" }));
+    act(() => result.current.navigate({ name: "finding", ruleId: "TL-MAC-001" }));
+    act(() => result.current.root({ name: "findings" }));
+    expect(result.current.route).toEqual({ name: "findings" });
+    expect(result.current.lastMove).toBe("navigate");
+    expect(result.current.canGoBack).toBe(false);
+    expect(result.current.previous).toBeNull();
+    act(() => result.current.back());
+    expect(result.current.route).toEqual({ name: "findings" });
+  });
+
+  it("navigate to the current route's key is a no-op", () => {
+    const { result } = renderHook(() => useRouter({ name: "guided" }));
+    act(() => result.current.navigate({ name: "guided" }));
+    expect(result.current.canGoBack).toBe(false);
+    act(() => result.current.navigate({ name: "finding", ruleId: "TL-MAC-001" }));
+    act(() => result.current.navigate({ name: "finding", ruleId: "TL-MAC-001" }));
+    act(() => result.current.back());
+    expect(result.current.route).toEqual({ name: "guided" });
+    expect(result.current.canGoBack).toBe(false);
+  });
+
+  it("canGoBack is false on a root and true after a push", () => {
+    const { result } = renderHook(() => useRouter({ name: "overview" }));
+    expect(result.current.canGoBack).toBe(false);
+    act(() => result.current.navigate({ name: "settings" }));
+    expect(result.current.canGoBack).toBe(true);
+    act(() => result.current.back());
+    expect(result.current.canGoBack).toBe(false);
+  });
+
+  it("previous is the route under the top", () => {
+    const { result } = renderHook(() => useRouter({ name: "overview" }));
+    expect(result.current.previous).toBeNull();
+    act(() => result.current.navigate({ name: "findings", severity: "high" }));
+    expect(result.current.previous).toEqual({ name: "overview" });
+    act(() => result.current.navigate({ name: "finding", ruleId: "TL-MAC-001" }));
+    expect(result.current.previous).toEqual({ name: "findings", severity: "high" });
+  });
+
+  it("a finding opened twice from two origins goes back to each in turn", () => {
+    const { result } = renderHook(() => useRouter({ name: "overview" }));
+    act(() => result.current.navigate({ name: "finding", ruleId: "TL-MAC-001" }));
+    expect(result.current.previous).toEqual({ name: "overview" });
+    act(() => result.current.back());
+    act(() => result.current.navigate({ name: "chat" }));
+    act(() => result.current.navigate({ name: "finding", ruleId: "TL-MAC-001" }));
+    expect(result.current.previous).toEqual({ name: "chat" });
+    act(() => result.current.back());
+    expect(result.current.route).toEqual({ name: "chat" });
+    act(() => result.current.back());
+    expect(result.current.route).toEqual({ name: "overview" });
+  });
+
+  it("connect opened from the chat and left by Not now lands on the chat with Back gone", () => {
+    const { result } = renderHook(() => useRouter({ name: "chat" }));
+    act(() => result.current.navigate({ name: "connect", returnTo: { name: "chat" } }));
+    expect(result.current.canGoBack).toBe(true);
+    expect(result.current.previous).toEqual({ name: "chat" });
+    act(() => result.current.back());
+    expect(result.current.route).toEqual({ name: "chat" });
+    expect(result.current.canGoBack).toBe(false);
+  });
+});
+
 describe("the fishy route", () => {
   it("carries where it was opened from and an optional start, and leaves with back", () => {
     const { result } = renderHook(() => useRouter({ name: "guided" }));

@@ -14,7 +14,7 @@ export const TL_MAC_022: Rule = {
   evidenceKeys: ["enabled", "shareCount", "guestShareCount", "sharePath"],
   evidenceVocabulary: {},
   explanation:
-    "File Sharing is on and at least one shared folder gives Everyone access, so a guest with no password can open it from the network and read, and often change, what is inside. On a cafe or hotel network that means strangers.",
+    "File Sharing is on and a shared folder gives Everyone access, so a guest with no password can open it over the network. On a cafe or hotel network that means strangers.",
   guided: {
     headline: "A shared folder has no password",
     why: "Anyone on your network can open it without a password.",
@@ -23,16 +23,15 @@ export const TL_MAC_022: Rule = {
     where: null,
   },
   fix: {
-    summary: "Set Everyone to No Access on the shared folder, or turn File Sharing off.",
+    summary: "Set Everyone to No Access on the folder, or turn File Sharing off.",
     settingsPath: ["System Settings", "General", "Sharing", "File Sharing"],
     settingsPane: "sharing",
     commands: [],
     steps: [
-      "Open System Settings, then General, then Sharing, click the (i) next to File Sharing, select the folder shown in the evidence and set Everyone to No Access.",
+      "In Sharing, click the (i) next to File Sharing, select the folder shown and set Everyone to No Access.",
       "Or, if you do not share files from this Mac, switch File Sharing off altogether.",
-      "Switching off Allow guest users to connect to shared folders under Users & Groups also keeps guests out, but this check does not read that switch, so the folder stays listed until its Everyone setting changes.",
     ],
-    verify: "Run the check-up again; the count of folders open to Everyone is 0, or File Sharing is off.",
+    verify: "Run the check-up again; no folder is open to Everyone, or File Sharing is off.",
     effort: "two_minutes",
     sideEffects: "workflow",
     apply: {
@@ -44,7 +43,7 @@ export const TL_MAC_022: Rule = {
       confirmTitle: "Stop sharing this folder with everyone?",
       confirmVerb: "Stop sharing",
       confirmNote: "People will still be able to open it with a password.",
-      reversible: "You can open it to everyone again in System Settings > General > Sharing > File Sharing.",
+      reversible: "You can open it to everyone again under General > Sharing > File Sharing.",
     },
   },
   evaluate(state) {

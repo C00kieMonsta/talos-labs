@@ -52,7 +52,7 @@ export function buildSystemPrompt(catalog: RuleCatalog): string {
 export const ACCEPTED_SENTENCE = "A finding marked accepted is one the reader knows about and chose to leave. Never tell them to fix it; mention it only when asked.";
 
 /** The explain task's length rule (owner decision, 2026-10-18); the chat and the watch have their own. */
-export const EXPLAIN_SENTENCE = "For the explain task: whyItMattersForYou and whatCouldHappen are each at most two short sentences, at most 240 characters, unless the reader asked for more.";
+export const EXPLAIN_SENTENCE = "For the explain task: whyItMattersForYou and whatCouldHappen are each at most two short sentences, at most 240 characters.";
 
 /** The frozen prompt plus the accepted and length blocks; the explainer adapters send this one, the watch keeps buildSystemPrompt. */
 export function buildExplainerSystemPrompt(catalog: RuleCatalog): string {

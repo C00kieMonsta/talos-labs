@@ -14,16 +14,16 @@ export const TL_MAC_023: Rule = {
   evidenceKeys: ["itemCount", "itemLabel", "agentPlist", "daemonPlist"],
   evidenceVocabulary: {},
   explanation:
-    "Some programs on this Mac are set to start on their own, in the background, every time you log in or the Mac starts. Most are harmless helpers from apps you installed, but this is also the usual way malware makes sure it keeps running. It is worth looking down the list once and removing anything you do not recognise or no longer use.",
+    "Some programs on this Mac are set to start on their own, in the background, every time you log in or the Mac starts. Most are harmless helpers from apps you installed, but this is also the usual way malware makes sure it keeps running.",
   guided: {
     headline: "Some programs start on their own",
-    why: "Most are fine. It is worth a look in case one is unwanted.",
+    why: "Most are harmless, but it is worth a look in case one is unwanted.",
     verb: "Show me where",
     done: "Done. You have had a look.",
     where: "Under \"Allow in the Background\", switch off anything you do not recognise.",
   },
   fix: {
-    summary: "Review the background items and remove any you do not recognise.",
+    summary: "Look through the background items and remove any you do not know.",
     settingsPath: ["System Settings", "General", "Login Items & Extensions", "Allow in the Background"],
     settingsPane: "login_items",
     commands: [
@@ -45,7 +45,7 @@ export const TL_MAC_023: Rule = {
     steps: [
       "Open System Settings, then General, then Login Items & Extensions, and look under Allow in the Background.",
       "Switch off anything you do not recognise. If the app it belongs to is no longer installed, switch it off too.",
-      "Advanced: an item that is not listed there can be removed by deleting the plist file shown in the evidence and restarting the Mac.",
+      "Advanced: an item not listed there can be removed by deleting the plist file in the evidence and restarting.",
     ],
     verify: "Run the check-up again; the item no longer appears in the evidence.",
     effort: "ten_minutes",

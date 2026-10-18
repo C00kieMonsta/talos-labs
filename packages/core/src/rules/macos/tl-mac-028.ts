@@ -17,7 +17,7 @@ export const TL_MAC_028: Rule = {
   evidenceKeys: ["browserCount", "broadAccessCount", "browser", "extensionName", "uncheckedBrowser"],
   evidenceVocabulary: { browser: BROWSER_VOCABULARY, uncheckedBrowser: BROWSER_VOCABULARY },
   explanation:
-    "A browser extension on this Mac is allowed to read and change every website you visit, including your bank and your email. Extensions are sold and updated by people you have never met, and a popular one can turn bad overnight. Limiting each extension to the sites it needs, or to run only when you click it, keeps the damage small if that happens.",
+    "A browser extension on this Mac can read and change every website you visit, including your bank and your email. Limiting it to the sites it needs, or to run only when you click it, keeps the damage small if it turns bad.",
   guided: {
     headline: "A browser add-on can see every site you visit",
     why: "It can see what you type on any page, including your bank.",
@@ -26,14 +26,14 @@ export const TL_MAC_028: Rule = {
     where: null,
   },
   fix: {
-    summary: "Limit each extension to the sites it needs, or set it to run only when you click it.",
+    summary: "Limit the extension to the sites it needs, or to when you click it.",
     settingsPath: null,
     settingsPane: null,
     commands: [],
     steps: [
-      "In the browser, open the extensions page (chrome://extensions in Chrome, Brave, Edge and Arc; about:addons in Firefox).",
-      "For each extension named in the evidence, open Details and set Site access to On click, or to the specific sites it needs. Remove extensions you no longer use.",
-      "If a browser is listed as not checked, open System Settings, then Privacy & Security, then Full Disk Access, switch on Talos Labs, and run the check-up again. Chrome, Brave, Edge, Arc and Firefox all keep their extension list behind that permission.",
+      "Open the extensions page: chrome://extensions in Chrome, Brave, Edge and Arc, about:addons in Firefox.",
+      "For each extension named, open Details and set Site access to On click, or to the sites it needs.",
+      "If a browser shows as not checked, give Talos Labs Full Disk Access and run the check-up again.",
     ],
     verify: "Run the check-up again; no extension is listed with access to every site.",
     effort: "ten_minutes",

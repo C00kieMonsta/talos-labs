@@ -27,7 +27,7 @@ export function WeekScreen({ returnTo }: { returnTo: Route }) {
     else router.navigate({ name: "guided" });
   };
   return (
-    <GuidedShell inactive={false} title={DAILY.week} strip={{ links: [{ label: DAILY.back, onClick: () => router.back() }] }}>
+    <GuidedShell inactive={false} title={DAILY.week}>
       {reading !== null && <DailyCard size="full" reading={reading} doc={doc} plan={plan} report={report} onShowMe={onShowMe} model={model} />}
     </GuidedShell>
   );

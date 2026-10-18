@@ -56,6 +56,12 @@ function fakeRouter(initial: Route): Router & { stack: Route[] } {
       return router.stack[router.stack.length - 1] as Route;
     },
     lastMove: "navigate" as const,
+    get canGoBack(): boolean {
+      return router.stack.length > 1;
+    },
+    get previous(): Route | null {
+      return router.stack[router.stack.length - 2] ?? null;
+    },
     navigate: vi.fn((route: Route) => {
       router.stack.push(route);
     }),
@@ -63,6 +69,9 @@ function fakeRouter(initial: Route): Router & { stack: Route[] } {
       if (router.stack.length > 1) router.stack.pop();
     }),
     replace: vi.fn(),
+    root: vi.fn((route: Route) => {
+      router.stack = [route];
+    }),
   };
   return router;
 }

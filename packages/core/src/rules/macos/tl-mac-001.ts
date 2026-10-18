@@ -13,26 +13,25 @@ export const TL_MAC_001: Rule = {
   evidenceKeys: ["systemVolumeEncrypted", "method"],
   evidenceVocabulary: { method: ["filevault", "bitlocker", "luks", "none", "unknown"] },
   explanation:
-    "FileVault scrambles everything on your disk so it can only be read with your password. Without it, anyone who takes the Mac, or just its drive, can read your files by plugging it into another computer. It is the single most important setting on a laptop that ever leaves the house.",
+    "FileVault scrambles everything on your disk so it can only be read with your password. Without it, anyone who takes the Mac, or just its drive, can read your files from another computer.",
   guided: {
     headline: "Your disk is not locked",
     why: "If your Mac is lost or stolen, anyone can read your files.",
     verb: "Show me where",
     done: "Done. Your disk is locked.",
-    where: "Click \"Turn On\" next to FileVault. Write down the recovery key it shows you. Your Mac may restart.",
+    where: "Click \"Turn On\" next to FileVault and write down the recovery key. Your Mac may restart.",
   },
   fix: {
-    summary: "Turn on FileVault in System Settings and keep the recovery key somewhere safe.",
+    summary: "Turn on FileVault and write down the recovery key.",
     settingsPath: ["System Settings", "Privacy & Security", "FileVault"],
     settingsPane: "filevault",
     commands: [],
     steps: [
       "Open System Settings, then Privacy & Security, and scroll to FileVault.",
-      "Click Turn On and enter your password when asked.",
-      "Choose how to keep the recovery key. Writing it down and storing it away from the Mac is the simplest option.",
+      "Click Turn On, enter your password and write down the recovery key it shows you.",
       "Leave the Mac plugged in; encryption finishes in the background and may ask for a restart.",
     ],
-    verify: "Privacy & Security > FileVault shows FileVault as on. Run the check-up again; this check passes.",
+    verify: "Privacy & Security shows FileVault as on and the check-up passes.",
     effort: "ten_minutes",
     sideEffects: "restart",
     apply: {

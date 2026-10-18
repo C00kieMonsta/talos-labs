@@ -34,16 +34,16 @@ export const TL_MAC_018: Rule = {
   evidenceKeys: ["exposedCount", "namesIncomplete", "port", "processName"],
   evidenceVocabulary: {},
   explanation:
-    "A program on your Mac is accepting connections from other computers on the network, not only from the Mac itself. On home Wi-Fi that may be fine, but on a cafe or hotel network anyone nearby can try to talk to it. Development servers, databases and media tools often do this without you noticing.",
+    "A program on your Mac is accepting connections from other computers on the network, not only from the Mac itself. On a cafe or hotel network anyone nearby can try to talk to it.",
   guided: {
     headline: "A program lets other computers reach it",
     why: "Other computers can reach that program, which you may not want.",
     verb: "Show me where",
     done: "Done. Nothing is waiting for connections.",
-    where: "Click \"Options\", then turn on \"Block all incoming connections\". Or quit the program named in Details.",
+    where: "Click \"Options\" and turn on \"Block all incoming connections\", or quit the program.",
   },
   fix: {
-    summary: "Quit or reconfigure the listening program, or block all incoming connections in the firewall.",
+    summary: "Quit the program, or block all incoming traffic in the firewall.",
     settingsPath: ["System Settings", "Network", "Firewall", "Options"],
     settingsPane: "firewall",
     commands: [
@@ -56,10 +56,9 @@ export const TL_MAC_018: Rule = {
       },
     ],
     steps: [
-      "Find the program named in the evidence. If no name is shown, the port number is the clue: check any development servers, databases or media tools you have running. If you do not use it, quit it or uninstall it.",
-      "Port 445 is File Sharing, shown as launchd or smbd. If you do not share files from this Mac, switch File Sharing off under General, then Sharing.",
+      "Find the program by its name or port number (445 is File Sharing). If you do not use it, quit or remove it.",
       "If you need it, set it to listen on 127.0.0.1 only; most tools have a setting or flag for this.",
-      "For a stronger default, open System Settings, then Network, then Firewall, click Options and switch on Block all incoming connections.",
+      "Or open Network, then Firewall, click Options and switch on Block all incoming connections.",
     ],
     verify: "Run the check-up again; the port no longer appears in the evidence.",
     effort: "ten_minutes",

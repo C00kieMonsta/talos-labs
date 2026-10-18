@@ -495,3 +495,18 @@
 .detail > .ai-card-host {
   max-width: var(--expert-measure);
 }
+
+/* The finding page centres as one column once the content area is wider than the measure plus its padding. */
+.shell-expert .screen.detail {
+  max-width: calc(var(--expert-measure) + 60px);
+  margin-inline: auto;
+}
+
+/* Settings keeps the same measure so a label and its switch stay within one glance. */
+.shell-expert .screen.settings {
+  --expert-measure: 820px;
+}
+
+.shell-expert .screen.settings .settings-section {
+  max-width: var(--expert-measure);
+}

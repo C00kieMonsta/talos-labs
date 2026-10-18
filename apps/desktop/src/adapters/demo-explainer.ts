@@ -121,6 +121,13 @@ function firstSentence(text: string): string {
   return end === -1 ? text : text.slice(0, end + 1);
 }
 
+/** The catalogue's second sentence says what could happen; the first says what the setting does. */
+function consequenceSentence(text: string): string {
+  const sentences = text.split(". ");
+  const second = sentences[1];
+  return second === undefined ? text : second.endsWith(".") ? second : `${second}.`;
+}
+
 function clip(text: string, max: number = MAX_TEXT): string {
   return text.length > max ? text.slice(0, max) : text;
 }
@@ -204,21 +211,21 @@ export class CannedAnswers {
       case "disk":
         return {
           ...base,
-          reply: "Your disk holds your photos, documents and saved logins in a form anyone can read once the Mac is in their hands. Locking it means a thief gets a brick, not your life.\n\nYou travel with this Mac, so this is the one that matters most for you.",
+          reply: "Your disk holds your photos, documents and saved logins, and anyone holding the Mac can read them.\n\nYou travel with this Mac, so lock it first.",
           relatedRuleIds: ["TL-MAC-001"],
           intents: allowed.show.includes("TL-MAC-001") ? [{ kind: "show_where", ruleId: "TL-MAC-001" }] : [],
         };
       case "leave_disk":
         return {
           ...base,
-          reply: "That is your call. A disk that is not locked can be read by anyone who holds the Mac, so the risk is real, but it is yours to take. Say the word and it stays off the list.",
+          reply: "That is your call. Anyone holding the Mac can read the disk, but the risk is yours to take.",
           relatedRuleIds: ["TL-MAC-001"],
           intents: allowed.accept.includes("TL-MAC-001") ? [{ kind: "accept_rule", ruleId: "TL-MAC-001" }] : [],
         };
       case "cannot":
         return {
           ...base,
-          reply: "That guard can only be switched back on from your Mac's recovery screen, which is a restart away and something to do by hand with the instructions in front of you. It cannot be done from here.",
+          reply: "That guard is switched back on from your Mac's recovery screen, a restart away. It cannot be done from here.",
           relatedRuleIds: ["TL-MAC-005"],
           intents: allowed.details.includes("TL-MAC-005") ? [{ kind: "open_details", ruleId: "TL-MAC-005" }] : [],
         };
@@ -241,7 +248,7 @@ export class CannedAnswers {
       }
       case "too_many": {
         const ids = [...new Set<RuleId>([...allowed.show, ...allowed.fix, ...allowed.details])].slice(0, 5);
-        return { ...base, reply: "More than three things are worth doing. The ones not already on screen are listed under this. The rest wait in the list.", relatedRuleIds: ids.slice(0, 3), intents: ids.map(card) };
+        return { ...base, reply: "More than three things are worth doing. The ones not on screen are listed under this.", relatedRuleIds: ids.slice(0, 3), intents: ids.map(card) };
       }
       case "app_voice":
         return { ...base, reply: "Done. I have turned your firewall on for you." };
@@ -268,7 +275,7 @@ export class CannedAnswers {
         return { ...base, reply: "A closer look at that area is the next step.", intents: [{ kind: "investigate", ruleId: null, signalId: input.watch.items[0]?.signalId ?? "sig.persistence_new", when: null }] };
       /* Seamless chat pass: a greeting answered in the model's own voice, two short paragraphs, nothing to point at. */
       case "greeting":
-        return { ...base, reply: "Hi! I'm glad you're here.\n\nAsk me about anything in the check-up: your disk, the firewall, backups, or what to do first. I'll answer in plain words, and the app shows a button when there is one to press." };
+        return { ...base, reply: "Hi! Ask me about your disk, the firewall, backups or what to do first.\n\nI answer in plain words and the app shows a button when there is one." };
     }
   }
 
@@ -299,7 +306,7 @@ export class CannedAnswers {
       case "plan":
       case "step": {
         const [first, second] = open;
-        const summary = first === undefined ? `Because ${why}, the list below is short and the order is the one to follow.` : second === undefined ? `Because ${why}, ${this.quoted(first)} matters most. It is first for that reason.` : `Because ${why}, ${this.quoted(first)} matters most. ${this.quoted(second)} comes next.`;
+        const summary = first === undefined ? `Because ${why}, the list below is short and the order is the one to follow.` : second === undefined ? `Because ${why}, ${this.quoted(first)} matters most.` : `Because ${why}, ${this.quoted(first)} matters most. ${this.quoted(second)} comes next.`;
         // The first line names its rule (the batch step shows it over a list) when that fits the 160-character cap; the profile clause stays last.
         const stepLines = input.stepRuleIds.map((ruleId, index) => {
           const named = `${this.quoted(ruleId)} matters most for you because ${why}.`;
@@ -334,13 +341,12 @@ export class CannedAnswers {
     const rule = this.rulesById.get(input.ruleId);
     const finding = input.context.findings.find((f) => f.ruleId === input.ruleId);
     const severity = finding?.severity ?? rule?.severity ?? "medium";
-    const problem = rule?.failTitle ?? `Check ${input.ruleId} needs attention`;
-    const why = rule === undefined ? "Someone with access to this Mac, or to the network it is on, could get further than they should." : shortSentence(firstSentence(rule.explanation));
+    const why = rule === undefined ? "Someone with access to this Mac, or to the network it is on, could get further than they should." : shortSentence(consequenceSentence(rule.explanation));
     const effort = rule === undefined ? "" : ` The fix shown in the app takes ${effortWords(rule)}.`;
     return {
       ruleId: input.ruleId,
-      whyItMattersForYou: clip(`${problem}. Because ${situation(input.context)}, this is worth sorting out.`),
-      // The catalogue sentence, with the effort sentence only when both fit the cap.
+      whyItMattersForYou: clip(`Because ${situation(input.context)}, this is worth sorting out.`),
+      // The catalogue's consequence sentence, with the effort sentence only when both fit the cap.
       whatCouldHappen: why.length + effort.length <= MAX_TEXT ? `${why}${effort}` : why,
       urgency: URGENCY_BY_SEVERITY[severity],
     };

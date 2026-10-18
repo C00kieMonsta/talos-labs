@@ -16,6 +16,8 @@ import type {
 import type { ScanError } from "../scan/machine";
 import type { ConnectProvider } from "../scan/ai-connect";
 import type { ExplainerProvider } from "../settings";
+import type { RouteName } from "./router";
+import type { SidebarKey } from "../components/Sidebar";
 
 /** Shown while a section is being read. */
 export const SECTION_PROGRESS_LABELS: Readonly<Record<SectionKey, string>> = {
@@ -105,7 +107,7 @@ export const GRADE_LABELS: Readonly<Record<Grade, string>> = {
 
 export const GRADE_SUMMARY: Readonly<Record<Grade, string>> = {
   good: "Your Mac is in good shape.",
-  fair: "Your Mac is mostly protected.",
+  fair: "Your Mac is in fair shape.",
   poor: "Your Mac has gaps worth closing.",
   at_risk: "Your Mac is exposed.",
 };
@@ -129,7 +131,7 @@ export const SOCKET_TABLE_LABEL = "Not available in this build";
 
 /** Shown in place of the permission_denied label when the socket table was hidden. */
 export const SOCKET_TABLE_COPY =
-  "This copy of Talos Labs is not signed, so macOS hides the list of network services from it. There is no permission to grant. Signed releases do not have this limit.";
+  "This build is not signed, so macOS hides the network list from it. Signed releases do not have this limit.";
 
 /** The pane that grants the permission a reason names, if any. */
 export function paneForReason(reason: UnknownReason | null): SettingsPane | null {
@@ -141,11 +143,11 @@ export function paneForReason(reason: UnknownReason | null): SettingsPane | null
 export const PERMISSION_COPY: Readonly<Record<"full_disk_access" | "automation", { title: string; body: string }>> = {
   full_disk_access: {
     title: "Full Disk Access",
-    body: "Talos Labs needs Full Disk Access to read browser extension folders. Open Privacy & Security, find Full Disk Access, and switch on Talos Labs. Then run the check-up again.",
+    body: "Talos Labs needs Full Disk Access to read browser add-ons. Switch it on in the list, then check again.",
   },
   automation: {
     title: "Automation",
-    body: "Talos Labs needs permission to ask System Events for your login items. Open Privacy & Security, choose Automation, and allow Talos Labs to control System Events. Then run the check-up again.",
+    body: "Talos Labs needs to ask System Events for your login items. Allow it, then check again.",
   },
 };
 
@@ -335,13 +337,36 @@ export const MODEL_MARK_NAMES: Readonly<Record<ExplainerProvider, string>> = {
 /** The expert sidebar row that opens the chat in the guided shell; the chat's own strings are CHAT in guided/copy.ts. */
 export const CHAT_LABEL = "Chat";
 
+/** The sidebar rows in both shells (DESIGN-ITERATION-5 section 7); the keys stay, only the words change. */
+export const NAV_LABELS: Readonly<Record<SidebarKey, string>> = {
+  checkup: "Check-up",
+  chat: "Chat",
+  overview: "Overview",
+  findings: "All checks",
+  settings: "Settings",
+};
+
+/** The strip's Back names where it leads: "Back to {label}" on the aria-label; the visible text is always "Back". */
+export const BACK_LABELS: Readonly<Record<RouteName, string>> = {
+  guided: "Check-up",
+  chat: "Chat",
+  overview: "Overview",
+  findings: "All checks",
+  finding: "Details",
+  settings: "Settings",
+  connect: "Connect",
+  fishy: "Something seems fishy",
+  coverage: "What I watch",
+  week: "Your week",
+};
+
 export type AppleAiState = "device_not_eligible" | "apple_intelligence_not_enabled" | "model_not_ready" | "helper_unavailable";
 
 /** The v0.2 lines for the Apple Intelligence states; they do not depend on the provider. */
 export const AI_UNAVAILABLE_COPY: Readonly<Record<AppleAiState, string>> = {
   device_not_eligible: "AI explanations need Apple Intelligence, which this Mac can't run. Everything else works without it.",
   apple_intelligence_not_enabled: "Turn on Apple Intelligence to get explanations written for you on this Mac.",
-  model_not_ready: "Apple Intelligence is still downloading its model. This finishes on its own; keep the Mac on Wi-Fi and plugged in.",
+  model_not_ready: "Apple Intelligence is still loading. Keep the Mac plugged in and on Wi-Fi.",
   helper_unavailable: "AI explanations aren't available right now.",
 };
 
@@ -392,7 +417,7 @@ export const AI_ACTIONS = {
 export const YOUR_AI = {
   title: "Your AI",
   switch: "Explain things with my AI",
-  sentence: "Talos Labs sends your AI a short summary of the check-up: which things passed or failed, and how you use your Mac. Never file names, paths, passwords or your computer's name.",
+  sentence: "Your AI gets a short summary of what passed and what failed. Never file names, passwords or your Mac's name.",
   change: "Change",
   disconnect: "Disconnect",
   disconnectFailed: "The sign-in couldn't be cleared. Try again.",
@@ -415,7 +440,7 @@ export const PERMISSION_STATUS_LABELS: Readonly<Record<PermissionStatus, string>
 
 export const PRIVACY_SENTENCE = "Nothing leaves this Mac. AI explanations are written here by Apple Intelligence.";
 export const PRIVACY_SENTENCE_REMOTE =
-  "Your check-up and your fixes never leave this Mac. With ChatGPT or Claude connected, Talos Labs sends them a short summary of the results and nothing else.";
+  "Your check-up never leaves this Mac. A connected AI gets a short summary and nothing else.";
 
 /** The About sentence: the v0.2 line for On this Mac, the two-part statement for every other provider. */
 export function privacySentence(provider: ExplainerProvider): string {

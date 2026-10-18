@@ -13,7 +13,7 @@ export const TL_MAC_015: Rule = {
   evidenceKeys: ["guestEnabled"],
   evidenceVocabulary: { guestEnabled: TRI_VOCABULARY },
   explanation:
-    "The Guest account lets anyone use your Mac without a password. On a laptop that is a way in for anyone who picks it up. Unless you have a specific need for it, keep it off.",
+    "The Guest account lets anyone use your Mac without a password. On a laptop that is a way in for anyone who picks it up.",
   guided: {
     headline: "The Guest account is on",
     why: "Anyone can use your Mac without a password.",

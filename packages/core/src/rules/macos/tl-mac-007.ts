@@ -13,16 +13,16 @@ export const TL_MAC_007: Rule = {
   evidenceKeys: ["automaticCheck", "automaticDownload"],
   evidenceVocabulary: { automaticCheck: TRI_VOCABULARY, automaticDownload: TRI_VOCABULARY },
   explanation:
-    "Most security fixes arrive as updates. When your Mac checks for them and downloads them on its own, you only need to approve the install. With these switches off, nothing happens until you remember to look, and attackers count on people forgetting.",
+    "Most security fixes arrive as updates, and with these switches off nothing happens until you remember to look. Attackers count on people forgetting.",
   guided: {
     headline: "Updates are not fetched on their own",
-    why: "Updates close holes that bad software uses, and fetching them yourself is easy to forget.",
+    why: "Updates close holes that bad software uses, and they are easy to forget.",
     verb: "Turn it on",
     done: "Done. Updates are fetched on their own.",
     where: null,
   },
   fix: {
-    summary: "Turn on automatic checking and downloading of updates.",
+    summary: "Let your Mac fetch updates on its own.",
     settingsPath: ["System Settings", "General", "Software Update"],
     settingsPane: "software_update",
     commands: [
@@ -54,7 +54,7 @@ export const TL_MAC_007: Rule = {
       passphrase: false,
       needsPassword: true,
       recheck: ["updates"],
-      confirmTitle: "Check for and download updates automatically?",
+      confirmTitle: "Fetch updates on their own?",
       confirmVerb: "Turn on",
       confirmNote: null,
       reversible: "You can switch it off again in System Settings > General > Software Update.",

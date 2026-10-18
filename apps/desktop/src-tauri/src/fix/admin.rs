@@ -1,0 +1,113 @@
+//! The admin backend: what the engine hands to macOS for a plan's admin steps, and what comes back.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use super::FixError;
+use super::plan::Running;
+
+/// `errAuthorizationCanceled`: the person closed the dialog.
+pub const STATUS_CANCELLED: i32 = -60006;
+/// `errAuthorizationToolExecuteFailure`: the launch itself failed.
+pub const STATUS_TOOL_EXECUTE_FAILURE: i32 = -60031;
+
+/// One concrete command: the catalogue step it came from, the absolute program and its literal argv.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdminStep {
+    pub step: usize,
+    pub tokens: Vec<String>,
+    /// Read by the osascript fallback only; a launch returns no exit status.
+    pub tolerate_exit: Option<i32>,
+}
+
+/// One plan in a batch, or the whole plan on the single path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdminItem {
+    pub steps: Vec<AdminStep>,
+}
+
+impl AdminItem {
+    /// Steps in order, with the step index they belong to, as `run::apply` builds them.
+    pub fn from_plan(plan: &super::plan::Plan) -> Self {
+        let steps = plan
+            .spec
+            .steps
+            .iter()
+            .enumerate()
+            .flat_map(|(i, step)| {
+                plan.bound
+                    .commands(step)
+                    .into_iter()
+                    .map(move |tokens| AdminStep {
+                        step: i,
+                        tokens,
+                        tolerate_exit: step.tolerate_exit,
+                    })
+            })
+            .collect();
+        AdminItem { steps }
+    }
+}
+
+pub struct AdminJob<'a> {
+    pub items: &'a [AdminItem],
+    pub prompt: &'a str,
+    /// How long the dialog may stay unanswered.
+    pub dialog_timeout: Duration,
+    /// How long one launched tool may hold its pipe open.
+    pub step_timeout: Duration,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdminItemResult {
+    Done,
+    /// The step index when the launch itself failed; `None` when only the osascript marker said so.
+    Failed(Option<usize>),
+    NotRun,
+}
+
+/// Per-item results in job order, plus the error that stopped the job early, if any.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdminReport {
+    pub items: Vec<AdminItemResult>,
+    pub error: Option<FixError>,
+}
+
+impl AdminReport {
+    /// Nothing ran: every item `NotRun` and the error that stopped the job.
+    pub fn nothing_ran(items: usize, error: FixError) -> Self {
+        AdminReport {
+            items: vec![AdminItemResult::NotRun; items],
+            error: Some(error),
+        }
+    }
+}
+
+pub trait AdminBackend: Send + Sync {
+    fn run(&self, job: &AdminJob<'_>, running: &Arc<Running>) -> AdminReport;
+}
+
+/// -60006 is the person closing the dialog; every other non-zero status is `command_failed`.
+pub fn classify_status(status: i32) -> Result<(), FixError> {
+    match status {
+        0 => Ok(()),
+        STATUS_CANCELLED => Err(FixError::Cancelled),
+        _ => Err(FixError::CommandFailed),
+    }
+}
+
+/// The compiled-in backend. One line to switch.
+#[cfg(feature = "admin-osascript")]
+pub fn default_backend() -> &'static dyn AdminBackend {
+    static BACKEND: super::admin_osascript::OsascriptBackend =
+        super::admin_osascript::OsascriptBackend;
+    &BACKEND
+}
+
+/// The compiled-in backend. One line to switch.
+#[cfg(not(feature = "admin-osascript"))]
+pub fn default_backend() -> &'static dyn AdminBackend {
+    static BACKEND: std::sync::LazyLock<super::admin_authorization::Authorization> =
+        std::sync::LazyLock::new(super::admin_authorization::Authorization::new);
+    &*BACKEND
+}

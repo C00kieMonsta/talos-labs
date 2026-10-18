@@ -14,7 +14,7 @@ export const TL_MAC_025: Rule = {
   evidenceKeys: ["loginItemCount", "loginItemName"],
   evidenceVocabulary: {},
   explanation:
-    "These apps open by themselves every time you log in. That is usually by choice, but an app you forgot about, or one that added itself, keeps running and keeps its access to your files and network. Fewer login items also means a faster start.",
+    "These apps open by themselves every time you log in. An app you forgot about, or one that added itself, keeps running and keeps its access to your files and network.",
   guided: {
     headline: "Some apps open when you log in",
     why: "Fewer apps at login means a faster, tidier start.",
@@ -23,7 +23,7 @@ export const TL_MAC_025: Rule = {
     where: "Under \"Open at Login\", select an app you do not need and click the minus.",
   },
   fix: {
-    summary: "Remove login items you do not need from Login Items & Extensions.",
+    summary: "Remove the login items you do not need.",
     settingsPath: ["System Settings", "General", "Login Items & Extensions", "Open at Login"],
     settingsPane: "login_items",
     commands: [],

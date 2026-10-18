@@ -13,10 +13,10 @@ export const TL_MAC_005: Rule = {
   evidenceKeys: ["systemProtectionEnabled"],
   evidenceVocabulary: {},
   explanation:
-    "System Integrity Protection, or SIP, stops any program, even one running as an administrator, from changing the core parts of macOS. With it off, malware that gets onto the Mac can dig into the system itself and hide there. It is on by default and there is rarely a good reason to turn it off.",
+    "System Integrity Protection, or SIP, stops every program, even an administrator's, from changing the core of macOS. With it off, malware that gets onto the Mac can dig into the system itself and hide there.",
   guided: {
     headline: "A built-in safety guard is off",
-    why: "It stops programs from changing the parts of macOS that keep you safe.",
+    why: "It stops programs from changing the core parts of macOS.",
     verb: "Details",
     done: "Done. The protection is back on.",
     where: null,

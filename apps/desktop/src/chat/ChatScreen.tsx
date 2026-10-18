@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useApp } from "../app/context";
-import { useGuidedHero, useGuidedStrip } from "../guided/GuidedShell";
-import { CHAT } from "../guided/copy";
+import { useGuidedHero } from "../guided/GuidedShell";
 import type { ChatBridge } from "../guided/state";
 import { ChatFoot } from "./ChatFoot";
 import { ChatStatus } from "./ChatStatus";
@@ -23,7 +22,7 @@ export function newestHeadlineId(messages: readonly ChatMessage[], live: string 
   return null;
 }
 
-/** The chat route in the guided shell: the strip's "Step by step", the breathing spiral while a turn runs, the transcript, the foot, the one status element. */
+/** The chat route in the guided shell: the breathing spiral while a turn runs, the transcript, the foot, the one status element; the sidebar's Check-up row is the way to the walk. */
 export function ChatScreen({ bridge }: { bridge: ChatBridge }) {
   const { settings } = useApp();
   const chat = useChat(bridge);
@@ -32,9 +31,6 @@ export function ChatScreen({ bridge }: { bridge: ChatBridge }) {
   const provider = watchState?.ai.provider ?? watchState?.judge?.provider ?? null;
   const modelLines = provider !== null;
   const { state, controller } = chat;
-  const { stepByStep } = bridge;
-  const strip = useMemo(() => ({ links: [{ label: CHAT.stepByStep, onClick: stepByStep }] }), [stepByStep]);
-  useGuidedStrip(strip);
   useGuidedHero(true, false, chat.busy);
   const logRef = useRef<HTMLDivElement | null>(null);
   const { pill, scrollToBottom } = useStickToBottom(logRef, state.messages.length, chat.forced, { reducedMotion: chat.reducedMotion, streaming: state.stream.kind === "streaming" });

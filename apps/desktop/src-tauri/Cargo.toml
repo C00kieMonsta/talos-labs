@@ -27,6 +27,8 @@ path = "src/bin/talos-fixes.rs"
 [features]
 # Prints raw command output to stderr. Development only.
 debug-raw = []
+# The osascript fallback for the admin dialog; the default is Authorization Services.
+admin-osascript = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -61,6 +63,8 @@ tauri-plugin-notification = "2.7"
 hmac = "0.12"
 # The write-up save panel (docs/DESIGN-AGENT.md section 4): a Rust-only dependency, no webview permission.
 rfd = { version = "0.17", default-features = false }
+# The admin dialog (docs/DESIGN-ADMIN-DIALOG.md section 11): AuthorizationCreate and AuthorizationExecuteWithPrivileges from the app itself.
+security-framework = { version = "3", default-features = false }
 
 [lints.clippy]
 unwrap_used = "deny"

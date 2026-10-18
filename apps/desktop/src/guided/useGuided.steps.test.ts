@@ -88,12 +88,12 @@ describe("guided steps", () => {
   });
 
   it("a cancelled batch whose items pass on recheck shows the partial screen, and a failed item with a pane grows the total", async () => {
-    const outcome: BatchOutcome = { ok: false, error: "cancelled", items: [{ ruleId: "TL-MAC-002", status: "not_run", error: null, step: null }, { ruleId: "TL-MAC-003", status: "not_run", error: null, step: null }, { ruleId: "TL-MAC-011", status: "not_run", error: null, step: null }] };
+    const outcome: BatchOutcome = { ok: false, error: "cancelled", items: [{ ruleId: "TL-MAC-002", status: "not_run", error: null, step: null }, { ruleId: "TL-MAC-032", status: "not_run", error: null, step: null }, { ruleId: "TL-MAC-003", status: "not_run", error: null, step: null }, { ruleId: "TL-MAC-011", status: "not_run", error: null, step: null }] };
     const passing = { ...DEV_MACHINE, sections: { ...DEV_MACHINE.sections, firewall: HARDENED.sections.firewall } };
     const adapters = fakeAdapters({
       systemState: fakeSystemState(DEV_MACHINE, {}, passing),
       fixes: fakeFixPort(fakePlan(), {
-        previewBatch: vi.fn(async () => fakeBatchPlan({ items: ["TL-MAC-002", "TL-MAC-003", "TL-MAC-011"].map((ruleId) => ({ ruleId: ruleId as "TL-MAC-002", lines: [{ text: "x", privilege: "admin" }], recheck: ["firewall"], previous: null })), recheck: ["firewall"] })),
+        previewBatch: vi.fn(async () => fakeBatchPlan({ items: ["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"].map((ruleId) => ({ ruleId: ruleId as "TL-MAC-002", lines: [{ text: "x", privilege: "admin" }], recheck: ["firewall"], previous: null })), recheck: ["firewall"] })),
         applyBatch: vi.fn(async () => outcome),
       }),
     });
@@ -106,16 +106,19 @@ describe("guided steps", () => {
     });
     await waitFor(() => expect(stepState(h)?.kind).toBe("done"));
     const state = stepState(h);
-    expect(state?.kind === "done" && state.line).toBe("2 of 3 fixed.");
-    expect(state?.kind === "done" && state.rows.map((r) => r.ok)).toEqual([true, true, false]);
-    expect(h.hook.result.current.guided.progress.of).toBe(before);
+    expect(state?.kind === "done" && state.line).toBe("2 of 4 fixed.");
+    expect(state?.kind === "done" && state.rows.map((r) => r.ok)).toEqual([true, false, true, false]);
+    // 032 failed and has a pane, so its show step is appended; 011 has none and only reads "did not change".
+    expect(h.hook.result.current.guided.progress.of).toBe(before + 1);
+    const planned = h.hook.result.current.guided.phase;
+    expect(planned.kind === "step" && planned.plan.steps.map((s) => s.id)).toContain("show:TL-MAC-032");
   });
 
   it.each([
     { watch: false, text: FIX.couldNotCheck },
     { watch: true, text: WATCH_ON.couldNotCheck },
   ])("a batch item that ran but could not be rechecked says when it will check again (watch on: $watch)", async ({ watch, text }) => {
-    const ruleIds = ["TL-MAC-002", "TL-MAC-003", "TL-MAC-011"] as const;
+    const ruleIds = ["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"] as const;
     const outcome: BatchOutcome = { ok: true, error: null, items: ruleIds.map((ruleId) => ({ ruleId, status: "done", error: null, step: null })) };
     const adapters = fakeAdapters({
       systemState: fakeSystemState(DEV_MACHINE, { collectSection: vi.fn(async () => { throw new Error("boom"); }) }),
@@ -132,12 +135,12 @@ describe("guided steps", () => {
     });
     await waitFor(() => expect(stepState(h)?.kind).toBe("done"));
     const state = stepState(h);
-    expect(state?.kind === "done" && state.line).toBe("Done. 3 things fixed.");
-    expect(state?.kind === "done" && state.rows.map((r) => r.text)).toEqual([text, text, text]);
+    expect(state?.kind === "done" && state.line).toBe("Done. 4 things fixed.");
+    expect(state?.kind === "done" && state.rows.map((r) => r.text)).toEqual([text, text, text, text]);
   });
 
   it("an unlicensed partial batch reads the plain could-not-check line even with the watch switch on", async () => {
-    // Unlicensed, with the firewall rules as two of the three free fixes: batch(002, 003).
+    // Unlicensed, with the firewall rules and AirDrop as the free fixes: batch(002, 032, 003).
     const hardenedUpdates = HARDENED.sections.updates;
     const sections = {
       ...DEV_MACHINE.sections,
@@ -148,11 +151,14 @@ describe("guided steps", () => {
       updates: hardenedUpdates.status === "ok" ? { ...hardenedUpdates, data: { ...hardenedUpdates.data, appStoreAutoUpdate: false } } : hardenedUpdates,
     };
     const state = { ...DEV_MACHINE, sections };
-    const ruleIds = ["TL-MAC-002", "TL-MAC-003"] as const;
+    const ruleIds = ["TL-MAC-002", "TL-MAC-032", "TL-MAC-003"] as const;
     const outcome: BatchOutcome = { ok: true, error: null, items: ruleIds.map((ruleId) => ({ ruleId, status: "done", error: null, step: null })) };
     const adapters = fakeAdapters({
       systemState: fakeSystemState(state, { collectSection: vi.fn(async () => { throw new Error("boom"); }) }),
-      fixes: fakeFixPort(fakePlan(), { previewBatch: vi.fn(async () => fakeBatchPlan()), applyBatch: vi.fn(async () => outcome) }),
+      fixes: fakeFixPort(fakePlan(), {
+        previewBatch: vi.fn(async () => fakeBatchPlan({ items: ruleIds.map((ruleId) => ({ ruleId: ruleId as "TL-MAC-002", lines: [{ text: "x", privilege: "admin" }], recheck: ["firewall"], previous: null })) })),
+        applyBatch: vi.fn(async () => outcome),
+      }),
     });
     const h = renderGuided({ adapters, licensed: false, settings: { watch: { ...DEFAULT_SETTINGS.watch, enabled: true } } });
     await toFirstStep(h);
@@ -162,7 +168,7 @@ describe("guided steps", () => {
     });
     await waitFor(() => expect(stepState(h)?.kind).toBe("done"));
     const done = stepState(h);
-    expect(done?.kind === "done" && done.rows.map((r) => r.text)).toEqual([FIX.couldNotCheck, FIX.couldNotCheck]);
+    expect(done?.kind === "done" && done.rows.map((r) => r.text)).toEqual([FIX.couldNotCheck, FIX.couldNotCheck, FIX.couldNotCheck]);
   });
 
   it("auto-advances after 1800 ms under reduced motion and pauses while unfocused", async () => {
@@ -239,13 +245,8 @@ describe("guided steps", () => {
     });
     expect(stepState(h)?.kind).toBe("done");
     const planned = h.hook.result.current.guided.phase;
-    expect(planned.kind === "step" && planned.plan.steps.map((s) => s.id)).toEqual(["batch", "show:TL-MAC-032", "permission:full_disk_access", "paywall", "show:TL-MAC-003"]);
+    expect(planned.kind === "step" && planned.plan.steps.map((s) => s.id)).toEqual(["batch", "permission:full_disk_access", "paywall", "show:TL-MAC-032", "show:TL-MAC-003"]);
     act(() => h.hook.result.current.guided.carryOn());
-    expect(stepId(h)).toBe("show:TL-MAC-032");
-    act(() => h.hook.result.current.guided.later());
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(LATER_FLASH_MS);
-    });
     expect(stepId(h)).toBe("permission:full_disk_access");
     act(() => h.hook.result.current.guided.later());
     expect(stepId(h)).toBe("paywall");
@@ -269,7 +270,7 @@ describe("guided steps", () => {
     await act(async () => {
       await h.hook.result.current.guided.enterLicence("TL1.DEMO");
     });
-    expect(h.hook.result.current.guided.progress.of).toBe(9);
+    expect(h.hook.result.current.guided.progress.of).toBe(8);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(LATER_FLASH_MS);
     });

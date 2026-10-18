@@ -5,7 +5,7 @@ export const AIRDROP_VOCABULARY: readonly string[] = ["everyone", "contacts_only
 
 export const TL_MAC_032: Rule = {
   id: "TL-MAC-032",
-  title: "AirDrop is limited to people you know",
+  title: "AirDrop is not open to everyone",
   failTitle: "AirDrop is open to everyone",
   severity: "medium",
   category: "sharing",
@@ -15,12 +15,12 @@ export const TL_MAC_032: Rule = {
   evidenceKeys: ["airdrop"],
   evidenceVocabulary: { airdrop: AIRDROP_VOCABULARY },
   explanation:
-    "AirDrop set to Everyone lets any Mac, iPhone or iPad nearby offer this Mac a file or a picture with one tap, and the request pops up over whatever you are doing. In a cafe, on a train or in a hotel that means strangers. Contacts Only keeps the same convenience for the people in your address book. The benchmark asks for AirDrop to be off; this check accepts Contacts Only, because that is the setting most people can live with.",
+    "AirDrop set to Everyone lets any Mac, iPhone or iPad nearby offer this Mac a file with one tap. In a cafe, on a train or in a hotel that means strangers.",
   guided: {
     headline: "Anyone nearby can send you files",
     why: "Strangers can push files and pictures to your Mac.",
     verb: "Turn it off",
-    done: "Done. AirDrop is off, so nobody can send you files.",
+    done: "Done. AirDrop is off, so nobody can send files.",
     where: null,
   },
   fix: {

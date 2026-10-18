@@ -162,11 +162,11 @@ describe("buildOnDevicePrompt checkup", () => {
   });
 
   it("the explain instructions add the exact explain sentence to the frozen instructions; the chat, checkup and watch texts stay without it", () => {
-    expect(ON_DEVICE_EXPLAIN_SENTENCE).toBe("For the explain task, whyItMattersForYou and whatCouldHappen are each at most two short sentences of at most 240 characters, unless the reader asked for more.");
+    expect(ON_DEVICE_EXPLAIN_SENTENCE).toBe("For the explain task, whyItMattersForYou and whatCouldHappen are each at most two short sentences of at most 240 characters.");
     const text = buildOnDeviceExplainInstructions();
     expect(text).toBe(`${buildOnDeviceInstructions()} ${ON_DEVICE_EXPLAIN_SENTENCE}`);
     expect(text.length).toBeLessThan(ON_DEVICE_LIMITS.maxInstructionChars);
-    expect(ON_DEVICE_CHAT_SENTENCE).toContain("in at most two short sentences unless asked for more");
+    expect(ON_DEVICE_CHAT_SENTENCE).toContain("in at most two short sentences unless asked for more, and never more than 500 characters");
     expect(buildOnDeviceInstructions()).not.toContain(ON_DEVICE_EXPLAIN_SENTENCE);
     expect(buildOnDeviceChatInstructions()).not.toContain(ON_DEVICE_EXPLAIN_SENTENCE);
     expect(buildOnDeviceCheckupInstructions()).not.toContain(ON_DEVICE_EXPLAIN_SENTENCE);

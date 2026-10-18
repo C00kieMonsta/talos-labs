@@ -153,7 +153,7 @@ export function DailyCard({ size, reading, doc, plan, report, onWeek, onShowMe, 
           <TrendBars rows={barRows(doc.month, doc.todayKey)} label={trendLabel(doc, DAILY, 30)} height={72} today={doc.today !== null} />
         </>
       )}
-      {/* DESIGN-DAILY section 4: the model paragraph lands here, under everything authored, with its badge. */}
+      {/* DESIGN-DAILY section 4: the model paragraph lands here, under everything authored; no badge since 2026-10-18. */}
       {model !== undefined && model !== null && <div className="daily-model">{model}</div>}
       {size === "card" && (
         <button type="button" className="link-button" onClick={onWeek}>

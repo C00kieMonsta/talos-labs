@@ -1105,33 +1105,45 @@ button.finding-row:focus-visible,
   font: 400 12px/1.5 var(--font);
 }
 
-.command-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
+.code-block {
   display: grid;
-  gap: var(--space-1);
-}
-
-.command {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-1);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-0) var(--space-1);
+  margin: var(--space-1) 0 0;
   padding: var(--space-1) 12px;
   background: var(--bg-inset);
+  color: var(--fg);
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
 }
 
-.command code {
-  flex: 1 1 auto;
+.code-block pre {
+  grid-column: 1;
+  margin: 0;
   min-width: 0;
+}
+
+.code-line {
+  display: block;
+  font: var(--text-code);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.command-note,
-.fix-terminal-hint {
-  margin: var(--space-0) 0 0;
+.code-block > button {
+  grid-column: 2;
+  align-self: start;
+}
+
+.code-block-caption {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-0);
+  margin: 0;
+  color: var(--fg-secondary);
+  font: var(--text-meta);
 }
 
 .monospace {
@@ -1198,16 +1210,6 @@ button.finding-row:focus-visible,
 
 .ai-body .label:first-child {
   margin-top: 0;
-}
-
-.ai-card-foot {
-  grid-column: 2;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  margin: 0;
-  color: var(--fg-secondary);
-  font: 400 12px/1.5 var(--font);
 }
 
 .ai-card-extra {

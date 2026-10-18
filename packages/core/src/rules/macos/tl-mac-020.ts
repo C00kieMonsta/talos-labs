@@ -14,7 +14,7 @@ export const TL_MAC_020: Rule = {
   evidenceKeys: ["serviceLoaded", "listeningPort", "coveredByRemoteManagement"],
   evidenceVocabulary: {},
   explanation:
-    "Screen Sharing lets another computer see and control your screen over the network. It is handy for a moment of help, but left on it is a way for anyone with your password to use the Mac as if they were sitting at it. Turn it on only when you need it.",
+    "Screen Sharing lets another computer see and control your screen over the network. Left on, it is a way for anyone with your password to use the Mac as if they were sitting at it.",
   guided: {
     headline: "Others can see your screen over the network",
     why: "Screen Sharing lets someone watch and control your Mac.",
@@ -29,7 +29,7 @@ export const TL_MAC_020: Rule = {
     commands: [],
     steps: [
       "Open System Settings, then General, then Sharing.",
-      "If Remote Management is on, switch that off first; it includes Screen Sharing, and the Screen Sharing switch stays greyed out until it is off.",
+      "If Remote Management is on, switch that off first; it includes Screen Sharing and keeps its switch greyed out.",
       "Switch off Screen Sharing.",
     ],
     verify: "Sharing shows Screen Sharing off, and the check-up no longer reports port 5900.",

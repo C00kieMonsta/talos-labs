@@ -515,7 +515,7 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await fold.locator("figure.code-block").first().waitFor({ timeout: STEP_TIMEOUT });
     await assertCodeBlocks(fold, 2, true);
     await fold.locator(".code-block-caption").filter({ hasText: "Asks you to type" }).first().waitFor({ timeout: STEP_TIMEOUT });
-    await fold.locator(".code-block-caption").filter({ hasText: "Older .pem keys need -m PEM" }).first().waitFor({ timeout: STEP_TIMEOUT });
+    await fold.locator(".code-block-caption").filter({ hasText: "keeps the .pem format" }).first().waitFor({ timeout: STEP_TIMEOUT });
   });
   await visit({ name: "finding-sip" }, async () => {
     await goto(`${LICENSED}&fail=005`);
@@ -943,7 +943,7 @@ export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Pro
     await goto(`${DEV_LICENSED}&fix_delay=0`);
     await guidedTitle(page, "I found 8 things to fix.");
     await primary(page, "Let's go");
-    await guidedTitle(page, "I can fix 3 things for you now.");
+    await guidedTitle(page, "I can fix 4 things for you now.");
     await assertGuidedScreen(page);
     await totalNeverDrops();
   });
@@ -964,12 +964,12 @@ export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Pro
     await primary(page, "Let's go");
     await blur(page);
     await primary(page, "Fix these for me");
-    await guidedTitle(page, "Done. 3 things fixed.");
-    await page.locator(".guided [role='status']").filter({ hasText: "Done. 3 things fixed." }).waitFor({ timeout: STEP_TIMEOUT });
+    await guidedTitle(page, "Done. 4 things fixed.");
+    await page.locator(".guided [role='status']").filter({ hasText: "Done. 4 things fixed." }).waitFor({ timeout: STEP_TIMEOUT });
     await assertGuidedScreen(page, { primaries: 0 });
     const calls = await demoCalls(page);
     const preview = calls.find((c) => c.kind === "fixPreviewBatch");
-    if (preview === undefined || JSON.stringify(preview.arg) !== JSON.stringify(["TL-MAC-002", "TL-MAC-003", "TL-MAC-011"])) throw new Error(`no fixPreviewBatch for the three rules: ${JSON.stringify(calls)}`);
+    if (preview === undefined || JSON.stringify(preview.arg) !== JSON.stringify(["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"])) throw new Error(`no fixPreviewBatch for the four rules: ${JSON.stringify(calls)}`);
     if (calls.filter((c) => c.kind === "fixApplyBatch").length !== 1) throw new Error(`expected one fixApplyBatch: ${JSON.stringify(calls)}`);
     await assertNoUrlRecorded(page);
   });
@@ -979,7 +979,7 @@ export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Pro
     const before = await progressTotal(page);
     await blur(page);
     await primary(page, "Fix these for me");
-    await guidedTitle(page, "2 of 3 fixed.");
+    await guidedTitle(page, "2 of 4 fixed.");
     await assertGuidedScreen(page);
     const after = await progressTotal(page);
     if (after < before) throw new Error(`the total went from ${before} to ${after} on a partial batch`);
@@ -1130,9 +1130,7 @@ export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Pro
     await primary(page, "Stop sharing it");
     await guidedTitle(page, "Your Mac has no backup");
     await primary(page, "Yes, show me where");
-    // TL-MAC-032 (AirDrop to everyone) is a deep-link step with no restart, so it sits after the backup and before the disk.
-    await guidedTitle(page, "Anyone nearby can send you files");
-    await primary(page, "Show me where");
+    // TL-MAC-032 (AirDrop to everyone) is in the batch since catalogue 0.3.1, so no step of its own follows the backup.
     await guidedTitle(page, "Your disk is not locked");
     await primary(page, "Show me where");
     // The batch's recheck of the updates area clears 010 on this fixture, so the update step may already be gone.
@@ -1258,21 +1256,17 @@ export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Pro
     await goto(`${DEV_LICENSED}&batch=ok&fix=ok&poll_after=1&fda_after=1&fix_delay=0`);
     await primary(page, "Let's go");
     await primary(page, "Fix these for me");
-    await guidedTitle(page, "A shared folder has no password");
-    await primary(page, "Stop sharing it");
-    await guidedTitle(page, "Your Mac has no backup");
-    await primary(page, "Yes, show me where");
-    await guidedTitle(page, "Anyone nearby can send you files");
-    await primary(page, "Show me where");
-    await guidedTitle(page, "Your disk is not locked");
-    await primary(page, "Show me where");
-    await guidedTitle(page, /An update is waiting|Can I check your web browser too\?/);
-    if ((await page.locator(".guided h1").filter({ hasText: "An update is waiting" }).count()) > 0) {
-      await primary(page, "Show me where");
-      await guidedTitle(page, "Can I check your web browser too?");
+    // Each step's primary moves on, whatever the batch holds, until the end screen; twelve taps is the guard.
+    const END_TITLE = /Your Mac is (in good shape|safer than it was)\./;
+    for (let i = 0; i < 12; i += 1) {
+      await page.waitForFunction(() => document.querySelector(".guided .button-primary") !== null || /Your Mac is (in good shape|safer than it was)\./.test(document.querySelector(".guided h1")?.textContent ?? ""), undefined, { timeout: STEP_TIMEOUT });
+      const title = (await page.locator(".guided h1").first().textContent()) ?? "";
+      if (END_TITLE.test(title)) break;
+      await page.locator(".guided .button-primary").first().click();
+      await page.locator(".guided h1").filter({ hasNotText: title }).first().waitFor({ timeout: STEP_TIMEOUT });
+      await settle(page);
     }
-    await primary(page, "Show me where");
-    await guidedTitle(page, "Your Mac is in good shape.");
+    await guidedTitle(page, END_TITLE);
     await assertWide(page, WIDE.width, "guided");
     await page.setViewportSize(WIDE_END);
     await assertWide(page, WIDE_END.width, "guided");
@@ -2605,7 +2599,7 @@ export async function walkAccept(page: Page, baseUrl: string, visit: Visit): Pro
   await visit({ name: "guided-ask-accept-batch" }, async () => {
     await goto(`${DEV_LICENSED}&memory=${encodeURIComponent(JSON.stringify({ version: 1, laterCount: { "TL-MAC-002": 2, "TL-MAC-003": 2, "TL-MAC-011": 0 } }))}`);
     await primary(page, "Let's go");
-    await guidedTitle(page, "I can fix 3 things for you now.");
+    await guidedTitle(page, "I can fix 4 things for you now.");
     await link(page, "Do these later");
     await assertAskScreen(page, ACCEPT_TITLE_MANY, ACCEPT_LINK_MANY);
     const rows = await page.locator(".guided .guided-list .guided-row-text").allTextContents();
@@ -2778,32 +2772,42 @@ async function assertWide(page: Page, width: number, kind: WideKind): Promise<vo
   }
 }
 
-/** The expert screen spans the sidebar's right edge to the window's; its grid, list or rows fill the screen minus its padding; a finding's cards keep the measure. */
+/** The expert grid and list fill the screen minus its padding; a finding's cards and the Settings sections keep the measure, the finding page centred in the area right of the sidebar. */
 async function assertWideExpert(page: Page, width: number, box: (selector: string) => Promise<{ x: number; width: number }>): Promise<void> {
   const sidebar = await box("aside.sidebar");
   const screen = await box(".screen");
-  if (Math.abs(screen.x - (sidebar.x + sidebar.width)) > 2) throw new Error(`the screen starts at ${screen.x} px, the sidebar ends at ${sidebar.x + sidebar.width} px`);
-  if (Math.abs(screen.x + screen.width - width) > 2) throw new Error(`the screen ends at ${screen.x + screen.width} px at ${width} px wide`);
+  const areaX = sidebar.x + sidebar.width;
   const head = await box(".expert-head");
   if (Math.abs(head.x + head.width - width) > 2) throw new Error(`the page head ends at ${head.x + head.width} px at ${width} px wide`);
   const pad = await page.locator(".screen").first().evaluate((el) => ({ left: parseFloat(getComputedStyle(el).paddingLeft), right: parseFloat(getComputedStyle(el).paddingRight) }));
   const innerX = screen.x + pad.left;
   const innerWidth = screen.width - pad.left - pad.right;
-  if ((await page.locator(".screen.detail").count()) !== 0) {
-    const measure = await page.locator(".screen.detail").evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue("--expert-measure")));
-    if (!(measure > 0)) throw new Error("the finding page has no --expert-measure");
-    const cards = page.locator(".detail > .card, .detail > .ai-card-host, .detail > .accept-strip");
-    const count = await cards.count();
-    if (count === 0) throw new Error("the finding page has no card");
+  const measured = async (screenSelector: string, rows: string, what: string) => {
+    const measure = await page.locator(screenSelector).evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue("--expert-measure")));
+    if (!(measure > 0)) throw new Error(`${what} has no --expert-measure`);
+    const boxes = page.locator(rows);
+    const count = await boxes.count();
+    if (count === 0) throw new Error(`${what} has no ${rows}`);
     for (let i = 0; i < count; i += 1) {
-      const card = await cards.nth(i).boundingBox();
-      if (card === null) continue;
-      if (Math.abs(card.x - innerX) > 2) throw new Error(`a finding card starts at ${card.x} px, the screen's content at ${innerX} px`);
-      if (card.width > measure + 1) throw new Error(`a finding card is ${card.width} px wide, over the ${measure} px measure`);
+      const b = await boxes.nth(i).boundingBox();
+      if (b === null) continue;
+      if (Math.abs(b.x - innerX) > 2) throw new Error(`${what}: a box starts at ${b.x} px, the screen's content at ${innerX} px`);
+      if (b.width > measure + 1) throw new Error(`${what}: a box is ${b.width} px wide, over the ${measure} px measure`);
     }
+  };
+  if ((await page.locator(".screen.detail").count()) !== 0) {
+    const want = areaX + (width - areaX - screen.width) / 2;
+    if (Math.abs(screen.x - want) > 2) throw new Error(`the finding page starts at ${screen.x} px, expected ${want} centred right of the sidebar at ${width} px wide`);
+    await measured(".screen.detail", ".detail > .card, .detail > .ai-card-host, .detail > .accept-strip", "the finding page");
     return;
   }
-  const inner = await box(".expert-grid, .findings-layout, .settings-section");
+  if (Math.abs(screen.x - areaX) > 2) throw new Error(`the screen starts at ${screen.x} px, the sidebar ends at ${areaX} px`);
+  if (Math.abs(screen.x + screen.width - width) > 2) throw new Error(`the screen ends at ${screen.x + screen.width} px at ${width} px wide`);
+  if ((await page.locator(".screen.settings").count()) !== 0) {
+    await measured(".screen.settings", ".settings-section", "Settings");
+    return;
+  }
+  const inner = await box(".expert-grid, .findings-layout");
   if (Math.abs(inner.x - innerX) > 2 || Math.abs(inner.width - innerWidth) > 2) throw new Error(`the content box sits at ${inner.x}+${inner.width} px, the screen's content at ${innerX}+${innerWidth} px at ${width} px wide`);
 }
 

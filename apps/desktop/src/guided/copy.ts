@@ -130,6 +130,8 @@ export const CONNECT = {
   rows: { chatgpt: "ChatGPT", claude_plan: "Claude", apple: "On this Mac" },
   plans: { chatgpt: "Plus or Pro", claude_plan: "Pro or Max", apple: "Apple Intelligence, no account" },
   notAvailable: "Not available yet",
+  /** Said once, under the rows: the app hands its explanations to the model the person picks and checks only their shape. */
+  disclaimer: "No key to paste: it runs on the AI you pick, and I don't check what it writes.",
   primary: { chatgpt: "Connect ChatGPT", claude_plan: "Connect Claude", apple: "Use this Mac" },
   notNow: "Not now",
   cancel: "Cancel",

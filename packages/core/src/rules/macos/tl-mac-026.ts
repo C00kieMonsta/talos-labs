@@ -15,7 +15,7 @@ export const TL_MAC_026: Rule = {
   evidenceKeys: ["method", "configured", "destinationCount"],
   evidenceVocabulary: { method: BACKUP_METHOD_VOCABULARY },
   explanation:
-    "There is no backup set up for this Mac. If the disk fails, the Mac is stolen, or ransomware scrambles your files, everything that is not backed up is gone. Time Machine is built in and only needs an external disk or a network drive.",
+    "There is no backup set up for this Mac. If the disk fails, the Mac is stolen, or ransomware scrambles your files, everything that is not backed up is gone.",
   guided: {
     headline: "Your Mac has no backup",
     why: "If it breaks or is lost, your photos and files go with it.",
@@ -31,9 +31,9 @@ export const TL_MAC_026: Rule = {
     steps: [
       "Plug in an external disk, or make sure a network drive you can use for backups is reachable.",
       "Open System Settings, then General, then Time Machine, and click Add Backup Disk.",
-      "Choose the disk and keep Back Up Automatically on. Encrypting the backup is recommended if the disk ever leaves the house.",
+      "Choose the disk and keep Back Up Automatically on. Encrypt the backup if the disk ever leaves the house.",
     ],
-    verify: "Time Machine lists the disk and shows a time for the latest backup after the first run.",
+    verify: "Time Machine lists the disk and shows a time for the latest backup.",
     effort: "ten_minutes",
     sideEffects: "none",
     apply: {

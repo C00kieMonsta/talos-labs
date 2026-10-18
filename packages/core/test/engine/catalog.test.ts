@@ -4,8 +4,9 @@ import { DEV_MACHINE } from "../../src/fixtures/dev-machine";
 import { FRESH_INSTALL } from "../../src/fixtures/fresh-install";
 import { HARDENED } from "../../src/fixtures/hardened";
 import { unknownHeadline } from "../../src/engine/headline";
+import { PRODUCT_LABELS } from "../../src/guided/words";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
-import { ctxFor } from "../helpers";
+import { ctxFor, sentencesOf, stripProductLabels, syllablesPerWord } from "../helpers";
 
 const FIXTURES = [DEV_MACHINE, HARDENED, FRESH_INSTALL];
 
@@ -25,7 +26,7 @@ describe("macOS catalog invariants", () => {
   });
 
   it("pins the catalog version and benchmark edition", () => {
-    expect(MACOS_CATALOG.version).toBe("0.3.1");
+    expect(MACOS_CATALOG.version).toBe("0.3.2");
     expect(MACOS_CATALOG.cisEdition).toBe("CIS Apple macOS 26 Tahoe Benchmark v1.0.0");
   });
 
@@ -91,7 +92,7 @@ describe("macOS catalog invariants", () => {
   });
 
   it("every title is a statement with a finite verb, so the unknown headline reads as a sentence", () => {
-    const FINITE_VERB = /\b(is|are|can|stays|install|update|locks|points|opens|ran|came)\b/;
+    const FINITE_VERB = /\b(is|are|can|have|stays|install|update|locks|points|opens|ran|came)\b/;
     for (const rule of MACOS_CATALOG.rules) {
       expect(rule.title, rule.id).toMatch(FINITE_VERB);
       expect(rule.title, rule.id).not.toMatch(/^\S+ (that|which) /);
@@ -212,5 +213,78 @@ describe("macOS catalog invariants", () => {
       bySeverity[rule.severity] += 1;
     }
     expect(bySeverity).toEqual({ critical: 1, high: 13, medium: 14, low: 5, info: 3 });
+  });
+});
+
+/** DESIGN-ITERATION-5 section 4: the copy budget as tests, so a cut cannot grow back. */
+describe("catalog copy budget", () => {
+  const NEVER_WORDS = /\b(safe|protected|secure|clean|fine)\b/i;
+  /** 031 holds the privacy claim and 035 the two checks; each keeps three short sentences. */
+  const THREE_SENTENCE_EXPLANATIONS = ["TL-MAC-031", "TL-MAC-035"];
+  /** 031 keeps five steps: the per-file branch and the chmod line are drawn in section 1 of DESIGN-ITERATION-5. */
+  const FIVE_STEP_FIXES = ["TL-MAC-031"];
+  /** A step points at a block by number; it never carries the program, a flag or a path to type. */
+  const STEP_COMMAND_TEXT = /\b(sudo|fdesetup|socketfilterfw|spctl|csrutil|sysadminctl|pwpolicy|chmod|launchctl|defaults write|tmutil|softwareupdate|kickstart|ssh-keygen|ssh-add|lsof)\b/i;
+
+  function personFacing(rule: (typeof MACOS_CATALOG.rules)[number]): string[] {
+    const apply = rule.fix.apply;
+    const applyText = apply.kind === "in_app" ? [apply.confirmTitle, apply.confirmVerb, apply.confirmNote ?? "", apply.reversible ?? ""] : [];
+    return [rule.title, rule.failTitle, rule.explanation, rule.fix.summary, ...rule.fix.steps, rule.fix.verify ?? "", ...applyText, rule.guided.headline, rule.guided.why, rule.guided.done, rule.guided.where ?? ""];
+  }
+
+  it("no person-facing string says safe, protected, secure, clean or fine, and none carries an em-dash", () => {
+    for (const rule of MACOS_CATALOG.rules) {
+      for (const text of personFacing(rule)) {
+        expect(text, `${rule.id}: ${text}`).not.toMatch(NEVER_WORDS);
+        expect(text, `${rule.id}: ${text}`).not.toContain("\u2014");
+      }
+    }
+  });
+
+  it("explanation: 240 characters, two sentences, no sentence over 120; 031 and 035 keep three sentences", () => {
+    for (const rule of MACOS_CATALOG.rules) {
+      const parts = sentencesOf(rule.explanation);
+      expect(rule.explanation.length, rule.id).toBeLessThanOrEqual(240);
+      expect(parts.length, `${rule.id} sentences`).toBeLessThanOrEqual(THREE_SENTENCE_EXPLANATIONS.includes(rule.id) ? 3 : 2);
+      for (const part of parts) {
+        expect(part.length, `${rule.id}: ${part}`).toBeLessThanOrEqual(120);
+      }
+    }
+  });
+
+  it("fix.summary: 70 characters, one sentence, 1.6 syllables per word with the product labels stripped", () => {
+    for (const rule of MACOS_CATALOG.rules) {
+      expect(rule.fix.summary.length, rule.id).toBeLessThanOrEqual(70);
+      expect(sentencesOf(rule.fix.summary), rule.id).toHaveLength(1);
+      expect(syllablesPerWord(stripProductLabels(rule.fix.summary, PRODUCT_LABELS)), `${rule.id} summary`).toBeLessThanOrEqual(1.6);
+    }
+  });
+
+  it("fix.steps: at most three, each 110 characters and two sentences, no command text; 031 keeps five", () => {
+    for (const rule of MACOS_CATALOG.rules) {
+      expect(rule.fix.steps.length, rule.id).toBeLessThanOrEqual(FIVE_STEP_FIXES.includes(rule.id) ? 5 : 3);
+      for (const step of rule.fix.steps) {
+        expect(step.length, `${rule.id}: ${step}`).toBeLessThanOrEqual(110);
+        expect(sentencesOf(step).length, `${rule.id}: ${step}`).toBeLessThanOrEqual(2);
+        expect(step, `${rule.id}: ${step}`).not.toMatch(STEP_COMMAND_TEXT);
+      }
+    }
+  });
+
+  it("fix.verify: 80 characters, one sentence", () => {
+    for (const rule of MACOS_CATALOG.rules) {
+      if (rule.fix.verify === null) continue;
+      expect(rule.fix.verify.length, rule.id).toBeLessThanOrEqual(80);
+      expect(sentencesOf(rule.fix.verify), `${rule.id}: ${rule.fix.verify}`).toHaveLength(1);
+    }
+  });
+
+  it("fix.reversible 80 characters and confirmTitle 40", () => {
+    for (const rule of MACOS_CATALOG.rules) {
+      const apply = rule.fix.apply;
+      if (apply.kind !== "in_app") continue;
+      expect(apply.confirmTitle.length, rule.id).toBeLessThanOrEqual(40);
+      if (apply.reversible !== null) expect(apply.reversible.length, rule.id).toBeLessThanOrEqual(80);
+    }
   });
 });

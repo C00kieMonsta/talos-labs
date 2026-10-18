@@ -25,7 +25,7 @@ describe("TL-MAC-034 text", () => {
       confirmTitle: "Keep its internet to itself?",
       confirmVerb: "Turn it off",
       confirmNote: "Devices that share this Mac's internet drop off.",
-      reversible: "You can turn it back on in System Settings > General > Sharing > Internet Sharing.",
+      reversible: "You can switch it on again in System Settings > General > Sharing.",
     });
     expect(TL_MAC_034.fix.sideEffects).toBe("workflow");
     expect(TL_MAC_034.fix.settingsPane).toBe("sharing");

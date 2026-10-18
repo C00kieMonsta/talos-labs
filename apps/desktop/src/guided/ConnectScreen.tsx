@@ -118,6 +118,7 @@ export function ConnectScreen() {
               </label>
             ))}
           </div>
+          <p className="guided-meta guided-connect-note">{CONNECT.disclaimer}</p>
           {starting !== null && <ConnectStatus text={CONNECT.loading} />}
         </>
       )}

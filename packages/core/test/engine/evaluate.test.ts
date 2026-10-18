@@ -96,7 +96,7 @@ describe("evaluate on dev-machine", () => {
   it("fills the report header from the inputs", () => {
     expect(report.schemaVersion).toBe(1);
     expect(report.coreVersion).toBe(CORE_VERSION);
-    expect(report.catalogVersion).toBe("0.3.1");
+    expect(report.catalogVersion).toBe("0.3.2");
     expect(report.cisEdition).toBe("CIS Apple macOS 26 Tahoe Benchmark v1.0.0");
     expect(report.collectedAt).toBe(DEV_MACHINE.collectedAt);
     expect(report.scannedAt).toBe(ctxFor(DEV_MACHINE).now);
@@ -157,10 +157,10 @@ describe("evaluate on the other fixtures", () => {
     expect(headline("023")).toBe("Couldn't check whether no program is set to start in the background");
     expect(headline("025")).toBe("Couldn't check whether no app opens at login");
     expect(headline("028")).toBe("Couldn't check whether browser extensions are limited to the sites they need");
-    expect(headline("029")).toBe("Couldn't check whether SSH keys are protected by a passphrase");
+    expect(headline("029")).toBe("Couldn't check whether your SSH keys have a passphrase");
     expect(headline("030")).toBe("Couldn't check whether your SSH folder is private");
     expect(headline("031")).toBe("Couldn't check whether no password or key is stored in a plain-text config file");
-    expect(headline("032")).toBe("Couldn't check whether AirDrop is limited to people you know");
+    expect(headline("032")).toBe("Couldn't check whether AirDrop is not open to everyone");
     expect(headline("033")).toBe("Couldn't check whether Remote Apple Events is off");
     expect(headline("034")).toBe("Couldn't check whether Internet Sharing is off");
     expect(headline("035")).toBe("Couldn't check whether every app came through the usual safety checks");

@@ -67,12 +67,11 @@ describe("CannedAnswers.checkup", () => {
       const plan = canned.checkup({ moment: "plan", context, stepRuleIds: [rule.id], fixedRuleIds: [], nextRuleId: null, previous: null });
       expect(plan.summary.length, rule.id).toBeLessThanOrEqual(240);
     }
-    // The two rules whose first catalogue sentence alone is over 240 are cut at a comma and closed.
-    for (const id of ["TL-MAC-031", "TL-MAC-036"] as const) {
-      const explained = canned.explanation({ context, ruleId: id });
-      expect(explained.whatCouldHappen).not.toContain("The fix shown in the app takes");
-      expect(explained.whatCouldHappen.length).toBeLessThanOrEqual(240);
-    }
+    // The consequence is the catalogue's second sentence, and the first field never repeats the finding's title.
+    const disk = canned.explanation({ context, ruleId: "TL-MAC-001" });
+    expect(disk.whatCouldHappen).toMatch(/^Without it, anyone who takes the Mac/);
+    expect(disk.whyItMattersForYou).toMatch(/^Because /);
+    expect(disk.whyItMattersForYou).not.toContain("Your disk is not encrypted");
     for (const moment of ["plan", "end", "daily"] as const) {
       const text = canned.checkup({ moment, context, stepRuleIds: moment === "plan" ? ["TL-MAC-001", "TL-MAC-002"] : [], fixedRuleIds: moment === "end" ? ["TL-MAC-002", "TL-MAC-003", "TL-MAC-004", "TL-MAC-005"] : [], nextRuleId: moment === "end" ? "TL-MAC-001" : null, previous: null, day: moment === "daily" ? { score: 72, previousScore: 70, fixed: 1, appeared: 0, unreadable: 0, cycles: 3, changes: 1, worst: "calm", calmStreak: 2, trend7: [null, 70, 70, 70, 71, 71, 72] } : undefined }).summary;
       expect(text.length, moment).toBeLessThanOrEqual(240);
