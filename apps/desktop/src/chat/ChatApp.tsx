@@ -46,9 +46,9 @@ function WalkList({ checklist, onPromoteStep }: { checklist: WalkChecklist; onPr
 
 /**
  * The app's own voice: the daily line, headline, the urgent line, sentences, the since rows and the end groups. Authored copy only.
- * A round message (DESIGN-AGENT 2b) draws the lead, its probe rows from `activity` with the judge's `badge` on a grey line, then the state line.
+ * A round message (DESIGN-AGENT 2b) draws the lead, its probe rows from `activity` with the judge's reason on a grey line when `modelLines` is true, then the state line.
  */
-export function ChatApp({ message, headlineRef, onPromoteStep, activity = [], badge = null }: { message: App; headlineRef?: (el: HTMLHeadingElement | null) => void; onPromoteStep?: (stepId: string) => void; activity?: readonly ActivityEvent[]; badge?: string | null }) {
+export function ChatApp({ message, headlineRef, onPromoteStep, activity = [], modelLines = false }: { message: App; headlineRef?: (el: HTMLHeadingElement | null) => void; onPromoteStep?: (stepId: string) => void; activity?: readonly ActivityEvent[]; modelLines?: boolean }) {
   const { headline, body, urgent, rows, groups, since, reading, lead, checklist, round } = message;
   // The wait line stands until the first row; the lead once a row is on screen or the round was rated.
   const roundLead = round === null ? null : round.waiting && activity.length === 0 && round.state === null ? ACTIVITY.investigate.wait : ACTIVITY.investigate.lead;
@@ -71,7 +71,7 @@ export function ChatApp({ message, headlineRef, onPromoteStep, activity = [], ba
       )}
       {body !== null && <p className="chat-app-body">{body}</p>}
       {roundLead !== null && <p className="chat-app-body chat-round-lead">{roundLead}</p>}
-      {round !== null && activity.length > 0 && <ActivityList rows={activity} listClass="chat-activity" badge={badge} />}
+      {round !== null && activity.length > 0 && <ActivityList rows={activity} listClass="chat-activity" modelLines={modelLines} />}
       {round !== null && round.refusal !== null && <p className="chat-app-body chat-round-refusal">{round.refusal}</p>}
       {round !== null && round.state !== null && <p className="chat-app-body chat-round-state">{round.state}</p>}
       {checklist !== null && <WalkList checklist={checklist} onPromoteStep={onPromoteStep} />}

@@ -204,7 +204,6 @@ export function ExplainPanel({ ruleId, others = [], announce = true, onState }: 
           </p>
         )}
         {failed !== null && <p className="guided-meta">{EXPLAINER_FAILURE_LABELS[failed]}</p>}
-        {ready !== undefined && !streaming && <p className="guided-meta guided-explain-badge">{EXPLAIN.badge[provider]}</p>}
       </>
     );
   } else {

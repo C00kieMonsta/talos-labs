@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { evaluate } from "../../src/engine/evaluate";
 import { toExplainerContext } from "../../src/explainer/context";
-import { ON_DEVICE_BASE_INSTRUCTIONS, ON_DEVICE_CHAT_LIMITS, ON_DEVICE_CHAT_SENTENCE, ON_DEVICE_CHECKUP_SENTENCE, ON_DEVICE_LIMITS, buildOnDeviceChatInstructions, buildOnDeviceCheckupInstructions, buildOnDeviceInstructions, buildOnDevicePrompt } from "../../src/explainer/on-device-prompt";
+import { ON_DEVICE_BASE_INSTRUCTIONS, ON_DEVICE_CHAT_LIMITS, ON_DEVICE_CHAT_SENTENCE, ON_DEVICE_CHECKUP_SENTENCE, ON_DEVICE_EXPLAIN_SENTENCE, ON_DEVICE_LIMITS, buildOnDeviceChatInstructions, buildOnDeviceCheckupInstructions, buildOnDeviceExplainInstructions, buildOnDeviceInstructions, buildOnDevicePrompt } from "../../src/explainer/on-device-prompt";
 import { ACCEPTED_SENTENCE } from "../../src/explainer/system-prompt";
 import { buildOnDeviceWatchInstructions } from "../../src/explainer/watch-prompt";
 import { DEV_MACHINE } from "../../src/fixtures/dev-machine";
@@ -152,13 +152,25 @@ describe("buildOnDevicePrompt checkup", () => {
   });
 
   it("the checkup instructions add the exact checkup sentence to the explainer instructions and stay under the cap", () => {
-    expect(ON_DEVICE_CHECKUP_SENTENCE).toBe("For the checkup task, write to the reader as you, never as the app, and use the plain names: the app has already chosen the order, so comment on it, never propose another and never say what to click; summary is two short sentences of at most 300 characters; for moment daily never repeat a number, a count or a day, and never say the Mac is safe, protected, secure, clean or fine.");
+    expect(ON_DEVICE_CHECKUP_SENTENCE).toBe("For the checkup task, write to the reader as you, never as the app, and use the plain names: the app has already chosen the order, so comment on it, never propose another and never say what to click; summary is at most two short sentences of at most 240 characters; for moment daily never repeat a number, a count or a day, and never say the Mac is safe, protected, secure, clean or fine.");
     const text = buildOnDeviceCheckupInstructions();
     expect(text).toBe(`${buildOnDeviceInstructions()} ${ON_DEVICE_CHECKUP_SENTENCE}`);
     expect(text.length).toBeLessThan(ON_DEVICE_LIMITS.maxInstructionChars);
     expect(buildOnDeviceInstructions()).not.toContain(ON_DEVICE_CHECKUP_SENTENCE);
     expect(buildOnDeviceChatInstructions()).not.toContain(ON_DEVICE_CHECKUP_SENTENCE);
     expect(buildOnDeviceWatchInstructions()).not.toContain(ON_DEVICE_CHECKUP_SENTENCE);
+  });
+
+  it("the explain instructions add the exact explain sentence to the frozen instructions; the chat, checkup and watch texts stay without it", () => {
+    expect(ON_DEVICE_EXPLAIN_SENTENCE).toBe("For the explain task, whyItMattersForYou and whatCouldHappen are each at most two short sentences of at most 240 characters, unless the reader asked for more.");
+    const text = buildOnDeviceExplainInstructions();
+    expect(text).toBe(`${buildOnDeviceInstructions()} ${ON_DEVICE_EXPLAIN_SENTENCE}`);
+    expect(text.length).toBeLessThan(ON_DEVICE_LIMITS.maxInstructionChars);
+    expect(ON_DEVICE_CHAT_SENTENCE).toContain("in at most two short sentences unless asked for more");
+    expect(buildOnDeviceInstructions()).not.toContain(ON_DEVICE_EXPLAIN_SENTENCE);
+    expect(buildOnDeviceChatInstructions()).not.toContain(ON_DEVICE_EXPLAIN_SENTENCE);
+    expect(buildOnDeviceCheckupInstructions()).not.toContain(ON_DEVICE_EXPLAIN_SENTENCE);
+    expect(buildOnDeviceWatchInstructions()).not.toContain(ON_DEVICE_EXPLAIN_SENTENCE);
   });
 });
 

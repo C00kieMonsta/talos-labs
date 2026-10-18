@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createRequire } from "node:module";
 import type { AiAvailability, ExplainerFailure, LicenseState } from "@talos/core";
-import { AI_ACTIONS, AI_BADGES, formatTime, providerLines } from "../app/labels";
+import { AI_ACTIONS, formatTime, providerLines } from "../app/labels";
 import type { Gate } from "../app/gate";
 import { StatefulProvider, fakeAdapters, fakeConnectController, fakeContextValue, fakeFinding, fakeReport } from "../app/testing";
 import type { ExplainState } from "../scan/machine";
@@ -153,10 +153,11 @@ describe("AiCard provider states", () => {
     expect(a.head()?.textContent).toBe("Checking whether Apple Intelligence is available");
   });
 
-  it("signs the ready foot with the provider's badge", () => {
+  it("draws no foot and no badge under a ready card for any provider", () => {
     for (const provider of ["apple", "chatgpt", "claude_plan", "claude", "ollama"] as const) {
       const c = card({ kind: "ready" }, provider);
-      expect(c.container.querySelector(".ai-card-foot")?.textContent).toBe(AI_BADGES[provider]);
+      expect(c.container.querySelector(".ai-card-foot")).toBeNull();
+      expect(c.container.textContent).not.toContain("Not verified");
       cleanup();
     }
   });

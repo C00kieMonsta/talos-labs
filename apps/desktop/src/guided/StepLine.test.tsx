@@ -6,7 +6,6 @@ import type { Checkup } from "@talos/core";
 import { DEV_MACHINE, MACOS_CATALOG, evaluate } from "@talos/core";
 import { AppContext } from "../app/context";
 import type { AppContextValue } from "../app/context";
-import { AI_BADGES } from "../app/labels";
 import { fakeAdapters, fakeContextValue } from "../app/testing";
 import { EMPTY_BRIEF } from "../scan/machine";
 import type { BriefSlot } from "../scan/machine";
@@ -26,11 +25,12 @@ function valueWith(plan: BriefSlot | null, aiEnabled = true): AppContextValue {
 }
 
 describe("StepLine", () => {
-  it("draws the cached line for the rule as div.guided-model.guided-step-line with the badge, and nothing for a rule without one", () => {
+  it("draws the cached line for the rule as div.guided-model.guided-step-line without a badge, and nothing for a rule without one", () => {
     const { container } = render(createElement(AppContext.Provider, { value: valueWith(READY) }, createElement(StepLine, { ruleId: "TL-MAC-002" })));
     const block = container.querySelector("div.guided-model.guided-step-line");
     expect(block?.querySelector(".model-text p")?.textContent).toBe(CHECKUP.stepLines[0]?.line);
-    expect(block?.querySelector("p.chat-badge")?.textContent).toBe(AI_BADGES.claude_plan);
+    expect(block?.querySelector("p.chat-badge")).toBeNull();
+    expect(block?.getAttribute("data-provider")).toBe("claude_plan");
     cleanup();
     const none = render(createElement(AppContext.Provider, { value: valueWith(READY) }, createElement(StepLine, { ruleId: "TL-MAC-001" })));
     expect(none.container.querySelector(".guided-model")).toBeNull();

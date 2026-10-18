@@ -6,7 +6,6 @@ import type { Checkup, DailyHistory } from "@talos/core";
 import { DEV_MACHINE, MACOS_CATALOG, calmRow, evaluate } from "@talos/core";
 import { AppContext } from "../app/context";
 import type { AppContextValue } from "../app/context";
-import { AI_BADGES } from "../app/labels";
 import { fakeAdapters, fakeContextValue, fakeDailyPort } from "../app/testing";
 import { EMPTY_BRIEF } from "../scan/machine";
 import type { BriefSlot } from "../scan/machine";
@@ -38,12 +37,13 @@ function renderOverview(daily: BriefSlot | null): ReturnType<typeof render> {
 }
 
 describe("Overview: the day's paragraph", () => {
-  it("draws the paragraph inside the daily card, under everything authored, with the badge, when the slot holds today", async () => {
+  it("draws the paragraph inside the daily card, under everything authored, without a badge, when the slot holds today", async () => {
     const { container } = renderOverview(slot(TODAY));
     await waitFor(() => expect(container.querySelector(".daily-card .daily-model div.guided-model.daily-brief")).not.toBeNull());
     const block = container.querySelector(".daily-model .guided-model") as HTMLElement;
     expect(block.querySelector(".model-text p")?.textContent).toBe(CHECKUP.summary);
-    expect(block.querySelector("p.chat-badge")?.textContent).toBe(AI_BADGES.apple);
+    expect(block.querySelector("p.chat-badge")).toBeNull();
+    expect(block?.getAttribute("data-provider")).toBe("apple");
     const bars = container.querySelector(".daily-card .daily-week") as HTMLElement;
     expect(bars.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(container.querySelector(".daily-word-line .guided-model")).toBeNull();

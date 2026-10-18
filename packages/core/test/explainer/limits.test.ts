@@ -26,7 +26,7 @@ describe("limits", () => {
 });
 
 describe("CHECKUP_LIMITS", () => {
-  it("pins the checkup caps: 600 characters, 160 per line, 10 lines and ids, 300 on this Mac, 600 output tokens", () => {
-    expect(CHECKUP_LIMITS).toEqual({ maxSummaryChars: 600, maxStepLineChars: 160, maxStepLines: 10, maxStepRuleIds: 10, onDeviceSummaryChars: 300, maxOutputTokens: 600 });
+  it("pins the checkup caps: 300 characters (the Swift guide), 160 per line, 10 lines and ids, 300 on this Mac, 600 output tokens", () => {
+    expect(CHECKUP_LIMITS).toEqual({ maxSummaryChars: 300, maxStepLineChars: 160, maxStepLines: 10, maxStepRuleIds: 10, onDeviceSummaryChars: 300, maxOutputTokens: 600 });
   });
 });

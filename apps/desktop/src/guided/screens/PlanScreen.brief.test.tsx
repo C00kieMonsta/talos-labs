@@ -6,7 +6,6 @@ import type { Checkup, GuidedPlan } from "@talos/core";
 import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, buildGuidedPlan, evaluate } from "@talos/core";
 import { AppContext } from "../../app/context";
 import type { AppContextValue } from "../../app/context";
-import { AI_BADGES } from "../../app/labels";
 import { fakeAdapters, fakeContextValue, fakeDailyPort } from "../../app/testing";
 import { EMPTY_BRIEF } from "../../scan/machine";
 import type { BriefSlot } from "../../scan/machine";
@@ -34,11 +33,12 @@ function tree(value: AppContextValue) {
 }
 
 describe("PlanScreen: the reading", () => {
-  it("draws the block below the link with the badge when ready, with one primary and one link on the screen", () => {
+  it("draws the block below the link without a badge when ready, with one primary and one link on the screen", () => {
     const { container } = render(tree(valueWith(READY)));
     const block = container.querySelector("div.guided-model.guided-plan-brief") as HTMLElement;
     expect(block.querySelector(".model-text p")?.textContent).toBe(CHECKUP.summary);
-    expect(block.querySelector("p.chat-badge")?.textContent).toBe(AI_BADGES.chatgpt);
+    expect(block.querySelector("p.chat-badge")).toBeNull();
+    expect(block?.getAttribute("data-provider")).toBe("chatgpt");
     const primary = container.querySelector(".button-primary") as HTMLElement;
     const link = container.querySelector(".guided-link") as HTMLElement;
     expect(primary.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

@@ -577,6 +577,29 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await heading(page, "Findings");
     await page.getByText(/checks do not apply to this Mac\.$/).waitFor({ timeout: STEP_TIMEOUT });
   });
+  /* Wide window (iteration 5): the Findings list, a finding, Settings and the Overview fill the width past the sidebar; the Overview again at 1800x1000. */
+  await visit({ name: "expert-wide", size: WIDE, schemes: ["light"] }, async () => {
+    await page.setViewportSize(WIDE);
+    await goto("reset=1&fixture=dev-machine&onboarded=1&delay=0");
+    await runCheckUp(page);
+    await nav(page, "Findings");
+    await heading(page, "Findings");
+    await assertWide(page, WIDE.width, "expert");
+    await openCard(page, /The firewall is off/);
+    await heading(page, "How to fix it", 2);
+    await assertWide(page, WIDE.width, "expert");
+    await nav(page, "Settings");
+    await heading(page, "Settings");
+    await assertWide(page, WIDE.width, "expert");
+    await nav(page, "Overview");
+    await heading(page, "Overview");
+    await assertWide(page, WIDE.width, "expert");
+    await page.setViewportSize(WIDE_END);
+    await assertWide(page, WIDE_END.width, "expert");
+    await page.setViewportSize(WIDE);
+    await assertWide(page, WIDE.width, "expert");
+  });
+  await page.setViewportSize(SIZES[0] ?? WIDE);
 }
 
 /** Lets the scrolling content column grow so a full-page screenshot shows the whole screen, and keeps the shell at least one window tall. */
@@ -1134,6 +1157,57 @@ export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Pro
     await heading(page, "Settings");
     await page.getByRole("switch", { name: "Start on the guided check-up" }).waitFor({ timeout: STEP_TIMEOUT });
   });
+  /* Wide window (iteration 5): the column centred and no sideways scroll on the welcome, plan, step and end screens; the end screens again at 1800x1000. */
+  await visit({ name: "guided-wide", size: WIDE, schemes: ["light"] }, async () => {
+    await page.setViewportSize(WIDE);
+    await goto("reset=1&fixture=dev-machine&delay=0");
+    await guidedTitle(page, "Let's check your Mac.");
+    await assertWide(page, WIDE.width, "guided");
+    await goto(`${DEV}&fix=ok&fix_delay=0`);
+    await guidedTitle(page, "I found 3 things to fix.");
+    await assertWide(page, WIDE.width, "guided");
+    await primary(page, "Let's go");
+    await guidedTitle(page, "The firewall is off");
+    await assertWide(page, WIDE.width, "guided");
+    await goto(`${DEV_LICENSED}&batch=ok&fix=ok&poll_after=1&fda_after=1&fix_delay=0`);
+    await primary(page, "Let's go");
+    await primary(page, "Fix these for me");
+    await guidedTitle(page, "A shared folder has no password");
+    await primary(page, "Stop sharing it");
+    await guidedTitle(page, "Your Mac has no backup");
+    await primary(page, "Yes, show me where");
+    await guidedTitle(page, "Anyone nearby can send you files");
+    await primary(page, "Show me where");
+    await guidedTitle(page, "Your disk is not locked");
+    await primary(page, "Show me where");
+    await guidedTitle(page, /An update is waiting|Can I check your web browser too\?/);
+    if ((await page.locator(".guided h1").filter({ hasText: "An update is waiting" }).count()) > 0) {
+      await primary(page, "Show me where");
+      await guidedTitle(page, "Can I check your web browser too?");
+    }
+    await primary(page, "Show me where");
+    await guidedTitle(page, "Your Mac is in good shape.");
+    await assertWide(page, WIDE.width, "guided");
+    await page.setViewportSize(WIDE_END);
+    await assertWide(page, WIDE_END.width, "guided");
+    await page.setViewportSize(WIDE);
+    await goto(`${DEV}&fix=ok&fix_delay=0`);
+    await primary(page, "Let's go");
+    await primary(page, "Turn it on");
+    await guidedTitle(page, "Your disk is not locked");
+    await link(page, "Do this later");
+    await link(page, "Do this later");
+    await link(page, "Not now");
+    await link(page, "Not now");
+    await guidedTitle(page, "Your Mac is safer than it was.");
+    await assertWide(page, WIDE.width, "guided");
+    await page.setViewportSize(WIDE_END);
+    await assertWide(page, WIDE_END.width, "guided");
+    await page.setViewportSize(WIDE);
+    await assertWide(page, WIDE.width, "guided");
+    await assertGuidedScreen(page);
+  });
+  await page.setViewportSize(SIZES[0] ?? WIDE);
   await walkDaily(page, baseUrl, visit);
 }
 
@@ -2328,6 +2402,13 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await coverageScreen().waitFor({ timeout: STEP_TIMEOUT });
     await assertNoUrlRecorded(page);
   });
+  /* Wide window (iteration 5): What I watch is centred with no sideways scroll. */
+  await visit({ name: "coverage-wide", size: WIDE, schemes: ["light"] }, async () => {
+    await page.setViewportSize(WIDE);
+    await openCoverage(`${G}&coverage=unsigned`);
+    await assertWide(page, WIDE.width, "guided");
+  });
+  await page.setViewportSize(SIZES[0] ?? WIDE);
 
   // Welcome without a licence: nothing about the watch, the two read lists, no not-antivirus block and no permission button.
   await visit({ name: "guided-welcome-free" }, async () => {
@@ -2574,6 +2655,70 @@ export async function walkAccept(page: Page, baseUrl: string, visit: Visit): Pro
 }
 
 /** The chat's class names (docs/DESIGN-CHAT-UI.md section 2); the walk reads nothing the model wrote. */
+/* Wide windows (iteration 5): the guided column is centred, the expert content fills the width and nothing scrolls sideways. */
+type WideKind = "guided" | "chat" | "expert";
+const WIDE = { width: 1512, height: 900 } as const;
+const WIDE_END = { width: 1800, height: 1000 } as const;
+
+async function assertWide(page: Page, width: number, kind: WideKind): Promise<void> {
+  // The spiral's drift ends first, so every box is at rest when it is read.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
+  await settle(page);
+  const viewport = page.viewportSize();
+  if (viewport === null || viewport.width !== width) throw new Error(`the viewport is ${viewport?.width} px wide, expected ${width}`);
+  const docWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+  if (docWidth > width) throw new Error(`the document scrolls sideways: ${docWidth} px against ${width} px`);
+  const overflow = await page.locator(".content").first().evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+  if (overflow.scroll > overflow.client + 1) throw new Error(`.content scrolls sideways: ${overflow.scroll} px against ${overflow.client} px`);
+  const box = async (selector: string) => {
+    const b = await page.locator(selector).first().boundingBox();
+    if (b === null) throw new Error(`no ${selector} at ${width} px wide`);
+    return b;
+  };
+  if (kind === "expert") {
+    await assertWideExpert(page, width, box);
+    return;
+  }
+  const guided = await box("main.guided");
+  const want = (width - guided.width) / 2;
+  if (Math.abs(guided.x - want) > 2) throw new Error(`the column's left edge is at ${guided.x} px, expected ${want} at ${width} px wide`);
+  if (kind !== "chat") return;
+  // The composer and the foot share the column's box, so the field never drifts from the transcript.
+  for (const selector of [".chat-foot", ".chat-composer"]) {
+    const b = await box(selector);
+    if (Math.abs(b.x - guided.x) > 1 || Math.abs(b.width - guided.width) > 1) throw new Error(`${selector} sits at ${b.x}+${b.width} px, the column at ${guided.x}+${guided.width} px`);
+  }
+}
+
+/** The expert screen spans the sidebar's right edge to the window's; its grid, list or rows fill the screen minus its padding; a finding's cards keep the measure. */
+async function assertWideExpert(page: Page, width: number, box: (selector: string) => Promise<{ x: number; width: number }>): Promise<void> {
+  const sidebar = await box("aside.sidebar");
+  const screen = await box(".screen");
+  if (Math.abs(screen.x - (sidebar.x + sidebar.width)) > 2) throw new Error(`the screen starts at ${screen.x} px, the sidebar ends at ${sidebar.x + sidebar.width} px`);
+  if (Math.abs(screen.x + screen.width - width) > 2) throw new Error(`the screen ends at ${screen.x + screen.width} px at ${width} px wide`);
+  const head = await box(".expert-head");
+  if (Math.abs(head.x + head.width - width) > 2) throw new Error(`the page head ends at ${head.x + head.width} px at ${width} px wide`);
+  const pad = await page.locator(".screen").first().evaluate((el) => ({ left: parseFloat(getComputedStyle(el).paddingLeft), right: parseFloat(getComputedStyle(el).paddingRight) }));
+  const innerX = screen.x + pad.left;
+  const innerWidth = screen.width - pad.left - pad.right;
+  if ((await page.locator(".screen.detail").count()) !== 0) {
+    const measure = await page.locator(".screen.detail").evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue("--expert-measure")));
+    if (!(measure > 0)) throw new Error("the finding page has no --expert-measure");
+    const cards = page.locator(".detail > .card, .detail > .ai-card-host, .detail > .accept-strip");
+    const count = await cards.count();
+    if (count === 0) throw new Error("the finding page has no card");
+    for (let i = 0; i < count; i += 1) {
+      const card = await cards.nth(i).boundingBox();
+      if (card === null) continue;
+      if (Math.abs(card.x - innerX) > 2) throw new Error(`a finding card starts at ${card.x} px, the screen's content at ${innerX} px`);
+      if (card.width > measure + 1) throw new Error(`a finding card is ${card.width} px wide, over the ${measure} px measure`);
+    }
+    return;
+  }
+  const inner = await box(".expert-grid, .findings-layout, .settings-section");
+  if (Math.abs(inner.x - innerX) > 2 || Math.abs(inner.width - innerWidth) > 2) throw new Error(`the content box sits at ${inner.x}+${inner.width} px, the screen's content at ${innerX}+${innerWidth} px at ${width} px wide`);
+}
+
 const CHAT_PLACEHOLDER = "Ask me, or tell me what to do.";
 const CHAT_GUARD = "I can't read file paths or typed instructions. Say it in words and I'll answer.";
 const CHAT_COULD_NOT_USE = "I couldn't use that answer. Try asking another way.";
@@ -3622,27 +3767,16 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     if ((await page.locator(".chat-notice").count()) !== 0) throw new Error("a notice landed from a dropped investigate intent");
     await assertChatScreen(page, { calls: 1 });
   });
-  /* Seamless chat pass: the column is centred at a wide window and nothing scrolls sideways, on the chat and on the plan screen. */
-  const assertCentred = async (width: number) => {
-    // The spiral's drift ends first, so the band is at rest when the overflow is read.
-    await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
-    await settle(page);
-    const box = await page.locator(".guided").boundingBox();
-    if (box === null) throw new Error("no .guided column");
-    const want = (width - box.width) / 2;
-    if (Math.abs(box.x - want) > 2) throw new Error(`the column's left edge is at ${box.x} px, expected ${want} at ${width} px wide`);
-    const overflow = await page.locator(".content").evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
-    if (overflow.scroll > overflow.client + 1) throw new Error(`.content scrolls sideways: ${overflow.scroll} px against ${overflow.client} px`);
-  };
-  await visit({ name: "chat-wide", size: { width: 1512, height: 900 }, schemes: ["light"] }, async () => {
-    await page.setViewportSize({ width: 1512, height: 900 });
+  /* Wide window (iteration 5, was the seamless chat pass): the column centred, the composer and foot on it, no sideways scroll, on the chat and on the plan. */
+  await visit({ name: "chat-wide", size: WIDE, schemes: ["light"] }, async () => {
+    await page.setViewportSize(WIDE);
     await opening(C);
-    await assertCentred(1512);
+    await assertWide(page, WIDE.width, "chat");
     await goto(DEV);
     await guidedTitle(page, "I found 3 things to fix.");
-    await assertCentred(1512);
+    await assertWide(page, WIDE.width, "guided");
     await opening(C);
-    await assertCentred(1512);
+    await assertWide(page, WIDE.width, "chat");
     await assertChatScreen(page, { calls: 0 });
   });
   await page.setViewportSize(SIZES[0] ?? { width: 1100, height: 760 });
@@ -3864,4 +3998,12 @@ export async function walkDaily(page: Page, baseUrl: string, visit: Visit): Prom
     const moving = await page.evaluate(() => Array.from(document.querySelectorAll(".daily-bars rect")).filter((rect) => getComputedStyle(rect).animationName !== "none" || getComputedStyle(rect).transform !== "none").length);
     if (moving !== 0) throw new Error(`${moving} bar(s) still animate under reduced motion`);
   });
+  /* Wide window (iteration 5): the week screen is centred with no sideways scroll. */
+  await visit({ name: "daily-wide", size: WIDE, schemes: ["light"] }, async () => {
+    await page.setViewportSize(WIDE);
+    await goto("daily=fix&guided=0");
+    await openWeek(page);
+    await assertWide(page, WIDE.width, "guided");
+  });
+  await page.setViewportSize(SIZES[0] ?? WIDE);
 }

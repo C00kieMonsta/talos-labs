@@ -1,5 +1,5 @@
 import type { DailyCopy, FishyKind, FixError, GatedKind, SectionKey, SignatureWord } from "@talos/core";
-import { AI_BADGES, AI_OPEN_APPLE_SETTINGS, AI_UNAVAILABLE_COPY, GRADE_LABELS, SECTION_LABELS } from "../app/labels";
+import { AI_OPEN_APPLE_SETTINGS, AI_UNAVAILABLE_COPY, GRADE_LABELS, SECTION_LABELS } from "../app/labels";
 
 /** Fixed strings of the guided flow. Every value is under the banned-word test. */
 
@@ -167,8 +167,8 @@ export const EXPLAIN = {
   open: "Explain this",
   stop: "Stop",
   checking: "Checking your AI.",
-  notConnected: "Talos Labs can explain each of these using the AI you already pay for, ChatGPT or Claude. Nothing to install and no extra cost.",
-  notConnectedApple: "Talos Labs can explain each of these using the AI you already pay for, ChatGPT, Claude, or Apple Intelligence on this Mac. Nothing to install and no extra cost.",
+  notConnected: "Connect ChatGPT or Claude and I'll explain each of these. Nothing to install.",
+  notConnectedApple: "Connect ChatGPT, Claude or Apple Intelligence and I'll explain each of these. Nothing to install.",
   connect: "Connect my AI",
   notNow: "Not now",
   waiting: "I'll notice when you're done.",
@@ -179,7 +179,6 @@ export const EXPLAIN = {
   limitBackAtPrefix: "It comes back at ",
   didNotAnswer: { chatgpt: "ChatGPT didn't answer.", claude_plan: "Claude didn't answer." },
   tryAgain: "Try again",
-  badge: AI_BADGES,
   /** The v0.2 Apple Intelligence lines, as on the expert card, when On this Mac cannot explain. */
   apple: AI_UNAVAILABLE_COPY,
   openAppleSettings: AI_OPEN_APPLE_SETTINGS,
@@ -575,7 +574,7 @@ export const ACTIVITY = {
     act: "This needs doing now.",
   },
   plan: {
-    lead: "I'll go through these one at a time. Each fix is one tap, and macOS asks for your password when it needs it.",
+    lead: "I'll go one at a time. macOS asks for your password when it needs it.",
     progress: "{done} of {of} done",
   },
   closer: {
@@ -586,12 +585,12 @@ export const ACTIVITY = {
     already: "I check every 15 minutes as it is.",
   },
   remind: {
-    tomorrow: "OK. I'll bring this up tomorrow when you open me: {headline}.",
-    sunday: "OK. I'll bring this up on Sunday when you open me: {headline}.",
+    tomorrow: "OK. I'll bring it up tomorrow: {headline}.",
+    sunday: "OK. I'll bring it up on Sunday: {headline}.",
     due: "You asked me to bring this up today: {headline}.",
   },
   writeUp: {
-    lead: "Here is a plain summary you can send. It has no file names or settings paths in it.",
+    lead: "A plain summary you can send. No file names or settings paths.",
     copy: "Copy it",
     copied: "Copied",
     save: "Save as a file…",
@@ -606,11 +605,11 @@ export const ACTIVITY = {
     left: "Left alone by choice:",
     watch: "The menu bar watch:",
     quote: {
-      chatgpt: "ChatGPT wrote this. Not verified:",
-      claude_plan: "Claude wrote this. Not verified:",
-      claude: "Claude wrote this. Not verified:",
-      apple: "Apple Intelligence on this Mac wrote this. Not verified:",
-      ollama: "A local model wrote this. Not verified:",
+      chatgpt: "ChatGPT wrote this:",
+      claude_plan: "Claude wrote this:",
+      claude: "Claude wrote this:",
+      apple: "Apple Intelligence on this Mac wrote this:",
+      ollama: "A local model wrote this:",
     },
   },
   whatIf: {
@@ -620,17 +619,17 @@ export const ACTIVITY = {
   },
   /** The honest limits of docs/DESIGN-AGENT.md section 3; every one an app line with at most one way out. */
   refuse: {
-    cannot_from_here: "I can't stop it by name. I can switch off the start-up entry it uses, if it has one.",
+    cannot_from_here: "I can't stop it by name. I can switch off its start-up entry, if it has one.",
     watch_off: "The menu bar watch is off, so I can't look closer from here.",
     full_version: "Looking closer from the menu bar is in the full version.",
     full_version_recheck: "Checking again is in the full version.",
     full_version_closer: "Watching from the menu bar is in the full version.",
-    cap_reached: "I've used today's allowance for the watch. I'll keep checking the usual way until tomorrow.",
+    cap_reached: "No more close looks today. I'll check the usual way until tomorrow.",
     limit_reached: "Your AI has hit its limit for now. I'll keep checking the usual way.",
     no_notify: "I'll say it next time you open me. I don't send reminders.",
     busy: "I'm in the middle of something. One moment.",
-    no_item: "I can't look closer at that one from here. I'll keep checking the usual way.",
-    watch_off_closer: "The menu bar watch is off. Turn it on in Settings and I can watch closer.",
+    no_item: "I can't look closer at that one. I'll keep checking the usual way.",
+    watch_off_closer: "The menu bar watch is off. Turn it on in Settings to watch closer.",
     /** The watch port threw rather than answered: not a wait, the exchange ends and the chips stay. */
     could_not_start: "I couldn't start that. Try again in a moment.",
   },
@@ -639,8 +638,8 @@ export const ACTIVITY = {
   /** The agent chips, at most 25 characters; "Do them all" and "Check again" stay CHAT.chips' alone. */
   chips: {
     lookInto: "Look into this",
-    watchCloser: "Watch closer for an hour",
-    remindTomorrow: "Ask me again tomorrow",
+    watchCloser: "Watch closer",
+    remindTomorrow: "Ask again tomorrow",
     remindSunday: "Remind me on Sunday",
     writeUp: "Write this up",
     whatIf: "What if I leave it?",
@@ -663,10 +662,10 @@ export const CHAT = {
   sendAgain: "Send again",
   tryAgain: "Try again",
   stillWaiting: { chatgpt: "Still waiting for ChatGPT.", claude_plan: "Still waiting for Claude.", apple: "Still working on this Mac." },
-  guard: "I can't read file paths or typed instructions. Say it in words and I'll answer.",
-  busyExplain: "I'm still explaining the last one. Stop it, or give me a moment.",
+  guard: "I can't read file paths or instructions. Say it in words.",
+  busyExplain: "I'm still on the last one. Stop it, or wait a moment.",
   couldNotUse: "I couldn't use that answer. Try asking another way.",
-  tooLong: "That was too much for this Mac in one go. Ask a shorter question.",
+  tooLong: "Too much for this Mac in one go. Ask a shorter question.",
   outside: "That's outside what the check-up covers.",
   left: "{n} left",
   newMessages: "New messages",
@@ -683,14 +682,14 @@ export const CHAT = {
   noticedNoTime: "It was not there at the last check. I have not deleted anything.",
   moreLocked: "{n} more in the full version.",
   moreLockedOne: "1 more in the full version.",
-  lockHeadline: "There are {n} more things I could fix.",
-  lockHeadlineOne: "There is 1 more thing I could fix.",
+  lockHeadline: "{n} more things I could fix.",
+  lockHeadlineOne: "1 more thing I could fix.",
   /** The chips, at most 25 characters each. */
   chips: {
     doThemAll: "Do them all",
     fixWhatYouCan: "Fix what you can",
     whatIsUrgent: "What is urgent?",
-    whatFirst: "What should I do first?",
+    whatFirst: "Where do I start?",
     whatsNext: "What's next?",
     showList: "Show me the list",
     checkAgain: "Check again",
@@ -701,8 +700,8 @@ export const CHAT = {
   urgentLead: "This one is urgent:",
   firstLead: "Start here.",
   nextLead: "Next up.",
-  acceptBody: "I can stop asking about this one, but your Mac stays at risk until it's done.",
-  accepted: "OK. I'll leave this one alone and won't bring it up again. You can change that in Settings.",
+  acceptBody: "I can stop asking. Your Mac stays at risk until it's done.",
+  accepted: "OK, I'll leave it alone. You can change that in Settings.",
   staleDone: "That one is done.",
   staleWaiting: "That one is waiting.",
   detailsRow: "Details: {headline}",
@@ -710,7 +709,7 @@ export const CHAT = {
   changeAiHeadline: "Change which AI I use",
   changeAiPrimary: "Change",
   watchHeadline: "Your Mac, from the menu bar",
-  watchBody: "I check your Mac's settings on a timer. Ask me to look now and I'll say what I find.",
+  watchBody: "I check your Mac on a timer. Ask me to look now.",
   list: "The plan",
   checkFailed: "I couldn't check just now.",
 } as const;

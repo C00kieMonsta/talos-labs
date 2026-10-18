@@ -480,3 +480,18 @@
     grid-template-columns: minmax(0, 1fr) 240px;
   }
 }
+
+/* Wide windows (iteration 5): the expert boxes fill the content column; the finding page keeps one readable measure under its left-anchored head. */
+.expert-grid,
+.findings-layout {
+  max-width: none;
+}
+
+.detail {
+  --expert-measure: 820px;
+}
+
+.detail > .card,
+.detail > .ai-card-host {
+  max-width: var(--expert-measure);
+}

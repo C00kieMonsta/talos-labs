@@ -9,7 +9,6 @@ import { fakeAdapters, fakeBatchPlan, fakeContextValue } from "../app/testing";
 import { ACTIVITY, CHAT, EXPLAIN, FIX, PAYWALL, PERMISSION, QUESTION } from "../guided/copy";
 import type { BriefState, FixingState } from "../scan/machine";
 import { EMPTY_BRIEF } from "../scan/machine";
-import { AI_BADGES } from "../app/labels";
 import { ChatCard } from "./ChatCard";
 import { chatActivityRow } from "./ChatActivity";
 import type { ChatHandlers } from "./handlers";
@@ -165,11 +164,12 @@ describe("ChatCard: the step line", () => {
   const first = batch.kind === "batch" ? batch.ruleIds[0]! : "TL-MAC-002";
   const brief = (ruleId: string): BriefState => ({ ...EMPTY_BRIEF, plan: { key: "k", kind: "ready", value: { summary: "s", stepLines: [{ ruleId: ruleId as never, line: LINE }] }, provider: "chatgpt", reason: null, fromFile: false } });
 
-  it("draws the line after the link and before the Explain disclosure on an idle card, with the badge, never between the body and the primary", () => {
+  it("draws the line after the link and before the Explain disclosure on an idle card, without a badge, never between the body and the primary", () => {
     const { container } = mount(card(), { brief: brief(first) });
     const block = container.querySelector("div.guided-model.chat-step-line") as HTMLElement;
     expect(block.querySelector(".model-text p")?.textContent).toBe(LINE);
-    expect(block.querySelector("p.chat-badge")?.textContent).toBe(AI_BADGES.chatgpt);
+    expect(block.querySelector("p.chat-badge")).toBeNull();
+    expect(block?.getAttribute("data-provider")).toBe("chatgpt");
     const primary = container.querySelector(".chat-card-primary") as HTMLElement;
     const link = container.querySelector(".guided-link") as HTMLElement;
     const explain = container.querySelector(".guided-explain") as HTMLElement;

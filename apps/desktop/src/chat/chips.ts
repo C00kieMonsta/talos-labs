@@ -17,7 +17,7 @@ export interface ChipFacts {
   readonly fixable: boolean;
   /** Any undone step: "Do them all" and "What's next?" apply. */
   readonly anyUndone: boolean;
-  /** An undone step is critical or high: "What is urgent?" rather than "What should I do first?". */
+  /** An undone step is critical or high: "What is urgent?" rather than "Where do I start?". */
   readonly urgentOrHigh: boolean;
   /** The opening already shows the urgent card, so the chip would repeat it. */
   readonly urgentLive: boolean;
@@ -27,7 +27,7 @@ export interface ChipFacts {
   readonly ruleCard: boolean;
   /** The watch is active with a live item the chat may look into (allowed.investigate is not empty). */
   readonly lookInto: boolean;
-  /** The watch is active and not already at 15 minutes: "Watch closer for an hour" applies. */
+  /** The watch is active and not already at 15 minutes: "Watch closer" applies. */
   readonly closer: boolean;
 }
 
@@ -159,7 +159,7 @@ export function chipsFor(state: ChatState, facts: ChipFacts): readonly Chip[] {
       next();
       ids.push("show_list", "check_again");
       break;
-    // DESIGN-AGENT 2j: after a watch look or act message, Look into this, Watch closer for an hour, What's next?, the list.
+    // DESIGN-AGENT 2j: after a watch look or act message, Look into this, Watch closer, What's next?, the list.
     case "watch":
       if (facts.lookInto) ids.push("look_into");
       if (facts.closer) ids.push("watch_closer");

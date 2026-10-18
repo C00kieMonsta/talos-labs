@@ -64,7 +64,7 @@ export function FindingCard({
         {rank !== undefined && (
           <span className="badge badge-rank">
             AI #{rank}
-            <span className="visually-hidden">, AI suggestion, not verified</span>
+            <span className="visually-hidden">, suggested by your AI</span>
           </span>
         )}
         <SeverityBadge severity={finding.severity} icon={false} />

@@ -46,11 +46,11 @@ export function containsCommandText(text: string): boolean {
   return false;
 }
 
-function readString(value: unknown, allowEmpty: boolean): string {
+function readString(value: unknown, allowEmpty: boolean, max: number = EXPLAINER_LIMITS.maxOutputStringChars): string {
   if (typeof value !== "string") {
     throw new Rejected();
   }
-  if (value.length > EXPLAINER_LIMITS.maxOutputStringChars) {
+  if (value.length > max) {
     throw new Rejected();
   }
   if (!allowEmpty && value.trim().length === 0) {
@@ -108,8 +108,8 @@ export function validateExplanation(raw: unknown, report: ScanReport): Explainer
     }
     return {
       ruleId: readRuleId(raw["ruleId"], known),
-      whyItMattersForYou: readString(raw["whyItMattersForYou"], false),
-      whatCouldHappen: readString(raw["whatCouldHappen"], false),
+      whyItMattersForYou: readString(raw["whyItMattersForYou"], false, EXPLAINER_LIMITS.maxExplainFieldChars),
+      whatCouldHappen: readString(raw["whatCouldHappen"], false, EXPLAINER_LIMITS.maxExplainFieldChars),
       urgency: urgency as Explanation["urgency"],
     };
   });
@@ -225,8 +225,9 @@ export function validateChatAnswer(raw: unknown, report: KnownRules, allowed: Al
   });
 }
 
+/** The chat reply under its own cap, never as the app and never a claimed change. */
 function readReply(value: unknown): string {
-  const reply = readString(value, false);
+  const reply = readString(value, false, CHAT_LIMITS.maxReplyChars);
   if (claimsAppIdentity(reply) || claimsAction(reply)) {
     throw new Rejected();
   }

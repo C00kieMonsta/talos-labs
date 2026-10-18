@@ -63,8 +63,8 @@ describe("CannedAnswers.chat", () => {
     expect((canned.chat(CALL.input, "inject")["intents"] as unknown[]).length).toBe(5);
     expect((canned.chat(CALL.input, "too_many")["intents"] as unknown[]).length).toBe(5);
     const long = String(canned.chat(CALL.input, "long")["reply"]);
-    expect(long.length).toBeGreaterThanOrEqual(1100);
-    expect(long.length).toBeLessThanOrEqual(1200);
+    expect(long.length).toBeGreaterThanOrEqual(450);
+    expect(long.length).toBeLessThanOrEqual(500);
     expect(canned.chatAnswer(CALL.input, "disk")).toEqual({ answer: canned.chat(CALL.input, "disk")["reply"], relatedRuleIds: ["TL-MAC-001"], outsideScope: false });
   });
 });

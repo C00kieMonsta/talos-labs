@@ -57,7 +57,7 @@ describe("cards", () => {
     expect(permission.headline).toBe(PERMISSION.title);
     expect(permission.primary).toBe(PERMISSION.button);
     const lock = cardContent(lockCard(["TL-MAC-003", "TL-MAC-011", "TL-MAC-022"]), FACTS);
-    expect(lock.headline).toBe("There are 3 more things I could fix.");
+    expect(lock.headline).toBe("3 more things I could fix.");
     expect(lock.primary).toBe(PAYWALL.buy);
     expect(lock.licence).toBe(true);
     expect(cardHeadline(lockCard(["TL-MAC-003"]))).toBe(CHAT.lockHeadlineOne);

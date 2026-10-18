@@ -1,12 +1,12 @@
 export { toExplainerContext, explainerEligibleRuleIds, UNKNOWN_OS_VERSION } from "./context";
-export { buildSystemPrompt, buildExplainerSystemPrompt, ACCEPTED_SENTENCE, CHECKUP_SENTENCES } from "./system-prompt";
+export { buildSystemPrompt, buildExplainerSystemPrompt, ACCEPTED_SENTENCE, EXPLAIN_SENTENCE, CHECKUP_SENTENCES } from "./system-prompt";
 export { EXPLANATION_JSON_SCHEMA, PRIORITISATION_JSON_SCHEMA, ANSWER_JSON_SCHEMA, WATCH_JSON_SCHEMA, CHAT_JSON_SCHEMA, CHECKUP_JSON_SCHEMA } from "./schemas";
 export { validateExplanation, validatePrioritisation, validateAnswer, validateChat, validateChatAnswer, validateCheckup, containsCommandText } from "./validate";
 export type { KnownRules, CheckupValidationInput } from "./validate";
 export { claimsAppIdentity, claimsAction, replyRejected, containsMachineText, containsDayNumbers, containsReassurance } from "./prose";
 export { clampQuestion, clampHistory, clampString, CHAT_LIMITS, clampChatHistory, clampChatQuestion } from "./limits";
 export type { ChatHistoryTarget } from "./limits";
-export { ON_DEVICE_LIMITS, ON_DEVICE_CHAT_LIMITS, ON_DEVICE_CHAT_SENTENCE, ON_DEVICE_CHECKUP_SENTENCE, ON_DEVICE_BASE_INSTRUCTIONS, buildOnDeviceInstructions, buildOnDeviceChatInstructions, buildOnDeviceCheckupInstructions, buildOnDevicePrompt } from "./on-device-prompt";
+export { ON_DEVICE_LIMITS, ON_DEVICE_CHAT_LIMITS, ON_DEVICE_CHAT_SENTENCE, ON_DEVICE_CHECKUP_SENTENCE, ON_DEVICE_EXPLAIN_SENTENCE, ON_DEVICE_BASE_INSTRUCTIONS, buildOnDeviceInstructions, buildOnDeviceChatInstructions, buildOnDeviceCheckupInstructions, buildOnDeviceExplainInstructions, buildOnDevicePrompt } from "./on-device-prompt";
 export type { OnDevicePrompt, OnDeviceTask, OnDeviceExtra } from "./on-device-prompt";
 export {
   explainTurns,

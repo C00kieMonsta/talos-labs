@@ -23,7 +23,7 @@
 /* The strip that replaces the fix card while the check is left alone: the date and the one undo. */
 .accept-strip {
   flex-wrap: wrap;
-  max-width: 700px;
+  max-width: var(--expert-measure, 700px);
   margin-bottom: var(--space-2);
   padding: var(--space-2);
   border: 1px solid var(--border);

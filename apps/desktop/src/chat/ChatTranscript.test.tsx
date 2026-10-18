@@ -21,7 +21,7 @@ afterEach(cleanup);
 
 const HANDLERS: ChatHandlers = { send: vi.fn(), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn() };
 
-function mount(state: ChatState, restored = false, extras: Record<string, ActivityEvent[]> = {}, badge: string | null = null) {
+function mount(state: ChatState, restored = false, extras: Record<string, ActivityEvent[]> = {}, modelLines = false) {
   const value = fakeContextValue({
     adapters: fakeAdapters(),
     license: { status: "none" },
@@ -29,7 +29,7 @@ function mount(state: ChatState, restored = false, extras: Record<string, Activi
     scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF },
   });
   const logRef = createRef<HTMLDivElement>();
-  const tree = createElement(AppContext.Provider, { value }, createElement(ChatTranscript, { messages: state.messages, handlers: HANDLERS, extras, logRef, headlineRef: () => undefined, restored, badge }));
+  const tree = createElement(AppContext.Provider, { value }, createElement(ChatTranscript, { messages: state.messages, handlers: HANDLERS, extras, logRef, headlineRef: () => undefined, restored, modelLines }));
   return render(tree);
 }
 
@@ -53,12 +53,14 @@ describe("ChatTranscript", () => {
     for (const el of container.querySelectorAll("[aria-live]")) expect(el.getAttribute("aria-live")).toBe("off");
   });
 
-  it("groups turns into exchanges labelled by the person's words or Talos Labs, with the model's badge under its text", () => {
+  it("groups turns into exchanges labelled by the person's words or Talos Labs, with no badge under the model's text", () => {
     const state = run([openedAction(PLAN), { type: "person_sent", at: AT, text: "Why does the disk matter?", turnId: "t1" }, { type: "model_ready", at: AT, turnId: "t1", result: REPLY, cards: [], related: [], lockedMeta: null }]);
     const { container } = mount(state);
     const labels = [...container.querySelectorAll("section.chat-exchange")].map((s) => s.getAttribute("aria-label"));
     expect(labels).toEqual([`${CHAT.exchangeApp}: ${planText(PLAN, false).title}`, `${CHAT.exchangeYou} Why does the disk matter?`]);
-    expect(container.querySelectorAll(".guided-model .chat-badge")).toHaveLength(1);
+    expect(container.querySelectorAll(".guided-model")).toHaveLength(1);
+    expect(container.querySelectorAll(".chat-badge")).toHaveLength(0);
+    expect(container.textContent).not.toContain("Not verified");
     expect(container.querySelector(".chat-person")?.textContent).toBe("Why does the disk matter?");
   });
 
@@ -100,15 +102,16 @@ describe("ChatTranscript: the agent's app messages", () => {
   });
 
   /* AGENT part B, chat side: a round's rows are keyed by its roundId, and the round message starts no exchange. */
-  it("hands a round message extras[roundId] with the badge and a card extras[cardId]; the round stays inside the chip's exchange", () => {
+  it("hands a round message extras[roundId] with its model lines and a card extras[cardId]; the round stays inside the chip's exchange", () => {
     const opened = run([openedAction(PLAN)]);
     const echoed = reduce(opened, { type: "chip_pressed", at: AT, chipId: "look_into", text: "Look into this" });
     const started = reduce(echoed, { type: "round_started", at: AT, roundId: "demo-round-1", signalId: ACT_ITEM.signalId, ruleId: null, waiting: false });
     const row: ActivityEvent = { id: "demo-round-1:probe.persistence", cardId: "demo-round-1", kind: "probe", status: "done", at: AT, endedAt: AT, ruleId: null, count: null, step: null, of: null, probeId: "probe.persistence", sectionKey: null, outcome: "changed", modelLine: "A new start-up item is the pair worth checking." };
-    const { container } = mount(started, false, { "demo-round-1": [row], [opened.live as string]: [] }, "ChatGPT, not verified");
+    const { container } = mount(started, false, { "demo-round-1": [row], [opened.live as string]: [] }, true);
     const round = container.querySelector('.chat-app[data-label="round"]') as HTMLElement;
     expect(round.querySelectorAll('li.chat-activity-row[data-activity="probe"]')).toHaveLength(1);
-    expect(round.querySelector("p.guided-model-line .guided-model-badge")?.textContent).toBe("ChatGPT, not verified");
+    expect(round.querySelector("p.guided-model-line")?.textContent).toBe(row.modelLine);
+    expect(round.querySelector(".guided-model-badge")).toBeNull();
     expect(container.querySelectorAll(".chat-card .chat-activity-row")).toHaveLength(0);
     expect(container.querySelectorAll(".chat-card p.guided-model-line")).toHaveLength(0);
     const exchanges = exchangesOf(started.messages);

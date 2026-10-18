@@ -314,7 +314,7 @@ export const PROVIDER_PLANS: Readonly<Record<ConnectProvider, string>> = {
   claude_plan: "Pro or Max",
 };
 
-/** Under every AI text. Every provider is named and nothing is verified. */
+/** Read only by the fishy experts' Details line; no model block carries a badge since 2026-10-18. */
 export const AI_BADGES: Readonly<Record<ExplainerProvider, string>> = {
   apple: "Written on this Mac by Apple Intelligence. Not verified.",
   chatgpt: "Written by ChatGPT. Not verified.",
@@ -322,10 +322,6 @@ export const AI_BADGES: Readonly<Record<ExplainerProvider, string>> = {
   claude: "Written by Claude. Not verified.",
   ollama: "Written by a local model. Not verified.",
 };
-
-export function aiBadge(provider: ExplainerProvider): string {
-  return AI_BADGES[provider];
-}
 
 /** The expert sidebar row that opens the chat in the guided shell; the chat's own strings are CHAT in guided/copy.ts. */
 export const CHAT_LABEL = "Chat";

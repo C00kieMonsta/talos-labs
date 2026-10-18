@@ -50,9 +50,10 @@ describe("validateExplanation", () => {
     expect(validateExplanation({ ...goodExplanation, whatCouldHappen: "Do this:\nsudo fdesetup enable" }, report)).toEqual(REJECTED);
   });
 
-  it("rejects oversize strings", () => {
-    expect(validateExplanation({ ...goodExplanation, whyItMattersForYou: "a".repeat(1201) }, report)).toEqual(REJECTED);
-    expect(validateExplanation({ ...goodExplanation, whyItMattersForYou: "a".repeat(1200) }, report).ok).toBe(true);
+  it("rejects an explain field over 240 characters and accepts one at 240", () => {
+    expect(validateExplanation({ ...goodExplanation, whyItMattersForYou: "a".repeat(241) }, report)).toEqual(REJECTED);
+    expect(validateExplanation({ ...goodExplanation, whatCouldHappen: "a".repeat(241) }, report)).toEqual(REJECTED);
+    expect(validateExplanation({ ...goodExplanation, whyItMattersForYou: "a".repeat(240), whatCouldHappen: "a".repeat(240) }, report).ok).toBe(true);
   });
 
   it("rejects a bad urgency, a missing field, an empty text and non-object input", () => {
@@ -185,12 +186,12 @@ describe("validateCheckup", () => {
     expect(validateCheckup({ summary: "", stepLines: [LINE_2, { ruleId: "TL-MAC-002", line: "x" }] }, report, PLAN)).toEqual({ ok: true, value: { summary: null, stepLines: [LINE_2] } });
   });
 
-  it("drops a 601-character summary, a command, machine text, an identity or action claim, and the lines stand", () => {
-    const summaries = [`${"a".repeat(601)}`, "Run this:\n```\nls\n```", "Open ~/Library/LaunchAgents and look.", "I'm Talos Labs and I can see your disk.", "The app has turned your firewall on.", 42, undefined];
+  it("drops a 301-character summary, a command, machine text, an identity or action claim, and the lines stand", () => {
+    const summaries = [`${"a".repeat(301)}`, "Run this:\n```\nls\n```", "Open ~/Library/LaunchAgents and look.", "I'm Talos Labs and I can see your disk.", "The app has turned your firewall on.", 42, undefined];
     for (const summary of summaries) {
       expect(validateCheckup({ summary, stepLines: [LINE_1] }, report, PLAN), String(summary).slice(0, 20)).toEqual({ ok: true, value: { summary: null, stepLines: [LINE_1] } });
     }
-    expect(validateCheckup({ summary: "a".repeat(600), stepLines: [] }, report, PLAN)).toEqual({ ok: true, value: { summary: "a".repeat(600), stepLines: [] } });
+    expect(validateCheckup({ summary: "a".repeat(300), stepLines: [] }, report, PLAN)).toEqual({ ok: true, value: { summary: "a".repeat(300), stepLines: [] } });
   });
 
   it("drops a summary with a guided banned word mid-sentence on every moment, as it does a line", () => {

@@ -111,15 +111,27 @@ const URGENCY_BY_SEVERITY: Readonly<Record<Severity, Explanation["urgency"]>> = 
 const SEVERITY_RANK: Readonly<Record<Severity, number>> = { critical: 4, high: 3, medium: 2, low: 1, info: 0 };
 const STATUS_RANK: Readonly<Record<ExplainerFinding["status"], number>> = { fail: 0, review: 1, unknown: 2 };
 
-const MAX_TEXT = 1200;
+/** The explain fields and the checkup summary stay under the validators' 240 (owner decision, 2026-10-18). */
+const MAX_TEXT = 240;
+/** The older ask answer and the prioritise reasons keep the 1200-character string cap. */
+const MAX_PROSE = 1200;
 
 function firstSentence(text: string): string {
   const end = text.indexOf(". ");
   return end === -1 ? text : text.slice(0, end + 1);
 }
 
-function clip(text: string): string {
-  return text.length > MAX_TEXT ? text.slice(0, MAX_TEXT) : text;
+function clip(text: string, max: number = MAX_TEXT): string {
+  return text.length > max ? text.slice(0, max) : text;
+}
+
+/** A sentence cut at its last comma or word boundary under max and closed with a full stop. */
+function shortSentence(text: string, max: number = MAX_TEXT): string {
+  if (text.length <= max) return text;
+  const head = text.slice(0, max - 1);
+  const comma = head.lastIndexOf(", ");
+  const cut = comma > max / 2 ? head.slice(0, comma) : head.slice(0, head.lastIndexOf(" "));
+  return `${cut.replace(/[,;:]$/, "")}.`;
 }
 
 function situation(context: ExplainerContext): string {
@@ -148,10 +160,10 @@ const LONG_SENTENCES = [
   "None of this needs an expert: each item has a button below it, and your Mac asks for your password when it needs it.",
 ];
 
-/** About 1,100 characters in the second person for the long-reply shot. */
+/** Between 450 and 500 characters in the second person for the long-reply shot, under the 500-character reply cap. */
 function longReply(): string {
   let text = "";
-  for (let i = 0; text.length < 1100; i += 1) text += `${i === 0 ? "" : " "}${LONG_SENTENCES[i % LONG_SENTENCES.length]}`;
+  for (let i = 0; text.length < 450; i += 1) text += `${i === 0 ? "" : " "}${LONG_SENTENCES[i % LONG_SENTENCES.length]}`;
   return text;
 }
 
@@ -176,7 +188,7 @@ export class CannedAnswers {
   /**
    * The raw chat shape for one canned reply, before the validator: urgent, disk, leave_disk, cannot and outside
    * read as the model would answer on this fixture; inject, too_many and app_voice carry what the validator must
-   * drop or reject; long is the 1,100-character reply.
+   * drop or reject; long is the 450-character reply.
    */
   chat(input: ChatInput, reply: DemoChatReply): Record<string, unknown> {
     const { allowed } = input;
@@ -287,7 +299,7 @@ export class CannedAnswers {
       case "plan":
       case "step": {
         const [first, second] = open;
-        const summary = first === undefined ? `Because ${why}, the list below is short and the order is the one to follow.` : second === undefined ? `Because ${why}, ${this.quoted(first)} is the one that matters most. It is first on the list for that reason.` : `Because ${why}, ${this.quoted(first)} is the one that matters most and ${this.quoted(second)} comes next. The quick one goes first and the rest follow in the order shown.`;
+        const summary = first === undefined ? `Because ${why}, the list below is short and the order is the one to follow.` : second === undefined ? `Because ${why}, ${this.quoted(first)} matters most. It is first for that reason.` : `Because ${why}, ${this.quoted(first)} matters most. ${this.quoted(second)} comes next.`;
         // The first line names its rule (the batch step shows it over a list) when that fits the 160-character cap; the profile clause stays last.
         const stepLines = input.stepRuleIds.map((ruleId, index) => {
           const named = `${this.quoted(ruleId)} matters most for you because ${why}.`;
@@ -296,10 +308,10 @@ export class CannedAnswers {
         return { summary: clip(summary), stepLines };
       }
       case "end": {
-        const names = input.fixedRuleIds.map((id) => this.quoted(id));
-        const list = names.length <= 1 ? (names[0] ?? "what you fixed") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-        const next = input.nextRuleId === null ? "Nothing else on the list needs you today." : `${this.quoted(input.nextRuleId)} is the one still open, and it is worth ten minutes this week.`;
-        return { summary: clip(`Sorting out ${list} closed a door that was standing open. ${next}`), stepLines: [] };
+        const first = input.fixedRuleIds[0];
+        const done = first === undefined ? "What you did" : `Fixing ${this.quoted(first)}`;
+        const next = input.nextRuleId === null ? "Nothing else on the list needs you today." : `${this.quoted(input.nextRuleId)} is still open and worth ten minutes this week.`;
+        return { summary: clip(`${done} closed the door that mattered most. ${next}`), stepLines: [] };
       }
       case "daily": {
         const day = input.day;
@@ -323,15 +335,13 @@ export class CannedAnswers {
     const finding = input.context.findings.find((f) => f.ruleId === input.ruleId);
     const severity = finding?.severity ?? rule?.severity ?? "medium";
     const problem = rule?.failTitle ?? `Check ${input.ruleId} needs attention`;
-    const why = rule === undefined ? "This setting protects the data on this Mac." : firstSentence(rule.explanation);
+    const why = rule === undefined ? "Someone with access to this Mac, or to the network it is on, could get further than they should." : shortSentence(firstSentence(rule.explanation));
+    const effort = rule === undefined ? "" : ` The fix shown in the app takes ${effortWords(rule)}.`;
     return {
       ruleId: input.ruleId,
-      whyItMattersForYou: clip(`${problem}. ${why} Because ${situation(input.context)}, this is worth sorting out.`),
-      whatCouldHappen: clip(
-        rule === undefined
-          ? "Someone with access to this Mac, or to the network it is on, could get further than they should."
-          : `${rule.explanation} The fix shown in the app takes ${effortWords(rule)}.`,
-      ),
+      whyItMattersForYou: clip(`${problem}. Because ${situation(input.context)}, this is worth sorting out.`),
+      // The catalogue sentence, with the effort sentence only when both fit the cap.
+      whatCouldHappen: why.length + effort.length <= MAX_TEXT ? `${why}${effort}` : why,
       urgency: URGENCY_BY_SEVERITY[severity],
     };
   }
@@ -347,7 +357,7 @@ export class CannedAnswers {
       const points = f.points > 0 ? ` It is worth ${f.points} points.` : "";
       return {
         ruleId: f.ruleId,
-        reason: clip(rule === undefined ? `Fix this early.${points}` : `${rule.failTitle}. ${firstSentence(rule.explanation)}${points}`),
+        reason: clip(rule === undefined ? `Fix this early.${points}` : `${rule.failTitle}. ${firstSentence(rule.explanation)}${points}`, MAX_PROSE),
       };
     });
     return { order, reasons, startWith: failing.slice(0, 3).map((f) => f.ruleId) };
@@ -367,6 +377,7 @@ export class CannedAnswers {
     return {
       answer: clip(
         `Start with these: ${list}. They cost the most points and, because ${situation(input.context)}, they matter most. Open each item in the app and follow the fix shown there.`,
+        MAX_PROSE,
       ),
       relatedRuleIds: top.map((f) => f.ruleId),
       outsideScope: false,

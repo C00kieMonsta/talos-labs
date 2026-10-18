@@ -2,7 +2,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { cleanup, render } from "@testing-library/react";
-import { aiBadge } from "../app/labels";
 import { CHAT } from "../guided/copy";
 import { ChatModel } from "./ChatModel";
 import type { ChatMessage } from "./state";
@@ -43,15 +42,18 @@ describe("ChatModel", () => {
     expect(view.badge).toBeNull();
   });
 
-  it("the first partial removes both lines and draws the badge with the caret still at the end", () => {
+  it("the first partial removes both lines, draws no badge, and keeps the caret at the end; the block names the provider in data-provider", () => {
     const view = draw(model({ text: "The disk" }));
     expect(view.caret).not.toBeNull();
     expect(view.writing).toBeNull();
     expect(view.stillWaiting).toBeNull();
-    expect(view.badge?.textContent).toBe(aiBadge("chatgpt"));
+    expect(view.badge).toBeNull();
     const done = draw(model({ text: "The disk matters.", streaming: false }));
     expect(done.caret).toBeNull();
-    expect(done.badge).not.toBeNull();
+    expect(done.badge).toBeNull();
+    const { container } = render(createElement(ChatModel, { message: model({ text: "The disk matters.", streaming: false, provider: "apple" }) }));
+    expect(container.querySelector(".guided-model")?.getAttribute("data-provider")).toBe("apple");
+    expect(container.textContent).toBe("The disk matters.");
   });
 
   it("the still-waiting line names the provider and never sits beside text", () => {

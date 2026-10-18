@@ -51,16 +51,19 @@ export function buildSystemPrompt(catalog: RuleCatalog): string {
 /** The one sentence the explain, prioritise and ask prompts add for a finding the person chose to leave. */
 export const ACCEPTED_SENTENCE = "A finding marked accepted is one the reader knows about and chose to leave. Never tell them to fix it; mention it only when asked.";
 
-/** The frozen prompt plus the accepted block; the explainer adapters send this one, the watch keeps buildSystemPrompt. */
+/** The explain task's length rule (owner decision, 2026-10-18); the chat and the watch have their own. */
+export const EXPLAIN_SENTENCE = "For the explain task: whyItMattersForYou and whatCouldHappen are each at most two short sentences, at most 240 characters, unless the reader asked for more.";
+
+/** The frozen prompt plus the accepted and length blocks; the explainer adapters send this one, the watch keeps buildSystemPrompt. */
 export function buildExplainerSystemPrompt(catalog: RuleCatalog): string {
-  return `${buildSystemPrompt(catalog)}\n\n6. Accepted\n${ACCEPTED_SENTENCE}`;
+  return `${buildSystemPrompt(catalog)}\n\n6. Accepted\n${ACCEPTED_SENTENCE}\n\n7. Length\n${EXPLAIN_SENTENCE}`;
 }
 
 /** The checkup task's sentences (DESIGN-AI-PRESENCE section 6, DESIGN-DAILY section 4); remote.ts joins them into its block. */
 export const CHECKUP_SENTENCES: readonly string[] = [
   "For the checkup task: the app has already chosen the order; comment on it, never propose a different one, and never write what to click.",
   "Write to the reader in the second person. Never write as the app or as Talos Labs and never say that you or the app changed anything.",
-  "Use the plain names. summary is two short sentences for this reader, at most 600 characters.",
+  "Use the plain names. summary is at most two short sentences for this reader, at most 240 characters.",
   "stepLines is one reason sentence per id in stepRuleIds, in the same order, at most 160 characters each, or an empty list when stepRuleIds is empty.",
   "For moment daily: the app has already said what changed and what the numbers are; never repeat a number, a count or a day. Say what this day means for this person in one or two sentences, in the second person, and name at most one thing still open by its plain name. Never say the Mac is safe, protected, secure, clean or fine.",
 ];

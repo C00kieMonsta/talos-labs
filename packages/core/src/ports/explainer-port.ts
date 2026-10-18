@@ -102,6 +102,8 @@ export const EXPLAINER_LIMITS = {
   maxQuestionChars: 2000,
   maxHistoryTurns: 10,
   maxOutputStringChars: 1200,
+  /** The two explain fields, at most two short sentences each (owner decision, 2026-10-18). */
+  maxExplainFieldChars: 240,
   maxOutputListItems: 10,
 } as const;
 
@@ -184,11 +186,12 @@ export interface Checkup {
 }
 
 export const CHECKUP_LIMITS = {
-  maxSummaryChars: 600,
+  /** The prompts ask for 240; the validator keeps the Swift guide's 300 so no on-device summary is dropped. */
+  maxSummaryChars: 300,
   maxStepLineChars: 160,
   maxStepLines: 10,
   maxStepRuleIds: 10,
-  /** The Swift guide on summary; the TS validator keeps 600. */
+  /** The Swift guide on summary (sidecar Outputs.swift). */
   onDeviceSummaryChars: 300,
   /** Request maxTokens on the remote providers; Rust's MAX_TOKENS covers On this Mac. */
   maxOutputTokens: 600,

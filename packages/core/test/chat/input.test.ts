@@ -14,7 +14,7 @@ describe("CHAT_LIMITS", () => {
   it("pins the eleven caps of DESIGN-CHAT section 6", () => {
     expect(CHAT_LIMITS).toEqual({
       maxQuestionChars: 500,
-      maxReplyChars: 1200,
+      maxReplyChars: 500,
       maxIntents: 3,
       maxRelated: 3,
       maxChips: 4,

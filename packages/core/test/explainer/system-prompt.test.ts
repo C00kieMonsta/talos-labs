@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CHECKUP_INSTRUCTIONS_BLOCK, buildCheckupInstructions, buildWatchInstructions, plainNamesBlock } from "../../src/explainer/remote";
-import { ACCEPTED_SENTENCE, CHECKUP_SENTENCES, buildExplainerSystemPrompt, buildSystemPrompt } from "../../src/explainer/system-prompt";
+import { ACCEPTED_SENTENCE, CHECKUP_SENTENCES, EXPLAIN_SENTENCE, buildExplainerSystemPrompt, buildSystemPrompt } from "../../src/explainer/system-prompt";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
 
 describe("buildSystemPrompt", () => {
@@ -45,10 +45,13 @@ describe("buildExplainerSystemPrompt", () => {
   it("is the frozen prompt plus one accepted block; the frozen prompt and the watch text stay without it", () => {
     expect(ACCEPTED_SENTENCE).toBe("A finding marked accepted is one the reader knows about and chose to leave. Never tell them to fix it; mention it only when asked.");
     const prompt = buildExplainerSystemPrompt(MACOS_CATALOG);
-    expect(prompt).toBe(`${buildSystemPrompt(MACOS_CATALOG)}\n\n6. Accepted\n${ACCEPTED_SENTENCE}`);
+    expect(prompt).toBe(`${buildSystemPrompt(MACOS_CATALOG)}\n\n6. Accepted\n${ACCEPTED_SENTENCE}\n\n7. Length\n${EXPLAIN_SENTENCE}`);
+    expect(EXPLAIN_SENTENCE).toBe("For the explain task: whyItMattersForYou and whatCouldHappen are each at most two short sentences, at most 240 characters, unless the reader asked for more.");
     expect(prompt).toContain(ACCEPTED_SENTENCE);
     expect(buildSystemPrompt(MACOS_CATALOG)).not.toContain(ACCEPTED_SENTENCE);
     expect(buildSystemPrompt(MACOS_CATALOG)).not.toContain("6. Accepted");
+    expect(buildSystemPrompt(MACOS_CATALOG)).not.toContain("7. Length");
+    expect(buildWatchInstructions()).not.toContain(EXPLAIN_SENTENCE);
     expect(buildWatchInstructions()).not.toContain(ACCEPTED_SENTENCE);
     expect(prompt).not.toContain("\u2014");
   });

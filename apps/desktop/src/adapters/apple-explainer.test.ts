@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEV_MACHINE, MACOS_CATALOG, buildOnDeviceChatInstructions, buildOnDeviceCheckupInstructions, buildOnDevicePrompt, evaluate, toExplainerContext } from "@talos/core";
+import { DEV_MACHINE, MACOS_CATALOG, buildOnDeviceChatInstructions, buildOnDeviceCheckupInstructions, buildOnDeviceExplainInstructions, buildOnDeviceInstructions, buildOnDevicePrompt, evaluate, toExplainerContext } from "@talos/core";
 import type { ChatResult, CheckupInput, Explanation } from "@talos/core";
 import { DEFAULT_SETTINGS } from "../settings";
 import { AppleExplainerAdapter, mapAiError, snapshotHasCommandText } from "./apple-explainer";
@@ -134,7 +134,8 @@ describe("AppleExplainerAdapter", () => {
     expect(partials).toEqual([{ whyItMattersForYou: "Your disk" }, { whyItMattersForYou: "Your disk holds your photos.", whatCouldHappen: "A thief" }]);
     const request = (b.invoke.mock.calls.find((c) => c[0] === "ai_generate")?.[1] as { request: Record<string, unknown> }).request;
     expect(request["task"]).toBe("explain");
-    expect(typeof request["instructions"]).toBe("string");
+    expect(request["instructions"]).toBe(buildOnDeviceExplainInstructions());
+    expect(request["instructions"]).not.toBe(buildOnDeviceInstructions());
     expect(String(request["prompt"])).toContain("TL-MAC-001");
     expect(String(request["id"])).toMatch(/^[a-z0-9]{1,16}$/);
   });

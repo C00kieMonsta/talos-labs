@@ -291,14 +291,12 @@ describe("ExplainPanel, explaining", () => {
     expect(document.querySelector(".guided-explain-badge")).toBeNull();
   });
 
-  it.each(["apple", "chatgpt", "claude_plan", "claude", "ollama"] as const)("shows the ready text with the %s badge", (provider) => {
+  it.each(["apple", "chatgpt", "claude_plan", "claude", "ollama"] as const)("shows the ready text with no badge for %s", (provider) => {
     renderPanel({ provider, explain: { kind: "ready", byRule: { [RULE]: EXPLANATION }, order: null, priority: null } });
     open();
     expect(body()).toContain(EXPLANATION.whyItMattersForYou);
-    const badge = document.querySelector(".guided-explain-badge");
-    expect(badge?.textContent).toBe(EXPLAIN.badge[provider]);
-    expect(badge?.className).toBe("guided-meta guided-explain-badge");
-    expect(badge?.textContent).toContain("Not verified.");
+    expect(document.querySelector(".guided-explain-badge")).toBeNull();
+    expect(document.body.textContent).not.toContain("Not verified");
   });
 
   it("keeps the others list for the batch panel and switches the target", () => {

@@ -268,6 +268,20 @@ The harness runs against the demo bundle, where `DemoFixPort` fakes rechecks. Un
 
 Assertions on every shot with a word: the icon and the word are both present, `span.daily-word` carries no digit, and the word line never matches `/\d+, (Good|Fair|Poor|At risk)/` (the score has its own line). Plan shots go through `guidedTitle` then `assertGuidedScreen` (the line is not a `.guided-link`); the week screen has no `.button-primary` and at most one `.guided-link`. No watch window shot changes.
 
+### Wide windows
+
+Iteration 5 (the owner's "not responsive at full width"). One shot per walk at 1512x900, light only, with its own `Shot.size`; each visit sets the viewport itself, reaches several screens, and the walk restores `SIZES[0]` afterwards. All five go through one module-level `assertWide(page, width, kind)`, read after the spiral's finite drift has ended and `settle()`.
+
+| Shot | Walk | Screens | Rule |
+|---|---|---|---|
+| `expert-wide` | `walk` | Findings, the firewall finding, Settings, then the Overview at 1512 and again at 1800x1000 | `kind: "expert"`: `.screen` starts at `aside.sidebar`'s right edge and ends at the window's (2 px); `.expert-head` ends at the window's edge (Rescan at the far right); the inner box (`.expert-grid`, `.findings-layout` or the first `.settings-section`) fills `.screen` minus its padding (2 px); on a finding every `.detail > .card`, `.ai-card-host` and `.accept-strip` starts at the padding and is at most `--expert-measure` (820 px) wide; no sideways overflow on `.content` or the document |
+| `guided-wide` | `walkGuided` | welcome, plan, the firewall step, the all-done end and the partial end at 1512, the two ends again at 1800x1000 | `kind: "guided"`: `main.guided`'s left edge equals `(width − box.width) / 2` within 2 px; `.content.scrollWidth` at most `clientWidth + 1`; `document.scrollWidth` at most the width |
+| `coverage-wide` | `walkWatch` | What I watch (`coverage=unsigned`) | `kind: "guided"` |
+| `chat-wide` | `walkChat` | the chat opening, the plan, the opening again | `kind: "chat"`: the guided rule, and `.chat-foot` and `.chat-composer` share `main.guided`'s x and width within 1 px |
+| `daily-wide` | `walkDaily` | the week screen (`daily=fix`) | `kind: "guided"` |
+
+The guided lane needed no CSS: `guided.css` centres the 560 px column with `width: min(var(--guided-width), 100%); margin: 0 auto` and the spiral band is its own overflow clip. The expert lane dropped three caps and one head cap (`screens.css` wide region: `.expert-grid` and `.findings-layout` `max-width: none`, `.detail { --expert-measure: 820px }` on its cards and the accept strip; `components.css` `.expert-head` without its 870 px cap). The 1100x760 finding-detail and accept-strip baselines widen from 700 to 820 px; the Overview and Findings at 900 and 1100 do not move.
+
 ## Accessibility
 
 ```sh

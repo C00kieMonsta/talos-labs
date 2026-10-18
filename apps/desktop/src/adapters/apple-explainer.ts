@@ -4,6 +4,7 @@ import {
   MACOS_CATALOG,
   buildOnDeviceChatInstructions,
   buildOnDeviceCheckupInstructions,
+  buildOnDeviceExplainInstructions,
   buildOnDeviceInstructions,
   buildOnDevicePrompt,
   clampChatHistory,
@@ -256,7 +257,7 @@ export class AppleExplainerAdapter implements ExplainerPort {
           if (signal?.aborted) return onAbort();
           // The chat travels as the ask task with its own instructions; Rust and the sidecar know no chat task.
           const wireTask = task === "chat" ? "ask" : task;
-          const instructions = task === "chat" ? buildOnDeviceChatInstructions() : task === "checkup" ? buildOnDeviceCheckupInstructions() : buildOnDeviceInstructions();
+          const instructions = task === "chat" ? buildOnDeviceChatInstructions() : task === "checkup" ? buildOnDeviceCheckupInstructions() : task === "explain" ? buildOnDeviceExplainInstructions() : buildOnDeviceInstructions();
           const request = { id, task: wireTask, instructions, prompt: built.text };
           return this.invoke("ai_generate", { request }).catch((error: unknown) => {
             finish({ ok: false, reason: typeof error === "string" ? mapAiError(error) : "unknown" });

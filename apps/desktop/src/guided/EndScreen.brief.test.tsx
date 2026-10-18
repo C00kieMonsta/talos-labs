@@ -6,7 +6,6 @@ import type { Checkup, GuidedPlan, RuleId, ScanReport } from "@talos/core";
 import { DEV_MACHINE, MACOS_CATALOG, evaluate } from "@talos/core";
 import { AppContext } from "../app/context";
 import type { AppContextValue } from "../app/context";
-import { AI_BADGES } from "../app/labels";
 import { fakeAdapters, fakeContextValue } from "../app/testing";
 import { EMPTY_BRIEF } from "../scan/machine";
 import type { BriefSlot } from "../scan/machine";
@@ -73,12 +72,13 @@ describe("EndScreen: the close", () => {
     expect(unread.scan.brief).not.toHaveBeenCalled();
   });
 
-  it("draws the block under the next card and before the groups, with the badge, when the slot holds this fixed list", () => {
+  it("draws the block under the next card and before the groups, without a badge, when the slot holds this fixed list", () => {
     const fixed: RuleId[] = ["TL-MAC-002"];
     const { container } = render(tree(valueWith(endSlot(fixed)), plan({ later: ["TL-MAC-001"], locked: ["TL-MAC-003"] }), fixed));
     const block = container.querySelector(".guided-summary div.guided-model.guided-end-brief") as HTMLElement;
     expect(block.querySelector(".model-text p")?.textContent).toBe(CHECKUP.summary);
-    expect(block.querySelector("p.chat-badge")?.textContent).toBe(AI_BADGES.chatgpt);
+    expect(block.querySelector("p.chat-badge")).toBeNull();
+    expect(block?.getAttribute("data-provider")).toBe("chatgpt");
     const card = container.querySelector(".guided-next-card") as HTMLElement;
     const group = container.querySelector(".guided-end-group:not(.guided-next)") as HTMLElement;
     expect(card.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

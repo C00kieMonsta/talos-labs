@@ -54,10 +54,10 @@ describe("ChatApp: the round and the closer", () => {
   const probe = (id: string, status: ActivityEvent["status"], outcome: ActivityEvent["outcome"], modelLine: string | null = null): ActivityEvent => ({ id: `r1:${id}`, cardId: "r1", kind: "probe", status, at: AT, endedAt: status === "running" ? null : AT, ruleId: null, count: null, step: null, of: null, probeId: id as ActivityEvent["probeId"], sectionKey: null, outcome, modelLine });
   const started = reduce(run([openedAction(planFor(true))]), { type: "round_started", at: AT, roundId: "r1", signalId: ACT_ITEM.signalId, ruleId: null, waiting: true });
   const roundMessage = (state = started) => state.messages.find((m): m is App => m.kind === "app" && m.label === "round")!;
-  const drawRound = (message: App, activity: readonly ActivityEvent[], badge: string | null) => render(createElement(ChatApp, { message, activity, badge })).container.querySelector(".chat-app") as HTMLElement;
+  const drawRound = (message: App, activity: readonly ActivityEvent[], modelLines: boolean) => render(createElement(ChatApp, { message, activity, modelLines })).container.querySelector(".chat-app") as HTMLElement;
 
-  it("draws the wait line with no rows while queued, then the lead with rows, the model line only under the row that has one and only with a badge, the state line last, and no control", () => {
-    const empty = drawRound(roundMessage(), [], "ChatGPT, not verified");
+  it("draws the wait line with no rows while queued, then the lead with rows, the model line only under the row that has one and only with a judge, the state line last, and no control", () => {
+    const empty = drawRound(roundMessage(), [], true);
     expect(empty.getAttribute("data-label")).toBe("round");
     expect(empty.querySelector("h2.chat-headline")?.textContent).toBe(ACTIVITY.chips.lookInto);
     expect(empty.querySelector("p.chat-app-body")?.textContent).toBe(ACTIVITY.investigate.wait);
@@ -65,7 +65,7 @@ describe("ChatApp: the round and the closer", () => {
     expect(empty.querySelector(".chat-round-state")).toBeNull();
     cleanup();
     const rows = [probe("probe.persistence", "done", "changed", "A new start-up item is the pair worth checking."), probe("probe.listeners", "done", "same"), probe("probe.scheduled_jobs", "failed", "unavailable")];
-    const live = drawRound(roundMessage(), rows, "ChatGPT, not verified");
+    const live = drawRound(roundMessage(), rows, true);
     expect(live.querySelector("p.chat-app-body")?.textContent).toBe(ACTIVITY.investigate.lead);
     const items = live.querySelectorAll('ul.chat-activity[role="list"] > li.chat-activity-row[data-activity="probe"]');
     expect(items).toHaveLength(3);
@@ -73,14 +73,15 @@ describe("ChatApp: the round and the closer", () => {
     const lines = live.querySelectorAll("p.guided-model-line");
     expect(lines).toHaveLength(1);
     expect(lines[0]?.parentElement).toBe(items[0]);
-    expect(lines[0]?.querySelector("span.guided-model-badge")?.textContent).toBe("ChatGPT, not verified");
+    expect(lines[0]?.querySelector("span.guided-model-badge")).toBeNull();
+    expect(lines[0]?.textContent).toBe("A new start-up item is the pair worth checking.");
     expect(live.querySelector(".chat-round-state")).toBeNull();
     expect(live.querySelectorAll(".button-primary, .guided-link, button.chat-chip, [aria-live], [role='status']")).toHaveLength(0);
     cleanup();
-    expect(drawRound(roundMessage(), rows, null).querySelector("p.guided-model-line")).toBeNull();
+    expect(drawRound(roundMessage(), rows, false).querySelector("p.guided-model-line")).toBeNull();
     cleanup();
     const rated = reduce(started, { type: "round_rated", at: AT, roundId: "r1", line: ACTIVITY.investigate.calm, card: null });
-    const done = drawRound(roundMessage(rated), rows, "ChatGPT, not verified");
+    const done = drawRound(roundMessage(rated), rows, true);
     expect(done.querySelector("p.chat-app-body.chat-round-state")?.textContent).toBe(ACTIVITY.investigate.calm);
     expect(done.lastElementChild?.classList.contains("chat-round-state")).toBe(true);
     expect(done.querySelector("p.chat-app-body")?.textContent).toBe(ACTIVITY.investigate.lead);

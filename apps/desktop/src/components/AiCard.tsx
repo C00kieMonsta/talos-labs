@@ -6,7 +6,7 @@ import type { ExplainState, ExplainTarget } from "../scan/machine";
 import { REPROBE_MODEL_MS, REPROBE_SETTINGS_MS, limitReprobeMs } from "../scan/useAiAvailability";
 import { CONNECT_POLL_MS, useConnect } from "../scan/ai-connect";
 import { ICONS } from "../app/icons";
-import { AI_ACTIONS, AI_OPEN_APPLE_SETTINGS, AI_UNAVAILABLE_COPY, EXPLAINER_FAILURE_LABELS, aiBadge, providerLines } from "../app/labels";
+import { AI_ACTIONS, AI_OPEN_APPLE_SETTINGS, AI_UNAVAILABLE_COPY, EXPLAINER_FAILURE_LABELS, providerLines } from "../app/labels";
 import type { AppleAiState } from "../app/labels";
 import type { ExplainerProvider } from "../settings";
 import { Icon } from "./Icon";
@@ -216,7 +216,6 @@ export function AiCard({
         </div>
       )}
       {body}
-      {state.kind === "ready" && <p className="ai-card-foot">{aiBadge(provider)}</p>}
     </section>
   );
 }

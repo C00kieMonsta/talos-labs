@@ -21,7 +21,7 @@ describe("chipsFor", () => {
     expect(labels(opened, { ...FACTS, fixable: false, anyUndone: false })).toEqual([CHAT.chips.showList, CHAT.chips.checkAgain]);
   });
 
-  it("What is urgent? and What should I do first? never both appear, and never more than four chips of 25 characters", () => {
+  it("What is urgent? and Where do I start? never both appear, and never more than four chips of 25 characters", () => {
     for (const urgentOrHigh of [true, false]) {
       for (const urgentLive of [true, false]) {
         const chips = chipsFor(opened, { ...FACTS, urgentOrHigh, urgentLive });
@@ -101,7 +101,7 @@ describe("chipsFor: the agent rows", () => {
     return [opened, started, fixed, snoozed, whatIf, end, noticed];
   };
 
-  it("after Do this later: Ask me again tomorrow, What if I leave it?, What's next?, the list, also when the next card was promoted", () => {
+  it("after Do this later: Ask again tomorrow, What if I leave it?, What's next?, the list, also when the next card was promoted", () => {
     const listed = reduce(opened, { type: "app_answered", at: AT, answer: { headline: null, body: null, label: "answer", cards: [seedForStep(stepById(PLAN, "show:TL-MAC-001")), seedForStep(stepById(PLAN, "show:TL-MAC-026"))] } });
     const snoozed = reduce(listed, { type: "card_result", at: AT, cardId: listed.live as string, outcome: "snoozed", line: "OK.", rows: [] });
     expect(snoozed.live).not.toBe(listed.live);
@@ -139,7 +139,7 @@ describe("chipsFor: the agent rows", () => {
   });
 
   /* Chat side (2026-10-18): the watch, round and closer contexts of 2j. */
-  it("after a watch look or act message: Look into this, Watch closer for an hour, What's next?, the list; a false fact drops its chip and the next moves up", () => {
+  it("after a watch look or act message: Look into this, Watch closer, What's next?, the list; a false fact drops its chip and the next moves up", () => {
     const WATCH: ChipFacts = { ...FACTS, ruleCard: false, lookInto: true, closer: true };
     const noticed = reduce(opened, { type: "watch_noticed", at: AT, item: ACT_ITEM, changedAt: null });
     expect(labels(noticed, WATCH)).toEqual([ACTIVITY.chips.lookInto, ACTIVITY.chips.watchCloser, CHAT.chips.whatsNext, CHAT.chips.showList]);

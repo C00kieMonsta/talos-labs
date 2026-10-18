@@ -40,15 +40,15 @@ export interface OnDeviceExtra {
 }
 
 /** The one sentence the chat adds for the on-device model; the base and the accepted sentence stay frozen. */
-export const ON_DEVICE_CHAT_SENTENCE = "Answer in plain words, in short paragraphs of at most three sentences with a blank line between them; you may speak as yourself but you are not the app, so call it the app; never say that anything was changed: the app shows the buttons and the reader decides; answer a greeting with one friendly sentence and what you can help with, and leave relatedRuleIds empty for a greeting or small talk.";
+export const ON_DEVICE_CHAT_SENTENCE = "Answer in plain words, in at most two short sentences unless asked for more; you may speak as yourself but you are not the app, so call it the app; never say that anything was changed: the app shows the buttons and the reader decides; answer a greeting with one friendly sentence and what you can help with, and leave relatedRuleIds empty for a greeting or small talk.";
 
 /** The instructions for the on-device chat: the explainer instructions plus the chat sentence. */
 export function buildOnDeviceChatInstructions(): string {
   return `${buildOnDeviceInstructions()} ${ON_DEVICE_CHAT_SENTENCE}`;
 }
 
-/** The checkup's one sentence for the on-device model: the Swift guide caps summary at 300 characters and the output has no stepLines. */
-export const ON_DEVICE_CHECKUP_SENTENCE = "For the checkup task, write to the reader as you, never as the app, and use the plain names: the app has already chosen the order, so comment on it, never propose another and never say what to click; summary is two short sentences of at most 300 characters; for moment daily never repeat a number, a count or a day, and never say the Mac is safe, protected, secure, clean or fine.";
+/** The checkup's one sentence for the on-device model: the prompt asks for 240 characters under the Swift guide's 300, and the output has no stepLines. */
+export const ON_DEVICE_CHECKUP_SENTENCE = "For the checkup task, write to the reader as you, never as the app, and use the plain names: the app has already chosen the order, so comment on it, never propose another and never say what to click; summary is at most two short sentences of at most 240 characters; for moment daily never repeat a number, a count or a day, and never say the Mac is safe, protected, secure, clean or fine.";
 
 /** The instructions for the on-device checkup: the explainer instructions plus the checkup sentence. */
 export function buildOnDeviceCheckupInstructions(): string {
@@ -69,6 +69,14 @@ export const ON_DEVICE_BASE_INSTRUCTIONS = "You explain the results of a securit
 /** One frozen string: the base text plus the accepted sentence. */
 export function buildOnDeviceInstructions(): string {
   return `${ON_DEVICE_BASE_INSTRUCTIONS} ${ACCEPTED_SENTENCE}`;
+}
+
+/** The explain task's length sentence for the on-device model; the frozen instructions stay as they are for prioritise and ask. */
+export const ON_DEVICE_EXPLAIN_SENTENCE = "For the explain task, whyItMattersForYou and whatCouldHappen are each at most two short sentences of at most 240 characters, unless the reader asked for more.";
+
+/** The instructions for the on-device explain: the explainer instructions plus the explain sentence. */
+export function buildOnDeviceExplainInstructions(): string {
+  return `${buildOnDeviceInstructions()} ${ON_DEVICE_EXPLAIN_SENTENCE}`;
 }
 
 const STATUS_RANK: Readonly<Record<ExplainerFinding["status"], number>> = { fail: 0, review: 1, unknown: 2 };

@@ -509,13 +509,13 @@ describe("useChat: the fixes of the review", () => {
     h.explainer.settle();
   });
 
-  it("ten partials 100 ms apart render ten distinct lengths; the block and caret are there from the send, the badge from the first word", async () => {
+  it("ten partials 100 ms apart render ten distinct lengths; the block and caret are there from the send, never a badge", async () => {
     vi.useFakeTimers();
     const h = harness({ hold: true });
     act(() => h.hook.result.current.controller.send("Why?"));
     const model = () => h.hook.result.current.state.messages.find((m) => m.kind === "model") as Extract<ChatMessage, { kind: "model" }> | undefined;
     const badges = () => render(createElement(ChatModel, { message: model()! })).container.querySelectorAll(".chat-badge").length;
-    // person_sent: the block exists with the caret and no text, no badge yet, and the spiral's writing flag is up.
+    // person_sent: the block exists with the caret and no text, no badge ever, and the spiral's writing flag is up.
     expect(model()).toMatchObject({ text: "", streaming: true });
     expect(badges()).toBe(0);
     expect(h.hook.result.current.busy).toBe(true);
@@ -536,7 +536,7 @@ describe("useChat: the fixes of the review", () => {
       lengths.push(model()?.text.length ?? 0);
     }
     expect(new Set(lengths).size).toBe(10);
-    expect(badges()).toBe(1);
+    expect(badges()).toBe(0);
     expect(model()?.streaming).toBe(true);
     expect(h.hook.result.current.busy).toBe(true);
     h.explainer.settle();
@@ -744,7 +744,7 @@ describe("useChat: the first-paint pass", () => {
     expect(h.explainer.calls).toHaveLength(0);
   });
 
-  it("invariant 2: the block renders the Writing line until the first word or the still-waiting line, then the badge", async () => {
+  it("invariant 2: the block renders the Writing line until the first word or the still-waiting line, never a badge", async () => {
     vi.useFakeTimers();
     const h = harness({ hold: true });
     act(() => h.hook.result.current.controller.send(QUESTION));
@@ -758,7 +758,7 @@ describe("useChat: the first-paint pass", () => {
     });
     expect(view()).toEqual({ caret: 1, writing: null, waiting: CHAT.stillWaiting.chatgpt, badges: 0 });
     act(() => h.explainer.onPartial?.({ reply: "The" }));
-    expect(view()).toEqual({ caret: 1, writing: null, waiting: null, badges: 1 });
+    expect(view()).toEqual({ caret: 1, writing: null, waiting: null, badges: 0 });
     h.explainer.settle();
   });
 });
@@ -1568,7 +1568,7 @@ describe("useChat: the first-paint code lane", () => {
     const text = render(createElement(ChatModel, { message: { ...base, text: "The disk" } })).container;
     expect(text.querySelector(".chat-writing")).toBeNull();
     expect(text.querySelector(".guided-model p.chat-meta")).toBeNull();
-    expect(text.querySelector(".chat-badge")).not.toBeNull();
+    expect(text.querySelector(".chat-badge")).toBeNull();
   });
 });
 

@@ -28,10 +28,10 @@ export function clampHistory(history: readonly Turn[]): readonly Turn[] {
   return history.slice(history.length - EXPLAINER_LIMITS.maxHistoryTurns);
 }
 
-/** DESIGN-CHAT section 4: the chat task's own caps. maxReplyChars restates EXPLAINER_LIMITS.maxOutputStringChars. */
+/** DESIGN-CHAT section 4: the chat task's own caps. maxReplyChars is the owner's short-reply cap of 2026-10-18, enforced by readReply. */
 export const CHAT_LIMITS = {
   maxQuestionChars: 500,
-  maxReplyChars: 1200,
+  maxReplyChars: 500,
   maxIntents: 3,
   maxRelated: 3,
   maxChips: 4,

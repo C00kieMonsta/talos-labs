@@ -374,7 +374,8 @@ describe("turn envelopes", () => {
     expect(CHAT_INSTRUCTIONS_BLOCK).toContain('you are not Talos Labs: call it "the app"');
     expect(CHAT_INSTRUCTIONS_BLOCK).toContain("Never say that you did, will do, are doing, or have changed anything on the Mac");
     expect(CHAT_INSTRUCTIONS_BLOCK).toContain("Answer a greeting with one friendly sentence and then what you can help with.");
-    expect(CHAT_INSTRUCTIONS_BLOCK).toContain("short paragraphs of at most three sentences, with a blank line between paragraphs");
+    expect(CHAT_INSTRUCTIONS_BLOCK).toContain("Answer in at most two short sentences unless the person asks for more");
+    expect(CHAT_INSTRUCTIONS_BLOCK).toContain("paragraphs of at most three sentences with a blank line between them");
     expect(CHAT_INSTRUCTIONS_BLOCK).toContain("Leave `relatedRuleIds` empty for a greeting or small talk.");
     expect(CHAT_INSTRUCTIONS_BLOCK).not.toContain("second person");
     expect(chatInstructions).not.toContain("IGNORE");

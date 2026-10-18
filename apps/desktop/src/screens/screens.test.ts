@@ -19,7 +19,6 @@ import { EMPTY_BRIEF } from "../scan/machine";
 import type { PacerView, RowState } from "../scan/useScanPacer";
 import { Scanning, PROMPTING_ROW_COPY } from "./Scanning";
 import { SECTION_PROGRESS_LABELS } from "../app/labels";
-const AI_BADGE = AI_BADGES.apple;
 import { GUIDED_SECTION_LABELS, WATCH_SETTINGS } from "../guided/copy";
 import { Welcome } from "./Welcome";
 import { GuidedWelcome } from "../guided/GuidedWelcome";
@@ -33,7 +32,7 @@ import { AI_UNAVAILABLE_COPY } from "../components/AiCard";
 import { PASSWORD_SENTENCE, NO_PASSWORD_SENTENCE } from "../components/fix-copy";
 import { DEV_BUILD_FDA_COPY, FREE_LINE, PAID_LINE, Settings, chatgptClientLine, claudeCodeLine } from "./Settings";
 import type { SettingsProps } from "./Settings";
-import { AI_ACTIONS, AI_BADGES, PRIVACY_SENTENCE, PRIVACY_SENTENCE_REMOTE, PROVIDER_NAMES, YOUR_AI, aiPillWord, providerLines } from "../app/labels";
+import { AI_ACTIONS, PRIVACY_SENTENCE, PRIVACY_SENTENCE_REMOTE, PROVIDER_NAMES, YOUR_AI, aiPillWord, providerLines } from "../app/labels";
 import type { Adapters } from "../adapters";
 import type { AppSettings } from "../settings";
 import { INERT_CHAT_BRIDGE } from "../guided/testing";
@@ -461,7 +460,7 @@ describe("Overview", () => {
     expect(screen.getByText("Quick and worth it.")).toBeTruthy();
     expect(screen.getByText("Then")).toBeTruthy();
     expect(screen.getByText("Then, in points order")).toBeTruthy();
-    expect(screen.getByText(AI_BADGE)).toBeTruthy();
+    expect(screen.queryByText(/Not verified/)).toBeNull();
   });
 
   it("shows the honest unavailable state for every user, and the Overview AI card is available_idle for an unlicensed user with the AI connected", () => {
@@ -517,12 +516,12 @@ describe("Overview", () => {
     expect(screen.getByRole("button", { name: AI_ACTIONS.chooseAnother })).toBeTruthy();
   });
 
-  it("signs a ChatGPT order with the ChatGPT badge", () => {
+  it("a ChatGPT order carries no badge and no foot", () => {
     const priority = { order: ["TL-MAC-002", "TL-MAC-001"] as RuleId[], reasons: [], startWith: ["TL-MAC-002"] as RuleId[] };
     const ready = readyContext({ state: DEV_MACHINE, license: VALID, provider: "chatgpt", explain: { kind: "ready", byRule: {}, order: ["TL-MAC-002", "TL-MAC-001"], priority } });
     render(createElement(AppContext.Provider, { value: ready }, createElement(Overview)));
-    expect(screen.getByText(AI_BADGES.chatgpt)).toBeTruthy();
-    expect(screen.queryByText(AI_BADGE)).toBeNull();
+    expect(screen.queryByText(/Written by/)).toBeNull();
+    expect(document.querySelector(".ai-card-foot")).toBeNull();
   });
 
   it("probes availability lazily when the card mounts and re-probes after opening Apple Intelligence settings", () => {
@@ -765,7 +764,7 @@ describe("FindingDetail", () => {
     rerender(createElement(AppContext.Provider, { value: readyContext({ state: DEV_MACHINE, license: VALID, explain: ready }) }, createElement(FindingDetail, { ruleId: "TL-MAC-001" })));
     expect(screen.getByText("Why for you.")).toBeTruthy();
     expect(screen.getByText("Today")).toBeTruthy();
-    expect(screen.getByText(AI_BADGE)).toBeTruthy();
+    expect(screen.queryByText(/Not verified/)).toBeNull();
     expect(document.querySelector(".caret")).toBeNull();
     expect(document.activeElement).toBe(document.querySelector(".ai-card-host"));
   });

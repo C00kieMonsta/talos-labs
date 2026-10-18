@@ -49,13 +49,13 @@ describe("guided copy", () => {
     for (const text of all) expect(text, text).not.toMatch(BANNED_PATTERN);
   });
 
-  it("walks the AI strings, including the badges EXPLAIN.badge points at", () => {
+  it("walks the AI strings; no block badge is among them since 2026-10-18", () => {
     const all = strings({ CONNECT, CONNECTING, CONNECT_FAILED, EXPLAIN, PAYWALL, END });
-    expect(all).toContain(AI_BADGES.chatgpt);
-    expect(all).toContain(AI_BADGES.apple);
-    expect(all.length).toBeGreaterThan(60);
+    expect(all).not.toContain(AI_BADGES.chatgpt);
+    expect(all).not.toContain(AI_BADGES.apple);
+    expect(all.length).toBeGreaterThan(50);
     for (const text of all) expect(text, text).not.toMatch(BANNED_PATTERN);
-    expect(EXPLAIN.badge).toBe(AI_BADGES);
+    expect(EXPLAIN).not.toHaveProperty("badge");
     // The Apple Intelligence lines and their button are the expert card's, walked here under the banned words.
     expect(EXPLAIN.apple).toBe(AI_UNAVAILABLE_COPY);
     expect(all).toContain(AI_UNAVAILABLE_COPY.apple_intelligence_not_enabled);
@@ -368,7 +368,7 @@ describe("chat copy", () => {
     expect(CHAT.actHeadline).toContain("{headline}");
     expect(CHAT.moreLocked).toContain("{n}");
     expect(CHAT.placeholder).toBe("Ask me, or tell me what to do.");
-    expect(CHAT.guard).toBe("I can't read file paths or typed instructions. Say it in words and I'll answer.");
+    expect(CHAT.guard).toBe("I can't read file paths or instructions. Say it in words.");
     expect(CHAT.newMessages).toBe("New messages");
     expect(EXPLAIN.busy).toBe("I'm answering in the chat. Stop it there, or give me a moment.");
   });
@@ -438,18 +438,21 @@ describe("agent copy", () => {
     expect(ACTIVITY.plan.progress).toBe("{done} of {of} done");
     expect(ACTIVITY.closer.headline).toBe("Watch this closer for an hour");
     expect(ACTIVITY.remind.due).toBe("You asked me to bring this up today: {headline}.");
-    expect(ACTIVITY.writeUp.lead).toBe("Here is a plain summary you can send. It has no file names or settings paths in it.");
+    expect(ACTIVITY.writeUp.lead).toBe("A plain summary you can send. No file names or settings paths.");
     expect(ACTIVITY.writeUp.copy).toBe("Copy it");
     expect(ACTIVITY.whatIf.critical).toBe("This is the one that would hurt most.");
-    expect(ACTIVITY.refuse.no_item).toBe("I can't look closer at that one from here. I'll keep checking the usual way.");
+    expect(ACTIVITY.refuse.no_item).toBe("I can't look closer at that one. I'll keep checking the usual way.");
     // Section 11 point 11: the item is on screen, so the line must not read as a missing item.
     expect(ACTIVITY.refuse.no_item).not.toMatch(/missing|gone|no such/);
-    expect(ACTIVITY.refuse.watch_off_closer).toBe("The menu bar watch is off. Turn it on in Settings and I can watch closer.");
+    expect(ACTIVITY.refuse.watch_off_closer).toBe("The menu bar watch is off. Turn it on in Settings to watch closer.");
     expect(ACTIVITY.refuse.full_version_closer).toBe("Watching from the menu bar is in the full version.");
-    expect(ACTIVITY.chips.watchCloser).toBe("Watch closer for an hour");
+    expect(ACTIVITY.chips.watchCloser).toBe("Watch closer");
+    expect(ACTIVITY.chips.remindTomorrow).toBe("Ask again tomorrow");
+    expect(ACTIVITY.refuse.cap_reached).toBe("No more close looks today. I'll check the usual way until tomorrow.");
     expect(ACTIVITY.chips.whatIf).toBe("What if I leave it?");
     expect(Object.keys(ACTIVITY.writeUp.quote)).toEqual(["chatgpt", "claude_plan", "claude", "apple", "ollama"]);
-    for (const quote of Object.values(ACTIVITY.writeUp.quote)) expect(quote).toMatch(/wrote this\. Not verified:$/);
+    for (const quote of Object.values(ACTIVITY.writeUp.quote)) expect(quote).toMatch(/wrote this:$/);
+    for (const quote of Object.values(ACTIVITY.writeUp.quote)) expect(quote).not.toContain("Not verified");
   });
 });
 

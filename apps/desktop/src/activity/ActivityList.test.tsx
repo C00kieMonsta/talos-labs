@@ -64,7 +64,7 @@ describe("ActivityList", () => {
   });
 
   /* AGENT part B, chat side: the grey reason line under a probe row (DESIGN-AGENT 2b). */
-  it("draws a probe row's modelLine as p.guided-model-line with the badge only when a badge is given, never in the label, the word or the announcer", () => {
+  it("draws a probe row's modelLine as p.guided-model-line only with modelLines, with no badge, never in the label, the word or the announcer", () => {
     const probe = event({ id: "p", kind: "probe", status: "done", probeId: "probe.persistence", outcome: "changed", modelLine: "A new start-up item is the one worth checking." });
     const plain = render(createElement(ActivityList, { rows: [probe], listClass: "chat-activity", announce: true }));
     expect(plain.container.querySelector(".guided-model-line")).toBeNull();
@@ -72,11 +72,11 @@ describe("ActivityList", () => {
     expect(plain.container.querySelector(".activity-word")?.textContent).toBe("changed");
     expect(plain.container.querySelector(".guided-activity-status")?.textContent).not.toContain("worth checking");
     cleanup();
-    const badged = render(createElement(ActivityList, { rows: [probe, event({ id: "q", kind: "probe", status: "done", probeId: "probe.listeners", outcome: "same" })], listClass: "chat-activity", announce: true, badge: "ChatGPT, not verified" }));
+    const badged = render(createElement(ActivityList, { rows: [probe, event({ id: "q", kind: "probe", status: "done", probeId: "probe.listeners", outcome: "same" })], listClass: "chat-activity", announce: true, modelLines: true }));
     const lines = badged.container.querySelectorAll("li.chat-activity-row p.guided-model-line");
     expect(lines).toHaveLength(1);
-    expect(lines[0]?.textContent).toBe("A new start-up item is the one worth checking. ChatGPT, not verified");
-    expect(lines[0]?.querySelector("span.guided-model-badge")?.textContent).toBe("ChatGPT, not verified");
+    expect(lines[0]?.textContent).toBe("A new start-up item is the one worth checking.");
+    expect(lines[0]?.querySelector("span.guided-model-badge")).toBeNull();
     expect(badged.container.querySelector(".activity-label")?.textContent).toBe("Background programs");
     expect(badged.container.querySelector(".activity-word")?.textContent).toBe("changed");
     expect(badged.container.querySelector(".guided-activity-status")?.textContent).not.toContain("worth checking");

@@ -44,7 +44,8 @@ describe("validateChat whole-response rules", () => {
   it("rejects a non-object, an empty, oversize or command-bearing reply, and a bad boolean", () => {
     expect(validateChat(null, DEV, LICENSED.allowed, [])).toEqual(REJECTED);
     expect(validateChat({ ...good, reply: "  " }, DEV, LICENSED.allowed, [])).toEqual(REJECTED);
-    expect(validateChat({ ...good, reply: "a".repeat(1201) }, DEV, LICENSED.allowed, [])).toEqual(REJECTED);
+    expect(validateChat({ ...good, reply: "a".repeat(501) }, DEV, LICENSED.allowed, [])).toEqual(REJECTED);
+    expect(validateChat({ ...good, reply: "a".repeat(500) }, DEV, LICENSED.allowed, []).ok).toBe(true);
     expect(validateChat({ ...good, reply: "Try:\n```\nls\n```" }, DEV, LICENSED.allowed, [])).toEqual(REJECTED);
     expect(validateChat({ ...good, reply: "Then\nsudo fdesetup enable" }, DEV, LICENSED.allowed, [])).toEqual(REJECTED);
     expect(validateChat({ ...good, outsideScope: "no" }, DEV, LICENSED.allowed, [])).toEqual(REJECTED);
