@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { FixProgress, WatchContext, WatchDetails, WatchState } from "@talos/core";
+import type { FixProgress, WatchActivityEvent, WatchContext, WatchDetails, WatchState } from "@talos/core";
 import { ACTION_IDS, MODEL_PROBE_IDS } from "@talos/core";
-import { cleanQuestion, FORBIDDEN_WINDOW, TauriWatchAdapter, toOpenEvent, toWatchContext, toWatchDetails, toWatchItem, toWatchPlan, toWatchState } from "./tauri-watch";
+import { cleanQuestion, FORBIDDEN_WINDOW, TauriWatchAdapter, toActivityEvent, toInvestigateAck, toOpenEvent, toWatchContext, toWatchDetails, toWatchItem, toWatchPlan, toWatchState } from "./tauri-watch";
 
 const NOW = "2026-10-17T12:00:00.000Z";
 
@@ -199,13 +199,14 @@ describe("cleanQuestion and toOpenEvent", () => {
     expect(Object.keys(toOpenEvent({ screen: "home" }) ?? {})).toEqual(["screen"]);
   });
 
-  it("no line of the adapter, the window or App.tsx logs a question", () => {
+  it("no line of the adapter, the window or App.tsx logs a question, and no activity line logs anything", () => {
     for (const file of ["tauri-watch.ts", "../watch/WatchWindow.tsx", "../App.tsx"]) {
       const lines = readFileSync(join(__dirname, file), "utf8").split("\n");
       for (const line of lines) {
-        if (/question/i.test(line)) expect(line, `${file}: ${line.trim()}`).not.toMatch(/console\./);
+        if (/question|activity/i.test(line)) expect(line, `${file}: ${line.trim()}`).not.toMatch(/console\./);
       }
     }
+    expect(readFileSync(join(__dirname, "tauri-watch.ts"), "utf8")).not.toMatch(/console\./);
   });
 });
 
@@ -559,5 +560,124 @@ describe("TauriWatchAdapter", () => {
     port.onOpen(() => undefined)();
     expect(invoke.mock.calls.map((c) => c[0])).toEqual(["watch_status", "watch_check_now", "watch_pause", "watch_open_main"]);
     expect(listen.mock.calls.map((c) => c[0])).toEqual(["watch:state"]);
+  });
+});
+
+
+/* DESIGN-AGENT watch side: the activity event, the ack and the two commands. */
+
+const RUNNING = { roundId: "a1b2c3d4e5f6", probeId: "probe.persistence", status: "running", startedAt: NOW };
+const DONE = { ...RUNNING, status: "done", endedAt: "2026-10-17T12:00:01.000Z", outcome: "changed", reason: "The listing gained one entry since the last read.", roundReason: "cap_reached" };
+
+describe("toActivityEvent", () => {
+  it("accepts a running emit, a terminal emit with every optional field, and the demo's round id", () => {
+    expect(toActivityEvent(RUNNING)).toEqual(RUNNING);
+    expect(toActivityEvent(DONE)).toEqual(DONE);
+    expect(toActivityEvent({ ...RUNNING, roundId: "demo-round-3" })?.roundId).toBe("demo-round-3");
+    expect(toActivityEvent({ ...RUNNING, status: "failed", endedAt: NOW, outcome: "unavailable" })).toMatchObject({ status: "failed", outcome: "unavailable" });
+    expect(Object.keys(toActivityEvent(RUNNING) ?? {})).toEqual(["roundId", "probeId", "status", "startedAt"]);
+  });
+
+  it("drops a bad status, an unknown probe, a missing startedAt, a bad round id, a long or path-bearing reason, and an unknown roundReason", () => {
+    expect(toActivityEvent(null)).toBeNull();
+    expect(toActivityEvent({ ...RUNNING, status: "pending" })).toBeNull();
+    expect(toActivityEvent({ ...RUNNING, probeId: "probe.nope" })).toBeNull();
+    expect(toActivityEvent(without(RUNNING, "startedAt"))).toBeNull();
+    expect(toActivityEvent({ ...RUNNING, startedAt: "soon" })).toBeNull();
+    expect(toActivityEvent({ ...RUNNING, roundId: "" })).toBeNull();
+    expect(toActivityEvent({ ...RUNNING, roundId: "A1" })).toBeNull();
+    expect(toActivityEvent({ ...RUNNING, roundId: "/tmp/x" })).toBeNull();
+    expect(toActivityEvent({ ...RUNNING, roundId: "x".repeat(65) })).toBeNull();
+    expect(toActivityEvent({ ...DONE, endedAt: "later" })).toBeNull();
+    expect(toActivityEvent({ ...DONE, outcome: "worse" })).toBeNull();
+    expect(toActivityEvent({ ...DONE, reason: "x".repeat(301) })).toBeNull();
+    expect(toActivityEvent({ ...DONE, reason: "x".repeat(300) })?.reason).toHaveLength(300);
+    expect(toActivityEvent({ ...DONE, reason: "Look in /Users/me/Library for it." })).toBeNull();
+    expect(toActivityEvent({ ...DONE, reason: "sudo launchctl list shows it." })).toBeNull();
+    expect(toActivityEvent({ ...DONE, reason: "You could kill it from the listing." })).toBeNull();
+    expect(toActivityEvent({ ...DONE, reason: "" })).toBeNull();
+    expect(toActivityEvent({ ...DONE, reason: 7 })).toBeNull();
+    expect(toActivityEvent({ ...DONE, roundReason: "tired" })).toBeNull();
+  });
+});
+
+describe("toInvestigateAck", () => {
+  it("accepts a queued ack, each refusal word, and drops the rest", () => {
+    expect(toInvestigateAck({ roundId: "a1b2c3d4e5f6", queued: true, reason: null })).toEqual({ roundId: "a1b2c3d4e5f6", queued: true, reason: null });
+    for (const reason of ["watch_off", "no_item", "busy"]) expect(toInvestigateAck({ roundId: "a1", queued: false, reason })).toEqual({ roundId: "a1", queued: false, reason });
+    expect(toInvestigateAck({ roundId: "a1", queued: true })).toBeNull();
+    expect(toInvestigateAck({ roundId: "a1", queued: "yes", reason: null })).toBeNull();
+    expect(toInvestigateAck({ roundId: "a1", queued: false, reason: "tired" })).toBeNull();
+    expect(toInvestigateAck({ roundId: "", queued: true, reason: null })).toBeNull();
+    expect(toInvestigateAck("ok")).toBeNull();
+  });
+});
+
+describe("TauriWatchAdapter investigate, closeWatch and onActivity", () => {
+  it("sends the signal id and the minutes alone, and refuses a bad id or 30 before invoking", async () => {
+    const invoke = fakeInvoke({ watch_investigate: { roundId: "a1b2c3d4e5f6", queued: true, reason: null } });
+    const port = new TauriWatchAdapter({ invoke, listen: vi.fn(async () => () => undefined) });
+    expect(await port.investigate("sig.persistence_new")).toEqual({ roundId: "a1b2c3d4e5f6", queued: true, reason: null });
+    await port.closeWatch(60);
+    await port.closeWatch(1440);
+    await expect(port.investigate("sig.nope" as never)).rejects.toBe("invalid_input");
+    await expect(port.investigate("/tmp/x" as never)).rejects.toBe("invalid_input");
+    await expect(port.closeWatch(30 as never)).rejects.toBe("invalid_input");
+    await expect(port.closeWatch("60" as never)).rejects.toBe("invalid_input");
+    expect(invoke.mock.calls).toEqual([
+      ["watch_investigate", { signal: "sig.persistence_new" }],
+      ["watch_close_watch", { minutes: 60 }],
+      ["watch_close_watch", { minutes: 1440 }],
+    ]);
+    expect(JSON.stringify(invoke.mock.calls)).not.toMatch(/https?:|\/Users|\/tmp/);
+  });
+
+  it("a refusal comes back as the ack, and a malformed ack is command_failed", async () => {
+    const refused = new TauriWatchAdapter({ invoke: fakeInvoke({ watch_investigate: { roundId: "b2", queued: false, reason: "busy" } }), listen: vi.fn(async () => () => undefined) });
+    expect(await refused.investigate("sig.firewall")).toEqual({ roundId: "b2", queued: false, reason: "busy" });
+    const broken = new TauriWatchAdapter({ invoke: fakeInvoke({ watch_investigate: { roundId: "b2", queued: true } }), listen: vi.fn(async () => () => undefined) });
+    await expect(broken.investigate("sig.firewall")).rejects.toBe("command_failed");
+    const empty = new TauriWatchAdapter({ invoke: fakeInvoke(), listen: vi.fn(async () => () => undefined) });
+    await expect(empty.investigate("sig.firewall")).rejects.toBe("command_failed");
+  });
+
+  it("watch:activity delivers a well-formed payload and drops the malformed ones, then unsubscribes", async () => {
+    const handlers = new Map<string, (payload: unknown) => void>();
+    const unlisten = vi.fn();
+    const listen = vi.fn(async (event: string, cb: (payload: unknown) => void) => {
+      handlers.set(event, cb);
+      return unlisten;
+    });
+    const port = new TauriWatchAdapter({ invoke: fakeInvoke(), listen });
+    const seen: WatchActivityEvent[] = [];
+    const off = port.onActivity((e) => seen.push(e));
+    await Promise.resolve();
+    const emit = handlers.get("watch:activity");
+    emit?.(RUNNING);
+    emit?.({ ...RUNNING, status: "pending" });
+    emit?.({ ...RUNNING, probeId: "probe.nope" });
+    emit?.(without(RUNNING, "startedAt"));
+    emit?.({ ...DONE, reason: "x".repeat(301) });
+    emit?.({ ...DONE, reason: "See /Library/LaunchAgents for it." });
+    emit?.({ ...DONE, roundReason: "tired" });
+    emit?.(DONE);
+    expect(seen).toEqual([RUNNING, DONE]);
+    expect(listen.mock.calls.map((c) => c[0])).toEqual(["watch:activity"]);
+    off();
+    emit?.(RUNNING);
+    expect(seen).toHaveLength(2);
+    await Promise.resolve();
+    expect(unlisten).toHaveBeenCalledTimes(1);
+  });
+
+  it("limited: both commands are forbidden_window and onActivity is a no-op", async () => {
+    const invoke = fakeInvoke();
+    const listen = vi.fn(async () => () => undefined);
+    const port = new TauriWatchAdapter({ invoke, listen, limited: true });
+    await expect(port.investigate("sig.firewall")).rejects.toBe(FORBIDDEN_WINDOW);
+    await expect(port.closeWatch(60)).rejects.toBe(FORBIDDEN_WINDOW);
+    port.onActivity(() => undefined)();
+    expect(invoke).not.toHaveBeenCalled();
+    expect(listen).not.toHaveBeenCalled();
   });
 });

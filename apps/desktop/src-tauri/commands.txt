@@ -54,6 +54,9 @@ watch_details
 watch_open_source
 watch_action_preview
 watch_action_apply
+watch_investigate
+watch_close_watch
+writeup_save
 autostart_enable
 autostart_disable
 autostart_is_enabled

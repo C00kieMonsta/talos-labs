@@ -20,8 +20,10 @@ use crate::fix::{FixChoice, FixOutcome};
 use crate::settings_pane::SettingsPane;
 use crate::state::{SectionKey, SystemState};
 use crate::watch::settings::WatchAi;
-use crate::watch::types::{ExplainerProfile, WatchContext, WatchDetails};
-use crate::watch::{self, ActionId, NextWire, OpenScreen, SignalId, WatchActionId, WatchState};
+use crate::watch::types::{ExplainerProfile, InvestigateAck, WatchContext, WatchDetails};
+use crate::watch::{
+    self, ActionId, NextWire, OpenScreen, SignalId, WatchActionId, WatchState, cycle, validate,
+};
 use crate::{license_store, report_store, secret};
 use guard::Callers;
 
@@ -652,9 +654,112 @@ pub async fn watch_action_apply(
     if matches!(outcome, FixOutcome::Ok { .. })
         && matches!(rule, "watch.wifi_on" | "watch.allow_incoming")
     {
-        watch::close_watch(&app);
+        watch::close_watch(&app, cycle::CLOSE_WATCH_DAY_MINUTES);
     }
     Ok(outcome)
+}
+
+// ---------- the agent (docs/DESIGN-AGENT.md section 4) ----------
+
+/// "Look into this" on a watch item: queues one investigation round and answers at once; the
+/// rows arrive by `watch:activity`. Refuses `watch_off`, `no_item` and `busy` in that order.
+#[tauri::command]
+pub fn watch_investigate(
+    window: Window,
+    app: AppHandle,
+    signal: String,
+) -> Result<InvestigateAck, String> {
+    main_only(&window)?;
+    let signal = parse_signal(&signal)?;
+    let busy_now = app
+        .try_state::<AppState>()
+        .is_some_and(|s| s.in_flight.load(Ordering::SeqCst) > 0)
+        || app.try_state::<PlanStore>().is_some_and(|p| p.is_busy());
+    Ok(watch::request_investigation(&app, signal, busy_now))
+}
+
+/// "Watch closer": every 15 minutes for an hour (60) or a day (1440). Off the main thread,
+/// like every command that writes watch.json.
+#[tauri::command]
+pub async fn watch_close_watch(window: Window, app: AppHandle, minutes: u32) -> Result<(), String> {
+    main_only(&window)?;
+    if !cycle::CLOSE_WATCH_LENGTHS.contains(&minutes) {
+        return Err("invalid_input".to_owned());
+    }
+    tauri::async_runtime::spawn_blocking(move || watch::close_watch(&app, minutes))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// The write-up's length ceiling, in characters.
+pub const WRITEUP_MAX_CHARS: usize = 8000;
+
+/// The write-up is the app's authored text: refused when empty, over the ceiling, carrying a
+/// control character other than LF and tab, a URL scheme, a home folder, a path-like line or
+/// a line that reads as a command.
+pub fn writeup_text_ok(text: &str) -> Result<(), String> {
+    let refuse = || Err("invalid_input".to_owned());
+    if text.is_empty() || text.chars().count() > WRITEUP_MAX_CHARS {
+        return refuse();
+    }
+    if text
+        .chars()
+        .any(|c| c.is_control() && c != '\n' && c != '\t')
+    {
+        return refuse();
+    }
+    if text.contains("://") || text.contains("/Users/") {
+        return refuse();
+    }
+    if text.lines().any(validate::looks_like_path) {
+        return refuse();
+    }
+    if validate::contains_command_text(text) {
+        return refuse();
+    }
+    Ok(())
+}
+
+/// The save panel's suggested name.
+pub fn writeup_file_name(date: chrono::NaiveDate) -> String {
+    format!("Talos Labs check-up {}.txt", date.format("%Y-%m-%d"))
+}
+
+/// Writes the text to the path the panel returned, exactly as returned, mode 0644.
+fn write_writeup(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o644);
+    }
+    options.open(path)?.write_all(text.as_bytes())
+}
+
+/// "Save as a file…" for the write-up: macOS's own save panel, from Rust, on the main thread
+/// (a sync command runs there; `rfd`'s blocking panel needs it). The main window that calls
+/// this is already shown and regular, so no activation work is needed. The text and the path
+/// are never logged or kept.
+#[tauri::command]
+pub fn writeup_save(window: Window, text: String) -> Result<&'static str, String> {
+    main_only(&window)?;
+    #[cfg(target_os = "macos")]
+    if objc2::MainThreadMarker::new().is_none() {
+        return Err("command_failed".to_owned());
+    }
+    writeup_text_ok(&text)?;
+    let name = writeup_file_name(chrono::Local::now().date_naive());
+    let Some(path) = rfd::FileDialog::new()
+        .set_file_name(&name)
+        .add_filter("Text", &["txt"])
+        .save_file()
+    else {
+        return Ok("cancelled");
+    };
+    write_writeup(&path, &text).map_err(|_| "command_failed".to_owned())?;
+    Ok("saved")
 }
 
 #[tauri::command]
@@ -838,5 +943,92 @@ mod tests {
         assert_eq!(parse_signal("sig.firewall"), Ok(SignalId::Firewall));
         assert_eq!(parse_signal("firewall"), Err("invalid_input".to_owned()));
         assert_eq!(WATCH_PAUSE_MINUTES, 60);
+    }
+
+    #[test]
+    fn the_write_up_text_check_refuses_machine_text_and_keeps_plain_lines() {
+        let refused = [
+            String::new(),
+            "x".repeat(WRITEUP_MAX_CHARS + 1),
+            "a\0b".to_owned(),
+            "line one\r\nline two".to_owned(),
+            "see https://x for more".to_owned(),
+            "it lives in /Users/me".to_owned(),
+            "look under ~/Library/x".to_owned(),
+            "the file /private/tmp/x".to_owned(),
+            "first line\nsudo rm it\nlast line".to_owned(),
+            "```\nls\n```".to_owned(),
+        ];
+        for text in refused {
+            assert_eq!(
+                writeup_text_ok(&text),
+                Err("invalid_input".to_owned()),
+                "{}",
+                text.chars().take(40).collect::<String>()
+            );
+        }
+        let kept = [
+            "Talos Labs check-up\n\nThe firewall is off.\n\tIndented line.".to_owned(),
+            "checked and/or fixed, watched 24/7".to_owned(),
+            "é".repeat(WRITEUP_MAX_CHARS),
+        ];
+        for text in kept {
+            assert_eq!(writeup_text_ok(&text), Ok(()));
+        }
+        assert_eq!(
+            writeup_file_name(chrono::NaiveDate::from_ymd_opt(2026, 10, 17).unwrap()),
+            "Talos Labs check-up 2026-10-17.txt"
+        );
+        assert_eq!(cycle::CLOSE_WATCH_LENGTHS, [60, 1440]);
+        assert!(!cycle::CLOSE_WATCH_LENGTHS.contains(&30));
+    }
+
+    #[test]
+    fn writeup_save_is_a_sync_command_so_the_panel_opens_on_the_main_thread() {
+        let source =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/commands.rs"))
+                .unwrap();
+        let lines: Vec<&str> = source.lines().collect();
+        let at = lines
+            .iter()
+            .position(|l| l.contains("fn writeup_save("))
+            .unwrap();
+        let declaration = lines[at];
+        assert!(!declaration.contains("async fn"), "{declaration}");
+        let attribute = lines[at - 1];
+        assert_eq!(attribute.trim(), "#[tauri::command]");
+        assert!(!attribute.contains("command(async)"));
+        assert!(
+            !declaration.contains("app:"),
+            "the panel needs no app handle"
+        );
+    }
+
+    #[test]
+    fn the_write_up_file_is_written_whole_with_mode_0644() {
+        let dir = std::env::temp_dir().join(format!("talos-writeup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("check-up.txt");
+        std::fs::write(&path, "older and longer text").unwrap();
+        write_writeup(&path, "new text\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new text\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let fresh = dir.join("fresh.txt");
+            write_writeup(&fresh, "x").unwrap();
+            let mode = std::fs::metadata(&fresh).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o644 & !umask_now());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    fn umask_now() -> u32 {
+        // SAFETY: umask only reads and sets the process mask; it is restored at once.
+        let current = unsafe { libc::umask(0) };
+        unsafe { libc::umask(current) };
+        u32::from(current)
     }
 }

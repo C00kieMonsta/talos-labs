@@ -128,6 +128,12 @@ pub fn contains_command_text(text: &str) -> bool {
     })
 }
 
+/// True when the text carries a path-like token (`PATH_LIKE`): "/private/tmp/x" and "~/x"
+/// do, "and/or" and "24/7" do not.
+pub fn looks_like_path(text: &str) -> bool {
+    PATH_RE.is_match(text)
+}
+
 /// True when the text may be shown: short, no command text, no path, no port, no banned verb.
 pub fn safe_sentence(text: &str) -> bool {
     if text.encode_utf16().count() > MAX_SENTENCE_CHARS {
@@ -370,6 +376,17 @@ mod tests {
             "probes": [{ "probeId": "probe.persistence", "reason": "Read it again." }],
             "actions": [{ "actionId": "act.stop_background_program", "sentence": "Stop it for now." }]
         })
+    }
+
+    #[test]
+    fn looks_like_path_matches_a_slash_or_tilde_token_and_not_a_word_pair() {
+        assert!(looks_like_path("/private/tmp/x"));
+        assert!(looks_like_path("~/x"));
+        assert!(looks_like_path("see ~/Library/x there"));
+        assert!(looks_like_path("under /Users/me"));
+        assert!(!looks_like_path("and/or"));
+        assert!(!looks_like_path("open 24/7"));
+        assert!(!looks_like_path("plain words"));
     }
 
     #[test]

@@ -519,6 +519,54 @@ export interface WatchMemory {
   readonly notifyAskedAt: string | null;
 }
 
+/* DESIGN-AGENT section 4, watch side: the investigation round, the closer watch and the activity event. */
+
+export type WatchActivityStatus = "running" | "done" | "failed";
+export const WATCH_ACTIVITY_STATUSES: readonly WatchActivityStatus[] = ["running", "done", "failed"];
+
+/** Structurally the same as activity/types ProbeOutcomeWord; a second name so the two modules export without a clash. */
+export type WatchProbeOutcome = "same" | "changed" | "unavailable";
+export const WATCH_PROBE_OUTCOMES: readonly WatchProbeOutcome[] = ["same", "changed", "unavailable"];
+
+/** Why a round ran the code's probe set instead of the judge's; on the last emit of a round only. */
+export type WatchRoundReason = "cap_reached" | "ai_off" | "limit_reached" | "no_provider";
+export const WATCH_ROUND_REASONS: readonly WatchRoundReason[] = ["cap_reached", "ai_off", "limit_reached", "no_provider"];
+
+export type InvestigateRefusal = "watch_off" | "no_item" | "busy";
+export const INVESTIGATE_REFUSALS: readonly InvestigateRefusal[] = ["watch_off", "no_item", "busy"];
+
+export type CloseWatchMinutes = 60 | 1440;
+export const CLOSE_WATCH_MINUTES: readonly [60, 1440] = [60, 1440];
+
+/**
+ * One `watch:activity` payload (Rust sends it to the main window only). One `running` and one
+ * terminal emit per probe, rows sequential. Ids, enums and timestamps only, plus the judge's
+ * validated `reason` on model-chosen rows.
+ */
+export interface WatchActivityEvent {
+  /** /^[a-z0-9-]{1,64}$/; Rust: 12 lowercase hex, demo: "demo-round-N". */
+  readonly roundId: string;
+  readonly probeId: ProbeId;
+  readonly status: WatchActivityStatus;
+  /** ISO, the running emit's time, repeated on the terminal emit. */
+  readonly startedAt: string;
+  /** Terminal emits only. */
+  readonly endedAt?: string;
+  /** Terminal emits only: "unavailable" with "failed", "same" or "changed" with "done". */
+  readonly outcome?: WatchProbeOutcome;
+  /** The judge's probes[].reason after safe_sentence, model-chosen rows only, at most WATCH_LIMITS.maxSentenceChars. */
+  readonly reason?: string;
+  /** On the last emit of a round only; absent when the judge answered, was rejected or failed on transport. */
+  readonly roundReason?: WatchRoundReason;
+}
+
+/** What `watch_investigate` answers at once; the rows follow by `watch:activity` when the loop reaches the round. */
+export interface InvestigateAck {
+  readonly roundId: string;
+  readonly queued: boolean;
+  readonly reason: InvestigateRefusal | null;
+}
+
 /**
  * Implemented by the desktop app over Tauri commands. The `limited` adapter used by the watch
  * window implements only status, checkNow, pause and openMain; every other method rejects
@@ -563,4 +611,24 @@ export interface WatchPort {
   onOpen(listener: (event: WatchOpenEvent) => void): () => void;
   /** A hidden main window was shown; `home` for a plain open (Dock, second launch). The launch check-up runs on it. */
   onShown(listener: (event: WatchOpenEvent) => void): () => void;
+  /**
+   * The `watch:activity` rows of an investigation round, main window only; a malformed payload is
+   * dropped. The `running` emit marks the row opening, not a probe spawn: a probe the cycle's sweep
+   * just read is not re-run, and its word is this cycle's compare over the merged observations.
+   * No-op when limited.
+   */
+  onActivity(listener: (e: WatchActivityEvent) => void): () => void;
+  /**
+   * Queues one investigation round for a watch item. Rust refuses with `watch_off` (the watch is off
+   * or unlicensed), `no_item` (no item carries the id, or its investigation set is empty: the item
+   * is on screen but no model-choosable probe owns the signal, as for sig.login_items_count,
+   * sig.authorized_keys_changed and sig.sshd_config_changed), or `busy` (a scan or fix in flight,
+   * the watch paused, another signal's round pending, or the same signal investigated within 60 s).
+   * A round already pending for the same signal answers its own id with `queued: true`. Refusals
+   * carry a fresh id and `queued: false`.
+   * The adapter refuses an id outside SIGNAL_IDS with "invalid_input" before invoking.
+   */
+  investigate(signalId: SignalId): Promise<InvestigateAck>;
+  /** Checks every 15 minutes until max(existing, now + minutes); 60 or 1440 only, "invalid_input" otherwise. An inactive watch is a no-op. */
+  closeWatch(minutes: CloseWatchMinutes): Promise<void>;
 }

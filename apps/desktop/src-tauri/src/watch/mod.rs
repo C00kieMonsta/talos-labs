@@ -31,7 +31,8 @@ use baseline::Baseline;
 use probes::ProbeOutcome;
 use settings::{WatchAi, WatchSettingsFile};
 use types::{
-    ExplainerProfile, WatchContext, WatchDetails, WatchDetailsItem, WatchLastVerdict, WatchVerdict,
+    ExplainerProfile, InvestigateAck, WatchContext, WatchDetails, WatchDetailsItem,
+    WatchLastVerdict, WatchVerdict,
 };
 
 /// A closed enum with an explicit wire name per variant, `as_str`, `parse` and `ALL`.
@@ -92,6 +93,31 @@ closed_enum! {
 closed_enum! {
     /// The provider a model sentence came from.
     ModelProvider { Apple = "apple", Chatgpt = "chatgpt", ClaudePlan = "claude_plan" }
+}
+
+closed_enum! {
+    /// A `watch:activity` row's state (docs/DESIGN-AGENT.md section 4).
+    ActivityStatus { Running = "running", Done = "done", Failed = "failed" }
+}
+
+closed_enum! {
+    /// What a probe's re-read showed, as the activity row says it.
+    ProbeOutcomeWord { Same = "same", Changed = "changed", Unavailable = "unavailable" }
+}
+
+closed_enum! {
+    /// Why an investigation round ran on the rules alone; on the round's last emit only.
+    RoundReason {
+        CapReached = "cap_reached",
+        AiOff = "ai_off",
+        LimitReached = "limit_reached",
+        NoProvider = "no_provider",
+    }
+}
+
+closed_enum! {
+    /// Why `watch_investigate` queued nothing.
+    InvestigateRefusal { WatchOff = "watch_off", NoItem = "no_item", Busy = "busy" }
 }
 
 closed_enum! {
@@ -489,8 +515,9 @@ pub enum Edit {
     Snooze { signal: SignalId, at: DateTime<Utc> },
     /// A Talos fix just ran: changes near it are held for a cycle.
     RecordFix { at: String },
-    /// After "turn Wi-Fi back on": the watch runs every 15 minutes for a day.
-    CloseWatch { at: DateTime<Utc> },
+    /// A closer watch: every 15 minutes for `minutes` (an hour from the chat, a day after
+    /// "turn Wi-Fi back on"); never shortens one already running.
+    CloseWatch { at: DateTime<Utc>, minutes: u32 },
 }
 
 impl Edit {
@@ -515,7 +542,7 @@ impl Edit {
             } => cycle::answer_not_mine(baseline, *signal),
             Edit::Snooze { signal, at } => cycle::snooze(baseline, *signal, *at),
             Edit::RecordFix { at } => baseline.last_fix_at = Some(at.clone()),
-            Edit::CloseWatch { at } => cycle::close_watch(baseline, *at),
+            Edit::CloseWatch { at, minutes } => cycle::close_watch(baseline, *at, *minutes),
         }
     }
 }
@@ -547,6 +574,12 @@ pub struct WatchStore {
     pub details: Mutex<Vec<WatchDetailsItem>>,
     pub last_context: Mutex<Option<WatchContext>>,
     last_verdict: Mutex<Option<LastVerdict>>,
+    /// The queued "Look into this" round: its id and the item's signal, taken by the next cycle.
+    pub investigate: Mutex<Option<(String, SignalId)>>,
+    /// When each signal was last investigated; one round per `MANUAL_GUARD` window per signal.
+    pub last_investigation: Mutex<BTreeMap<SignalId, Instant>>,
+    /// Each probe's word after the last cycle's final compare, for a row the round does not re-run.
+    pub probe_last_outcome: Mutex<BTreeMap<ProbeId, ProbeOutcomeWord>>,
 }
 
 /// The last validated answer, in memory only.
@@ -719,6 +752,9 @@ impl WatchStore {
         *lock(&self.details) = Vec::new();
         *lock(&self.last_context) = None;
         *lock(&self.last_verdict) = None;
+        *lock(&self.investigate) = None;
+        lock(&self.last_investigation).clear();
+        lock(&self.probe_last_outcome).clear();
         self.update(|s| {
             *s = WatchState {
                 enabled: s.enabled,
@@ -872,10 +908,7 @@ pub fn start(app: AppHandle) {
                     false
                 } else {
                     let reconfigure = woken && store.reconfigure.swap(false, Ordering::SeqCst);
-                    let pending = store.manual_requested.load(Ordering::SeqCst)
-                        || store.refresh_requested.load(Ordering::SeqCst)
-                        || store.full_check_requested.load(Ordering::SeqCst);
-                    skip_wake(reconfigure, pending)
+                    skip_wake(reconfigure, pending_request(&store))
                 }
             };
             if skip {
@@ -891,6 +924,12 @@ pub fn start(app: AppHandle) {
 /// cycle ran would otherwise wait a whole interval.
 pub fn skip_wake(reconfigure: bool, pending: bool) -> bool {
     reconfigure && !pending
+}
+
+/// What the loop treats as pending on a wake: `wants_wake` plus a full check, so a queued
+/// investigation that shares a permit with a reconfigure is not dropped until the next tick.
+pub fn pending_request(store: &WatchStore) -> bool {
+    wants_wake(store) || store.full_check_requested.load(Ordering::SeqCst)
 }
 
 /// When the next timer tick lands: `now + every`, as the window's "Next check in" line reads it.
@@ -940,13 +979,101 @@ pub fn request_check_now(app: &AppHandle) {
     store.notify.notify_one();
 }
 
-/// A scan or fix just ended: a check the person asked for while it ran goes now.
+/// A scan or fix just ended: a check or an investigation the person asked for while it ran goes now.
 pub fn on_idle(app: &AppHandle) {
     if let Some(store) = app.try_state::<WatchStore>()
-        && (store.manual_requested.load(Ordering::SeqCst)
-            || store.refresh_requested.load(Ordering::SeqCst))
+        && wants_wake(&store)
     {
         store.notify.notify_one();
+    }
+}
+
+/// Whether a request is waiting on the loop: a manual check, a refresh or a queued investigation.
+pub fn wants_wake(store: &WatchStore) -> bool {
+    store.manual_requested.load(Ordering::SeqCst)
+        || store.refresh_requested.load(Ordering::SeqCst)
+        || lock(&store.investigate).is_some()
+}
+
+/// Why `watch_investigate` refuses, in the pinned order: the switch, then the item, then busy.
+pub fn investigate_refusal(active: bool, has_rows: bool, busy: bool) -> Option<InvestigateRefusal> {
+    if !active {
+        Some(InvestigateRefusal::WatchOff)
+    } else if !has_rows {
+        Some(InvestigateRefusal::NoItem)
+    } else if busy {
+        Some(InvestigateRefusal::Busy)
+    } else {
+        None
+    }
+}
+
+/// A second tap against the queued round: the same signal gets that round's id, another
+/// signal is busy, no round pending proceeds.
+pub fn pending_answer(
+    pending: Option<&(String, SignalId)>,
+    signal: SignalId,
+) -> Option<Result<String, InvestigateRefusal>> {
+    let (id, queued) = pending?;
+    Some(if *queued == signal {
+        Ok(id.clone())
+    } else {
+        Err(InvestigateRefusal::Busy)
+    })
+}
+
+fn refused(reason: InvestigateRefusal) -> InvestigateAck {
+    InvestigateAck {
+        round_id: cycle::round_id(),
+        queued: false,
+        reason: Some(reason),
+    }
+}
+
+/// "Look into this" on a watch item (docs/DESIGN-AGENT.md section 4): queues one investigation
+/// round for the loop and answers at once. Never touches `cycle_lock`; the rows arrive by
+/// `watch:activity` when the loop reaches the round.
+pub fn request_investigation(app: &AppHandle, signal: SignalId, busy_now: bool) -> InvestigateAck {
+    let store = app.state::<WatchStore>();
+    let state = store.snapshot();
+    let active = is_active(app);
+    let has_item = state.items.iter().any(|item| item.signal_id == signal);
+    let has_rows = has_item && !probes::investigation_set(signal).is_empty();
+    if let Some(reason) = investigate_refusal(active, has_rows, false) {
+        return refused(reason);
+    }
+    let mut pending = lock(&store.investigate);
+    match pending_answer(pending.as_ref(), signal) {
+        Some(Ok(round_id)) => {
+            return InvestigateAck {
+                round_id,
+                queued: true,
+                reason: None,
+            };
+        }
+        Some(Err(reason)) => return refused(reason),
+        None => {}
+    }
+    let paused = state
+        .paused_until
+        .as_deref()
+        .and_then(signals::parse_ms)
+        .is_some_and(|until| until > Utc::now().timestamp_millis());
+    let mut last = lock(&store.last_investigation);
+    let guarded = last
+        .get(&signal)
+        .is_some_and(|at| at.elapsed() < cycle::MANUAL_GUARD);
+    if let Some(reason) = investigate_refusal(active, has_rows, busy_now || paused || guarded) {
+        return refused(reason);
+    }
+    let round_id = cycle::round_id();
+    *pending = Some((round_id.clone(), signal));
+    last.insert(signal, Instant::now());
+    store.notify.notify_one();
+    InvestigateAck {
+        round_id,
+        queued: true,
+        reason: None,
     }
 }
 
@@ -1315,10 +1442,20 @@ pub fn record_fix(app: &AppHandle) {
     on_idle(app);
 }
 
-/// After "turn Wi-Fi back on": the watch runs every 15 minutes for a day.
-pub fn close_watch(app: &AppHandle) {
+/// A closer watch: every 15 minutes for `minutes` (60 from the chat, 1440 after "turn Wi-Fi
+/// back on"). A no-op while the watch is inactive.
+pub fn close_watch(app: &AppHandle, minutes: u32) {
+    if !is_active(app) {
+        return;
+    }
     let store = app.state::<WatchStore>();
-    let _ = store.edit(app, Edit::CloseWatch { at: Utc::now() });
+    let _ = store.edit(
+        app,
+        Edit::CloseWatch {
+            at: Utc::now(),
+            minutes,
+        },
+    );
     let until = store.baseline(app).close_watch_until;
     store.update(|s| s.close_watch_until = until);
     store.reconfigure.store(true, Ordering::SeqCst);
@@ -1429,6 +1566,38 @@ mod tests {
         assert_eq!(NextKind::parse("details"), Some(NextKind::Details));
         assert_eq!(ProbeReason::ALL.len(), 11);
         assert_eq!(ProbeReason::SpotlightOff.as_str(), "spotlight_off");
+        // DESIGN-AGENT section 4: the four activity enums.
+        assert_eq!(ActivityStatus::ALL.len(), 3);
+        assert_eq!(
+            ActivityStatus::parse("failed"),
+            Some(ActivityStatus::Failed)
+        );
+        assert_eq!(ProbeOutcomeWord::ALL.len(), 3);
+        assert_eq!(
+            ProbeOutcomeWord::parse("unavailable"),
+            Some(ProbeOutcomeWord::Unavailable)
+        );
+        assert_eq!(RoundReason::ALL.len(), 4);
+        assert_eq!(
+            RoundReason::parse("cap_reached"),
+            Some(RoundReason::CapReached)
+        );
+        assert_eq!(
+            RoundReason::parse("no_provider"),
+            Some(RoundReason::NoProvider)
+        );
+        assert_eq!(InvestigateRefusal::ALL.len(), 3);
+        assert_eq!(
+            InvestigateRefusal::parse("watch_off"),
+            Some(InvestigateRefusal::WatchOff)
+        );
+        for reason in RoundReason::ALL {
+            assert_eq!(
+                serde_json::to_string(reason).unwrap(),
+                format!("\"{}\"", reason.as_str())
+            );
+        }
+        assert_eq!(RoundReason::parse("ai_on"), None);
         for reason in [
             UnavailableReason::NeedsFullDiskAccess,
             UnavailableReason::NeedsAutomationPermission,
@@ -1680,6 +1849,10 @@ mod tests {
         store.put_baseline(baseline);
         store.manual_requested.store(true, Ordering::SeqCst);
         store.refresh_requested.store(true, Ordering::SeqCst);
+        *lock(&store.investigate) = Some(("0123456789ab".into(), SignalId::PersistenceNew));
+        lock(&store.last_investigation).insert(SignalId::PersistenceNew, Instant::now());
+        lock(&store.probe_last_outcome).insert(ProbeId::Persistence, ProbeOutcomeWord::Changed);
+        assert!(wants_wake(&store));
         store.remember_verdict(
             WatchVerdict {
                 rating: Rating::ActNow,
@@ -1732,6 +1905,10 @@ mod tests {
         assert!(!baseline::path(&dir).exists(), "watch.json is deleted");
         assert!(!store.manual_requested.load(Ordering::SeqCst));
         assert!(!store.refresh_requested.load(Ordering::SeqCst));
+        assert!(lock(&store.investigate).is_none(), "the queued round goes");
+        assert!(lock(&store.last_investigation).is_empty());
+        assert!(lock(&store.probe_last_outcome).is_empty());
+        assert!(!wants_wake(&store));
         assert!(store.last_verdict_for(Utc::now()).is_none());
         assert!(store.last_verdict_provider().is_none());
         let state = store.snapshot();
@@ -2229,5 +2406,144 @@ mod tests {
         store.update(|s| s.checking = true);
         assert!(store.snapshot().checking);
         assert!(store.last_verdict_for(Utc::now()).is_none());
+    }
+
+    // ---------- DESIGN-AGENT: the investigation request and the closer watch ----------
+
+    #[test]
+    fn the_refusal_order_is_watch_off_then_no_item_then_busy() {
+        assert_eq!(
+            investigate_refusal(false, false, true),
+            Some(InvestigateRefusal::WatchOff)
+        );
+        assert_eq!(
+            investigate_refusal(false, true, false),
+            Some(InvestigateRefusal::WatchOff)
+        );
+        assert_eq!(
+            investigate_refusal(true, false, true),
+            Some(InvestigateRefusal::NoItem)
+        );
+        assert_eq!(
+            investigate_refusal(true, true, true),
+            Some(InvestigateRefusal::Busy)
+        );
+        assert_eq!(investigate_refusal(true, true, false), None);
+        assert!(
+            probes::investigation_set(SignalId::LoginItemsCount).is_empty(),
+            "a login-items item has no rows, so the request answers no_item"
+        );
+    }
+
+    #[test]
+    fn a_pending_round_answers_its_id_to_the_same_signal_and_busy_to_another() {
+        let pending = ("0123456789ab".to_owned(), SignalId::PersistenceNew);
+        assert_eq!(
+            pending_answer(Some(&pending), SignalId::PersistenceNew),
+            Some(Ok("0123456789ab".to_owned()))
+        );
+        assert_eq!(
+            pending_answer(Some(&pending), SignalId::Firewall),
+            Some(Err(InvestigateRefusal::Busy))
+        );
+        assert_eq!(pending_answer(None, SignalId::Firewall), None);
+        let refused = refused(InvestigateRefusal::Busy);
+        assert!(!refused.queued);
+        assert_eq!(refused.reason, Some(InvestigateRefusal::Busy));
+        assert_eq!(
+            refused.round_id.len(),
+            12,
+            "a refusal still carries a fresh id"
+        );
+    }
+
+    #[test]
+    fn a_queued_investigation_wakes_the_loop_like_a_manual_check() {
+        let store = WatchStore::default();
+        assert!(!wants_wake(&store));
+        *lock(&store.investigate) = Some(("0123456789ab".into(), SignalId::Firewall));
+        assert!(wants_wake(&store));
+        lock(&store.investigate).take();
+        assert!(!wants_wake(&store));
+        store.refresh_requested.store(true, Ordering::SeqCst);
+        assert!(wants_wake(&store));
+        store.refresh_requested.store(false, Ordering::SeqCst);
+        store.manual_requested.store(true, Ordering::SeqCst);
+        assert!(wants_wake(&store));
+    }
+
+    #[test]
+    fn a_reconfigure_wake_that_shares_its_permit_with_a_queued_investigation_still_runs() {
+        // close_watch sets reconfigure and notifies; watch_investigate lands before the loop
+        // wakes. Notify holds one permit, so the loop sees one wake and must not skip it.
+        let store = WatchStore::default();
+        assert!(!pending_request(&store));
+        assert!(skip_wake(true, pending_request(&store)));
+        *lock(&store.investigate) = Some(("0123456789ab".into(), SignalId::Firewall));
+        assert!(pending_request(&store));
+        assert!(
+            !skip_wake(true, pending_request(&store)),
+            "a queued round counts as pending on a reconfigure wake"
+        );
+        lock(&store.investigate).take();
+        store.full_check_requested.store(true, Ordering::SeqCst);
+        assert!(pending_request(&store), "a full check still counts");
+        store.full_check_requested.store(false, Ordering::SeqCst);
+        store.manual_requested.store(true, Ordering::SeqCst);
+        assert!(pending_request(&store));
+        store.manual_requested.store(false, Ordering::SeqCst);
+        store.refresh_requested.store(true, Ordering::SeqCst);
+        assert!(pending_request(&store));
+    }
+
+    #[test]
+    fn a_close_watch_edit_for_an_hour_lands_an_hour_out_and_is_replayed_onto_a_running_cycle() {
+        let at = DateTime::parse_from_rfc3339("2026-10-17T12:00:00.000Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let store = WatchStore::default();
+        store
+            .apply_edit(
+                None,
+                Edit::CloseWatch {
+                    at,
+                    minutes: cycle::CLOSE_WATCH_HOUR_MINUTES,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            store.baseline_in(None).close_watch_until.as_deref(),
+            Some("2026-10-17T13:00:00.000Z")
+        );
+        let copy = store.begin_cycle(None);
+        assert_eq!(
+            copy.close_watch_until.as_deref(),
+            Some("2026-10-17T13:00:00.000Z")
+        );
+        store
+            .apply_edit(
+                None,
+                Edit::CloseWatch {
+                    at,
+                    minutes: cycle::CLOSE_WATCH_DAY_MINUTES,
+                },
+            )
+            .unwrap();
+        let saved = store.finish_cycle(None, || true, copy).unwrap();
+        assert_eq!(
+            saved.close_watch_until.as_deref(),
+            Some("2026-10-18T12:00:00.000Z"),
+            "the day replayed onto the cycle's copy"
+        );
+        let hour_again = Edit::CloseWatch {
+            at: at + chrono::Duration::hours(1),
+            minutes: cycle::CLOSE_WATCH_HOUR_MINUTES,
+        };
+        store.apply_edit(None, hour_again).unwrap();
+        assert_eq!(
+            store.baseline_in(None).close_watch_until.as_deref(),
+            Some("2026-10-18T12:00:00.000Z"),
+            "an hour never shortens the day"
+        );
     }
 }

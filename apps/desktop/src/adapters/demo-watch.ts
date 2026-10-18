@@ -1,16 +1,19 @@
 import type {
   ActionId,
   Change,
+  CloseWatchMinutes,
   ExplainerProfile,
   FishyKind,
   FixApplyOptions,
   FixChoice,
   FixOutcome,
   FixPlanLine,
+  InvestigateAck,
   Rating,
   RuleId,
   SignalId,
   WatchActionId,
+  WatchActivityEvent,
   WatchAi,
   WatchContext,
   WatchDetails,
@@ -24,11 +27,13 @@ import type {
   WatchOpenScreen,
   WatchPlan,
   WatchPort,
+  WatchProbeOutcome,
+  WatchRoundReason,
   WatchSignal,
   WatchState,
 } from "@talos/core";
-import { ACTION_IDS, boundsFor, MODEL_PROBE_IDS, PLAYBOOK, RATING_ORDER, rateWatch, siblings, SIGNAL_POINTS, SIGNAL_SEVERITY, topItems, WATCH_ACTION_IDS, WATCH_INTERVALS } from "@talos/core";
-import type { WatchDemoFlags } from "../app/demo-boot";
+import { ACTION_IDS, boundsFor, CLOSE_WATCH_MINUTES, investigationSet, MODEL_PROBE_IDS, PLAYBOOK, RATING_ORDER, rateWatch, siblings, SIGNAL_POINTS, SIGNAL_SEVERITY, topItems, WATCH_ACTION_IDS, WATCH_INTERVALS } from "@talos/core";
+import type { WatchDemoFlags, WatchDemoInvestigate } from "../app/demo-boot";
 import { recordDemoCall, wait } from "./demo-shared";
 
 /**
@@ -155,6 +160,22 @@ function coverageFor(flags: WatchDemoFlags): { readonly unavailable: WatchState[
 
 const MODEL_SENTENCE = "It appeared on its own, and nothing you installed today explains it.";
 
+/* DESIGN-AGENT watch side: the investigation round and the closer watch. */
+
+/** The judge's reason on the first row of a demo round; passes safeSentence, pinned in demo-watch.test.ts. */
+export const DEMO_INVESTIGATE_REASON = "This listing is where the new entry sits, so it is the first place to read again.";
+/** Minutes between checks while a closer watch runs, as Rust's CLOSE_WATCH_MINUTES. */
+export const CLOSE_WATCH_EVERY_MINUTES = 15;
+const HOUR_MS = 60 * 60_000;
+
+/** The round reason the param carries on the last emit; the three word values and absent carry none. */
+const ROUND_REASONS: Readonly<Partial<Record<WatchDemoInvestigate, WatchRoundReason>>> = { cap: "cap_reached", limit: "limit_reached", noprovider: "no_provider", off: "ai_off" };
+
+/** The row word the param picks; everything but changed and unavailable reads same. */
+function outcomeFor(param: WatchDemoInvestigate | null): WatchProbeOutcome {
+  return param === "changed" || param === "unavailable" ? param : "same";
+}
+
 const PREVIEW_LINES: Readonly<Record<WatchActionId, { readonly lines: readonly FixPlanLine[]; readonly needsPassword: boolean; readonly reversible: string | null }>> = {
   "watch.wifi_off": { lines: [{ text: "/usr/sbin/networksetup -setairportpower en0 off", privilege: "admin" }], needsPassword: true, reversible: "Turn Wi-Fi on from the last screen, or from the menu bar." },
   "watch.wifi_on": { lines: [{ text: "/usr/sbin/networksetup -setairportpower en0 on", privilege: "admin" }], needsPassword: true, reversible: null },
@@ -247,6 +268,8 @@ export class DemoWatch implements WatchPort {
   private readonly stateListeners = new Set<(state: WatchState) => void>();
   private readonly notifiedListeners = new Set<(event: { readonly signalId: SignalId }) => void>();
   private readonly openListeners = new Set<(event: WatchOpenEvent) => void>();
+  private readonly activityListeners = new Set<(event: WatchActivityEvent) => void>();
+  private rounds = 0;
 
   constructor(
     readonly flags: WatchDemoFlags,
@@ -271,6 +294,8 @@ export class DemoWatch implements WatchPort {
     const report = firstRun || watch === "no-report" ? null : { reportId: DEMO_REPORT_ID, scannedAt: new Date(Date.parse(at) - 2 * 60 * 60_000).toISOString(), score: 72, grade: "fair" as const };
     const next: WatchNext | null = flags.watchNext && report !== null ? { reportId: DEMO_REPORT_ID, ruleId: "TL-MAC-001", kind: "fix" } : null;
     const coverage = coverageFor(flags);
+    // closeWatch=60 seeds the hour as watch_close_watch(60) would have, so the window's meta line reads the closer line.
+    const closer = flags.closeWatch === 60;
     this.state = {
       enabled: coverage.enabled,
       licensed: coverage.licensed ?? flags.licensed,
@@ -281,10 +306,10 @@ export class DemoWatch implements WatchPort {
       lastCheckAt: firstRun ? null : new Date(Date.parse(at) - 12 * 60_000).toISOString(),
       checking: false,
       cycleIndex: firstRun ? 0 : 4,
-      everyMinutes: 60,
+      everyMinutes: closer ? CLOSE_WATCH_EVERY_MINUTES : 60,
       notify: true,
       pausedUntil: watch === "paused" ? new Date(Date.parse(at) + 60 * 60_000).toISOString() : null,
-      closeWatchUntil: null,
+      closeWatchUntil: closer ? new Date(Date.parse(at) + HOUR_MS).toISOString() : null,
       unavailable: coverage.unavailable ?? (watch === "unreadable" ? UNREADABLE_PROBES : []),
       gated: gatedId === null ? [] : [gatedId],
       items,
@@ -307,6 +332,8 @@ export class DemoWatch implements WatchPort {
       const target = flags.watchFlip;
       setTimeout(() => this.flipTo(target), flags.watchFlipAfter ?? DEFAULT_FLIP_AFTER_MS);
     }
+    // A QA script reaches investigate and onActivity through this handle; the minified build exposes nothing else.
+    if (typeof window !== "undefined") window.__talosDemoWatch = this;
   }
 
   /** Re-rates to `rating` with the signal set that justifies it; the judge follows the rating when one was drawn. */
@@ -517,9 +544,79 @@ export class DemoWatch implements WatchPort {
       return { ok: false, error: "cancelled", step: 1 };
     }
     if (plan.actionId === "watch.wifi_on" || plan.actionId === "watch.allow_incoming") {
-      this.set({ closeWatchUntil: new Date(Date.parse(this.now()) + DAY_MS).toISOString(), everyMinutes: 15 });
+      this.set({ closeWatchUntil: this.closeWatchFrom(1440), everyMinutes: CLOSE_WATCH_EVERY_MINUTES });
     }
     return { ok: true };
+  }
+
+  /** max(existing, now + minutes), so an hour never shortens a day already running; an unreadable existing counts as none. */
+  private closeWatchFrom(minutes: number): string {
+    const fresh = Date.parse(this.now()) + minutes * 60_000;
+    const existing = this.state.closeWatchUntil === null ? Number.NaN : Date.parse(this.state.closeWatchUntil);
+    return new Date(Number.isNaN(existing) ? fresh : Math.max(existing, fresh)).toISOString();
+  }
+
+  async closeWatch(minutes: CloseWatchMinutes): Promise<void> {
+    if (!(CLOSE_WATCH_MINUTES as readonly number[]).includes(minutes)) throw "invalid_input";
+    recordDemoCall({ kind: "watch_close_watch", arg: minutes });
+    this.set({ closeWatchUntil: this.closeWatchFrom(minutes), everyMinutes: CLOSE_WATCH_EVERY_MINUTES });
+  }
+
+  private emitActivity(event: WatchActivityEvent): void {
+    for (const listener of this.activityListeners) listener(event);
+  }
+
+  /**
+   * One round as Rust would run it: the ack at once, then per row a running emit at (2k) * delay and a
+   * terminal one at (2k + 1) * delay, then a re-rate through rateWatch so onState fires. The param picks
+   * the words and the round reason; an inactive state answers watch_off, a missing item or an empty set no_item.
+   */
+  async investigate(signalId: SignalId): Promise<InvestigateAck> {
+    recordDemoCall({ kind: "watch_investigate", arg: signalId });
+    this.rounds += 1;
+    const roundId = `demo-round-${this.rounds}`;
+    const param = this.flags.investigate ?? null;
+    if (!(this.state.enabled && this.state.licensed)) return { roundId, queued: false, reason: "watch_off" };
+    const rows = investigationSet(signalId);
+    if (rows.length === 0 || !this.state.items.some((item) => item.signalId === signalId)) return { roundId, queued: false, reason: "no_item" };
+    const outcome = outcomeFor(param);
+    const status = outcome === "unavailable" ? "failed" : "done";
+    const roundReason = param === null ? undefined : ROUND_REASONS[param];
+    const withReason = this.provider !== null && (param === null || param === "same" || param === "changed" || param === "unavailable");
+    rows.forEach((probeId, k) => {
+      let startedAt = this.now();
+      setTimeout(() => {
+        startedAt = this.now();
+        this.emitActivity({ roundId, probeId, status: "running", startedAt });
+      }, 2 * k * this.delayMs);
+      setTimeout(() => {
+        const last = k === rows.length - 1;
+        this.emitActivity({
+          roundId,
+          probeId,
+          status,
+          startedAt,
+          endedAt: this.now(),
+          outcome,
+          ...(k === 0 && withReason ? { reason: DEMO_INVESTIGATE_REASON } : {}),
+          ...(last && roundReason !== undefined ? { roundReason } : {}),
+        });
+        if (last) this.reRate();
+      }, (2 * k + 1) * this.delayMs);
+    });
+    return { roundId, queued: true, reason: null };
+  }
+
+  /** The conclusion of a round: the rules over the signals as they stand, published as a fresh check. */
+  private reRate(): void {
+    const at = this.now();
+    const rating = rateWatch(this.contextFor(this.signals), null);
+    this.set({ rating, items: this.itemsFor(rating, at), lastCheckAt: at, cycleIndex: this.state.cycleIndex + 1 });
+  }
+
+  onActivity(listener: (event: WatchActivityEvent) => void): () => void {
+    this.activityListeners.add(listener);
+    return () => this.activityListeners.delete(listener);
   }
 
   async autostartEnable(): Promise<void> {

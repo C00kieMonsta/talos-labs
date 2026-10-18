@@ -70,6 +70,9 @@ function fakeWatchPort(overrides: Partial<WatchPort> = {}): WatchPort {
     onNotified: () => () => undefined,
     onOpen: () => () => undefined,
     onShown: () => () => undefined,
+    onActivity: () => () => undefined,
+    investigate: reject,
+    closeWatch: reject,
     ...overrides,
   };
 }

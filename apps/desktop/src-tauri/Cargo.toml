@@ -59,6 +59,8 @@ tauri-plugin-autostart = "2.7"
 tauri-plugin-single-instance = "2.5"
 tauri-plugin-notification = "2.7"
 hmac = "0.12"
+# The write-up save panel (docs/DESIGN-AGENT.md section 4): a Rust-only dependency, no webview permission.
+rfd = { version = "0.17", default-features = false }
 
 [lints.clippy]
 unwrap_used = "deny"

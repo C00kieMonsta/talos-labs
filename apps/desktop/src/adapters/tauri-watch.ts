@@ -10,6 +10,8 @@ import type {
   FixOutcome,
   FixPlanLine,
   Grade,
+  InvestigateAck,
+  InvestigateRefusal,
   ModelProbeId,
   ProbeId,
   Rating,
@@ -19,6 +21,8 @@ import type {
   Severity,
   SignalId,
   UnavailableProbe,
+  WatchActivityEvent,
+  WatchActivityStatus,
   WatchContext,
   WatchDetails,
   WatchDetailsItem,
@@ -41,24 +45,33 @@ import type {
   WatchState,
   WatchActionId,
   WatchLastVerdict,
+  WatchProbeOutcome,
+  WatchRoundReason,
+  CloseWatchMinutes,
 } from "@talos/core";
 import {
   ACTION_IDS,
+  CLOSE_WATCH_MINUTES,
   FISHY_KINDS,
+  INVESTIGATE_REFUSALS,
   MACOS_CATALOG,
   MODEL_PROBE_IDS,
   NEXT_KINDS,
   PROBE_IDS,
   RATING_ORDER,
   SAFE_STRING_PATTERN,
+  safeSentence,
   SIGNAL_IDS,
   SIGNATURE_WORDS,
   WATCH_ACTION_IDS,
+  WATCH_ACTIVITY_STATUSES,
   WATCH_GRADES,
   WATCH_INTERVALS,
   WATCH_LIMITS,
   WATCH_OPEN_SCREENS,
+  WATCH_PROBE_OUTCOMES,
   WATCH_REPORT_ID,
+  WATCH_ROUND_REASONS,
   WATCH_RULE_ID,
   WATCH_UNAVAILABLE_REASONS,
 } from "@talos/core";
@@ -476,6 +489,42 @@ export function cleanQuestion(text: string): string {
   return text.replace(/[\r\n]+/g, " ").replace(/[\u0000-\u001F\u007F-\u009F]/g, "").trim();
 }
 
+/** A round id as Rust (12 lowercase hex) or the demo ("demo-round-N") mints it. */
+const ROUND_ID = /^[a-z0-9-]{1,64}$/;
+
+function isRoundId(value: unknown): value is string {
+  return typeof value === "string" && ROUND_ID.test(value);
+}
+
+/**
+ * One `watch:activity` payload: ids, enums and timestamps, plus the judge's validated reason. Any
+ * malformed field drops the whole payload; `subscribe` never delivers a null.
+ */
+export function toActivityEvent(value: unknown): WatchActivityEvent | null {
+  if (!isRecord(value)) return null;
+  const { roundId, probeId, status, startedAt, endedAt, outcome, reason, roundReason } = value;
+  if (!isRoundId(roundId) || !oneOf(probeId, PROBE_IDS) || !oneOf(status, WATCH_ACTIVITY_STATUSES) || !isIso(startedAt)) return null;
+  if (endedAt !== undefined && !isIso(endedAt)) return null;
+  if (outcome !== undefined && !oneOf(outcome, WATCH_PROBE_OUTCOMES)) return null;
+  if (reason !== undefined && (typeof reason !== "string" || reason.length === 0 || !isSentence(reason) || !safeSentence(reason))) return null;
+  if (roundReason !== undefined && !oneOf(roundReason, WATCH_ROUND_REASONS)) return null;
+  const event: { -readonly [K in keyof WatchActivityEvent]: WatchActivityEvent[K] } = { roundId, probeId: probeId as ProbeId, status: status as WatchActivityStatus, startedAt };
+  if (endedAt !== undefined) event.endedAt = endedAt;
+  if (outcome !== undefined) event.outcome = outcome as WatchProbeOutcome;
+  if (reason !== undefined) event.reason = reason;
+  if (roundReason !== undefined) event.roundReason = roundReason as WatchRoundReason;
+  return event;
+}
+
+/** The `watch_investigate` reply; `reason` is a closed word or null, never absent. */
+export function toInvestigateAck(value: unknown): InvestigateAck | null {
+  if (!isRecord(value)) return null;
+  const { roundId, queued, reason } = value;
+  if (!isRoundId(roundId) || typeof queued !== "boolean") return null;
+  if (reason !== null && !oneOf(reason, INVESTIGATE_REFUSALS)) return null;
+  return { roundId, queued, reason: reason as InvestigateRefusal | null };
+}
+
 export class TauriWatchAdapter implements WatchPort {
   private readonly invoke: InvokeFn;
   private readonly listen: WatchListenFn;
@@ -679,6 +728,26 @@ export class TauriWatchAdapter implements WatchPort {
   onShown(listener: (event: WatchOpenEvent) => void): () => void {
     if (this.limited) return () => undefined;
     return this.subscribe("main:shown", toOpenEvent, listener);
+  }
+
+  onActivity(listener: (e: WatchActivityEvent) => void): () => void {
+    if (this.limited) return () => undefined;
+    return this.subscribe("watch:activity", toActivityEvent, listener);
+  }
+
+  /** The id crosses alone; Rust answers the refusal word, and a malformed reply reads as command_failed. */
+  async investigate(signalId: SignalId): Promise<InvestigateAck> {
+    this.full();
+    requireSignal(signalId);
+    const ack = toInvestigateAck(await this.invoke("watch_investigate", { signal: signalId }));
+    if (ack === null) throw "command_failed";
+    return ack;
+  }
+
+  async closeWatch(minutes: CloseWatchMinutes): Promise<void> {
+    this.full();
+    if (!(CLOSE_WATCH_MINUTES as readonly number[]).includes(minutes)) throw "invalid_input";
+    await this.invoke("watch_close_watch", { minutes });
   }
 }
 

@@ -294,6 +294,46 @@ pub fn probe_of(signal: SignalId) -> Option<ProbeId> {
         .map(|p| p.id)
 }
 
+/// The rows "Look into this" runs on the rules (docs/DESIGN-AGENT.md section 4): the two
+/// families that read together, every other signal its own probe.
+const INVESTIGATION_SETS: [(&[SignalId], &[ProbeId]); 2] = [
+    (
+        &[
+            SignalId::PersistenceSet,
+            SignalId::PersistenceNew,
+            SignalId::PersistenceUnsigned,
+            SignalId::PersistenceInTempOrHidden,
+        ],
+        &[
+            ProbeId::Persistence,
+            ProbeId::Listeners,
+            ProbeId::ScheduledJobs,
+        ],
+    ),
+    (
+        &[SignalId::ListenerSet, SignalId::ListenerNewPorts],
+        &[
+            ProbeId::Listeners,
+            ProbeId::Persistence,
+            ProbeId::RemoteAccess,
+        ],
+    ),
+];
+
+/// The probes an investigation of `signal` re-reads when the model does not choose: the
+/// static table above, else the one probe owning the signal (none for the two full-check
+/// signals). Model-choosable only, at most `MAX_MODEL_PROBES`.
+pub fn investigation_set(signal: SignalId) -> Vec<ProbeId> {
+    let mut rows: Vec<ProbeId> = INVESTIGATION_SETS
+        .iter()
+        .find(|(signals, _)| signals.contains(&signal))
+        .map(|(_, probes)| probes.to_vec())
+        .unwrap_or_else(|| probe_of(signal).into_iter().collect());
+    rows.retain(|id| probe_for(*id).is_some_and(|p| p.model_choosable));
+    rows.truncate(super::cycle::MAX_MODEL_PROBES);
+    rows
+}
+
 /// The ids the model may name.
 pub fn model_probes() -> Vec<ProbeId> {
     PROBES
@@ -1475,6 +1515,61 @@ mod tests {
             stderr: stderr.to_owned(),
             exit_code: Some(code),
             truncated: false,
+        }
+    }
+
+    #[test]
+    fn the_investigation_sets_are_the_two_families_the_own_probe_and_nothing_for_a_full_check_signal()
+     {
+        let persistence = [
+            ProbeId::Persistence,
+            ProbeId::Listeners,
+            ProbeId::ScheduledJobs,
+        ];
+        for signal in [
+            SignalId::PersistenceSet,
+            SignalId::PersistenceNew,
+            SignalId::PersistenceUnsigned,
+            SignalId::PersistenceInTempOrHidden,
+        ] {
+            assert_eq!(investigation_set(signal), persistence, "{signal:?}");
+        }
+        let listeners = [
+            ProbeId::Listeners,
+            ProbeId::Persistence,
+            ProbeId::RemoteAccess,
+        ];
+        for signal in [SignalId::ListenerSet, SignalId::ListenerNewPorts] {
+            assert_eq!(investigation_set(signal), listeners, "{signal:?}");
+        }
+        assert_eq!(investigation_set(SignalId::Firewall), [ProbeId::Firewall]);
+        assert_eq!(
+            investigation_set(SignalId::AppNewUnsigned),
+            [ProbeId::Apps],
+            "the derived signature probe never stands in"
+        );
+        assert!(investigation_set(SignalId::LoginItemsCount).is_empty());
+        assert!(investigation_set(SignalId::BroadExtensionCount).is_empty());
+        for signal in [SignalId::AuthorizedKeysChanged, SignalId::SshdConfigChanged] {
+            assert!(
+                investigation_set(signal).is_empty(),
+                "{signal:?}: the ssh probe is not model-choosable, so the set is empty"
+            );
+        }
+        for signal in SignalId::ALL {
+            let rows = investigation_set(*signal);
+            assert!(
+                rows.len() <= super::super::cycle::MAX_MODEL_PROBES,
+                "{signal:?}"
+            );
+            for id in &rows {
+                assert!(
+                    probe_for(*id).is_some_and(|p| p.model_choosable),
+                    "{signal:?}: {id:?}"
+                );
+            }
+            let unique: std::collections::BTreeSet<ProbeId> = rows.iter().copied().collect();
+            assert_eq!(unique.len(), rows.len(), "{signal:?}: a duplicate row");
         }
     }
 

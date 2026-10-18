@@ -169,6 +169,9 @@ export function fakeWatchPort(overrides: Partial<WatchPort> = {}, state: WatchSt
     onNotified: vi.fn(() => () => undefined),
     onOpen: vi.fn(() => () => undefined),
     onShown: vi.fn(() => () => undefined),
+    investigate: vi.fn(async () => ({ roundId: "r", queued: true, reason: null })),
+    closeWatch: vi.fn(async () => undefined),
+    onActivity: vi.fn(() => () => undefined),
     ...overrides,
   };
 }

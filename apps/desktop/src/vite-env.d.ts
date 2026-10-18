@@ -41,6 +41,8 @@ interface TalosDemoCall {
     | "autostart_enable"
     | "autostart_disable"
     | "watch:notified"
+    | "watch_investigate"
+    | "watch_close_watch"
     | "chat"
     | "dailyRecordLanding"
     | "dailyRecordScore"
@@ -59,4 +61,6 @@ interface Window {
   __talosDemoChat?: { readonly openingAgoMs?: number; readonly openWriteUp?: boolean };
   /** Demo mode only: today=YYYY-MM-DD pins the daily reading's day (DESIGN-DAILY section 5). */
   __talosDemoToday?: string;
+  /** Demo mode only: the DemoWatch port, so a QA script can call investigate and subscribe onActivity (DESIGN-AGENT watch side). */
+  __talosDemoWatch?: import("@talos/core").WatchPort;
 }

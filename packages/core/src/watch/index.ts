@@ -9,3 +9,4 @@ export { EMPTY_WATCH_MEMORY, WATCH_MUTE_COUNT, parseWatchMemory, actionNotNowRec
 export { WATCH_BANNED_WORDS, WATCH_BANNED_PATTERN } from "./words";
 export { askWhyQuestion } from "./ask";
 export { watchReportRow } from "./report-row";
+export { SIGNAL_PROBE, investigationSet } from "./investigate";

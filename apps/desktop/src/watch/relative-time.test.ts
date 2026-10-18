@@ -96,6 +96,11 @@ describe("nextCheckLabel", () => {
     expect(nextCheckLabel(ahead(20), NOW, "not a date")).toBe("Next check in 20 minutes");
   });
 
+  it("a 60-minute closer watch, as watch_close_watch(60) sets it, renders the closerWatch line", () => {
+    const hour = ahead(60);
+    expect(nextCheckLabel(ahead(48), NOW, hour)).toBe(WATCH_WINDOW.closerWatch.replace("{time}", formatTime(hour)));
+  });
+
   it("accepts a Date for now", () => {
     expect(nextCheckLabel(ahead(20), new Date(NOW), null)).toBe("Next check in 20 minutes");
   });

@@ -75,6 +75,10 @@ const WATCH_STATES: readonly WatchDemoState[] = ["calm", "look", "act", "unreada
 const WATCH_AI: readonly WatchDemoAi[] = ["off", "apple", "chatgpt", "claude", "limit"];
 const WATCH_COVERAGE: readonly WatchDemoCoverage[] = ["signed", "unsigned", "off", "unlicensed"];
 
+/* DESIGN-AGENT watch side: ?investigate= values; cap and limit carry a round reason with the rows, noprovider and off run the rows with no line and carry no_provider or ai_off. */
+export type WatchDemoInvestigate = "same" | "changed" | "unavailable" | "cap" | "limit" | "noprovider" | "off";
+export const WATCH_INVESTIGATE: readonly WatchDemoInvestigate[] = ["same", "changed", "unavailable", "cap", "limit", "noprovider", "off"];
+
 /** The watch window and fishy flow states the demo serves (DESIGN-WATCH.md section 8, demo params). */
 export interface WatchDemoFlags {
   /** ?watch= picks the window state; null leaves the calm, enabled, non-first-run default. */
@@ -105,6 +109,11 @@ export interface WatchDemoFlags {
   readonly coverage: WatchDemoCoverage | null;
   /** ?watch_open=coverage replays watch:open { screen: "coverage" } once after boot, with no question. */
   readonly watchOpenScreen: "coverage" | null;
+  /* DESIGN-AGENT watch side. */
+  /** ?investigate= picks the words of an investigation round's rows and its refusal or round reason (DESIGN-AGENT section 4, Demo); absent or null reads as same. */
+  readonly investigate?: WatchDemoInvestigate | null;
+  /** ?closeWatch=60 seeds a closer watch for the hour, so the window's meta line reads the closer line; absent or null seeds none. */
+  readonly closeWatch?: 60 | null;
 }
 
 export const DEFAULT_WATCH_DEMO: WatchDemoFlags = { watch: null, fishy: null, fishyGate: false, fishyWired: false, watchAi: null, ransomNote: false, licensed: false, watchReason: true, watchNext: true, watchFlip: null, watchFlipAfter: null, watchCheckDelay: null, coverage: null, watchOpenScreen: null };
@@ -230,6 +239,7 @@ function count(params: URLSearchParams, name: string): number | null {
 
 /** The six watch parameters plus the licence flag; unknown values fall back to null or false. */
 export function parseWatchDemoQuery(params: URLSearchParams): WatchDemoFlags {
+  const investigate = pickOne(params.get("investigate"), WATCH_INVESTIGATE);
   return {
     watch: pickOne(params.get("watch"), WATCH_STATES),
     fishy: pickOne(params.get("fishy"), FISHY_KINDS),
@@ -245,6 +255,9 @@ export function parseWatchDemoQuery(params: URLSearchParams): WatchDemoFlags {
     watchCheckDelay: count(params, "check_delay"),
     coverage: pickOne(params.get("coverage"), WATCH_COVERAGE),
     watchOpenScreen: params.get("watch_open") === "coverage" ? "coverage" : null,
+    // DESIGN-AGENT watch side: the two keys appear only when given, so the literals demo-boot.test.ts pins stay whole.
+    ...(investigate !== null ? { investigate } : {}),
+    ...(params.get("closeWatch") === "60" ? { closeWatch: 60 as const } : {}),
   };
 }
 

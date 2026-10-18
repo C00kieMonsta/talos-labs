@@ -4,8 +4,40 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{ActionId, Change, Freshness, ProbeId, Rating, Severity, SignalId};
+use super::{
+    ActionId, ActivityStatus, Change, Freshness, InvestigateRefusal, ProbeId, ProbeOutcomeWord,
+    Rating, RoundReason, Severity, SignalId,
+};
 use crate::state::{Os, SignatureWord};
+
+/// One `watch:activity` emit (docs/DESIGN-AGENT.md section 4): ids, closed words and
+/// timestamps, plus the judge's validated reason on a model-chosen row. Never a path, label,
+/// port or value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityPayload {
+    pub round_id: String,
+    pub probe_id: ProbeId,
+    pub status: ActivityStatus,
+    pub started_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<ProbeOutcomeWord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round_reason: Option<RoundReason>,
+}
+
+/// `watch_investigate`'s answer: `reason` is null when the round was queued.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvestigateAck {
+    pub round_id: String,
+    pub queued: bool,
+    pub reason: Option<InvestigateRefusal>,
+}
 
 /// `boolean | number | Change`. Digest kinds and null readings carry the Change.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -411,6 +443,63 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&file).unwrap(),
             serde_json::json!({ "signalId": "sig.shell_startup_changed", "filePath": "/Users/demo/.zshrc" })
+        );
+    }
+
+    #[test]
+    fn an_activity_payload_omits_absent_fields_and_an_ack_writes_null() {
+        let running = ActivityPayload {
+            round_id: "0a1b2c3d4e5f".into(),
+            probe_id: ProbeId::Persistence,
+            status: ActivityStatus::Running,
+            started_at: "2026-10-18T12:00:00.000Z".into(),
+            ended_at: None,
+            outcome: None,
+            reason: None,
+            round_reason: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&running).unwrap(),
+            r#"{"roundId":"0a1b2c3d4e5f","probeId":"probe.persistence","status":"running","startedAt":"2026-10-18T12:00:00.000Z"}"#
+        );
+        let done = ActivityPayload {
+            status: ActivityStatus::Done,
+            ended_at: Some("2026-10-18T12:00:01.000Z".into()),
+            outcome: Some(ProbeOutcomeWord::Changed),
+            reason: Some("A new start-up item is worth a second look.".into()),
+            round_reason: Some(RoundReason::CapReached),
+            ..running.clone()
+        };
+        assert_eq!(
+            serde_json::to_value(&done).unwrap(),
+            serde_json::json!({
+                "roundId": "0a1b2c3d4e5f",
+                "probeId": "probe.persistence",
+                "status": "done",
+                "startedAt": "2026-10-18T12:00:00.000Z",
+                "endedAt": "2026-10-18T12:00:01.000Z",
+                "outcome": "changed",
+                "reason": "A new start-up item is worth a second look.",
+                "roundReason": "cap_reached"
+            })
+        );
+        let queued = InvestigateAck {
+            round_id: "0a1b2c3d4e5f".into(),
+            queued: true,
+            reason: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&queued).unwrap(),
+            r#"{"roundId":"0a1b2c3d4e5f","queued":true,"reason":null}"#
+        );
+        let refused = InvestigateAck {
+            queued: false,
+            reason: Some(InvestigateRefusal::Busy),
+            ..queued
+        };
+        assert_eq!(
+            serde_json::to_string(&refused).unwrap(),
+            r#"{"roundId":"0a1b2c3d4e5f","queued":false,"reason":"busy"}"#
         );
     }
 

@@ -181,6 +181,19 @@ fn the_watch_window_allows_only_the_watch_commands_that_exist_plus_the_two_event
     );
 }
 
+/// DESIGN-AGENT section 4: the three agent commands are main-window commands.
+#[test]
+fn the_three_agent_commands_are_listed_and_allowed_on_main_only() {
+    let listed = commands_txt();
+    let (_, main) = permissions("capabilities/default.json");
+    let (_, watch) = permissions("capabilities/watch.json");
+    for name in ["watch_investigate", "watch_close_watch", "writeup_save"] {
+        assert!(listed.iter().any(|l| l == name), "{name} in commands.txt");
+        assert!(main.contains(&kebab(name)), "{name} allowed on main");
+        assert!(!watch.contains(&kebab(name)), "{name} not allowed on watch");
+    }
+}
+
 #[test]
 fn neither_capability_mentions_core_default_the_tray_menus_or_event_emits() {
     for file in ["capabilities/default.json", "capabilities/watch.json"] {

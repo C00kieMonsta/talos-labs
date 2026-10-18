@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { FishyKind, FixProgress, WatchState } from "@talos/core";
-import { boundsFor, FISHY_KINDS, PLAYBOOK, RATING_ORDER, rateWatch, safeWindowSentence } from "@talos/core";
-import type { WatchDemoFlags } from "../app/demo-boot";
-import { DEFAULT_WATCH_DEMO } from "../app/demo-boot";
-import { DEFAULT_FLIP_AFTER_MS, DEMO_REASONS, DEMO_WATCH_PLAN_TTL_MS, DETAIL_ITEMS, DemoWatch, SIGNAL_SETS } from "./demo-watch";
+import type { FishyKind, FixProgress, SignalId, WatchActivityEvent, WatchState } from "@talos/core";
+import { boundsFor, FISHY_KINDS, investigationSet, PLAYBOOK, RATING_ORDER, rateWatch, safeSentence, safeWindowSentence } from "@talos/core";
+import type { WatchDemoFlags, WatchDemoInvestigate } from "../app/demo-boot";
+import { DEFAULT_WATCH_DEMO, parseWatchDemoQuery, WATCH_INVESTIGATE } from "../app/demo-boot";
+import { DEFAULT_FLIP_AFTER_MS, DEFAULT_WATCH_DELAY_MS, DEMO_INVESTIGATE_REASON, DEMO_REASONS, DEMO_WATCH_PLAN_TTL_MS, DETAIL_ITEMS, DemoWatch, SIGNAL_SETS } from "./demo-watch";
 
 const NOW = "2026-10-17T12:00:00.000Z";
 
@@ -334,6 +334,12 @@ describe("DemoWatch per ?fishy=, ?fishyGate=, ?fishyWired=, ?watchAi=, ?ransomNo
 });
 
 describe("DemoWatch recorded calls", () => {
+  it("exposes the port on window.__talosDemoWatch for a QA script", () => {
+    const port = make({ watch: "act" });
+    expect(window.__talosDemoWatch).toBe(port);
+    delete window.__talosDemoWatch;
+  });
+
   it("records every call kind with ids, booleans and numbers only", async () => {
     const port = make({ watch: "act" });
     delete window.__talosDemoCalls;
@@ -353,6 +359,8 @@ describe("DemoWatch recorded calls", () => {
     expect(await port.autostartIsEnabled()).toBe(true);
     await port.autostartDisable();
     expect(await port.autostartIsEnabled()).toBe(false);
+    expect((await port.investigate("sig.persistence_new")).reason).toBe("watch_off");
+    await port.closeWatch(60);
     expect(window.__talosDemoCalls).toEqual([
       { kind: "watch_check_now" },
       { kind: "watch_pause", arg: 60 },
@@ -368,6 +376,8 @@ describe("DemoWatch recorded calls", () => {
       { kind: "watch_action_apply", arg: "watch.wifi_off" },
       { kind: "autostart_enable" },
       { kind: "autostart_disable" },
+      { kind: "watch_investigate", arg: "sig.persistence_new" },
+      { kind: "watch_close_watch", arg: 60 },
     ]);
     expect(JSON.stringify(window.__talosDemoCalls)).not.toMatch(/https?:|\/Users|\.plist/);
     const state = await port.status();
@@ -529,5 +539,189 @@ describe("DemoWatch plans", () => {
     expect(await pending).toEqual({ ok: false, error: "cancelled", step: 1 });
     expect(kinds().filter((k) => k === "watch_action_apply")).toHaveLength(4);
     vi.restoreAllMocks();
+  });
+});
+
+
+/* DESIGN-AGENT watch side: the investigation round and the closer watch. */
+
+describe("DemoWatch investigate", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function round(over: Partial<WatchDemoFlags>, signalId: SignalId = "sig.persistence_new") {
+    vi.useFakeTimers();
+    const port = new DemoWatch(flags({ watch: "look", watchAi: "chatgpt", ...over }), DEFAULT_WATCH_DELAY_MS, () => NOW);
+    const events: WatchActivityEvent[] = [];
+    const states: WatchState[] = [];
+    port.onActivity((e) => events.push(e));
+    port.onState((s) => states.push(s));
+    return { port, events, states, ack: port.investigate(signalId) };
+  }
+
+  it("the reason passes safeSentence and the param list is the seven values", () => {
+    expect(safeSentence(DEMO_INVESTIGATE_REASON)).toBe(true);
+    expect(WATCH_INVESTIGATE).toEqual(["same", "changed", "unavailable", "cap", "limit", "noprovider", "off"]);
+  });
+
+  it("parseWatchDemoQuery reads investigate= and closeWatch=60, and leaves both keys out otherwise", () => {
+    for (const value of WATCH_INVESTIGATE) expect(parseWatchDemoQuery(new URLSearchParams(`investigate=${value}`)).investigate).toBe(value);
+    expect(parseWatchDemoQuery(new URLSearchParams("closeWatch=60"))).toMatchObject({ closeWatch: 60 });
+    const none = parseWatchDemoQuery(new URLSearchParams("investigate=maybe&closeWatch=30"));
+    expect(none).toEqual(DEFAULT_WATCH_DEMO);
+    expect(Object.keys(none)).not.toContain("investigate");
+    expect(Object.keys(none)).not.toContain("closeWatch");
+  });
+
+  it("acks at once with a queued demo round id, records the call, and emits nothing until the timers run", async () => {
+    const { events, states, ack } = round({ investigate: "same" });
+    expect(await ack).toEqual({ roundId: "demo-round-1", queued: true, reason: null });
+    expect(window.__talosDemoCalls).toEqual([{ kind: "watch_investigate", arg: "sig.persistence_new" }]);
+    expect(events).toEqual([]);
+    expect(states).toEqual([]);
+  });
+
+  it("emits one running then one terminal emit per row of investigationSet, DEFAULT_WATCH_DELAY_MS apart, one running row at a time", async () => {
+    const { events, states } = round({ investigate: "changed" });
+    const rows = investigationSet("sig.persistence_new");
+    expect(rows).toEqual(["probe.persistence", "probe.listeners", "probe.scheduled_jobs"]);
+    for (let k = 0; k < rows.length; k += 1) {
+      // The k-th running emit lands at (2k) * delay: the first one on the next tick, the others a delay after the previous terminal.
+      vi.advanceTimersByTime(k === 0 ? 0 : DEFAULT_WATCH_DELAY_MS - 1);
+      expect(events, `before running ${k}`).toHaveLength(k === 0 ? 1 : 2 * k);
+      if (k > 0) vi.advanceTimersByTime(1);
+      expect(events.at(-1)).toEqual({ roundId: "demo-round-1", probeId: rows[k], status: "running", startedAt: NOW });
+      vi.advanceTimersByTime(DEFAULT_WATCH_DELAY_MS - 1);
+      expect(events, `before terminal ${k}`).toHaveLength(2 * k + 1);
+      vi.advanceTimersByTime(1);
+      expect(events.at(-1)).toMatchObject({ roundId: "demo-round-1", probeId: rows[k], status: "done", startedAt: NOW, endedAt: NOW, outcome: "changed" });
+      // A row's terminal emit precedes the next row's running emit.
+      expect(events.filter((e) => e.status === "running").length - events.filter((e) => e.status !== "running").length).toBe(0);
+    }
+    expect(events).toHaveLength(6);
+    expect(events.map((e) => e.status)).toEqual(["running", "done", "running", "done", "running", "done"]);
+    // The re-rate publishes once, after the last row.
+    expect(states).toHaveLength(1);
+    expect(states[0]).toMatchObject({ rating: "keep_an_eye", cycleIndex: 5, lastCheckAt: NOW });
+    expect(states[0]?.items.map((i) => i.signalId)).toEqual(["sig.persistence_new"]);
+  });
+
+  it("the words per param: same, changed, unavailable with failed; cap, limit, noprovider, off give same", () => {
+    const expectWord = (param: WatchDemoInvestigate, outcome: string, status: string) => {
+      const { events } = round({ investigate: param });
+      vi.advanceTimersByTime(6 * DEFAULT_WATCH_DELAY_MS);
+      const terminal = events.filter((e) => e.status !== "running");
+      expect(terminal, param).toHaveLength(3);
+      for (const e of terminal) expect(e, param).toMatchObject({ outcome, status });
+      vi.useRealTimers();
+    };
+    expectWord("same", "same", "done");
+    expectWord("changed", "changed", "done");
+    expectWord("unavailable", "unavailable", "failed");
+    expectWord("cap", "same", "done");
+    expectWord("limit", "same", "done");
+    expectWord("noprovider", "same", "done");
+    expectWord("off", "same", "done");
+  });
+
+  it("the reason sits on the first row only, with a provider, and only for same, changed and unavailable", () => {
+    const reasons = (over: Partial<WatchDemoFlags>) => {
+      const { events } = round(over);
+      vi.advanceTimersByTime(6 * DEFAULT_WATCH_DELAY_MS);
+      const out = events.map((e) => e.reason);
+      vi.useRealTimers();
+      return out;
+    };
+    expect(reasons({ investigate: "same" })).toEqual([undefined, DEMO_INVESTIGATE_REASON, undefined, undefined, undefined, undefined]);
+    expect(reasons({ investigate: "changed", watchAi: "claude" })[1]).toBe(DEMO_INVESTIGATE_REASON);
+    expect(reasons({ investigate: "unavailable", watchAi: "apple" })[1]).toBe(DEMO_INVESTIGATE_REASON);
+    expect(reasons({ investigate: "same", watchAi: "off" }).every((r) => r === undefined)).toBe(true);
+    expect(reasons({ investigate: "same", watchAi: "limit" }).every((r) => r === undefined)).toBe(true);
+    expect(reasons({ investigate: "same", watchAi: null }).every((r) => r === undefined)).toBe(true);
+    expect(reasons({ investigate: "cap" }).every((r) => r === undefined)).toBe(true);
+    expect(reasons({ investigate: "limit" }).every((r) => r === undefined)).toBe(true);
+    expect(reasons({ investigate: "noprovider" }).every((r) => r === undefined)).toBe(true);
+    expect(reasons({ investigate: "off" }).every((r) => r === undefined)).toBe(true);
+  });
+
+  it("the roundReason sits on the last emit only: cap, limit, noprovider and off map to their words, the three word values carry none", () => {
+    const roundReasons = (param: WatchDemoInvestigate) => {
+      const { events } = round({ investigate: param });
+      vi.advanceTimersByTime(6 * DEFAULT_WATCH_DELAY_MS);
+      const out = events.map((e) => e.roundReason);
+      vi.useRealTimers();
+      return out;
+    };
+    expect(roundReasons("cap")).toEqual([undefined, undefined, undefined, undefined, undefined, "cap_reached"]);
+    expect(roundReasons("limit").at(-1)).toBe("limit_reached");
+    expect(roundReasons("noprovider").at(-1)).toBe("no_provider");
+    expect(roundReasons("off")).toEqual([undefined, undefined, undefined, undefined, undefined, "ai_off"]);
+    for (const param of ["same", "changed", "unavailable"] as const) expect(roundReasons(param).every((r) => r === undefined), param).toBe(true);
+  });
+
+  it("an inactive state answers watch_off with no emits, even with investigate=off; a missing item or an empty set answers no_item", async () => {
+    const disabled = round({ investigate: "off", coverage: "off" });
+    expect(await disabled.ack).toEqual({ roundId: "demo-round-1", queued: false, reason: "watch_off" });
+    vi.advanceTimersByTime(10 * DEFAULT_WATCH_DELAY_MS);
+    expect(disabled.events).toEqual([]);
+    expect(disabled.states).toEqual([]);
+    vi.useRealTimers();
+    const unlicensed = round({ investigate: "same", licensed: false });
+    expect((await unlicensed.ack).reason).toBe("watch_off");
+    vi.useRealTimers();
+    const calm = round({ investigate: "same", watch: "calm" });
+    expect(await calm.ack).toEqual({ roundId: "demo-round-1", queued: false, reason: "no_item" });
+    vi.useRealTimers();
+    const orphan = round({ investigate: "same", watch: "act" }, "sig.login_items_count");
+    expect((await orphan.ack).reason).toBe("no_item");
+    vi.advanceTimersByTime(10 * DEFAULT_WATCH_DELAY_MS);
+    expect(orphan.events).toEqual([]);
+    expect(kinds().filter((k) => k === "watch_investigate")).toHaveLength(4);
+  });
+
+  it("round ids count up, a single-row signal emits two rows, and an act state re-rates to act now", async () => {
+    const { port, events, states } = round({ investigate: "same", watch: "act", fishy: "guard" }, "sig.firewall");
+    expect(await port.investigate("sig.gatekeeper")).toEqual({ roundId: "demo-round-2", queued: true, reason: null });
+    vi.advanceTimersByTime(2 * DEFAULT_WATCH_DELAY_MS);
+    expect(events.filter((e) => e.roundId === "demo-round-1").map((e) => [e.probeId, e.status])).toEqual([["probe.firewall", "running"], ["probe.firewall", "done"]]);
+    expect(events.filter((e) => e.roundId === "demo-round-2").map((e) => e.probeId)).toEqual(["probe.platform_integrity", "probe.platform_integrity"]);
+    expect(states.at(-1)?.rating).toBe("act_now");
+    expect(JSON.stringify(events)).not.toMatch(/https?:|\/Users|\.plist/);
+  });
+});
+
+describe("DemoWatch closeWatch", () => {
+  it("closeWatch=60 seeds the hour at 15 minutes, and absent leaves the closer watch off", async () => {
+    expect(await make({ watch: "calm", closeWatch: 60 }).status()).toMatchObject({ everyMinutes: 15, closeWatchUntil: "2026-10-17T13:00:00.000Z" });
+    expect(await make({ watch: "calm" }).status()).toMatchObject({ everyMinutes: 60, closeWatchUntil: null });
+  });
+
+  it("records the minutes, sets the hour or the day, never shortens, and refuses anything else", async () => {
+    const port = make({ watch: "calm" });
+    const states: WatchState[] = [];
+    port.onState((s) => states.push(s));
+    await port.closeWatch(60);
+    expect(states.at(-1)).toMatchObject({ everyMinutes: 15, closeWatchUntil: "2026-10-17T13:00:00.000Z" });
+    await port.closeWatch(1440);
+    expect(states.at(-1)?.closeWatchUntil).toBe("2026-10-18T12:00:00.000Z");
+    await port.closeWatch(60);
+    expect(states.at(-1)?.closeWatchUntil, "an hour never shortens a day").toBe("2026-10-18T12:00:00.000Z");
+    await expect(port.closeWatch(30 as never)).rejects.toBe("invalid_input");
+    expect(window.__talosDemoCalls).toEqual([
+      { kind: "watch_close_watch", arg: 60 },
+      { kind: "watch_close_watch", arg: 1440 },
+      { kind: "watch_close_watch", arg: 60 },
+    ]);
+  });
+
+  it("the recover action keeps a day already running and extends an hour to the day", async () => {
+    const port = make({ watch: "act", closeWatch: 60 });
+    expect((await port.status()).closeWatchUntil).toBe("2026-10-17T13:00:00.000Z");
+    const plan = await port.actionPreview("watch.wifi_on", { kind: "none" });
+    expect(await port.actionApply(plan.planId)).toEqual({ ok: true });
+    expect((await port.status()).closeWatchUntil).toBe("2026-10-18T12:00:00.000Z");
+    await port.closeWatch(60);
+    expect((await port.status()).closeWatchUntil).toBe("2026-10-18T12:00:00.000Z");
   });
 });
