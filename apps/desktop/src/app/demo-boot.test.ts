@@ -268,6 +268,11 @@ describe("parseDemoQuery coverage params", () => {
     expect(parseWatchDemoQuery(new URLSearchParams("watch_open=coverage&question=why")).watchOpenScreen).toBe("coverage");
     expect(parseWatchDemoQuery(new URLSearchParams("watch_open=chat&question=why")).watchOpenScreen).toBeNull();
     expect(parseWatchDemoQuery(new URLSearchParams("watch_open=home")).watchOpenScreen).toBeNull();
+    // DESIGN-SIMPLE section 6: the banner tap lands on `watch`, and notify=look records the quiet banner for a look state.
+    expect(parseWatchDemoQuery(new URLSearchParams("watch_open=watch")).watchOpenScreen).toBe("watch");
+    expect(parseWatchDemoQuery(new URLSearchParams("watch=look&notify=look")).notify).toBe("look");
+    expect(parseWatchDemoQuery(new URLSearchParams("watch=look&notify=act"))).toEqual({ ...DEFAULT_WATCH_DEMO, watch: "look" });
+    expect("notify" in parseWatchDemoQuery(new URLSearchParams("watch=look"))).toBe(false);
     // The chat draft is untouched by the coverage replay and the other way round.
     expect(parseDemoQuery("?watch_open=coverage&question=why").chatDemo.watchOpenQuestion).toBeNull();
     expect(parseDemoQuery("?watch_open=chat&question=why").watchDemo.watchOpenScreen).toBeNull();
@@ -281,6 +286,11 @@ describe("parseDemoQuery coverage params", () => {
     expect(events).toEqual([{ screen: "coverage" }]);
     off();
     expect(adapters.license.install).toBeDefined();
+    const watch = bootDemo("?reset=1&licensed=1&watch=look&watch_open=watch", localStorage);
+    const opened: unknown[] = [];
+    watch.watch.onOpen((event) => opened.push(event));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(opened).toEqual([{ screen: "watch" }]);
     const plain = bootDemo("?reset=1&coverage=unsigned", localStorage);
     const none: unknown[] = [];
     plain.watch.onOpen((event) => none.push(event));

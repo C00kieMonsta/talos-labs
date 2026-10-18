@@ -5,7 +5,7 @@ import { WATCH_INSTRUCTIONS_BLOCK, watchRequestBody } from "../../src/explainer/
 import { WATCH_REASON_RULES, buildOnDeviceWatchInstructions, buildWatchJudgeInstructions } from "../../src/explainer/watch-prompt";
 import { toWatchContext } from "../../src/explainer/watch-context";
 import { FISHY_KINDS, SIGNAL_IDS, WATCH_LIMITS } from "../../src/ports/watch-port";
-import { WATCH_CASES, WATCH_HEADLINES, WATCH_NOTIFY_TAIL, watchCasesJson } from "../../src/watch/cases";
+import { WATCH_CASES, WATCH_HEADLINES, WATCH_NOTIFY_LOOK, WATCH_NOTIFY_TAIL, watchCasesJson } from "../../src/watch/cases";
 import { applyHysteresis, boundsFor, rateWatch, topItems } from "../../src/watch/rate";
 import { validateWatchVerdict } from "../../src/watch/validate";
 import { WATCH_BANNED_WORDS } from "../../src/watch/words";
@@ -16,7 +16,7 @@ describe("packages/core/fixtures/watch-cases.json", () => {
   it("equals watchCasesJson() (run pnpm fixtures:emit otherwise)", () => {
     const text = readFileSync(join(DIR, "watch-cases.json"), "utf8");
     expect(text).toBe(watchCasesJson());
-    expect(Object.keys(JSON.parse(text) as object)).toEqual(["signalSeverity", "signalKind", "badDirection", "gated", "standAlone", "pairSet", "headlines", "notifyTail", "statusWords", "rate", "validate", "contexts", "chatgptBody", "bannedWords", "windowSentences", "heights", "reportRows"]);
+    expect(Object.keys(JSON.parse(text) as object)).toEqual(["signalSeverity", "signalKind", "badDirection", "gated", "standAlone", "pairSet", "headlines", "notifyTail", "notifyLook", "statusWords", "rate", "validate", "contexts", "chatgptBody", "bannedWords", "windowSentences", "heights", "reportRows"]);
   });
 
   it("the two instruction texts equal the builders, with the reason rules before the vocabulary block", () => {
@@ -50,6 +50,11 @@ describe("packages/core/fixtures/watch-cases.json", () => {
     expect(WATCH_CASES.headlines).toBe(WATCH_HEADLINES);
     expect(WATCH_CASES.notifyTail).toBe(WATCH_NOTIFY_TAIL);
     expect(WATCH_NOTIFY_TAIL).toBe("Open me to see what experts suggest.");
+    expect(WATCH_CASES.notifyLook).toBe(WATCH_NOTIFY_LOOK);
+    expect(WATCH_NOTIFY_LOOK).toBe("Something to look at on your Mac. Open me when you have a minute.");
+    expect(WATCH_NOTIFY_LOOK).not.toMatch(/[/:]/);
+    expect(WATCH_CASES.heights.length).toBeGreaterThanOrEqual(16);
+    expect(Math.max(...WATCH_CASES.heights.map((row) => row.height))).toBe(228);
     expect(WATCH_CASES.statusWords).toEqual({ calm: "Nothing changed", look: "Something to look at", lookOne: "One thing to look at", lookMany: "{n} things to look at", act: "Act now" });
   });
 });

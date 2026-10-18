@@ -1028,13 +1028,20 @@ pub fn next_judge(
     }
 }
 
+/// The banner a conclusion sends: the act banner as before, or the one quiet look banner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Notify {
+    Act { signal: SignalId, kind: FishyKind },
+    Look { signal: SignalId, kind: FishyKind },
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Conclusion {
     pub rating: Rating,
     pub items: Vec<WatchItem>,
     pub gated: Vec<SignalId>,
-    /// The item to notify about, when the policy says so.
-    pub notify: Option<(SignalId, FishyKind)>,
+    /// The banner to send, when the policy says so.
+    pub notify: Option<Notify>,
 }
 
 fn snoozed_until(baseline: &Baseline, signal: SignalId, now_ms: i64) -> Option<String> {
@@ -1207,9 +1214,37 @@ pub fn conclude(
                 now_ms,
             )
         })
-        .map(|item| (item.signal_id, item.kind));
-    if let Some((signal, _)) = notify {
-        baseline.notified.insert(signal, now_text);
+        .map(|item| Notify::Act {
+            signal: item.signal_id,
+            kind: item.kind,
+        });
+    if let Some(Notify::Act { signal, .. }) = notify {
+        baseline.notified.insert(signal, now_text.clone());
+    }
+    // The quiet look banner: the raw rating rose from calm to look (never a hold), the top item
+    // can be acted on, no act banner goes in this conclusion, and none went in the last 24 h.
+    let notify = notify.or_else(|| {
+        if raw != Rating::KeepAnEye
+            || shown.rating != Rating::KeepAnEye
+            || previous_rating != Rating::Calm
+        {
+            return None;
+        }
+        let top = items
+            .first()
+            .filter(|item| !item.gated && item.snoozed_until.is_none())?;
+        notify::should_notify_look(
+            baseline.look_notified_at.as_deref(),
+            settings.notify,
+            now_ms,
+        )
+        .then_some(Notify::Look {
+            signal: top.signal_id,
+            kind: top.kind,
+        })
+    });
+    if let Some(Notify::Look { .. }) = notify {
+        baseline.look_notified_at = Some(now_text);
     }
     baseline.cycle_index += 1;
     Conclusion {
@@ -2150,8 +2185,14 @@ pub fn run_once(app: &AppHandle, now: DateTime<Utc>) {
             unavailable,
         },
     );
-    if let Some((signal, kind)) = conclusion.notify {
-        notify::send(app, signal, kind);
+    match conclusion.notify {
+        Some(Notify::Act { signal, kind }) => {
+            notify::send(app, signal, kind);
+        }
+        Some(Notify::Look { signal, kind }) => {
+            notify::send_look(app, signal, kind);
+        }
+        None => {}
     }
 }
 
@@ -2846,7 +2887,14 @@ mod tests {
         );
         assert_eq!(conclusion.items[0].signal_id, SignalId::PersistenceNew);
         assert!(conclusion.items[0].has_startup_entry);
-        assert_eq!(conclusion.notify, None, "look never notifies");
+        assert_eq!(
+            conclusion.notify,
+            Some(Notify::Look {
+                signal: SignalId::PersistenceNew,
+                kind: FishyKind::Persistence
+            }),
+            "look sends the quiet banner, never the act one"
+        );
         assert!(model_gate(
             &baseline,
             &context,
@@ -2879,7 +2927,10 @@ mod tests {
         );
         assert_eq!(
             conclusion.notify,
-            Some((SignalId::PersistenceNew, FishyKind::Persistence))
+            Some(Notify::Act {
+                signal: SignalId::PersistenceNew,
+                kind: FishyKind::Persistence
+            })
         );
         assert!(baseline.notified.contains_key(&SignalId::PersistenceNew));
 
@@ -3221,6 +3272,203 @@ mod tests {
     }
 
     #[test]
+    fn calm_to_look_with_an_item_sends_the_quiet_banner_once_and_not_again_for_a_day() {
+        let settings = WatchSettingsFile::default();
+        let mut baseline = Baseline::new();
+        let quiet = |members: Vec<Member>| {
+            let mut outcomes = sweep(members, true);
+            outcomes.push(dns(false));
+            outcomes
+        };
+        let a = || launch("com.a", "/opt/a", false);
+        let b = || launch("com.b", "/tmp/b", true);
+        let c = || launch("com.c", "/tmp/c", true);
+        cycle(
+            &mut baseline,
+            &quiet(vec![a()]),
+            &settings,
+            T0,
+            &all_unsigned,
+        );
+        let with_b = quiet(vec![a(), b()]);
+        let (_, conclusion) = cycle(&mut baseline, &with_b, &settings, T1, &all_unsigned);
+        assert_eq!(conclusion.rating, Rating::KeepAnEye);
+        assert_eq!(
+            conclusion.notify,
+            Some(Notify::Look {
+                signal: SignalId::PersistenceNew,
+                kind: FishyKind::Persistence
+            })
+        );
+        assert_eq!(baseline.look_notified_at.as_deref(), Some(T1));
+        assert!(baseline.notified.is_empty(), "the act ledger is untouched");
+        let (_, conclusion) = cycle(&mut baseline, &with_b, &settings, T2, &all_unsigned);
+        assert_eq!(conclusion.rating, Rating::KeepAnEye);
+        assert_eq!(conclusion.notify, None, "look to look never");
+        // "I know, leave it": the item is accepted and the rating falls at once.
+        rebaseline(&mut baseline, SignalId::PersistenceNew, T2);
+        let (_, conclusion) = refresh(&mut baseline, &with_b, &settings, T2, &all_unsigned);
+        assert_eq!(conclusion.rating, Rating::Calm);
+        // A second new item the same day: look again, but the day's banner is spent.
+        let with_c = quiet(vec![a(), b(), c()]);
+        let (_, conclusion) = cycle(&mut baseline, &with_c, &settings, T3, &all_unsigned);
+        assert_eq!(conclusion.rating, Rating::KeepAnEye);
+        assert_eq!(conclusion.items[0].signal_id, SignalId::PersistenceNew);
+        assert_eq!(conclusion.notify, None, "one in any 24 hours");
+        assert_eq!(baseline.look_notified_at.as_deref(), Some(T1));
+        rebaseline(&mut baseline, SignalId::PersistenceNew, T3);
+        let (_, conclusion) = refresh(&mut baseline, &with_c, &settings, T3, &all_unsigned);
+        assert_eq!(conclusion.rating, Rating::Calm);
+        // A day after the first banner, a third item may notify again.
+        let with_d = quiet(vec![a(), b(), c(), launch("com.d", "/tmp/d", true)]);
+        let (_, conclusion) = cycle(&mut baseline, &with_d, &settings, NEXT_DAY, &all_unsigned);
+        assert_eq!(
+            conclusion.notify,
+            Some(Notify::Look {
+                signal: SignalId::PersistenceNew,
+                kind: FishyKind::Persistence
+            })
+        );
+        assert_eq!(baseline.look_notified_at.as_deref(), Some(NEXT_DAY));
+    }
+
+    #[test]
+    fn the_quiet_banner_never_goes_on_a_hold_with_no_item_gated_off_or_beside_an_act_banner() {
+        let settings = WatchSettingsFile::default();
+        let quiet = |members: Vec<Member>| {
+            let mut outcomes = sweep(members, true);
+            outcomes.push(dns(false));
+            outcomes
+        };
+        let a = || launch("com.a", "/opt/a", false);
+        let b = || launch("com.b", "/tmp/b", true);
+
+        // No item: a look floor with nothing kinded to show.
+        let mut baseline = Baseline::new();
+        cycle(
+            &mut baseline,
+            &quiet(vec![a()]),
+            &settings,
+            T0,
+            &all_unsigned,
+        );
+        let (mut context, compared) = prepare(
+            &mut baseline,
+            &input(&quiet(vec![a()]), &settings, T1, &all_unsigned),
+        );
+        context.floor = Rating::KeepAnEye;
+        let conclusion = conclude(
+            &mut baseline,
+            &context,
+            &compared,
+            None,
+            &settings,
+            at(T1),
+            false,
+        );
+        assert_eq!(conclusion.rating, Rating::KeepAnEye);
+        assert!(conclusion.items.is_empty());
+        assert_eq!(conclusion.notify, None, "no item, no banner");
+        assert_eq!(baseline.look_notified_at, None);
+
+        // A hold: the item is gone, look is held one cycle, and the free day budget stays unspent.
+        let mut baseline = Baseline::new();
+        cycle(
+            &mut baseline,
+            &quiet(vec![a()]),
+            &settings,
+            T0,
+            &all_unsigned,
+        );
+        let (_, conclusion) = cycle(
+            &mut baseline,
+            &quiet(vec![a(), b()]),
+            &settings,
+            T1,
+            &all_unsigned,
+        );
+        assert!(matches!(conclusion.notify, Some(Notify::Look { .. })));
+        baseline.look_notified_at = None;
+        let (_, conclusion) = cycle(
+            &mut baseline,
+            &quiet(vec![a()]),
+            &settings,
+            T2,
+            &all_unsigned,
+        );
+        assert_eq!(conclusion.rating, Rating::KeepAnEye, "held one cycle");
+        assert_eq!(conclusion.notify, None, "a hold never notifies");
+        assert_eq!(baseline.look_notified_at, None);
+
+        // A gated top item waits for its answer.
+        let mut baseline = Baseline::new();
+        let on = vec![ok(
+            ProbeId::Firewall,
+            vec![o(SignalId::Firewall, Observed::Bool(true))],
+        )];
+        let off = vec![ok(
+            ProbeId::Firewall,
+            vec![o(SignalId::Firewall, Observed::Bool(false))],
+        )];
+        cycle(&mut baseline, &on, &settings, T0, &all_valid);
+        let (_, conclusion) = cycle(&mut baseline, &off, &settings, T1, &all_valid);
+        assert_eq!(conclusion.rating, Rating::KeepAnEye);
+        assert!(conclusion.items[0].gated);
+        assert_eq!(conclusion.notify, None, "gated");
+        assert_eq!(baseline.look_notified_at, None);
+
+        // The switch off.
+        let mut baseline = Baseline::new();
+        let off_settings = WatchSettingsFile {
+            notify: false,
+            ..WatchSettingsFile::default()
+        };
+        cycle(
+            &mut baseline,
+            &quiet(vec![a()]),
+            &off_settings,
+            T0,
+            &all_unsigned,
+        );
+        let (_, conclusion) = cycle(
+            &mut baseline,
+            &quiet(vec![a(), b()]),
+            &off_settings,
+            T1,
+            &all_unsigned,
+        );
+        assert_eq!(conclusion.rating, Rating::KeepAnEye);
+        assert_eq!(conclusion.notify, None, "switch off");
+        assert_eq!(baseline.look_notified_at, None);
+
+        // Calm straight to act now: the act banner alone, and the look date is untouched.
+        let mut baseline = Baseline::new();
+        cycle(
+            &mut baseline,
+            &sweep(vec![], true),
+            &settings,
+            T0,
+            &all_valid,
+        );
+        let (_, conclusion) = cycle(
+            &mut baseline,
+            &sweep(vec![], false),
+            &settings,
+            T1,
+            &all_valid,
+        );
+        assert_eq!(conclusion.rating, Rating::ActNow);
+        assert_eq!(
+            conclusion.notify,
+            Some(Notify::Act {
+                signal: SignalId::Sip,
+                kind: FishyKind::Guard
+            })
+        );
+        assert_eq!(baseline.look_notified_at, None);
+    }
+
+    #[test]
     fn a_hysteresis_hold_never_notifies_for_a_look_item() {
         let settings = WatchSettingsFile::default();
         let mut baseline = Baseline::new();
@@ -3236,7 +3484,13 @@ mod tests {
         let mut sip_off = sweep(vec![], false);
         sip_off.push(hosts(false));
         let (_, conclusion) = cycle(&mut baseline, &sip_off, &settings, T1, &all_valid);
-        assert_eq!(conclusion.notify, Some((SignalId::Sip, FishyKind::Guard)));
+        assert_eq!(
+            conclusion.notify,
+            Some(Notify::Act {
+                signal: SignalId::Sip,
+                kind: FishyKind::Guard
+            })
+        );
         // SIP is back on; the hosts file changed. The hold keeps act now for one cycle, but the
         // raw rating is look, so no banner goes out for the hosts item.
         let mut hosts_only = sweep(vec![], true);
@@ -3273,7 +3527,10 @@ mod tests {
         let (_, conclusion) = refresh(&mut baseline, &off, &settings, T2, &all_valid);
         assert_eq!(
             conclusion.notify,
-            Some((SignalId::Firewall, FishyKind::Guard))
+            Some(Notify::Act {
+                signal: SignalId::Firewall,
+                kind: FishyKind::Guard
+            })
         );
         // The person turned it back on: the answer and the ledger go with the change.
         let (context, _) = cycle(&mut baseline, &on, &settings, T3, &all_valid);
@@ -3305,7 +3562,10 @@ mod tests {
         let (_, conclusion) = cycle(&mut baseline, &noisy, &settings, T1, &all_unsigned);
         assert_eq!(
             conclusion.notify,
-            Some((SignalId::PersistenceNew, FishyKind::Persistence))
+            Some(Notify::Act {
+                signal: SignalId::PersistenceNew,
+                kind: FishyKind::Persistence
+            })
         );
         let mut quieter = sweep(vec![launch("com.b", "/tmp/b", true)], true);
         quieter.push(dns(false));
@@ -3771,7 +4031,10 @@ mod tests {
         assert_eq!(conclusion.rating, Rating::ActNow);
         assert_eq!(
             conclusion.notify,
-            Some((SignalId::Firewall, FishyKind::Guard))
+            Some(Notify::Act {
+                signal: SignalId::Firewall,
+                kind: FishyKind::Guard
+            })
         );
         let (context, _) = prepare(
             &mut baseline,
@@ -3818,7 +4081,10 @@ mod tests {
         assert!(conclusion.items[1].gated);
         assert_eq!(
             conclusion.notify,
-            Some((SignalId::DnsManual, FishyKind::Dns))
+            Some(Notify::Act {
+                signal: SignalId::DnsManual,
+                kind: FishyKind::Dns
+            })
         );
     }
 
@@ -5300,7 +5566,13 @@ mod tests {
             item.action_ids
                 .contains(&crate::watch::ActionId::ReviewBackgroundPrograms)
         );
-        assert_eq!(conclusion.notify, None);
+        assert_eq!(
+            conclusion.notify,
+            Some(Notify::Look {
+                signal: SignalId::AppNewUnsigned,
+                kind: FishyKind::App
+            })
+        );
         let mut third = sweep(
             vec![
                 launch("com.a", "/opt/a", false),
@@ -5437,7 +5709,13 @@ mod tests {
                 .action_ids
                 .contains(&crate::watch::ActionId::GetHelp)
         );
-        assert_eq!(conclusion.notify, None);
+        assert_eq!(
+            conclusion.notify,
+            Some(Notify::Look {
+                signal: SignalId::ShellStartupChanged,
+                kind: FishyKind::Shell
+            })
+        );
     }
 
     #[test]
@@ -5471,8 +5749,12 @@ mod tests {
                 .contains(&crate::watch::ActionId::LimitAirdrop)
         );
         assert_eq!(
-            conclusion.notify, None,
-            "AirDrop Everyone alone never notifies"
+            conclusion.notify,
+            Some(Notify::Look {
+                signal: SignalId::AirdropEveryone,
+                kind: FishyKind::Exposure
+            }),
+            "AirDrop Everyone alone sends the quiet banner, never the act one"
         );
         let (_, conclusion) = cycle(&mut baseline, &second, &settings, T2, &all_valid);
         assert_eq!(conclusion.notify, None);
@@ -5502,7 +5784,10 @@ mod tests {
         assert_eq!(conclusion.rating, Rating::ActNow, "answered No acts");
         assert_eq!(
             conclusion.notify,
-            Some((SignalId::InternetSharingOn, FishyKind::Exposure))
+            Some(Notify::Act {
+                signal: SignalId::InternetSharingOn,
+                kind: FishyKind::Exposure
+            })
         );
     }
 

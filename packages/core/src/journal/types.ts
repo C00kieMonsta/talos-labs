@@ -118,6 +118,10 @@ export type AutomationWord = (typeof AUTOMATION_WORDS)[number];
 export const PERMISSION_ASKS = ["notifications"] as const;
 export type PermissionAsk = (typeof PERMISSION_ASKS)[number];
 
+/** Which banner went out: act now, or the one quiet "something to look at" a day. Lines written before the word existed read as act. */
+export const NOTIFICATION_GRADES = ["act", "look"] as const;
+export type NotificationGrade = (typeof NOTIFICATION_GRADES)[number];
+
 export const MODEL_TASKS = ["watch", "explain", "prioritise", "ask", "chat", "checkup"] as const;
 export type ModelTask = (typeof MODEL_TASKS)[number];
 
@@ -363,6 +367,7 @@ export interface NotificationShownEvent {
   readonly signalId: SignalId;
   readonly fishyKind: FishyKind;
   readonly delivered: boolean;
+  readonly grade: NotificationGrade;
 }
 
 export interface PermissionCheckedEvent {

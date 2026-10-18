@@ -125,7 +125,8 @@ closed_enum! {
 }
 
 closed_enum! {
-    /// What `tray::open_main` asks the main window to show.
+    /// What `tray::open_main` asks the main window to show; `watch` is the chat with the watch
+    /// card for the current rating, where both banners and both window primaries land.
     OpenScreen {
         Home = "home",
         Noticed = "noticed",
@@ -134,6 +135,7 @@ closed_enum! {
         Connect = "connect",
         Coverage = "coverage",
         Week = "week",
+        Watch = "watch",
     }
 }
 
@@ -1641,7 +1643,8 @@ mod tests {
         assert_eq!(OpenScreen::parse("connect"), Some(OpenScreen::Connect));
         assert_eq!(OpenScreen::parse("coverage"), Some(OpenScreen::Coverage));
         assert_eq!(OpenScreen::parse("week"), Some(OpenScreen::Week));
-        assert_eq!(OpenScreen::ALL.len(), 7);
+        assert_eq!(OpenScreen::parse("watch"), Some(OpenScreen::Watch));
+        assert_eq!(OpenScreen::ALL.len(), 8);
         assert_eq!(Grade::parse("at_risk"), Some(Grade::AtRisk));
         assert_eq!(NextKind::parse("details"), Some(NextKind::Details));
         assert_eq!(ProbeReason::ALL.len(), 11);
@@ -2188,6 +2191,7 @@ mod tests {
             "a question goes with chat only"
         );
         assert_eq!(clean_question(OpenScreen::Connect, Some("hi".into())), bad);
+        assert_eq!(clean_question(OpenScreen::Watch, Some("hi".into())), bad);
         assert_eq!(ok("  What changed?  "), Ok(Some("What changed?".into())));
         assert_eq!(
             ok(" hi\r\nthere\n"),

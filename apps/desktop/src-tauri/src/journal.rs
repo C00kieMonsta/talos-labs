@@ -20,6 +20,7 @@ use crate::fix::FixError;
 use crate::fix::admin_authorization::Exit;
 use crate::report_store;
 use crate::state::{Os, SectionKey, UnavailableReason};
+use crate::watch::notify::Grade as NotificationGrade;
 use crate::watch::types::RuleStatus;
 use crate::watch::{
     FishyKind, ModelProvider, OpenScreen, ProbeId, ProbeOutcomeWord, ProbeReason, Rating,
@@ -832,6 +833,9 @@ pub struct NotificationShown {
     pub signal_id: SignalId,
     pub fishy_kind: FishyKind,
     pub delivered: bool,
+    /// Act now or something to look at; lines written before the look grade existed read as act.
+    #[serde(default)]
+    pub grade: NotificationGrade,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2012,6 +2016,7 @@ mod tests {
                 signal_id: SignalId::PersistenceNew,
                 fishy_kind: FishyKind::Persistence,
                 delivered: true,
+                grade: NotificationGrade::Act,
             }),
             JournalEvent::PermissionChecked(PermissionChecked {
                 full_disk_access: FullDiskWord::Denied,
@@ -2098,6 +2103,10 @@ mod tests {
             .map(|w| w.as_str())
             .collect::<Vec<_>>());
         add(&Rating::ALL.iter().map(|w| w.as_str()).collect::<Vec<_>>());
+        add(&NotificationGrade::ALL
+            .iter()
+            .map(|w| w.as_str())
+            .collect::<Vec<_>>());
         add(&OpenScreen::ALL
             .iter()
             .map(|w| w.as_str())
@@ -2318,6 +2327,50 @@ mod tests {
             assert_eq!(back, entry);
             assert_eq!(serde_json::to_value(&back).unwrap(), value);
         }
+    }
+
+    #[test]
+    fn a_notification_line_carries_its_grade_and_an_older_line_reads_as_act() {
+        let older = serde_json::json!({
+            "v": 1,
+            "at": "2026-10-18T09:12:00.000Z",
+            "kind": "notification_shown",
+            "signalId": "sig.persistence_new",
+            "fishyKind": "persistence",
+            "delivered": true
+        });
+        let entry: Entry = serde_json::from_value(older).unwrap();
+        match &entry.event {
+            JournalEvent::NotificationShown(line) => {
+                assert_eq!(line.grade, NotificationGrade::Act)
+            }
+            other => panic!("{other:?}"),
+        }
+        let value = serde_json::to_value(&entry).unwrap();
+        assert_eq!(value["grade"], "act", "the default is written back");
+        let look = Entry {
+            v: VERSION,
+            at: Stamp::of(utc("2026-10-18T09:12:00.000Z")),
+            event: JournalEvent::NotificationShown(NotificationShown {
+                signal_id: SignalId::PersistenceNew,
+                fishy_kind: FishyKind::Persistence,
+                delivered: false,
+                grade: NotificationGrade::Look,
+            }),
+        };
+        let value = serde_json::to_value(&look).unwrap();
+        assert_eq!(value["grade"], "look");
+        assert_eq!(serde_json::from_value::<Entry>(value).unwrap(), look);
+        let bad = serde_json::json!({
+            "v": 1,
+            "at": "2026-10-18T09:12:00.000Z",
+            "kind": "notification_shown",
+            "signalId": "sig.persistence_new",
+            "fishyKind": "persistence",
+            "delivered": true,
+            "grade": "loud"
+        });
+        assert!(serde_json::from_value::<Entry>(bad).is_err());
     }
 
     #[test]

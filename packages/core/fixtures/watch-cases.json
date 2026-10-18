@@ -258,6 +258,7 @@
     "exposure": "Your Mac is sharing more than before"
   },
   "notifyTail": "Open me to see what experts suggest.",
+  "notifyLook": "Something to look at on your Mac. Open me when you have a minute.",
   "statusWords": {
     "calm": "Nothing changed",
     "look": "Something to look at",
@@ -37801,7 +37802,7 @@
         "report": null,
         "next": null
       },
-      "height": 170
+      "height": 182
     },
     {
       "name": "paused",
@@ -37843,7 +37844,54 @@
           "kind": "fix"
         }
       },
-      "height": 152
+      "height": 176
+    },
+    {
+      "name": "paused-reason",
+      "state": {
+        "enabled": true,
+        "licensed": true,
+        "firstRun": false,
+        "hiddenLaunch": false,
+        "rating": "calm",
+        "since": "2026-10-14T12:00:00.000Z",
+        "lastCheckAt": "2026-10-17T11:48:00.000Z",
+        "checking": false,
+        "cycleIndex": 7,
+        "everyMinutes": 60,
+        "notify": true,
+        "pausedUntil": "2026-10-17T13:00:00.000Z",
+        "closeWatchUntil": null,
+        "unavailable": [],
+        "gated": [],
+        "items": [],
+        "nextCheckAt": "2026-10-17T12:48:00.000Z",
+        "lastChangeAt": "2026-10-14T12:00:00.000Z",
+        "ai": {
+          "enabled": true,
+          "provider": "chatgpt"
+        },
+        "judge": {
+          "provider": "chatgpt",
+          "at": "2026-10-17T11:48:00.000Z",
+          "rating": "calm",
+          "reason": "The one thing still open is your unlocked disk, and it matters most on a laptop that leaves the house."
+        },
+        "recentCount": 0,
+        "rulesSince": null,
+        "report": {
+          "reportId": "demo-report",
+          "scannedAt": "2026-10-17T10:00:00.000Z",
+          "score": 72,
+          "grade": "fair"
+        },
+        "next": {
+          "reportId": "demo-report",
+          "ruleId": "TL-MAC-001",
+          "kind": "fix"
+        }
+      },
+      "height": 176
     },
     {
       "name": "paused-unreadable",
@@ -37890,7 +37938,7 @@
           "kind": "fix"
         }
       },
-      "height": 172
+      "height": 176
     },
     {
       "name": "calm-reason",
@@ -37937,7 +37985,7 @@
           "kind": "fix"
         }
       },
-      "height": 332
+      "height": 228
     },
     {
       "name": "calm",
@@ -37979,7 +38027,54 @@
           "kind": "fix"
         }
       },
-      "height": 280
+      "height": 176
+    },
+    {
+      "name": "calm-checking",
+      "state": {
+        "enabled": true,
+        "licensed": true,
+        "firstRun": false,
+        "hiddenLaunch": false,
+        "rating": "calm",
+        "since": "2026-10-14T12:00:00.000Z",
+        "lastCheckAt": "2026-10-17T11:48:00.000Z",
+        "checking": true,
+        "cycleIndex": 7,
+        "everyMinutes": 60,
+        "notify": true,
+        "pausedUntil": null,
+        "closeWatchUntil": null,
+        "unavailable": [],
+        "gated": [],
+        "items": [],
+        "nextCheckAt": "2026-10-17T12:48:00.000Z",
+        "lastChangeAt": "2026-10-14T12:00:00.000Z",
+        "ai": {
+          "enabled": true,
+          "provider": "chatgpt"
+        },
+        "judge": {
+          "provider": "chatgpt",
+          "at": "2026-10-17T11:48:00.000Z",
+          "rating": "calm",
+          "reason": "The one thing still open is your unlocked disk, and it matters most on a laptop that leaves the house."
+        },
+        "recentCount": 0,
+        "rulesSince": null,
+        "report": {
+          "reportId": "demo-report",
+          "scannedAt": "2026-10-17T10:00:00.000Z",
+          "score": 72,
+          "grade": "fair"
+        },
+        "next": {
+          "reportId": "demo-report",
+          "ruleId": "TL-MAC-001",
+          "kind": "fix"
+        }
+      },
+      "height": 176
     },
     {
       "name": "calm-unreadable",
@@ -38039,7 +38134,7 @@
           "kind": "fix"
         }
       },
-      "height": 400
+      "height": 228
     },
     {
       "name": "calm-spotlight-off",
@@ -38091,7 +38186,7 @@
           "kind": "fix"
         }
       },
-      "height": 332
+      "height": 228
     },
     {
       "name": "calm-unreadable-spotlight-off",
@@ -38147,7 +38242,7 @@
           "kind": "fix"
         }
       },
-      "height": 380
+      "height": 228
     },
     {
       "name": "calm-no-provider",
@@ -38189,7 +38284,7 @@
           "kind": "fix"
         }
       },
-      "height": 228
+      "height": 176
     },
     {
       "name": "calm-no-ai",
@@ -38231,7 +38326,7 @@
           "kind": "fix"
         }
       },
-      "height": 228
+      "height": 176
     },
     {
       "name": "calm-apple-reason",
@@ -38278,7 +38373,7 @@
           "kind": "fix"
         }
       },
-      "height": 280
+      "height": 176
     },
     {
       "name": "calm-no-report",
@@ -38311,7 +38406,7 @@
         "report": null,
         "next": null
       },
-      "height": 252
+      "height": 176
     },
     {
       "name": "look-reason",
@@ -38374,7 +38469,7 @@
           "kind": "fix"
         }
       },
-      "height": 396
+      "height": 228
     },
     {
       "name": "look-apple-reason",
@@ -38437,10 +38532,10 @@
           "kind": "fix"
         }
       },
-      "height": 414
+      "height": 228
     },
     {
-      "name": "look-reason-no-link",
+      "name": "look-reason-no-ai",
       "state": {
         "enabled": true,
         "licensed": true,
@@ -38500,7 +38595,7 @@
           "kind": "fix"
         }
       },
-      "height": 356
+      "height": 228
     },
     {
       "name": "look",
@@ -38558,10 +38653,10 @@
           "kind": "fix"
         }
       },
-      "height": 316
+      "height": 196
     },
     {
-      "name": "look-plain",
+      "name": "look-unreadable",
       "state": {
         "enabled": true,
         "licensed": true,
@@ -38571,6 +38666,69 @@
         "since": "2026-10-17T11:30:00.000Z",
         "lastCheckAt": "2026-10-17T11:48:00.000Z",
         "checking": false,
+        "cycleIndex": 7,
+        "everyMinutes": 60,
+        "notify": true,
+        "pausedUntil": null,
+        "closeWatchUntil": null,
+        "unavailable": [
+          {
+            "probeId": "probe.listeners",
+            "reason": "unsigned_build"
+          }
+        ],
+        "gated": [],
+        "items": [
+          {
+            "signalId": "sig.persistence_new",
+            "kind": "persistence",
+            "severity": "high",
+            "points": 6,
+            "change": "changed",
+            "changedAt": "2026-10-17T11:30:00.000Z",
+            "gated": false,
+            "snoozedUntil": null,
+            "hasStartupEntry": true,
+            "isListener": false,
+            "actionIds": [],
+            "modelSentence": null,
+            "modelProvider": null
+          }
+        ],
+        "nextCheckAt": "2026-10-17T12:48:00.000Z",
+        "lastChangeAt": "2026-10-17T11:30:00.000Z",
+        "ai": {
+          "enabled": true,
+          "provider": "chatgpt"
+        },
+        "judge": null,
+        "recentCount": 1,
+        "rulesSince": null,
+        "report": {
+          "reportId": "demo-report",
+          "scannedAt": "2026-10-17T10:00:00.000Z",
+          "score": 72,
+          "grade": "fair"
+        },
+        "next": {
+          "reportId": "demo-report",
+          "ruleId": "TL-MAC-001",
+          "kind": "fix"
+        }
+      },
+      "height": 196
+    },
+    {
+      "name": "look-checking",
+      "state": {
+        "enabled": true,
+        "licensed": true,
+        "firstRun": false,
+        "hiddenLaunch": false,
+        "rating": "keep_an_eye",
+        "since": "2026-10-17T11:30:00.000Z",
+        "lastCheckAt": "2026-10-17T11:48:00.000Z",
+        "checking": true,
         "cycleIndex": 7,
         "everyMinutes": 60,
         "notify": true,
@@ -38598,10 +38756,15 @@
         "nextCheckAt": "2026-10-17T12:48:00.000Z",
         "lastChangeAt": "2026-10-17T11:30:00.000Z",
         "ai": {
-          "enabled": false,
+          "enabled": true,
           "provider": "chatgpt"
         },
-        "judge": null,
+        "judge": {
+          "provider": "chatgpt",
+          "at": "2026-10-17T11:48:00.000Z",
+          "rating": "keep_an_eye",
+          "reason": "Two start-up changes in a day is more than this Mac usually sees."
+        },
         "recentCount": 1,
         "rulesSince": null,
         "report": {
@@ -38616,10 +38779,10 @@
           "kind": "fix"
         }
       },
-      "height": 276
+      "height": 176
     },
     {
-      "name": "look-empty",
+      "name": "look-empty-reason",
       "state": {
         "enabled": true,
         "licensed": true,
@@ -38666,7 +38829,52 @@
           "kind": "fix"
         }
       },
-      "height": 324
+      "height": 228
+    },
+    {
+      "name": "look-empty",
+      "state": {
+        "enabled": true,
+        "licensed": true,
+        "firstRun": false,
+        "hiddenLaunch": false,
+        "rating": "keep_an_eye",
+        "since": "2026-10-17T11:30:00.000Z",
+        "lastCheckAt": "2026-10-17T11:48:00.000Z",
+        "checking": false,
+        "cycleIndex": 7,
+        "everyMinutes": 60,
+        "notify": true,
+        "pausedUntil": null,
+        "closeWatchUntil": null,
+        "unavailable": [],
+        "gated": [],
+        "items": [],
+        "nextCheckAt": "2026-10-17T12:48:00.000Z",
+        "lastChangeAt": "2026-10-14T12:00:00.000Z",
+        "ai": {
+          "enabled": true,
+          "provider": "chatgpt"
+        },
+        "judge": null,
+        "recentCount": 1,
+        "rulesSince": {
+          "reportId": "demo-report",
+          "appeared": 1
+        },
+        "report": {
+          "reportId": "demo-report",
+          "scannedAt": "2026-10-17T10:00:00.000Z",
+          "score": 72,
+          "grade": "fair"
+        },
+        "next": {
+          "reportId": "demo-report",
+          "ruleId": "TL-MAC-001",
+          "kind": "fix"
+        }
+      },
+      "height": 176
     },
     {
       "name": "act-reason",
@@ -38759,7 +38967,7 @@
           "kind": "fix"
         }
       },
-      "height": 404
+      "height": 228
     },
     {
       "name": "act",
@@ -38847,7 +39055,7 @@
           "kind": "fix"
         }
       },
-      "height": 324
+      "height": 196
     },
     {
       "name": "act-reason-unreadable",
@@ -38945,7 +39153,49 @@
           "kind": "fix"
         }
       },
-      "height": 420
+      "height": 228
+    },
+    {
+      "name": "act-empty",
+      "state": {
+        "enabled": true,
+        "licensed": true,
+        "firstRun": false,
+        "hiddenLaunch": false,
+        "rating": "act_now",
+        "since": "2026-10-17T11:30:00.000Z",
+        "lastCheckAt": "2026-10-17T11:48:00.000Z",
+        "checking": false,
+        "cycleIndex": 7,
+        "everyMinutes": 60,
+        "notify": true,
+        "pausedUntil": null,
+        "closeWatchUntil": null,
+        "unavailable": [],
+        "gated": [],
+        "items": [],
+        "nextCheckAt": "2026-10-17T12:48:00.000Z",
+        "lastChangeAt": "2026-10-17T11:30:00.000Z",
+        "ai": {
+          "enabled": true,
+          "provider": "chatgpt"
+        },
+        "judge": null,
+        "recentCount": 2,
+        "rulesSince": null,
+        "report": {
+          "reportId": "demo-report",
+          "scannedAt": "2026-10-17T10:00:00.000Z",
+          "score": 72,
+          "grade": "fair"
+        },
+        "next": {
+          "reportId": "demo-report",
+          "ruleId": "TL-MAC-001",
+          "kind": "fix"
+        }
+      },
+      "height": 176
     }
   ],
   "reportRows": [

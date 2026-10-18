@@ -40,6 +40,7 @@ import {
   JOURNAL_RULE_STATUSES,
   JUDGE_WORDS,
   MODEL_TASKS,
+  NOTIFICATION_GRADES,
   OPEN_HOWS,
   PERMISSION_ASKS,
   REPORT_WHYS,
@@ -321,7 +322,7 @@ const FIELDS: Readonly<Record<JournalKind, readonly string[]>> = {
   watch_signal: ["signalId", "action"],
   watch_control: ["action", "minutes"],
   watch_settings: ["enabled", "everyMinutes", "notify", "licensed", "ai"],
-  notification_shown: ["signalId", "fishyKind", "delivered"],
+  notification_shown: ["signalId", "fishyKind", "delivered", "grade"],
   permission_checked: ["fullDiskAccess", "automation", "bundled"],
   permission_asked: ["which"],
   model_call: ["task", "moment", "provider", "startedBy", "outcome", "durationMs"],
@@ -513,7 +514,9 @@ const PARSERS: Readonly<Record<JournalKind, KindParser>> = {
     const signalId = word(r.signalId, SIGNAL_IDS);
     const fishyKind = word(r.fishyKind, FISHY_KINDS);
     const delivered = bool(r.delivered);
-    return signalId === null || fishyKind === null || delivered === null ? null : { kind: "notification_shown", signalId, fishyKind, delivered };
+    // Rust writes the grade since the look banner exists; an older line without it was an act banner.
+    const grade = r.grade === undefined ? "act" : word(r.grade, NOTIFICATION_GRADES);
+    return signalId === null || fishyKind === null || delivered === null || grade === null ? null : { kind: "notification_shown", signalId, fishyKind, delivered, grade };
   },
   permission_checked: (r) => {
     const fullDiskAccess = word(r.fullDiskAccess, FULL_DISK_WORDS);

@@ -349,8 +349,19 @@ export const WATCH_LIMITS = {
 export type WatchInterval = 15 | 60 | 240;
 export const WATCH_INTERVALS: readonly WatchInterval[] = [15, 60, 240];
 
-export type WatchOpenScreen = "home" | "noticed" | "settings_watch" | "chat" | "connect" | "coverage" | "week";
-export const WATCH_OPEN_SCREENS: readonly WatchOpenScreen[] = ["home", "noticed", "settings_watch", "chat", "connect", "coverage", "week"];
+/** `watch` is the chat with the watch card for the current rating: where both banners and the window's look and act primaries land. */
+export type WatchOpenScreen = "home" | "noticed" | "settings_watch" | "chat" | "connect" | "coverage" | "week" | "watch";
+export const WATCH_OPEN_SCREENS: readonly WatchOpenScreen[] = ["home", "noticed", "settings_watch", "chat", "connect", "coverage", "week", "watch"];
+
+/** Which banner Rust sent: act now as before, or the one quiet "something to look at" a day. */
+export type WatchNotificationGrade = "act" | "look";
+export const WATCH_NOTIFICATION_GRADES: readonly WatchNotificationGrade[] = ["act", "look"];
+
+/** The `watch:notified` payload: the signal and the grade, never the body. */
+export interface WatchNotifiedEvent {
+  readonly signalId: SignalId;
+  readonly grade: WatchNotificationGrade;
+}
 
 /** What the small window hands the main one: the screen, and with "chat" the person's own question as a draft. */
 export interface WatchOpenEvent {
@@ -607,7 +618,7 @@ export interface WatchPort {
   autostartDisable(): Promise<void>;
   autostartIsEnabled(): Promise<boolean>;
   onState(listener: (state: WatchState) => void): () => void;
-  onNotified(listener: (event: { readonly signalId: SignalId }) => void): () => void;
+  onNotified(listener: (event: WatchNotifiedEvent) => void): () => void;
   onOpen(listener: (event: WatchOpenEvent) => void): () => void;
   /** A hidden main window was shown; `home` for a plain open (Dock, second launch). The launch check-up runs on it. */
   onShown(listener: (event: WatchOpenEvent) => void): () => void;

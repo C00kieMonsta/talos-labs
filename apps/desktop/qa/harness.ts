@@ -1300,11 +1300,6 @@ export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Pro
     if (overflow.scroll > overflow.client + 1) throw new Error(`.content scrolls sideways: ${overflow.scroll} px against ${overflow.client} px`);
     await assertGuidedScreen(page);
   });
-  await visit({ name: "settings-checkup" }, async () => {
-    await nav(page, "Settings");
-    await heading(page, "Settings");
-    await page.getByRole("switch", { name: "Start on the guided check-up" }).waitFor({ timeout: STEP_TIMEOUT });
-  });
   /* Wide window (iteration 5): the column centred and no sideways scroll on the welcome, plan, step and end screens; the end screens again at 1800x1000. */
   await visit({ name: "guided-wide", size: WIDE, schemes: ["light"] }, async () => {
     await page.setViewportSize(WIDE);
@@ -1771,36 +1766,36 @@ export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise
   });
 }
 
-/** The watch window is 320 px wide and at most 420 px tall (DESIGN-WATCH-WINDOW.md section 2, "Heights"). */
-export const WATCH_WINDOW_SIZE = { width: 320, height: 420 } as const;
+/** The watch window is 320 px wide and at most 240 px tall (DESIGN-SIMPLE.md section 6, the four rows; tray.rs MAX_WINDOW_HEIGHT). */
+export const WATCH_WINDOW_SIZE = { width: 320, height: 240 } as const;
 
 /**
- * The sixteen window shots (DESIGN-WATCH-WINDOW.md section 7, DESIGN-THREATS-V2.md section 9, DESIGN-AGENT.md section 4): the demo query, the height the
- * sum rule gives the state (src/watch/height.ts, pinned to the shared fixture), the status word and the one primary or none.
+ * The ten window shots (DESIGN-SIMPLE.md section 6): the demo query, the height the sum rule gives the state (src/watch/height.ts, pinned to
+ * the shared fixture), the status word and the one primary. The checking shot presses Check now with a long demo delay so the spinner line holds.
  */
 const WATCH_WINDOW_SHOTS = [
-  { name: "watch-window-calm", query: "watch=calm&watchAi=chatgpt&watchReason=0", height: 280, status: "Nothing changed", primary: null },
-  { name: "watch-window-closer-hour", query: "watch=calm&watchAi=chatgpt&watchReason=0&closeWatch=60", height: 280, status: "Nothing changed", primary: null },
-  { name: "watch-window-calm-reason", query: "watch=calm&watchAi=chatgpt", height: 332, status: "Nothing changed", primary: null },
-  { name: "watch-window-calm-apple", query: "watch=calm&watchAi=apple", height: 280, status: "Nothing changed", primary: null },
-  { name: "watch-window-calm-no-ai", query: "watch=calm&watchAi=off", height: 228, status: "Nothing changed", primary: null },
-  { name: "watch-window-calm-not-connected", query: "watch=not-connected", height: 288, status: "Nothing changed", primary: null },
-  { name: "watch-window-calm-unreadable", query: "watch=unreadable&watchAi=chatgpt", height: 400, status: "Nothing changed", primary: null },
-  { name: "watch-window-calm-no-report", query: "watch=no-report&watchAi=chatgpt&watchReason=0", height: 252, status: "Nothing changed", primary: null },
-  { name: "watch-window-look", query: "watch=look&watchAi=chatgpt&watchReason=0", height: 316, status: "One thing to look at", primary: "Show me" },
-  { name: "watch-window-look-reason", query: "watch=look&watchAi=chatgpt", height: 396, status: "One thing to look at", primary: "Show me" },
-  { name: "watch-window-look-empty", query: "watch=look-empty&watchAi=chatgpt", height: 324, status: "Something to look at", primary: "Show me" },
-  { name: "watch-window-look-app", query: "watch=look&fishy=app&watchAi=chatgpt&watchReason=0", height: 316, status: "One thing to look at", primary: "Show me" },
-  { name: "watch-window-act", query: "watch=act&watchAi=chatgpt&watchReason=0", height: 324, status: "Act now", primary: "See what to do" },
-  { name: "watch-window-act-reason", query: "watch=act&watchAi=chatgpt", height: 404, status: "Act now", primary: "See what to do" },
-  { name: "watch-window-first-run", query: "watch=first-run", height: 170, status: null, primary: null },
-  { name: "watch-window-paused", query: "watch=paused", height: 152, status: "Paused until", primary: null },
+  { name: "watch-window-calm", query: "watch=calm&watchAi=chatgpt&watchReason=0", height: 176, status: "Nothing changed", primary: "Check now" },
+  { name: "watch-window-calm-reason", query: "watch=calm&watchAi=chatgpt", height: 228, status: "Nothing changed", primary: "Check now" },
+  { name: "watch-window-look", query: "watch=look&watchAi=chatgpt&watchReason=0&notify=look", height: 196, status: "One thing to look at", primary: "Show me" },
+  { name: "watch-window-look-reason", query: "watch=look&watchAi=chatgpt", height: 228, status: "One thing to look at", primary: "Show me" },
+  { name: "watch-window-look-empty", query: "watch=look-empty&watchAi=chatgpt&watchReason=0", height: 176, status: "Something to look at", primary: "Show me" },
+  { name: "watch-window-act", query: "watch=act&watchAi=chatgpt&watchReason=0", height: 196, status: "Act now", primary: "See what to do" },
+  { name: "watch-window-act-reason", query: "watch=act&watchAi=chatgpt", height: 228, status: "Act now", primary: "See what to do" },
+  { name: "watch-window-first-run", query: "watch=first-run", height: 182, status: null, primary: "Check now" },
+  { name: "watch-window-paused", query: "watch=paused", height: 176, status: "Paused until", primary: "Check now" },
+  { name: "watch-window-checking", query: "watch=calm&watchAi=chatgpt&check_delay=60000", height: 176, status: "Nothing changed", primary: "Check now" },
 ] as const;
 
-/** The shots whose query leaves the judge's line on (contract J: the -reason shots, and the unreadable and look-empty states, whose heights carry the 72 px row); every other shot draws none. */
-const WATCH_REASON_SHOTS: readonly string[] = ["watch-window-calm-reason", "watch-window-calm-unreadable", "watch-window-look-reason", "watch-window-look-empty", "watch-window-act-reason"];
-/** The calm shots with an AI: the ask field is present on these and on no other shot. */
-const WATCH_FIELD_SHOTS: readonly string[] = ["watch-window-calm", "watch-window-closer-hour", "watch-window-calm-reason", "watch-window-calm-apple", "watch-window-calm-unreadable", "watch-window-calm-no-report"];
+/** The shots whose query leaves the judge's line on: the one line is the judge's sentence on these, with no badge, and never on the others. */
+const WATCH_REASON_SHOTS: readonly string[] = ["watch-window-calm-reason", "watch-window-look-reason", "watch-window-act-reason"];
+/** The judge's sentence per rating as the demo serves it (src/adapters/demo-watch.ts DEMO_REASONS). */
+const WATCH_DEMO_REASONS = {
+  calm: "The one thing still open is your unlocked disk, and it matters most on a laptop that leaves the house.",
+  look: "Two start-up changes in a day is more than this Mac usually sees.",
+  act: "A new start-up program and a new open port appeared within the same hour.",
+} as const;
+/** The rows the four-row window no longer draws (DESIGN-SIMPLE.md section 7): none may appear on any shot. */
+const WATCH_GONE_SELECTORS: readonly string[] = [".guided-model-badge", ".watch-ask", ".watch-ask-input", ".watch-connect", ".watch-checkup", ".watch-up-next", ".watch-unreadable", ".watch-item", ".watch-item-headline", ".watch-item-why", ".watch-item-more", ".watch-item-source", ".watch-item-evidence", ".watch-ask-why", ".watch-paused-line", ".watch-meta-unavailable", ".watch-meta-next", ".watch-first-run", "input", "form"];
 
 /** Screen 1's headline per kind (DESIGN-WATCH.md section 6). */
 const FISHY_HEADLINES = {
@@ -1816,8 +1811,6 @@ const FISHY_HEADLINES = {
   exposure: "Your Mac is sharing more than before",
 } as const;
 
-/** The why line under the app headline (DESIGN-THREATS-V2.md section 4b). */
-const APP_WHY = "Apps that skip the checks are how bad software gets in.";
 /** The "What I watch" strings the coverage shots read (DESIGN-THREATS-V2.md section 4a). */
 const COVERAGE_TITLE = "What I watch";
 const COVERAGE_GROUPS = ["Firewalls", "Secure settings", "Who can get in", "Malware protection", "Updates, backups and health"];
@@ -1936,160 +1929,103 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await assertNoUrlRecorded(page);
   };
 
-  // The 320 px window, one shot per state, at the height the sum rule gives that state.
+  // The 320 px window, one shot per state, at the height the sum rule gives that state: the state word, one line, one button, one link.
   for (const row of WATCH_WINDOW_SHOTS) {
     const size = { width: WATCH_WINDOW_SIZE.width, height: row.height };
-    const calmShot = row.name.startsWith("watch-window-calm") || row.name === "watch-window-closer-hour";
     await visit({ name: row.name, size }, async () => {
       await page.setViewportSize(size);
       await page.goto(`${baseUrl}/watch.html?${row.query}&pace=0`);
       const main = page.locator("main.watch:not([aria-busy])");
       await main.waitFor({ timeout: STEP_TIMEOUT });
       await assertNotRecorded(page, "watch_request_notify_permission");
+      const primaries = page.locator(".watch .button-primary");
+      if (row.name === "watch-window-checking") {
+        // Check now with a long demo delay: the one line is the spinner line for the shot.
+        await primaries.filter({ hasText: "Check now" }).click();
+        await page.locator(".watch-meta-checking").filter({ hasText: "Checking now" }).waitFor({ timeout: STEP_TIMEOUT });
+        await assertRecorded(page, "watch_check_now");
+        if ((await page.locator(".watch-meta-checking svg").count()) !== 1) throw new Error("the checking line carries the static spinner");
+        if ((await page.locator(".watch-meta-checked").count()) !== 0) throw new Error("the checking line replaces the checked line");
+      }
       const box = await main.boundingBox();
       if (box === null || Math.round(box.width) !== WATCH_WINDOW_SIZE.width) throw new Error(`the window is ${box?.width} px wide, expected ${WATCH_WINDOW_SIZE.width}`);
       const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
       if (scrollWidth > WATCH_WINDOW_SIZE.width) throw new Error(`the window overflows sideways: ${scrollWidth} px`);
-      // Rust sizes the window by the same sum rule (tray.rs window_height), so content taller than that height is clipped; the shot shows it as the window does.
+      // Rust sizes the window by the same sum rule (tray.rs window_height), so content taller than that height would be clipped.
       const height = await page.evaluate(() => document.documentElement.scrollHeight);
-      if (height > size.height) warn(`the ${row.name} content is ${height} px tall, over the ${size.height} px window; the bottom ${height - size.height} px is clipped`);
-      // One primary or none, no hover title anywhere, never the evidence sentence, and a badge on every model line.
-      const primaries = page.locator(".watch .button-primary");
-      if ((await primaries.count()) > 1) throw new Error(`${row.name} shows ${await primaries.count()} primary buttons`);
-      if ((await primaries.count()) !== (row.primary === null ? 0 : 1)) throw new Error(`${row.name} shows ${await primaries.count()} primary button(s)`);
-      if (row.primary !== null) await primaries.filter({ hasText: row.primary }).waitFor({ timeout: STEP_TIMEOUT });
+      if (height > size.height) throw new Error(`the ${row.name} content is ${height} px tall, over the ${size.height} px window`);
+      // One primary with the state's verb, no hover title, no badge, no field, none of the rows that went, and four rows after the first run.
+      if ((await primaries.count()) !== 1) throw new Error(`${row.name} shows ${await primaries.count()} primary button(s)`);
+      await primaries.filter({ hasText: row.primary }).waitFor({ timeout: STEP_TIMEOUT });
       if ((await page.locator("main.watch [title]").count()) !== 0) throw new Error(`${row.name} carries a hover title`);
-      if ((await page.locator(".watch-item-evidence").count()) !== 0) throw new Error(`${row.name} draws the evidence sentence`);
-      const modelLines = page.locator(".watch .guided-model-line");
-      const modelCount = await modelLines.count();
-      for (let i = 0; i < modelCount; i += 1) {
-        const badge = modelLines.nth(i).locator(".guided-model-badge");
-        if ((await badge.count()) !== 1 || !(await badge.isVisible())) throw new Error(`${row.name}: a model line has no visible badge`);
-        if (!/not verified$/.test(((await badge.textContent()) ?? "").trim())) throw new Error(`${row.name}: the badge reads "${await badge.textContent()}"`);
+      for (const gone of WATCH_GONE_SELECTORS) {
+        if ((await page.locator(`main.watch ${gone}`).count()) !== 0) throw new Error(`${row.name} draws ${gone}, which the four-row window has no row for`);
       }
+      const rowCount = await page.locator("main.watch > *").count();
+      if (rowCount !== (row.status === null ? 3 : 4)) throw new Error(`${row.name} draws ${rowCount} rows`);
+      // The judge's sentence is the line on the -reason shots only, as text with no badge.
+      const modelLines = page.locator(".watch .guided-model-line");
       const wantReason = WATCH_REASON_SHOTS.includes(row.name);
-      if ((modelCount !== 0) !== wantReason) throw new Error(`${row.name} draws ${modelCount} model line(s), expected ${wantReason ? 1 : 0}`);
-      // The status word and the meta line.
+      if ((await modelLines.count()) !== (wantReason ? 1 : 0)) throw new Error(`${row.name} draws ${await modelLines.count()} model line(s), expected ${wantReason ? 1 : 0}`);
+      if (wantReason) {
+        const reason = row.name.startsWith("watch-window-calm") ? WATCH_DEMO_REASONS.calm : row.name.startsWith("watch-window-look") ? WATCH_DEMO_REASONS.look : WATCH_DEMO_REASONS.act;
+        const text = ((await modelLines.first().textContent()) ?? "").trim();
+        if (text !== reason) throw new Error(`${row.name}: the line reads "${text}"`);
+        if ((await modelLines.first().locator("*").count()) !== 0) throw new Error(`${row.name}: the judge's line holds a child element`);
+      }
+      // The status word and its icon, or the first-run sentence.
       if (row.status === null) {
         if ((await page.locator(".watch-status").count()) !== 0) throw new Error("the first-run window has no status line");
         await page.locator(".watch-first-run-text").filter({ hasText: "I'll check your settings on a timer and tell you when something changed." }).waitFor({ timeout: STEP_TIMEOUT });
-        await page.locator(".watch-first-run .watch-link").filter({ hasText: "Start me when you log in" }).waitFor({ timeout: STEP_TIMEOUT });
-        if ((await page.locator(".watch-meta").count()) !== 0) throw new Error("the first-run window has no checked line before the first tick");
+        if ((await page.locator(".watch-meta").count()) !== 0) throw new Error("the first-run window has no line before the first tick");
+        if ((await page.getByText("Start me when you log in").count()) !== 0) throw new Error("the first-run window has no login link");
       } else {
         await page.locator(".watch-status[role='status']").filter({ hasText: row.status }).waitFor({ timeout: STEP_TIMEOUT });
         if ((await page.locator(".watch-status .watch-status-icon").count()) !== 1) throw new Error("the status line carries its icon");
+      }
+      // The one line per state.
+      if (row.name === "watch-window-calm" || row.name === "watch-window-paused") {
         await page.locator(".watch-meta-checked").filter({ hasText: /^Checked (just now|\d+ minutes ago|\d+ hours ago)$/ }).waitFor({ timeout: STEP_TIMEOUT });
       }
-      // The two footer links.
-      const footer = page.locator(".watch-footer .watch-link");
-      if ((await footer.count()) !== 2) throw new Error("the footer holds two links");
-      await footer.filter({ hasText: "Open Talos Labs" }).waitFor({ timeout: STEP_TIMEOUT });
-      await footer.filter({ hasText: "Check now" }).waitFor({ timeout: STEP_TIMEOUT });
-      // The ask field: calm with an AI only. The Connect line: not-connected only.
-      const field = page.locator(".watch-ask-input");
-      if ((await field.count()) !== (WATCH_FIELD_SHOTS.includes(row.name) ? 1 : 0)) throw new Error(`${row.name} shows ${await field.count()} ask field(s)`);
-      const connect = page.locator(".watch-connect");
-      if ((await connect.count()) !== (row.name === "watch-window-calm-not-connected" ? 1 : 0)) throw new Error(`${row.name} shows ${await connect.count()} Connect line(s)`);
-      if (calmShot) {
-        if ((await page.locator(".watch-item").count()) !== 0) throw new Error(`${row.name} lists no item`);
-        await page.locator(".watch-meta-next").filter({ hasText: /^(Next check (in \d+ minutes|in about an hour|in \d+ hours|soon)|Checking every 15 minutes until)/ }).waitFor({ timeout: STEP_TIMEOUT });
-        const upNext = page.locator(".watch-up-next");
-        if (row.name === "watch-window-calm-no-report") {
-          await page.locator(".watch-checkup-score").filter({ hasText: "Waiting for your first check-up." }).waitFor({ timeout: STEP_TIMEOUT });
-          if ((await upNext.count()) !== 0) throw new Error("no Up next without a report");
-        } else {
-          await page.locator(".watch-checkup-score").filter({ hasText: "Last check-up: 72, Fair." }).waitFor({ timeout: STEP_TIMEOUT });
-        }
-        if (row.name === "watch-window-calm-reason") {
-          await upNext.filter({ hasText: "Up next: Your disk is not locked" }).waitFor({ timeout: STEP_TIMEOUT });
-          if ((await upNext.locator("span[aria-hidden='true']").count()) !== 1) throw new Error("the Up next chevron is aria-hidden");
-        }
-        if (row.name === "watch-window-calm-apple") {
-          await page.locator(".watch-calm-line").filter({ hasText: "No change in 3 days." }).waitFor({ timeout: STEP_TIMEOUT });
-        }
-        if (row.name === "watch-window-calm-unreadable") {
-          const line = page.locator(".watch-unreadable");
-          await line.waitFor({ timeout: STEP_TIMEOUT });
-          const text = (await line.textContent()) ?? "";
-          if (!/Not available in this build/.test(text) || !/network services/.test(text)) throw new Error(`the unreadable row names the areas and the reason: "${text}"`);
-          if ((await page.locator(".watch-meta-unavailable").count()) !== 0) throw new Error("calm carries the unreadable row, not the count");
-        } else if ((await page.locator(".watch-unreadable").count()) !== 0) throw new Error(`${row.name} reads nothing as unavailable`);
-        if (row.name === "watch-window-calm-not-connected") {
-          await connect.filter({ hasText: "Connect your AI to ask me things from here." }).waitFor({ timeout: STEP_TIMEOUT });
-          await connect.locator("button.watch-link").filter({ hasText: "Connect my AI" }).waitFor({ timeout: STEP_TIMEOUT });
-        }
-        // A closer watch (DESIGN-AGENT.md): the meta line reads the 15-minute line with the hour's end, in place of "Next check"; nothing else moves.
-        const nextLine = page.locator(".watch-meta-next");
-        if (row.name === "watch-window-closer-hour") {
-          await nextLine.filter({ hasText: /^Checking every 15 minutes until \d\d:\d\d$/ }).waitFor({ timeout: STEP_TIMEOUT });
-          if ((await page.locator(".watch-calm-line").filter({ hasText: /^No change in 3 days\.$/ }).count()) !== 1) throw new Error("the closer watch keeps the calm line");
-        } else if ((await nextLine.filter({ hasText: /^Checking every 15 minutes/ }).count()) !== 0) throw new Error(`${row.name} reads the closer line without a closer watch`);
-      }
-      if (row.name === "watch-window-calm") {
-        // Enter in the field opens the main window on the chat with the draft; the demo records the screen, never the text.
-        await field.fill("What changed?");
-        await field.press("Enter");
-        await assertRecorded(page, "watch_open_main", "chat");
-        if ((await field.inputValue()) !== "") throw new Error("the field is cleared after Enter");
-        if (JSON.stringify(await demoCalls(page)).includes("What changed")) throw new Error("the question was recorded");
-      }
-      // Per state.
-      if (row.name.startsWith("watch-window-act")) {
-        await page.locator(".watch-status-act").waitFor({ timeout: STEP_TIMEOUT });
-        await page.locator(".watch-item-headline").filter({ hasText: FISHY_HEADLINES.persistence }).waitFor({ timeout: STEP_TIMEOUT });
-        await page.locator(".watch-item-source").filter({ hasText: "Experts would cut it off first. CISA's ransomware checklist, step 1." }).waitFor({ timeout: STEP_TIMEOUT });
-        await assertRecorded(page, "watch:notified", "sig.persistence_new");
-        if ((await page.locator(".watch-ask-why").count()) !== 0) throw new Error("act now has no ask link");
-      } else {
-        await assertNotRecorded(page, "watch:notified");
-        if ((await page.locator(".watch-item-source").count()) !== 0) throw new Error("only act now carries the source line");
-      }
-      if (row.name === "watch-window-act-reason") {
-        // The reason line sits under the primary, outside the item.
-        if ((await page.locator(".watch-item .guided-model-line").count()) !== 0) throw new Error("the act-now reason line sits under the primary, not in the item");
-        const primaryBox = await primaries.first().boundingBox();
-        const reasonBox = await modelLines.first().boundingBox();
-        if (primaryBox === null || reasonBox === null || reasonBox.y < primaryBox.y + primaryBox.height) throw new Error("the act-now reason line is above the primary");
-      }
-      if (row.name === "watch-window-look" || row.name === "watch-window-look-reason") {
-        await page.locator(".watch-item-headline").filter({ hasText: FISHY_HEADLINES.persistence }).waitFor({ timeout: STEP_TIMEOUT });
-        await page.locator(".watch-item-why").filter({ hasText: "Bad software often starts this way." }).waitFor({ timeout: STEP_TIMEOUT });
-        await page.locator("button.watch-ask-why").filter({ hasText: "Ask why this matters" }).waitFor({ timeout: STEP_TIMEOUT });
-      }
-      if (row.name === "watch-window-look-app") {
-        // The app kind's headline and why line, taken by kind as every other kind's are; the ask link reads the headline.
-        await page.locator(".watch-item-headline").filter({ hasText: FISHY_HEADLINES.app }).waitFor({ timeout: STEP_TIMEOUT });
-        await page.locator(".watch-item-why").filter({ hasText: APP_WHY }).waitFor({ timeout: STEP_TIMEOUT });
-        await page.locator("button.watch-ask-why").filter({ hasText: "Ask why this matters" }).waitFor({ timeout: STEP_TIMEOUT });
-        if ((await page.locator(".watch-item-more").count()) !== 0) throw new Error("look keeps the kind's own signal alone, so there is no more line");
-      }
-      if (row.name === "watch-window-look-reason") {
-        if ((await page.locator(".watch-item .guided-model-line").count()) !== 1) throw new Error("the look reason line sits inside the item, under the why");
-        await page.locator("button.watch-ask-why").click();
-        await assertRecorded(page, "watch_open_main", "chat");
-        if (JSON.stringify(await demoCalls(page)).includes("Why does")) throw new Error("the question was recorded");
-      }
-      if (row.name === "watch-window-look") {
-        // "Check now" runs a demo tick: the spinner line, then "Checked just now".
-        await footer.filter({ hasText: "Check now" }).click();
-        await page.locator(".watch-meta-checking").filter({ hasText: "Checking now" }).waitFor({ timeout: STEP_TIMEOUT });
-        await page.locator(".watch-meta-checking").waitFor({ state: "detached", timeout: STEP_TIMEOUT });
-        await page.locator(".watch-meta-checked").filter({ hasText: "Checked just now" }).waitFor({ timeout: STEP_TIMEOUT });
-        await assertRecorded(page, "watch_check_now");
+      if (row.name === "watch-window-look" || row.name === "watch-window-act") {
+        await page.locator(".watch-headline").filter({ hasText: FISHY_HEADLINES.persistence }).waitFor({ timeout: STEP_TIMEOUT });
+        if ((await page.getByText("Bad software often starts this way.").count()) !== 0) throw new Error(`${row.name} draws the why line`);
       }
       if (row.name === "watch-window-look-empty") {
-        if ((await page.locator(".watch-item").count()) !== 0) throw new Error("look-empty lists no item");
         await page.locator(".watch-look-empty").filter({ hasText: "At your last check-up, 1 new thing to fix." }).waitFor({ timeout: STEP_TIMEOUT });
-        // No item, so no "this" to ask why about: the link reads "Ask what changed" and carries that draft.
-        await page.locator("button.watch-ask-why").filter({ hasText: "Ask what changed" }).waitFor({ timeout: STEP_TIMEOUT });
-        if ((await page.locator("button.watch-ask-why").filter({ hasText: "Ask why this matters" }).count()) !== 0) throw new Error("look-empty never reads Ask why this matters");
       }
       if (row.name === "watch-window-paused") {
         await page.locator(".watch-status-word").filter({ hasText: /^Paused until \d\d:\d\d$/ }).waitFor({ timeout: STEP_TIMEOUT });
-        await page.locator(".watch-paused-line").filter({ hasText: "I'll check again when the hour is up." }).waitFor({ timeout: STEP_TIMEOUT });
-        for (const selector of [".watch-item", ".watch-checkup", ".watch-calm-line", ".watch-ask", ".watch-meta-next"]) {
-          if ((await page.locator(selector).count()) !== 0) throw new Error(`a paused window draws no ${selector}`);
-        }
+        if ((await page.getByText("I'll check again when the hour is up.").count()) !== 0) throw new Error("the paused line is gone");
+      }
+      // The banner record: act always, look only with notify=look (the one quiet banner), never otherwise; the critical colour on act alone.
+      if (row.name.startsWith("watch-window-act")) {
+        await page.locator(".watch-status-act").waitFor({ timeout: STEP_TIMEOUT });
+        await assertRecorded(page, "watch:notified", "sig.persistence_new");
+      } else {
+        if ((await page.locator(".watch-status-act").count()) !== 0) throw new Error(`${row.name} carries the critical colour`);
+        if (row.name === "watch-window-look") await assertRecorded(page, "watch:notified", "sig.persistence_new");
+        else await assertNotRecorded(page, "watch:notified");
+      }
+      // The footer: one link, and Check now is the button, not a link.
+      const footer = page.locator(".watch-footer .watch-link");
+      if ((await footer.count()) !== 1) throw new Error("the footer holds one link");
+      await footer.filter({ hasText: "Open Talos Labs" }).waitFor({ timeout: STEP_TIMEOUT });
+      if ((await footer.filter({ hasText: "Check now" }).count()) !== 0) throw new Error("Check now is the button, not a footer link");
+      // Where the taps land: the footer on home; look and act on the chat's watch card; look with no item on the check-up. The demo records the screen only.
+      if (row.name === "watch-window-calm") {
+        await footer.click();
+        await assertRecorded(page, "watch_open_main", "home");
+        await assertNotRecorded(page, "watch_check_now");
+      }
+      if (row.name === "watch-window-look-reason" || row.name === "watch-window-act-reason") {
+        await primaries.click();
+        await assertRecorded(page, "watch_open_main", "watch");
+        await assertNotRecorded(page, "watch_check_now");
+      }
+      if (row.name === "watch-window-look-empty") {
+        await primaries.click();
+        await assertRecorded(page, "watch_open_main", "home");
       }
       await assertNoUrlRecorded(page);
       await page.setViewportSize(SIZES[0] ?? WATCH_WINDOW_SIZE);
@@ -3018,7 +2954,6 @@ const CHAT_COULD_NOT_USE = "I couldn't use that answer. Try asking another way."
 const CHAT_TOO_LONG = "Too much for this Mac in one go. Ask a shorter question.";
 const CHAT_OUTSIDE = "That's outside what the check-up covers.";
 const CHAT_STILL_WAITING = "Still waiting for ChatGPT.";
-const CHAT_HOME_SWITCH = "Start with the chat when my AI is connected";
 const CHAT_WATCH_PRIMARY = "See what to do";
 const CHAT_WATCH_LINK = "This is fine, I know it";
 /** CHAT.busyExplain as reworded for the busy pass; the regex covers the brief's and the counter's wording ("One moment, ..." or "One moment. ..."). */
@@ -3962,14 +3897,6 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await page.waitForTimeout(800);
     // The pill is the ui's useStickToBottom; a programmatic scroll may not count as the person's, so this is a warning.
     if ((await page.locator("button.chat-new-pill").count()) === 0) warn("chat-new-pill: no .chat-new-pill after a scroll to the top and a new message");
-  });
-  await visit({ name: "settings-chat-home" }, async () => {
-    await goto(`${C}&guided=0`);
-    await nav(page, "Settings");
-    await heading(page, "Settings");
-    const section = page.locator("section[aria-labelledby='checkup-heading']");
-    await section.getByRole("switch", { name: CHAT_HOME_SWITCH }).waitFor({ timeout: STEP_TIMEOUT });
-    await section.getByText("Off shows the step-by-step check-up first. The chat stays one tap away.").waitFor({ timeout: STEP_TIMEOUT });
   });
   await visit({ name: "chat-watch-act-now-mid-chat" }, async () => {
     // The watch flips to act now while the chat is on screen: the exchange lands last, the log at the bottom, no pill, no call.

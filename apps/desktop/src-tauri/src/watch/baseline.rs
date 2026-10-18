@@ -115,6 +115,9 @@ pub struct Baseline {
     pub snoozed: BTreeMap<SignalId, String>,
     #[serde(default)]
     pub notified: BTreeMap<SignalId, String>,
+    /// When the last "something to look at" banner went out; one a day at most.
+    #[serde(default)]
+    pub look_notified_at: Option<String>,
     /// "This is fine, I know it" counts per signal; three mute it until a full check sees a new change.
     #[serde(default)]
     pub acknowledge_count: BTreeMap<SignalId, u32>,
@@ -165,6 +168,7 @@ impl Baseline {
             gate_answers: BTreeMap::new(),
             snoozed: BTreeMap::new(),
             notified: BTreeMap::new(),
+            look_notified_at: None,
             acknowledge_count: BTreeMap::new(),
             last_full_check_at: None,
             cycle_index: 0,
@@ -326,6 +330,7 @@ mod tests {
             .gate_answers
             .insert(SignalId::Firewall, GateAnswer::NotMine);
         baseline.acknowledge_count.insert(SignalId::ShareCount, 2);
+        baseline.look_notified_at = Some("2026-10-17T12:00:00.000Z".into());
         baseline.rules_since = Some(RulesSince {
             report_id: "r-1".into(),
             appeared: 2,
@@ -340,6 +345,7 @@ mod tests {
             text.contains("\"seenAt\"")
                 && text.contains("\"gateAnswers\"")
                 && text.contains("\"acknowledgeCount\"")
+                && text.contains("\"lookNotifiedAt\"")
         );
         assert!(!text.contains("sentence"), "no model text is stored");
         delete(&dir).unwrap();
@@ -378,6 +384,10 @@ mod tests {
         let text = r#"{"version":1,"key":"AAAA"}"#;
         let parsed: Baseline = serde_json::from_str(text).unwrap();
         assert_eq!(parsed.os_build, None, "an older file has no build");
+        assert_eq!(
+            parsed.look_notified_at, None,
+            "an older file has no look date"
+        );
     }
 
     #[test]

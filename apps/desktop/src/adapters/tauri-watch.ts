@@ -33,6 +33,7 @@ import type {
   WatchJudge,
   WatchModelProvider,
   WatchNext,
+  WatchNotifiedEvent,
   WatchOpenEvent,
   WatchOpenScreen,
   WatchPlan,
@@ -68,6 +69,7 @@ import {
   WATCH_GRADES,
   WATCH_INTERVALS,
   WATCH_LIMITS,
+  WATCH_NOTIFICATION_GRADES,
   WATCH_OPEN_SCREENS,
   WATCH_PROBE_OUTCOMES,
   WATCH_REPORT_ID,
@@ -711,13 +713,9 @@ export class TauriWatchAdapter implements WatchPort {
     return this.subscribe("watch:state", toWatchState, listener);
   }
 
-  onNotified(listener: (event: { readonly signalId: SignalId }) => void): () => void {
+  onNotified(listener: (event: WatchNotifiedEvent) => void): () => void {
     if (this.limited) return () => undefined;
-    return this.subscribe(
-      "watch:notified",
-      (payload) => (isRecord(payload) && isSignalId(payload["signalId"]) ? { signalId: payload["signalId"] } : null),
-      listener,
-    );
+    return this.subscribe("watch:notified", toNotifiedEvent, listener);
   }
 
   onOpen(listener: (event: WatchOpenEvent) => void): () => void {
@@ -749,6 +747,14 @@ export class TauriWatchAdapter implements WatchPort {
     if (!(CLOSE_WATCH_MINUTES as readonly number[]).includes(minutes)) throw "invalid_input";
     await this.invoke("watch_close_watch", { minutes });
   }
+}
+
+/** `{ signalId, grade }`; a payload from a build before the grade existed reads as act, any other grade word drops it. */
+export function toNotifiedEvent(payload: unknown): WatchNotifiedEvent | null {
+  if (!isRecord(payload) || !isSignalId(payload["signalId"])) return null;
+  const grade = payload["grade"] === undefined ? "act" : payload["grade"];
+  if (!oneOf(grade, WATCH_NOTIFICATION_GRADES)) return null;
+  return { signalId: payload["signalId"], grade };
 }
 
 /** `{ screen }` or `{ screen, question }`; a question that is not a string or is over 500 units drops the payload. */

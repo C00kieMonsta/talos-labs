@@ -48,6 +48,9 @@ export const SIGNAL_BAD_DIRECTION: Readonly<Record<SignalId, BadDirection | null
 /** FISHY.notifyTail; the notification body is the headline, a full stop, a space, then this. */
 export const WATCH_NOTIFY_TAIL = "Open me to see what experts suggest.";
 
+/** WATCH_WINDOW.lookNotification; the one quiet "something to look at" body, the same whatever the item (DESIGN-SIMPLE section 6). */
+export const WATCH_NOTIFY_LOOK = "Something to look at on your Mac. Open me when you have a minute.";
+
 /** WATCH.calm, look, lookOne, lookMany and act in copy.ts; the tray tooltip in Rust carries the same words. */
 export const WATCH_STATUS_WORDS = {
   calm: "Nothing changed",
@@ -574,7 +577,7 @@ export const WINDOW_SENTENCE_CASES: readonly WindowSentenceCase[] = [
 export interface HeightCase {
   readonly name: string;
   readonly state: WatchState;
-  /** Hand-computed from the sum rule of docs/DESIGN-WATCH-WINDOW.md contract F. */
+  /** Hand-computed from the sum rule of docs/DESIGN-WATCH-WINDOW.md contract F over the four rows of DESIGN-SIMPLE section 6. */
   readonly height: number;
 }
 
@@ -667,35 +670,38 @@ function heightCase(name: string, height: number, over: Partial<WatchState>): He
 }
 
 /**
- * The sixteen named states of contract F plus paused-unreadable, calm-no-provider, calm-apple-reason and look-apple-reason;
- * the heights are written by hand from the sum rule. `calm-no-provider` (`ai` off with no provider, a Developer one in the real app) sizes no
- * row 5: the Connect line is the window's own localStorage read and no pushed `ai` shape carries it, so Rust never reserves it.
- * `calm-apple-reason` carries an On this Mac calm line, which both sides hide. `look-apple-reason` sizes the reason row 90:
- * the Apple badge wraps to a second line under a three-line reason. The two `spotlight-off` cases pin that a `spotlight_off`
- * row, which the window never draws, sizes no unreadable row on either side.
+ * The four-row window of DESIGN-SIMPLE section 6: the state word, one line, one button and the footer; the heights are
+ * written by hand from the sum rule. The line is 72 for the judge's sentence, 40 for a headline on look and act with an
+ * item, else 20; unreadable areas, the report, the next step and the AI switch size nothing; a paused or checking window
+ * draws its own 20 px line whatever the judge says, and an On this Mac line on calm is hidden as before.
  */
 export const HEIGHT_CASES: readonly HeightCase[] = [
-  heightCase("first-run", 170, { firstRun: true, since: null, lastCheckAt: null, cycleIndex: 0, nextCheckAt: null, lastChangeAt: null, report: null, next: null }),
-  heightCase("paused", 152, { pausedUntil: minutesAfter(60) }),
-  heightCase("paused-unreadable", 172, { pausedUntil: minutesAfter(60), unavailable: UNREADABLE_ONE }),
-  heightCase("calm-reason", 332, { judge: judge("calm") }),
-  heightCase("calm", 280, {}),
-  heightCase("calm-unreadable", 400, { judge: judge("calm"), unavailable: UNREADABLE }),
-  heightCase("calm-spotlight-off", 332, { judge: judge("calm"), unavailable: SPOTLIGHT_OFF }),
-  heightCase("calm-unreadable-spotlight-off", 380, { judge: judge("calm"), unavailable: [...SPOTLIGHT_OFF, ...UNREADABLE_ONE] }),
-  heightCase("calm-no-provider", 228, { ai: { enabled: false, provider: null } }),
-  heightCase("calm-no-ai", 228, { ai: { enabled: false, provider: "chatgpt" } }),
-  heightCase("calm-apple-reason", 280, { ai: { enabled: true, provider: "apple" }, judge: { ...judge("calm"), provider: "apple" } }),
-  heightCase("calm-no-report", 252, { report: null, next: null }),
-  heightCase("look-reason", 396, { rating: "keep_an_eye", since: minutesBefore(30), items: LOOK_ITEMS, recentCount: 1, lastChangeAt: minutesBefore(30), judge: judge("keep_an_eye") }),
-  heightCase("look-apple-reason", 414, { rating: "keep_an_eye", since: minutesBefore(30), items: LOOK_ITEMS, recentCount: 1, lastChangeAt: minutesBefore(30), ai: { enabled: true, provider: "apple" }, judge: { ...judge("keep_an_eye"), provider: "apple" } }),
-  heightCase("look-reason-no-link", 356, { rating: "keep_an_eye", since: minutesBefore(30), items: LOOK_ITEMS, recentCount: 1, lastChangeAt: minutesBefore(30), judge: judge("keep_an_eye"), ai: { enabled: false, provider: "chatgpt" } }),
-  heightCase("look", 316, { rating: "keep_an_eye", since: minutesBefore(30), items: LOOK_ITEMS, recentCount: 1, lastChangeAt: minutesBefore(30) }),
-  heightCase("look-plain", 276, { rating: "keep_an_eye", since: minutesBefore(30), items: LOOK_ITEMS, recentCount: 1, lastChangeAt: minutesBefore(30), ai: { enabled: false, provider: "chatgpt" } }),
-  heightCase("look-empty", 324, { rating: "keep_an_eye", since: minutesBefore(30), recentCount: 1, rulesSince: { reportId: DEMO_REPORT_ID, appeared: 1 }, judge: judge("keep_an_eye") }),
-  heightCase("act-reason", 404, { rating: "act_now", since: minutesBefore(30), items: ACT_ITEMS, recentCount: 3, lastChangeAt: minutesBefore(30), judge: judge("act_now") }),
-  heightCase("act", 324, { rating: "act_now", since: minutesBefore(30), items: ACT_ITEMS, recentCount: 3, lastChangeAt: minutesBefore(30) }),
-  heightCase("act-reason-unreadable", 420, { rating: "act_now", since: minutesBefore(30), items: ACT_ITEMS, recentCount: 3, lastChangeAt: minutesBefore(30), judge: judge("act_now"), unavailable: UNREADABLE_ONE }),
+  heightCase("first-run", 182, { firstRun: true, since: null, lastCheckAt: null, cycleIndex: 0, nextCheckAt: null, lastChangeAt: null, report: null, next: null }),
+  heightCase("paused", 176, { pausedUntil: minutesAfter(60) }),
+  heightCase("paused-reason", 176, { pausedUntil: minutesAfter(60), judge: judge("calm") }),
+  heightCase("paused-unreadable", 176, { pausedUntil: minutesAfter(60), unavailable: UNREADABLE_ONE }),
+  heightCase("calm-reason", 228, { judge: judge("calm") }),
+  heightCase("calm", 176, {}),
+  heightCase("calm-checking", 176, { checking: true, judge: judge("calm") }),
+  heightCase("calm-unreadable", 228, { judge: judge("calm"), unavailable: UNREADABLE }),
+  heightCase("calm-spotlight-off", 228, { judge: judge("calm"), unavailable: SPOTLIGHT_OFF }),
+  heightCase("calm-unreadable-spotlight-off", 228, { judge: judge("calm"), unavailable: [...SPOTLIGHT_OFF, ...UNREADABLE_ONE] }),
+  heightCase("calm-no-provider", 176, { ai: { enabled: false, provider: null } }),
+  heightCase("calm-no-ai", 176, { ai: { enabled: false, provider: "chatgpt" } }),
+  heightCase("calm-apple-reason", 176, { ai: { enabled: true, provider: "apple" }, judge: { ...judge("calm"), provider: "apple" } }),
+  heightCase("calm-no-report", 176, { report: null, next: null }),
+  heightCase("look-reason", 228, { rating: "keep_an_eye", since: minutesBefore(30), items: LOOK_ITEMS, recentCount: 1, lastChangeAt: minutesBefore(30), judge: judge("keep_an_eye") }),
+  heightCase("look-apple-reason", 228, { rating: "keep_an_eye", since: minutesBefore(30), items: LOOK_ITEMS, recentCount: 1, lastChangeAt: minutesBefore(30), ai: { enabled: true, provider: "apple" }, judge: { ...judge("keep_an_eye"), provider: "apple" } }),
+  heightCase("look-reason-no-ai", 228, { rating: "keep_an_eye", since: minutesBefore(30), items: LOOK_ITEMS, recentCount: 1, lastChangeAt: minutesBefore(30), judge: judge("keep_an_eye"), ai: { enabled: false, provider: "chatgpt" } }),
+  heightCase("look", 196, { rating: "keep_an_eye", since: minutesBefore(30), items: LOOK_ITEMS, recentCount: 1, lastChangeAt: minutesBefore(30) }),
+  heightCase("look-unreadable", 196, { rating: "keep_an_eye", since: minutesBefore(30), items: LOOK_ITEMS, recentCount: 1, lastChangeAt: minutesBefore(30), unavailable: UNREADABLE_ONE }),
+  heightCase("look-checking", 176, { rating: "keep_an_eye", since: minutesBefore(30), items: LOOK_ITEMS, recentCount: 1, lastChangeAt: minutesBefore(30), checking: true, judge: judge("keep_an_eye") }),
+  heightCase("look-empty-reason", 228, { rating: "keep_an_eye", since: minutesBefore(30), recentCount: 1, rulesSince: { reportId: DEMO_REPORT_ID, appeared: 1 }, judge: judge("keep_an_eye") }),
+  heightCase("look-empty", 176, { rating: "keep_an_eye", since: minutesBefore(30), recentCount: 1, rulesSince: { reportId: DEMO_REPORT_ID, appeared: 1 } }),
+  heightCase("act-reason", 228, { rating: "act_now", since: minutesBefore(30), items: ACT_ITEMS, recentCount: 3, lastChangeAt: minutesBefore(30), judge: judge("act_now") }),
+  heightCase("act", 196, { rating: "act_now", since: minutesBefore(30), items: ACT_ITEMS, recentCount: 3, lastChangeAt: minutesBefore(30) }),
+  heightCase("act-reason-unreadable", 228, { rating: "act_now", since: minutesBefore(30), items: ACT_ITEMS, recentCount: 3, lastChangeAt: minutesBefore(30), judge: judge("act_now"), unavailable: UNREADABLE_ONE }),
+  heightCase("act-empty", 176, { rating: "act_now", since: minutesBefore(30), recentCount: 2, lastChangeAt: minutesBefore(30) }),
 ];
 
 export interface ReportRowCase {
@@ -733,6 +739,7 @@ export interface WatchCases {
   readonly pairSet: readonly SignalId[];
   readonly headlines: Readonly<Record<FishyKind, string>>;
   readonly notifyTail: string;
+  readonly notifyLook: string;
   readonly statusWords: typeof WATCH_STATUS_WORDS;
   readonly rate: readonly RateCase[];
   readonly validate: readonly ValidateCase[];
@@ -753,6 +760,7 @@ export const WATCH_CASES: WatchCases = {
   pairSet: PAIR_SIGNALS,
   headlines: WATCH_HEADLINES,
   notifyTail: WATCH_NOTIFY_TAIL,
+  notifyLook: WATCH_NOTIFY_LOOK,
   statusWords: WATCH_STATUS_WORDS,
   rate: RATE_CASES,
   validate: VALIDATE_CASES,

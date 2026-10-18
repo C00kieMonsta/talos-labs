@@ -386,6 +386,7 @@ fn every_report_row_case_agrees() {
 fn the_notification_body_is_pinned_to_the_copy() {
     let f = fixture_or_skip!();
     assert_eq!(notify::TAIL, f["notifyTail"].as_str().unwrap());
+    assert_eq!(notify::LOOK_BODY, f["notifyLook"].as_str().unwrap());
     assert_eq!(f["headlines"].as_object().map(|o| o.len()), Some(10));
     assert_eq!(FishyKind::ALL.len(), 10);
     for kind in FishyKind::ALL {

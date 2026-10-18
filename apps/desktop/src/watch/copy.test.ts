@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { askWhyQuestion, WATCH_BANNED_PATTERN } from "@talos/core";
-import { FISHY } from "../guided/copy";
-import { guidedFor } from "../guided/plan";
-import { AI_BADGES_SHORT, reasonLabel, shownUnavailable, WATCH_WINDOW } from "./copy";
+import { WATCH_BANNED_PATTERN } from "@talos/core";
+import { reasonLabel, shownUnavailable, WATCH_WINDOW } from "./copy";
+
+const WATCH_CASES_FILE = join(__dirname, "..", "..", "..", "..", "packages", "core", "fixtures", "watch-cases.json");
 
 /** A copy of syllablesPerWord from src/guided/copy.test.ts (the fixed counter of DESIGN-V03.md section 6). */
 function syllablesPerWord(text: string): number {
@@ -27,66 +29,41 @@ function syllablesPerWord(text: string): number {
 }
 
 /** The dev values of docs/DESIGN-WATCH-WINDOW.md section 6. */
-const DEV = {
-  n: "3",
-  time: "15:30",
-  score: "72",
-  grade: "Fair",
-  headline: FISHY.noticed.headline.persistence,
-  area: "network services",
-  areas: "network services, file sharing and remote access",
-  reason: "Needs Full Disk Access",
-} as const;
+const DEV = { n: "3", time: "15:30" } as const;
 
 function fill(text: string): string {
   return Object.entries(DEV).reduce((out, [key, value]) => out.split(`{${key}}`).join(value), text);
 }
 
-/** Every string of WATCH_WINDOW, filled; askWhy with the dev headline. */
+/** Every string of WATCH_WINDOW, filled. */
 function filledStrings(): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const [key, value] of Object.entries(WATCH_WINDOW)) out[key] = typeof value === "function" ? value(DEV.headline) : fill(value);
+  for (const [key, value] of Object.entries(WATCH_WINDOW)) out[key] = fill(value);
   return out;
 }
 
-/** The per-string counter list of section 6; meta lines, the placeholder, links, badges and the composed couldNotCheck lines are exempt. */
+/** The per-string counter list; the meta lines with a number are exempt, as in guided/copy.test.ts. */
 const SCORED: readonly { readonly key: keyof typeof WATCH_WINDOW; readonly score: number }[] = [
-  { key: "calmDays", score: 1.0 },
-  { key: "calmDay", score: 1.5 },
-  { key: "calmHours", score: 1.0 },
-  { key: "calmHour", score: 1.0 },
-  { key: "calmRecent", score: 1.0 },
-  { key: "calmStart", score: 1.2 },
-  { key: "checkup", score: 1.33 },
-  { key: "checkupNone", score: 1.4 },
-  { key: "askPlaceholder", score: 1.2 },
-  { key: "askLink", score: 1.25 },
-  { key: "askWhatChangedLink", score: 1.33 },
-  { key: "askWhatChanged", score: 1.2 },
-  { key: "connectLine", score: 1.11 },
-  { key: "connectLink", score: 1.33 },
-  { key: "couldNotCheckMixed", score: 1.3 },
   { key: "lookEmptyNew", score: 1.13 },
   { key: "lookEmptyNewMany", score: 1.13 },
   { key: "lookEmptyChange", score: 1.0 },
   { key: "lookEmptyChanges", score: 1.2 },
-  { key: "pausedLine", score: 1.13 },
+  { key: "lookNotification", score: 1.29 },
 ];
 
 describe("WATCH_WINDOW copy", () => {
   it("has no banned word in any string, filled with the dev values", () => {
     for (const [key, text] of Object.entries(filledStrings())) expect(text, key).not.toMatch(WATCH_BANNED_PATTERN);
-    for (const text of Object.values(AI_BADGES_SHORT)) expect(text, text).not.toMatch(WATCH_BANNED_PATTERN);
   });
 
   it("uses no em-dash and no placeholder left unfilled", () => {
     for (const [key, text] of Object.entries(filledStrings())) {
-      expect(text, key).not.toContain("\u2014");
+      expect(text, key).not.toContain("—");
       expect(text, key).not.toMatch(/\{[a-z]+\}/i);
     }
   });
 
-  it("scores each guided-style line under 1.6 syllables per word, at the section 6 number", () => {
+  it("scores each guided-style line under 1.6 syllables per word, at the pinned number", () => {
     const filled = filledStrings();
     for (const { key, score } of SCORED) {
       const text = filled[key] ?? "";
@@ -95,34 +72,23 @@ describe("WATCH_WINDOW copy", () => {
     }
   });
 
-  it("scores Up next and the Why question with the mock-up's headlines at the section 6 numbers", () => {
-    expect(syllablesPerWord(WATCH_WINDOW.upNext.replace("{headline}", guidedFor("TL-MAC-001").headline))).toBeCloseTo(1.14, 2);
-    expect(syllablesPerWord(WATCH_WINDOW.askWhy("A new program starts when you log in"))).toBeCloseTo(1.18, 2);
-  });
-
-  it("askWhy delegates to askWhyQuestion and stays under 1.6 for every noticed headline", () => {
-    for (const headline of Object.values(FISHY.noticed.headline)) {
-      const question = WATCH_WINDOW.askWhy(headline);
-      expect(question).toBe(askWhyQuestion(headline));
-      expect(question).toBe(`Why does "${headline}" matter?`);
-      expect(question.startsWith("Why does ")).toBe(true);
-      expect(question.endsWith(" matter?")).toBe(true);
-      expect(syllablesPerWord(question), headline).toBeLessThanOrEqual(1.6);
-      expect(question).not.toMatch(WATCH_BANNED_PATTERN);
-    }
-  });
-
-  it("the short badges name the provider and end in not verified", () => {
-    expect(AI_BADGES_SHORT).toEqual({
-      chatgpt: "ChatGPT, not verified",
-      claude_plan: "Claude, not verified",
-      apple: "Apple Intelligence on this Mac, not verified",
-    });
+  it("the look notification is the fixed body Rust sends, pinned through the core fixture, with no path or port in it", () => {
+    const cases = JSON.parse(readFileSync(WATCH_CASES_FILE, "utf8")) as { notifyLook: string };
+    expect(WATCH_WINDOW.lookNotification).toBe("Something to look at on your Mac. Open me when you have a minute.");
+    expect(cases.notifyLook).toBe(WATCH_WINDOW.lookNotification);
+    expect(WATCH_WINDOW.lookNotification).not.toMatch(/[/:]/);
+    expect(WATCH_WINDOW.lookNotification.length).toBe(65);
   });
 
   it("the plural keys differ only by the plural, and the singular is picked by n === 1 at the call site", () => {
     expect(WATCH_WINDOW.lookEmptyNew.replace("thing", "things")).toBe(WATCH_WINDOW.lookEmptyNewMany);
     expect(WATCH_WINDOW.lookEmptyChange.replace("change", "changes")).toBe(WATCH_WINDOW.lookEmptyChanges);
+  });
+
+  it("holds no string for a row the four-row window no longer draws", () => {
+    for (const gone of ["askPlaceholder", "askLink", "connectLine", "connectLink", "checkup", "upNext", "couldNotCheckMixed", "calmStart", "pausedLine"]) {
+      expect(gone in WATCH_WINDOW, gone).toBe(false);
+    }
   });
 
   it("reasonLabel reads the socket-table word for unsigned_build, Spotlight is off for spotlight_off, and the v0.2 words otherwise", () => {

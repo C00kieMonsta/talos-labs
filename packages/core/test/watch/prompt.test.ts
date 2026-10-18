@@ -84,41 +84,47 @@ describe("HEIGHT_CASES", () => {
 
   it("every state carries every WatchState key in the reference order", () => {
     expect(keys.slice(-8)).toEqual(["nextCheckAt", "lastChangeAt", "ai", "judge", "recentCount", "rulesSince", "report", "next"]);
-    expect(HEIGHT_CASES).toHaveLength(21);
+    expect(HEIGHT_CASES).toHaveLength(26);
     for (const c of HEIGHT_CASES) expect(Object.keys(c.state), c.name).toEqual(keys);
   });
 
-  it("the sixteen names and heights are the ones of contract F, plus paused-unreadable, calm-no-provider, calm-apple-reason, look-apple-reason and the two spotlight-off cases", () => {
+  it("the names and heights are the four-row table of DESIGN-SIMPLE section 6: 182 first run, 176 one line, 196 a headline, 228 the judge's line", () => {
     expect(HEIGHT_CASES.map((c) => [c.name, c.height])).toEqual([
-      ["first-run", 170],
-      ["paused", 152],
-      ["paused-unreadable", 172],
-      ["calm-reason", 332],
-      ["calm", 280],
-      ["calm-unreadable", 400],
-      ["calm-spotlight-off", 332],
-      ["calm-unreadable-spotlight-off", 380],
-      ["calm-no-provider", 228],
-      ["calm-no-ai", 228],
-      ["calm-apple-reason", 280],
-      ["calm-no-report", 252],
-      ["look-reason", 396],
-      ["look-apple-reason", 414],
-      ["look-reason-no-link", 356],
-      ["look", 316],
-      ["look-plain", 276],
-      ["look-empty", 324],
-      ["act-reason", 404],
-      ["act", 324],
-      ["act-reason-unreadable", 420],
+      ["first-run", 182],
+      ["paused", 176],
+      ["paused-reason", 176],
+      ["paused-unreadable", 176],
+      ["calm-reason", 228],
+      ["calm", 176],
+      ["calm-checking", 176],
+      ["calm-unreadable", 228],
+      ["calm-spotlight-off", 228],
+      ["calm-unreadable-spotlight-off", 228],
+      ["calm-no-provider", 176],
+      ["calm-no-ai", 176],
+      ["calm-apple-reason", 176],
+      ["calm-no-report", 176],
+      ["look-reason", 228],
+      ["look-apple-reason", 228],
+      ["look-reason-no-ai", 228],
+      ["look", 196],
+      ["look-unreadable", 196],
+      ["look-checking", 176],
+      ["look-empty-reason", 228],
+      ["look-empty", 176],
+      ["act-reason", 228],
+      ["act", 196],
+      ["act-reason-unreadable", 228],
+      ["act-empty", 176],
     ]);
+    expect(Math.max(...HEIGHT_CASES.map((c) => c.height))).toBe(228);
     const unreadable = HEIGHT_CASES.find((c) => c.name === "calm-unreadable");
     expect(unreadable?.state.unavailable.map((p) => p.reason)).toEqual(["unsigned_build", "unsigned_build", "unsigned_build"]);
     const mixed = HEIGHT_CASES.find((c) => c.name === "calm-unreadable-spotlight-off");
     expect(mixed?.state.unavailable.map((p) => p.reason)).toEqual(["spotlight_off", "unsigned_build"]);
     for (const c of HEIGHT_CASES) {
       if (c.state.next !== null) expect(MACOS_CATALOG.rules.some((r) => r.id === c.state.next?.ruleId), c.name).toBe(true);
-      expect(c.height, c.name).toBeLessThanOrEqual(420);
+      expect(c.height, c.name).toBeLessThanOrEqual(240);
     }
   });
 });

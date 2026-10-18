@@ -53,6 +53,35 @@ describe("DemoWatch per ?watch=", () => {
     expect(first.ai).toEqual({ enabled: false, provider: "chatgpt" });
   });
 
+  it("notify=look records the quiet banner for a look state, and every banner reaches onNotified once with its grade (DESIGN-SIMPLE section 6)", async () => {
+    vi.useFakeTimers();
+    try {
+      make({ watch: "look", notify: "look" });
+      expect(window.__talosDemoCalls).toEqual([{ kind: "watch:notified", arg: "sig.persistence_new" }]);
+      delete window.__talosDemoCalls;
+      make({ watch: "look", fishy: "remote", fishyGate: true, notify: "look" });
+      make({ watch: "look", notify: "look", licensed: false });
+      expect(kinds()).toEqual([]);
+      const look = make({ watch: "look", fishy: "dns", notify: "look" });
+      const act = make({ watch: "act" });
+      const none = make({ watch: "look" });
+      const events: unknown[] = [];
+      look.onNotified((e) => events.push(e));
+      act.onNotified((e) => events.push(e));
+      none.onNotified((e) => events.push(e));
+      const dropped = look.onNotified((e) => events.push(e));
+      dropped();
+      expect(events).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(events).toEqual([
+        { signalId: "sig.dns_manual", grade: "look" },
+        { signalId: "sig.persistence_new", grade: "act" },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("the window fields: next check in 48 minutes, the last change 3 days ago, the report with its next step, and the count of items", async () => {
     const calm = await make({ watch: "calm", watchAi: "chatgpt" }).status();
     expect(calm.nextCheckAt).toBe("2026-10-17T12:48:00.000Z");
@@ -155,6 +184,7 @@ describe("DemoWatch per ?watch=", () => {
     delete window.__talosDemoCalls;
     make({ watch: "look" });
     make({ watch: "act", fishy: "remote", fishyGate: true });
+    make({ watch: "calm", notify: "look" });
     // Unlicensed, the state starts with licensed false and the items wait for the webview's push; Rust would never have notified.
     const unlicensed = await make({ watch: "act", licensed: false }).status();
     expect(unlicensed.licensed).toBe(false);

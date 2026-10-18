@@ -77,6 +77,9 @@ export type WatchDemoState = "calm" | "look" | "act" | "unreadable" | "first-run
 export type WatchDemoAi = "off" | "apple" | "chatgpt" | "claude" | "limit";
 /** ?coverage= states of the "What I watch" screen (docs/DESIGN-THREATS-V2.md section 7). */
 export type WatchDemoCoverage = "signed" | "unsigned" | "off" | "unlicensed";
+/** The two screens ?watch_open= replays with no question. */
+export type WatchDemoOpenScreen = "coverage" | "watch";
+const WATCH_OPEN_SCREENS_REPLAYED: readonly WatchDemoOpenScreen[] = ["coverage", "watch"];
 const WATCH_STATES: readonly WatchDemoState[] = ["calm", "look", "act", "unreadable", "first-run", "paused", "not-connected", "look-empty", "no-report"];
 const WATCH_AI: readonly WatchDemoAi[] = ["off", "apple", "chatgpt", "claude", "limit"];
 const WATCH_COVERAGE: readonly WatchDemoCoverage[] = ["signed", "unsigned", "off", "unlicensed"];
@@ -113,13 +116,15 @@ export interface WatchDemoFlags {
   readonly watchCheckDelay: number | null;
   /** ?coverage= picks the "What I watch" state: `unsigned` lists probe.listeners under unsigned_build, `signed` nothing, `off` the watch off, `unlicensed` licensed false whatever `licensed=` says; null leaves the state alone. */
   readonly coverage: WatchDemoCoverage | null;
-  /** ?watch_open=coverage replays watch:open { screen: "coverage" } once after boot, with no question. */
-  readonly watchOpenScreen: "coverage" | null;
+  /** ?watch_open=coverage or watch replays watch:open { screen } once after boot, with no question; `watch` is the banner tap's landing (DESIGN-SIMPLE section 6). */
+  readonly watchOpenScreen: WatchDemoOpenScreen | null;
   /* DESIGN-AGENT watch side. */
   /** ?investigate= picks the words of an investigation round's rows and its refusal or round reason (DESIGN-AGENT section 4, Demo); absent or null reads as same. */
   readonly investigate?: WatchDemoInvestigate | null;
   /** ?closeWatch=60 seeds a closer watch for the hour, so the window's meta line reads the closer line; absent or null seeds none. */
   readonly closeWatch?: 60 | null;
+  /** ?notify=look records the one quiet look banner for a watch=look state, as Rust sends it on a calm-to-look transition; absent or null records none. */
+  readonly notify?: "look" | null;
 }
 
 export const DEFAULT_WATCH_DEMO: WatchDemoFlags = { watch: null, fishy: null, fishyGate: false, fishyWired: false, watchAi: null, ransomNote: false, licensed: false, watchReason: true, watchNext: true, watchFlip: null, watchFlipAfter: null, watchCheckDelay: null, coverage: null, watchOpenScreen: null };
@@ -280,10 +285,11 @@ export function parseWatchDemoQuery(params: URLSearchParams): WatchDemoFlags {
     watchFlipAfter: count(params, "watch_flip_after"),
     watchCheckDelay: count(params, "check_delay"),
     coverage: pickOne(params.get("coverage"), WATCH_COVERAGE),
-    watchOpenScreen: params.get("watch_open") === "coverage" ? "coverage" : null,
-    // DESIGN-AGENT watch side: the two keys appear only when given, so the literals demo-boot.test.ts pins stay whole.
+    watchOpenScreen: pickOne(params.get("watch_open"), WATCH_OPEN_SCREENS_REPLAYED),
+    // DESIGN-AGENT watch side: the keys below appear only when given, so the literals demo-boot.test.ts pins stay whole.
     ...(investigate !== null ? { investigate } : {}),
     ...(params.get("closeWatch") === "60" ? { closeWatch: 60 as const } : {}),
+    ...(params.get("notify") === "look" ? { notify: "look" as const } : {}),
   };
 }
 
@@ -386,8 +392,8 @@ export function withWatchOpenReplay(adapters: Adapters, question: string): Adapt
   return { ...adapters, watch: replayed };
 }
 
-/** The same replay for a screen with no question: watch:open { screen } once, a tick after the app subscribes (?watch_open=coverage). */
-export function withWatchOpenScreenReplay(adapters: Adapters, screen: "coverage"): Adapters {
+/** The same replay for a screen with no question: watch:open { screen } once, a tick after the app subscribes (?watch_open=coverage or watch). */
+export function withWatchOpenScreenReplay(adapters: Adapters, screen: WatchDemoOpenScreen): Adapters {
   const watch = adapters.watch;
   const replayed: Adapters["watch"] = Object.assign(Object.create(Object.getPrototypeOf(watch) as object) as Adapters["watch"], watch, {
     onOpen(listener: Parameters<Adapters["watch"]["onOpen"]>[0]) {

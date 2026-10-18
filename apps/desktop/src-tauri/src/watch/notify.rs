@@ -1,11 +1,13 @@
-//! The one notification the app ever sends: on a transition into act now, once per item id,
-//! never for a gated item, never when the notify switch is off. The body is a fixed headline
-//! from the FISHY set plus one fixed tail; no program name, port or path is ever in it
-//! (docs/DESIGN-WATCH.md section 5). fixtures/watch-cases.json pins the headlines to copy.ts.
+//! The two notifications the app ever sends. Act now: on a transition into act now, once per
+//! item id, never for a gated item, never when the notify switch is off; the body is a fixed
+//! headline from the FISHY set plus one fixed tail. Something to look at: at most one in any
+//! rolling 24 hours, only on a transition from calm with an item to show, with one fixed body.
+//! No program name, port or path is ever in either (docs/DESIGN-WATCH.md section 5,
+//! docs/DESIGN-SIMPLE.md section 6). fixtures/watch-cases.json pins the strings to copy.ts.
 
 use std::collections::BTreeMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 
 use super::signals::parse_ms;
@@ -14,6 +16,8 @@ use crate::journal::{self, JournalEvent, NotificationShown};
 
 pub const NOTIFIED_EVENT: &str = "watch:notified";
 pub const TAIL: &str = "Open me to see what experts suggest.";
+/// The one quiet body: no headline, so nothing about the item travels in it.
+pub const LOOK_BODY: &str = "Something to look at on your Mac. Open me when you have a minute.";
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 pub const HEADLINE_PERSISTENCE: &str = "A new program started running on its own";
@@ -26,6 +30,26 @@ pub const HEADLINE_BACKUP: &str = "Your backups were switched off";
 pub const HEADLINE_APP: &str = "A new app skipped the usual safety checks";
 pub const HEADLINE_SHELL: &str = "A hidden file that runs at start-up changed";
 pub const HEADLINE_EXPOSURE: &str = "Your Mac is sharing more than before";
+
+/// Which of the two banners went out; the journal and `watch:notified` carry the word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Grade {
+    #[default]
+    Act,
+    Look,
+}
+
+impl Grade {
+    pub const ALL: &'static [Grade] = &[Grade::Act, Grade::Look];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Grade::Act => "act",
+            Grade::Look => "look",
+        }
+    }
+}
 
 pub fn headline(kind: FishyKind) -> &'static str {
     match kind {
@@ -42,7 +66,7 @@ pub fn headline(kind: FishyKind) -> &'static str {
     }
 }
 
-/// The notification body: the item's headline, a full stop, then the fixed tail.
+/// The act-now body: the item's headline, a full stop, then the fixed tail.
 pub fn body_for(kind: FishyKind) -> String {
     format!("{}. {}", headline(kind), TAIL)
 }
@@ -66,18 +90,45 @@ pub fn should_notify(
     !matches!(latest, Some((id, ms)) if id == signal && now_ms - ms < DAY_MS)
 }
 
+/// Whether the quiet look banner may go: never with the switch off, and never within 24 h of
+/// the last one. `last_look_at` is `look_notified_at` from watch.json; an unreadable date does
+/// not block.
+pub fn should_notify_look(last_look_at: Option<&str>, notify: bool, now_ms: i64) -> bool {
+    if !notify {
+        return false;
+    }
+    !matches!(last_look_at.and_then(parse_ms), Some(ms) if now_ms - ms < DAY_MS)
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NotifiedPayload {
     pub signal_id: SignalId,
+    pub grade: Grade,
 }
 
-/// Sends the banner through the tray module and emits `watch:notified` whether the banner was
-/// delivered or fell back to the window. Returns true when the banner call succeeded. Every
-/// decision writes one `notification_shown` line: the signal, the kind, never the body.
+/// Sends the act banner through the tray module and emits `watch:notified` whether the banner
+/// was delivered or fell back to the window. Returns true when the banner call succeeded.
+/// Every decision writes one `notification_shown` line: the signal, the kind and the grade,
+/// never the body.
 pub fn send(app: &AppHandle, signal: SignalId, kind: FishyKind) -> bool {
-    let delivered = crate::tray::send_notification(app, &body_for(kind)).is_ok();
-    let _ = app.emit(NOTIFIED_EVENT, NotifiedPayload { signal_id: signal });
+    deliver(app, signal, kind, Grade::Act, &body_for(kind))
+}
+
+/// The same for the one quiet look banner, whose body is `LOOK_BODY` whatever the item.
+pub fn send_look(app: &AppHandle, signal: SignalId, kind: FishyKind) -> bool {
+    deliver(app, signal, kind, Grade::Look, LOOK_BODY)
+}
+
+fn deliver(app: &AppHandle, signal: SignalId, kind: FishyKind, grade: Grade, body: &str) -> bool {
+    let delivered = crate::tray::send_notification(app, body).is_ok();
+    let _ = app.emit(
+        NOTIFIED_EVENT,
+        NotifiedPayload {
+            signal_id: signal,
+            grade,
+        },
+    );
     if let Ok(dir) = crate::commands::app_data_dir(app) {
         let _ = journal::append(
             &dir,
@@ -85,6 +136,7 @@ pub fn send(app: &AppHandle, signal: SignalId, kind: FishyKind) -> bool {
                 signal_id: signal,
                 fishy_kind: kind,
                 delivered,
+                grade,
             }),
         );
     }
@@ -180,6 +232,50 @@ mod tests {
         assert!(
             should_notify(&ledger, SignalId::HiddenUserCount, false, true, ms(NOW)),
             "an unparseable entry does not block"
+        );
+    }
+    #[test]
+    fn the_look_body_is_fixed_and_carries_no_path_or_port() {
+        assert_eq!(
+            LOOK_BODY,
+            "Something to look at on your Mac. Open me when you have a minute."
+        );
+        assert!(!LOOK_BODY.contains('/') && !LOOK_BODY.contains(':'));
+        assert_eq!(Grade::default(), Grade::Act);
+        assert_eq!(Grade::ALL.len(), 2);
+        for grade in Grade::ALL {
+            assert_eq!(
+                serde_json::to_string(grade).unwrap(),
+                format!("\"{}\"", grade.as_str())
+            );
+        }
+    }
+
+    #[test]
+    fn the_look_banner_waits_a_full_day_and_never_goes_with_the_switch_off() {
+        assert!(should_notify_look(None, true, ms(NOW)));
+        assert!(!should_notify_look(None, false, ms(NOW)), "switch off");
+        let last = "2026-10-16T12:00:00.000Z";
+        assert!(
+            !should_notify_look(Some(last), true, ms("2026-10-17T11:59:59.999Z")),
+            "under 24 h"
+        );
+        assert!(
+            should_notify_look(Some(last), true, ms("2026-10-17T12:00:00.000Z")),
+            "at 24 h"
+        );
+        assert!(
+            should_notify_look(Some(last), true, ms("2026-10-17T12:00:00.001Z")),
+            "24 h and one ms"
+        );
+        assert!(!should_notify_look(
+            Some(last),
+            false,
+            ms("2026-10-19T12:00:00.000Z")
+        ));
+        assert!(
+            should_notify_look(Some("bad date"), true, ms(NOW)),
+            "an unreadable date does not block"
         );
     }
 }

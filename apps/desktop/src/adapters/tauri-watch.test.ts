@@ -387,12 +387,17 @@ describe("TauriWatchAdapter", () => {
     ]);
   });
 
-  it("openMain coverage invokes watch_open_main with the screen alone and refuses a question with it", async () => {
+  it("openMain coverage and watch invoke watch_open_main with the screen alone and refuse a question with it", async () => {
     const invoke = fakeInvoke();
     const port = new TauriWatchAdapter({ invoke, listen: vi.fn(async () => () => undefined), limited: true });
     await port.openMain("coverage");
     await expect(port.openMain("coverage", "why")).rejects.toBe("invalid_input");
-    expect(invoke.mock.calls).toEqual([["watch_open_main", { screen: "coverage" }]]);
+    await port.openMain("watch");
+    await expect(port.openMain("watch", "why")).rejects.toBe("invalid_input");
+    expect(invoke.mock.calls).toEqual([
+      ["watch_open_main", { screen: "coverage" }],
+      ["watch_open_main", { screen: "watch" }],
+    ]);
     expect(JSON.stringify(invoke.mock.calls)).not.toContain("question");
   });
 
@@ -507,7 +512,7 @@ describe("TauriWatchAdapter", () => {
     const notified: string[] = [];
     const opened: string[] = [];
     const offState = port.onState((s) => states.push(s));
-    port.onNotified((e) => notified.push(e.signalId));
+    port.onNotified((e) => notified.push(`${e.grade}:${e.signalId}`));
     port.onOpen((e) => opened.push(e.screen));
     await Promise.resolve();
     handlers.get("watch:state")?.(STATE);
@@ -516,10 +521,13 @@ describe("TauriWatchAdapter", () => {
     handlers.get("watch:state")?.({ ...STATE, licensed: undefined });
     handlers.get("watch:notified")?.({ signalId: "sig.firewall" });
     handlers.get("watch:notified")?.({ signalId: "/tmp" });
+    handlers.get("watch:notified")?.({ signalId: "sig.persistence_new", grade: "look" });
+    handlers.get("watch:notified")?.({ signalId: "sig.persistence_new", grade: "loud" });
     handlers.get("watch:open")?.({ screen: "settings_watch" });
     handlers.get("watch:open")?.({ screen: "shell" });
     expect(states).toEqual([STATE]);
-    expect(notified).toEqual(["sig.firewall"]);
+    // A payload with no grade is from a build before the look banner, so it reads as act; a grade outside the two words drops the event.
+    expect(notified).toEqual(["act:sig.firewall", "look:sig.persistence_new"]);
     expect(opened).toEqual(["settings_watch"]);
     offState();
     handlers.get("watch:state")?.(STATE);

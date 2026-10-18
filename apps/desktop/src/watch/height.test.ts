@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { WatchItem, WatchState } from "@talos/core";
 import { fakeWatchState } from "../app/testing";
-import { WATCH_WINDOW_MAX_HEIGHT, watchWindowHeight, watchWindowRows } from "./height";
+import { judgeRow, WATCH_WINDOW_MAX_HEIGHT, watchWindowHeight, watchWindowRows } from "./height";
 
 const WATCH_CASES_FILE = join(__dirname, "..", "..", "..", "..", "packages", "core", "fixtures", "watch-cases.json");
 
@@ -44,6 +44,8 @@ const NEXT = { reportId: "demo-report", ruleId: "TL-MAC-001", kind: "fix" } as c
 const AI = { enabled: true, provider: "chatgpt" } as const;
 const JUDGE_CALM = { provider: "chatgpt", at: "2026-10-17T11:48:00.000Z", rating: "calm", reason: "The one thing still open is your unlocked disk." } as const;
 const UNREADABLE = { probeId: "probe.listeners", reason: "unsigned_build" } as const;
+const PAUSED = "2026-10-17T13:00:00.000Z";
+const ITEMS = [item(), item({ signalId: "sig.listener_new_ports", kind: "listener" }), item({ signalId: "sig.firewall", kind: "guard" })];
 
 describe("watchWindowHeight, the shared fixture", () => {
   it("equals every heights case of watch-cases.json", () => {
@@ -58,101 +60,87 @@ describe("watchWindowHeight, the shared fixture", () => {
   });
 });
 
-describe("watchWindowHeight, the rule", () => {
-  it("first run is 170 and paused is 152", () => {
-    expect(watchWindowHeight(fakeWatchState({ firstRun: true, lastCheckAt: null }))).toBe(170);
-    expect(watchWindowRows(fakeWatchState({ firstRun: true }))).toEqual([58, 32, 32]);
-    expect(watchWindowHeight(fakeWatchState({ pausedUntil: "2026-10-17T13:00:00.000Z" }))).toBe(152);
-    expect(watchWindowHeight(fakeWatchState({ pausedUntil: "2026-10-17T13:00:00.000Z", lastCheckAt: null }))).toBe(124);
+describe("watchWindowHeight, the four-row rule", () => {
+  it("first run is 182: the sentence, the button and the footer", () => {
+    expect(watchWindowHeight(fakeWatchState({ firstRun: true, lastCheckAt: null }))).toBe(182);
+    expect(watchWindowRows(fakeWatchState({ firstRun: true }))).toEqual([58, 44, 32]);
   });
 
-  it("paused with an unreadable area is 172: the meta line wraps to 40 as in look and act", () => {
-    const paused = { pausedUntil: "2026-10-17T13:00:00.000Z", unavailable: [UNREADABLE] } as const;
-    expect(watchWindowHeight(fakeWatchState(paused))).toBe(172);
-    expect(watchWindowRows(fakeWatchState(paused))).toEqual([24, 40, 20, 32]);
-    expect(watchWindowRows(fakeWatchState({ ...paused, checking: true, lastCheckAt: null }))).toEqual([24, 40, 20, 32]);
-    expect(watchWindowRows(fakeWatchState({ ...paused, lastCheckAt: null }))).toEqual([24, 0, 20, 32]);
+  it("paused is 176 whatever the rating, the judge or the unreadable areas", () => {
+    expect(watchWindowHeight(fakeWatchState({ pausedUntil: PAUSED }))).toBe(176);
+    expect(watchWindowRows(fakeWatchState({ pausedUntil: PAUSED }))).toEqual([24, 20, 44, 32]);
+    expect(watchWindowHeight(fakeWatchState({ pausedUntil: PAUSED, lastCheckAt: null }))).toBe(176);
+    expect(watchWindowHeight(fakeWatchState({ pausedUntil: PAUSED, unavailable: [UNREADABLE] }))).toBe(176);
+    expect(watchWindowHeight(fakeWatchState({ pausedUntil: PAUSED, rating: "act_now", items: ITEMS, judge: { ...JUDGE_CALM, rating: "act_now" } }))).toBe(176);
+    expect(judgeRow(fakeWatchState({ pausedUntil: PAUSED, judge: JUDGE_CALM }))).toBe(0);
   });
 
-  it("calm with the judge, the score, Up next and the field is 332; authored 280; no report 252", () => {
-    expect(watchWindowHeight(fakeWatchState({ ai: AI, judge: JUDGE_CALM, report: REPORT, next: NEXT }))).toBe(332);
-    expect(watchWindowHeight(fakeWatchState({ ai: AI, report: REPORT, next: NEXT }))).toBe(280);
-    expect(watchWindowHeight(fakeWatchState({ ai: AI, report: null, next: null }))).toBe(252);
+  it("calm is 176 with the checked line and 228 with the judge's; nothing else sizes a row", () => {
+    expect(watchWindowHeight(fakeWatchState({ ai: AI, report: REPORT, next: NEXT }))).toBe(176);
+    expect(watchWindowRows(fakeWatchState({ ai: AI }))).toEqual([24, 20, 44, 32]);
+    expect(watchWindowHeight(fakeWatchState({ ai: AI, judge: JUDGE_CALM, report: REPORT, next: NEXT }))).toBe(228);
+    expect(watchWindowRows(fakeWatchState({ ai: AI, judge: JUDGE_CALM }))).toEqual([24, 72, 44, 32]);
+    expect(watchWindowHeight(fakeWatchState({ ai: AI, judge: JUDGE_CALM, unavailable: [UNREADABLE, { probeId: "probe.remote_access", reason: "unsigned_build" }] }))).toBe(228);
+    expect(watchWindowHeight(fakeWatchState({ ai: { enabled: false, provider: null }, report: REPORT, next: NEXT }))).toBe(176);
+    expect(watchWindowHeight(fakeWatchState({ ai: { enabled: false, provider: "chatgpt" } }))).toBe(176);
+    expect(watchWindowHeight(fakeWatchState({ ai: AI, report: null, next: null }))).toBe(176);
+    expect(watchWindowHeight(fakeWatchState({ ai: AI, lastCheckAt: null }))).toBe(176);
   });
 
-  it("calm: one unreadable probe adds 40 and several add 60", () => {
-    const base = { ai: AI, judge: JUDGE_CALM, report: REPORT, next: NEXT } as const;
-    expect(watchWindowHeight(fakeWatchState({ ...base, unavailable: [UNREADABLE] }))).toBe(380);
-    expect(watchWindowHeight(fakeWatchState({ ...base, unavailable: [UNREADABLE, { probeId: "probe.remote_access", reason: "unsigned_build" }] }))).toBe(400);
-    expect(watchWindowHeight(fakeWatchState({ ...base, unavailable: [UNREADABLE, { probeId: "probe.remote_access", reason: "unsigned_build" }, { probeId: "probe.file_sharing", reason: "unsigned_build" }] }))).toBe(400);
-  });
-
-  it("a spotlight_off row sizes nothing: alone it is no unreadable row, beside one real row it is one row", () => {
-    const base = { ai: AI, judge: JUDGE_CALM, report: REPORT, next: NEXT } as const;
-    const spotlight = { probeId: "probe.library_apps", reason: "spotlight_off" } as const;
-    expect(watchWindowHeight(fakeWatchState({ ...base, unavailable: [spotlight] }))).toBe(332);
-    expect(watchWindowRows(fakeWatchState({ ...base, unavailable: [spotlight] }))[2]).toBe(0);
-    expect(watchWindowHeight(fakeWatchState({ ...base, unavailable: [spotlight, UNREADABLE] }))).toBe(380);
-    expect(watchWindowRows(fakeWatchState({ ...base, unavailable: [spotlight, UNREADABLE] }))[2]).toBe(40);
-    expect(watchWindowRows(fakeWatchState({ pausedUntil: "2026-10-17T13:00:00.000Z", unavailable: [spotlight] }))).toEqual([24, 20, 20, 32]);
-    expect(watchWindowRows(fakeWatchState({ rating: "keep_an_eye", items: [item()], unavailable: [spotlight] }))[1]).toBe(20);
-    expect(watchWindowRows(fakeWatchState({ rating: "act_now", items: [item()], unavailable: [spotlight, UNREADABLE] }))[1]).toBe(40);
-  });
-
-  it("calm row 5: nothing with the switch off, whether or not a provider is chosen; 52 only where the Connect line is drawn", () => {
-    expect(watchWindowHeight(fakeWatchState({ ai: { enabled: false, provider: null }, report: REPORT, next: NEXT }))).toBe(228);
-    expect(watchWindowHeight(fakeWatchState({ ai: { enabled: false, provider: "chatgpt" }, report: REPORT, next: NEXT }))).toBe(228);
-    expect(watchWindowHeight(fakeWatchState({ ai: { enabled: false, provider: null }, report: REPORT, next: NEXT }), true)).toBe(288);
-    expect(watchWindowRows(fakeWatchState({ ai: { enabled: false, provider: null }, report: REPORT, next: NEXT }), true)[5]).toBe(52);
-    expect(watchWindowHeight(fakeWatchState({ ai: AI, report: REPORT, next: NEXT }), true)).toBe(280);
-  });
-
-  it("calm: an On this Mac judge line is hidden and counts as the authored line; look and act keep it at 90, as the badge wraps", () => {
+  it("an On this Mac judge line on calm is hidden; a judge for another rating counts as authored", () => {
     const apple = { enabled: true, provider: "apple" } as const;
-    expect(watchWindowHeight(fakeWatchState({ ai: apple, judge: { ...JUDGE_CALM, provider: "apple" }, report: REPORT, next: NEXT }))).toBe(280);
-    expect(watchWindowRows(fakeWatchState({ ai: apple, judge: { ...JUDGE_CALM, provider: "apple" }, report: REPORT, next: NEXT }))[3]).toBe(20);
-    expect(watchWindowHeight(fakeWatchState({ rating: "keep_an_eye", items: [item()], ai: apple, judge: { ...JUDGE_CALM, provider: "apple", rating: "keep_an_eye" } }))).toBe(414);
-    expect(watchWindowRows(fakeWatchState({ rating: "keep_an_eye", items: [item()], ai: apple, judge: { ...JUDGE_CALM, provider: "apple", rating: "keep_an_eye" } }))[3]).toBe(90);
-    const items = [item(), item({ signalId: "sig.listener_new_ports", kind: "listener" })];
-    expect(watchWindowRows(fakeWatchState({ rating: "act_now", items, ai: apple, judge: { ...JUDGE_CALM, provider: "apple", rating: "act_now" } }))[5]).toBe(90);
-    expect(watchWindowHeight(fakeWatchState({ rating: "act_now", items, ai: apple, judge: { ...JUDGE_CALM, provider: "apple", rating: "act_now" } }))).toBe(WATCH_WINDOW_MAX_HEIGHT);
+    expect(watchWindowHeight(fakeWatchState({ ai: apple, judge: { ...JUDGE_CALM, provider: "apple" } }))).toBe(176);
+    expect(judgeRow(fakeWatchState({ ai: apple, judge: { ...JUDGE_CALM, provider: "apple" } }))).toBe(0);
+    expect(watchWindowHeight(fakeWatchState({ ai: AI, judge: { ...JUDGE_CALM, rating: "keep_an_eye" } }))).toBe(176);
+    expect(judgeRow(fakeWatchState({ rating: "keep_an_eye", items: [item()], ai: apple, judge: { ...JUDGE_CALM, provider: "apple", rating: "keep_an_eye" } }))).toBe(72);
   });
 
-  it("calm: a judge for another rating counts as authored, and Up next needs the report ids to match", () => {
-    expect(watchWindowHeight(fakeWatchState({ ai: AI, judge: { ...JUDGE_CALM, rating: "keep_an_eye" }, report: REPORT, next: NEXT }))).toBe(280);
-    expect(watchWindowHeight(fakeWatchState({ ai: AI, report: REPORT, next: { ...NEXT, reportId: "other" } }))).toBe(252);
-    expect(watchWindowHeight(fakeWatchState({ ai: AI, report: REPORT, next: null }))).toBe(252);
+  it("while checking the line is 20 in every state, judge or not", () => {
+    expect(watchWindowRows(fakeWatchState({ ai: AI, checking: true, judge: JUDGE_CALM }))).toEqual([24, 20, 44, 32]);
+    expect(watchWindowRows(fakeWatchState({ rating: "keep_an_eye", items: [item()], checking: true, judge: { ...JUDGE_CALM, rating: "keep_an_eye" } }))).toEqual([24, 20, 44, 32]);
+    expect(watchWindowRows(fakeWatchState({ rating: "act_now", items: ITEMS, checking: true }))).toEqual([24, 20, 44, 32]);
+    expect(judgeRow(fakeWatchState({ checking: true, judge: JUDGE_CALM }))).toBe(0);
   });
 
-  it("calm meta: 20 while checking, 20 with no check yet, 40 with a check", () => {
-    expect(watchWindowRows(fakeWatchState({ ai: AI, checking: true }))[1]).toBe(20);
-    expect(watchWindowRows(fakeWatchState({ ai: AI, lastCheckAt: null }))[1]).toBe(20);
-    expect(watchWindowRows(fakeWatchState({ ai: AI }))[1]).toBe(40);
-  });
-
-  it("look: 396 with the reason and the link, 356 without the link, 316 without the reason, 276 with neither, 324 empty", () => {
+  it("look: 196 with the headline, 228 with the judge's line; the AI switch and the unreadable areas size nothing", () => {
     const look = { rating: "keep_an_eye", items: [item()] } as const;
     const judge = { ...JUDGE_CALM, rating: "keep_an_eye" } as const;
-    expect(watchWindowHeight(fakeWatchState({ ...look, ai: AI, judge }))).toBe(396);
-    expect(watchWindowHeight(fakeWatchState({ ...look, ai: { enabled: false, provider: "chatgpt" }, judge }))).toBe(356);
-    expect(watchWindowHeight(fakeWatchState({ ...look, ai: AI }))).toBe(316);
-    expect(watchWindowHeight(fakeWatchState({ ...look, ai: { enabled: false, provider: "chatgpt" } }))).toBe(276);
-    expect(watchWindowHeight(fakeWatchState({ rating: "keep_an_eye", items: [], rulesSince: { reportId: "demo-report", appeared: 1 }, ai: AI, judge }))).toBe(324);
+    expect(watchWindowHeight(fakeWatchState({ ...look, ai: AI }))).toBe(196);
+    expect(watchWindowRows(fakeWatchState({ ...look }))).toEqual([24, 40, 44, 32]);
+    expect(watchWindowHeight(fakeWatchState({ ...look, ai: AI, judge }))).toBe(228);
+    expect(watchWindowRows(fakeWatchState({ ...look, judge }))).toEqual([24, 72, 44, 32]);
+    expect(watchWindowHeight(fakeWatchState({ ...look, ai: { enabled: false, provider: "chatgpt" }, judge }))).toBe(228);
+    expect(watchWindowHeight(fakeWatchState({ ...look, unavailable: [UNREADABLE] }))).toBe(196);
+    expect(watchWindowHeight(fakeWatchState({ ...look, lastCheckAt: null }))).toBe(196);
   });
 
-  it("look and act meta is 40, not 20, with an unreadable area", () => {
-    expect(watchWindowRows(fakeWatchState({ rating: "keep_an_eye", items: [item()], unavailable: [UNREADABLE] }))[1]).toBe(40);
-    expect(watchWindowRows(fakeWatchState({ rating: "act_now", items: [item()], unavailable: [UNREADABLE] }))[1]).toBe(40);
-    expect(watchWindowRows(fakeWatchState({ rating: "keep_an_eye", items: [item()], unavailable: [UNREADABLE], lastCheckAt: null }))[1]).toBe(0);
+  it("look with no item: 176 with the count line, 228 with the judge's line", () => {
+    const empty = { rating: "keep_an_eye", items: [], rulesSince: { reportId: "demo-report", appeared: 1 } } as const;
+    expect(watchWindowHeight(fakeWatchState({ ...empty, ai: AI }))).toBe(176);
+    expect(watchWindowRows(fakeWatchState({ ...empty }))).toEqual([24, 20, 44, 32]);
+    expect(watchWindowHeight(fakeWatchState({ ...empty, ai: AI, judge: { ...JUDGE_CALM, rating: "keep_an_eye" } }))).toBe(228);
   });
 
-  it("act: 404 with the reason, 324 without, 420 capped with the reason and an unreadable area; act with no item", () => {
-    const items = [item(), item({ signalId: "sig.listener_new_ports", kind: "listener" }), item({ signalId: "sig.firewall", kind: "guard" })];
+  it("act: 196 with the headline, 228 with the judge's line, the same with no item as look", () => {
     const judge = { ...JUDGE_CALM, rating: "act_now" } as const;
-    expect(watchWindowHeight(fakeWatchState({ rating: "act_now", items, ai: AI, judge }))).toBe(404);
-    expect(watchWindowHeight(fakeWatchState({ rating: "act_now", items, ai: AI }))).toBe(324);
-    expect(watchWindowHeight(fakeWatchState({ rating: "act_now", items, ai: AI, judge, unavailable: [UNREADABLE] }))).toBe(WATCH_WINDOW_MAX_HEIGHT);
-    expect(watchWindowRows(fakeWatchState({ rating: "act_now", items: [], ai: AI, judge }))).toEqual([24, 20, 20, 72, 32]);
+    expect(watchWindowHeight(fakeWatchState({ rating: "act_now", items: ITEMS, ai: AI }))).toBe(196);
+    expect(watchWindowHeight(fakeWatchState({ rating: "act_now", items: ITEMS, ai: AI, judge }))).toBe(228);
+    expect(watchWindowHeight(fakeWatchState({ rating: "act_now", items: ITEMS, ai: AI, judge, unavailable: [UNREADABLE] }))).toBe(228);
+    expect(watchWindowRows(fakeWatchState({ rating: "act_now", items: [], ai: AI, judge }))).toEqual([24, 72, 44, 32]);
+    expect(watchWindowRows(fakeWatchState({ rating: "act_now", items: [], ai: AI }))).toEqual([24, 20, 44, 32]);
+  });
+
+  it("the tallest state is 228, under the 240 cap, and every state after the first run has four rows", () => {
+    expect(WATCH_WINDOW_MAX_HEIGHT).toBe(240);
+    const judge = { ...JUDGE_CALM, rating: "act_now" } as const;
+    expect(watchWindowHeight(fakeWatchState({ rating: "act_now", items: ITEMS, ai: AI, judge, unavailable: [UNREADABLE], report: REPORT, next: NEXT }))).toBe(228);
+    for (const rating of ["calm", "keep_an_eye", "act_now"] as const) {
+      for (const items of [[], ITEMS]) {
+        const state = fakeWatchState({ rating, items, ai: AI, judge: { ...JUDGE_CALM, rating }, report: REPORT, next: NEXT });
+        expect(watchWindowRows(state)).toHaveLength(4);
+        expect(watchWindowHeight(state)).toBeLessThanOrEqual(WATCH_WINDOW_MAX_HEIGHT);
+      }
+    }
   });
 
   it("nextCheckAt, lastChangeAt and recentCount never change a height", () => {

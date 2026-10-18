@@ -653,7 +653,7 @@ export class DemoWatch implements WatchPort {
     const timer = sent === null ? null : setTimeout(() => (this.notifiedListeners.has(listener) ? listener(sent) : undefined), 0);
     return () => {
       if (timer !== null) clearTimeout(timer);
-      this.notifiedListeners.delete(listener);
+      return this.notifiedListeners.delete(listener);
     };
   }
 

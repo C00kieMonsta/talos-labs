@@ -156,7 +156,7 @@ export function weekSeed(now: Date = new Date(SEED_NOW), options: WeekSeedOption
     }
     if (k === 100) {
       push(at - 3_000, { kind: "watch_investigation", roundId: "3fa9c2e71b04", signalId: "sig.firewall", reason: "ai_off", judge: "not_called", modelChosen: [], appChosen: ["probe.firewall", "probe.listeners"], rating: "keep_an_eye" });
-      push(at - 2_000, { kind: "notification_shown", signalId: "sig.firewall", fishyKind: "guard", delivered: true });
+      push(at - 2_000, { kind: "notification_shown", signalId: "sig.firewall", fishyKind: "guard", delivered: true, grade: "act" });
       push(at + 10 * MINUTE, { kind: "watch_signal", signalId: "sig.firewall", action: "that_was_me" });
     }
     push(at, cycle({ index: 168 - k, changed, judge: judged ? (judgeFailed ? "failed" : "answered") : "not_called", notified: k === 100, ...(options.listeners === undefined ? {} : { listeners: options.listeners }) }));

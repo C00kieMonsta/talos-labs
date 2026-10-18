@@ -23,7 +23,7 @@ use tauri::{
 use tauri_plugin_notification::NotificationExt;
 
 use crate::journal::{self, AppOpened, JournalEvent, OpenHow};
-use crate::watch::{ModelProvider, OpenScreen, ProbeReason, Rating, WatchState};
+use crate::watch::{ModelProvider, OpenScreen, Rating, WatchState};
 
 /// The custom Quit item, shared by the app menu and the tray menu; `menu::on_event` exits for both.
 pub const QUIT_ID: &str = "talos-quit";
@@ -53,112 +53,45 @@ const WINDOW_SIZE: LogicalSize<f64> = LogicalSize {
     height: 360.0,
 };
 
-/// The most a state may ask for (DESIGN-WATCH-WINDOW section 2, "Heights"). The act state with
-/// the reason line and an unreadable area would be 424.
-pub const MAX_WINDOW_HEIGHT: f64 = 420.0;
+/// The most a state may ask for (DESIGN-SIMPLE section 6): the tallest four-row state, the
+/// judge's line over the button, is 228.
+pub const MAX_WINDOW_HEIGHT: f64 = 240.0;
 
 const PADDING: f64 = 32.0;
 const GAP: f64 = 8.0;
 
-/// The row budgets of the window, in px, in draw order; a row of 0 is not drawn. Mirrored by
-/// `apps/desktop/src/watch/height.ts` and pinned by `watch-cases.json`'s `heights`.
+/// Whether the window's one line is the judge's sentence: about the shown rating, and never
+/// On this Mac on calm. Paused and checking windows draw their own line instead.
+fn judge_shown(state: &WatchState) -> bool {
+    state.judge.as_ref().is_some_and(|judge| {
+        judge.rating == state.rating
+            && !(state.rating == Rating::Calm && judge.provider == ModelProvider::Apple)
+    })
+}
+
+/// The four row budgets of the window, in px, in draw order: the state word, the one line, the
+/// button and the footer. Mirrored by `apps/desktop/src/watch/height.ts` and pinned by
+/// `watch-cases.json`'s `heights`.
 pub fn rows_for(state: &WatchState) -> Vec<f64> {
     const STATUS: f64 = 24.0;
+    const LINE: f64 = 20.0;
+    const HEADLINE: f64 = 40.0;
+    const JUDGE: f64 = 72.0;
+    const BUTTON: f64 = 44.0;
     const FOOTER: f64 = 32.0;
     if state.first_run {
-        return vec![58.0, 32.0, 32.0];
+        return vec![58.0, BUTTON, FOOTER];
     }
-    let checked = state.checking || state.last_check_at.is_some();
-    // A spotlight_off row is never drawn (WatchWindow.tsx shownUnavailable), so it sizes nothing.
-    let unavailable = state
-        .unavailable
-        .iter()
-        .filter(|row| row.reason != ProbeReason::SpotlightOff)
-        .count();
-    // The line the window draws: about the shown rating, and never On this Mac on calm. The
-    // Apple badge wraps to a second line, so its row is one line taller.
-    let reason_row = |rating: Rating| -> f64 {
-        match state.judge.as_ref() {
-            Some(judge)
-                if judge.rating == rating
-                    && !(rating == Rating::Calm && judge.provider == ModelProvider::Apple) =>
-            {
-                if judge.provider == ModelProvider::Apple {
-                    90.0
-                } else {
-                    72.0
-                }
-            }
-            _ => 0.0,
-        }
+    let line = if state.paused_until.is_some() || state.checking {
+        LINE
+    } else if judge_shown(state) {
+        JUDGE
+    } else if state.rating != Rating::Calm && !state.items.is_empty() {
+        HEADLINE
+    } else {
+        LINE
     };
-    if state.paused_until.is_some() {
-        // The meta line is look's: the unreadable count wraps it to a second line.
-        let meta = if checked {
-            if unavailable > 0 { 40.0 } else { 20.0 }
-        } else {
-            0.0
-        };
-        return vec![STATUS, meta, 20.0, FOOTER]
-            .into_iter()
-            .filter(|row| *row > 0.0)
-            .collect();
-    }
-    let rows: Vec<f64> = match state.rating {
-        Rating::Calm => {
-            let meta = if state.checking {
-                20.0
-            } else {
-                (if state.last_check_at.is_some() {
-                    20.0
-                } else {
-                    0.0
-                }) + 20.0
-            };
-            let unreadable = match unavailable {
-                0 => 0.0,
-                1 => 40.0,
-                _ => 60.0,
-            };
-            let reason = reason_row(Rating::Calm);
-            let sentence = if reason > 0.0 { reason } else { 20.0 };
-            let up_next = match (&state.report, &state.next) {
-                (Some(report), Some(next)) if next.report_id == report.report_id => 28.0,
-                _ => 0.0,
-            };
-            let checkup = 20.0 + up_next;
-            // The ask field. The Connect line (DESIGN-WATCH-WINDOW section 2, "AI not connected")
-            // is drawn from the window's own localStorage read, which no pushed `ai` shape carries
-            // today, so no row is sized for it: a `provider` of None is a Developer provider.
-            let row5 = if state.ai.enabled { 44.0 } else { 0.0 };
-            vec![STATUS, meta, unreadable, sentence, checkup, row5, FOOTER]
-        }
-        Rating::KeepAnEye => {
-            let meta = if checked {
-                if unavailable > 0 { 40.0 } else { 20.0 }
-            } else {
-                0.0
-            };
-            let body = if state.items.is_empty() { 20.0 } else { 92.0 };
-            let reason = reason_row(Rating::KeepAnEye);
-            let ask_link = if state.ai.enabled { 32.0 } else { 0.0 };
-            vec![STATUS, meta, body, reason, 44.0, ask_link, FOOTER]
-        }
-        Rating::ActNow => {
-            let meta = if checked {
-                if unavailable > 0 { 40.0 } else { 20.0 }
-            } else {
-                0.0
-            };
-            let reason = reason_row(Rating::ActNow);
-            if state.items.is_empty() {
-                vec![STATUS, meta, 20.0, reason, FOOTER]
-            } else {
-                vec![STATUS, meta, 92.0, 40.0, 44.0, reason, FOOTER]
-            }
-        }
-    };
-    rows.into_iter().filter(|row| *row > 0.0).collect()
+    vec![STATUS, line, BUTTON, FOOTER]
 }
 
 /// Height to content: 16 px above and below, the rows present and 8 px between every two,
@@ -392,7 +325,7 @@ fn run_action(app: &AppHandle, id: &str) {
     }
 }
 
-/// A tap on the banner opens the main window on the noticed screen. Hooked once per process.
+/// A tap on either banner opens the main window on the chat with the watch card. Hooked once per process.
 fn hook_notification_tap(app: &AppHandle) {
     let Some(state) = app.try_state::<TrayState>() else {
         return;
@@ -403,7 +336,7 @@ fn hook_notification_tap(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.notification().on_action(move |action| {
         if action.action_id() == TAP_ACTION {
-            open_main(&handle, OpenHow::Notification, OpenScreen::Noticed, None);
+            open_main(&handle, OpenHow::Notification, OpenScreen::Watch, None);
         }
     });
 }
@@ -1035,88 +968,43 @@ mod tests {
     fn the_window_height_is_the_row_sum_of_the_named_cases() {
         let mut first = state(Rating::Calm, 0, None);
         first.first_run = true;
-        assert_eq!(window_height(&first), 170.0, "first run");
-        assert_eq!(rows_for(&first), vec![58.0, 32.0, 32.0]);
+        assert_eq!(window_height(&first), 182.0, "first run");
+        assert_eq!(rows_for(&first), vec![58.0, 44.0, 32.0]);
 
         let mut paused = state(Rating::Calm, 0, CHECKED);
         paused.paused_until = Some("2026-10-17T13:00:00.000Z".into());
-        assert_eq!(window_height(&paused), 152.0, "paused");
+        assert_eq!(window_height(&paused), 176.0, "paused");
+        assert_eq!(rows_for(&paused), vec![24.0, 20.0, 44.0, 32.0]);
         let mut paused_act = act_full(true);
         paused_act.paused_until = Some("2026-10-17T13:00:00.000Z".into());
         assert_eq!(
             window_height(&paused_act),
-            152.0,
-            "a paused window is about the pause, whatever the rating"
+            176.0,
+            "a paused window is about the pause, whatever the rating and the judge"
         );
-        let mut paused_unreadable = state(Rating::Calm, 0, CHECKED);
-        paused_unreadable.paused_until = Some("2026-10-17T13:00:00.000Z".into());
+        let mut paused_unreadable = paused.clone();
         paused_unreadable.unavailable = unavailable(1);
         assert_eq!(
             window_height(&paused_unreadable),
-            172.0,
-            "paused: the unreadable count wraps the meta line to 40"
+            176.0,
+            "an unreadable area sizes nothing"
         );
-        assert_eq!(rows_for(&paused_unreadable), vec![24.0, 40.0, 20.0, 32.0]);
 
-        assert_eq!(
-            window_height(&calm_full()),
-            332.0,
-            "calm: judge, score, next, field"
-        );
+        assert_eq!(window_height(&calm_full()), 228.0, "calm: the judge's line");
+        assert_eq!(rows_for(&calm_full()), vec![24.0, 72.0, 44.0, 32.0]);
         let mut authored = calm_full();
         authored.judge = None;
-        assert_eq!(window_height(&authored), 280.0, "calm: authored line");
+        assert_eq!(window_height(&authored), 176.0, "calm: checked ago");
+        assert_eq!(rows_for(&authored), vec![24.0, 20.0, 44.0, 32.0]);
         let mut unreadable = calm_full();
         unreadable.unavailable = unavailable(3);
-        assert_eq!(
-            window_height(&unreadable),
-            400.0,
-            "calm: three unreadable probes + judge"
-        );
-        let mut one = calm_full();
-        one.unavailable = unavailable(1);
-        assert_eq!(
-            window_height(&one),
-            380.0,
-            "calm: one unreadable probe + judge"
-        );
-        let mut two = calm_full();
-        two.unavailable = unavailable(2);
-        assert_eq!(window_height(&two), 400.0, "two probes read as several");
-        let spotlight = UnavailableProbe {
-            probe_id: ProbeId::LibraryApps,
-            reason: ProbeReason::SpotlightOff,
-        };
-        let mut spotlight_only = calm_full();
-        spotlight_only.unavailable = vec![spotlight];
-        assert_eq!(
-            window_height(&spotlight_only),
-            332.0,
-            "calm: a lone spotlight_off row sizes no unreadable row"
-        );
-        let mut mixed = calm_full();
-        mixed.unavailable = vec![spotlight];
-        mixed.unavailable.extend(unavailable(1));
-        assert_eq!(
-            window_height(&mixed),
-            380.0,
-            "calm: spotlight_off beside one real row sizes one row"
-        );
-        let mut paused_spotlight = state(Rating::Calm, 0, CHECKED);
-        paused_spotlight.paused_until = Some("2026-10-17T13:00:00.000Z".into());
-        paused_spotlight.unavailable = vec![spotlight];
-        assert_eq!(
-            window_height(&paused_spotlight),
-            152.0,
-            "paused: a spotlight_off row never wraps the meta line"
-        );
-        let mut no_provider = calm_full();
+        assert_eq!(window_height(&unreadable), 228.0, "calm: no unreadable row");
+        let mut no_provider = authored.clone();
         no_provider.ai = ai(false, None);
-        no_provider.judge = None;
         assert_eq!(
             window_height(&no_provider),
-            228.0,
-            "calm: no provider (a Developer one) sizes no row 5"
+            176.0,
+            "calm: no field, no connect line"
         );
         let mut apple_calm = calm_full();
         apple_calm.ai = ai(true, Some(ModelProvider::Apple));
@@ -1126,70 +1014,47 @@ mod tests {
         });
         assert_eq!(
             window_height(&apple_calm),
-            280.0,
-            "calm: an On this Mac line is hidden, the authored line stands"
+            176.0,
+            "calm: an On this Mac line is hidden, checked ago stands"
         );
-        let mut off = calm_full();
-        off.ai = ai(false, Some(ModelProvider::Chatgpt));
-        off.judge = None;
-        assert_eq!(
-            window_height(&off),
-            228.0,
-            "calm: AI off with a provider chosen"
-        );
-        let mut no_report = calm_full();
-        no_report.judge = None;
+        let mut no_report = authored.clone();
         no_report.report = None;
         no_report.next = None;
-        assert_eq!(window_height(&no_report), 252.0, "calm: no report yet");
-        let mut foreign_next = calm_full();
-        foreign_next.next = Some(NextRow {
-            report_id: "older-report".into(),
-            ..next()
-        });
-        assert_eq!(
-            window_height(&foreign_next),
-            304.0,
-            "a next step from another report draws no Up next"
-        );
+        assert_eq!(window_height(&no_report), 176.0, "calm: no check-up row");
         let mut checking = calm_full();
         checking.checking = true;
         assert_eq!(
             window_height(&checking),
-            312.0,
-            "while checking the meta is one line"
+            176.0,
+            "while checking the line is Checking now, judge or not"
         );
-        let mut unchecked = calm_full();
+        let mut unchecked = authored.clone();
         unchecked.last_check_at = None;
+        assert_eq!(window_height(&unchecked), 176.0, "never checked: one line");
+        let mut mismatched = calm_full();
+        mismatched.judge = Some(judge(Rating::KeepAnEye));
         assert_eq!(
-            window_height(&unchecked),
-            312.0,
-            "never checked: the next-check line only"
+            window_height(&mismatched),
+            176.0,
+            "a judge line for another rating is not drawn"
         );
 
-        assert_eq!(window_height(&look_full(1)), 396.0, "look: reason + link");
-        let mut no_link = look_full(1);
-        no_link.ai = ai(false, Some(ModelProvider::Chatgpt));
-        assert_eq!(window_height(&no_link), 356.0, "look: reason, no link");
+        assert_eq!(
+            window_height(&look_full(1)),
+            228.0,
+            "look: the judge's line"
+        );
+        assert_eq!(rows_for(&look_full(1)), vec![24.0, 72.0, 44.0, 32.0]);
         let mut no_reason = look_full(1);
         no_reason.judge = None;
-        assert_eq!(window_height(&no_reason), 316.0, "look: link only");
-        let mut neither = look_full(1);
-        neither.judge = None;
-        neither.ai = ai(false, Some(ModelProvider::Chatgpt));
-        assert_eq!(window_height(&neither), 276.0, "look: neither");
-        let mut empty = look_full(0);
-        empty.rules_since = Some(RulesSince {
-            report_id: "demo-report".into(),
-            appeared: 1,
-        });
-        assert_eq!(window_height(&empty), 324.0, "look-empty: reason + link");
-        let mut look_unreadable = look_full(1);
-        look_unreadable.unavailable = unavailable(1);
+        assert_eq!(window_height(&no_reason), 196.0, "look: the headline");
+        assert_eq!(rows_for(&no_reason), vec![24.0, 40.0, 44.0, 32.0]);
+        let mut no_link = look_full(1);
+        no_link.ai = ai(false, Some(ModelProvider::Chatgpt));
         assert_eq!(
-            window_height(&look_unreadable),
-            416.0,
-            "look meta is 40 with an unreadable area"
+            window_height(&no_link),
+            228.0,
+            "look: the AI switch sizes no link"
         );
         let mut look_apple = look_full(1);
         look_apple.ai = ai(true, Some(ModelProvider::Apple));
@@ -1199,9 +1064,36 @@ mod tests {
         });
         assert_eq!(
             window_height(&look_apple),
-            414.0,
-            "look: the Apple badge wraps, so the reason row is 90"
+            228.0,
+            "look: the judge row is 72 flat, no badge"
         );
+        let mut look_unreadable = no_reason.clone();
+        look_unreadable.unavailable = unavailable(1);
+        assert_eq!(
+            window_height(&look_unreadable),
+            196.0,
+            "look: no unreadable count"
+        );
+        let mut empty = look_full(0);
+        empty.rules_since = Some(RulesSince {
+            report_id: "demo-report".into(),
+            appeared: 1,
+        });
+        assert_eq!(window_height(&empty), 228.0, "look-empty: the judge's line");
+        empty.judge = None;
+        assert_eq!(window_height(&empty), 176.0, "look-empty: the count line");
+        assert_eq!(rows_for(&empty), vec![24.0, 20.0, 44.0, 32.0]);
+        let mut look_checking = look_full(1);
+        look_checking.checking = true;
+        assert_eq!(window_height(&look_checking), 176.0, "look while checking");
+
+        assert_eq!(
+            window_height(&act_full(true)),
+            228.0,
+            "act: the judge's line"
+        );
+        assert_eq!(window_height(&act_full(false)), 196.0, "act: the headline");
+        assert_eq!(rows_for(&act_full(false)), vec![24.0, 40.0, 44.0, 32.0]);
         let mut act_apple = act_full(true);
         act_apple.ai = ai(true, Some(ModelProvider::Apple));
         act_apple.judge = Some(JudgeLine {
@@ -1210,51 +1102,49 @@ mod tests {
         });
         assert_eq!(
             window_height(&act_apple),
-            420.0,
-            "act: the Apple reason row is capped from 422"
+            228.0,
+            "act: the Apple line is 72 too"
         );
-        let mut mismatched = look_full(1);
-        mismatched.judge = Some(judge(Rating::Calm));
-        assert_eq!(
-            window_height(&mismatched),
-            316.0,
-            "a judge line for another rating is not drawn"
-        );
-
-        assert_eq!(window_height(&act_full(true)), 404.0, "act: reason");
-        assert_eq!(window_height(&act_full(false)), 324.0, "act");
-        let mut capped = act_full(true);
-        capped.unavailable = unavailable(1);
-        assert_eq!(
-            window_height(&capped),
-            420.0,
-            "act: reason + unreadable, capped from 424"
-        );
+        let mut act_unreadable = act_full(true);
+        act_unreadable.unavailable = unavailable(1);
+        assert_eq!(window_height(&act_unreadable), 228.0, "act: nothing to cap");
         let mut act_empty = act_full(true);
         act_empty.items.clear();
         assert_eq!(
             window_height(&act_empty),
-            232.0,
-            "act with no item: the look-empty line"
+            228.0,
+            "act with no item: the judge's line"
+        );
+        act_empty.judge = None;
+        assert_eq!(
+            window_height(&act_empty),
+            176.0,
+            "act with no item: the count line"
         );
     }
 
     #[test]
-    fn the_window_height_never_passes_420() {
+    fn the_window_height_never_passes_240() {
         for rating in Rating::ALL {
-            let mut s = state(*rating, 3, CHECKED);
-            s.ai = ai(true, Some(ModelProvider::Chatgpt));
-            s.judge = Some(judge(*rating));
-            s.unavailable = unavailable(3);
-            s.report = Some(report());
-            s.next = Some(next());
-            assert!(
-                window_height(&s) <= MAX_WINDOW_HEIGHT,
-                "{}",
-                rating.as_str()
-            );
+            for items in [0, 3] {
+                for checking in [false, true] {
+                    let mut s = state(*rating, items, CHECKED);
+                    s.checking = checking;
+                    s.ai = ai(true, Some(ModelProvider::Chatgpt));
+                    s.judge = Some(judge(*rating));
+                    s.unavailable = unavailable(3);
+                    s.report = Some(report());
+                    s.next = Some(next());
+                    assert!(
+                        window_height(&s) <= MAX_WINDOW_HEIGHT,
+                        "{}",
+                        rating.as_str()
+                    );
+                    assert_eq!(rows_for(&s).len(), 4, "four rows after the first run");
+                }
+            }
         }
-        assert_eq!(MAX_WINDOW_HEIGHT, 420.0);
+        assert_eq!(MAX_WINDOW_HEIGHT, 240.0);
         assert_eq!(
             WINDOW_SIZE.height, 360.0,
             "the config's pre-show size is unchanged"

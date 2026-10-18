@@ -33,7 +33,7 @@ export const JOURNAL_LEGEND: JournalLegend = {
     watch_signal: "The person answered a watch item: acknowledged, that was me, not mine or snoozed.",
     watch_control: "The person paused the watch, asked for a check now, asked it to watch closer or asked for a full check.",
     watch_settings: "The watch's settings changed; the line holds the new values.",
-    notification_shown: "The watch decided to notify about a signal; delivered says whether macOS showed it.",
+    notification_shown: "The watch decided to notify about a signal; grade says whether it was act now or something to look at, and delivered whether macOS showed it.",
     permission_checked: "The app checked its macOS permissions and the result differed from the last check.",
     permission_asked: "The app asked macOS for a permission.",
     model_call: "The app or the person asked the AI; the line holds the task, the provider, how the call ended and how long it took, never the question or the reply.",

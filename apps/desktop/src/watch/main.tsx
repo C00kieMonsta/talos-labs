@@ -7,7 +7,6 @@ import "../styles/watch.css";
 import { DemoWatch } from "../adapters/demo-watch";
 import { TauriWatchAdapter } from "../adapters/tauri-watch";
 import { parseWatchDemoQuery } from "../app/demo-boot";
-import { connectOffer } from "./connect-offer";
 import { WatchWindow } from "./WatchWindow";
 import type { WatchWindowPort } from "./WatchWindow";
 
@@ -16,11 +15,9 @@ import type { WatchWindowPort } from "./WatchWindow";
 const demo = import.meta.env.VITE_TALOS_DEMO === "1";
 const flags = demo ? { ...parseWatchDemoQuery(new URLSearchParams(window.location.search)), licensed: true } : null;
 const port: WatchWindowPort = flags !== null ? new DemoWatch(flags) : new TauriWatchAdapter({ limited: true });
-// The Connect line reads the main window's settings and guided memory from the shared origin; the demo answers from its flag.
-const offer = flags !== null ? () => flags.watch === "not-connected" : () => connectOffer(window.localStorage, new Date().toISOString());
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <WatchWindow port={port} connectOffer={offer} />
+    <WatchWindow port={port} />
   </React.StrictMode>,
 );
