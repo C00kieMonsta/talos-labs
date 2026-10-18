@@ -104,7 +104,7 @@ FixCard maps `needsAdmin` to `privilege`; FixSheet passes `FixPlanLine.text` and
 
 ### Files
 
-Session A: new components/CodeBlock.tsx and CodeBlock.test.tsx; components/FixCard.tsx and FixCard.test.ts (:72-100 rewritten); components/FixSheet.tsx:192-200; components/fix-copy.ts:82-83; screens/Settings.tsx:457; settings/index.ts:24-30, :81, :168; app/placeholders.ts (step passthrough); packages/core/src/domain/finding.ts (`step`); rules 005, 017, 029, 030, 031; packages/core/test/engine/catalog.test.ts (every `step` is within `steps.length`; no step text matches `/\b(ssh-keygen|ssh-add|csrutil|chmod|pwpolicy)\b/`); docs/DESIGN-V02.md:227 and :767; qa/harness.ts watch region. docs/DESIGN-MINERAL.md section 2 (the monospace entry) is B's, with the token in P1.
+Session A: new components/CodeBlock.tsx and CodeBlock.test.tsx; components/FixCard.tsx and FixCard.test.ts (:72-100 rewritten); components/FixSheet.tsx:192-200; components/fix-copy.ts:82-83; screens/Settings.tsx:457 and screens.test.ts:1202; settings/index.ts:24-30, :81, :168 and settings/index.test.ts:30, :56, :103, :130 (the `showCommands` cases go); app/placeholders.ts (step passthrough); packages/core/src/domain/finding.ts (`step`); rules 005, 017, 029, 030, 031; packages/core/test/engine/catalog.test.ts (every `step` is within `steps.length`; no step text matches `/\b(ssh-keygen|ssh-add|csrutil|chmod|pwpolicy)\b/`); docs/DESIGN-V02.md:227 and :767; qa/harness.ts watch region. docs/DESIGN-MINERAL.md section 2 (the monospace entry) is B's, with the token in P1.
 Session B: styles/tokens.css (`--text-code`), styles/components.css (new `.code-block`, `.code-line`, `.code-block-caption` rules added beside the old ones). B lands these first from this spec in one commit (P1); A builds on them. The old `.command-list` and `.command` rules (components.css:1109-1141) stay until P4, because FixCard.tsx and FixSheet.tsx render those classes until then; A deletes the two rules in the P4 commit with the component change, as a region-local edit of components.css agreed here (section 11).
 
 ### Tests and shots
@@ -282,7 +282,7 @@ The caps as listed; each fails today on the named strings and passes after the c
 
 ### Security model
 
-Boundary 3 "The checkup task" (:171, "The readings add a sixth task"): "over 600 characters" → "over 300 characters". Nothing else; a rejected model answer falls back to authored copy as designed. Steps that name paths or tools stay authored (SECURITY-MODEL.md: the model never writes steps).
+Boundary 3 "The checkup task" (:171, "The readings add a sixth task"): "over 600 characters" → "over 300 characters", in A's P9 catalogue commit (region-local). Nothing else; a rejected model answer falls back to authored copy as designed. Steps that name paths or tools stay authored (SECURITY-MODEL.md: the model never writes steps).
 
 ---
 
@@ -364,7 +364,7 @@ export const YOUR_AI: { ...; disclaimer: { remote: string; apple: string } };
 export const CONNECT: { ...; disclaimer: string };
 ```
 
-Order: A adds `MODEL_MARK_NAMES` first (one line in labels.ts, the badge tables still present), then B's render edits, then A's deletion of `AI_BADGES` and `AI_BADGES_SHORT` and the watch edit the same day. `GuidedModelBlock` and `ChatModel` keep their `provider` prop for the hidden span and `data-provider`.
+Order: A adds `MODEL_MARK_NAMES` first (one line in labels.ts, the badge tables still present), then B's render edits, then A's deletion of `AI_BADGES` and `AI_BADGES_SHORT` and the watch edit the same day. Two tests still import `AI_BADGES`: apps/desktop/src/guided/copy.test.ts:7 (asserted at :54-55, a shared file) and apps/desktop/src/guided/FishyFlow.test.tsx:7 (asserted at :351, A's); A moves both to `MODEL_MARK_NAMES` in the deletion commit, as region-local edits, so tsc and vitest never go red. `GuidedModelBlock` and `ChatModel` keep their `provider` prop for the hidden span and `data-provider`.
 
 ### Files
 
@@ -620,7 +620,8 @@ docs/SECURITY-MODEL.md, region-local edits:
 - :191 ("Allow-list", "Fifteen rules have an entry") → "Eighteen rules (002, 003, 007, 008, 009, 011, 013, 015, 016, 019, 020, 021, 022, 029, 030, 032, 033, 034)"; the bound slots gain `GuiService` (a fixed label after `gui/<uid>` from `getuid()`). P0 first makes it sixteen with 033; P6 makes it eighteen.
 - :216 ("Batch fixes (v0.3)", "That is 13 rules") → "16 rules". P0 first makes it 14; P6 makes it 16.
 - :161 ("The chat task", "The chat adds a fifth task") gains: "A `fix_recipe` intent is a list of rule ids from the allow-lists in the same request; the app validates it per id, draws every batchable id as a row the person can untick, Rust re-validates the ticked set as a batch, and it runs through the same one tap and one dialog. The model names ids, never a command, a path or an order, and can narrow a recipe but never hide a batchable fix."
-- :179 ("The model has no tools") gains: "In the chat task it may name a set of catalogue rule ids as a recipe; nothing runs until the person taps."
+- :179 ("The model has no tools") gains: "In the chat task it may name a set of catalogue rule ids as a recipe; nothing runs until the person taps." A's P7 commit.
+- :230 ("What can never happen", "A model cannot write, choose or trigger a fix") becomes: "A model cannot write or trigger a fix. In the chat task it may propose a selection of catalogue ids; the person sees every batchable id as a row and nothing runs until the tap and macOS's dialog." A's P7 commit, beside :179, so the two sentences never contradict each other inside the file.
 - :232 ("A batch cannot carry a path") unchanged: the recipe runs on the batch path, which carries rule ids only. :302 ("never written to disk") unchanged: no recipe file.
 - README "In-app fixes" (:91, "14 of the 16 in-app rules" → "16 of the 18 in-app rules") and "Your AI" (:135, the paragraph "Once your AI has answered, the check-up opens as a conversation": the chip list and the recipe card sentence).
 
