@@ -12,8 +12,9 @@ pub const ASK: &str = r#"{"type":"object","additionalProperties":false,"required
 /// WATCH_JSON_SCHEMA in packages/core/src/explainer/schemas.ts.
 pub const WATCH: &str = r#"{"type":"object","additionalProperties":false,"required":["rating","ratingReason","basedOn","probes","actions"],"properties":{"rating":{"type":"string","enum":["calm","keep_an_eye","act_now"]},"ratingReason":{"type":"string","maxLength":120},"basedOn":{"type":"array","maxItems":6,"items":{"type":"string","minLength":1,"maxLength":48}},"probes":{"type":"array","maxItems":3,"items":{"type":"object","additionalProperties":false,"required":["probeId","reason"],"properties":{"probeId":{"type":"string","minLength":1,"maxLength":48},"reason":{"type":"string","maxLength":300}}}},"actions":{"type":"array","maxItems":3,"items":{"type":"object","additionalProperties":false,"required":["actionId","sentence"],"properties":{"actionId":{"type":"string","minLength":1,"maxLength":48},"sentence":{"type":"string","maxLength":300}}}}}}"#;
 
-/// CHAT_JSON_SCHEMA in packages/core/src/explainer/schemas.ts: the closed intent kinds and a nullable ruleId.
-pub const CHAT: &str = r#"{"type":"object","additionalProperties":false,"required":["reply","relatedRuleIds","outsideScope","intents"],"properties":{"reply":{"type":"string"},"relatedRuleIds":{"type":"array","items":{"type":"string","minLength":1,"maxLength":32}},"outsideScope":{"type":"boolean"},"intents":{"type":"array","maxItems":3,"items":{"type":"object","additionalProperties":false,"required":["kind","ruleId"],"properties":{"kind":{"type":"string","enum":["fix_rule","fix_batch","show_where","explain_rule","open_details","show_list","rescan","change_ai","snooze_rule","accept_rule","open_watch"]},"ruleId":{"type":["string","null"],"minLength":1,"maxLength":32}}}}}}"#;
+/// CHAT_JSON_SCHEMA in packages/core/src/explainer/schemas.ts: the sixteen intent kinds, a nullable ruleId,
+/// a nullable signalId and a nullable `when` (tomorrow or sunday).
+pub const CHAT: &str = r#"{"type":"object","additionalProperties":false,"required":["reply","relatedRuleIds","outsideScope","intents"],"properties":{"reply":{"type":"string"},"relatedRuleIds":{"type":"array","items":{"type":"string","minLength":1,"maxLength":32}},"outsideScope":{"type":"boolean"},"intents":{"type":"array","maxItems":3,"items":{"type":"object","additionalProperties":false,"required":["kind","ruleId","signalId","when"],"properties":{"kind":{"type":"string","enum":["fix_rule","fix_batch","show_where","explain_rule","open_details","show_list","rescan","change_ai","snooze_rule","accept_rule","open_watch","investigate","close_watch","remind_rule","write_up","what_if"]},"ruleId":{"type":["string","null"],"minLength":1,"maxLength":32},"signalId":{"type":["string","null"],"minLength":1,"maxLength":48},"when":{"type":["string","null"],"enum":["tomorrow","sunday",null]}}}}}}"#;
 
 /// The schema text for a task, as one line of JSON.
 pub fn for_task(task: Task) -> &'static str {
@@ -47,20 +48,29 @@ mod tests {
     }
 
     #[test]
-    fn the_chat_schema_closes_the_intent_kinds_and_allows_a_null_rule_id() {
+    fn the_chat_schema_closes_the_intent_kinds_and_allows_null_ids_and_when() {
         let schema: serde_json::Value = serde_json::from_str(CHAT).unwrap();
         let intent = &schema["properties"]["intents"]["items"];
         assert_eq!(schema["properties"]["intents"]["maxItems"], 3);
         assert_eq!(intent["additionalProperties"], false);
         assert_eq!(
+            intent["required"],
+            serde_json::json!(["kind", "ruleId", "signalId", "when"])
+        );
+        assert_eq!(
             intent["properties"]["kind"]["enum"]
                 .as_array()
                 .map(Vec::len),
-            Some(11)
+            Some(16)
         );
+        let nullable = serde_json::json!(["string", "null"]);
+        assert_eq!(intent["properties"]["ruleId"]["type"], nullable);
+        assert_eq!(intent["properties"]["signalId"]["type"], nullable);
+        assert_eq!(intent["properties"]["signalId"]["maxLength"], 48);
+        assert_eq!(intent["properties"]["when"]["type"], nullable);
         assert_eq!(
-            intent["properties"]["ruleId"]["type"],
-            serde_json::json!(["string", "null"])
+            intent["properties"]["when"]["enum"],
+            serde_json::json!(["tomorrow", "sunday", null])
         );
     }
 }
