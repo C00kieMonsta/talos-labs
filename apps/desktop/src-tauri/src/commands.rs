@@ -24,7 +24,7 @@ use crate::watch::types::{ExplainerProfile, InvestigateAck, WatchContext, WatchD
 use crate::watch::{
     self, ActionId, NextWire, OpenScreen, SignalId, WatchActionId, WatchState, cycle, validate,
 };
-use crate::{license_store, report_store, secret};
+use crate::{brief_store, license_store, report_store, secret};
 use guard::Callers;
 
 /// Cancel flags. Two of them, because a Rescan may start while a recheck is still running and
@@ -420,6 +420,28 @@ pub fn report_load_last(
 ) -> Result<Option<serde_json::Value>, String> {
     main_only(&window)?;
     report_store::load_last(&app_data_dir(&app)?).map_err(|e| e.to_string())
+}
+
+// ---------- the last readings (docs/DESIGN-AI-PRESENCE.md section 3) ----------
+
+/// The last-brief.json document, or null when there is none; the webview re-validates every string.
+#[tauri::command]
+pub fn brief_load(window: Window, app: AppHandle) -> Result<Option<serde_json::Value>, String> {
+    main_only(&window)?;
+    brief_store::load(&app_data_dir(&app)?).map_err(|e| e.to_string())
+}
+
+/// One JSON object of at most 16 KiB; the text is never logged or formatted into an error.
+#[tauri::command]
+pub fn brief_save(window: Window, app: AppHandle, brief: serde_json::Value) -> Result<(), String> {
+    main_only(&window)?;
+    brief_store::save(&app_data_dir(&app)?, &brief)
+}
+
+#[tauri::command]
+pub fn brief_clear(window: Window, app: AppHandle) -> Result<(), String> {
+    main_only(&window)?;
+    brief_store::clear(&app_data_dir(&app)?).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

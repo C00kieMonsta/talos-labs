@@ -11,6 +11,7 @@
 
 pub mod ai;
 pub mod automation;
+pub mod brief_store;
 pub mod capabilities;
 pub mod collect;
 pub mod commands;
@@ -104,6 +105,9 @@ pub fn run() {
             commands::secret_delete,
             commands::report_save_last,
             commands::report_load_last,
+            commands::brief_load,
+            commands::brief_save,
+            commands::brief_clear,
             commands::license_read,
             commands::license_write,
             commands::license_delete,

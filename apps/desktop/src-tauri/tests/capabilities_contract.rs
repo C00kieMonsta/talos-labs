@@ -194,6 +194,19 @@ fn the_three_agent_commands_are_listed_and_allowed_on_main_only() {
     }
 }
 
+/// DESIGN-AI-PRESENCE section 3: the brief store's three commands are main-window commands.
+#[test]
+fn the_three_brief_commands_are_listed_and_allowed_on_main_only() {
+    let listed = commands_txt();
+    let (_, main) = permissions("capabilities/default.json");
+    let (_, watch) = permissions("capabilities/watch.json");
+    for name in ["brief_load", "brief_save", "brief_clear"] {
+        assert!(listed.iter().any(|l| l == name), "{name} in commands.txt");
+        assert!(main.contains(&kebab(name)), "{name} allowed on main");
+        assert!(!watch.contains(&kebab(name)), "{name} not allowed on watch");
+    }
+}
+
 #[test]
 fn neither_capability_mentions_core_default_the_tray_menus_or_event_emits() {
     for file in ["capabilities/default.json", "capabilities/watch.json"] {

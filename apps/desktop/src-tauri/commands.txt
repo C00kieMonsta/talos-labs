@@ -17,6 +17,9 @@ secret_set
 secret_delete
 report_save_last
 report_load_last
+brief_load
+brief_save
+brief_clear
 license_read
 license_write
 license_delete
