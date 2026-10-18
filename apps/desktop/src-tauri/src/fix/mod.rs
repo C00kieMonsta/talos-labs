@@ -1,5 +1,9 @@
 //! In-app fix engine. The webview picks a catalog row; Rust binds every argument from its own listings.
 
+pub mod admin;
+pub mod admin_authorization;
+#[cfg(any(test, feature = "admin-osascript"))]
+pub mod admin_osascript;
 pub mod batch;
 pub mod catalog;
 pub mod inputs;
@@ -9,6 +13,8 @@ pub mod pty;
 pub mod reveal;
 pub mod run;
 
+#[cfg(test)]
+mod tests_admin;
 #[cfg(test)]
 mod tests_batch;
 #[cfg(test)]

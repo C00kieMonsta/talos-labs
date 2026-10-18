@@ -337,7 +337,7 @@ pub async fn fix_apply_batch(
     outcome?.map_err(String::from)
 }
 
-/// Kills the running child; the osascript dialog closes with it.
+/// Sets the cancel flag: a user-level child is killed; an admin launch already running finishes and the next one is refused.
 #[tauri::command]
 pub fn fix_cancel(window: Window, state: State<'_, PlanStore>, plan: String) -> Result<(), String> {
     main_only(&window)?;

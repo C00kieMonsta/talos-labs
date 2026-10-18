@@ -2,9 +2,10 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 use super::FixError;
+use super::admin_osascript::*;
 use super::catalog::spec_for;
 use super::plan::Bound;
-use super::privileged::*;
+use super::privileged::run_user;
 
 const ADVERSARIAL: [&str; 9] = [
     "it's",
@@ -110,6 +111,25 @@ fn shell_lines_for_019_carry_two_paths_one_tolerance_and_two_markers() {
         lines[0],
         "'/bin/launchctl' 'disable' 'system/com.openssh.sshd' || exit 10"
     );
+}
+
+#[test]
+fn a_job_of_one_item_takes_the_plain_script_and_two_take_the_marker_script() {
+    use super::admin::{AdminItem, AdminStep};
+    let one = AdminItem {
+        steps: vec![AdminStep {
+            step: 0,
+            tokens: vec!["/bin/launchctl".into(), "bootout".into()],
+            tolerate_exit: None,
+        }],
+    };
+    let single = job_source(std::slice::from_ref(&one), "p");
+    assert_eq!(single, admin_source(&item_lines(&one), "p"));
+    assert!(!single.contains("without altering line endings"));
+    assert!(!single.contains("echo R "));
+    let batch = job_source(&[one.clone(), one], "p");
+    assert!(batch.contains("without altering line endings"));
+    assert!(batch.contains("echo R 1 "));
 }
 
 #[test]

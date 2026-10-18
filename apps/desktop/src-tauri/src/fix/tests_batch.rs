@@ -1,13 +1,19 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::FixError;
+use super::admin::{AdminBackend, AdminItem, AdminItemResult, AdminJob, AdminReport};
+use super::admin_osascript::{
+    OSASCRIPT, admin_source_batch, as_quote, batch_script, classify, item_block, outcome_for_code,
+    parse_markers, plan_lines, shell_line,
+};
 use super::batch::*;
 use super::catalog::{Arg, Choice, FixBin, FixSpec, Privilege, Reversible, Secret, Step, spec_for};
 use super::plan::{Bound, PLAN_TTL, Plan, PlanStore, Running, Stored};
-use super::privileged::{as_quote, classify, shell_line};
-use super::run::PRECONDITION_STUB;
+use super::privileged::{ADMIN_TIMEOUT, STEP_TIMEOUT};
+use super::run::{FixPhase, FixStatus, PRECONDITION_STUB};
 use crate::state::SectionKey;
 
 fn tokens(parts: &[&str]) -> Vec<String> {
@@ -43,7 +49,7 @@ fn sh(script: &[String]) -> std::process::Output {
 
 #[test]
 fn item_block_for_019_silences_both_steps_and_reports_once() {
-    let block = item_block(3, &item_lines(&plan("TL-MAC-019")));
+    let block = item_block(3, &plan_lines(&plan("TL-MAC-019")));
     assert_eq!(block.matches("} >/dev/null 2>&1").count(), 2);
     assert_eq!(block.matches("test $? -eq 3").count(), 1);
     assert!(block.contains("exit 10"));
@@ -124,7 +130,7 @@ fn timeout_and_prompt_are_fixed() {
 #[test]
 fn a_batch_script_survives_the_applescript_string_layer() {
     let blocks = [
-        item_block(0, &item_lines(&plan("TL-MAC-019"))),
+        item_block(0, &plan_lines(&plan("TL-MAC-019"))),
         item_block(
             1,
             &[shell_line(
@@ -136,7 +142,7 @@ fn a_batch_script_survives_the_applescript_string_layer() {
     ];
     let script = batch_script(&blocks).join("; ");
     let source = format!("return \"{}\"", as_quote(&script));
-    let mut child = Command::new(super::privileged::OSASCRIPT)
+    let mut child = Command::new(OSASCRIPT)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -156,7 +162,7 @@ fn a_batch_script_survives_the_applescript_string_layer() {
     );
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim_end(), script);
     assert!(
-        super::privileged::admin_source_batch(std::slice::from_ref(&script), "p")
+        admin_source_batch(std::slice::from_ref(&script), "p")
             .ends_with("with administrator privileges without altering line endings")
     );
 }
@@ -166,7 +172,7 @@ fn airdrop_and_internet_sharing_share_one_script_and_the_applescript_layer_keeps
     let plan = preview_batch(&tokens(&["TL-MAC-032", "TL-MAC-034"])).unwrap();
     let order: Vec<&str> = plan.items.iter().map(|p| p.spec.rule).collect();
     assert_eq!(order, ["TL-MAC-034", "TL-MAC-032"], "admin first");
-    let sharing = item_block(0, &item_lines(&plan.items[0]));
+    let sharing = item_block(0, &plan_lines(&plan.items[0]));
     assert!(
         sharing.contains("'/usr/bin/defaults' 'write' '/Library/Preferences/SystemConfiguration/com.apple.nat' 'NAT' '-dict-add' 'Enabled' '-int' '0'"),
         "{sharing}"
@@ -179,7 +185,7 @@ fn airdrop_and_internet_sharing_share_one_script_and_the_applescript_layer_keeps
     );
     // SAFETY: getuid has no preconditions and cannot fail.
     let uid = unsafe { libc::getuid() };
-    let airdrop = item_block(1, &item_lines(&plan.items[1]));
+    let airdrop = item_block(1, &plan_lines(&plan.items[1]));
     assert!(
         airdrop.contains(
             "'/usr/bin/defaults' 'write' 'com.apple.sharingd' 'DiscoverableMode' '-string' 'Off'"
@@ -201,7 +207,7 @@ fn airdrop_and_internet_sharing_share_one_script_and_the_applescript_layer_keeps
     );
     let script = batch_script(&[sharing, airdrop]).join("; ");
     let source = format!("return \"{}\"", as_quote(&script));
-    let mut child = Command::new(super::privileged::OSASCRIPT)
+    let mut child = Command::new(OSASCRIPT)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -390,19 +396,10 @@ fn dialog_failures_leave_every_item_not_run() {
 
 #[test]
 fn item_codes_map_to_outcomes() {
-    assert_eq!(outcome_for_code("r", Some(0)).status, ItemStatus::Done);
-    let marked = outcome_for_code("r", Some(11));
-    assert_eq!(
-        (marked.status, marked.error, marked.step),
-        (ItemStatus::Failed, Some(FixError::CommandFailed), Some(1))
-    );
-    let plain = outcome_for_code("r", Some(1));
-    assert_eq!((plain.status, plain.step), (ItemStatus::Failed, None));
-    let missing = outcome_for_code("r", None);
-    assert_eq!(
-        (missing.status, missing.error),
-        (ItemStatus::Failed, Some(FixError::CommandFailed))
-    );
+    assert_eq!(outcome_for_code(Some(0)), AdminItemResult::Done);
+    assert_eq!(outcome_for_code(Some(11)), AdminItemResult::Failed(Some(1)));
+    assert_eq!(outcome_for_code(Some(1)), AdminItemResult::Failed(None));
+    assert_eq!(outcome_for_code(None), AdminItemResult::Failed(None));
 }
 
 /// A user-level spec that only touches the temp dir bound as `SshDir`.
@@ -460,13 +457,213 @@ fn user_level_items_run_one_by_one_with_item_status() {
 #[test]
 fn cancel_before_the_run_leaves_every_item_not_run() {
     let dir = temp_dir("cancel");
-    let plan = batch(vec![dir_item(&dir), dir_item(&dir)]);
+    let plan = batch(vec![plan("TL-MAC-002"), dir_item(&dir), dir_item(&dir)]);
     let running = std::sync::Arc::new(Running::default());
     running.cancel();
-    let outcome = apply_batch(&plan, &running, &|_| {}).unwrap();
+    let fake = FakeAdmin::new(AdminReport::nothing_ran(1, FixError::Cancelled));
+    let outcome = apply_batch_with(&plan, &running, &|_| {}, &fake).unwrap();
     assert!(!outcome.ok);
+    assert_eq!(outcome.error, Some(FixError::Cancelled));
+    assert!(outcome.items.iter().all(|i| i.status == ItemStatus::NotRun));
+    assert_eq!(
+        fake.seen.lock().unwrap().len(),
+        0,
+        "no dialog was asked for"
+    );
+    let user_only = batch(vec![dir_item(&dir), dir_item(&dir)]);
+    let outcome = apply_batch_with(&user_only, &running, &|_| {}, &fake).unwrap();
+    assert_eq!(outcome.error, None);
     assert!(outcome.items.iter().all(|i| i.status == ItemStatus::NotRun));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What one job looked like to the fake: items, prompt, dialog timeout, step timeout.
+type SeenJob = (Vec<AdminItem>, String, Duration, Duration);
+
+/// A scripted admin backend: records every job and answers with one fixed report.
+struct FakeAdmin {
+    report: AdminReport,
+    seen: Mutex<Vec<SeenJob>>,
+}
+
+impl FakeAdmin {
+    fn new(report: AdminReport) -> Self {
+        FakeAdmin {
+            report,
+            seen: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl AdminBackend for FakeAdmin {
+    fn run(&self, job: &AdminJob<'_>, _running: &Arc<Running>) -> AdminReport {
+        self.seen.lock().unwrap().push((
+            job.items.to_vec(),
+            job.prompt.to_owned(),
+            job.dialog_timeout,
+            job.step_timeout,
+        ));
+        self.report.clone()
+    }
+}
+
+#[test]
+fn the_batch_hands_the_backend_its_admin_items_in_order_after_one_status_event() {
+    let dir = temp_dir("fake-order");
+    let plan = with_precondition(true, || {
+        batch(vec![
+            plan("TL-MAC-002"),
+            plan("TL-MAC-019"),
+            plan("TL-MAC-020"),
+            dir_item(&dir),
+        ])
+    });
+    let fake = FakeAdmin::new(AdminReport {
+        items: vec![
+            AdminItemResult::Done,
+            AdminItemResult::Failed(Some(1)),
+            AdminItemResult::NotRun,
+        ],
+        error: None,
+    });
+    let seen: Mutex<Vec<FixStatus>> = Mutex::new(Vec::new());
+    let running = Arc::new(Running::default());
+    let outcome = with_precondition(true, || {
+        apply_batch_with(&plan, &running, &|s| seen.lock().unwrap().push(s), &fake).unwrap()
+    });
+    let jobs = fake.seen.lock().unwrap();
+    assert_eq!(jobs.len(), 1);
+    let (items, prompt, dialog, step) = &jobs[0];
+    assert_eq!(items.len(), 3);
+    for (item, p) in items.iter().zip(&plan.items) {
+        let expected: Vec<(usize, Vec<String>, Option<i32>)> = item
+            .steps
+            .iter()
+            .map(|s| (s.step, s.tokens.clone(), s.tolerate_exit))
+            .collect();
+        assert_eq!(expected, item_steps(p), "{}", p.spec.rule);
+    }
+    assert_eq!(
+        items[0].steps[0].tokens,
+        tokens(&[
+            "/usr/libexec/ApplicationFirewall/socketfilterfw",
+            "--setglobalstate",
+            "on"
+        ])
+    );
+    assert_eq!(items[1].steps[1].tolerate_exit, Some(3));
+    assert_eq!(prompt, &prompt_for_batch(4));
+    assert_eq!((*dialog, *step), (ADMIN_TIMEOUT, STEP_TIMEOUT));
+    let phases: Vec<(FixPhase, Option<usize>)> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|s| (s.phase, s.item))
+        .collect();
+    assert_eq!(
+        phases,
+        [
+            (FixPhase::WaitingForPassword, None),
+            (FixPhase::Running, Some(3))
+        ]
+    );
+    let statuses: Vec<ItemStatus> = outcome.items.iter().map(|i| i.status).collect();
+    assert_eq!(
+        statuses,
+        [
+            ItemStatus::Done,
+            ItemStatus::Failed,
+            ItemStatus::NotRun,
+            ItemStatus::Done
+        ]
+    );
+    assert_eq!(outcome.items[1].error, Some(FixError::CommandFailed));
+    assert_eq!(outcome.items[1].step, Some(1));
+    assert_eq!(outcome.error, None);
+    assert!(!outcome.ok);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_admin_phase_error_keeps_what_ran_and_skips_the_user_level_phase() {
+    let dir = temp_dir("fake-error");
+    let plan = batch(vec![plan("TL-MAC-002"), plan("TL-MAC-003"), dir_item(&dir)]);
+    let fake = FakeAdmin::new(AdminReport {
+        items: vec![AdminItemResult::Done, AdminItemResult::NotRun],
+        error: Some(FixError::Cancelled),
+    });
+    let running = Arc::new(Running::default());
+    let outcome = apply_batch_with(&plan, &running, &|_| {}, &fake).unwrap();
+    let statuses: Vec<ItemStatus> = outcome.items.iter().map(|i| i.status).collect();
+    assert_eq!(
+        statuses,
+        [ItemStatus::Done, ItemStatus::NotRun, ItemStatus::NotRun]
+    );
+    assert_eq!(outcome.error, Some(FixError::Cancelled));
+    assert!(!outcome.ok);
+    for error in [FixError::Timeout, FixError::Busy, FixError::CommandFailed] {
+        let fake = FakeAdmin::new(AdminReport::nothing_ran(2, error));
+        let outcome = apply_batch_with(&plan, &running, &|_| {}, &fake).unwrap();
+        assert_eq!(outcome.error, Some(error));
+        assert!(outcome.items.iter().all(|i| i.status == ItemStatus::NotRun));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_single_path_maps_the_one_item_result() {
+    let plan = plan("TL-MAC-002");
+    let running = Arc::new(Running::default());
+    let cases = [
+        (
+            AdminReport {
+                items: vec![AdminItemResult::Done],
+                error: None,
+            },
+            super::FixOutcome::ok(),
+        ),
+        (
+            AdminReport {
+                items: vec![AdminItemResult::Failed(None)],
+                error: None,
+            },
+            super::FixOutcome::failed(FixError::CommandFailed, None),
+        ),
+        (
+            AdminReport {
+                items: vec![AdminItemResult::Failed(Some(0))],
+                error: None,
+            },
+            super::FixOutcome::failed(FixError::CommandFailed, Some(0)),
+        ),
+        (
+            AdminReport::nothing_ran(1, FixError::Cancelled),
+            super::FixOutcome::failed(FixError::Cancelled, None),
+        ),
+        (
+            AdminReport::nothing_ran(1, FixError::Timeout),
+            super::FixOutcome::failed(FixError::Timeout, None),
+        ),
+    ];
+    for (report, expected) in cases {
+        let fake = FakeAdmin::new(report.clone());
+        let seen: Mutex<Vec<FixStatus>> = Mutex::new(Vec::new());
+        let outcome = super::run::apply_with(
+            &plan,
+            &running,
+            None,
+            &|s| seen.lock().unwrap().push(s),
+            &fake,
+        )
+        .unwrap();
+        assert_eq!(outcome, expected, "{report:?}");
+        let jobs = fake.seen.lock().unwrap();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].0, vec![AdminItem::from_plan(&plan)]);
+        assert_eq!(jobs[0].1, super::run::prompt_for(plan.spec));
+        let phases: Vec<FixPhase> = seen.lock().unwrap().iter().map(|s| s.phase).collect();
+        assert_eq!(phases, [FixPhase::WaitingForPassword]);
+    }
 }
 
 #[test]

@@ -1,15 +1,16 @@
-//! Fix-all batches: one password dialog for every admin item, then the user-level items one by one.
+//! Fix-all batches: one admin dialog for every admin item, then the user-level items one by one.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use super::admin::{AdminBackend, AdminItem, AdminItemResult, AdminJob};
 use super::catalog::{FIX_CATALOG, batchable, spec_for};
 use super::plan::{PLAN_TTL, Plan, PlanLine, Running};
-use super::privileged::{self, MARKER_BASE};
+use super::privileged::{self, ADMIN_TIMEOUT, STEP_TIMEOUT};
 use super::run::{self, FixPhase, FixStatus};
-use super::{FixChoice, FixError};
+use super::{FixChoice, FixError, admin};
 use crate::state::SectionKey;
 
 pub struct BatchPlan {
@@ -66,7 +67,7 @@ pub struct BatchItemOutcome {
     pub status: ItemStatus,
     /// Failed only.
     pub error: Option<FixError>,
-    /// Failed only: 0-based step within the item, when a marker named it.
+    /// Failed only: 0-based step within the item, when the launch itself failed.
     pub step: Option<usize>,
 }
 
@@ -105,7 +106,7 @@ pub struct BatchOutcome {
     /// Every item Done.
     pub ok: bool,
     pub items: Vec<BatchItemOutcome>,
-    /// The dialog itself failed (cancelled, wrong_password, timeout): nothing ran, every item is NotRun.
+    /// The dialog or the admin phase stopped early (cancelled, timeout, busy): the items not reached are NotRun.
     pub error: Option<FixError>,
 }
 
@@ -199,46 +200,7 @@ pub fn preview_batch(rules: &[String]) -> Result<BatchPlan, FixError> {
     })
 }
 
-/// One subshell per item; every command silenced; one report line per item.
-pub fn item_block(index: usize, lines: &[String]) -> String {
-    let silenced = lines
-        .iter()
-        .map(|l| format!("{{ {l}; }} >/dev/null 2>&1"))
-        .collect::<Vec<_>>()
-        .join("; ");
-    format!("( {silenced} ); echo R {index} $?")
-}
-
-/// Ordered item blocks, then `exit 0` so the script's own status is always success and stdout comes back.
-pub fn batch_script(blocks: &[String]) -> Vec<String> {
-    blocks
-        .iter()
-        .cloned()
-        .chain(std::iter::once("exit 0".to_owned()))
-        .collect()
-}
-
-/// "R <item> <code>" lines, split on CR, LF or CRLF; anything else is ignored. None when an item has no line.
-pub fn parse_markers(stdout: &str, items: usize) -> Vec<Option<i32>> {
-    let mut codes = vec![None; items];
-    for line in stdout.split(['\r', '\n']) {
-        let mut parts = line.trim().split(' ');
-        let (Some("R"), Some(index), Some(code), None) =
-            (parts.next(), parts.next(), parts.next(), parts.next())
-        else {
-            continue;
-        };
-        let (Ok(index), Ok(code)) = (index.parse::<usize>(), code.parse::<i32>()) else {
-            continue;
-        };
-        if let Some(slot) = codes.get_mut(index) {
-            *slot = Some(code);
-        }
-    }
-    codes
-}
-
-/// ADMIN_TIMEOUT plus 15 s per admin item: 17 items give 375 s.
+/// ADMIN_TIMEOUT plus 15 s per admin item: 17 items give 375 s. The osascript fallback's child timeout.
 pub fn batch_timeout(admin_items: usize) -> Duration {
     privileged::batch_timeout(admin_items)
 }
@@ -250,37 +212,12 @@ pub fn prompt_for_batch(count: usize) -> String {
 }
 
 /// (step index, tokens, tolerated exit) per concrete command, as `run::apply` builds them.
-fn item_steps(plan: &Plan) -> Vec<(usize, Vec<String>, Option<i32>)> {
-    plan.spec
+pub(super) fn item_steps(plan: &Plan) -> Vec<(usize, Vec<String>, Option<i32>)> {
+    AdminItem::from_plan(plan)
         .steps
-        .iter()
-        .enumerate()
-        .flat_map(|(i, step)| {
-            plan.bound
-                .commands(step)
-                .into_iter()
-                .map(move |tokens| (i, tokens, step.tolerate_exit))
-        })
+        .into_iter()
+        .map(|s| (s.step, s.tokens, s.tolerate_exit))
         .collect()
-}
-
-pub(super) fn item_lines(plan: &Plan) -> Vec<String> {
-    item_steps(plan)
-        .iter()
-        .map(|(i, tokens, tolerate)| privileged::shell_line(*i, tokens, *tolerate))
-        .collect()
-}
-
-pub(super) fn outcome_for_code(rule: &str, code: Option<i32>) -> BatchItemOutcome {
-    match code {
-        Some(0) => BatchItemOutcome::done(rule),
-        Some(c) if (MARKER_BASE..MARKER_BASE + 10).contains(&c) => BatchItemOutcome::failed(
-            rule,
-            FixError::CommandFailed,
-            Some((c - MARKER_BASE) as usize),
-        ),
-        _ => BatchItemOutcome::failed(rule, FixError::CommandFailed, None),
-    }
 }
 
 fn set(slots: &mut [Option<BatchItemOutcome>], index: usize, outcome: BatchItemOutcome) {
@@ -308,6 +245,16 @@ pub fn apply_batch(
     plan: &BatchPlan,
     running: &Arc<Running>,
     emit: &dyn Fn(FixStatus),
+) -> Result<BatchOutcome, FixError> {
+    apply_batch_with(plan, running, emit, admin::default_backend())
+}
+
+/// `apply_batch` over a chosen admin backend; the tests pass a fake.
+pub fn apply_batch_with(
+    plan: &BatchPlan,
+    running: &Arc<Running>,
+    emit: &dyn Fn(FixStatus),
+    backend: &dyn AdminBackend,
 ) -> Result<BatchOutcome, FixError> {
     let mut slots: Vec<Option<BatchItemOutcome>> = vec![None; plan.items.len()];
     for (i, item) in plan.items.iter().enumerate() {
@@ -345,25 +292,34 @@ pub fn apply_batch(
         .filter(|(i, p)| pending(&slots, *i) && p.spec.needs_password())
         .collect();
     if !admin.is_empty() {
-        let blocks: Vec<String> = admin
-            .iter()
-            .map(|(i, p)| item_block(*i, &item_lines(p)))
-            .collect();
-        let script = batch_script(&blocks);
+        if running.cancelled() {
+            return Ok(settle(plan, slots, Some(FixError::Cancelled)));
+        }
+        let items: Vec<AdminItem> = admin.iter().map(|(_, p)| AdminItem::from_plan(p)).collect();
         status(FixPhase::WaitingForPassword, 1, 1, None);
         let prompt = prompt_for_batch(to_run);
-        match privileged::run_admin_batch(&script, &prompt, batch_timeout(admin.len()), running) {
-            Ok(done) => {
-                let codes = parse_markers(&done.stdout, plan.items.len());
-                for (i, p) in &admin {
-                    set(
-                        &mut slots,
-                        *i,
-                        outcome_for_code(p.spec.rule, codes.get(*i).copied().flatten()),
-                    );
+        let report = backend.run(
+            &AdminJob {
+                items: &items,
+                prompt: &prompt,
+                dialog_timeout: ADMIN_TIMEOUT,
+                step_timeout: STEP_TIMEOUT,
+            },
+            running,
+        );
+        // Every admin item gets a slot here, so none can fall through to the user-level loop.
+        for (k, (i, p)) in admin.iter().enumerate() {
+            let outcome = match report.items.get(k).copied() {
+                Some(AdminItemResult::Done) => BatchItemOutcome::done(p.spec.rule),
+                Some(AdminItemResult::Failed(step)) => {
+                    BatchItemOutcome::failed(p.spec.rule, FixError::CommandFailed, step)
                 }
-            }
-            Err((err, _)) => return Ok(settle(plan, slots, Some(err))),
+                Some(AdminItemResult::NotRun) | None => BatchItemOutcome::not_run(p.spec.rule),
+            };
+            set(&mut slots, *i, outcome);
+        }
+        if report.error.is_some() {
+            return Ok(settle(plan, slots, report.error));
         }
     }
     for (i, item) in plan.items.iter().enumerate() {

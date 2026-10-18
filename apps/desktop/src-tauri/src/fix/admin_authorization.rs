@@ -4,7 +4,7 @@
 //! on every exit path; it never reaches `Running` or the `PlanStore`.
 
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -28,6 +28,15 @@ const PROMPT_KEY: &str = "prompt";
 const POLL: Duration = Duration::from_millis(200);
 /// Slack past the per-step budgets before the engine stops waiting for the worker.
 const WORKER_SLACK: Duration = Duration::from_secs(5);
+/// The right's 300 s credential, minus a margin, after which no launch is attempted.
+pub const CREDENTIAL_TTL: Duration = Duration::from_secs(290);
+
+/// The dialog is still open.
+const WAITING: u8 = 0;
+/// The worker holds a session and is launching steps.
+const ANSWERED: u8 = 1;
+/// The engine stopped waiting; the worker launches nothing more.
+const ABANDONED: u8 = 2;
 
 /// What the sequencer needs from macOS. The real one wraps security-framework; tests spawn unprivileged.
 pub trait Launcher: Send + Sync + 'static {
@@ -111,14 +120,22 @@ enum Msg {
     Finished(Option<FixError>),
 }
 
-/// Reads the pipe to EOF within `budget`. False when the tool still held it open at the deadline.
-fn read_to_eof(fd: &OwnedFd, budget: Duration) -> bool {
+enum Read {
+    Eof,
+    /// The tool still held the pipe open at the deadline.
+    Timeout,
+    /// `poll` or `read` failed on the descriptor.
+    Error,
+}
+
+/// Reads the pipe to EOF within `budget`.
+fn read_to_eof(fd: &OwnedFd, budget: Duration) -> Read {
     let deadline = Instant::now() + budget;
     let mut chunk = [0u8; 1024];
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
-            return false;
+            return Read::Timeout;
         }
         let mut fds = libc::pollfd {
             fd: fd.as_raw_fd(),
@@ -137,7 +154,7 @@ fn read_to_eof(fd: &OwnedFd, budget: Duration) -> bool {
             if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
                 continue;
             }
-            return true;
+            return Read::Error;
         }
         if ready == 0 {
             continue;
@@ -145,7 +162,7 @@ fn read_to_eof(fd: &OwnedFd, budget: Duration) -> bool {
         // SAFETY: the buffer is valid for its length and the descriptor is open.
         let n = unsafe { libc::read(fd.as_raw_fd(), chunk.as_mut_ptr().cast(), chunk.len()) };
         if n == 0 {
-            return true;
+            return Read::Eof;
         }
         if n < 0 {
             let err = std::io::Error::last_os_error();
@@ -155,22 +172,28 @@ fn read_to_eof(fd: &OwnedFd, budget: Duration) -> bool {
             ) {
                 continue;
             }
-            return true;
+            return Read::Error;
         }
     }
+}
+
+/// The job as the worker owns it, copied off the engine thread.
+struct Work {
+    items: Vec<AdminItem>,
+    prompt: String,
+    step_timeout: Duration,
+    credential_ttl: Duration,
 }
 
 /// The worker: authorize once, then launch every step in order. The session dies with this frame.
 fn work<L: Launcher>(
     launcher: &L,
-    items: &[AdminItem],
-    prompt: &str,
-    step_timeout: Duration,
+    job: &Work,
     running: &Running,
-    abandoned: &AtomicBool,
+    phase: &AtomicU8,
     tx: &Sender<Msg>,
 ) {
-    let session = match launcher.authorize(prompt) {
+    let session = match launcher.authorize(&job.prompt) {
         Ok(session) => session,
         Err(status) => {
             let error = classify_status(status)
@@ -180,16 +203,30 @@ fn work<L: Launcher>(
             return;
         }
     };
+    let authorized_at = Instant::now();
+    if phase
+        .compare_exchange(WAITING, ANSWERED, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        // The engine gave up on the dialog first; a late answer runs nothing.
+        drop(session);
+        return;
+    }
     let _ = tx.send(Msg::DialogDone);
     let mut error = None;
-    'items: for (index, item) in items.iter().enumerate() {
+    'items: for (index, item) in job.items.iter().enumerate() {
         let mut result = AdminItemResult::Done;
         for step in &item.steps {
-            if abandoned.load(Ordering::SeqCst) {
+            if phase.load(Ordering::SeqCst) == ABANDONED {
                 break 'items;
             }
             if running.cancelled() {
                 error = Some(FixError::Cancelled);
+                break 'items;
+            }
+            // Past the credential a launch would raise a second dialog that nothing can stop.
+            if authorized_at.elapsed() >= job.credential_ttl {
+                error = Some(FixError::Timeout);
                 break 'items;
             }
             let Some((program, args)) = step.tokens.split_first() else {
@@ -197,12 +234,13 @@ fn work<L: Launcher>(
                 break;
             };
             match launcher.launch(&session, program, args) {
-                Ok(fd) => {
-                    if !read_to_eof(&fd, step_timeout) {
+                Ok(fd) => match read_to_eof(&fd, job.step_timeout) {
+                    Read::Eof => {}
+                    Read::Timeout | Read::Error => {
                         result = AdminItemResult::Failed(Some(step.step));
                         break;
                     }
-                }
+                },
                 Err(STATUS_CANCELLED) => {
                     error = Some(FixError::Cancelled);
                     break 'items;
@@ -223,6 +261,7 @@ fn work<L: Launcher>(
 pub struct AuthorizationBackend<L: Launcher> {
     launcher: Arc<L>,
     worker: Mutex<Option<JoinHandle<()>>>,
+    credential_ttl: Duration,
 }
 
 pub type Authorization = AuthorizationBackend<SecurityLauncher>;
@@ -244,7 +283,15 @@ impl<L: Launcher> AuthorizationBackend<L> {
         AuthorizationBackend {
             launcher: Arc::new(launcher),
             worker: Mutex::new(None),
+            credential_ttl: CREDENTIAL_TTL,
         }
+    }
+
+    /// A shorter credential clock for the tests.
+    #[cfg(test)]
+    pub(super) fn with_credential_ttl(mut self, ttl: Duration) -> Self {
+        self.credential_ttl = ttl;
+        self
     }
 
     /// Waits for a worker left behind by a dialog-phase timeout.
@@ -272,27 +319,20 @@ impl<L: Launcher> AdminBackend for AuthorizationBackend<L> {
             let _ = handle.join();
         }
         let (tx, rx) = mpsc::channel();
-        let abandoned = Arc::new(AtomicBool::new(false));
+        let phase = Arc::new(AtomicU8::new(WAITING));
         let spawned = {
             let launcher = Arc::clone(&self.launcher);
-            let items = job.items.to_vec();
-            let prompt = job.prompt.to_owned();
-            let step_timeout = job.step_timeout;
+            let job = Work {
+                items: job.items.to_vec(),
+                prompt: job.prompt.to_owned(),
+                step_timeout: job.step_timeout,
+                credential_ttl: self.credential_ttl,
+            };
             let running = Arc::clone(running);
-            let abandoned = Arc::clone(&abandoned);
+            let phase = Arc::clone(&phase);
             std::thread::Builder::new()
                 .name("talos-admin".to_owned())
-                .spawn(move || {
-                    work(
-                        &*launcher,
-                        &items,
-                        &prompt,
-                        step_timeout,
-                        &running,
-                        &abandoned,
-                        &tx,
-                    )
-                })
+                .spawn(move || work(&*launcher, &job, &running, &phase, &tx))
         };
         let Ok(handle) = spawned else {
             return AdminReport::nothing_ran(count, FixError::CommandFailed);
@@ -307,12 +347,21 @@ impl<L: Launcher> AdminBackend for AuthorizationBackend<L> {
                     error: error.or(Some(FixError::CommandFailed)),
                 };
             }
-            Ok(Msg::Item(..)) | Err(RecvTimeoutError::Disconnected) => {
+            Ok(Msg::Item(..)) => {
+                phase.store(ABANDONED, Ordering::SeqCst);
+                return AdminReport::nothing_ran(count, FixError::CommandFailed);
+            }
+            Err(RecvTimeoutError::Disconnected) => {
                 return AdminReport::nothing_ran(count, FixError::CommandFailed);
             }
             Err(RecvTimeoutError::Timeout) => {
-                abandoned.store(true, Ordering::SeqCst);
-                return AdminReport::nothing_ran(count, FixError::Timeout);
+                if phase
+                    .compare_exchange(WAITING, ABANDONED, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_ok()
+                {
+                    return AdminReport::nothing_ran(count, FixError::Timeout);
+                }
+                // The answer won the race, so the worker is launching; wait for its report.
             }
         }
         let steps: usize = job.items.iter().map(|i| i.steps.len()).sum();
@@ -333,7 +382,7 @@ impl<L: Launcher> AdminBackend for AuthorizationBackend<L> {
                 }
                 Ok(Msg::DialogDone) => {}
                 Err(RecvTimeoutError::Timeout) => {
-                    abandoned.store(true, Ordering::SeqCst);
+                    phase.store(ABANDONED, Ordering::SeqCst);
                     return AdminReport {
                         items,
                         error: Some(FixError::Timeout),

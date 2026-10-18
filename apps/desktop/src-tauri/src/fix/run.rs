@@ -7,10 +7,10 @@ use std::sync::atomic::AtomicBool;
 use serde::Serialize;
 use zeroize::Zeroizing;
 
+use super::admin::{AdminBackend, AdminItem, AdminItemResult, AdminJob};
 use super::catalog::{
     Arg, Choice, FixSpec, Precondition, Privilege, Secret, spec_for, watch_spec_for,
 };
-use super::admin::{AdminBackend, AdminItem, AdminItemResult, AdminJob};
 use super::plan::{Bound, Plan, Running, gui_domain};
 use super::privileged::{ADMIN_TIMEOUT, STEP_TIMEOUT};
 use super::{FixChoice, FixError, FixOutcome, admin, inputs, privileged, pty};
@@ -272,6 +272,9 @@ pub fn apply_with(
         .collect();
     let of = spec.steps.len();
     if spec.needs_password() {
+        if running.cancelled() {
+            return Ok(FixOutcome::failed(FixError::Cancelled, None));
+        }
         let item = AdminItem::from_plan(plan);
         let prompt = prompt_for(spec);
         status(FixPhase::WaitingForPassword, 1, of);

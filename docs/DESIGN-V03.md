@@ -9,9 +9,9 @@ The owner's brief, which this design serves and does not re-open: "There is stil
 Decisions taken where the brief left room:
 
 - **The plan is a pure function.** `buildGuidedPlan` in `packages/core` turns the report, the licence gate, the profile and a small local memory into an ordered list of steps. No model decides what to do or in what order. AI stays an optional "Explain this" disclosure.
-- **Admin items run before user-level items in a batch.** The password dialog is the first thing that happens, so when it is cancelled nothing has changed and the screen can say so truthfully. User-level items (013, 030) run only after the admin script succeeded or had nothing to run.
-- **No progress counter during the admin script.** All admin lines run in one `osascript` child; `do shell script` returns the script's output as its result when the child exits, so Rust cannot know which line is running. The screen shows one status line and the per-item results arrive with the outcome. Nothing on screen counts something it cannot see.
-- **Per-item results come from marker lines on stdout, not from the exit code.** The v0.2 `|| exit 1N` scheme stops at the first failure and names one step. A batch runs each item in its own subshell, silences the commands, prints `R <item> <code>`, and ends with `exit 0` so the output comes back.
+- **Admin items run before user-level items in a batch.** The password dialog is the first thing that happens, so when it is cancelled nothing has changed and the screen can say so truthfully. User-level items (013, 030) run only after the admin phase ended without an error or had nothing to run.
+- **No progress counter during the admin phase.** Each admin step is one `AuthorizationExecuteWithPrivileges` launch read to EOF; Rust knows when the tool closed its pipe, not whether it succeeded, so the screen shows one status line and the per-item results arrive with the recheck. Nothing on screen counts something it cannot see.
+- **Per-item results come from the launches, not from an exit code.** An item is `done` when every launch returned and its pipe reached EOF, `failed` with the step index when a launch itself failed or a tool held its pipe past 15 s, `not_run` after a cancel or timeout. The recheck is the verdict.
 - **022 and 029 are never batched.** 022 takes a share path and 029 a passphrase. A batch holds only rules whose Rust spec is `Choice::None` or `Choice::AllSshKeys` with `Secret::None`, so no path and no secret ever travels in a batch call. 022 becomes one single step per guest share.
 - **Developer-category rules (029, 030, 031) are steps only when `profile.technical` is `medium` or `high`.** The default is `low`, so the owner's mother never sees a screen about login keys. They are named on the end screen as "for a technical person". This is a default, not a question.
 - **Scan on every launch.** A report loaded from disk leaves the scan machine in `idle`, not `ready`; `previewFix`, `startWatch` and `recheck` all require `ready`. A plan built on a loaded report would have no way to act, so the app scans (paced, as in v0.2) every time it opens, and uses the loaded report only for the "since last time" comparison.
@@ -19,7 +19,7 @@ Decisions taken where the brief left room:
 
 ## 1. The guided flow, screen by screen
 
-Every guided screen has: a progress line ("2 of 7") above the headline, one headline, at most two short sentences, one primary button, and at most one text link under the button. The only other control a step may carry is the "Explain this" disclosure inside the body (section 1, "AI explain"), rendered only when AI is usable. "Details" lives in the title strip, not on the step. Rule ids below are for this document; the person never sees them. Copy is final unless marked placeholder. The chat home (`docs/DESIGN-CHAT.md`) keeps the rule as "exactly one primary in the transcript while a card is idle, none while it works": one live card at a time, the other items as rows.
+Every guided screen has: a progress line ("2 of 7") above the headline, one headline, at most two short sentences, one primary button, and at most one text link under the button. The only other control a step may carry is the "Explain this" disclosure inside the body (section 1, "AI explain"), rendered only when AI is usable. The sidebar's "Overview" row and the strip's Back are the way out, never a control on the step (DESIGN-ITERATION-5 section 7). Rule ids below are for this document; the person never sees them. Copy is final unless marked placeholder. The chat home (`docs/DESIGN-CHAT.md`) keeps the rule as "exactly one primary in the transcript while a card is idle, none while it works": one live card at a time, the other items as rows.
 
 ### Ordering rule
 
@@ -78,7 +78,7 @@ Shown once per check-up, after `presented`, when at least one step exists.
 
 Counts are rules, not steps: the first number is every rule in a batch, fix or show step; "for you" is batch and fix rules; "show you where" is show rules. Singular forms: "I found 1 thing to fix.", "I can fix it for you now.", "I'll show you where." When nothing is fixable in app: "They all need a quick visit to System Settings. I'll show you where." When every step is a permission or paywall step: "I found nothing to fix myself." plus the sentence of the step that follows. Locked rules are not in these counts; the paywall step names them.
 
-"Show me the list" expands, in place, one line per rule in step order with `guided.headline` and a tag: "I'll do this" or "I'll show you where". The button stays. "Let's go" opens the first step.
+"Show me the list" expands, in place, one line per rule in step order with `guided.headline` and a tag: "I'll do this" or "I'll show you where". The link stays and reads "Hide the list" while the list is open (`PLAN.hideList`). "Let's go" opens the first step. With one thing in the plan the urgent line is `PLAN.urgentOne`, "This one is urgent."
 
 ### Since last time
 
@@ -106,7 +106,7 @@ The list is `guided.headline` per rule. "Fix these for me" calls `previewBatch` 
 Status lines, in order, replacing the button:
 
 - "Getting ready" (`previewing`)
-- "Your Mac is asking for your password. Then I'll get to work." (the osascript child is running; this one line covers the dialog and the script, because Rust cannot tell them apart)
+- "Your Mac is asking for your password. Then I'll get to work." (the macOS dialog is open, then the admin launches run; one line covers both)
 - "Working" (user-level items, if any)
 - "Checking it worked" (`rechecking`)
 
@@ -134,7 +134,7 @@ A converted step watches like a native one. The v0.2 `startWatch(ruleId)` return
 
 Items the preview refused (`BatchPlan.excluded`, `precondition_changed` at preview) are dropped from the list before the step is shown and routed as if they had failed: one with a pane becomes a show-me-where step appended to the plan, one without a pane goes under "Things I left alone". When the exclusion leaves one item, the step becomes a single fix step; when it leaves none, the preview is rejected (`invalid_choice`, below) and the batch is re-planned from the next report.
 
-The guided batch step exposes no cancel control while the admin script runs: there is no button, no link, and Escape does nothing (section 5). `fix_cancel` stays available to the expert FixSheet and to a window close. On the guided path a `cancelled` outcome can therefore only come from the dialog itself (`classify` on `-128`, `-60006` or "User canceled"), and "Nothing was changed." is true. The controller still runs the union recheck on every outcome, `cancelled` included: when any item passes after a cancel (the kill path, where the `/bin/sh` the authorization server spawned ran on), the partial screen is shown with those items ticked instead of the cancelled row. The copy is chosen after the recheck, never before.
+The guided batch step exposes no cancel control while the admin phase runs: there is no button, no link, and Escape does nothing (section 5). `fix_cancel` stays available to the expert FixSheet and to a window close. On the guided path a `cancelled` outcome can therefore only come from the dialog itself (`classify_status` on `-60006`), and "Nothing was changed." is true. The controller still runs the union recheck on every outcome, `cancelled` included: when any item passes after a cancel (a `fix_cancel` between launches, where the items already launched ran on), the partial screen is shown with those items ticked instead of the cancelled row. The copy is chosen after the recheck, never before.
 
 Dialog-level failures (nothing ran, every item `not_run`):
 
@@ -143,7 +143,7 @@ Dialog-level failures (nothing ran, every item `not_run`):
 | `cancelled` | You closed the password box. | Nothing was changed. | Try again · Do these later |
 | `wrong_password` | That password did not work. | Nothing was changed. | Try again · Do these later |
 | `timeout` | Your Mac did not answer. | Nothing was changed. | Try again · Do these later |
-| `command_failed` (osascript exited non-zero with no marker, e.g. `-60007` no user interaction, or the child was killed) | That did not work. | Nothing was changed. | Try again · Do these later |
+| `command_failed` (`AuthorizationCreate` returned a status other than `-60006`, e.g. `-60007` no user interaction, or the worker died) | That did not work. | Nothing was changed. | Try again · Do these later |
 | `plan_expired`, `precondition_changed`, `busy` (rejected `fix_apply_batch`); `invalid_choice`, `not_in_catalog` (rejected `fix_preview_batch`) | Let me look again. | (the step re-previews on Try again) | Try again · Do these later |
 
 The `command_failed` row is shown only when the union recheck confirms every item still fails (above); a second `command_failed` in a row on the same step routes every item as failed (pane to show step, else left alone) instead of offering a third try. "Do these later" snoozes every rule in the batch.
@@ -187,7 +187,7 @@ Failure copy, by outcome:
 "Show me where" calls `openSettingsPane(pane)` and `startWatch(ruleId, { sections: step.watch, everyMs: step.watchEvery })`, and for 001 and 010 adds the rule to `memory.pendingRestart`. The screen becomes:
 
 > **I've opened the right page.**
-> Click "Turn On" next to FileVault. Write down the recovery key it shows you. Your Mac may restart.
+> Click "Turn On" next to FileVault and write down the recovery key. Your Mac may restart.
 > ⟳ I'll notice when it changes.
 > I'll do it later
 
@@ -259,7 +259,7 @@ Partial:
 > For a technical person: 1 thing
 > I couldn't check 1 area.
 
-Each line appears only when its count is non-zero; every rule name is its `guided.headline` and a text button into that finding's Details. The end screen has no primary button; the title strip's "Details" is the way out, and "Check again" is a text link that starts a new paced scan (it is a rescan, which is free; the v0.2 manual "Check again" recheck stays paid).
+Each line appears only when its count is non-zero; every rule name is its `guided.headline` and a text button into that finding's Details. The end screen has no primary button; the sidebar is the way out, and "Check again" is a text link that starts a new paced scan (it is a rescan, which is free; the v0.2 manual "Check again" recheck stays paid).
 
 Nothing to do, straight from the check-up:
 
@@ -272,9 +272,9 @@ With unreadable areas: a third line, "I couldn't check 2 areas." with a Details 
 
 Routes (`apps/desktop/src/app/router.ts`) gain `{ name: "guided" }`. `HOME` is chosen at boot in `App.tsx`: `guided` when `settings.guided.home` is true (the default), else `overview`. The expert routes `overview`, `findings`, `finding`, `ask` and `settings` are unchanged.
 
-**Guided shell.** The sidebar is not rendered. The 52 px title strip keeps `data-tauri-drag-region` and the traffic lights at (18, 18); the brand row sits to their right; on the right of the strip two text controls: "Details" (navigates to `overview`) and a gear icon button (Settings). The content column is centred, 560 px max width, 72 px top padding. The guided controller lives in the app context (`useGuided` is called next to `useScan` in `App.tsx`), so leaving to read a finding and coming back lands on the same step, a batch in flight keeps running, and a watcher keeps polling. "Details" stays enabled while a batch or a watcher runs; the v0.2 machine already owns that state.
+**Guided shell.** The same 220 px sidebar as the expert shell is rendered once onboarded (DESIGN-ITERATION-5 section 7: Check-up, Chat, Overview, All checks; Settings and the licence pill at the foot). The 52 px title strip keeps `data-tauri-drag-region` and the traffic lights at (18, 18); the brand row sits to their right, then "‹ Back" (`button.toolbar-back`, `aria-label` "Back to {label}" from `BACK_LABELS`) when `router.canGoBack`, then the optional title; no right-hand control. The content column is centred in the area right of the sidebar, 560 px max width, 72 px top padding. The guided controller lives in the app context (`useGuided` is called next to `useScan` in `App.tsx`), so leaving to read a finding and coming back lands on the same step, a batch in flight keeps running, and a watcher keeps polling. The sidebar stays live while a batch or a watcher runs and goes inert during a scan; the v0.2 machine already owns that state.
 
-**Expert shell.** The v0.2 sidebar plus a new first row, "Check-up" (`ShieldCheck`), which navigates to `guided`. When the guided home is on, every expert screen's toolbar shows "‹ Check-up" on the left (the finding screen keeps "‹ Findings" and reaches Check-up through the sidebar row). Opening a finding from Overview and fixing it there is visible to the guide because the plan is a pure function of the report: the step disappears on return and the total shrinks only when the person was not past it; a step the person has passed stays counted as done.
+**Expert shell.** The v0.2 sidebar plus a new first row, "Check-up" (`ShieldCheck`), which navigates to `guided`. No toolbar "‹ Check-up": the row is the way to the walk, and a finding's Back is the strip's, named after the screen it was opened from. Opening a finding from Overview and fixing it there is visible to the guide because the plan is a pure function of the report: the step disappears on return and the total shrinks only when the person was not past it; a step the person has passed stays counted as done.
 
 **Settings** for this persona, in order:
 
@@ -373,30 +373,19 @@ pub fn prompt_for_batch(count: usize) -> String;
 **Apply, three phases.**
 
 1. Preconditions are re-checked for every item before the dialog, as `run::apply` does today. An item that fails now is reported `Failed` with `precondition_changed` and left out of the script.
-2. One `osascript` for every admin item. Each item is a block:
-
-```rust
-pub fn item_block(index: usize, lines: &[String]) -> String {
-    // `lines` are privileged::shell_line(j, tokens, tolerate) for the item's steps, so quoting,
-    // the tolerated exit and the `exit 1N` step markers are the tested v0.2 ones.
-    let silenced = lines.iter().map(|l| format!("{{ {l}; }} >/dev/null 2>&1")).collect::<Vec<_>>().join("; ");
-    format!("( {silenced} ); echo R {index} $?")
-}
-```
-
-   The group `{ cmd || test $? -eq 3 || exit 11; } >/dev/null 2>&1` puts the redirect on the whole group, so the command's own output never reaches stdout, while `exit 1N` still leaves the subshell with the step's marker and the later steps of that item do not run. The subshell's status becomes the item's code: 0 is `Done`; a code in `MARKER_BASE..MARKER_BASE + 10` is `Failed` with `step: Some(code - MARKER_BASE)`; any other code is `Failed` with `step: None`. The blocks are joined with `; ` and the script ends with `exit 0`, so `do shell script` returns stdout as its result instead of raising. `admin_source` gains a `without altering line endings` variant for batches; the parser accepts CR, LF and CRLF anyway because the line-ending behaviour is on the real-Mac list. The prompt is `prompt_for_batch(n)`. The child's timeout is `batch_timeout(n)`. `classify(stderr, status)` runs first, unchanged: `cancelled`, `wrong_password` and `timeout` become `BatchOutcome.error` with every item `NotRun`, and the user-level phase does not run, so "Nothing was changed" is true. The marker range in `classify` is untouched because the batch script never exits with a marker.
-3. User-level items run through `run_user`, one `BatchItemOutcome` each, after a successful admin phase or when there were no admin items. A `fix_cancel` here marks the remaining items `NotRun`.
+2. One `AuthorizationRef` for every admin item, one launch per step with the absolute path and argv, `STEP_TIMEOUT` 15 s per step after the dialog (`fix/admin_authorization.rs`, reached through the `AdminBackend` trait in `fix/admin.rs`). An item is `Done` when every launch returned and its pipe reached EOF, `Failed` with the step index when a launch failed or a tool held its pipe past the budget, `NotRun` after a cancel or timeout. `classify_status`: -60006 `cancelled`, anything else `command_failed`. The prompt is `prompt_for_batch(n)`. A `cancelled`, `timeout` or `busy` report becomes `BatchOutcome.error` with the items not reached `NotRun`, and the user-level phase does not run; when nothing launched, "Nothing was changed" is true. The osascript script (`item_block`, `R` markers, `batch_timeout(n)`) survives only in `fix/admin_osascript.rs` behind the `admin-osascript` feature.
+3. User-level items run through `run_user`, one `BatchItemOutcome` each, after an admin phase without an error or when there were no admin items. A `fix_cancel` here marks the remaining items `NotRun`.
 
 The recheck is the frontend's: one `reread` over the union `recheck`, then `rulePasses` per item.
 
-**Status events.** `FixStatus` gains `item: Option<usize>` with `#[serde(skip_serializing_if = "Option::is_none")]`, so the single-fix payload is byte-identical to v0.2. A batch emits `waiting_for_password` (step 1 of 1) before the osascript child and `running` with `item: Some(i)` before each user-level item. Nothing is emitted during the script.
+**Status events.** `FixStatus` gains `item: Option<usize>` with `#[serde(skip_serializing_if = "Option::is_none")]`, so the single-fix payload is byte-identical to v0.2. A batch emits `waiting_for_password` (step 1 of 1) before the dialog and `running` with `item: Some(i)` before each user-level item. Nothing is emitted during the admin phase.
 
 ### Tauri commands (`commands.rs`)
 
 ```
 fix_preview_batch(rules: Vec<String>) -> BatchPlanWire     rejects with invalid_choice, not_in_catalog; stores for 5 min
 fix_apply_batch(plan: String) -> BatchOutcome               rejects plan_expired, busy; the run resolves, even on cancel
-fix_cancel(plan)                                             unchanged; works on a batch id, kills the current child
+fix_cancel(plan)                                             unchanged; works on a batch id, stops the next admin launch; kills a user-level child
 ```
 
 `PlanStore` stores `enum Stored { Single(Plan), Batch(BatchPlan) }` in its one map. `insert(plan: Plan) -> FixPlan` wraps as `Stored::Single` and keeps its signature; `insert_batch(plan: BatchPlan) -> BatchPlanWire` is new. `start(id) -> Result<(Stored, Arc<Running>), FixError>` returns the enum, and `fix_apply` rejects a `Stored::Batch` with `plan_expired` as `fix_apply_batch` rejects a `Stored::Single`, so a batch id can never run through the single path or the reverse. The one `Running` slot is unchanged, so a batch and a single fix report `busy` to each other. `fix_preview` and `fix_apply` are untouched and keep serving the expert screens and the single guided step.
@@ -461,7 +450,7 @@ The `single` variant is the v0.2 shape plus the tag; the phases keep their names
 
 ### Safety argument
 
-Nothing new can run. The webview sends rule ids, as it does today, now in a list; every item is bound by the same `run::preview` as a single fix; `batchable` excludes every row that takes a path or a secret, so no `FixChoice` payload and no passphrase exist on the batch path. The script is assembled from the same `sh_quote`, `shell_line` and `admin_source`; the only new text is `( { … } >/dev/null 2>&1; … ); echo R i $?` and the final `exit 0`, where `i` is an integer Rust formats itself. Still one `osascript`, one dialog, the script over stdin, the prompt stating the count. The only new input Rust reads is the script's stdout, which the redirects reduce to marker lines and which is parsed with an anchored regex; a stray line cannot select or alter a command, only misreport an item, and a misreport is corrected by the recheck. The batch id is random, expires in five minutes, runs once. The LLM is not in the loop. Developer mode shows the lines and markers and never edits them.
+Nothing new can run. The webview sends rule ids, as it does today, now in a list; every item is bound by the same `run::preview` as a single fix; `batchable` excludes every row that takes a path or a secret, so no `FixChoice` payload and no passphrase exist on the batch path. The admin items go to the same `AdminBackend` as a single fix: one `AuthorizationRef`, one dialog with the prompt stating the count, one launch per catalogue step with the absolute path and literal argv, no shell. Rust reads nothing back from the tools; the bytes on each pipe are discarded, so a tool's output cannot select, alter or misreport anything, and the recheck is the verdict. The batch id is random, expires in five minutes, runs once. The LLM is not in the loop. Developer mode shows the lines and markers and never edits them.
 
 ## 4. Autopilot rules
 
@@ -499,7 +488,7 @@ Only rule ids and dates. No rule text, paths or evidence. The last report keeps 
 
 Tokens added to `apps/desktop/src/styles/tokens.css`, used only under `.guided`: `--text-guided-title: 600 26px/1.2 var(--font)`, `--text-guided-body: 400 17px/1.5 var(--font)`, `--text-guided-list: 400 16px/1.45 var(--font)`, `--text-guided-meta: 500 14px/1.3 var(--font)`. The expert screens keep the v0.2 scale.
 
-- Layout: one centred column, 560 px max width, 72 px top padding under the 52 px title strip. The progress line sits above the headline at `--text-guided-meta` in `--fg-secondary`, with a 3 px bar under it filling `done / of` in `--accent` (`role="progressbar"`, `aria-valuetext="Step 2 of 7"`).
+- Layout: one column centred in the area right of the 220 px sidebar, 560 px max width, 72 px top padding under the 52 px title strip. The progress line sits above the headline at `--text-guided-meta` in `--fg-secondary`, with a 3 px bar under it filling `done / of` in `--accent` (`role="progressbar"`, `aria-valuetext="Step 2 of 7"`).
 - One primary button per screen, 44 px tall, `--text-guided-body` weight 600, full `--accent`, at most 320 px wide, left-aligned under the body, at most 28 characters. The secondary action is one text link at `--text-guided-meta` in `--fg-secondary` under the button, a `button` element, never a second button. Destructive verbs do not exist in the guide.
 - Lists (batch before and after, the plan list, the end screen) are `role="list"` rows at `--text-guided-list` with a 20 px icon slot (`LoaderCircle`, `CircleCheck` in `--success-fg`, `CircleX` in `--fg-secondary`); the state is also in the text ("did not change"), never colour alone.
 - Motion: a step change crossfades over `--motion-base`. The done tick draws in over 240 ms, the headline swaps to the done line, and auto-advance fires 1400 ms after the tick starts. Auto-advance pauses while the window is unfocused and resumes on focus. A "Next" link is always under the done line, so nobody waits on a timer. Reduced motion: no fade, no stroke animation, the tick appears at once, auto-advance after 1800 ms.
@@ -548,7 +537,7 @@ A catalog test asserts every rule has all five; the length caps; `headline` has 
 | 015 | The Guest account is on | Anyone can use your Mac without a password. | Turn it off | Done. The Guest account is off. | null |
 | 016 | Your Mac logs in without a password | Anyone who turns it on is straight in. | Turn it off | Done. Your Mac asks for a password at start. | null |
 | 017 | Your Mac allows short passwords | A longer password is much harder to guess. | Details | Done. Long passwords are required. | null |
-| 018 | A program lets other computers reach it | Other computers can reach that program, which you may not want. | Show me where | Done. Nothing is waiting for connections. | Click "Options" and turn on "Block all incoming connections", or quit the program. |
+| 018 | A program lets other computers reach it | Other computers can reach that program, which you may not want. | Show me where | Done. Nothing is waiting for connections. | Turn on "Block all incoming connections" under Options, or quit the program in Details. |
 | 019 | Other computers can log in to your Mac | Remote Login lets someone with your password use your Mac from elsewhere. | Turn it off | Done. Remote Login is off. | null |
 | 020 | Others can see your screen over the network | Screen Sharing lets someone watch and control your Mac. | Turn it off | Done. Screen Sharing is off. | null |
 | 021 | Your Mac can be controlled from elsewhere | Remote Management hands your whole Mac to whoever has the key. | Turn it off | Done. Remote Management is off. | null |
@@ -713,8 +702,8 @@ Assertions: exactly one `.button-primary` and at most one `.guided-link` on ever
 **Rust (`cargo test`).**
 
 - `batchable` over `FIX_CATALOG` equals the 14-rule set and is false for 022 and 029; the contract test reads `batchable` from `fix-catalog.json`.
-- `item_block` for 019 contains two silenced groups, one `test $? -eq 3`, `exit 10` and `exit 11`, and ends with `echo R 3 $?`; the full script for a four-item plan round-trips through `/bin/sh -c` with `echo` and `false` as the programs and yields four `R` lines in order with codes 0, 0, 11, 0, and the failing item's second step does not run; the script exits 0.
-- `parse_markers` on LF, CR, CRLF, interleaved junk, a missing item, an out-of-range index, and a forged `R` line (the later line wins, documented).
+- The authorization backend (`fix/tests_admin.rs`, an unprivileged launcher, no dialog): three steps run in order; two plans create and destroy two sessions; a failed launch names its step and the next item still runs; a cancel between launches stops the next launch with `cancelled`; a tool holding its pipe fails its item and the batch goes on; a refused dialog launches nothing; an unanswered dialog is `timeout`, a second plan meanwhile is `busy`, and the late answer runs nothing; a crashed worker is `command_failed` with the session destroyed; `classify_status`; `check_step` refuses `/bin/sh`, `/usr/bin/osascript` and NUL. The batch engine over a scripted `FakeAdmin` (`tests_batch.rs`): the admin items reach the backend in order after one `waiting_for_password`; `Done`, `Failed(step)`, `NotRun` map to item statuses; an error skips the user-level phase; the single path maps its one item.
+- The osascript fallback keeps its tests under `cargo test`: `item_block` for 019, the four-item script through `/bin/sh -c`, `parse_markers` on LF, CR, CRLF, interleaved junk, a missing item, an out-of-range index, and a forged `R` line.
 - `batch_timeout(17)` is 375 s; `prompt_for_batch(3)` is the fixed sentence.
 - `preview_batch` rejects a duplicate, a non-batchable rule and an all-excluded list with `invalid_choice`, an unknown rule with `not_in_catalog`, and puts a `precondition_changed` item in `excluded` (the precondition stubbed under `cfg(test)`).
 - `PlanStore` refuses a single apply while a batch runs and vice versa; `start` on a batch id returns `Stored::Batch` and `fix_apply` rejects it with `plan_expired`; a batch id expires; a batch id runs once.
@@ -728,7 +717,7 @@ Assertions: exactly one `.button-primary` and at most one `.guided-link` on ever
 
 **Playwright.** The shot list and assertions in section 7.
 
-**Only on a real Mac.** The batch script under `do shell script with administrator privileges`: whether `without altering line endings` is honoured, whether the `R` lines come back in order when every command is silenced, and the exact stderr for cancel and wrong password on a multi-line script (expected unchanged from v0.2, not proven). Each admin fix inside a batch, including `launchctl bootout` exit 3 as root. `fix_cancel` during the dialog on a batch, confirming nothing ran. The FileVault watcher: whether `fdesetup status` reads On before encryption finishes, and whether turning FileVault on from Settings asks for a logout on macOS 27 (unknown; the step copy says "may restart"). The pending-update restart and `pendingRestart` clearing on the next launch. The 10 min cap with System Settings still open. The Full Disk Access "Quit & Reopen" path landing back in the guide with `talos.continue` written at open time. VoiceOver reading of the status region and the auto-advance announcement. The unsigned-build socket table still makes 019 to 022 rechecks `unreadable` under `tauri dev`, so a batch holding them shows the "could not check it" row on a dev build; the pass state needs a signed build.
+**Only on a real Mac.** The authorization backend's real-Mac list is in `docs/DESIGN-ADMIN-DIALOG.md` section 11: the dialog wording, one admin fix and one batch end to end with the recheck, `fix_cancel` during the dialog, the 120 s timeout, zombie children, the root tool's environment, and the pipe EOF timing of 019, 020, 021 and 034. The FileVault watcher: whether `fdesetup status` reads On before encryption finishes, and whether turning FileVault on from Settings asks for a logout on macOS 27 (unknown; the step copy says "may restart"). The pending-update restart and `pendingRestart` clearing on the next launch. The 10 min cap with System Settings still open. The Full Disk Access "Quit & Reopen" path landing back in the guide with `talos.continue` written at open time. VoiceOver reading of the status region and the auto-advance announcement. The unsigned-build socket table still makes 019 to 022 rechecks `unreadable` under `tauri dev`, so a batch holding them shows the "could not check it" row on a dev build; the pass state needs a signed build.
 
 ## 9. Out of scope
 

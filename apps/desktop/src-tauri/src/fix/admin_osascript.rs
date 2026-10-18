@@ -161,12 +161,27 @@ fn run_osascript(
     Ok(done)
 }
 
+/// The source `run` hands to osascript: one item takes the plain script, more take the marker script.
+pub fn job_source(items: &[AdminItem], prompt: &str) -> String {
+    match items {
+        [item] => admin_source(&item_lines(item), prompt),
+        items => {
+            let blocks: Vec<String> = items
+                .iter()
+                .enumerate()
+                .map(|(i, item)| item_block(i, &item_lines(item)))
+                .collect();
+            admin_source_batch(&batch_script(&blocks), prompt)
+        }
+    }
+}
+
 /// One osascript for a whole plan or batch; the shell markers name the failing step.
 pub struct OsascriptBackend;
 
 impl OsascriptBackend {
     fn run_single(&self, item: &AdminItem, prompt: &str, running: &Arc<Running>) -> AdminReport {
-        let source = admin_source(&item_lines(item), prompt);
+        let source = job_source(std::slice::from_ref(item), prompt);
         match run_osascript(&source, ADMIN_TIMEOUT, running) {
             Ok(_) => AdminReport {
                 items: vec![AdminItemResult::Done],
@@ -181,13 +196,7 @@ impl OsascriptBackend {
     }
 
     fn run_batch(&self, items: &[AdminItem], prompt: &str, running: &Arc<Running>) -> AdminReport {
-        let blocks: Vec<String> = items
-            .iter()
-            .enumerate()
-            .map(|(i, item)| item_block(i, &item_lines(item)))
-            .collect();
-        let script = batch_script(&blocks);
-        let source = admin_source_batch(&script, prompt);
+        let source = job_source(items, prompt);
         match run_osascript(&source, batch_timeout(items.len()), running) {
             Ok(done) => AdminReport {
                 items: parse_markers(&done.stdout, items.len())
@@ -208,9 +217,9 @@ impl AdminBackend for OsascriptBackend {
                 items: Vec::new(),
                 error: None,
             },
+            // A batch of one item needs no markers, so it takes the single-plan script on purpose.
             [item] => self.run_single(item, job.prompt, running),
             items => self.run_batch(items, job.prompt, running),
         }
     }
 }
-
