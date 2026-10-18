@@ -12,7 +12,7 @@ import { CONNECT_BUSY_ATTEMPTS, CONNECT_BUSY_RETRY_MS, CONNECT_POLL_MS, CONNECT_
 import { useAiConnect } from "./useAiConnect";
 
 const NOW = "2026-10-16T12:00:00.000Z";
-const GUIDED: Route = { name: "guided" };
+const GUIDED: Route = { name: "home" };
 
 interface FakePort extends AiConnectPort {
   polls: ConnectPoll[];
@@ -560,8 +560,8 @@ describe("useAiConnect sign-in", () => {
   it("signInAgain opens the connect route, keeps the explain target and starts the current provider", async () => {
     const h = harness({ name: "overview" }, { availability: "needs_sign_in", provider: "claude_plan" });
     h.port.polls = [{ stage: "signing_in" }];
-    act(() => h.result.current.connect.signInAgain({ name: "guided" }, { explainRuleId: "TL-MAC-001" }));
-    expect(h.router.navigate).toHaveBeenCalledWith({ name: "connect", returnTo: { name: "guided" } });
+    act(() => h.result.current.connect.signInAgain({ name: "home" }, { explainRuleId: "TL-MAC-001" }));
+    expect(h.router.navigate).toHaveBeenCalledWith({ name: "connect", returnTo: { name: "home" } });
     expect(h.result.current.connect.resumeExplain).toBe("TL-MAC-001");
     await tick(0);
     expect(h.port.start).toHaveBeenCalledWith("claude_plan");

@@ -11,7 +11,7 @@ import { NO_DISCONNECT_KINDS, choiceFor, detailsItemFor, isGatedKind, stagesFor,
 
 afterEach(cleanup);
 
-const GUIDED: Route = { name: "guided" };
+const GUIDED: Route = { name: "home" };
 
 const ITEM: WatchItem = {
   signalId: "sig.persistence_new",

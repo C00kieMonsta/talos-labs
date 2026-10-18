@@ -1,6 +1,7 @@
 import { buildGuidedPlan } from "@talos/core";
 import { useApp } from "../app/context";
 import type { Route } from "../app/router";
+import { HOME } from "../app/router";
 import { GuidedModelBlock } from "../components/GuidedModelBlock";
 import { useBrief } from "../scan/useBrief";
 import { useFishyController } from "../guided/fishy/controller";
@@ -24,7 +25,7 @@ export function WeekScreen({ returnTo }: { returnTo: Route }) {
   const model = daily.kind === "ready" && daily.key === doc.todayKey && daily.value.summary !== null ? <GuidedModelBlock className="daily-brief" text={daily.value.summary} provider={daily.provider} /> : undefined;
   const onShowMe = (kind: "act" | "look") => {
     if (kind === "act") fishy.open({ name: "week", returnTo }, "noticed");
-    else router.navigate({ name: "guided" });
+    else router.navigate(HOME);
   };
   return (
     <GuidedShell inactive={false} title={DAILY.week}>

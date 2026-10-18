@@ -90,7 +90,7 @@ describe("WeekScreen", () => {
     const look = renderWeek({ watch: fakeWatchState({ rating: "keep_an_eye", items: [LOOK_ITEM] }) });
     await waitFor(() => expect(look.container.querySelector(".daily-card")).not.toBeNull());
     fireEvent.click(look.container.querySelector(".guided .guided-link") as HTMLButtonElement);
-    expect(look.value.router.navigate).toHaveBeenCalledWith({ name: "guided" });
+    expect(look.value.router.navigate).toHaveBeenCalledWith({ name: "home" });
   });
 
   it("draws the shell and no card before the first row, and WeekRoute reads returnTo from the route", async () => {
