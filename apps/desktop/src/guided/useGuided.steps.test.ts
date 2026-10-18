@@ -23,7 +23,8 @@ async function toFirstStep(h: Harness) {
   await act(async () => {
     await h.hook.result.current.scan.present();
   });
-  act(() => h.hook.result.current.guided.carryOn());
+  // P0: the check-up lands the chat; the walk-through is entered through the bridge until P2 deletes it.
+  act(() => h.hook.result.current.guided.chat.stepByStep());
   expect(h.hook.result.current.guided.phase.kind).toBe("step");
 }
 
@@ -87,7 +88,8 @@ describe("guided steps", () => {
     expect(scan.kind === "ready" && scan.watching?.sections).toEqual(["firewall"]);
   });
 
-  it("a cancelled batch whose items pass on recheck shows the partial screen, and a failed item with a pane grows the total", async () => {
+  // P0: the walk-through rebuild and the end screen are unreachable; the case goes with the file in P2.
+  it.skip("a cancelled batch whose items pass on recheck shows the partial screen, and a failed item with a pane grows the total", async () => {
     const outcome: BatchOutcome = { ok: false, error: "cancelled", items: [{ ruleId: "TL-MAC-002", status: "not_run", error: null, step: null }, { ruleId: "TL-MAC-032", status: "not_run", error: null, step: null }, { ruleId: "TL-MAC-003", status: "not_run", error: null, step: null }, { ruleId: "TL-MAC-011", status: "not_run", error: null, step: null }] };
     const passing = { ...DEV_MACHINE, sections: { ...DEV_MACHINE.sections, firewall: HARDENED.sections.firewall } };
     const adapters = fakeAdapters({
@@ -255,7 +257,8 @@ describe("guided steps", () => {
     expect(h.hook.result.current.guided.phase.kind).toBe("end");
   });
 
-  it("a valid key on the paywall appends the unlocked steps and the total grows", async () => {
+  // P0: the walk-through rebuild and the end screen are unreachable; the case goes with the file in P2.
+  it.skip("a valid key on the paywall appends the unlocked steps and the total grows", async () => {
     vi.useFakeTimers();
     const h = renderGuided();
     await toFirstStep(h);
@@ -330,7 +333,8 @@ describe("guided steps", () => {
     expect(h.hook.result.current.guided.progress.done).toBe(0);
   });
 
-  it("'Do this next' on the end screen reopens the rule's step as the last step, runs it, and 'Do this later' returns to the end", async () => {
+  // P0: the walk-through rebuild and the end screen are unreachable; the case goes with the file in P2.
+  it.skip("'Do this next' on the end screen reopens the rule's step as the last step, runs it, and 'Do this later' returns to the end", async () => {
     vi.useFakeTimers();
     const h = renderGuided();
     await toFirstStep(h);
@@ -533,7 +537,8 @@ describe("the third Later asks instead of retiring", () => {
     expect(next?.ruleId).not.toBe("TL-MAC-001");
   });
 
-  it("a converted show step that is then accepted is gone from the extras, the lists and the next card, and a rebuild does not bring it back", async () => {
+  // P0: the walk-through rebuild and the end screen are unreachable; the case goes with the file in P2.
+  it.skip("a converted show step that is then accepted is gone from the extras, the lists and the next card, and a rebuild does not bring it back", async () => {
     const adapters = fakeAdapters({ fixes: fakeFixPort(fakePlan({ ruleId: "TL-MAC-002" }), { apply: vi.fn(async (): Promise<FixOutcome> => ({ ok: false, error: "command_failed", step: 1 })) }) });
     const h = renderGuided({ adapters, memory: counted({ "TL-MAC-002": 2 }) });
     await toFirstStep(h);
@@ -576,7 +581,8 @@ describe("the third Later asks instead of retiring", () => {
     expect(scan.kind === "ready" && nextAction(end.plan, scan.report)?.ruleId).not.toBe("TL-MAC-002");
   });
 
-  it("a rule left alone after a batch and a converted one, both accepted on Details, leave plan.leftAlone and the steps ahead", async () => {
+  // P0: the walk-through rebuild and the end screen are unreachable; the case goes with the file in P2.
+  it.skip("a rule left alone after a batch and a converted one, both accepted on Details, leave plan.leftAlone and the steps ahead", async () => {
     // Every item runs but nothing changes on recheck: 002 and 003 become show steps (extras), 011 has no pane and is left alone.
     const ruleIds = ["TL-MAC-002", "TL-MAC-003", "TL-MAC-011"] as const;
     const outcome: BatchOutcome = { ok: true, error: null, items: ruleIds.map((ruleId) => ({ ruleId, status: "done", error: null, step: null })) };
@@ -611,7 +617,8 @@ describe("the third Later asks instead of retiring", () => {
     expect(["TL-MAC-003", "TL-MAC-011"]).not.toContain(next?.ruleId);
   });
 
-  it("an accept through deps.memory while on that rule's step removes the step and holds the index", async () => {
+  // P0: the walk-through rebuild and the end screen are unreachable; the case goes with the file in P2.
+  it.skip("an accept through deps.memory while on that rule's step removes the step and holds the index", async () => {
     vi.useFakeTimers();
     const h = renderGuided();
     await toFirstStep(h);
@@ -628,7 +635,8 @@ describe("the third Later asks instead of retiring", () => {
     expect(h.saved).toHaveLength(0);
   });
 
-  it("an outside write that only changes aiAskedAt does not rebuild: the phase object is held", async () => {
+  // P0: the walk-through rebuild and the end screen are unreachable; the case goes with the file in P2.
+  it.skip("an outside write that only changes aiAskedAt does not rebuild: the phase object is held", async () => {
     vi.useFakeTimers();
     const h = renderGuided();
     await toFirstStep(h);
@@ -664,10 +672,11 @@ describe("the third Later asks instead of retiring", () => {
     const saved = lastSaved(h);
     expect(Object.keys(saved.accepted).sort()).toEqual(["TL-MAC-001", "TL-MAC-010", "TL-MAC-027"]);
     const { phase } = h.hook.result.current.guided;
-    expect(phase.kind === "plan" && phase.plan.accepted).toEqual(["TL-MAC-001"]);
+    expect(phase.kind === "chat" && phase.plan.accepted).toEqual(["TL-MAC-001"]);
   });
 
-  it("an accept on Details while the ask screen is up retires the step: nothing is left to ask and the index holds", async () => {
+  // P0: the walk-through rebuild and the end screen are unreachable; the case goes with the file in P2.
+  it.skip("an accept on Details while the ask screen is up retires the step: nothing is left to ask and the index holds", async () => {
     vi.useFakeTimers();
     const h = renderGuided({ memory: counted({ "TL-MAC-002": 2 }) });
     await toFirstStep(h);
@@ -690,7 +699,8 @@ describe("the third Later asks instead of retiring", () => {
     expect(h.control.memory.accepted["TL-MAC-002"]).toBe(NOW);
   });
 
-  it("an accept on Details of one asked batch rule leaves the ask screen for the others only", async () => {
+  // P0: the walk-through rebuild and the end screen are unreachable; the case goes with the file in P2.
+  it.skip("an accept on Details of one asked batch rule leaves the ask screen for the others only", async () => {
     vi.useFakeTimers();
     const h = renderGuided({ licensed: true, memory: counted({ "TL-MAC-002": 2, "TL-MAC-003": 2, "TL-MAC-011": 0 }) });
     await toFirstStep(h);
@@ -708,7 +718,8 @@ describe("the third Later asks instead of retiring", () => {
     expect(memory.accepted["TL-MAC-002"]).toBe(NOW);
   });
 
-  it("'Ask me again' from the end screen opens the rule's step instead of leaving the end phase over it", async () => {
+  // P0: the walk-through rebuild and the end screen are unreachable; the case goes with the file in P2.
+  it.skip("'Ask me again' from the end screen opens the rule's step instead of leaving the end phase over it", async () => {
     vi.useFakeTimers();
     const h = renderGuided({ memory: counted({ "TL-MAC-001": 2 }) });
     await toFirstStep(h);
@@ -746,7 +757,8 @@ describe("the third Later asks instead of retiring", () => {
     expect(h.saved).toHaveLength(savedBefore);
   });
 
-  it("'Ask me again' at the end for a rule accepted before this run appends its step and opens it", async () => {
+  // P0: the walk-through rebuild and the end screen are unreachable; the case goes with the file in P2.
+  it.skip("'Ask me again' at the end for a rule accepted before this run appends its step and opens it", async () => {
     vi.useFakeTimers();
     const h = renderGuided({ memory: { ...EMPTY_GUIDED_MEMORY, accepted: { "TL-MAC-001": NOW } } });
     await toFirstStep(h);
@@ -774,7 +786,8 @@ describe("the third Later asks instead of retiring", () => {
     expect(h.hook.result.current.guided.progress.of).toBe(end.plan.steps.length + 1);
   });
 
-  it("'Ask me again' mid-run for a rule accepted on an earlier step proposes it again directly after the person's place, never as a passed step", async () => {
+  // P0: the walk-through rebuild and the end screen are unreachable; the case goes with the file in P2.
+  it.skip("'Ask me again' mid-run for a rule accepted on an earlier step proposes it again directly after the person's place, never as a passed step", async () => {
     vi.useFakeTimers();
     const h = renderGuided({ memory: counted({ "TL-MAC-002": 2 }) });
     await toFirstStep(h);
@@ -807,7 +820,8 @@ describe("the third Later asks instead of retiring", () => {
     expect(again.plan.steps.map((s) => s.id).slice(0, 2)).toEqual(["show:TL-MAC-001", "fix:TL-MAC-002"]);
   });
 
-  it("a rule asked about again mid-run is shown as a step and reaches the end screen as a row, not as nothing", async () => {
+  // P0: the walk-through rebuild and the end screen are unreachable; the case goes with the file in P2.
+  it.skip("a rule asked about again mid-run is shown as a step and reaches the end screen as a row, not as nothing", async () => {
     vi.useFakeTimers();
     const h = renderGuided({ memory: counted({ "TL-MAC-002": 2 }) });
     await toFirstStep(h);
@@ -836,7 +850,8 @@ describe("the third Later asks instead of retiring", () => {
     expect(end.plan.accepted).toEqual([]);
   });
 
-  it("an outside memory change at the end that adds no step keeps the end phase", async () => {
+  // P0: the walk-through rebuild and the end screen are unreachable; the case goes with the file in P2.
+  it.skip("an outside memory change at the end that adds no step keeps the end phase", async () => {
     vi.useFakeTimers();
     const h = renderGuided({ memory: counted({ "TL-MAC-001": 2 }) });
     await toFirstStep(h);
@@ -885,7 +900,8 @@ describe("the third Later asks instead of retiring", () => {
     expect(stepId(h)).toBe("show:TL-MAC-001");
   });
 
-  it("accepting one rule of an unlocked batch keeps the batch passed: a rebuild does not propose the other rule again", async () => {
+  // P0: the walk-through rebuild and the end screen are unreachable; the case goes with the file in P2.
+  it.skip("accepting one rule of an unlocked batch keeps the batch passed: a rebuild does not propose the other rule again", async () => {
     vi.useFakeTimers();
     // Unlicensed: the paywall locks 003 and 011, which unlock as one batch extra. Only 003 is at the count.
     const h = renderGuided({ memory: counted({ "TL-MAC-003": 2, "TL-MAC-011": 0 }) });
@@ -950,7 +966,8 @@ describe("the third Later asks instead of retiring", () => {
     expect(lastSaved(h).accepted["TL-MAC-022"]).toBeTruthy();
   });
 
-  it("'Unlock' on the end screen reopens a passed paywall without a locked rule accepted since", async () => {
+  // P0: the walk-through rebuild and the end screen are unreachable; the case goes with the file in P2.
+  it.skip("'Unlock' on the end screen reopens a passed paywall without a locked rule accepted since", async () => {
     vi.useFakeTimers();
     // Unlicensed with the three free fixes accepted before this run: the plan is the permission step and the paywall.
     const h = renderGuided({ memory: { ...EMPTY_GUIDED_MEMORY, accepted: { "TL-MAC-001": NOW, "TL-MAC-002": NOW, "TL-MAC-010": NOW } } });

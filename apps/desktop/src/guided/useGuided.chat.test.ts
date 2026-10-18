@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, waitFor } from "@testing-library/react";
-import type { BatchOutcome, FixOutcome, GuidedMemory } from "@talos/core";
+import type { BatchOutcome, FixOutcome } from "@talos/core";
 import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, HARDENED } from "@talos/core";
 import { fakeAdapters, fakeBatchPlan, fakeFixPort, fakePlan, fakeSystemState } from "../app/testing";
 import { DEFAULT_SETTINGS } from "../settings";
@@ -15,7 +15,6 @@ afterEach(() => {
   resetLaunchGuard();
 });
 
-const CHATGPT_RECENT: GuidedMemory = { ...EMPTY_GUIDED_MEMORY, aiLastAvailable: { provider: "chatgpt", at: new Date().toISOString() } };
 const CHAT_SETTINGS: Partial<AppSettings> = { explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } };
 
 async function scanToReady(hook: ReturnType<typeof renderGuided>["hook"]) {
@@ -28,13 +27,59 @@ async function scanToReady(hook: ReturnType<typeof renderGuided>["hook"]) {
 }
 
 async function renderChat(options: HarnessOptions = {}) {
-  const h = renderGuided({ memory: CHATGPT_RECENT, settings: CHAT_SETTINGS, ...options });
+  const h = renderGuided({ settings: CHAT_SETTINGS, ...options });
   await scanToReady(h.hook);
   return h;
 }
 
+/* P0 (DESIGN-SIMPLE section 1): the chat is the home for everyone; the phase before it is first_run or scanning. */
+describe("the home's phases", () => {
+  it("starts on first_run before onboarding and on scanning after it", () => {
+    const fresh = renderGuided({ settings: { onboarded: false } });
+    expect(fresh.hook.result.current.guided.phase.kind).toBe("first_run");
+    cleanup();
+    const onboarded = renderGuided({ settings: { onboarded: true } });
+    expect(onboarded.hook.result.current.guided.phase.kind).toBe("scanning");
+  });
+
+  it("start() from first_run, stopped and failed sets scanning and starts the scan", async () => {
+    const fresh = renderGuided({ settings: { onboarded: false } });
+    await act(async () => fresh.hook.result.current.guided.start());
+    expect(fresh.hook.result.current.scan.scan.kind).not.toBe("idle");
+    expect(fresh.adapters.systemState.collect).toHaveBeenCalledTimes(1);
+    cleanup();
+    for (const error of ["cancelled", "collector_crashed"] as const) {
+      let calls = 0;
+      const adapters = fakeAdapters({
+        systemState: fakeSystemState(DEV_MACHINE, {
+          collect: vi.fn(async () => {
+            calls += 1;
+            if (calls === 1) throw Object.assign(new Error(error), { kind: error });
+            return DEV_MACHINE;
+          }),
+        }),
+      });
+      const h = renderGuided({ adapters });
+      await act(async () => {
+        await h.hook.result.current.scan.start();
+      });
+      expect(h.hook.result.current.guided.phase.kind, error).toBe(error === "cancelled" ? "stopped" : "failed");
+      await act(async () => h.hook.result.current.guided.start());
+      await waitFor(() => expect(h.hook.result.current.scan.scan.kind).toBe("presenting"));
+      expect(calls).toBe(2);
+      cleanup();
+    }
+  });
+
+  it("lands the chat with AI off", async () => {
+    const h = await renderChat({ settings: { explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt", aiEnabled: false } } });
+    expect(h.hook.result.current.guided.phase.kind).toBe("chat");
+    expect(h.hook.result.current.guided.chat.plan).not.toBeNull();
+  });
+});
+
 describe("the chat home", () => {
-  it("opens when the stored availability names the chosen provider within the TTL and the switch is on", async () => {
+  it("opens after every landed check-up, whatever the AI's state", async () => {
     const h = await renderChat();
     const { phase, progress, chat } = h.hook.result.current.guided;
     expect(phase.kind).toBe("chat");
@@ -48,32 +93,11 @@ describe("the chat home", () => {
     expect(chat.atEnd()).toBe(false);
   });
 
-  it("stays on the plan with the switch off, another provider, AI off, or a stored value older than the TTL", async () => {
-    const cases: HarnessOptions[] = [
-      { settings: { ...CHAT_SETTINGS, guided: { ...DEFAULT_SETTINGS.guided, chatHome: false } } },
-      { settings: { explainer: { ...DEFAULT_SETTINGS.explainer, provider: "claude_plan" } } },
-      { settings: { explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt", aiEnabled: false } } },
-      { memory: { ...EMPTY_GUIDED_MEMORY, aiLastAvailable: { provider: "chatgpt", at: new Date(Date.now() - 8 * 86_400_000).toISOString() } } },
-      { memory: EMPTY_GUIDED_MEMORY },
-    ];
-    for (const options of cases) {
-      const h = await renderChat(options);
-      expect(h.hook.result.current.guided.phase.kind, JSON.stringify(options)).toBe("plan");
-      expect(h.hook.result.current.guided.chat.plan).toBeNull();
-      cleanup();
-    }
-  });
-
-  it("folds the launch diff into the chat and resumes there after a guided relaunch", async () => {
+  it("folds the launch diff into the chat", async () => {
     const since = await renderChat({ loadedReport: reportFor(HARDENED) });
     const phase = since.hook.result.current.guided.phase;
     expect(phase.kind).toBe("chat");
     if (phase.kind === "chat") expect(phase.diff?.appeared.length).toBeGreaterThan(0);
-    cleanup();
-    const resumed = await renderChat({ resume: true, loadedReport: reportFor(HARDENED) });
-    const after = resumed.hook.result.current.guided.phase;
-    expect(after.kind).toBe("chat");
-    if (after.kind === "chat") expect(after.resumed).toBe(true);
   });
 
   it("Step by step enters the walk-through at the first undone step, and Chat comes back on the same plan", async () => {
@@ -190,7 +214,7 @@ describe("leaving the chat", () => {
   });
 
   it("later snoozes the card's rules for 7 days and asks about accepting on the third; accept clears the rule for good", async () => {
-    const h = await renderChat({ memory: { ...CHATGPT_RECENT, laterCount: { "TL-MAC-001": 2 } } });
+    const h = await renderChat({ memory: { ...EMPTY_GUIDED_MEMORY, laterCount: { "TL-MAC-001": 2 } } });
     const { chat } = h.hook.result.current.guided;
     const disk = chat.undone().find((s) => s.id === "show:TL-MAC-001");
     const firewall = chat.undone().find((s) => s.id === "fix:TL-MAC-002");
@@ -218,7 +242,7 @@ describe("the chat home's reminders", () => {
   const yesterday = new Date(Date.now() - 86_400_000).toISOString();
 
   it("remind writes snoozed and reminders to 09:00 that day and leaves laterCount alone; the step counts as done", async () => {
-    const h = await renderChat({ memory: { ...CHATGPT_RECENT, laterCount: { "TL-MAC-002": 1 } } });
+    const h = await renderChat({ memory: { ...EMPTY_GUIDED_MEMORY, laterCount: { "TL-MAC-002": 1 } } });
     const firewall = h.hook.result.current.guided.chat.undone().find((s) => s.id === "fix:TL-MAC-002");
     if (firewall === undefined) throw new Error("step missing");
     act(() => h.hook.result.current.guided.chat.remind(firewall, "tomorrow"));
@@ -232,7 +256,7 @@ describe("the chat home's reminders", () => {
   });
 
   it("a due reminder puts its step first, is carried by the phase once, and is cleared from memory at landing", async () => {
-    const h = await renderChat({ memory: { ...CHATGPT_RECENT, reminders: { "TL-MAC-001": yesterday } } });
+    const h = await renderChat({ memory: { ...EMPTY_GUIDED_MEMORY, reminders: { "TL-MAC-001": yesterday } } });
     const { phase, chat } = h.hook.result.current.guided;
     expect(phase.kind).toBe("chat");
     if (phase.kind !== "chat") return;
@@ -245,7 +269,7 @@ describe("the chat home's reminders", () => {
   it("a due reminder whose rule now passes is cleared silently", async () => {
     const passing = reportFor(DEV_MACHINE).results.find((r) => r.status === "pass")?.ruleId;
     if (passing === undefined) throw new Error("no passing rule");
-    const h = await renderChat({ memory: { ...CHATGPT_RECENT, reminders: { [passing]: yesterday } } });
+    const h = await renderChat({ memory: { ...EMPTY_GUIDED_MEMORY, reminders: { [passing]: yesterday } } });
     const { phase } = h.hook.result.current.guided;
     expect(phase.kind === "chat" && phase.reminders).toEqual([]);
     expect(h.saved.at(-1)?.reminders).toEqual({});

@@ -7,7 +7,6 @@ import { DEV_MACHINE, MACOS_CATALOG, evaluate } from "@talos/core";
 import type { FixOutcome, WatchOpenScreen } from "@talos/core";
 import { fakeAdapters, fakeFixPort, fakePlan, fakeWatchPort } from "./testing";
 import { ACTIVITY } from "../guided/copy";
-import { PLAN, STATUS } from "../guided/copy";
 import { resetLaunchGuard } from "../guided/timing";
 
 const report = evaluate(DEV_MACHINE, MACOS_CATALOG, { now: "2026-10-15T10:00:00.000Z", os: "macos" });
@@ -32,7 +31,7 @@ vi.mock("../settings", async (importOriginal) => {
   const original = await importOriginal<typeof import("../settings")>();
   return {
     ...original,
-    loadSettings: () => ({ ...original.DEFAULT_SETTINGS, onboarded: true, guided: { home: true, autoScan: true, chatHome: true } }),
+    loadSettings: () => ({ ...original.DEFAULT_SETTINGS, onboarded: true }),
     saveSettings: vi.fn(),
   };
 });
@@ -47,16 +46,15 @@ describe("reopen launch check-up", () => {
     const { default: App } = await import("../App");
     render(createElement(App));
     await waitFor(() => expect(adapters.systemState.collect).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.getByRole("button", { name: PLAN.go })).toBeTruthy(), { timeout: 8000 });
-    fireEvent.click(screen.getByRole("button", { name: PLAN.go }));
-    await waitFor(() => expect(document.querySelector("button.guided-primary")).toBeTruthy());
-    fireEvent.click(document.querySelector("button.guided-primary") as HTMLButtonElement);
+    // P0: the chat is the home; the opening's live card for the firewall carries the fix's primary.
+    const livePrimary = () => document.querySelector('.chat-card[data-live="true"] .button-primary') as HTMLButtonElement | null;
+    await waitFor(() => expect(livePrimary()).toBeTruthy(), { timeout: 8000 });
+    fireEvent.click(livePrimary() as HTMLButtonElement);
     await waitFor(() => expect(adapters.fixes.apply).toHaveBeenCalledTimes(1));
     await act(async () => undefined);
-    // The step frame draws the fix rows now; the running row's word says macOS is asking.
-    const passwordRow = () => document.querySelector(".chat-activity-row[data-state='running'] .activity-word")?.textContent;
-    expect(passwordRow()).toBe(ACTIVITY.words.password);
-    expect(document.querySelector(".guided h1")?.textContent).toBe(STATUS.password.slice(0, STATUS.password.indexOf(". ") + 1));
+    // The card draws the fix rows now; the running row's word says macOS is asking.
+    const passwordRow = () => document.querySelector(".chat-card .chat-activity-row[data-state='running'] .activity-word")?.textContent;
+    await waitFor(() => expect(passwordRow()).toBe(ACTIVITY.words.password));
     await waitFor(() => expect(shownListener).not.toBeNull());
 
     resetLaunchGuard();

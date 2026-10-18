@@ -16,11 +16,7 @@ import { StatefulProvider, fakeAdapters, fakeConnectController, fakeContextValue
 import type { ExplainerProvider } from "../settings";
 import type { ExplainState, FixingState, LastRecheck, ReadyState, SingleFixingState, WatchingState } from "../scan/machine";
 import { EMPTY_BRIEF } from "../scan/machine";
-import type { PacerView, RowState } from "../scan/useScanPacer";
-import { Scanning, PROMPTING_ROW_COPY } from "./Scanning";
-import { SECTION_PROGRESS_LABELS } from "../app/labels";
-import { GUIDED_SECTION_LABELS, WATCH_SETTINGS } from "../guided/copy";
-import { Welcome } from "./Welcome";
+import { WATCH_SETTINGS } from "../guided/copy";
 import { GuidedWelcome } from "../guided/GuidedWelcome";
 import { NOT_ANTIVIRUS, WELCOME } from "../guided/copy";
 import { fakeWatchController } from "../app/testing";
@@ -132,136 +128,6 @@ function readyState(explain: ExplainState = { kind: "off" }, extra: Partial<Read
 function withAi(value: ReturnType<typeof fakeContextValue>, availability: AiAvailability | null) {
   return { ...value, ai: { ...value.ai, availability } };
 }
-
-const ROWS = (SECTIONS: Partial<Record<string, RowState>>): PacerView["rows"] => {
-  const rows = {} as Record<string, RowState>;
-  for (const key of Object.keys(report.sections)) rows[key] = SECTIONS[key] ?? "pending";
-  return rows as PacerView["rows"];
-};
-
-function pacer(overrides: Partial<PacerView> = {}): PacerView {
-  return { rows: ROWS({}), found: { attention: 0, review: 0 }, phase: "areas", progress: 0, revealed: 0, ...overrides };
-}
-
-describe("Scanning", () => {
-  it("starts with every row pending, the bar at zero and nothing found", () => {
-    render(createElement(Scanning, { pacer: pacer(), report: null }));
-    expect(screen.getByText("Starting")).toBeTruthy();
-    expect(screen.getByText("Nothing found yet")).toBeTruthy();
-    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("0");
-    expect(document.querySelectorAll(".progress-pending").length).toBe(17);
-    expect(screen.queryByRole("heading")).toBeNull();
-  });
-
-  it("labels a checking row by its progress label and a revealed row by its verdict", () => {
-    const view = pacer({
-      rows: ROWS({ diskEncryption: "attention", firewall: "fine", browsers: "unavailable", updates: "checking", ssh: "review" }),
-      revealed: 3,
-      found: { attention: 2, review: 1 },
-      progress: 3 / 17,
-    });
-    const failing = fakeReport([
-      fakeFinding({ ruleId: "TL-MAC-001", status: "fail", requires: ["diskEncryption"] }),
-      fakeFinding({ ruleId: "TL-MAC-002", status: "fail", requires: ["diskEncryption"] }),
-      fakeFinding({ ruleId: "TL-MAC-003", status: "review", requires: ["ssh"] }),
-    ]);
-    render(createElement(Scanning, { pacer: view, report: failing }));
-    expect(screen.getByText(SECTION_PROGRESS_LABELS.updates)).toBeTruthy();
-    expect(screen.getByText("Checking")).toBeTruthy();
-    expect(screen.getByText("2 to look at")).toBeTruthy();
-    expect(screen.getByText("1 worth a look")).toBeTruthy();
-    expect(screen.getByText("Fine")).toBeTruthy();
-    expect(screen.getByText("Couldn't check")).toBeTruthy();
-    expect(screen.getByText("3 of 17 areas")).toBeTruthy();
-    expect(screen.getByText("2 found so far, 1 worth a look")).toBeTruthy();
-  });
-
-  it("shows the Automation copy on the loginItems row only when it is prompting", () => {
-    render(createElement(Scanning, { pacer: pacer({ rows: ROWS({ loginItems: "prompting" }) }), report: null }));
-    expect(screen.getByText(PROMPTING_ROW_COPY)).toBeTruthy();
-  });
-
-  it("announces checkpoints only, and the preparing row dims the list", () => {
-    const { rerender } = render(createElement(Scanning, { pacer: pacer({ revealed: 2 }), report: null }));
-    expect(screen.getByRole("status").textContent).toBe("");
-    rerender(createElement(Scanning, { pacer: pacer({ revealed: 6 }), report: null }));
-    expect(screen.getByRole("status").textContent).toBe("6 of 17 areas");
-    rerender(createElement(Scanning, { pacer: pacer({ revealed: 17, phase: "preparing", progress: 1 }), report: null }));
-    expect(screen.getByRole("status").textContent).toBe("Preparing your report");
-    expect(document.querySelector(".progress-dimmed")).not.toBeNull();
-    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("100");
-  });
-});
-
-describe("Scanning (guided)", () => {
-  it("counts things to fix, names checking rows with the guided labels, and draws a dot per row", () => {
-    const view = pacer({
-      rows: ROWS({ diskEncryption: "attention", firewall: "fine", browsers: "unavailable", ssh: "checking", dotfiles: "review" }),
-      revealed: 3,
-      found: { attention: 2, review: 1 },
-      progress: 3 / 17,
-    });
-    render(createElement(Scanning, { pacer: view, report: null, guided: true }));
-    expect(screen.getByText("2 things to fix so far")).toBeTruthy();
-    expect(screen.queryByText(/found so far/)).toBeNull();
-    expect(screen.getByText(GUIDED_SECTION_LABELS.ssh)).toBeTruthy();
-    expect(screen.queryByText(SECTION_PROGRESS_LABELS.ssh)).toBeNull();
-    expect(screen.queryByText("Checking")).toBeNull();
-    expect(screen.queryByText("Couldn't check")).toBeNull();
-    expect(document.querySelector(".progress-status")).toBeNull();
-    expect(document.querySelectorAll(".scan-dot").length).toBe(17);
-    expect(document.querySelector("[data-section='diskEncryption'] .scan-dot")?.className).toBe("scan-dot scan-dot-found");
-    expect(document.querySelector("[data-section='firewall'] .scan-dot")?.className).toBe("scan-dot scan-dot-passed");
-    expect(document.querySelector("[data-section='ssh'] .scan-dot")?.className).toBe("scan-dot scan-dot-active");
-    expect(document.querySelector("[data-section='backup'] .scan-dot")?.className).toBe("scan-dot scan-dot-pending");
-    expect(screen.queryByRole("heading")).toBeNull();
-  });
-
-  it("reads one thing in the singular, nothing at zero, and moves the preparing line under the grid", () => {
-    const { rerender } = render(createElement(Scanning, { pacer: pacer({ found: { attention: 1, review: 3 } }), report: null, guided: true }));
-    expect(screen.getByText("1 thing to fix so far")).toBeTruthy();
-    rerender(createElement(Scanning, { pacer: pacer({ found: { attention: 0, review: 3 } }), report: null, guided: true }));
-    expect(screen.getByText("Nothing found yet")).toBeTruthy();
-    rerender(createElement(Scanning, { pacer: pacer({ revealed: 17, phase: "preparing", progress: 1 }), report: null, guided: true }));
-    expect(document.querySelector(".scan-summary .guided-status")?.textContent).toBe("Preparing your report");
-    expect(document.querySelector(".scan-summary svg")).toBeNull();
-    expect(document.querySelector(".progress-preparing")).toBeNull();
-    expect(document.querySelector(".progress-dimmed")).not.toBeNull();
-  });
-});
-
-describe("Welcome", () => {
-  it("preselects the defaults, builds a profile from the controls, and can be skipped", () => {
-    const onStart = vi.fn();
-    const onSkip = vi.fn();
-    render(createElement(Welcome, { initial: DEFAULT_SETTINGS.profile, onStart, onSkip }));
-    expect((screen.getByLabelText("For myself") as HTMLInputElement).checked).toBe(true);
-    expect((screen.getByLabelText("Not very") as HTMLInputElement).checked).toBe(true);
-    const switches = screen.getAllByRole("switch") as HTMLInputElement[];
-    expect(switches.map((s) => s.checked)).toEqual([false, true]);
-    fireEvent.click(screen.getByLabelText("As a freelancer"));
-    fireEvent.click(screen.getByLabelText("Very"));
-    fireEvent.click(screen.getByRole("switch", { name: /other people's data/ }));
-    fireEvent.click(screen.getByRole("switch", { name: "This laptop leaves home" }));
-    fireEvent.click(screen.getByRole("button", { name: "Start check-up" }));
-    expect(onStart).toHaveBeenCalledWith({ role: "freelancer", technical: "high", handlesClientData: true, laptopLeavesHome: false });
-    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
-    expect(onSkip).toHaveBeenCalled();
-  });
-
-  it("is one screen: the lead, four Reads and four Never reads lines, and the on-device footnote", () => {
-    render(createElement(Welcome, { initial: DEFAULT_SETTINGS.profile, onStart: vi.fn(), onSkip: vi.fn() }));
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("A calm check-up for your Mac");
-    expect(screen.getByText(/It changes a setting only when you ask\./)).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Reads" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Never reads" })).toBeTruthy();
-    expect(screen.getAllByRole("listitem").length).toBe(8);
-    expect(screen.getByText("What you type into macOS's own password dialog")).toBeTruthy();
-    expect(screen.queryByText(/administrator password for/)).toBeNull();
-    expect(screen.getByText(/written on this Mac by Apple Intelligence when it is available\. Nothing leaves your Mac\./)).toBeTruthy();
-    expect(screen.queryByText(/Claude|ChatGPT|account|licence/i)).toBeNull();
-  });
-});
 
 describe("GuidedWelcome", () => {
   function renderGuidedWelcome(licensed: boolean) {

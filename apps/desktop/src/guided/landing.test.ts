@@ -59,6 +59,26 @@ describe("landed() records one daily landing", () => {
   });
 });
 
+/* P0 (DESIGN-SIMPLE section 1): the chat is the one home. */
+describe("landed() always opens the chat", () => {
+  it("lands chat with AI off, with AI on, with a diff and with nothing to fix; never since, plan or end", async () => {
+    const cases = [
+      { name: "AI off", options: { settings: { explainer: { ...DEFAULT_SETTINGS.explainer, aiEnabled: false } } } },
+      { name: "AI on", options: { settings: { explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" as const } } } },
+      { name: "a diff", options: { loadedReport: reportFor(HARDENED) } },
+      { name: "nothing to fix", options: { adapters: fakeAdapters({}, HARDENED) } },
+    ];
+    for (const { name, options } of cases) {
+      const { hook } = renderGuided(options);
+      await scanToReady(hook);
+      const { phase } = hook.result.current.guided;
+      expect(phase.kind, name).toBe("chat");
+      if (phase.kind === "chat") expect(phase.diff !== null, name).toBe(name === "a diff");
+      cleanup();
+    }
+  });
+});
+
 /* AI presence region (DESIGN-AI-PRESENCE moment 1): the plan reading's key and its one request per landing. */
 describe("landed() requests the plan reading", () => {
   const NOW = "2026-10-16T10:00:00.000Z";

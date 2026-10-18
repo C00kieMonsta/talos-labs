@@ -28,7 +28,6 @@ describe("settings defaults", () => {
       profile: { role: "individual", technical: "low", handlesClientData: false, laptopLeavesHome: true },
       onboarded: false,
       developer: { enabled: false, showPlanExpanded: true },
-      guided: { home: true, autoScan: true, chatHome: true },
       watch: { enabled: true, everyMinutes: 60, notify: true },
     });
     expect(WATCH_INTERVALS).toEqual([15, 60, 240]);
@@ -54,17 +53,16 @@ describe("settings round trip", () => {
       profile: { role: "small_business", technical: "high", handlesClientData: true, laptopLeavesHome: false },
       onboarded: true,
       developer: { enabled: true, showPlanExpanded: false },
-      guided: { home: false, autoScan: false, chatHome: false },
       watch: { enabled: false, everyMinutes: 15, notify: false },
     };
     saveSettings(next);
     expect(loadSettings()).toEqual(next);
   });
 
-  it("stores only the six top-level keys as JSON", () => {
+  it("stores only the five top-level keys as JSON", () => {
     saveSettings(DEFAULT_SETTINGS);
     const raw = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) ?? "null") as Record<string, unknown>;
-    expect(Object.keys(raw).sort()).toEqual(["developer", "explainer", "guided", "onboarded", "profile", "watch"]);
+    expect(Object.keys(raw).sort()).toEqual(["developer", "explainer", "onboarded", "profile", "watch"]);
     expect(JSON.stringify(raw)).not.toContain("apiKey");
   });
 });
@@ -128,7 +126,6 @@ describe("tolerant parsing", () => {
       profile: { role: "individual", technical: "medium", handlesClientData: false, laptopLeavesHome: false },
       onboarded: true,
       developer: { enabled: true, showPlanExpanded: true },
-      guided: { home: true, autoScan: true, chatHome: true },
       watch: { enabled: true, everyMinutes: 60, notify: true },
     });
   });
@@ -160,14 +157,10 @@ describe("tolerant parsing", () => {
     expect(pickNumber(null, [1, 2], 2)).toBe(2);
   });
 
-  it("fills the guided block for a v0.2 value and repairs it field by field", () => {
-    expect(parseSettings({ onboarded: true }).guided).toEqual({ home: true, autoScan: true, chatHome: true });
-    expect(parseSettings({ guided: { home: false } }).guided).toEqual({ home: false, autoScan: true, chatHome: true });
-    expect(parseSettings({ guided: { autoScan: false, home: "yes" } }).guided).toEqual({ home: true, autoScan: false, chatHome: true });
-    expect(parseSettings({ guided: "off" }).guided).toEqual({ home: true, autoScan: true, chatHome: true });
-    // v0.3 stored no chatHome; the chat home defaults on and a non-boolean is repaired.
-    expect(parseSettings({ guided: { chatHome: false } }).guided).toEqual({ home: true, autoScan: true, chatHome: false });
-    expect(parseSettings({ guided: { chatHome: "no" } }).guided.chatHome).toBe(true);
+  it("ignores a stored guided block (DESIGN-SIMPLE section 1: the chat is the home for everyone)", () => {
+    const parsed = parseSettings({ guided: { home: false, autoScan: false, chatHome: false }, onboarded: true });
+    expect("guided" in parsed).toBe(false);
+    expect(parsed).toEqual({ ...DEFAULT_SETTINGS, onboarded: true });
   });
 
   it("drops unknown keys and non-object shapes", () => {

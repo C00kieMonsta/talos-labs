@@ -140,14 +140,12 @@ export interface DemoFlags {
   readonly onboarded: boolean;
   /** Scale for the Scanning reveal schedule and the guided timers; 0 collapses them, null leaves them alone. */
   readonly pace: number | null;
-  /** guided=0 opens the expert home. */
-  readonly guided: boolean;
   /** JSON for talos.guided, stored as given; the app parses it field by field. */
   readonly memory: string | null;
   /** since=1 seeds a previous report with two fixed and one new finding. */
   readonly since: boolean;
-  /** continue=guided seeds talos.continue. */
-  readonly continueGuided: boolean;
+  /** continue=home seeds talos.continue; the old word guided is accepted for one version. */
+  readonly continueHome: boolean;
   readonly technical: ExplainerProfile["technical"] | null;
   readonly watchDemo: WatchDemoFlags;
   /** JSON for talos.watch, stored as given; the app parses it field by field. */
@@ -361,10 +359,9 @@ export function parseDemoQuery(search: string): DemoFlags {
     developerMode: flag(params, "dev") || (provider !== null && isDeveloperProvider(provider)),
     onboarded: flag(params, "onboarded"),
     pace,
-    guided: params.get("guided") !== "0",
     memory: params.get("memory"),
     since: flag(params, "since"),
-    continueGuided: params.get("continue") === "guided",
+    continueHome: params.get("continue") === "home" || params.get("continue") === "guided",
     technical,
     watchDemo: parseWatchDemoQuery(params),
     watchMemory: params.get("watchMemory"),
@@ -420,14 +417,13 @@ export function previousReportFor(fixture: DemoFixture, fail: readonly RuleId[] 
 
 /** The settings to store before boot, or null when the URL asks for no change. */
 export function seedSettings(current: AppSettings, flags: DemoFlags): AppSettings | null {
-  if (flags.provider === null && !flags.developerMode && !flags.onboarded && flags.guided && flags.technical === null) return null;
+  if (flags.provider === null && !flags.developerMode && !flags.onboarded && flags.technical === null) return null;
   return {
     ...current,
     explainer: flags.provider === null ? current.explainer : { ...current.explainer, provider: flags.provider },
     profile: flags.technical === null ? current.profile : { ...current.profile, technical: flags.technical },
     developer: { ...current.developer, enabled: current.developer.enabled || flags.developerMode },
     onboarded: current.onboarded || flags.onboarded,
-    guided: flags.guided ? current.guided : { ...current.guided, home: false },
   };
 }
 
@@ -442,7 +438,7 @@ export function bootDemo(search: string, storage: Storage | null): Adapters {
   const memory = flags.chatDemo.remindDue ? withDemoReminder(flags.memory) : flags.memory;
   if (memory !== null) storage?.setItem(DEMO_GUIDED_MEMORY_KEY, memory);
   if (flags.watchMemory !== null) storage?.setItem(DEMO_WATCH_MEMORY_KEY, flags.watchMemory);
-  if (flags.continueGuided) storage?.setItem(DEMO_CONTINUE_KEY, JSON.stringify({ kind: "guided" }));
+  if (flags.continueHome) storage?.setItem(DEMO_CONTINUE_KEY, JSON.stringify({ kind: "home" }));
   const previousReport = flags.since ? previousReportFor(flags.options.fixture, flags.options.fail ?? []) : null;
   if ((flags.chatDemo.divider || flags.chatDemo.writeUp) && typeof window !== "undefined") {
     window.__talosDemoChat = { ...(flags.chatDemo.divider ? { openingAgoMs: CHAT_DIVIDER_AGO_MS } : {}), ...(flags.chatDemo.writeUp ? { openWriteUp: true } : {}) };

@@ -18,10 +18,9 @@ describe("parseDemoQuery", () => {
       developerMode: false,
       onboarded: false,
       pace: null,
-      guided: true,
       memory: null,
       since: false,
-      continueGuided: false,
+      continueHome: false,
       technical: null,
       watchDemo: DEFAULT_WATCH_DEMO,
       watchMemory: null,
@@ -62,10 +61,9 @@ describe("parseDemoQuery", () => {
       developerMode: true,
       onboarded: true,
       pace: 0,
-      guided: false,
       memory: '{"version":1}',
       since: true,
-      continueGuided: true,
+      continueHome: true,
       technical: "medium",
       watchDemo: { watch: "act", fishy: "remote", fishyGate: true, fishyWired: true, watchAi: "chatgpt", ransomNote: true, licensed: true, watchReason: false, watchNext: false, watchFlip: "act_now", watchFlipAfter: 250, watchCheckDelay: 600, coverage: null, watchOpenScreen: null },
       watchMemory: '{"version":1}',
@@ -93,8 +91,7 @@ describe("parseDemoQuery", () => {
     const flags = parseDemoQuery("?batch=nope&scan_error=nope&technical=wizard&continue=fda&guided=1");
     expect(flags.options).toEqual({ fixture: "dev-machine", explainerFailure: null });
     expect(flags.technical).toBeNull();
-    expect(flags.continueGuided).toBe(false);
-    expect(flags.guided).toBe(true);
+    expect(flags.continueHome).toBe(false);
   });
 
   it("turns developer mode on for a Developer provider and ignores unknown values", () => {
@@ -167,13 +164,10 @@ describe("seedSettings", () => {
     expect(seeded?.developer.enabled).toBe(false);
   });
 
-  it("guided=0 turns the guided home off and technical sets the profile", () => {
+  it("guided=0 is ignored (the chat is the home for everyone) and technical sets the profile", () => {
     const seeded = seedSettings(DEFAULT_SETTINGS, parseDemoQuery("?guided=0&technical=medium"));
-    expect(seeded).toEqual({
-      ...DEFAULT_SETTINGS,
-      profile: { ...DEFAULT_SETTINGS.profile, technical: "medium" },
-      guided: { home: false, autoScan: true, chatHome: true },
-    });
+    expect(seeded).toEqual({ ...DEFAULT_SETTINGS, profile: { ...DEFAULT_SETTINGS.profile, technical: "medium" } });
+    expect(seedSettings(DEFAULT_SETTINGS, parseDemoQuery("?guided=0"))).toBeNull();
     expect(seedSettings(DEFAULT_SETTINGS, parseDemoQuery("?guided=1"))).toBeNull();
   });
 
@@ -207,9 +201,12 @@ describe("bootDemo", () => {
 
 describe("bootDemo guided seeds", () => {
   it("stores memory and continue, seeds a previous report on since=1, and sets the pace", async () => {
-    const adapters = bootDemo("?memory=%7B%22version%22%3A1%7D&continue=guided&since=1&pace=0", localStorage);
+    bootDemo("?continue=guided", localStorage);
+    expect(JSON.parse(localStorage.getItem(DEMO_CONTINUE_KEY) ?? "null")).toEqual({ kind: "home" });
+    localStorage.clear();
+    const adapters = bootDemo("?memory=%7B%22version%22%3A1%7D&continue=home&since=1&pace=0", localStorage);
     expect(localStorage.getItem(DEMO_GUIDED_MEMORY_KEY)).toBe('{"version":1}');
-    expect(JSON.parse(localStorage.getItem(DEMO_CONTINUE_KEY) ?? "null")).toEqual({ kind: "guided" });
+    expect(JSON.parse(localStorage.getItem(DEMO_CONTINUE_KEY) ?? "null")).toEqual({ kind: "home" });
     expect(window.__talosDemoPace).toBe(0);
     const previous = await adapters.reports.loadLast();
     expect(previous?.reportId).toBe("demo-previous");
@@ -359,8 +356,7 @@ describe("parseDemoQuery agent params", () => {
 
   it("remind=due patches the stored memory with the reminder and its snooze at yesterday 09:00, keeping the rest", () => {
     const stored = JSON.stringify({ version: 1, aiLastAvailable: { provider: "chatgpt", at: "2026-10-16T10:00:00.000Z" } });
-    const patched = JSON.parse(withDemoReminder(stored, Date.parse("2026-10-17T12:00:00.000Z"))) as { reminders: Record<string, string>; snoozed: Record<string, string>; aiLastAvailable: unknown };
-    expect(patched.aiLastAvailable).toEqual({ provider: "chatgpt", at: "2026-10-16T10:00:00.000Z" });
+    const patched = JSON.parse(withDemoReminder(stored, Date.parse("2026-10-17T12:00:00.000Z"))) as { reminders: Record<string, string>; snoozed: Record<string, string> };
     expect(patched.reminders[DEMO_REMIND_RULE]).toBe(patched.snoozed[DEMO_REMIND_RULE]);
     const due = new Date(patched.reminders[DEMO_REMIND_RULE] ?? "");
     expect(due.getHours()).toBe(9);

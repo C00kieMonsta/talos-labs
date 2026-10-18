@@ -6,7 +6,6 @@ import { EXPLANATION_LEAD, LOCKED_FIX_BODY, LOCKED_RECHECK_NOTE } from "../scree
 import { CAPPED_SCORE_NOTE, INCOMPLETE_SCORE_NOTE, NO_SCORE_BODY } from "../screens/Overview";
 import { PERMISSION_CARD_COPY } from "../components/PermissionCard";
 import { DEV_BUILD_FDA_COPY, FREE_LINE, PAID_LINE, PERMISSION_TITLES } from "../screens/Settings";
-import { NEVER_READS, READS, WELCOME_FOOTNOTE, WELCOME_LEAD } from "../screens/Welcome";
 
 /** Built from the code point so the character never sits in this file. */
 const EM_DASH = String.fromCodePoint(0x2014);
@@ -45,10 +44,6 @@ const providerStrings = (["apple", "chatgpt", "claude_plan", "claude", "ollama"]
 });
 
 const SCREEN_CONSTANTS: Readonly<Record<string, string | readonly string[] | Readonly<Record<string, string | null | Readonly<Record<string, string>>>>>> = {
-  WELCOME_LEAD,
-  WELCOME_FOOTNOTE,
-  READS,
-  NEVER_READS,
   FREE_LINE,
   PAID_LINE,
   DEV_BUILD_FDA_COPY,
@@ -106,7 +101,6 @@ describe("fixed app copy", () => {
     expect(PERMISSION_CARD_COPY.full_disk_access.body).toBe("Talos Labs needs Full Disk Access to read your browser add-ons. Nothing else is read.");
     expect(GRADE_SUMMARY.fair).toBe("Your Mac is in fair shape.");
     expect(PAID_LINE).toBe("A licence adds every fix, Check again and the menu bar watch.");
-    expect(WELCOME_LEAD).toBe("Talos Labs reads your Mac's security settings and shows you what to fix. It changes a setting only when you ask.");
     expect(EXPLANATION_LEAD.unknown).toBe("This check could not run. The text below says what it looks for.");
     expect(LOCKED_FIX_BODY).toBe("Three fixes are free. A licence unlocks every fix, Check again and the menu bar watch.");
     expect(LOCKED_RECHECK_NOTE).toBe("Checking one item again is in the full version. You can rescan from the Overview.");

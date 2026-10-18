@@ -27,15 +27,6 @@ export interface DeveloperSettings {
   showPlanExpanded: boolean;
 }
 
-export interface GuidedSettings {
-  /** The guided flow is the home screen; false opens the expert overview. */
-  home: boolean;
-  /** A check-up starts on every launch. */
-  autoScan: boolean;
-  /** The chat opens after the check-up when the connected AI answered last time; off shows the step-by-step plan first. */
-  chatHome: boolean;
-}
-
 /**
  * The menu bar watch. A cache of Rust's watch-settings.json for enabled, everyMinutes and notify,
  * reconciled by useWatch on mount. The login item follows the watch switch and has no key of its own.
@@ -51,7 +42,6 @@ export interface AppSettings {
   profile: ExplainerProfile;
   onboarded: boolean;
   developer: DeveloperSettings;
-  guided: GuidedSettings;
   watch: WatchSettings;
 }
 
@@ -76,7 +66,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   onboarded: false,
   developer: { enabled: false, showPlanExpanded: true },
-  guided: { home: true, autoScan: true, chatHome: true },
   watch: { enabled: true, everyMinutes: 60, notify: true },
 };
 
@@ -132,8 +121,7 @@ export function parseSettings(raw: unknown): AppSettings {
   const explainer = isRecord(root["explainer"]) ? root["explainer"] : {};
   const profile = isRecord(root["profile"]) ? root["profile"] : {};
   const developer = isRecord(root["developer"]) ? root["developer"] : {};
-  // v0.2 stored no guided block; both switches default on.
-  const guided = isRecord(root["guided"]) ? root["guided"] : {};
+  // A v0.3 value may still hold a guided block; the home is the chat for everyone, so it is ignored (DESIGN-SIMPLE section 1).
   // v0.3 stored no watch block; the watch defaults on.
   const watch = isRecord(root["watch"]) ? root["watch"] : {};
   const d = DEFAULT_SETTINGS;
@@ -163,11 +151,6 @@ export function parseSettings(raw: unknown): AppSettings {
     developer: {
       enabled: developerEnabled,
       showPlanExpanded: pickBoolean(developer["showPlanExpanded"], d.developer.showPlanExpanded),
-    },
-    guided: {
-      home: pickBoolean(guided["home"], d.guided.home),
-      autoScan: pickBoolean(guided["autoScan"], d.guided.autoScan),
-      chatHome: pickBoolean(guided["chatHome"], d.guided.chatHome),
     },
     // An old value may still hold startAtLogin; it is dropped here, since the login item follows the watch switch.
     watch: {
