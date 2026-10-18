@@ -6,6 +6,9 @@ use serde_json::Value;
 /// One parsed line. Everything the run does not act on is `Other`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Parsed {
+    /// The StructuredOutput call has started (`content_block_start` of the tool_use block): the
+    /// model is about to write the answer.
+    ToolStart,
     /// A piece of the StructuredOutput tool input (`input_json_delta`).
     Delta(String),
     /// The final line of a turn: the structured output, or why there is none.
@@ -92,6 +95,17 @@ fn parse_stream_event(value: &Value) -> Parsed {
     let Some(event) = value.get("event") else {
         return Parsed::Other;
     };
+    if event.get("type").and_then(Value::as_str) == Some("content_block_start") {
+        let block = event.get("content_block");
+        let is_tool = block.and_then(|b| b.get("type")).and_then(Value::as_str) == Some("tool_use");
+        let is_output =
+            block.and_then(|b| b.get("name")).and_then(Value::as_str) == Some("StructuredOutput");
+        return if is_tool && is_output {
+            Parsed::ToolStart
+        } else {
+            Parsed::Other
+        };
+    }
     if event.get("type").and_then(Value::as_str) != Some("content_block_delta") {
         return Parsed::Other;
     }
@@ -293,7 +307,7 @@ mod tests {
             Parsed::Delta("{\"ruleId\":\"TL-MAC-00".into())
         );
         assert_eq!(parse_line(TEXT), Parsed::Other);
-        assert_eq!(parse_line(START), Parsed::Other);
+        assert_eq!(parse_line(START), Parsed::ToolStart);
         assert_eq!(
             parse_line(SYSTEM),
             Parsed::Init {
@@ -318,7 +332,10 @@ mod tests {
                     }
                 }
                 Parsed::Result(r) => done = Some(r.outcome),
-                Parsed::Other | Parsed::Init { .. } | Parsed::ApiRetry { .. } => {}
+                Parsed::ToolStart
+                | Parsed::Other
+                | Parsed::Init { .. }
+                | Parsed::ApiRetry { .. } => {}
             }
         }
         assert_eq!(

@@ -1702,7 +1702,7 @@ impl ClaudeCode {
             .map(|stdout| spawn_line_reader(stdout, tx));
 
         let mut interrupt_supported = false;
-        let end = stream_turn(&rx, id, None, &cancel, &mut interrupt_supported, emit);
+        let end = stream_turn(&rx, id, None, &cancel, &mut interrupt_supported, None, emit);
         kill(&mut child);
         if let Some(handle) = reader {
             let _ = handle.join();
@@ -1900,6 +1900,7 @@ impl ClaudeCode {
                 Some(&uuid),
                 &cancel,
                 &mut session.interrupt_supported,
+                Some(serde_json::json!({ "reply": "" })),
                 emit,
             )
         } else {
@@ -2157,11 +2158,14 @@ fn stream_turn(
     uuid: Option<&str>,
     cancel: &AtomicBool,
     interrupt_supported: &mut bool,
+    first_snapshot: Option<Value>,
     emit: &dyn Fn(StreamPayload),
 ) -> TurnEnd {
     let started = Instant::now();
     let mut buffer = String::new();
     let mut pending: Option<Value> = None;
+    // Sent the moment the model starts its answer, so the chat can leave its waiting state.
+    let mut first_snapshot = first_snapshot;
     let mut last_emit: Option<Instant> = None;
     let mut first_deadline = Some(started + FIRST_PARTIAL_TIMEOUT);
     let whole_deadline = started + WHOLE_TIMEOUT;
@@ -2185,6 +2189,13 @@ fn stream_turn(
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => return TurnEnd::Exit,
             Ok(Parsed::Other) => continue,
+            Ok(Parsed::ToolStart) => {
+                first_deadline = None;
+                if let Some(json) = first_snapshot.take() {
+                    last_emit = Some(Instant::now());
+                    emit(StreamPayload::partial(id, json));
+                }
+            }
             Ok(Parsed::Init { capabilities }) => {
                 *interrupt_supported = capabilities.iter().any(|c| c == "interrupt_receipt_v1");
             }
@@ -2232,6 +2243,58 @@ fn kill(child: &mut Child) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The chat turn tells the webview the answer has started before any text exists, then
+    /// streams the reply as it grows; the per-call path announces nothing.
+    #[test]
+    fn the_chat_turn_announces_the_answer_then_streams_the_reply() {
+        use crate::ai::StreamKind;
+        use crate::ai::claude_stream::{Parsed, TurnResult};
+        let (tx, rx) = mpsc::channel();
+        let cancel = AtomicBool::new(false);
+        let mut interrupt = false;
+        let events = Mutex::new(Vec::new());
+        tx.send(Parsed::ToolStart).unwrap_or_default();
+        tx.send(Parsed::Delta("{\"reply\":\"Hel".into()))
+            .unwrap_or_default();
+        tx.send(Parsed::Delta("lo there".into()))
+            .unwrap_or_default();
+        let late = std::thread::spawn(move || {
+            std::thread::sleep(PARTIAL_INTERVAL * 3);
+            tx.send(Parsed::Result(TurnResult {
+                outcome: Ok(serde_json::json!({
+                    "reply": "Hello there", "relatedRuleIds": [], "outsideScope": false, "intents": []
+                })),
+                user_message_uuid: None,
+                result_index: None,
+            }))
+            .unwrap_or_default();
+        });
+        let end = stream_turn(
+            &rx,
+            "t1",
+            None,
+            &cancel,
+            &mut interrupt,
+            Some(serde_json::json!({ "reply": "" })),
+            &|p| lock(&events).push(p),
+        );
+        let _ = late.join();
+        assert!(matches!(end, TurnEnd::Done(_)));
+        let events = events.into_inner().unwrap_or_default();
+        let replies: Vec<String> = events
+            .iter()
+            .filter(|e| e.kind == StreamKind::Partial)
+            .filter_map(|e| e.json.as_ref()?.get("reply")?.as_str().map(str::to_owned))
+            .collect();
+        assert_eq!(replies.first().map(String::as_str), Some(""), "{replies:?}");
+        assert!(
+            replies.iter().any(|r| r.starts_with("Hel")),
+            "the reply streams as it grows: {replies:?}"
+        );
+        // The caller emits Done from the returned output; the turn itself only streams.
+        assert!(events.iter().all(|e| e.kind == StreamKind::Partial));
+    }
     use std::os::unix::fs::PermissionsExt;
 
     fn temp_root(tag: &str) -> PathBuf {
