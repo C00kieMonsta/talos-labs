@@ -1440,3 +1440,41 @@ One edit in this check: `src/app/App.reopen.test.ts` gives its case 15 s. Its st
 | `pnpm exec tsx scripts/contrast.ts` | all pairs pass |
 
 Only a real Mac can verify: the owner's moment itself on Claude, a long explanation running when a turn is typed (the Rust wait holds the turn up to 45 s, the chat draws the busy line and the Writing block meanwhile, and the turn goes out when the explanation ends); Stop during that wait returning `cancelled`; a second person-started request behind a waiter coming back `busy` and the chat's one re-send covering it; the step line under the show card from a real `last-brief.json`. Still open: a typed grammar form for "fix everything"; the `aria-pressed` headline with no visual; a reply that re-lands a card for the rule whose disclosure was open lands it closed (the text is in the cache, one tap shows it); the `personFirst` wrapper does not serialise the chat with the explain slot on ChatGPT.
+
+## Journal, chat side (Session B, chat lane, 2026-10-18)
+
+DESIGN-JOURNAL section 5 as built on this tree: the chip "What did you check?" (`what_checked`, third in the nothing row and the opening with nothing undone, fourth after the end message, its own `scope` row), the four typed coverage forms in `chat/grammar.ts`, `chat/scope-lines.ts` with `scopeLines(doc, { watchOn })` and `scopeEmpty(doc)`, `chat/ChatScope.tsx`, the `JOURNAL` copy block, the `.chat-scope` region in `styles/chat.css`, `useChat`'s `scopeRef` gated on `settings.explainer.provider !== "apple"`, and the four `chat-scope-*` shots. Read on a static demo build on port 1570, light and dark, 1100x760 and 900x600, through a throwaway runner over `walkChat` (the six shots `chat-opening-nothing`, `chat-end`, `chat-scope`, `chat-scope-empty`, `chat-scope-typed`, `chat-scope-watch-off`; the runner was deleted). Two readings changed the shots: the demo asks for its readings on landing and the log keeps those calls, so the week base reads "Your AI was asked 33 times: 24 by the watch, 9 in the chat." and the harness pins the sum, not the seed's 31; `chat-scope-empty` runs on the hardened fixture with `daily_reading=1`, so no reading call lands and the empty seed stays empty.
+
+| Command | Result |
+|---|---|
+| `pnpm --filter @talos/desktop typecheck` | app and qa tsconfigs, exit 0 |
+| `pnpm exec vitest run` (apps/desktop) | 139 files, 1669 tests, green (copy, chips, grammar, scope-lines, ChatScope, ChatTranscript and the useChat JOURNAL region among them) |
+| `pnpm exec vitest run test/explainer/{context,remote,on-device-prompt}.test.ts` (packages/core, untouched by this lane) | 3 files, 104 tests, green |
+| `VITE_TALOS_DEMO=1 vite build --outDir /tmp/talos-demo-dist-95`, `vite preview --port 1570` | built after the last source edit; the preview was stopped at the end |
+| the six chat shots above on port 1570 | 24 captures, every assertion held: no `/`, `TL-MAC-`, `sig.` or `probe.` in the message, five `li` on the week seed, "Open Settings" reaches the Settings heading and Back restores the transcript, at most four chips, no `chat` call, no URL recorded |
+
+Not run here: the whole `qa/snap.ts` walk, `axe.ts`, `motion.ts`, `webkit.ts`, `cargo` (nothing in src-tauri changed in this lane).
+
+Integration run (2026-10-18, static demo build on port 1571, both lanes reconciled; the other session's watch and Settings refactor was landing on the same tree):
+
+| Command | Result |
+|---|---|
+| `pnpm -r typecheck` | the chat lane's files clean (app and qa tsconfigs); the remaining errors sit in the other session's in-flight files only (`packages/core/test/journal/seed.ts` and `apps/desktop/src/adapters/demo-journal-seed.ts`, the new `grade` field on `notification_shown`) |
+| `pnpm -r test` | core 1059 of 1063, desktop 1613 of 1672 at the time of the run; every failing file is the other session's (`src/watch/**`, `demo-watch.test.ts`, `App.test.ts`, `shell.test.ts`, `screens.test.ts`, core `test/journal/scope.test.ts` and `test/watch/*`); `vitest run src/chat src/guided/copy.test.ts` green on the final tree |
+| `pnpm exec tsx qa/snap.ts --port 1571 --out qa/screenshots/journal-chat --only chat` | exit 0, 381 shots; the four `chat-scope-*` shots read against DESIGN-JOURNAL section 5 in both schemes and sizes: the lead, the lines, the five bullets, the hint, "Open Settings", the three-chip row; the empty line alone; the watch-off line in place of the count line |
+| `pnpm exec tsx qa/axe.ts --port 1571 --only chat` | exit 0, 0 violations |
+
+## Simplification, the watch side (P3, P4, P5), 2026-10-18
+
+| command | result |
+|---|---|
+| `cargo fmt -- --check`, `cargo clippy --all-targets -- -D warnings` (target-check) | clean |
+| `cargo test` | lib 580 passed, 0 failed, 11 ignored; every integration target ok (watch_cases_contract pins the look body and the 26 window heights) |
+| `pnpm -r typecheck` | clean (desktop and qa) |
+| desktop vitest, `src/adapters src/app src/journal src/watch src/screens src/settings` | 646 passed; the whole suite re-run by the chat side after its three deletions |
+| `qa/snap.ts --only watch` on a static build | 201 shots, exit 0, no height warning; `axe.ts --only watch` 0 serious or critical (20 moderate heading-one on the 320 px window, the baseline) |
+
+What is in: notifications graded by threat (nothing on calm; one quiet notification per rolling day on worth a look, only on a transition from calm with an item; act now as before; both taps open `watch`); the window in four rows (state word, the judge's sentence or the authored line, one button, Open Talos Labs; cap 240 px, tallest state 228); Settings in six sections, the watch switch writing the login item, the notify switch named for both grades. Seen on the shots: `watch-window-look-reason` reads the judge's sentence as plain text under the state word with "Show me"; `settings-watch` shows the six sections in order with the sidebar still present until the chat side's P0 lands.
+
+Left for a real Mac: the quiet banner and its tap landing on the chat's watch card (the card is the chat side's P3 half); the login item written by the watch switch on a signed build; the window heights at 320 px with the judge's sentence.
+
