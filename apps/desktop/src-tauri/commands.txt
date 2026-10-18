@@ -57,3 +57,8 @@ watch_action_apply
 autostart_enable
 autostart_disable
 autostart_is_enabled
+daily_record_landing
+daily_record_score
+daily_record_fix
+daily_load
+daily_clear

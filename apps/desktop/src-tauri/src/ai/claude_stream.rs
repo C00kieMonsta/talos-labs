@@ -10,10 +10,16 @@ pub enum Parsed {
     Delta(String),
     /// The final line of a turn: the structured output, or why there is none.
     Result(TurnResult),
-    /// `system/api_retry`; `auth` when the failed attempt was `authentication_failed`.
-    ApiRetry { auth: bool },
+    /// `system/api_retry`; `auth` when the failed attempt was `authentication_failed`,
+    /// `attempt` the 1-based count the line carries (1 when absent).
+    ApiRetry {
+        auth: bool,
+        attempt: u64,
+    },
     /// `system/init` with the protocol capabilities the process advertises.
-    Init { capabilities: Vec<String> },
+    Init {
+        capabilities: Vec<String>,
+    },
     Other,
 }
 
@@ -76,6 +82,7 @@ fn parse_system(value: &Value) -> Parsed {
         },
         Some("api_retry") => Parsed::ApiRetry {
             auth: value.get("error").and_then(Value::as_str) == Some("authentication_failed"),
+            attempt: value.get("attempt").and_then(Value::as_u64).unwrap_or(1),
         },
         _ => Parsed::Other,
     }
@@ -384,16 +391,38 @@ mod tests {
         assert_eq!(error.message, "bad request");
         assert_eq!(classify(&error, now).code, "provider_unavailable");
 
-        let nonsense = r#"{"type":"result","subtype":"success","is_error":true,"api_error_status":"many"}"#;
+        let nonsense =
+            r#"{"type":"result","subtype":"success","is_error":true,"api_error_status":"many"}"#;
         assert_eq!(outcome(nonsense).unwrap_err().status, None);
     }
 
     #[test]
     fn api_retry_lines_say_whether_auth_failed() {
         let auth = r#"{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":500,"error_status":401,"error":"authentication_failed","uuid":"x","session_id":"s"}"#;
-        assert_eq!(parse_line(auth), Parsed::ApiRetry { auth: true });
+        assert_eq!(
+            parse_line(auth),
+            Parsed::ApiRetry {
+                auth: true,
+                attempt: 1
+            }
+        );
         let overloaded = r#"{"type":"system","subtype":"api_retry","attempt":2,"error_status":529,"error":"overloaded"}"#;
-        assert_eq!(parse_line(overloaded), Parsed::ApiRetry { auth: false });
+        assert_eq!(
+            parse_line(overloaded),
+            Parsed::ApiRetry {
+                auth: false,
+                attempt: 2
+            }
+        );
+        let no_attempt =
+            r#"{"type":"system","subtype":"api_retry","error":"authentication_failed"}"#;
+        assert_eq!(
+            parse_line(no_attempt),
+            Parsed::ApiRetry {
+                auth: true,
+                attempt: 1
+            }
+        );
         let other = r#"{"type":"system","subtype":"permission_denied"}"#;
         assert_eq!(parse_line(other), Parsed::Other);
     }

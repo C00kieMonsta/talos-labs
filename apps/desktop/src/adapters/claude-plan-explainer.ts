@@ -111,6 +111,8 @@ export class ClaudePlanExplainerAdapter implements ExplainerPort {
   private readonly listen: ListenFn;
   private readonly now: () => string;
   private readonly cache: Cache = { limitUntil: null, limitReached: false, limitAt: null, needsSignIn: false, unavailable: false, planNotEligible: false };
+  /** Set by off(): a turn that settles afterwards must not warm a new process. Cleared by the port's warm() and reset(). */
+  private stopped = false;
 
   constructor(options: ClaudePlanExplainerOptions) {
     this.reportSource = options.reportSource;
@@ -173,9 +175,52 @@ export class ClaudePlanExplainerAdapter implements ExplainerPort {
     return this.generate("ask", askTurns(input), validateAnswer, options);
   }
 
-  /** Partials are whole ChatResult snapshots from ai:stream; the prose check runs on each reply so far. */
+  /**
+   * Partials are whole ChatResult snapshots from ai:stream; the prose check runs on each reply so far.
+   * Runs over the long-lived session (`claude_chat_turn`); once the turn settles the next session is
+   * warmed while the person reads, so a cap, cancel or error never costs the next turn a spawn.
+   * Not after off(): the turn it cancelled settles here too, and the switch asked for no process.
+   */
   chat(call: ChatCall, options?: ExplainOptions<ChatResult>): Promise<ExplainerResult<ChatResult>> {
-    return this.generate("chat", chatTurns(call.input), chatValidator(call), options, this.chatInstructions);
+    return this.generate("chat", chatTurns(call.input), chatValidator(call), options, this.chatInstructions, "claude_chat_turn").finally(() => {
+      if (!this.stopped) void this.warmChat();
+    });
+  }
+
+  /** Starts the chat session when none is alive, so the first turn pays no spawn. Rust refuses cheaply otherwise. */
+  async warmChat(): Promise<void> {
+    try {
+      await this.invoke("claude_chat_warm", { request: { instructions: this.chatInstructions } });
+    } catch {
+      // Not signed in, a cached limit, or no helper: the turn itself reports it.
+    }
+  }
+
+  /** Ends the chat session; the in-process transcript goes with it. */
+  async endChat(): Promise<void> {
+    try {
+      await this.invoke("claude_chat_end");
+    } catch {
+      // Nothing ran, or the command is unavailable: nothing to end.
+    }
+  }
+
+  /** The port's optional warm: at mount and when this provider is chosen. */
+  warm(): Promise<void> {
+    this.stopped = false;
+    return this.warmChat();
+  }
+
+  /** The port's optional reset: a new chat starts on a fresh process. */
+  reset(): Promise<void> {
+    this.stopped = false;
+    return this.endChat().then(() => this.warmChat());
+  }
+
+  /** The port's optional off: the AI switch went off or another provider was chosen, so the resident process and its transcript go now. */
+  off(): Promise<void> {
+    this.stopped = true;
+    return this.endChat();
   }
 
   /** Remembers a mid-stream state change so the next availability() answers without a call. */
@@ -195,6 +240,7 @@ export class ClaudePlanExplainerAdapter implements ExplainerPort {
     validate: Validator<T>,
     options: ExplainOptions<T> | undefined,
     instructions: string = this.instructions,
+    command: "claude_generate" | "claude_chat_turn" = "claude_generate",
   ): Promise<ExplainerResult<T>> {
     if (options?.signal?.aborted) return failure("cancelled");
     const report = await this.reportSource();
@@ -238,7 +284,7 @@ export class ClaudePlanExplainerAdapter implements ExplainerPort {
           signal?.addEventListener("abort", onAbort);
           if (signal?.aborted) return onAbort();
           const request = { id, task, instructions, prompt };
-          return this.invoke("claude_generate", { request }).catch((error: unknown) => {
+          return this.invoke(command, { request }).catch((error: unknown) => {
             const code = typeof error === "string" ? error : undefined;
             this.remember(code, undefined);
             finish(failure(mapClaudePlanError(code)));

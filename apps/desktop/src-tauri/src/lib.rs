@@ -14,6 +14,7 @@ pub mod automation;
 pub mod capabilities;
 pub mod collect;
 pub mod commands;
+pub mod daily;
 pub mod exec;
 pub mod fix;
 pub mod license_store;
@@ -143,6 +144,11 @@ pub fn run() {
             commands::autostart_enable,
             commands::autostart_disable,
             commands::autostart_is_enabled,
+            commands::daily_record_landing,
+            commands::daily_record_score,
+            commands::daily_record_fix,
+            commands::daily_load,
+            commands::daily_clear,
         ])
         .build(tauri::generate_context!());
     let app = match built {

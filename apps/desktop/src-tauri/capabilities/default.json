@@ -68,6 +68,11 @@
     "allow-watch-action-apply",
     "allow-autostart-enable",
     "allow-autostart-disable",
-    "allow-autostart-is-enabled"
+    "allow-autostart-is-enabled",
+    "allow-daily-record-landing",
+    "allow-daily-record-score",
+    "allow-daily-record-fix",
+    "allow-daily-load",
+    "allow-daily-clear"
   ]
 }

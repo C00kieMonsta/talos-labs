@@ -192,6 +192,12 @@ export interface ExplainerPort {
   ask(input: AskInput, options?: ExplainOptions<Answer>): Promise<ExplainerResult<Answer>>;
   /** Streams the whole reply so far through options.onPartial as { reply }; intents are read from the final value only. */
   chat(call: ChatCall, options?: ExplainOptions<ChatResult>): Promise<ExplainerResult<ChatResult>>;
+  /** Starts the resident chat process when the provider keeps one (Claude): at mount and when the provider is chosen. Never throws. */
+  warm?(): Promise<void>;
+  /** A new chat: the resident process and its transcript go, and the next one starts. Never throws. */
+  reset?(): Promise<void>;
+  /** The AI switch went off or another provider was chosen: the resident process goes and nothing restarts it. Never throws. */
+  off?(): Promise<void>;
 }
 
 /** One chat turn: only input is serialised (chatTurns); allowed and locked go to validateChat and never leave the Mac. */

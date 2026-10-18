@@ -14,15 +14,17 @@ interface Generated {
   prompt: string;
 }
 
-/** A fake ai:stream bus: the test emits events for the id the adapter sent to claude_generate. */
+/** A fake ai:stream bus: the test emits events for the id the adapter sent to claude_generate or claude_chat_turn. */
 function bus(script: (id: string, emit: (e: Omit<StreamEvent, "id">) => void) => void | Promise<void>, status: unknown = { state: "available", until: null }, clock: () => string = () => NOW) {
   let handler: ((e: StreamEvent) => void) | null = null;
   const requests: Generated[] = [];
+  const commands: string[] = [];
   const invoke = vi.fn(async (cmd: string, args?: Record<string, unknown>): Promise<unknown> => {
     if (cmd === "ai_provider_status") return status;
-    if (cmd === "claude_generate") {
+    if (cmd === "claude_generate" || cmd === "claude_chat_turn") {
       const request = args?.["request"] as Generated;
       requests.push(request);
+      commands.push(cmd);
       const emit = (e: Omit<StreamEvent, "id">) => handler?.({ id: request.id, ...e });
       await script(request.id, emit);
       return undefined;
@@ -36,7 +38,12 @@ function bus(script: (id: string, emit: (e: Omit<StreamEvent, "id">) => void) =>
     };
   });
   const adapter = new ClaudePlanExplainerAdapter({ reportSource: async () => TEST_REPORT, invoke, listen, now: clock });
-  return { adapter, invoke, listen, requests, emit: (e: StreamEvent) => handler?.(e) };
+  return { adapter, invoke, listen, requests, commands, emit: (e: StreamEvent) => handler?.(e) };
+}
+
+/** The command names invoke saw, in order. */
+function invoked(b: ReturnType<typeof bus>): string[] {
+  return b.invoke.mock.calls.map((c) => c[0]);
 }
 
 const explainInput = { context: TEST_CONTEXT, ruleId: "TL-MAC-001" as const };
@@ -211,6 +218,115 @@ describe("ClaudePlanExplainerAdapter chat", () => {
     const other = bus((_id, emit) => emit({ kind: "done", json: VALID_EXPLANATION }));
     await other.adapter.explain(explainInput);
     expect((other.requests[0] as Generated).instructions).toBe(buildExplainerSystemPrompt(MACOS_CATALOG));
+  });
+
+  it("chat goes through claude_chat_turn with the chat instructions and the same envelope; explain, prioritise and ask stay on claude_generate", async () => {
+    const b = bus((_id, emit) => emit({ kind: "done", json: VALID_CHAT }));
+    expect(await b.adapter.chat(TEST_CHAT_CALL)).toEqual({ ok: true, value: { ...VALID_CHAT, locked: [] } });
+    expect(b.commands).toEqual(["claude_chat_turn"]);
+    const request = b.requests[0] as Generated;
+    expect(Object.keys(request).sort()).toEqual(["id", "instructions", "prompt", "task"]);
+    expect(request.instructions).toBe(buildChatInstructions(MACOS_CATALOG));
+    expect(request.prompt).toBe(claudePromptFor(chatTurns(TEST_CHAT_CALL.input)));
+    expect(b.invoke).toHaveBeenCalledWith("claude_chat_turn", { request });
+    expect(b.invoke).not.toHaveBeenCalledWith("claude_generate", expect.anything());
+
+    const e = bus((_id, emit) => emit({ kind: "done", json: VALID_EXPLANATION }));
+    await e.adapter.explain(explainInput);
+    const p = bus((_id, emit) => emit({ kind: "done", json: VALID_PRIORITISATION }));
+    await p.adapter.prioritise({ context: TEST_CONTEXT });
+    const a = bus((_id, emit) => emit({ kind: "done", json: VALID_ANSWER }));
+    await a.adapter.ask({ context: TEST_CONTEXT, history: [], question: "What first?" });
+    for (const other of [e, p, a]) {
+      expect(other.commands).toEqual(["claude_generate"]);
+      expect(invoked(other)).not.toContain("claude_chat_warm");
+    }
+  });
+
+  it("a settled chat turn warms the next session", async () => {
+    const done = bus((_id, emit) => emit({ kind: "done", json: VALID_CHAT }));
+    await done.adapter.chat(TEST_CHAT_CALL);
+    await vi.waitFor(() => expect(invoked(done)).toContain("claude_chat_warm"));
+    const order = invoked(done);
+    expect(order.indexOf("claude_chat_warm")).toBeGreaterThan(order.indexOf("claude_chat_turn"));
+    expect(done.invoke).toHaveBeenCalledWith("claude_chat_warm", { request: { instructions: buildChatInstructions(MACOS_CATALOG) } });
+
+    const failed = bus((_id, emit) => emit({ kind: "error", code: "provider_unavailable" }));
+    expect(await failed.adapter.chat(TEST_CHAT_CALL)).toEqual({ ok: false, reason: "provider_unavailable" });
+    await vi.waitFor(() => expect(invoked(failed)).toContain("claude_chat_warm"));
+
+    const rejected = bus((_id, emit) => {
+      emit({ kind: "partial", json: { reply: "Done. I have turned" } });
+      emit({ kind: "done", json: VALID_CHAT });
+    });
+    expect(await rejected.adapter.chat(TEST_CHAT_CALL)).toEqual({ ok: false, reason: "rejected_output" });
+    expect(rejected.invoke).toHaveBeenCalledWith("claude_cancel", { id: (rejected.requests[0] as Generated).id });
+    await vi.waitFor(() => expect(invoked(rejected)).toContain("claude_chat_warm"));
+
+    const busy = bus(() => undefined);
+    busy.invoke.mockImplementation(async (cmd) => {
+      if (cmd === "claude_chat_turn") throw "busy";
+      return undefined;
+    });
+    expect(await busy.adapter.chat(TEST_CHAT_CALL)).toEqual({ ok: false, reason: "busy" });
+    await vi.waitFor(() => expect(invoked(busy)).toContain("claude_chat_warm"));
+  });
+
+  it("warmChat sends the chat instructions to claude_chat_warm and swallows a rejection", async () => {
+    const b = bus(() => undefined);
+    await expect(b.adapter.warmChat()).resolves.toBeUndefined();
+    expect(b.invoke).toHaveBeenCalledWith("claude_chat_warm", { request: { instructions: buildChatInstructions(MACOS_CATALOG) } });
+    expect(b.invoke).toHaveBeenCalledTimes(1);
+    const refused = bus(() => undefined);
+    refused.invoke.mockRejectedValue("not_connected");
+    await expect(refused.adapter.warmChat()).resolves.toBeUndefined();
+    await expect(refused.adapter.warm()).resolves.toBeUndefined();
+    expect(await refused.adapter.availability()).toBe("provider_unavailable");
+  });
+
+  it("endChat calls claude_chat_end", async () => {
+    const b = bus(() => undefined);
+    await expect(b.adapter.endChat()).resolves.toBeUndefined();
+    expect(b.invoke).toHaveBeenCalledWith("claude_chat_end");
+    expect(b.invoke).toHaveBeenCalledTimes(1);
+    await b.adapter.reset();
+    expect(invoked(b)).toEqual(["claude_chat_end", "claude_chat_end", "claude_chat_warm"]);
+    const dead = bus(() => undefined);
+    dead.invoke.mockRejectedValue("boom");
+    await expect(dead.adapter.endChat()).resolves.toBeUndefined();
+    await expect(dead.adapter.reset()).resolves.toBeUndefined();
+  });
+
+  it("off ends the session without warming the next one", async () => {
+    const b = bus(() => undefined);
+    await expect(b.adapter.off()).resolves.toBeUndefined();
+    expect(invoked(b)).toEqual(["claude_chat_end"]);
+    const dead = bus(() => undefined);
+    dead.invoke.mockRejectedValue("boom");
+    await expect(dead.adapter.off()).resolves.toBeUndefined();
+  });
+
+  it("off during a streaming turn: the turn settles as cancelled and nothing warms until the port's warm or reset", async () => {
+    let release: () => void = () => undefined;
+    const b = bus(() => new Promise<void>((r) => { release = r; }));
+    const pending = b.adapter.chat(TEST_CHAT_CALL);
+    await vi.waitFor(() => expect(b.requests.length).toBe(1));
+    const id = (b.requests[0] as Generated).id;
+    await b.adapter.off();
+    // Rust's end_chat cancels the turn in flight; the stream reports it.
+    b.emit({ id, kind: "error", code: "cancelled" });
+    release();
+    expect(await pending).toEqual({ ok: false, reason: "cancelled" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(invoked(b)).toEqual(["claude_chat_turn", "claude_chat_end"]);
+    await b.adapter.warm();
+    expect(invoked(b)).toEqual(["claude_chat_turn", "claude_chat_end", "claude_chat_warm"]);
+    // Back on: a settled turn warms again.
+    const again = bus((_id, emit) => emit({ kind: "done", json: VALID_CHAT }));
+    await again.adapter.off();
+    await again.adapter.reset();
+    await again.adapter.chat(TEST_CHAT_CALL);
+    await vi.waitFor(() => expect(invoked(again)).toEqual(["claude_chat_end", "claude_chat_end", "claude_chat_warm", "claude_chat_turn", "claude_chat_warm"]));
   });
 
   it("an app-voice partial cancels the request as rejected_output and records the cancel", async () => {
