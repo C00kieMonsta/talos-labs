@@ -188,7 +188,11 @@ pub fn run() {
         }
         RunEvent::Reopen { .. } => tray::open_main_plain(app, OpenHow::Reopen),
         // `app.exit(0)` ends the process without unwinding the thread that holds a run folder.
-        RunEvent::Exit => ai::provider::end_chat_at_exit(app),
+        RunEvent::Exit => {
+            // Frees the admin authorization before the process ends.
+            fix::admin::end_session();
+            ai::provider::end_chat_at_exit(app);
+        }
         _ => {}
     });
 }

@@ -2,7 +2,7 @@ import type { FixError } from "@talos/core";
 import type { RecheckResult } from "../scan/machine";
 
 export const PASSWORD_SENTENCE =
-  "macOS will ask for your administrator password. The dialog is macOS's own; on an unsigned build it says Apple could not verify this app. Talos Labs never sees the password.";
+  "macOS may ask for your password. The dialog is macOS's own; on an unsigned build it says Apple could not verify this app. Talos Labs never sees the password.";
 export const NO_PASSWORD_SENTENCE = "No password is needed.";
 export const AFTERWARDS_SENTENCE = "Afterwards, Talos Labs reads this area again to confirm it worked.";
 export const RESTART_SENTENCE = "Your Mac will need to restart for this to take effect.";

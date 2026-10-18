@@ -576,7 +576,7 @@ describe("FindingDetail", () => {
     const card = screen.getByRole("heading", { name: "How to fix it" }).closest("section") as HTMLElement;
     const action = card.querySelector(".fix-action-row button") as HTMLButtonElement;
     expect(action.textContent).toContain("Turn on…");
-    expect(card.querySelector(".fix-action-caption")?.textContent).toBe("macOS will ask for your password.");
+    expect(card.querySelector(".fix-action-caption")?.textContent).toBe("macOS may ask for your password.");
     fireEvent.click(action);
     expect(value.scan.previewFix).toHaveBeenCalledWith("TL-MAC-002", { kind: "none" });
   });

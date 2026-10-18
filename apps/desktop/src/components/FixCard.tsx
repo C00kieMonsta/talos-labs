@@ -204,7 +204,7 @@ export function FixCard({ finding, fixing, watching, busy = false, onApply, onOp
         )}
         {apply.kind === "in_app" && (
           <span className="fix-action-caption muted small">
-            {apply.needsPassword ? "macOS will ask for your password." : "No password is needed."}
+            {apply.needsPassword ? "macOS may ask for your password." : "No password is needed."}
           </span>
         )}
       </div>

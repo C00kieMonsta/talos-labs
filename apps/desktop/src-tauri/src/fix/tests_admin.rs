@@ -1,5 +1,5 @@
-//! The authorization backend's sequencing, cancel, timeout and classify, with a launcher that
-//! spawns unprivileged. Only the two `#[ignore]` probes raise the real dialog.
+//! The authorization backend's sequencing, session reuse, cancel, timeout and classify, with a
+//! launcher that spawns unprivileged. Only the two `#[ignore]` probes raise the real dialog.
 
 use std::collections::HashMap;
 use std::os::fd::OwnedFd;
@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use super::FixError;
 use super::admin::{
     AdminBackend, AdminItem, AdminItemResult, AdminJob, AdminReport, AdminStep, STATUS_CANCELLED,
-    STATUS_TOOL_EXECUTE_FAILURE, classify_status,
+    STATUS_DENIED, STATUS_INVALID_REF, STATUS_TOOL_EXECUTE_FAILURE, classify_status,
 };
 use super::admin_authorization::{
     AuthorizationBackend, Exit, Held, Launched, Launcher, SecurityLauncher, check_step, reap,
@@ -49,6 +49,8 @@ enum Script {
     UnknownPid,
     /// `wait` answers this instead of asking the child.
     Status(Exit),
+    /// `launch` returns this status instead of spawning.
+    Refused(i32),
 }
 
 /// Spawns the program unprivileged with stdout piped; counts every call and every session drop.
@@ -120,6 +122,10 @@ impl Launcher for UnprivilegedLauncher {
         if self.panic_on_launch == Some(n) {
             panic!("scripted worker crash");
         }
+        let script = self.scripts.lock().unwrap().remove(&n);
+        if let Some(Script::Refused(status)) = script {
+            return Err(status);
+        }
         if self.broken_pipe {
             // The write end of a pipe whose read end is gone: poll says ready, read says EBADF.
             let (reader, writer) = std::io::pipe().map_err(|_| STATUS_TOOL_EXECUTE_FAILURE)?;
@@ -139,13 +145,13 @@ impl Launcher for UnprivilegedLauncher {
         let out = child.stdout.take().ok_or(STATUS_TOOL_EXECUTE_FAILURE)?;
         let pid = child.id() as libc::pid_t;
         self.children.lock().unwrap().push(child);
-        let pid = match self.scripts.lock().unwrap().remove(&n) {
+        let pid = match script {
             Some(Script::UnknownPid) => None,
             Some(Script::Status(exit)) => {
                 self.statuses.lock().unwrap().insert(pid, exit);
                 Some(pid)
             }
-            None => Some(pid),
+            Some(Script::Refused(_)) | None => Some(pid),
         };
         Ok(Launched {
             pipe: OwnedFd::from(out),
@@ -242,7 +248,7 @@ fn scripted(
 }
 
 #[test]
-fn three_steps_run_in_order_and_two_plans_create_and_destroy_two_sessions() {
+fn three_steps_run_in_order_and_two_plans_and_a_single_fix_share_one_session() {
     let counts = Arc::new(Counts::default());
     let backend = backend(&counts);
     let running = Arc::new(Running::default());
@@ -254,14 +260,34 @@ fn three_steps_run_in_order_and_two_plans_create_and_destroy_two_sessions() {
     let report = run(&backend, &items, &running, DIALOG, STEP);
     assert_eq!(report.items, [AdminItemResult::Done]);
     assert_eq!(report.error, None);
-    assert_eq!(counts.get(), (1, 3, 1));
-    let report = run(&backend, &items, &running, DIALOG, STEP);
+    assert_eq!(counts.get(), (1, 3, 0), "one ask, the session kept");
+    let batch = [
+        item(vec![step(0, &["/bin/echo", "d"])]),
+        item(vec![step(0, &["/bin/echo", "e"])]),
+    ];
+    let report = run(&backend, &batch, &running, DIALOG, STEP);
+    assert_eq!(report.items, [AdminItemResult::Done; 2]);
+    assert_eq!(report.error, None);
+    let single = [item(vec![step(0, &["/bin/echo", "f"])])];
+    let report = run(&backend, &single, &running, DIALOG, STEP);
     assert_eq!(report.items, [AdminItemResult::Done]);
     assert_eq!(
         counts.get(),
-        (2, 6, 2),
-        "one ref per plan, destroyed each time"
+        (1, 6, 0),
+        "two plans and a single fix on one ask"
     );
+    backend.end_session();
+    assert_eq!(
+        counts.get(),
+        (1, 6, 1),
+        "the exit path destroys the session"
+    );
+    let report = run(&backend, &single, &running, DIALOG, STEP);
+    assert_eq!(report.items, [AdminItemResult::Done]);
+    assert_eq!(counts.get(), (2, 7, 1), "the next action asks again");
+    backend.end_session();
+    backend.end_session();
+    assert_eq!(counts.get(), (2, 7, 2), "ending twice destroys once");
 }
 
 #[test]
@@ -288,14 +314,14 @@ fn a_failed_launch_names_its_step_and_the_next_item_still_runs() {
         ]
     );
     assert_eq!(report.error, None);
-    assert_eq!(counts.get(), (1, 4, 1), "step 2 of item 1 never launched");
+    assert_eq!(counts.get(), (1, 4, 0), "step 2 of item 1 never launched");
     let empty = [item(Vec::new())];
     let report = run(&backend, &empty, &running, DIALOG, STEP);
     assert_eq!(report.items, [AdminItemResult::Done], "no steps is done");
 }
 
 #[test]
-fn a_cancel_during_a_step_stops_the_next_launch_and_destroys_the_session() {
+fn a_cancel_during_a_step_stops_the_next_launch_and_keeps_the_session() {
     let counts = Arc::new(Counts::default());
     let backend = backend(&counts);
     let running = Arc::new(Running::default());
@@ -326,7 +352,7 @@ fn a_cancel_during_a_step_stops_the_next_launch_and_destroys_the_session() {
         ]
     );
     assert_eq!(report.error, Some(FixError::Cancelled));
-    assert_eq!(counts.get(), (1, 2, 1));
+    assert_eq!(counts.get(), (1, 2, 0), "a cancel is not a destroy point");
     assert!(
         started.elapsed() >= Duration::from_millis(900),
         "the running tool's pipe is read to EOF before the cancel takes effect"
@@ -334,7 +360,61 @@ fn a_cancel_during_a_step_stops_the_next_launch_and_destroys_the_session() {
     assert!(running.child_pid.lock().unwrap().is_none());
     let report = run(&backend, &items, &running, DIALOG, STEP);
     assert_eq!(report, AdminReport::nothing_ran(3, FixError::Cancelled));
-    assert_eq!(counts.get(), (1, 2, 1), "a cancelled run never authorizes");
+    assert_eq!(counts.get(), (1, 2, 0), "a cancelled run never authorizes");
+}
+
+#[test]
+fn a_cancel_during_the_second_plans_step_wait_keeps_the_session_for_the_third() {
+    let counts = Arc::new(Counts::default());
+    let backend = backend(&counts);
+    let first = [item(vec![step(0, &["/bin/echo", "a"])])];
+    let report = run(
+        &backend,
+        &first,
+        &Arc::new(Running::default()),
+        DIALOG,
+        STEP,
+    );
+    assert_eq!(report.items, [AdminItemResult::Done]);
+    assert_eq!(counts.get(), (1, 1, 0));
+    let running = Arc::new(Running::default());
+    let items = [
+        item(vec![
+            step(0, &["/bin/sleep", "1"]),
+            step(1, &["/bin/echo", "never"]),
+        ]),
+        item(vec![step(0, &["/bin/echo", "never"])]),
+    ];
+    let canceller = {
+        let running = Arc::clone(&running);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            running.cancel();
+        })
+    };
+    let started = Instant::now();
+    let report = run(&backend, &items, &running, DIALOG, STEP);
+    canceller.join().unwrap();
+    assert_eq!(report.items, [AdminItemResult::NotRun; 2]);
+    assert_eq!(report.error, Some(FixError::Cancelled));
+    assert_eq!(
+        counts.get(),
+        (1, 2, 0),
+        "no dialog for the second plan, and its cancel keeps the session"
+    );
+    assert!(
+        started.elapsed() >= Duration::from_millis(900),
+        "the running tool's pipe is read to EOF before the cancel takes effect"
+    );
+    let report = run(
+        &backend,
+        &first,
+        &Arc::new(Running::default()),
+        DIALOG,
+        STEP,
+    );
+    assert_eq!(report.items, [AdminItemResult::Done]);
+    assert_eq!(counts.get(), (1, 3, 0), "the third plan reuses it too");
 }
 
 #[test]
@@ -359,7 +439,7 @@ fn a_tool_that_holds_its_pipe_fails_its_item_and_the_batch_goes_on() {
         "a held pipe leaves the child running"
     );
     assert_eq!(report.error, None);
-    assert_eq!(counts.get(), (1, 2, 1));
+    assert_eq!(counts.get(), (1, 2, 0));
 }
 
 #[test]
@@ -386,7 +466,7 @@ fn a_pipe_that_errors_fails_its_step_and_the_next_item_still_runs() {
         ]
     );
     assert_eq!(report.error, None);
-    assert_eq!(counts.get(), (1, 2, 1));
+    assert_eq!(counts.get(), (1, 2, 0));
     assert!(
         started.elapsed() < STEP,
         "a read error is not waited out like a held pipe"
@@ -416,12 +496,159 @@ fn no_launch_after_the_credential_clock_and_the_session_is_destroyed() {
     assert_eq!(
         counts.get(),
         (1, 1, 1),
-        "one launch, then the clock refuses"
+        "one launch, then the clock refuses and drops the session"
     );
     let quick = vec![item(vec![step(0, &["/bin/echo", "a"])]); 2];
     let report = run(&backend, &quick, &running, DIALOG, STEP);
     assert_eq!(report.items, [AdminItemResult::Done; 2], "inside the clock");
     assert_eq!(report.error, None);
+    assert_eq!(
+        counts.get(),
+        (2, 3, 1),
+        "a fresh ask after the dropped session"
+    );
+}
+
+#[test]
+fn a_plan_past_the_credential_clock_asks_again() {
+    let counts = Arc::new(Counts::default());
+    let backend = backend(&counts)
+        .with_credential_ttl(Duration::from_secs(1))
+        .with_budgets(Duration::from_millis(100), Duration::from_millis(20));
+    let running = Arc::new(Running::default());
+    let items = [item(vec![step(0, &["/bin/echo", "a"])])];
+    // One step at 200 ms needs 320 ms of clock.
+    let step_timeout = Duration::from_millis(200);
+    let report = run(&backend, &items, &running, DIALOG, step_timeout);
+    assert_eq!(report.items, [AdminItemResult::Done]);
+    assert_eq!(counts.get(), (1, 1, 0));
+    let report = run(&backend, &items, &running, DIALOG, step_timeout);
+    assert_eq!(report.items, [AdminItemResult::Done]);
+    assert_eq!(counts.get(), (1, 2, 0), "inside the clock, no ask");
+    std::thread::sleep(Duration::from_millis(1100));
+    let report = run(&backend, &items, &running, DIALOG, step_timeout);
+    assert_eq!(report.items, [AdminItemResult::Done]);
+    assert_eq!(report.error, None);
+    assert_eq!(
+        counts.get(),
+        (2, 3, 1),
+        "past the clock: the stale session is destroyed, then macOS is asked again"
+    );
+}
+
+#[test]
+fn a_job_with_less_clock_left_than_its_budget_asks_again_before_launching() {
+    let counts = Arc::new(Counts::default());
+    let backend = backend(&counts)
+        .with_credential_ttl(Duration::from_secs(1))
+        .with_budgets(Duration::from_millis(100), Duration::from_millis(20));
+    let running = Arc::new(Running::default());
+    // One step at 200 ms needs 320 ms of clock; three need 980 ms.
+    let step_timeout = Duration::from_millis(200);
+    let short = [item(vec![step(0, &["/bin/echo", "a"])])];
+    let long = [item(vec![
+        step(0, &["/bin/echo", "b"]),
+        step(1, &["/bin/echo", "c"]),
+        step(2, &["/bin/echo", "d"]),
+    ])];
+    let report = run(&backend, &short, &running, DIALOG, step_timeout);
+    assert_eq!(report.items, [AdminItemResult::Done]);
+    assert_eq!(counts.get(), (1, 1, 0));
+    std::thread::sleep(Duration::from_millis(300));
+    let report = run(&backend, &short, &running, DIALOG, step_timeout);
+    assert_eq!(report.items, [AdminItemResult::Done]);
+    assert_eq!(counts.get(), (1, 2, 0), "about 680 ms left covers one step");
+    let report = run(&backend, &long, &running, DIALOG, step_timeout);
+    assert_eq!(report.items, [AdminItemResult::Done]);
+    assert_eq!(report.error, None);
+    assert_eq!(
+        counts.get(),
+        (2, 5, 1),
+        "not enough for three: the session is dropped and macOS asked before the first launch"
+    );
+    let report = run(&backend, &short, &running, DIALOG, step_timeout);
+    assert_eq!(report.items, [AdminItemResult::Done]);
+    assert_eq!(counts.get(), (2, 6, 1), "the fresh session is reused");
+    std::thread::sleep(Duration::from_millis(750));
+    let report = run(&backend, &short, &running, DIALOG, step_timeout);
+    assert_eq!(report.items, [AdminItemResult::Done]);
+    assert_eq!(
+        counts.get(),
+        (3, 7, 2),
+        "near the end of the clock even one step asks again"
+    );
+}
+
+#[test]
+fn a_launch_macos_refuses_drops_the_session_and_the_next_plan_asks_again() {
+    let counts = Arc::new(Counts::default());
+    let backend = scripted(
+        &counts,
+        &[
+            (1, Script::Refused(STATUS_DENIED)),
+            (4, Script::Refused(STATUS_CANCELLED)),
+            (7, Script::Refused(STATUS_INVALID_REF)),
+            (9, Script::Refused(STATUS_TOOL_EXECUTE_FAILURE)),
+        ],
+    );
+    let running = Arc::new(Running::default());
+    let one = [item(vec![step(0, &["/bin/echo", "a"])])];
+    let two = [
+        item(vec![step(0, &["/bin/echo", "b"])]),
+        item(vec![step(0, &["/bin/echo", "c"])]),
+    ];
+    let report = run(&backend, &one, &running, DIALOG, STEP);
+    assert_eq!(report.items, [AdminItemResult::Done]);
+    assert_eq!(counts.get(), (1, 1, 0));
+    // Launch 1 is denied: the item fails with its step, the job stops, the session is gone.
+    let report = run(&backend, &two, &running, DIALOG, STEP);
+    assert_eq!(
+        report.items,
+        [
+            AdminItemResult::Failed(Some(0), Exit::Unknown),
+            AdminItemResult::NotRun
+        ]
+    );
+    assert_eq!(report.error, Some(FixError::CommandFailed));
+    assert_eq!(counts.get(), (1, 2, 1));
+    // Launches 2 and 3 run on a fresh ask.
+    let report = run(&backend, &two, &running, DIALOG, STEP);
+    assert_eq!(report.items, [AdminItemResult::Done; 2]);
+    assert_eq!(report.error, None);
+    assert_eq!(counts.get(), (2, 4, 1));
+    // Launch 4: the person closed a dialog macOS raised on its own.
+    let report = run(&backend, &two, &running, DIALOG, STEP);
+    assert_eq!(report, AdminReport::nothing_ran(2, FixError::Cancelled));
+    assert_eq!(counts.get(), (2, 5, 2));
+    // Launches 5 and 6 run on a fresh ask.
+    let report = run(&backend, &two, &running, DIALOG, STEP);
+    assert_eq!(report.items, [AdminItemResult::Done; 2]);
+    assert_eq!(counts.get(), (3, 7, 2));
+    // Launch 7: authd no longer knows the reference.
+    let report = run(&backend, &two, &running, DIALOG, STEP);
+    assert_eq!(
+        report.items,
+        [
+            AdminItemResult::Failed(Some(0), Exit::Unknown),
+            AdminItemResult::NotRun
+        ]
+    );
+    assert_eq!(report.error, Some(FixError::CommandFailed));
+    assert_eq!(counts.get(), (3, 8, 3));
+    // Launches 8 and 9 run on a fresh ask; 9 fails as a tool launch, which keeps the session.
+    let report = run(&backend, &two, &running, DIALOG, STEP);
+    assert_eq!(
+        report.items,
+        [
+            AdminItemResult::Done,
+            AdminItemResult::Failed(Some(0), Exit::Unknown)
+        ]
+    );
+    assert_eq!(report.error, None);
+    assert_eq!(counts.get(), (4, 10, 3));
+    let report = run(&backend, &one, &running, DIALOG, STEP);
+    assert_eq!(report.items, [AdminItemResult::Done]);
+    assert_eq!(counts.get(), (4, 11, 3), "still the same session");
 }
 
 #[test]
@@ -458,7 +685,7 @@ fn a_non_zero_status_fails_the_step_and_the_next_item_still_runs() {
     assert_eq!(report.error, None);
     assert_eq!(
         counts.get(),
-        (1, 5, 1),
+        (1, 5, 0),
         "the step after a failed one never launched"
     );
     assert_eq!(counts.waits(), 5, "every launch with a pid was waited for");
@@ -485,7 +712,7 @@ fn status_zero_is_done() {
     let report = run(&backend, &items, &running, DIALOG, STEP);
     assert_eq!(report.items, [AdminItemResult::Done, AdminItemResult::Done]);
     assert_eq!(report.error, None);
-    assert_eq!(counts.get(), (1, 3, 1));
+    assert_eq!(counts.get(), (1, 3, 0));
     assert_eq!(counts.waits(), 3);
 }
 
@@ -507,7 +734,7 @@ fn an_unknown_pid_keeps_eof_as_done() {
     let report = run(&backend, &items, &running, DIALOG, STEP);
     assert_eq!(report.items, [AdminItemResult::Done; 3]);
     assert_eq!(report.error, None);
-    assert_eq!(counts.get(), (1, 3, 1));
+    assert_eq!(counts.get(), (1, 3, 0));
     assert_eq!(counts.waits(), 2, "no wait without a pid");
 }
 
@@ -532,7 +759,7 @@ fn a_signal_fails_the_step_and_the_next_item_still_runs() {
         ]
     );
     assert_eq!(report.error, None);
-    assert_eq!(counts.get(), (1, 2, 1));
+    assert_eq!(counts.get(), (1, 2, 0));
 }
 
 #[test]
@@ -639,10 +866,17 @@ fn a_refused_or_failed_dialog_launches_nothing() {
     let report = run(&backend, &items, &running, DIALOG, STEP);
     assert_eq!(report, AdminReport::nothing_ran(2, FixError::Cancelled));
     assert_eq!(counts.get(), (1, 0, 0));
+    let report = run(&backend, &items, &running, DIALOG, STEP);
+    assert_eq!(report, AdminReport::nothing_ran(2, FixError::Cancelled));
+    assert_eq!(
+        counts.get(),
+        (2, 0, 0),
+        "nothing was kept, so the next plan asks again"
+    );
 
     let counts = Arc::new(Counts::default());
     let mut launcher = UnprivilegedLauncher::new(&counts);
-    launcher.authorize_status = -60005;
+    launcher.authorize_status = STATUS_DENIED;
     let backend = AuthorizationBackend::with(launcher);
     let report = run(&backend, &items, &running, DIALOG, STEP);
     assert_eq!(report, AdminReport::nothing_ran(2, FixError::CommandFailed));
@@ -668,7 +902,7 @@ fn an_unanswered_dialog_is_a_timeout_and_a_late_answer_runs_nothing() {
         "both reports came back while the dialog was still open"
     );
     assert_eq!(counts.get(), (1, 0, 0), "the worker is still in authorize");
-    backend.join_worker();
+    backend.wait_idle();
     assert_eq!(
         counts.get(),
         (1, 0, 1),
@@ -677,6 +911,11 @@ fn an_unanswered_dialog_is_a_timeout_and_a_late_answer_runs_nothing() {
     // The fake still takes 5 s to answer, so give this dialog a budget past it.
     let report = run(&backend, &items, &running, Duration::from_secs(20), STEP);
     assert_eq!(report.items, [AdminItemResult::Done], "free again");
+    assert_eq!(
+        counts.get(),
+        (2, 1, 1),
+        "a late answer is not kept, so this plan asked again"
+    );
 }
 
 #[test]
@@ -702,6 +941,14 @@ fn a_crashed_worker_is_command_failed_and_still_destroys_the_session() {
     );
     assert_eq!(report.error, Some(FixError::CommandFailed));
     assert_eq!(counts.get(), (1, 2, 1));
+    let report = run(&backend, &items, &running, DIALOG, STEP);
+    assert_eq!(
+        report.items,
+        [AdminItemResult::Done; 3],
+        "a new session thread after the crash"
+    );
+    assert_eq!(report.error, None);
+    assert_eq!(counts.get(), (2, 5, 1), "and a fresh ask on it");
 }
 
 #[test]
@@ -803,6 +1050,7 @@ fn probe_real_dialog() {
         Some(Exit::Code(0)),
         "the tool's status was recovered"
     );
+    backend.end_session();
 }
 
 /// Records which environment variable names the macOS 27 trampoline passes to the root tool.

@@ -8,6 +8,10 @@ use super::admin_authorization::Exit;
 use super::plan::Running;
 use crate::journal::FixBackend;
 
+/// `errAuthorizationInvalidRef`: the reference is no longer one authd knows.
+pub const STATUS_INVALID_REF: i32 = -60002;
+/// `errAuthorizationDenied`: authd refused the right.
+pub const STATUS_DENIED: i32 = -60005;
 /// `errAuthorizationCanceled`: the person closed the dialog.
 pub const STATUS_CANCELLED: i32 = -60006;
 /// `errAuthorizationToolExecuteFailure`: the launch itself failed.
@@ -88,6 +92,13 @@ impl AdminReport {
 
 pub trait AdminBackend: Send + Sync {
     fn run(&self, job: &AdminJob<'_>, running: &Arc<Running>) -> AdminReport;
+    /// Frees any authorization kept between plans; the next admin action asks macOS again.
+    fn end_session(&self) {}
+}
+
+/// For the app's exit path: frees the compiled-in backend's session, if it keeps one.
+pub fn end_session() {
+    default_backend().end_session();
 }
 
 /// -60006 is the person closing the dialog; every other non-zero status is `command_failed`.
