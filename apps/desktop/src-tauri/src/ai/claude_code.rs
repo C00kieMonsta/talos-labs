@@ -1245,6 +1245,9 @@ struct InFlight {
 
 /// How long the person's request waits for a cancelled watch call to let go of the slot.
 const YIELD_WAIT: Duration = Duration::from_secs(5);
+/// How long a person's request waits for another person's to end: a typical explanation takes
+/// 5 to 15 s, so 45 s covers a slow one and stays well under `WHOLE_TIMEOUT`.
+const QUEUE_WAIT: Duration = Duration::from_secs(45);
 
 #[derive(Debug, Clone)]
 struct CachedError {
@@ -1259,6 +1262,8 @@ pub struct ClaudeCode {
     stream_error: Mutex<Option<CachedError>>,
     busy: AtomicBool,
     inflight: Mutex<Option<InFlight>>,
+    /// The one request waiting for the slot; a second is answered `busy`.
+    waiting: Mutex<Option<InFlight>>,
     /// The chat session; a turn holds the lock for its whole stream.
     chat: Mutex<Option<ChatSession>>,
     chat_limits: ChatLimits,
@@ -1269,6 +1274,9 @@ pub struct ClaudeCode {
     /// Tests only: spawned in place of the located binary, with no codesign.
     #[cfg(test)]
     fake_bin: Mutex<Option<PathBuf>>,
+    /// Tests only: a shorter `QUEUE_WAIT`.
+    #[cfg(test)]
+    queue_wait: Mutex<Option<Duration>>,
 }
 
 impl Default for ClaudeCode {
@@ -1301,12 +1309,15 @@ impl ClaudeCode {
             stream_error: Mutex::new(None),
             busy: AtomicBool::new(false),
             inflight: Mutex::new(None),
+            waiting: Mutex::new(None),
             chat: Mutex::new(None),
             chat_limits,
             chat_gate: AtomicBool::new(false),
             ending: Arc::new(Mutex::new(Vec::new())),
             #[cfg(test)]
             fake_bin: Mutex::new(None),
+            #[cfg(test)]
+            queue_wait: Mutex::new(None),
         }
     }
 
@@ -1603,8 +1614,8 @@ impl ClaudeCode {
         if !offered() {
             return Err("not_offered".into());
         }
-        self.take_slot(request.task)?;
-        let result = self.run(dirs, &request, emit);
+        let cancel = self.take_slot(request.task, &request.id)?;
+        let result = self.run(dirs, &request, &cancel, emit);
         *lock(&self.inflight) = None;
         self.busy.store(false, Ordering::SeqCst);
         result
@@ -1615,46 +1626,100 @@ impl ClaudeCode {
         self.busy.load(Ordering::SeqCst)
     }
 
-    /// Takes the busy slot. The person's request wins over the watch's: an in-flight watch call
-    /// is cancelled and the slot waited for, briefly. A holder already cancelled (Stop, then
-    /// Send before its poll saw the flag) is waited for the same way; anything else answers
-    /// `busy`.
-    fn take_slot(&self, task: Task) -> Result<(), String> {
+    /// Takes the busy slot, registers the holder and returns its cancel flag. The person's
+    /// request wins over the watch's: an in-flight watch call is cancelled and the slot waited
+    /// for, briefly. A holder already cancelled (Stop, then Send before its poll saw the flag)
+    /// is waited for the same way. Another person's request is waited for up to `QUEUE_WAIT`,
+    /// one waiter at most: a second waiter and the watch answer `busy` at once, and a waiter
+    /// cancelled meanwhile answers `cancelled` without the slot.
+    fn take_slot(&self, task: Task, id: &str) -> Result<Arc<AtomicBool>, String> {
+        let cancel = Arc::new(AtomicBool::new(false));
         if !self.busy.swap(true, Ordering::SeqCst) {
-            return Ok(());
+            self.register(task, id, &cancel);
+            return Ok(cancel);
         }
-        if task == Task::Watch || !self.yield_holder() {
+        if task == Task::Watch {
             return Err("busy".into());
         }
-        Ok(())
+        let wait = if self.yield_holder() {
+            YIELD_WAIT
+        } else {
+            self.queue_wait()
+        };
+        {
+            let mut waiting = lock(&self.waiting);
+            if waiting.is_some() {
+                return Err("busy".into());
+            }
+            *waiting = Some(InFlight {
+                id: id.to_owned(),
+                task,
+                cancel: Arc::clone(&cancel),
+            });
+        }
+        let result = self.wait_for_slot(wait, &cancel);
+        if result.is_ok() {
+            self.register(task, id, &cancel);
+        }
+        // Cleared after the registration, so a cancel by id finds the request in one place or
+        // the other.
+        *lock(&self.waiting) = None;
+        result.map(|()| cancel)
     }
 
-    /// Cancels an in-flight watch call, or finds the holder already cancelled, and waits for
-    /// the slot; false when nothing is on its way out.
+    /// Names the slot's holder, so a cancel by id or an end of the chat finds it.
+    fn register(&self, task: Task, id: &str, cancel: &Arc<AtomicBool>) {
+        *lock(&self.inflight) = Some(InFlight {
+            id: id.to_owned(),
+            task,
+            cancel: Arc::clone(cancel),
+        });
+    }
+
+    /// Cancels an in-flight watch call; true when the holder is on its way out (a watch call,
+    /// or a holder already cancelled).
     fn yield_holder(&self) -> bool {
-        let yielding = lock(&self.inflight).as_ref().is_some_and(|f| {
+        lock(&self.inflight).as_ref().is_some_and(|f| {
             if f.task == Task::Watch {
                 f.cancel.store(true, Ordering::SeqCst);
             }
             f.task == Task::Watch || f.cancel.load(Ordering::SeqCst)
-        });
-        if !yielding {
-            return false;
-        }
-        let deadline = Instant::now() + YIELD_WAIT;
-        while Instant::now() < deadline {
-            if !self.busy.swap(true, Ordering::SeqCst) {
-                return true;
+        })
+    }
+
+    /// Polls for the slot every 20 ms: `cancelled` once the waiter's flag is set, `busy` once
+    /// `wait` runs out. A watch call that takes the slot meanwhile is cancelled on the next poll.
+    fn wait_for_slot(&self, wait: Duration, cancel: &AtomicBool) -> Result<(), String> {
+        let deadline = Instant::now() + wait;
+        loop {
+            if cancel.load(Ordering::SeqCst) {
+                return Err("cancelled".into());
             }
+            if !self.busy.swap(true, Ordering::SeqCst) {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err("busy".into());
+            }
+            self.yield_holder();
             std::thread::sleep(Duration::from_millis(20));
         }
-        false
+    }
+
+    /// `QUEUE_WAIT`, or the shorter wait a test set.
+    fn queue_wait(&self) -> Duration {
+        #[cfg(test)]
+        if let Some(wait) = *lock(&self.queue_wait) {
+            return wait;
+        }
+        QUEUE_WAIT
     }
 
     fn run(
         &self,
         dirs: &Dirs,
         request: &GenerateRequest,
+        cancel: &AtomicBool,
         emit: &dyn Fn(StreamPayload),
     ) -> Result<(), String> {
         let id = request.id.as_str();
@@ -1682,12 +1747,6 @@ impl ClaudeCode {
             return Ok(());
         };
         let pid = child.id();
-        let cancel = Arc::new(AtomicBool::new(false));
-        *lock(&self.inflight) = Some(InFlight {
-            id: id.to_owned(),
-            task: request.task,
-            cancel: Arc::clone(&cancel),
-        });
         let prompt = request.prompt.clone();
         let writer = child.stdin.take().map(|mut stdin| {
             std::thread::spawn(move || {
@@ -1702,7 +1761,7 @@ impl ClaudeCode {
             .map(|stdout| spawn_line_reader(stdout, tx));
 
         let mut interrupt_supported = false;
-        let end = stream_turn(&rx, id, None, &cancel, &mut interrupt_supported, None, emit);
+        let end = stream_turn(&rx, id, None, cancel, &mut interrupt_supported, None, emit);
         kill(&mut child);
         if let Some(handle) = reader {
             let _ = handle.join();
@@ -1737,8 +1796,13 @@ impl ClaudeCode {
         Ok(())
     }
 
-    /// Kills the run by id; a no-op when nothing by that id is running.
+    /// Flags the run by id, running or waiting for the slot; a no-op for an unknown id.
     pub fn cancel(&self, id: &str) {
+        // The waiter first: one that just took the slot is in `inflight` before it leaves
+        // `waiting`.
+        if let Some(waiting) = lock(&self.waiting).as_ref().filter(|f| f.id == id) {
+            waiting.cancel.store(true, Ordering::SeqCst);
+        }
         if let Some(inflight) = lock(&self.inflight).as_ref().filter(|f| f.id == id) {
             inflight.cancel.store(true, Ordering::SeqCst);
         }
@@ -1836,29 +1900,24 @@ impl ClaudeCode {
         if self.chat_gate.load(Ordering::SeqCst) {
             return Err("not_connected".into());
         }
-        self.take_slot(Task::Chat)?;
-        let result = self.chat_run(dirs, &request, emit);
+        let cancel = self.take_slot(Task::Chat, &request.id)?;
+        let result = self.chat_run(dirs, &request, &cancel, emit);
         *lock(&self.inflight) = None;
         self.busy.store(false, Ordering::SeqCst);
         result
     }
 
+    /// `cancel` was registered with the slot, before the session lock, so an end or a cancel
+    /// that lands during the spawn is seen before the first line goes out, not after the turn.
     fn chat_run(
         &self,
         dirs: &Dirs,
         request: &GenerateRequest,
+        cancel: &AtomicBool,
         emit: &dyn Fn(StreamPayload),
     ) -> Result<(), String> {
         let id = request.id.as_str();
         let key = SessionKey::of(&request.instructions, schemas::CHAT);
-        // Registered before the session lock, so an end or a cancel that lands during the
-        // spawn is seen before the first line goes out, not after the whole turn.
-        let cancel = Arc::new(AtomicBool::new(false));
-        *lock(&self.inflight) = Some(InFlight {
-            id: id.to_owned(),
-            task: Task::Chat,
-            cancel: Arc::clone(&cancel),
-        });
         let mut guard = lock(&self.chat);
         let usable = guard
             .as_mut()
@@ -1898,7 +1957,7 @@ impl ClaudeCode {
                 &session.rx,
                 id,
                 Some(&uuid),
-                &cancel,
+                cancel,
                 &mut session.interrupt_supported,
                 Some(serde_json::json!({ "reply": "" })),
                 emit,
@@ -1957,8 +2016,15 @@ impl ClaudeCode {
         Ok(())
     }
 
-    /// Flags the chat turn in flight, if any, so its loop ends within one poll.
+    /// Flags the chat turn in flight or waiting for the slot, if any, so it ends within one poll.
     fn cancel_chat_turn(&self) {
+        // The waiter first, as in `cancel`.
+        if let Some(waiting) = lock(&self.waiting)
+            .as_ref()
+            .filter(|f| f.task == Task::Chat)
+        {
+            waiting.cancel.store(true, Ordering::SeqCst);
+        }
         if let Some(inflight) = lock(&self.inflight)
             .as_ref()
             .filter(|f| f.task == Task::Chat)
@@ -3552,6 +3618,200 @@ mod tests {
         Arc::try_unwrap(f).ok().unwrap().finish();
     }
 
+    /// Parks a fake holder on the slot and returns its cancel flag.
+    fn hold_slot_as(f: &FakeSetup, id: &str, task: Task) -> Arc<AtomicBool> {
+        let cancel = Arc::new(AtomicBool::new(false));
+        f.claude.busy.store(true, Ordering::SeqCst);
+        *lock(&f.claude.inflight) = Some(InFlight {
+            id: id.into(),
+            task,
+            cancel: Arc::clone(&cancel),
+        });
+        cancel
+    }
+
+    /// Lets the fake holder go, in the order a real one does.
+    fn free_slot(f: &FakeSetup) {
+        *lock(&f.claude.inflight) = None;
+        f.claude.busy.store(false, Ordering::SeqCst);
+    }
+
+    /// Polls until the request with `id` is registered as the waiter.
+    fn wait_for_waiter(f: &FakeSetup, id: &str) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while lock(&f.claude.waiting).as_ref().map(|w| w.id.as_str()) != Some(id) {
+            assert!(Instant::now() < deadline, "the request waits for the slot");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn explain_request(id: &str, task: Task) -> GenerateRequest {
+        GenerateRequest {
+            id: id.into(),
+            task,
+            instructions: INSTR.into(),
+            prompt: "{}".into(),
+        }
+    }
+
+    /// A chat turn typed while an explanation streams: the turn waits for the slot instead of
+    /// answering `busy`, then runs.
+    #[test]
+    fn a_chat_turn_during_an_explanation_waits_for_the_slot_then_runs() {
+        let f = Arc::new(with_fake("chat-queue-wait", ChatLimits::DEFAULT));
+        f.signed_in();
+        f.claude.warm_chat(&f.dirs, INSTR).unwrap();
+        hold_slot_as(&f, "explain1", Task::Explain);
+        let runner = Arc::clone(&f);
+        let turn = std::thread::spawn(move || runner.turn("one", INSTR, "{}"));
+        wait_for_waiter(&f, "one");
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!turn.is_finished(), "the turn waits, not busy");
+        assert_eq!(
+            lock(&f.claude.inflight).as_ref().map(|i| i.id.clone()),
+            Some("explain1".into()),
+            "the explanation keeps the slot while the turn waits"
+        );
+        free_slot(&f);
+        let events = turn.join().unwrap().unwrap();
+        assert_eq!(done_reply(&events).as_deref(), Some("Hello there"));
+        assert!(lock(&f.claude.waiting).is_none(), "the waiter is cleared");
+        assert!(!f.claude.is_busy());
+        Arc::try_unwrap(f).ok().unwrap().finish();
+    }
+
+    /// One waiter at most: a chat turn and an explanation that land while one request already
+    /// waits are refused with `busy` at once, and the first waiter keeps its place.
+    #[test]
+    fn a_second_waiter_is_refused_with_busy() {
+        let f = Arc::new(with_fake("chat-queue-second", ChatLimits::DEFAULT));
+        f.signed_in();
+        f.claude.warm_chat(&f.dirs, INSTR).unwrap();
+        hold_slot_as(&f, "explain1", Task::Explain);
+        let runner = Arc::clone(&f);
+        let turn = std::thread::spawn(move || runner.turn("one", INSTR, "{}"));
+        wait_for_waiter(&f, "one");
+        let started = Instant::now();
+        assert_eq!(f.turn("two", INSTR, "{}"), Err("busy".into()));
+        let refused = f
+            .claude
+            .generate(&f.dirs, explain_request("e2", Task::Explain), &|_| {
+                panic!("nothing streams")
+            });
+        assert_eq!(refused, Err("busy".into()));
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "refused without a wait"
+        );
+        assert_eq!(
+            lock(&f.claude.waiting).as_ref().map(|w| w.id.clone()),
+            Some("one".into()),
+            "the first waiter keeps its place"
+        );
+        free_slot(&f);
+        let events = turn.join().unwrap().unwrap();
+        assert_eq!(done_reply(&events).as_deref(), Some("Hello there"));
+        Arc::try_unwrap(f).ok().unwrap().finish();
+    }
+
+    /// Stop while the turn waits (the adapter calls `claude_cancel` with the turn's id), and an
+    /// end of the chat while a turn waits: the waiter answers `cancelled` without the slot and
+    /// sends nothing to the session.
+    #[test]
+    fn a_waiter_whose_cancel_flag_is_set_returns_cancelled_without_the_slot() {
+        let f = Arc::new(with_fake("chat-queue-cancel", ChatLimits::DEFAULT));
+        f.signed_in();
+        f.claude.warm_chat(&f.dirs, INSTR).unwrap();
+        let pid = f.claude.chat_pid().unwrap();
+        hold_slot_as(&f, "explain1", Task::Explain);
+        let runner = Arc::clone(&f);
+        let turn = std::thread::spawn(move || runner.turn("one", INSTR, "{}"));
+        wait_for_waiter(&f, "one");
+        f.claude.cancel("one");
+        assert_eq!(turn.join().unwrap(), Err("cancelled".into()));
+        assert!(f.claude.is_busy(), "the explanation keeps the slot");
+        assert_eq!(
+            lock(&f.claude.inflight).as_ref().map(|i| i.id.clone()),
+            Some("explain1".into())
+        );
+        assert!(lock(&f.claude.waiting).is_none());
+        assert!(
+            !f.lines_of(pid).contains("\"type\":\"user\""),
+            "nothing was sent to the session"
+        );
+        let runner = Arc::clone(&f);
+        let turn = std::thread::spawn(move || runner.turn("two", INSTR, "{}"));
+        wait_for_waiter(&f, "two");
+        f.claude.end_chat();
+        assert_eq!(turn.join().unwrap(), Err("cancelled".into()));
+        assert!(f.claude.is_busy(), "the explanation still keeps the slot");
+        assert!(lock(&f.claude.waiting).is_none());
+        free_slot(&f);
+        Arc::try_unwrap(f).ok().unwrap().finish();
+    }
+
+    /// The watch keeps today's rule: `busy` at once, never a wait, and a watch call that takes
+    /// the slot while a person waits is cancelled for them.
+    #[test]
+    fn the_watch_gets_busy_at_once_and_yields_to_a_waiting_person() {
+        let f = Arc::new(with_fake("chat-queue-watch", ChatLimits::DEFAULT));
+        f.signed_in();
+        f.claude.warm_chat(&f.dirs, INSTR).unwrap();
+        hold_slot_as(&f, "explain1", Task::Explain);
+        let started = Instant::now();
+        let refused = f
+            .claude
+            .generate(&f.dirs, explain_request("w1", Task::Watch), &|_| {
+                panic!("nothing streams")
+            });
+        assert_eq!(refused, Err("busy".into()));
+        assert!(started.elapsed() < Duration::from_millis(500));
+        assert!(lock(&f.claude.waiting).is_none(), "the watch never queues");
+        let runner = Arc::clone(&f);
+        let turn = std::thread::spawn(move || runner.turn("one", INSTR, "{}"));
+        wait_for_waiter(&f, "one");
+        // The explanation ends and a watch call grabs the slot between two polls.
+        let watch_cancel = Arc::new(AtomicBool::new(false));
+        *lock(&f.claude.inflight) = Some(InFlight {
+            id: "w2".into(),
+            task: Task::Watch,
+            cancel: Arc::clone(&watch_cancel),
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !watch_cancel.load(Ordering::SeqCst) {
+            assert!(
+                Instant::now() < deadline,
+                "the waiting person cancels the watch call"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        free_slot(&f);
+        let events = turn.join().unwrap().unwrap();
+        assert_eq!(done_reply(&events).as_deref(), Some("Hello there"));
+        assert!(!f.claude.is_busy());
+        Arc::try_unwrap(f).ok().unwrap().finish();
+    }
+
+    /// A holder that outlasts `QUEUE_WAIT` (shortened here) leaves the waiter with `busy`.
+    #[test]
+    fn a_wait_longer_than_queue_wait_ends_in_busy() {
+        let f = with_fake("chat-queue-timeout", ChatLimits::DEFAULT);
+        f.signed_in();
+        *lock(&f.claude.queue_wait) = Some(Duration::from_millis(200));
+        hold_slot_as(&f, "explain1", Task::Explain);
+        let started = Instant::now();
+        assert_eq!(f.turn("one", INSTR, "{}"), Err("busy".into()));
+        let took = started.elapsed();
+        assert!(
+            took >= Duration::from_millis(200) && took < Duration::from_secs(2),
+            "waited {took:?}"
+        );
+        assert!(lock(&f.claude.waiting).is_none());
+        assert!(f.claude.is_busy(), "the holder keeps the slot");
+        free_slot(&f);
+        f.finish();
+    }
+
     /// A turn in flight at exit: the turn hands its child to an end thread, and the exit hook
     /// kills that child instead of leaving it to the thread's waits (2 s + 2 s) that the exit
     /// would cut short.
@@ -3990,16 +4250,17 @@ mod tests {
         });
         assert_eq!(done_reply(&events).as_deref(), Some("Hello there"));
         assert!(!f.claude.is_busy());
-        // An explanation holds the slot: the chat answers busy.
-        f.claude.busy.store(true, Ordering::SeqCst);
-        *lock(&f.claude.inflight) = Some(InFlight {
-            id: "explain1".into(),
-            task: Task::Explain,
-            cancel: Arc::new(AtomicBool::new(false)),
+        // An explanation holds the slot: the chat waits for it to end, then runs.
+        hold_slot_as(&f, "explain1", Task::Explain);
+        let events = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(200));
+                free_slot(&f);
+            });
+            f.turn("two", INSTR, "{}").unwrap()
         });
-        assert_eq!(f.turn("two", INSTR, "{}"), Err("busy".into()));
-        *lock(&f.claude.inflight) = None;
-        f.claude.busy.store(false, Ordering::SeqCst);
+        assert_eq!(done_reply(&events).as_deref(), Some("Hello there"));
+        assert!(!f.claude.is_busy());
         // And a chat turn holds it against the judge.
         let bad = GenerateRequest {
             id: "x".into(),
