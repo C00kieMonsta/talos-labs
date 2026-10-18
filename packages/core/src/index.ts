@@ -111,3 +111,7 @@ export { GUIDED_BANNED_WORDS, GUIDED_BANNED_PATTERN, PRODUCT_LABELS, hasBannedGu
 // The daily unit (docs/DESIGN-DAILY.md): the history, the day document, the reading and its port.
 export * from "./daily/index";
 export * from "./ports/daily-port";
+
+// The journal (docs/DESIGN-JOURNAL.md): the typed lines, the parser, the scope document, the legend and the port.
+export * from "./journal/index";
+export * from "./ports/journal-port";
