@@ -5,6 +5,7 @@ import type { DayInput } from "../daily/types";
 import type { WatchContext } from "../ports/watch-port";
 import { WATCH_LIMITS } from "../ports/watch-port";
 import { MACOS_CATALOG } from "../rules/macos/index";
+import { withoutScope } from "./context";
 import { clampChatHistory, clampChatQuestion, clampHistory, clampQuestion } from "./limits";
 import { ANSWER_JSON_SCHEMA, CHAT_JSON_SCHEMA, CHECKUP_JSON_SCHEMA, EXPLANATION_JSON_SCHEMA, PRIORITISATION_JSON_SCHEMA, WATCH_JSON_SCHEMA } from "./schemas";
 import { CHECKUP_SENTENCES, buildExplainerSystemPrompt, buildSystemPrompt } from "./system-prompt";
@@ -43,13 +44,14 @@ function envelope(e: TaskEnvelope): string {
   return JSON.stringify(e);
 }
 
+/** Only the chat task carries the scope; the explain, ask, prioritise and checkup envelopes strip it. */
 export function explainTurns(input: ExplainInput): readonly RemoteTurn[] {
-  return [{ role: "user", content: envelope({ task: "explain", ruleId: input.ruleId, context: input.context }) }];
+  return [{ role: "user", content: envelope({ task: "explain", ruleId: input.ruleId, context: withoutScope(input.context) }) }];
 }
 
 /** Accepted findings leave the document before the model sees it; a proposal about them is never asked for. */
 export function prioritiseTurns(input: PrioritiseInput): readonly RemoteTurn[] {
-  const context: ExplainerContext = { ...input.context, findings: input.context.findings.filter((f) => !f.accepted) };
+  const context: ExplainerContext = { ...withoutScope(input.context), findings: input.context.findings.filter((f) => !f.accepted) };
   return [{ role: "user", content: envelope({ task: "prioritise", context }) }];
 }
 
@@ -58,9 +60,14 @@ export function askTurns(input: AskInput): readonly RemoteTurn[] {
   const turns = usableTurns(clampHistory(input.history));
   turns.push({
     role: "user",
-    content: envelope({ task: "ask", context: input.context, question: clampQuestion(input.question) }),
+    content: envelope({ task: "ask", context: withoutScope(input.context), question: clampQuestion(input.question) }),
   });
   return turns;
+}
+
+/** The chat's context as sent: the scope stays when it is a document, and a null or missing one leaves no key. */
+function chatContext(context: ExplainerContext): ExplainerContext {
+  return context.scope === undefined || context.scope === null ? withoutScope(context) : context;
 }
 
 /** Leading assistant turns are dropped so the conversation never opens on the model. */
@@ -74,6 +81,7 @@ function usableTurns(history: readonly Turn[]): RemoteTurn[] {
  * The chat turn: the clamped history first, then one user turn with the envelope
  * { task, context, question, plan, allowed, events, watch }. The task word is "ask" on the
  * ChatGPT plainOutput path, which answers in the ask shape; the envelope is otherwise the same.
+ * The context keeps its scope here and nowhere else.
  */
 export function chatTurns(input: ChatInput, task: "chat" | "ask" = "chat"): readonly RemoteTurn[] {
   const turns = usableTurns(clampChatHistory(input.history, "remote"));
@@ -81,7 +89,7 @@ export function chatTurns(input: ChatInput, task: "chat" | "ask" = "chat"): read
     role: "user",
     content: envelope({
       task,
-      context: input.context,
+      context: chatContext(input.context),
       question: clampChatQuestion(input.question),
       plan: input.plan,
       allowed: input.allowed,
@@ -102,7 +110,7 @@ export function checkupTurns(input: CheckupInput): readonly RemoteTurn[] {
   const e: TaskEnvelope = {
     task: "checkup",
     moment: input.moment,
-    context: input.context,
+    context: withoutScope(input.context),
     stepRuleIds: input.stepRuleIds,
     fixedRuleIds: input.fixedRuleIds,
     nextRuleId: input.nextRuleId,
@@ -135,6 +143,7 @@ export const CHAT_INSTRUCTIONS_BLOCK = [
   "investigate names one thing the app may re-read, close_watch asks the app to check more often for an hour, remind_rule carries when as tomorrow or sunday, write_up asks for a plain summary, what_if asks what leaving one item costs; name them only when the person asked for that.",
   "When the person asks about something the check-up does not cover, set `outsideScope` to true and say so in one sentence.",
   "Leave `relatedRuleIds` empty for a greeting or small talk.",
+  "`scope` says what the app has read and done lately: which areas and probes it checked, what was unreadable, which fixes ran and whether they held, how often the menu bar watch ran, and what it cannot see (sockets: programs talking to the internet; browsers: add-ons without Full Disk Access; btm: background items that need an administrator tool; realtime: file and network activity; privacy: camera and microphone grants); answer questions about coverage from it and never claim to have checked what it does not list.",
 ].join(" ");
 
 /** Every rule's guided headline by id, so the model can say "your disk is not locked" rather than an id. */

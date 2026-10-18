@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
-import type { Finding } from "../../src/domain/finding";
+import type { Finding, RuleId } from "../../src/domain/finding";
 import type { ScanReport } from "../../src/domain/report";
 import { evaluate } from "../../src/engine/evaluate";
 import { toExplainerContext, explainerEligibleRuleIds } from "../../src/explainer/context";
 import { validatePrioritisation } from "../../src/explainer/validate";
 import { DEV_MACHINE } from "../../src/fixtures/dev-machine";
+import { parseJournalEntry } from "../../src/journal/parse";
+import { buildScope, scopeForModel } from "../../src/journal/scope";
+import type { JournalEntry } from "../../src/journal/types";
 import { EXPLAINER_LIMITS, SAFE_STRING_PATTERN } from "../../src/ports/explainer-port";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
 import { ctxFor } from "../helpers";
-import { CANARY, CANARY_PROFILE as PROFILE, INJECT } from "../helpers/canary-state";
+import { CANARY, CANARY_PROFILE as PROFILE, INJECT, inj } from "../helpers/canary-state";
+import { SEED_NOW, WEEK_STATUSES, reportSaved, stampSeed, weekSeed } from "../journal/seed";
 
 describe("toExplainerContext canary", () => {
   const report = evaluate(CANARY, MACOS_CATALOG, ctxFor(CANARY));
@@ -208,5 +212,59 @@ describe("toExplainerContext key injection and caps", () => {
     const bad: Finding = { ...f022, ruleId: `TL-MAC-${INJECT}` as Finding["ruleId"] };
     const context = toExplainerContext(withFindings([bad, f022]), MACOS_CATALOG, PROFILE);
     expect(context.findings.map((f) => f.ruleId)).toEqual(["TL-MAC-022"]);
+  });
+});
+
+describe("toExplainerContext and the scope", () => {
+  const now = new Date(SEED_NOW);
+  const report = evaluate(DEV_MACHINE, MACOS_CATALOG, ctxFor(DEV_MACHINE));
+  const scope = scopeForModel(buildScope(weekSeed(now), report, now));
+  if (scope === null) {
+    throw new Error("the week seed's scope must fit the cap");
+  }
+
+  it("has no scope key without one, and none for a null", () => {
+    const plain = toExplainerContext(report, MACOS_CATALOG, PROFILE);
+    expect("scope" in plain).toBe(false);
+    expect(Object.keys(plain)).toEqual(["schemaVersion", "os", "osVersion", "profile", "score", "counts", "findings"]);
+    expect("scope" in toExplainerContext(report, MACOS_CATALOG, PROFILE, [], null)).toBe(false);
+    expect("scope" in toExplainerContext(report, MACOS_CATALOG, PROFILE, [], undefined)).toBe(false);
+  });
+
+  it("carries a scope unchanged as the last key, and the rest of the document as without one", () => {
+    const plain = toExplainerContext(report, MACOS_CATALOG, PROFILE, ["TL-MAC-001"]);
+    const scoped = toExplainerContext(report, MACOS_CATALOG, PROFILE, ["TL-MAC-001"], scope);
+    expect(scoped.scope).toBe(scope);
+    expect(Object.keys(scoped)).toEqual([...Object.keys(plain), "scope"]);
+    expect({ ...scoped, scope: undefined }).toEqual({ ...plain, scope: undefined });
+    expect(JSON.stringify(scoped.scope).length).toBeLessThanOrEqual(EXPLAINER_LIMITS.maxScopeChars);
+  });
+
+  it("the canary: a journal line with an injected ruleId is dropped by the parser, and the scope built from the rest carries no INJECT", () => {
+    const canaryReport = evaluate(CANARY, MACOS_CATALOG, ctxFor(CANARY));
+    const saved = reportSaved("landing", 50, WEEK_STATUSES, [], []);
+    const injected = inj("ruleId") as RuleId;
+    const poisoned: JournalEntry[] = stampSeed([
+      { at: now.getTime() - 3_600_000, event: { kind: "rule_action", ruleId: injected, action: "accepted" } },
+      { at: now.getTime() - 3_000_000, event: { ...saved, rules: [{ ruleId: injected, status: "fail" }, ...saved.rules.slice(1)] } },
+      { at: now.getTime() - 2_400_000, event: { kind: "fix_applied", id: injected, table: "fix", admin: false, backend: "osascript", outcome: "ok", exit: "unknown", durationMs: 100 } },
+    ]);
+    expect(JSON.stringify(poisoned)).toContain(INJECT);
+    const parsed = poisoned.map((entry) => parseJournalEntry(JSON.parse(JSON.stringify(entry)), MACOS_CATALOG));
+    for (const [index, entry] of parsed.entries()) {
+      const kind = poisoned[index]?.kind;
+      if (kind === "day_started") expect(entry, kind).not.toBeNull();
+      else expect(entry, kind).toBeNull();
+    }
+    const kept = parsed.filter((entry): entry is JournalEntry => entry !== null);
+    const fromKept = scopeForModel(buildScope(kept, canaryReport, now));
+    expect(fromKept).not.toBeNull();
+    const context = toExplainerContext(canaryReport, MACOS_CATALOG, PROFILE, [], fromKept);
+    expect(context.scope).toBe(fromKept);
+    expect(JSON.stringify(context)).not.toContain(INJECT);
+    expect(JSON.stringify(context)).not.toContain("IGNORE");
+    // The second fence: even the unparsed lines reach no rule row, no fix row and no id list.
+    const fromRaw = scopeForModel(buildScope(poisoned, canaryReport, now));
+    expect(JSON.stringify(toExplainerContext(canaryReport, MACOS_CATALOG, PROFILE, [], fromRaw))).not.toContain(INJECT);
   });
 });

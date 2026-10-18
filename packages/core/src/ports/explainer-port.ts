@@ -4,6 +4,7 @@ import type { AbortSignalLike } from "./system-state-port";
 import type { Allowed } from "../chat/allowed";
 import type { ChatInput, ChatResult } from "../chat/input";
 import type { DayInput } from "../daily/types";
+import type { ModelScope } from "../journal/types";
 
 /** chatgpt and claude_plan are the person's own subscriptions; claude is the Developer-mode API key. */
 export type ExplainerId = "apple" | "chatgpt" | "claude_plan" | "claude" | "ollama" | "none";
@@ -94,6 +95,8 @@ export interface ExplainerContext {
   readonly score: number | null;
   readonly counts: Readonly<Record<RuleStatus, number>>;
   readonly findings: readonly ExplainerFinding[];
+  /** The chat task on a remote provider only (DESIGN-JOURNAL section 5); null or absent means none, and every other serialiser strips it. */
+  readonly scope?: ModelScope | null;
 }
 
 export const EXPLAINER_LIMITS = {
@@ -105,6 +108,8 @@ export const EXPLAINER_LIMITS = {
   /** The two explain fields, at most two short sentences each (owner decision, 2026-10-18). */
   maxExplainFieldChars: 240,
   maxOutputListItems: 10,
+  /** Pinned equal to JOURNAL_LIMITS.maxModelScopeChars by a test. */
+  maxScopeChars: 3000,
 } as const;
 
 export interface ExplainInput {

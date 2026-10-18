@@ -7,10 +7,12 @@ import { buildOnDeviceWatchInstructions } from "../../src/explainer/watch-prompt
 import { DEV_MACHINE } from "../../src/fixtures/dev-machine";
 import { HARDENED } from "../../src/fixtures/hardened";
 import type { SystemState } from "../../src/domain/system-state";
+import { buildScope, scopeForModel } from "../../src/journal/scope";
 import type { ExplainerContext, ExplainerFinding, ExplainerProfile } from "../../src/ports/explainer-port";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
 import { ctxFor } from "../helpers";
 import { CANARY, CANARY_PROFILE, INJECT } from "../helpers/canary-state";
+import { SEED_NOW, weekSeed } from "../journal/seed";
 
 const PROFILE: ExplainerProfile = { role: "individual", technical: "medium", handlesClientData: false, laptopLeavesHome: false };
 const TASKS = ["explain", "prioritise", "ask", "chat", "checkup"] as const;
@@ -104,6 +106,34 @@ describe("buildOnDevicePrompt chat", () => {
     expect(text.length).toBeLessThan(ON_DEVICE_LIMITS.maxInstructionChars);
     expect(buildOnDeviceInstructions()).not.toContain(ON_DEVICE_CHAT_SENTENCE);
     expect(buildOnDeviceWatchInstructions()).not.toContain(ON_DEVICE_CHAT_SENTENCE);
+  });
+});
+
+describe("buildOnDevicePrompt strips the scope", () => {
+  const now = new Date(SEED_NOW);
+  const report = evaluate(DEV_MACHINE, MACOS_CATALOG, ctxFor(DEV_MACHINE));
+  const scope = scopeForModel(buildScope(weekSeed(now), report, now));
+  if (scope === null) {
+    throw new Error("the week seed's scope must fit the cap");
+  }
+  const plain = toExplainerContext(report, MACOS_CATALOG, PROFILE);
+  const scoped = toExplainerContext(report, MACOS_CATALOG, PROFILE, [], scope);
+  const extra = { ruleId: "TL-MAC-001" as const, question: "What did you check?", history: [{ role: "user" as const, text: "earlier" }, { role: "assistant" as const, text: "answer" }], undoneRuleIds: ["TL-MAC-002" as const], checkup: { moment: "plan" as const, stepRuleIds: ["TL-MAC-002" as const], fixedRuleIds: [], nextRuleId: null, previous: null } };
+
+  it("a chat prompt built from a context with a scope carries no scope key and equals the unscoped prompt", () => {
+    expect("scope" in scoped).toBe(true);
+    const built = buildOnDevicePrompt("chat", scoped, MACOS_CATALOG, extra);
+    expect(built.text).not.toContain('"scope"');
+    expect("scope" in (parse(built.text)["context"] as Record<string, unknown>)).toBe(false);
+    expect(built).toEqual(buildOnDevicePrompt("chat", plain, MACOS_CATALOG, extra));
+  });
+
+  it("every other task strips it too", () => {
+    for (const task of TASKS) {
+      const built = buildOnDevicePrompt(task, scoped, MACOS_CATALOG, extra);
+      expect(built.text, task).not.toContain('"scope"');
+      expect(built, task).toEqual(buildOnDevicePrompt(task, plain, MACOS_CATALOG, extra));
+    }
   });
 });
 

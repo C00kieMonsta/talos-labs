@@ -196,8 +196,6 @@ export const EXPLAIN = {
   openAppleSettings: AI_OPEN_APPLE_SETTINGS,
   /** The chosen provider cannot be offered by this build and nothing else can be connected. */
   notOffered: { chatgpt: "ChatGPT isn't available in this version yet.", claude_plan: "Claude isn't available in this version yet." },
-  /** The disclosure's refusal while the chat is answering (one request at a time per provider). */
-  busy: "I'm answering in the chat. Stop it there, or give me a moment.",
 } as const;
 
 export const END = {
@@ -680,9 +678,9 @@ export const CHAT = {
   stillWaiting: { chatgpt: "Still waiting for ChatGPT.", claude_plan: "Still waiting for Claude.", apple: "Still working on this Mac." },
   guard: "I can't read file paths or instructions. Say it in words.",
   /** A typed turn or "Why?" while an explanation is being written: the turn waits, no way out but Stop. */
-  busyExplain: "One moment. I'm still writing the last one.",
+  busyExplain: "One moment. I'm still writing something else.",
   /** A typed "later" with no card on screen to put off. */
-  laterNoCard: "Nothing is open to put off. Tap a card first.",
+  laterNoCard: "Nothing is open to put off.",
   couldNotUse: "I couldn't use that answer. Try asking another way.",
   tooLong: "Too much for this Mac in one go. Ask a shorter question.",
   outside: "That's outside what the check-up covers.",

@@ -2566,6 +2566,68 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await coverageScreen().waitFor({ timeout: STEP_TIMEOUT });
     await assertNoUrlRecorded(page);
   });
+  /* JOURNAL region (DESIGN-JOURNAL section 8): the Privacy section between Permissions and Licence, the export, the clear and the Developer line. */
+  const privacySection = () => page.locator("section[aria-labelledby='privacy-heading']");
+  const openPrivacy = async (query: string) => {
+    await goto(`${G}&guided=0&journal=week${query}`);
+    await nav(page, "Settings");
+    await heading(page, "Settings");
+    const section = privacySection();
+    await section.waitFor({ timeout: STEP_TIMEOUT });
+    const ids = await page.locator(".settings section.settings-section").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-labelledby")));
+    const at = ids.indexOf("privacy-heading");
+    if (ids[at - 1] !== "permissions-heading" || ids[at + 1] !== "licence-heading") throw new Error(`Privacy sits between Permissions and Licence, found ${JSON.stringify(ids)}`);
+    await section.getByRole("heading", { name: PRIVACY_TITLE, level: 2 }).waitFor({ timeout: STEP_TIMEOUT });
+    await section.getByText(PRIVACY_HOLDS).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await section.getByRole("button", { name: PRIVACY_EXPORT_BUTTON, exact: true }).count()) !== 1) throw new Error("one Export button");
+    if ((await section.locator("button.guided-link").filter({ hasText: PRIVACY_CLEAR }).count()) !== 1) throw new Error("one Clear the log link");
+    if ((await section.locator("a").count()) !== 0) throw new Error("the Privacy section holds no inline link");
+    if ((await page.locator("input[type='password']").count()) !== 0) throw new Error("a password field is drawn in Settings");
+    await assertNotRecorded(page, "journal_export");
+    await assertNotRecorded(page, "journal_clear");
+  };
+  /** A journal record carries a kind word, a number or nothing: never a line's body, a rule id or a path. */
+  const assertJournalRecordsClean = async () => {
+    const calls = (await demoCalls(page)).filter((c) => c.kind.startsWith("journal_"));
+    const text = JSON.stringify(calls);
+    if (/TL-MAC-|sig\.|probe\.|\//.test(text)) throw new Error(`a journal record carries a body: ${text}`);
+    for (const call of calls) if ("prompt" in call) throw new Error(`a journal record carries text: ${text}`);
+    await assertNoUrlRecorded(page);
+  };
+  await visit({ name: "settings-privacy" }, async () => {
+    await openPrivacy("");
+    if ((await privacySection().getByText(PRIVACY_SAVED, { exact: true }).count()) !== 0) throw new Error("Saved. is drawn before any export");
+    if ((await privacySection().getByText(/lines, \d+ KB$/).count()) !== 0) throw new Error("the Developer line is drawn without Developer mode");
+    await assertJournalRecordsClean();
+  });
+  await visit({ name: "settings-privacy-exported", volatile: true }, async () => {
+    await openPrivacy("&journal_export=saved");
+    await privacySection().getByRole("button", { name: PRIVACY_EXPORT_BUTTON, exact: true }).click();
+    await privacySection().getByText(PRIVACY_SAVED, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    const exports = await callsOf(page, "journal_export");
+    if (exports.length !== 1) throw new Error(`journal_export recorded ${exports.length} times`);
+    if (typeof exports[0]?.arg !== "number" || exports[0].arg <= 0) throw new Error(`journal_export carries a byte count, found ${JSON.stringify(exports[0])}`);
+    await assertNotRecorded(page, "journal_clear");
+    await assertJournalRecordsClean();
+  });
+  await visit({ name: "settings-privacy-cleared", volatile: true }, async () => {
+    await openPrivacy("");
+    await privacySection().locator("button.guided-link").filter({ hasText: PRIVACY_CLEAR }).click();
+    await privacySection().getByText(PRIVACY_CLEARED, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await callsOf(page, "journal_clear")).length !== 1) throw new Error("journal_clear is recorded once");
+    if ((await page.getByRole("dialog").count()) !== 0) throw new Error("Clear the log opens no sheet");
+    await assertNotRecorded(page, "journal_export");
+    await assertJournalRecordsClean();
+  });
+  await visit({ name: "settings-privacy-dev" }, async () => {
+    await openPrivacy("&dev=1");
+    const line = privacySection().getByText(/^\d+ lines, \d+ KB$/);
+    await line.waitFor({ timeout: STEP_TIMEOUT });
+    const text = (await line.textContent()) ?? "";
+    if (!/^[1-9]\d* lines, \d+ KB$/.test(text)) throw new Error(`the Developer line reads "${text}"`);
+    await assertJournalRecordsClean();
+  });
+
   /* Wide window (iteration 5): What I watch is centred with no sideways scroll. */
   await visit({ name: "coverage-wide", size: WIDE, schemes: ["light"] }, async () => {
     await page.setViewportSize(WIDE);
@@ -2603,6 +2665,14 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await assertNoUrlRecorded(page);
   });
 }
+
+/* JOURNAL region: the Privacy section's strings (docs/DESIGN-JOURNAL.md section 7; PRIVACY_SETTINGS in src/app/labels.ts, pinned by labels.test.ts). */
+const PRIVACY_TITLE = "Privacy";
+const PRIVACY_HOLDS = /^I keep a log of what I checked and did\./;
+const PRIVACY_EXPORT_BUTTON = "Export";
+const PRIVACY_SAVED = "Saved.";
+const PRIVACY_CLEAR = "Clear the log";
+const PRIVACY_CLEARED = "Cleared.";
 
 /** DESIGN-ACCEPT.md section 4: the strings the accept walk reads. */
 const ACCEPT_TITLE = "Shall I stop asking about this?";
@@ -3702,6 +3772,8 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await page.locator(".chat-activity-row").filter({ hasText: "Watching for the change" }).waitFor({ timeout: STEP_TIMEOUT });
     await sendText(page, "i will do this later");
     await card(page, "show").locator(".chat-result[data-outcome='resolved']").filter({ hasText: LATER_FLASH }).waitFor({ timeout: STEP_TIMEOUT });
+    // The turn gets the app's short line under it, so a typed message never ends on nothing.
+    await page.locator(".chat-notice").last().filter({ hasText: /^OK\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".chat-person").count()) !== 1) throw new Error("the typed later form drew no person turn");
     if ((await page.locator(".guided-model").count()) !== 0) throw new Error("the typed later form drew a model block");
     if ((await page.locator(".chat").getByText("didn't answer", { exact: false }).count()) !== 0) throw new Error("the typed later form read as didn't answer");

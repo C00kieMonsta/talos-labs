@@ -1,6 +1,7 @@
 import type { RuleId } from "../domain/finding";
 import type { Rule, RuleCatalog } from "../domain/rule";
 import type { CheckupInput, ExplainerContext, ExplainerFinding, Turn } from "../ports/explainer-port";
+import { withoutScope } from "./context";
 import { clampString } from "./limits";
 import { ACCEPTED_SENTENCE } from "./system-prompt";
 
@@ -180,8 +181,8 @@ function render(
 ): string {
   const budget = budgetFor(task);
   if (task === "checkup") return renderCheckup(context, findings, catalog, extra.checkup, omitted, rules);
-  // The chat renders the ask envelope: the sidecar answers it with the ask output shape.
-  const envelope: Record<string, unknown> = { task: task === "chat" ? "ask" : task, context: { ...context, findings } };
+  // The chat renders the ask envelope: the sidecar answers it with the ask output shape, and the scope never goes on this Mac.
+  const envelope: Record<string, unknown> = { task: task === "chat" ? "ask" : task, context: { ...withoutScope(context), findings } };
   if (task === "explain" && extra.ruleId !== undefined) {
     envelope["ruleId"] = extra.ruleId;
   }
@@ -210,7 +211,7 @@ function renderCheckup(
   const envelope: Record<string, unknown> = {
     task: "checkup",
     moment: checkup?.moment ?? "plan",
-    context: { ...context, findings },
+    context: { ...withoutScope(context), findings },
     stepRuleIds,
     fixedRuleIds: checkup?.fixedRuleIds ?? [],
     nextRuleId: checkup?.nextRuleId ?? null,

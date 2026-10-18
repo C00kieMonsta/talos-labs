@@ -1,6 +1,7 @@
 import type { Evidence, Finding, RuleId } from "../domain/finding";
 import type { ScanReport } from "../domain/report";
 import type { Rule, RuleCatalog } from "../domain/rule";
+import type { ModelScope } from "../journal/types";
 import {
   EXPLAINER_LIMITS,
   SAFE_STRING_PATTERN,
@@ -65,12 +66,22 @@ export function explainerEligibleRuleIds(report: ScanReport, accepted: readonly 
     .filter((ruleId) => !left.has(ruleId));
 }
 
-/** The single chokepoint between a report and the model. Nothing machine-originated survives it. */
+/** The same context without its scope key; every serialiser but the chat's passes through it. */
+export function withoutScope(context: ExplainerContext): ExplainerContext {
+  if (!("scope" in context)) {
+    return context;
+  }
+  const { scope: _scope, ...rest } = context;
+  return rest;
+}
+
+/** The single chokepoint between a report and the model. Nothing machine-originated survives it; the scope joins only when the chat passes one. */
 export function toExplainerContext(
   report: ScanReport,
   catalog: RuleCatalog,
   profile: ExplainerProfile,
   accepted: readonly RuleId[] = [],
+  scope?: ModelScope | null,
 ): ExplainerContext {
   const left = new Set<string>(accepted);
   const rulesById = new Map(catalog.rules.map((rule) => [rule.id, rule] as const));
@@ -95,7 +106,7 @@ export function toExplainerContext(
   const osVersion = SAFE_STRING_PATTERN.test(report.platform.osVersion)
     ? report.platform.osVersion
     : UNKNOWN_OS_VERSION;
-  return {
+  const context: ExplainerContext = {
     schemaVersion: 1,
     os: report.platform.os,
     osVersion,
@@ -109,4 +120,5 @@ export function toExplainerContext(
     counts: { ...report.score.counts },
     findings,
   };
+  return scope === undefined || scope === null ? context : { ...context, scope };
 }

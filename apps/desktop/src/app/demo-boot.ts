@@ -8,6 +8,7 @@ import type { DailyDemoFlags } from "../adapters/demo-daily";
 import { DEMO_BRIEF_MODES, DEMO_CHAT_REPLIES } from "../adapters/demo-explainer";
 import type { DemoBriefOptions, DemoChatOptions } from "../adapters/demo-explainer";
 import { WRITEUP_SAVE_OUTCOMES } from "../adapters/writeup";
+import { JOURNAL_DEMO_SEEDS, JOURNAL_EXPORT_OUTCOMES } from "../adapters/journal";
 import { isDeveloperProvider, loadSettings, PROVIDERS, saveSettings } from "../settings";
 import type { AppSettings, ExplainerProvider } from "../settings";
 
@@ -316,6 +317,9 @@ export function parseDemoQuery(search: string): DemoFlags {
   // AGENT part B, chat side: writeup_save scripts the save panel; the key appears only when given.
   const writeUpSave = pickOne(params.get("writeup_save"), WRITEUP_SAVE_OUTCOMES);
   const briefDemo = parseBriefDemoQuery(params);
+  // JOURNAL region: journal= seeds DemoJournal and journal_export= scripts its panel; the keys appear only when given.
+  const journal = pickOne(params.get("journal"), JOURNAL_DEMO_SEEDS);
+  const journalExport = pickOne(params.get("journal_export"), JOURNAL_EXPORT_OUTCOMES);
   return {
     options: {
       fixture,
@@ -341,6 +345,8 @@ export function parseDemoQuery(search: string): DemoFlags {
       ...(writeUpSave !== null ? { writeUpSave } : {}),
       ...(briefDemo.brief !== null ? { brief: briefDemo.brief } : {}),
       ...(briefDemo.dailyReading ? { dailyReading: true } : {}),
+      ...(journal !== null ? { journal } : {}),
+      ...(journalExport !== null ? { journalExport } : {}),
     },
     reset: flag(params, "reset"),
     licensed: flag(params, "licensed"),

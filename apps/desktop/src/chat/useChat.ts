@@ -40,7 +40,7 @@ export const CHAT_PARTIAL_MS = 80;
 export const CHAT_REDUCED_PARTIAL_MS = 400;
 /** "Check now" with no watch:state answer: the row reads "couldn't check". Also the round's fallback: this long after its last row it is rated from the state on hand. */
 export const CHAT_WATCH_CHECK_MS = 20_000;
-/** A turn the provider answered busy is sent again after this long; the Rust bridge's own wait on a yielding holder is five seconds, so the re-send lands inside it. */
+/** A turn the provider answered busy is sent again after this long; the port says busy only with a holder and a waiter ahead, so the re-send may find them still there. */
 export const CHAT_BUSY_RETRY_MS = 1500;
 /** The re-send is never instant, whatever the pace: a provider that just said busy is not asked again in the same tick. */
 export const CHAT_BUSY_RETRY_FLOOR_MS = 200;

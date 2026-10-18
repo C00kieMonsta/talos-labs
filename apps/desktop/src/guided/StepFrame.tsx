@@ -31,6 +31,8 @@ export interface StepFrameProps {
   readonly link?: StepAction | null;
   /** The "Explain this" disclosure, whenever AI is switched on; the panel itself says when nothing is connected. */
   readonly explainRuleId?: RuleId | null;
+  /** True draws the rule's authored why in the disclosure when the step's body does not carry it (the batch step). */
+  readonly authoredWhy?: boolean;
   /** A one-line notice from the step before (the watcher cap). */
   readonly notice?: string | null;
   /** A status line with the rust dot and role="status". */
@@ -65,7 +67,7 @@ export function markInteracted(): void {
 
 /** Progress, headline, sentences, one primary button and one text link. Focus moves to the headline on every step. */
 export function StepFrame(props: StepFrameProps) {
-  const { progress, devId, title, titleId, body, children, primary, link, explainRuleId, notice, status, activity, done, mark, className, afterPrimary, model } = props;
+  const { progress, devId, title, titleId, body, children, primary, link, explainRuleId, authoredWhy, notice, status, activity, done, mark, className, afterPrimary, model } = props;
   const { settings, ai } = useApp();
   const heading = useRef<HTMLHeadingElement>(null);
   // The disclosure shows whenever AI is on; its body carries the not-connected states itself.
@@ -144,7 +146,7 @@ export function StepFrame(props: StepFrameProps) {
         </button>
       )}
       {model}
-      {wantsExplain && explainRuleId !== null && explainRuleId !== undefined && <ExplainPanel ruleId={explainRuleId} />}
+      {wantsExplain && explainRuleId !== null && explainRuleId !== undefined && <ExplainPanel ruleId={explainRuleId} authored={authoredWhy ?? false} />}
     </div>
   );
 }

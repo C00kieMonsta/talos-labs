@@ -5,11 +5,12 @@ import type { AiAvailability, Capabilities, ExplainerProfile, LicenseState } fro
 import { LicenceField } from "../components/LicenceField";
 import { ProfileForm } from "../components/ProfileForm";
 import { useApp } from "../app/context";
-import { CHECKUP_SETTINGS, LICENSE_INVALID_LABELS, PERMISSION_STATUS_LABELS, PROVIDER_NAMES, YOUR_AI, privacySentence, summariseProfile } from "../app/labels";
+import { CHECKUP_SETTINGS, LICENSE_INVALID_LABELS, PERMISSION_STATUS_LABELS, PRIVACY_SETTINGS, PROVIDER_NAMES, YOUR_AI, journalDevLine, privacySentence, summariseProfile } from "../app/labels";
 import { CopyButton } from "../components/CopyButton";
 import { ACCEPT, END } from "../guided/copy";
 import { GUIDED_STORAGE_KEY, loadGuidedMemory } from "../guided/memory";
 import { lastReport } from "../scan/machine";
+import { invalidateScope, readScope } from "../journal/scope";
 import type { GuidedController } from "../guided/state";
 import type { PermissionStatus } from "../app/labels";
 import { APP_VERSION } from "../app/version";
@@ -261,6 +262,105 @@ function PermissionsSection({ capabilities, onPermission }: Pick<SettingsProps, 
           );
         })}
       </ul>
+    </Section>
+  );
+}
+
+/** How long "Cleared." stays, as CopyButton's "Copied" does. */
+const CLEARED_MS = 1500;
+
+type ExportState = "idle" | "pending" | "saved" | "failed";
+
+/**
+ * JOURNAL region: the Privacy section (docs/DESIGN-JOURNAL.md section 7). The provider sentence
+ * About shows, what the log holds and never holds, "Export the log" through macOS's own panel and
+ * "Clear the log" with no sheet; Developer mode adds the line count and size.
+ */
+function PrivacySection() {
+  const { adapters, settings } = useApp();
+  const [exportState, setExportState] = useState<ExportState>("idle");
+  const [cleared, setCleared] = useState(false);
+  const [counts, setCounts] = useState<{ lines: number; bytes: number } | null>(null);
+  const [clears, setClears] = useState(0);
+  const exportPending = useRef(false);
+  const timer = useRef<number | null>(null);
+  const developer = settings.developer.enabled;
+
+  useEffect(() => {
+    return () => {
+      if (timer.current !== null) window.clearTimeout(timer.current);
+    };
+  }, []);
+
+  // The Developer line reads the file's counts, again after each clear.
+  useEffect(() => {
+    if (!developer) return;
+    let stale = false;
+    void adapters.journal
+      .read()
+      .then((page) => {
+        if (!stale) setCounts({ lines: page.lines, bytes: page.bytes });
+      })
+      .catch(() => {
+        if (!stale) setCounts(null);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [adapters, developer, clears]);
+
+  async function exportLog() {
+    if (exportPending.current) return;
+    exportPending.current = true;
+    setExportState("pending");
+    try {
+      const ack = await adapters.journal.export(await readScope());
+      setExportState(ack.outcome === "saved" ? "saved" : "idle");
+    } catch {
+      setExportState("failed");
+    } finally {
+      exportPending.current = false;
+    }
+  }
+
+  async function clearLog() {
+    try {
+      await adapters.journal.clear();
+    } catch {
+      return;
+    }
+    invalidateScope();
+    setClears((n) => n + 1);
+    setCleared(true);
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setCleared(false), CLEARED_MS);
+  }
+
+  return (
+    <Section id="privacy" title={PRIVACY_SETTINGS.title}>
+      <p className="muted">{privacySentence(settings.explainer.provider)}</p>
+      <p className="muted">
+        {PRIVACY_SETTINGS.holds} {PRIVACY_SETTINGS.neverHolds}
+      </p>
+      <div className="setting-row">
+        <span className="setting-text">
+          <strong>{PRIVACY_SETTINGS.export}</strong>
+          {exportState === "saved" && <small role="status">{PRIVACY_SETTINGS.exported}</small>}
+          {exportState === "failed" && <small role="alert">{PRIVACY_SETTINGS.exportFailed}</small>}
+        </span>
+        <button type="button" className="toolbar-button" onClick={() => void exportLog()} aria-disabled={exportState === "pending"}>
+          {PRIVACY_SETTINGS.exportButton}
+        </button>
+      </div>
+      <div className="setting-row settings-privacy-clear">
+        <button type="button" className="guided-link" onClick={() => void clearLog()}>
+          {PRIVACY_SETTINGS.clear}
+        </button>
+        <small role="status" className="muted">
+          {cleared ? PRIVACY_SETTINGS.cleared : ""}
+        </small>
+      </div>
+      {developer && counts !== null && <p className="muted small">{journalDevLine(counts.lines, counts.bytes)}</p>}
     </Section>
   );
 }
@@ -568,6 +668,7 @@ export function Settings({ aiAvailability, onAiAction, capabilities, onPermissio
       <AcceptedSection />
       <YourAiSection aiAvailability={aiAvailability} onAiAction={onAiAction} onChangeAi={onChangeAi} canChange={canChangeAi} onDisconnect={onDisconnect} />
       <PermissionsSection capabilities={capabilities} onPermission={onPermission} />
+      <PrivacySection />
       <LicenceSection onBuy={onBuy} />
       <DeveloperSection guided={guided} providerInfo={providerInfo} />
       <AboutSection />

@@ -5,6 +5,7 @@ import { replaceSection, rulePasses, survivingExplanations } from "./machine";
 import type { RecheckResult } from "./machine";
 import type { FixActions, ScanInternals } from "./useScan";
 import { DeadlineError, SCAN_BUDGET_MS, withDeadline } from "./useScan";
+import { noteReportWhy } from "../journal/record";
 
 /** Default interval for a watcher whose rule names none. */
 export const WATCH_EVERY_MS = 3000;
@@ -107,6 +108,7 @@ export function useFixActions(internals: ScanInternals): FixActions {
       const verdict: RecheckResult = result.unreadable ? "unreadable" : rulePasses(result.report, plan.ruleId) ? "pass" : "still_failing";
       cacheRef.current = { byRule: result.byRule, order: null, priority: null };
       dispatch({ type: "fix_done", state: result.state, report: result.report, result: verdict, byRule: result.byRule });
+      noteReportWhy("fix");
       await internals.saveLast(result.report);
     },
     [deps, dispatch, scanRef, cacheRef, generation, internals],
@@ -158,6 +160,7 @@ export function useFixActions(internals: ScanInternals): FixActions {
     }
     cacheRef.current = { byRule: result.byRule, order: null, priority: null };
     dispatch({ type: "batch_done", state: result.state, report: result.report, outcome, byRule: result.byRule, verdicts });
+    noteReportWhy("batch");
     await internals.saveLast(result.report);
   }, [deps, dispatch, scanRef, cacheRef, generation, internals]);
 
@@ -214,6 +217,7 @@ export function useFixActions(internals: ScanInternals): FixActions {
           dispatch({ type: "watch_tick", state: result.state, report: result.report, at, byRule: result.byRule });
           if (!rulePasses(result.report, ruleId)) return "continue";
           dispatch({ type: "watch_passed", at });
+          noteReportWhy("recheck");
           void internals.saveLast(result.report);
           return "stop";
         },

@@ -447,6 +447,27 @@ export function privacySentence(provider: ExplainerProvider): string {
   return provider === "apple" ? PRIVACY_SENTENCE : PRIVACY_SENTENCE_REMOTE;
 }
 
+/* JOURNAL region (Session A): the Settings Privacy section (docs/DESIGN-JOURNAL.md section 7). */
+export const PRIVACY_SETTINGS = {
+  title: "Privacy",
+  /** What the log holds, after the provider sentence. */
+  holds: "I keep a log of what I checked and did. It lists the areas I read, the fixes that ran, the watch runs and the AI calls.",
+  neverHolds: "It never holds file names, paths or program names. Your computer's name and what your AI wrote stay out of it.",
+  export: "Export the log",
+  exportButton: "Export",
+  exported: "Saved.",
+  exportFailed: "I couldn't save it there.",
+  clear: "Clear the log",
+  cleared: "Cleared.",
+  /** Developer mode only; the two placeholders are substituted at render. */
+  devLine: "{lines} lines, {kb} KB",
+} as const;
+
+/** The Developer line under the Privacy row, from journal_read's counts. */
+export function journalDevLine(lines: number, bytes: number): string {
+  return PRIVACY_SETTINGS.devLine.replace("{lines}", String(lines)).replace("{kb}", String(Math.round(bytes / 1024)));
+}
+
 /** The sidebar row and the toolbar back label that lead to the guided check-up. */
 export const CHECKUP_LABEL = "Check-up";
 export const CHECKUP_SETTINGS = {

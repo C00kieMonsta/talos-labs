@@ -765,18 +765,10 @@ describe("useScan: the Explain queue", () => {
   const explainOf = (hook: ReturnType<typeof landed> extends Promise<infer H> ? H : never) => (hook.result.current.scan.kind === "ready" ? hook.result.current.scan.explain : { kind: "off" as const });
   const queuedOf = (hook: ReturnType<typeof landed> extends Promise<infer H> ? H : never): readonly string[] => {
     const e = explainOf(hook);
-    return e.kind === "running" ? ((e as { queued?: readonly string[] }).queued ?? []) : [];
+    return e.kind === "running" ? (e.queued ?? []) : [];
   };
 
-  // Integrator: the queue lands with the chat lane's useScan.ts (meeting point 3); drop the gate once the controller has dequeueExplain.
-  const LANDED = (() => {
-    const probe = renderHook(() => useScan(deps()));
-    const yes = "dequeueExplain" in probe.result.current;
-    probe.unmount();
-    return yes;
-  })();
-
-  it.runIf(LANDED)("two explain() calls while one runs: one port call at a time, the second after the first settles, in tap order, both cached", async () => {
+  it("two explain() calls while one runs: one port call at a time, the second after the first settles, in tap order, both cached", async () => {
     const port = heldExplainer();
     const hook = await landed(port.port);
     await act(async () => {
@@ -810,7 +802,7 @@ describe("useScan: the Explain queue", () => {
     expect(port.explain).toHaveBeenCalledTimes(3);
   });
 
-  it.runIf(LANDED)("a duplicate tap is not queued twice, the running target is not queued, and a cached id is answered with no call", async () => {
+  it("a duplicate tap is not queued twice, the running target is not queued, and a cached id is answered with no call", async () => {
     const port = heldExplainer();
     const hook = await landed(port.port);
     await act(async () => {
@@ -838,7 +830,7 @@ describe("useScan: the Explain queue", () => {
     expect(explainOf(hook).kind).toBe("ready");
   });
 
-  it.runIf(LANDED)("Stop on the running explanation cancels it and drops the queue; a dequeued target is never asked", async () => {
+  it("Stop on the running explanation cancels it and the next waiting tap starts; a dequeued target is never asked", async () => {
     const port = heldExplainer();
     const hook = await landed(port.port);
     await act(async () => {
@@ -847,21 +839,34 @@ describe("useScan: the Explain queue", () => {
       void hook.result.current.explain("TL-MAC-010");
       await Promise.resolve();
     });
-    const controller = hook.result.current as unknown as { dequeueExplain?: (ruleId: string) => void };
-    expect(typeof controller.dequeueExplain).toBe("function");
-    act(() => controller.dequeueExplain?.("TL-MAC-010"));
+    act(() => hook.result.current.dequeueExplain("TL-MAC-010"));
     expect(queuedOf(hook)).toEqual(["TL-MAC-002"]);
     await act(async () => {
       hook.result.current.stopExplain();
       port.release();
       await Promise.resolve();
     });
-    await waitFor(() => expect(explainOf(hook).kind).not.toBe("running"));
-    // The person said stop: nothing queued starts on its own (DESIGN-CHAT "As built" records the choice).
+    // Stop ends the running one only: the tap still waiting goes out, so its open panel is never left blank.
+    await waitFor(() => expect(port.asked).toEqual(["TL-MAC-001", "TL-MAC-002"]));
+    expect(explainOf(hook)).toMatchObject({ kind: "running", target: "TL-MAC-002" });
     await act(async () => {
+      port.release();
       await Promise.resolve();
     });
-    expect(port.asked).toEqual(["TL-MAC-001"]);
+    await waitFor(() => expect(explainOf(hook).kind).toBe("ready"));
+    expect(port.asked).toEqual(["TL-MAC-001", "TL-MAC-002"]);
     expect(port.pending()).toBe(0);
+  });
+
+  it("the queue has no fixed cap: an eighth tap during one explanation still waits in tap order", async () => {
+    const port = heldExplainer();
+    const hook = await landed(port.port);
+    const ids = ["TL-MAC-002", "TL-MAC-003", "TL-MAC-004", "TL-MAC-005", "TL-MAC-006", "TL-MAC-007", "TL-MAC-008"] as const;
+    await act(async () => {
+      void hook.result.current.explain("TL-MAC-001");
+      for (const id of ids) void hook.result.current.explain(id);
+      await Promise.resolve();
+    });
+    expect(queuedOf(hook)).toEqual([...ids]);
   });
 });

@@ -504,3 +504,14 @@
 .shell-expert .screen.settings .settings-section {
   max-width: var(--expert-measure);
 }
+
+/* JOURNAL region (appended, DESIGN-JOURNAL section 7): the Privacy section's "Clear the log" row keeps the link flush with the other rows. */
+.settings-privacy-clear {
+  min-height: 48px;
+}
+
+.settings-privacy-clear .guided-link {
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+}

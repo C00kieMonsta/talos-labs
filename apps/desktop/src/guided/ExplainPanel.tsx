@@ -102,8 +102,8 @@ export function ExplainPanel({ ruleId, others = [], announce = true, onState, au
   const provider = settings.explainer.provider;
   const remote = remoteOf(provider);
   const status = announce ? "status" : undefined;
-  // Writing while this target streams or waits its turn behind another, and while the chat's turn holds the slot with nothing cached for it.
-  const waiting = ready === undefined && failed === null && (explain.kind === "running" || chatBusy);
+  // Writing while the chat's turn holds the slot with nothing cached for this target; streaming and queued cover the explain slot.
+  const waiting = ready === undefined && failed === null && chatBusy;
   const writing = availability === "available" && (streaming || queued || waiting);
   const stateLine = availability === null ? EXPLAIN.checking : availability === "connecting" ? EXPLAIN.waiting : writing ? CHAT.writing : null;
   useEffect(() => {
@@ -201,7 +201,7 @@ export function ExplainPanel({ ruleId, others = [], announce = true, onState, au
       </p>
     );
   } else if (availability === "available") {
-    // The authored why stands first until the model's text lands; Stop ends the running one or takes a waiting one out of the queue.
+    // The authored why stands first until the model's text lands; Stop ends the running one, or takes a waiting one out of the queue and closes the disclosure so a reopen asks again.
     body = (
       <>
         {authored && text === null && <p className="guided-explain-why">{guidedFor(target).why}</p>}
@@ -212,7 +212,18 @@ export function ExplainPanel({ ruleId, others = [], announce = true, onState, au
             {explain.kind === "running" && (
               <>
                 {" "}
-                <button type="button" className="link-button" onClick={() => (streaming ? scan.stopExplain() : scan.dequeueExplain(target))}>
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => {
+                    if (streaming) {
+                      scan.stopExplain();
+                      return;
+                    }
+                    scan.dequeueExplain(target);
+                    setOpen(false);
+                  }}
+                >
                   {EXPLAIN.stop}
                 </button>
               </>

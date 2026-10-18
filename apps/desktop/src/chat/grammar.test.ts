@@ -5,11 +5,8 @@ import type { GrammarContext } from "./grammar";
 import { machineText } from "./guard";
 
 /** The dev machine's undone and failing ids: the firewall, the disk, the screen lock, plus App Store updates as a later id. */
-// `snoozable` is allowed.snooze (meeting point 2); the cast stands until grammar.ts lands the field.
-const CONTEXT = { undone: ["TL-MAC-002", "TL-MAC-001", "TL-MAC-010", "TL-MAC-011"], failing: ["TL-MAC-001", "TL-MAC-002", "TL-MAC-010", "TL-MAC-011", "TL-MAC-026"], newestRuleId: "TL-MAC-002", snoozable: ["TL-MAC-002", "TL-MAC-001", "TL-MAC-010", "TL-MAC-011"] } as GrammarContext;
-
-/* Integrator: the snooze forms land with the chat lane's grammar.ts; drop this gate once GrammarMatch has kind "snooze". */
-const SNOOZE_LANDED = (grammarMatch("later", CONTEXT) as { kind?: string } | null)?.kind === "snooze";
+// `snoozable` is allowed.snooze.
+const CONTEXT: GrammarContext = { undone: ["TL-MAC-002", "TL-MAC-001", "TL-MAC-010", "TL-MAC-011"], failing: ["TL-MAC-001", "TL-MAC-002", "TL-MAC-010", "TL-MAC-011", "TL-MAC-026"], newestRuleId: "TL-MAC-002", snoozable: ["TL-MAC-002", "TL-MAC-001", "TL-MAC-010", "TL-MAC-011"] };
 
 const ids = (ids: readonly string[]) => ids as readonly RuleId[];
 
@@ -67,7 +64,7 @@ describe("grammarMatch", () => {
 describe("grammarMatch: the later forms", () => {
   const LATER = ["i will do this later", "i'll do it later", "later", "not now", "skip this", "skip it", "leave it for now", "remind me later"];
 
-  it.runIf(SNOOZE_LANDED)("every later form names the newest card's rule, whatever the case or trailing punctuation", () => {
+  it("every later form names the newest card's rule, whatever the case or trailing punctuation", () => {
     for (const text of LATER) {
       expect(grammarMatch(text, CONTEXT), text).toEqual({ kind: "snooze", ruleId: "TL-MAC-002" });
       expect(grammarMatch(text.toUpperCase(), CONTEXT), text).toEqual({ kind: "snooze", ruleId: "TL-MAC-002" });
@@ -77,10 +74,10 @@ describe("grammarMatch: the later forms", () => {
     expect(grammarMatch("Later...", CONTEXT)).toEqual({ kind: "snooze", ruleId: "TL-MAC-002" });
   });
 
-  it.runIf(SNOOZE_LANDED)("with no card on screen, or a newest card outside allowed.snooze, the intent carries no rule", () => {
+  it("with no card on screen, or a newest card outside allowed.snooze, the intent carries no rule", () => {
     expect(grammarMatch("i will do this later", { ...CONTEXT, newestRuleId: null })).toEqual({ kind: "snooze", ruleId: null });
     expect(grammarMatch("not now", { ...CONTEXT, newestRuleId: "TL-MAC-026" })).toEqual({ kind: "snooze", ruleId: null });
-    expect(grammarMatch("later", { ...CONTEXT, snoozable: ids([]) } as GrammarContext)).toEqual({ kind: "snooze", ruleId: null });
+    expect(grammarMatch("later", { ...CONTEXT, snoozable: ids([]) })).toEqual({ kind: "snooze", ruleId: null });
   });
 
   it("near misses stay typed turns, and the reminder forms keep their own card", () => {

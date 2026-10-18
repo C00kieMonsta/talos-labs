@@ -40,6 +40,7 @@ vi.mock("../settings", async (importOriginal) => {
 afterEach(() => cleanup());
 
 describe("reopen launch check-up", () => {
+  // The App import alone takes up to 2 s on a loaded machine, so the case gets 15 s.
   it("does not start a scan on main:shown home while a fix is waiting for the password", async () => {
     window.__talosDemoPace = 0;
     resetLaunchGuard();
@@ -64,5 +65,5 @@ describe("reopen launch check-up", () => {
     // DESIGN-V03 section 4: never while a fix is in flight.
     expect(adapters.systemState.collect).toHaveBeenCalledTimes(1);
     expect(passwordRow()).toBe(ACTIVITY.words.password);
-  });
+  }, 15000);
 });

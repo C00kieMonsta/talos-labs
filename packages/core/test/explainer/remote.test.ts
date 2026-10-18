@@ -6,8 +6,11 @@ import { buildDayDocument } from "../../src/daily/document";
 import { calmRow, TODAY as DAILY_TODAY } from "../../src/daily/cases";
 import { dayInputFor } from "../../src/daily/reading";
 import { diffReports } from "../../src/guided/diff";
-import { SAFE_STRING_PATTERN } from "../../src/ports/explainer-port";
+import { EXPLAINER_LIMITS, SAFE_STRING_PATTERN } from "../../src/ports/explainer-port";
 import { SIGNAL_IDS } from "../../src/ports/watch-port";
+import { buildScope, scopeForModel } from "../../src/journal/scope";
+import { JOURNAL_LIMITS } from "../../src/journal/types";
+import { SEED_NOW, weekSeed } from "../journal/seed";
 import { buildAllowed, toAllowedInput } from "../../src/chat/allowed";
 import { CHAT_EVENTS, type ChatInput } from "../../src/chat/input";
 import { evaluate } from "../../src/engine/evaluate";
@@ -48,6 +51,13 @@ import { CANARY, CANARY_NEXT, CANARY_PROFILE as PROFILE, INJECT, inj } from "../
 
 const report = evaluate(CANARY, MACOS_CATALOG, ctxFor(CANARY));
 const context = toExplainerContext(report, MACOS_CATALOG, PROFILE);
+const SCOPE_NOW = new Date(SEED_NOW);
+/** The week seed's model scope: the chat context carries it and every other task strips it. */
+const scope = scopeForModel(buildScope(weekSeed(SCOPE_NOW), report, SCOPE_NOW));
+if (scope === null) {
+  throw new Error("the week seed's scope must fit the cap");
+}
+const scoped = toExplainerContext(report, MACOS_CATALOG, PROFILE, [], scope);
 const instructions = buildExplainerSystemPrompt(MACOS_CATALOG);
 const watchContext = toWatchContext({
   previousReport: report,
@@ -77,7 +87,7 @@ const HISTORY: readonly Turn[] = [
 ];
 const ASK: AskInput = { context, history: HISTORY, question: "What about backups?" };
 
-/** The chat input on the canary report: the plan and allow-lists from the real builders, every event once, the watch ids only. */
+/** The chat input on the canary report: the scoped context, the plan and allow-lists from the real builders, every event once, the watch ids only. */
 function chatInputFor(question: string): ChatInput {
   const gate = { freeFixes: freeFixRuleIds(report), licensed: true };
   const plan = buildGuidedPlan(report, gate, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
@@ -85,7 +95,7 @@ function chatInputFor(question: string): ChatInput {
   const allowed = buildAllowed({ plan, report, gate, scanReady: true, watchEnabled: true, memory: EMPTY_GUIDED_MEMORY, doneStepIds: [], watchItems });
   const stepRuleIds = plan.steps.flatMap((step) => (step.kind === "batch" ? [step.ruleIds[0] ?? "TL-MAC-002"] : step.kind === "fix" || step.kind === "show" ? [step.ruleId] : []));
   return {
-    context,
+    context: scoped,
     history: HISTORY,
     question,
     plan: { stepRuleIds, fixed: [], later: plan.later, accepted: plan.accepted, leftAlone: plan.leftAlone },
@@ -299,6 +309,99 @@ describe("remote request canary", () => {
     expect(turns.map((t) => t.role)).toEqual(["user", "assistant", "user"]);
     expect(turns[1]?.content).toBe(PRIOR_ANSWER);
     expect(turns[2]?.content).toContain('"question":"What about backups?"');
+  });
+});
+
+/** Every string value and every key of a JSON tree, as the scope test walks it. */
+function strings(value: unknown, out: string[] = []): string[] {
+  if (typeof value === "string") {
+    out.push(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) strings(item, out);
+  } else if (typeof value === "object" && value !== null) {
+    for (const [key, item] of Object.entries(value)) {
+      out.push(key);
+      strings(item, out);
+    }
+  }
+  return out;
+}
+
+/** The envelope of the last user turn in an adapter's chat body. */
+function lastEnvelope(adapterId: "chatgpt" | "claude_plan", body: string): { context: Record<string, unknown> } {
+  const turns = adapterId === "chatgpt" ? (JSON.parse(body) as { input: RemoteTurn[] }).input : (JSON.parse(body) as { turns: RemoteTurn[] }).turns;
+  return JSON.parse(turns.at(-1)?.content ?? "{}") as { context: Record<string, unknown> };
+}
+
+describe("the scope in the context", () => {
+  const SCOPE_SENTENCE = "`scope` says what the app has read and done lately: which areas and probes it checked, what was unreadable, which fixes ran and whether they held, how often the menu bar watch ran, and what it cannot see (sockets: programs talking to the internet; browsers: add-ons without Full Disk Access; btm: background items that need an administrator tool; realtime: file and network activity; privacy: camera and microphone grants); answer questions about coverage from it and never claim to have checked what it does not list.";
+
+  it("EXPLAINER_LIMITS.maxScopeChars equals JOURNAL_LIMITS.maxModelScopeChars and the week seed's scope fits it", () => {
+    expect(EXPLAINER_LIMITS.maxScopeChars).toBe(JOURNAL_LIMITS.maxModelScopeChars);
+    expect(EXPLAINER_LIMITS.maxScopeChars).toBe(3000);
+    expect(JSON.stringify(scope).length).toBeLessThanOrEqual(EXPLAINER_LIMITS.maxScopeChars);
+    expect(scoped.scope).toBe(scope);
+  });
+
+  for (const adapter of ADAPTERS) {
+    it(`${adapter.id} chat: the body carries the scope unchanged, and every string in it matches SAFE_STRING_PATTERN`, () => {
+      const envelope = lastEnvelope(adapter.id, adapter.body("chat"));
+      expect(envelope.context["scope"]).toEqual(scope);
+      const all = strings(envelope.context["scope"]);
+      expect(all.length).toBeGreaterThan(40);
+      for (const value of all) expect(value, value).toMatch(SAFE_STRING_PATTERN);
+      const text = JSON.stringify(envelope.context["scope"]);
+      expect(text).not.toMatch(/T\d{2}:\d{2}/);
+      expect(text).not.toContain("sig.");
+      expect(text).not.toContain("/");
+      expect(text).not.toContain(INJECT);
+    });
+  }
+
+  it("chatTurns keeps the scope as the context's last key, and leaves no key for a missing or null one", () => {
+    const sent = JSON.parse(chatTurns(CHAT).at(-1)?.content ?? "{}") as { context: Record<string, unknown> };
+    expect(Object.keys(sent.context).at(-1)).toBe("scope");
+    expect(sent.context["scope"]).toEqual(scope);
+    const plain = JSON.parse(chatTurns({ ...CHAT, context }).at(-1)?.content ?? "{}") as { context: Record<string, unknown> };
+    expect("scope" in plain.context).toBe(false);
+    const nulled = JSON.parse(chatTurns({ ...CHAT, context: { ...context, scope: null } }).at(-1)?.content ?? "{}") as { context: Record<string, unknown> };
+    expect("scope" in nulled.context).toBe(false);
+    expect(nulled.context).toEqual(plain.context);
+  });
+
+  const STRIPPED: Readonly<Record<Exclude<RemoteTask, "watch" | "chat">, readonly RemoteTurn[]>> = {
+    explain: explainTurns({ context: scoped, ruleId: "TL-MAC-001" }),
+    prioritise: prioritiseTurns({ context: scoped }),
+    ask: askTurns({ ...ASK, context: scoped }),
+    checkup: checkupTurns({ ...CHECKUP, context: scoped }),
+  };
+
+  for (const [task, turns] of Object.entries(STRIPPED) as [keyof typeof STRIPPED, readonly RemoteTurn[]][]) {
+    it(`${task}: a context with a scope goes out without it, byte for byte the unscoped body`, () => {
+      const content = turns.at(-1)?.content ?? "";
+      expect(content).not.toContain('"scope"');
+      const sent = JSON.parse(content) as { context: Record<string, unknown> };
+      expect("scope" in sent.context).toBe(false);
+      expect(turns).toEqual(TURNS[task]);
+      for (const adapter of ADAPTERS) {
+        const body = adapter.id === "chatgpt" ? JSON.stringify(responsesRequestBody(task, "gpt-5", instructionsFor(task), turns)) : claudePromptFor(turns);
+        expect(body, adapter.id).not.toContain('"scope"');
+        expect(body, adapter.id).not.toContain('\\"scope\\"');
+      }
+    });
+  }
+
+  it("the chat block ends with the scope sentence, the fixture carries it, and the watch and checkup texts do not", () => {
+    expect(CHAT_INSTRUCTIONS_BLOCK.endsWith(SCOPE_SENTENCE)).toBe(true);
+    expect(CHAT_INSTRUCTIONS_BLOCK).toContain(" never claim to have checked what it does not list.");
+    const dir = join(__dirname, "..", "..", "fixtures");
+    expect(readFileSync(join(dir, "chat-instructions.txt"), "utf8")).toContain(SCOPE_SENTENCE);
+    expect(readFileSync(join(dir, "chat-instructions.txt"), "utf8")).toBe(buildChatInstructions());
+    for (const text of [watchInstructions, buildWatchInstructions(), checkupInstructions, readFileSync(join(dir, "watch-instructions.txt"), "utf8")]) {
+      expect(text).not.toContain(SCOPE_SENTENCE);
+      expect(text).not.toContain("`scope`");
+    }
+    expect(watchInstructions).toBe(`${buildSystemPrompt(MACOS_CATALOG)}\n\n${WATCH_INSTRUCTIONS_BLOCK}`);
   });
 });
 

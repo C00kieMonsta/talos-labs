@@ -2,6 +2,7 @@ import type {
   DailyPort,
   ExplainerPort,
   FixPort,
+  JournalPort,
   LicensePort,
   ReportStorePort,
   SecretStorePort,
@@ -11,6 +12,7 @@ import type {
 } from "@talos/core";
 import { MACOS_CATALOG } from "@talos/core";
 import { bindDailyPort, withDailyScore } from "../daily/record";
+import { bindJournalPort, withJournalExplainer, withJournalReports } from "../journal/record";
 import type { ExplainerSettings } from "../settings";
 import { LICENSE_PUBLIC_KEY_HEX } from "../license/public-key";
 import { REVOKED } from "../license/revoked";
@@ -32,6 +34,7 @@ import { openSettingsPane } from "./settings-pane";
 import { appRestart, TauriFixAdapter } from "./tauri-fix";
 import { TauriAiConnect } from "./tauri-ai-connect";
 import { TauriDailyAdapter } from "./tauri-daily";
+import { TauriJournal } from "./journal";
 import { TauriSystemStateAdapter } from "./tauri-system-state";
 import { TauriWatchAdapter } from "./tauri-watch";
 import { TauriWriteUp } from "./writeup";
@@ -55,6 +58,7 @@ export { TauriFixAdapter, appRestart } from "./tauri-fix";
 export { ScanError, TauriSystemStateAdapter, type ScanErrorKind } from "./tauri-system-state";
 export { TauriWatchAdapter, FORBIDDEN_WINDOW, type TauriWatchOptions, type WatchListenFn } from "./tauri-watch";
 export { TauriDailyAdapter } from "./tauri-daily";
+export { DemoJournal, TauriJournal, JOURNAL_DEMO_SEEDS, JOURNAL_EXPORT_OUTCOMES, type JournalDemoSeed, type JournalExportOutcome } from "./journal";
 export { DemoWriteUp, TauriWriteUp, WRITEUP_SAVE_OUTCOMES, type WriteUpPort, type WriteUpSaveOutcome } from "./writeup";
 export type { ReportSource } from "./explainer-shared";
 
@@ -79,6 +83,8 @@ export interface Adapters {
   writeUp: WriteUpPort;
   /** last-brief.json: the plan reading and the day's paragraph, validated text only (DESIGN-AI-PRESENCE section 3). */
   briefs: BriefStore;
+  /** journal.jsonl: what the app did and looked at, in ids and counts; Rust stamps every line (DESIGN-JOURNAL section 3). */
+  journal: JournalPort;
 }
 
 export interface ExplainerDeps {
@@ -114,7 +120,10 @@ export function createAdapters(): Adapters {
   const daily = new TauriDailyAdapter();
   // landed() reaches the port through the registry; every successful saveLast records the day's score.
   bindDailyPort(daily);
-  const reports = withDailyScore(new FileReportStore(MACOS_CATALOG), daily);
+  // JOURNAL region: one report_saved line per save and one model_call per settled explainer call; readScope reads the port through the registry.
+  const journal = new TauriJournal();
+  const reports = withJournalReports(withDailyScore(new FileReportStore(MACOS_CATALOG), daily), journal);
+  bindJournalPort(journal, () => reports.loadLast());
   const reportSource: ReportSource = () => reports.current();
   return {
     systemState: new TauriSystemStateAdapter(),
@@ -125,11 +134,12 @@ export function createAdapters(): Adapters {
     fixes: new TauriFixAdapter(),
     openSettingsPane,
     restart: appRestart,
-    createExplainer: (settings) => createExplainer(settings, { secrets, reportSource }),
+    createExplainer: async (settings) => withJournalExplainer(await createExplainer(settings, { secrets, reportSource }), journal),
     aiConnect: new TauriAiConnect(),
     watch: new TauriWatchAdapter(),
     daily,
     writeUp: new TauriWriteUp(),
     briefs: new FileBriefStore(),
+    journal,
   };
 }

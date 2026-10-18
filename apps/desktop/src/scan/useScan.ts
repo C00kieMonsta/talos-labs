@@ -25,6 +25,7 @@ import { briefCallAllowed, initialScanState, lastReport, reduce, replaceSection,
 import type { BriefMoment, BriefProvider, ExplainCache, ExplainTarget, ScanAction, ScanError, ScanState } from "./machine";
 import type { AiController } from "./useAiAvailability";
 import { useFixActions } from "./useFix";
+import { noteReportWhy } from "../journal/record";
 import type { WatchSpec } from "./useFix";
 
 /** The collector has its own 60 s budget; this guards against a hung invoke. */
@@ -167,8 +168,6 @@ export function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 const EMPTY_CACHE: ExplainCache = { byRule: {}, order: null, priority: null };
-/** Explain taps waiting behind the running one, at most; each is a rule on screen, so the bound is for safety. */
-export const EXPLAIN_QUEUE_MAX = 6;
 
 export function useScan(deps: ScanDeps): ScanController {
   const [scan, rawDispatch] = useReducer(reduce, initialScanState);
@@ -267,6 +266,7 @@ export function useScan(deps: ScanDeps): ScanController {
     if (current.kind !== "presenting") return;
     cacheRef.current = EMPTY_CACHE;
     dispatch({ type: "presented" });
+    noteReportWhy("landing");
     await saveLast(current.report);
   }, [saveLast, dispatch]);
 
@@ -292,6 +292,7 @@ export function useScan(deps: ScanDeps): ScanController {
           const byRule = survivingExplanations(cacheRef.current.byRule, report, key);
           cacheRef.current = { byRule, order: null, priority: null };
           dispatch({ type: "recheck_done", state, report, byRule });
+          noteReportWhy("recheck");
           await saveLast(report);
         } catch (error) {
           if (error instanceof DeadlineError) controller.abort();
@@ -368,10 +369,16 @@ export function useScan(deps: ScanDeps): ScanController {
       }
       const after = scanRef.current;
       if (after.kind !== "ready" || after.report !== current.report) return result;
-      // The queue lives on the running state, so it is read before the settle replaces it; Stop drops it with the running one.
+      // The queue lives on the running state, so it is read before the settle replaces it; Stop ends the running one and the next waiting tap starts.
       const waiting = after.explain.kind === "running" ? (after.explain.queued ?? []) : [];
+      const drain = () => {
+        const pending = waiting.filter((t): t is RuleId => t !== "prioritise" && cacheRef.current.byRule[t] === undefined);
+        const [next, ...rest] = pending;
+        if (next !== undefined) drainRef.current(next, rest);
+      };
       if (controller.signal.aborted) {
         dispatch({ type: "explain_cancelled" });
+        drain();
         return { ok: false, reason: "cancelled" };
       }
       if (result.ok) {
@@ -380,9 +387,7 @@ export function useScan(deps: ScanDeps): ScanController {
       } else {
         dispatch({ type: "explain_failed", reason: result.reason, target, ...cacheRef.current });
       }
-      const pending = waiting.filter((t): t is RuleId => t !== "prioritise" && cacheRef.current.byRule[t] === undefined);
-      const [next, ...rest] = pending;
-      if (next !== undefined) drainRef.current(next, rest);
+      drain();
       return result;
     },
     [deps, dispatch, withPersonRequest],
@@ -397,8 +402,8 @@ export function useScan(deps: ScanDeps): ScanController {
         if (current.explain.kind !== "running") dispatch({ type: "explain_ready", ...cacheRef.current });
         return;
       }
+      // The reducer refuses a duplicate and the running target, so the queue is bounded by the rules on screen.
       if (current.explain.kind === "running") {
-        if ((current.explain.queued?.length ?? 0) >= EXPLAIN_QUEUE_MAX) return;
         dispatch({ type: "explain_queued", target: ruleId });
         return;
       }

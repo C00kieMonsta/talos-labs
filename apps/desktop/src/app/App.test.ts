@@ -557,6 +557,23 @@ describe("App", () => {
     expect(screen.queryByRole("heading", { name: "Your week" })).toBeNull();
   });
 
+  /* JOURNAL region: the Developer Reset clears the journal beside daily.json and last-brief.json (DESIGN-JOURNAL section 7). */
+  it("the Developer Reset calls journal.clear() once, with the daily and brief clears", async () => {
+    vi.mocked(adapters.journal.clear).mockClear();
+    vi.mocked(adapters.daily.clear).mockClear();
+    vi.mocked(adapters.briefs.clear).mockClear();
+    const { default: App } = await import("../App");
+    render(createElement(App));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy());
+    fireEvent.click(within(screen.getByTestId("guided-dev")).getByRole("button", { name: "Reset" }));
+    await waitFor(() => expect(adapters.journal.clear).toHaveBeenCalledTimes(1));
+    expect(adapters.daily.clear).toHaveBeenCalledTimes(1);
+    expect(adapters.briefs.clear).toHaveBeenCalledTimes(1);
+    expect(adapters.journal.append).not.toHaveBeenCalled();
+  });
+
   it("goes to the Watch section of Settings on watch:open settings_watch", async () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;

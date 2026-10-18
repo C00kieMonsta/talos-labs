@@ -26,6 +26,8 @@ import type { PermissionKind } from "./scan/useCapabilityPoll";
 import { readContinue } from "./guided/continue";
 import type { ContinuePayload } from "./guided/continue";
 import { loadGuidedMemory, saveGuidedMemory } from "./guided/memory";
+import { withJournalMemory } from "./journal/record";
+import { invalidateScope } from "./journal/scope";
 import { claimLaunchScan, resetLaunchGuard } from "./guided/timing";
 import { useGuided } from "./guided/useGuided";
 import type { GuidedController } from "./guided/useGuided";
@@ -309,10 +311,19 @@ export default function App() {
     });
   }, [refreshCapabilities, start]);
 
-  const saveMemory = useCallback((next: GuidedMemory) => {
-    saveGuidedMemory(next);
-    setMemory(next);
-  }, []);
+  // JOURNAL region: one rule_action line per snooze, accept, undo and reminder, diffed against the memory last seen (DESIGN-JOURNAL section 2).
+  const saveMemory = useMemo(
+    () =>
+      withJournalMemory(
+        (next: GuidedMemory) => {
+          saveGuidedMemory(next);
+          setMemory(next);
+        },
+        adapters.journal,
+        loadGuidedMemory(),
+      ),
+    [],
+  );
   const memoryRef = useRef(memory);
   memoryRef.current = memory;
   // The chat home reads the last settled probe at boot (DESIGN-CHAT section 2).
@@ -674,7 +685,7 @@ export default function App() {
                 onRescan={() => void scan.start()}
                 onSettings={() => router.navigate({ name: "settings" })}
               >
-                <Screen launchKey={launchKey} guided={guided} onResetMemory={() => { saveMemory(EMPTY_GUIDED_MEMORY); void adapters.daily.clear().catch(() => undefined); scan.clearBriefs(); void adapters.briefs.clear().catch(() => undefined); }} />
+                <Screen launchKey={launchKey} guided={guided} onResetMemory={() => { saveMemory(EMPTY_GUIDED_MEMORY); void adapters.daily.clear().catch(() => undefined); scan.clearBriefs(); void adapters.briefs.clear().catch(() => undefined); void adapters.journal.clear().then(invalidateScope).catch(() => undefined); }} />
               </ScreenErrorBoundary>
             )}
           </div>

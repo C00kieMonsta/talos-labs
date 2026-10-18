@@ -292,6 +292,16 @@ describe("threats v2 copy", () => {
   });
 });
 
+/* JOURNAL region (Session A): the export legend's five gap sentences are the coverage screen's first lines, so the file and the screen cannot drift. */
+describe("journal legend", () => {
+  it("each gap sentence in packages/core/fixtures/journal-legend.json equals COVERAGE.gaps[key][0]", () => {
+    const file = join(__dirname, "..", "..", "..", "..", "packages", "core", "fixtures", "journal-legend.json");
+    const legend = JSON.parse(readFileSync(file, "utf8")) as { gaps: Record<string, string> };
+    expect(Object.keys(legend.gaps)).toEqual(Object.keys(COVERAGE.gaps));
+    for (const [key, sentences] of Object.entries(COVERAGE.gaps)) expect(legend.gaps[key], key).toBe(sentences[0]);
+  });
+});
+
 describe("accept copy", () => {
   it("the ask screen, the offer, the strip and the two END strings carry no banned word and never the word accept", () => {
     const all = [...strings({ ACCEPT }), END.chosen, END.nothingLeft, chosenLine(1), chosenLine(2)];
@@ -363,8 +373,8 @@ describe("chat copy", () => {
   });
 
   it("the sentences a person reads whole stay under 1.6 syllables per word", () => {
-    const perString = [CHAT.guard, CHAT.busyExplain, CHAT.laterNoCard, CHAT.couldNotUse, CHAT.tooLong, CHAT.outside, CHAT.noticedNoTime, CHAT.actHeadline, CHAT.moreLocked, CHAT.moreLockedOne, CHAT.acceptBody, CHAT.accepted, CHAT.staleDone, CHAT.staleWaiting, CHAT.lockHeadline, CHAT.watchBody, CHAT.leftMidTurn, EXPLAIN.busy];
-    expect(perString.length).toBe(18);
+    const perString = [CHAT.guard, CHAT.busyExplain, CHAT.laterNoCard, CHAT.couldNotUse, CHAT.tooLong, CHAT.outside, CHAT.noticedNoTime, CHAT.actHeadline, CHAT.moreLocked, CHAT.moreLockedOne, CHAT.acceptBody, CHAT.accepted, CHAT.staleDone, CHAT.staleWaiting, CHAT.lockHeadline, CHAT.watchBody, CHAT.leftMidTurn];
+    expect(perString.length).toBe(17);
     for (const text of perString) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
   });
 
@@ -404,7 +414,6 @@ describe("chat copy", () => {
     expect(CHAT.placeholder).toBe("Ask me, or tell me what to do.");
     expect(CHAT.guard).toBe("I can't read file paths or instructions. Say it in words.");
     expect(CHAT.newMessages).toBe("New messages");
-    expect(EXPLAIN.busy).toBe("I'm answering in the chat. Stop it there, or give me a moment.");
   });
 
   it("waitingKey and remoteOf cover every provider and land on a CHAT or EXPLAIN key", () => {

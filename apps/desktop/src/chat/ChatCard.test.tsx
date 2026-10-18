@@ -200,15 +200,9 @@ describe("ChatCard: the step line", () => {
   });
 
   /* Busy slots and "later" (2026-10-18), decision 4: the show card keeps its line while the watcher runs (DESIGN-AI-PRESENCE moment 2, the chat's exception). */
-  // Integrator: lands with the chat lane's ChatCard.tsx gate (`state === "idle" || (state === "working" && card.kind === "show")`); drop the runIf then.
   const showWorking = () => mount({ ...card(seedForStep(stepById(PLAN, "show:TL-MAC-026"))), state: "working", live: false, result: SHOW.opened }, { brief: brief("TL-MAC-026") });
-  const SHOW_LINE_LANDED = (() => {
-    const yes = showWorking().container.querySelector(".chat-step-line") !== null;
-    cleanup();
-    return yes;
-  })();
 
-  it.runIf(SHOW_LINE_LANDED)("a show card working with the watcher draws its line after Check again and before the disclosure; a working batch card still draws none", () => {
+  it("a show card working with the watcher draws its line after Check again and before the disclosure; a working batch card still draws none", () => {
     const { container } = showWorking();
     const root = container.querySelector(".chat-card") as HTMLElement;
     expect(root.getAttribute("data-kind")).toBe("show");

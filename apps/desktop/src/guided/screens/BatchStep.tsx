@@ -71,6 +71,7 @@ export function BatchStep({ step, state, controller, notice }: { step: BatchStep
           primary={{ label: BATCH.button, onClick: () => controller.primary() }}
           link={{ label: BATCH.later, onClick: controller.later }}
           explainRuleId={explain}
+          authoredWhy
           notice={notice}
           model={<StepLine ruleId={explain} />}
         >

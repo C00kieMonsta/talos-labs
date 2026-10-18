@@ -310,23 +310,14 @@ describe("ExplainPanel, explaining", () => {
   });
 });
 
-/* Busy slots and "later" (2026-10-18): the panel opens on the authored why at once, Writing while running or queued, the model's text when it lands; EXPLAIN.busy is gone. */
+/* Busy slots and "later" (2026-10-18): the panel opens on the authored why at once, Writing while running or queued, the model's text when it lands. */
 describe("ExplainPanel: the authored why first, the queue, and the chat's turn", () => {
   const OTHER = "TL-MAC-002" as typeof RULE;
-  const running = (target: typeof RULE, partial: Partial<Explanation> | null = null): ExplainState => ({ kind: "running", target, partial, from: { byRule: {}, order: null, priority: null } });
-  // Integrator: the authored paragraph lands with the chat lane's ExplainPanel.tsx; drop the gate once `p.guided-explain-why` draws.
-  const AUTHORED_LANDED = (() => {
-    renderPanel({ explain: running(RULE), others: [OTHER] });
-    open();
-    fireEvent.click(document.querySelector(".guided-explain-others button") as HTMLButtonElement);
-    const yes = document.querySelector("p.guided-explain-why") !== null;
-    cleanup();
-    return yes;
-  })();
+  const running = (target: typeof RULE, partial: Partial<Explanation> | null = null): Extract<ExplainState, { kind: "running" }> => ({ kind: "running", target, partial, from: { byRule: {}, order: null, priority: null } });
 
-  it.runIf(AUTHORED_LANDED)("a second target while the first runs reads that rule's authored why with Writing under it, never the busy sentence", () => {
+  it("a second target while the first runs reads that rule's authored why with Writing under it, never the busy sentence", () => {
     // useScan queues the second target on the running slot (meeting point 3); the panel reads `queued` for the Writing line.
-    const { value } = renderPanel({ explain: { ...running(RULE, { whyItMattersForYou: "Anyone on" }), queued: [OTHER] } as ExplainState, others: [OTHER] });
+    const { value } = renderPanel({ explain: { ...running(RULE, { whyItMattersForYou: "Anyone on" }), queued: [OTHER] }, others: [OTHER] });
     open();
     fireEvent.click(document.querySelector(".guided-explain-others button") as HTMLButtonElement);
     expect(value.scan.explain).toHaveBeenLastCalledWith(OTHER);
@@ -337,14 +328,32 @@ describe("ExplainPanel: the authored why first, the queue, and the chat's turn",
     expect(screen.getByRole("button", { name: EXPLAIN.stop })).not.toBeNull();
   });
 
-  it.runIf(AUTHORED_LANDED)("the model's text replaces the authored why once it lands for the target", () => {
+  it("Stop on a queued target takes it out of the queue and closes the disclosure, so a reopen asks again", () => {
+    const { value } = renderPanel({ explain: { ...running(RULE), queued: [OTHER] }, others: [OTHER] });
+    open();
+    fireEvent.click(document.querySelector(".guided-explain-others button") as HTMLButtonElement);
+    fireEvent.click(screen.getByRole("button", { name: EXPLAIN.stop }));
+    expect(value.scan.dequeueExplain).toHaveBeenCalledWith(OTHER);
+    expect(value.scan.stopExplain).not.toHaveBeenCalled();
+    expect((document.querySelector("details") as HTMLDetailsElement).open).toBe(false);
+    expect(document.querySelector(".guided-explain-body")).toBeNull();
+  });
+
+  it("a target neither streaming nor queued reads no Writing line while another one runs", () => {
+    renderPanel({ explain: running(OTHER), others: [OTHER] });
+    open();
+    expect(body()).not.toContain(CHAT.writing);
+    expect(document.querySelector("p.guided-explain-why")?.textContent).toBe(guidedFor(RULE).why);
+  });
+
+  it("the model's text replaces the authored why once it lands for the target", () => {
     renderPanel({ explain: { kind: "ready", byRule: { [RULE]: EXPLANATION }, order: null, priority: null } });
     open();
     expect(body()).toContain(EXPLANATION.whyItMattersForYou);
     expect(document.querySelector("p.guided-explain-why")).toBeNull();
   });
 
-  it.runIf(AUTHORED_LANDED)("while the chat answers the panel reads Writing, asks nothing, and asks once the turn ends", () => {
+  it("while the chat answers the panel reads Writing, asks nothing, and asks once the turn ends", () => {
     const base = fakeContextValue({
       adapters: fakeAdapters(),
       license: { status: "none" },

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement, useState } from "react";
 import { createRequire } from "node:module";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AiAvailability, Capabilities, Explanation, FixPlan, LicenseState, Rule, RuleCatalog, RuleId, SystemState } from "@talos/core";
 import { ALL_UNAVAILABLE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, HARDENED, MACOS_CATALOG, evaluate } from "@talos/core";
 import type { GuidedMemory } from "@talos/core";
@@ -32,7 +32,10 @@ import { AI_UNAVAILABLE_COPY } from "../components/AiCard";
 import { PASSWORD_SENTENCE, NO_PASSWORD_SENTENCE } from "../components/fix-copy";
 import { DEV_BUILD_FDA_COPY, FREE_LINE, PAID_LINE, Settings, chatgptClientLine, claudeCodeLine } from "./Settings";
 import type { SettingsProps } from "./Settings";
-import { AI_ACTIONS, PRIVACY_SENTENCE, PRIVACY_SENTENCE_REMOTE, PROVIDER_NAMES, YOUR_AI, aiPillWord, providerLines } from "../app/labels";
+import { AI_ACTIONS, PRIVACY_SENTENCE, PRIVACY_SENTENCE_REMOTE, PRIVACY_SETTINGS, PROVIDER_NAMES, YOUR_AI, aiPillWord, journalDevLine, providerLines } from "../app/labels";
+import { fakeJournalPort } from "../app/testing";
+import { invalidateScope } from "../journal/scope";
+import { bindJournalPort } from "../journal/record";
 import type { Adapters } from "../adapters";
 import type { AppSettings } from "../settings";
 import { INERT_CHAT_BRIDGE } from "../guided/testing";
@@ -965,16 +968,16 @@ describe("Settings", () => {
     return { value, adapters, props: full };
   }
 
-  it("keeps the seven sections in the design order once licensed", () => {
+  it("keeps the eight sections in the design order once licensed", () => {
     mount({}, { license: VALID });
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(headings).toEqual([WATCH_SETTINGS.title, "Check-up", YOUR_AI.title, "Permissions", "Licence", "Developer mode", "About"]);
+    expect(headings).toEqual([WATCH_SETTINGS.title, "Check-up", YOUR_AI.title, "Permissions", PRIVACY_SETTINGS.title, "Licence", "Developer mode", "About"]);
   });
 
   it("unlicensed Settings has no Watch section and no switch labelled WATCH_SETTINGS.enabled", () => {
     mount();
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(headings).toEqual(["Check-up", YOUR_AI.title, "Permissions", "Licence", "Developer mode", "About"]);
+    expect(headings).toEqual(["Check-up", YOUR_AI.title, "Permissions", PRIVACY_SETTINGS.title, "Licence", "Developer mode", "About"]);
     expect(document.getElementById("watch-heading")).toBeNull();
     expect(screen.queryByRole("switch", { name: WATCH_SETTINGS.enabled })).toBeNull();
     expect(screen.getByText(FREE_LINE)).toBeTruthy();
@@ -1295,13 +1298,15 @@ describe("Settings", () => {
     expect(screen.getByText(__BUILD_DATE__)).toBeTruthy();
     expect(screen.getByText(/01HXYZ/)).toBeTruthy();
     expect(screen.getByText(/cafebabe/)).toBeTruthy();
-    expect(screen.getByText(PRIVACY_SENTENCE)).toBeTruthy();
+    // The Privacy section shows the same sentence (DESIGN-JOURNAL section 7), so About is read on its own.
+    const about = () => within(document.querySelector("section[aria-labelledby='about-heading']") as HTMLElement);
+    expect(about().getByText(PRIVACY_SENTENCE)).toBeTruthy();
     expect(screen.queryByText(PRIVACY_SENTENCE_REMOTE)).toBeNull();
     expect(screen.queryByText(/ChatGPT/)).toBeNull();
     cleanup();
     for (const provider of ["chatgpt", "claude_plan", "claude", "ollama"] as const) {
       mount({}, { license, settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider } } });
-      expect(screen.getByText(PRIVACY_SENTENCE_REMOTE), provider).toBeTruthy();
+      expect(about().getByText(PRIVACY_SENTENCE_REMOTE), provider).toBeTruthy();
       expect(screen.queryByText(PRIVACY_SENTENCE), provider).toBeNull();
       cleanup();
     }
@@ -1540,5 +1545,114 @@ describe("Settings and the checks the person chose to leave", () => {
     expect(block.textContent).toContain("TL-MAC-001 · accepted 2026-10-10T09:00:00.000Z");
     expect(block.textContent).toContain("show:TL-MAC-010 · show");
     localStorage.removeItem("talos.guided");
+  });
+});
+
+/* JOURNAL region: the Privacy section (docs/DESIGN-JOURNAL.md section 7). */
+describe("Settings Privacy", () => {
+  const caps: Capabilities = { fullDiskAccess: false, automation: "granted", bundled: true };
+  function mount(input: { settings?: AppSettings; adapters?: Adapters } = {}) {
+    const adapters = input.adapters ?? fakeAdapters();
+    const value = fakeContextValue({ adapters, license: NONE, gate: stubGate(false), settings: input.settings, scanState: { kind: "idle", report: null, last: null } });
+    render(createElement(AppContext.Provider, { value }, createElement(Settings, { aiAvailability: "available", onAiAction: vi.fn(), capabilities: caps, onPermission: vi.fn(), onBuy: vi.fn() })));
+    return { adapters, value };
+  }
+  const developer: AppSettings = { ...DEFAULT_SETTINGS, onboarded: true, developer: { ...DEFAULT_SETTINGS.developer, enabled: true } };
+
+  afterEach(() => {
+    bindJournalPort(null);
+    invalidateScope();
+  });
+
+  it("sits after Permissions and before Licence with the provider sentence, the holds paragraph, the Export row and the Clear link", () => {
+    mount({ settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } } });
+    const ids = Array.from(document.querySelectorAll("section.settings-section")).map((s) => s.getAttribute("aria-labelledby"));
+    expect(ids.indexOf("privacy-heading")).toBe(ids.indexOf("permissions-heading") + 1);
+    expect(ids.indexOf("licence-heading")).toBe(ids.indexOf("privacy-heading") + 1);
+    const section = document.querySelector("section[aria-labelledby='privacy-heading']") as HTMLElement;
+    expect(within(section).getByText(PRIVACY_SENTENCE_REMOTE)).toBeTruthy();
+    expect(within(section).getByText(`${PRIVACY_SETTINGS.holds} ${PRIVACY_SETTINGS.neverHolds}`)).toBeTruthy();
+    expect(within(section).getByText(PRIVACY_SETTINGS.export).tagName).toBe("STRONG");
+    expect(within(section).getByRole("button", { name: PRIVACY_SETTINGS.exportButton })).toBeTruthy();
+    const clear = within(section).getByRole("button", { name: PRIVACY_SETTINGS.clear });
+    expect(clear.className).toContain("guided-link");
+    expect(within(section).queryByText(PRIVACY_SETTINGS.exported)).toBeNull();
+    expect(within(section).queryByText(/lines, \d+ KB/)).toBeNull();
+    expect(section.querySelector("a")).toBeNull();
+  });
+
+  it("Export calls the port once with a scope and reads Saved. on saved, nothing on cancelled, the failed line on a rejection; a second tap during the panel calls nothing", async () => {
+    const panel: { release: (() => void) | null } = { release: null };
+    const journal = fakeJournalPort({
+      export: vi.fn(async () => {
+        await new Promise<void>((resolve) => {
+          panel.release = resolve;
+        });
+        return { outcome: "saved" as const, bytes: 4096 };
+      }),
+    });
+    bindJournalPort(journal);
+    const { adapters } = mount({ adapters: fakeAdapters({ journal }) });
+    const button = screen.getByRole("button", { name: PRIVACY_SETTINGS.exportButton });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(adapters.journal.export).toHaveBeenCalledTimes(1));
+    const scope = vi.mocked(adapters.journal.export).mock.calls[0]?.[0];
+    expect(scope?.schemaVersion).toBe(1);
+    expect(Object.keys(scope?.sections ?? {})).toHaveLength(17);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(button);
+    expect(adapters.journal.export).toHaveBeenCalledTimes(1);
+    panel.release?.();
+    await waitFor(() => expect(screen.getByText(PRIVACY_SETTINGS.exported)).toBeTruthy());
+    expect(screen.getByText(PRIVACY_SETTINGS.exported).getAttribute("role")).toBe("status");
+    expect(button.getAttribute("aria-disabled")).toBe("false");
+    cleanup();
+    const cancelled = mount({ adapters: fakeAdapters({ journal: fakeJournalPort({ export: vi.fn(async () => ({ outcome: "cancelled" as const, bytes: 0 })) }) }) });
+    fireEvent.click(screen.getByRole("button", { name: PRIVACY_SETTINGS.exportButton }));
+    await waitFor(() => expect(cancelled.adapters.journal.export).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: PRIVACY_SETTINGS.exportButton }).getAttribute("aria-disabled")).toBe("false"));
+    expect(screen.queryByText(PRIVACY_SETTINGS.exported)).toBeNull();
+    expect(screen.queryByText(PRIVACY_SETTINGS.exportFailed)).toBeNull();
+    cleanup();
+    const failed = mount({ adapters: fakeAdapters({ journal: fakeJournalPort({ export: vi.fn(async () => Promise.reject(new Error("command_failed"))) }) }) });
+    fireEvent.click(screen.getByRole("button", { name: PRIVACY_SETTINGS.exportButton }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(PRIVACY_SETTINGS.exportFailed));
+    expect(failed.adapters.journal.export).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(PRIVACY_SETTINGS.exported)).toBeNull();
+  });
+
+  it("Clear calls the port once and reads Cleared. for a moment, with no confirm sheet", async () => {
+    const { adapters } = mount();
+    fireEvent.click(screen.getByRole("button", { name: PRIVACY_SETTINGS.clear }));
+    await waitFor(() => expect(adapters.journal.clear).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByText(PRIVACY_SETTINGS.cleared)).toBeTruthy());
+    expect(screen.getByText(PRIVACY_SETTINGS.cleared).getAttribute("role")).toBe("status");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(screen.queryByText(PRIVACY_SETTINGS.cleared)).toBeNull(), { timeout: 3000 });
+  });
+
+  it("the Developer line reads the counts from read() only with Developer mode on, again after a clear", async () => {
+    const plain = mount();
+    expect(plain.adapters.journal.read).not.toHaveBeenCalled();
+    expect(screen.queryByText(/lines, \d+ KB/)).toBeNull();
+    cleanup();
+    const reads = [
+      { entries: [], lines: 412, bytes: 300_000 },
+      { entries: [], lines: 1, bytes: 60 },
+    ];
+    const journal = fakeJournalPort({ read: vi.fn(async () => reads.shift() ?? { entries: [], lines: 0, bytes: 0 }) });
+    const { adapters } = mount({ settings: developer, adapters: fakeAdapters({ journal }) });
+    await waitFor(() => expect(screen.getByText(journalDevLine(412, 300_000))).toBeTruthy());
+    expect(screen.getByText("412 lines, 293 KB").className).toContain("muted");
+    fireEvent.click(screen.getByRole("button", { name: PRIVACY_SETTINGS.clear }));
+    await waitFor(() => expect(screen.getByText("1 lines, 0 KB")).toBeTruthy());
+    expect(adapters.journal.read).toHaveBeenCalledTimes(2);
+  });
+
+  it("the Privacy sentences read under 1.6 syllables per word, and no string carries a banned word", () => {
+    const banned = /\b(finding|findings|severity|CIS|rule|rules|policy|configuration|SSH|launchd|plist|daemon|sudo|Terminal|TCC|stealth|sysadminctl|command|points)\b/i;
+    for (const text of [PRIVACY_SETTINGS.holds, PRIVACY_SETTINGS.neverHolds, PRIVACY_SETTINGS.exportFailed]) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
+    for (const text of Object.values(PRIVACY_SETTINGS)) expect(text).not.toMatch(banned);
   });
 });

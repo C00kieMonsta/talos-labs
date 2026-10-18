@@ -23,6 +23,7 @@ import type {
 import { ALL_UNAVAILABLE, DEV_MACHINE, FRESH_INSTALL, HARDENED, MACOS_CATALOG, SECTION_KEYS, WINDOWS_MINIMAL } from "@talos/core";
 import type { WatchDemoFlags } from "../app/demo-boot";
 import { bindDailyPort, withDailyScore } from "../daily/record";
+import { bindJournalPort, withJournalExplainer, withJournalReports } from "../journal/record";
 import type { ExplainerProvider, ExplainerSettings } from "../settings";
 import type { Adapters } from "./index";
 import { DemoAiConnect, type DemoConnectOutcome } from "./demo-ai-connect";
@@ -33,6 +34,7 @@ import type { DemoBriefOptions, DemoChatOptions } from "./demo-explainer";
 import { DemoFixPort, type DemoBatchOutcome, type DemoFixOutcome } from "./demo-fix";
 import { DemoProviderExplainer } from "./demo-provider-explainer";
 import { DemoWatch } from "./demo-watch";
+import { DemoJournal, type JournalDemoSeed, type JournalExportOutcome } from "./journal";
 import { cancelled, recordDemoCall, wait } from "./demo-shared";
 import { NoExplainer } from "./no-explainer";
 import { DemoWriteUp } from "./writeup";
@@ -45,6 +47,7 @@ export { DemoFixPort, DEMO_BATCH_OUTCOMES, DEMO_FIX_OUTCOMES, type DemoBatchOutc
 export { recordDemoCall } from "./demo-shared";
 export { DemoWatch, DEFAULT_WATCH_DELAY_MS, DEMO_WATCH_PLAN_TTL_MS } from "./demo-watch";
 export { DemoWriteUp, WRITEUP_SAVE_OUTCOMES, type WriteUpSaveOutcome } from "./writeup";
+export { DemoJournal, JOURNAL_DEMO_SEEDS, JOURNAL_EXPORT_OUTCOMES, type JournalDemoSeed, type JournalExportOutcome } from "./journal";
 
 /**
  * Fixture-backed adapters so the web build runs in a plain browser for QA.
@@ -109,6 +112,9 @@ export interface DemoOptions {
   /* AI presence region: ?brief= and ?daily_fail= script the checkup task; ?daily_reading=1 seeds the daily slot (DESIGN-AI-PRESENCE "As built", DESIGN-DAILY section 5). */
   readonly brief?: DemoBriefOptions;
   readonly dailyReading?: boolean;
+  /* JOURNAL region: ?journal= seeds DemoJournal's lines (absent reads as week); ?journal_export= scripts its save panel (absent reads as saved). */
+  readonly journal?: JournalDemoSeed;
+  readonly journalExport?: JournalExportOutcome;
 }
 
 /** No ?watch= params: the same as DEFAULT_WATCH_DEMO in demo-boot.ts, kept here so demo.ts imports no value from it. */
@@ -324,11 +330,28 @@ export function createDemoAdapters(options: DemoOptions): Adapters {
   /* DAILY region: the in-memory history, bound for landed() and decorating saveLast as the Tauri adapters do. */
   const daily = new DemoDaily(options.dailyDemo ?? DEFAULT_DAILY_DEMO);
   bindDailyPort(daily);
+  /* JOURNAL region: the in-memory lines, bound for readScope, around the store and around each explainer the factory answers. */
+  const journal = new DemoJournal({ ...(options.journal === undefined ? {} : { seed: options.journal }), ...(options.journalExport === undefined ? {} : { exportOutcome: options.journalExport }) });
+  const reports = withJournalReports(withDailyScore(new DemoReportStore(options.previousReport ?? null), daily), journal);
+  bindJournalPort(journal, () => reports.loadLast());
+  const explainerFor = async (settings: ExplainerSettings): Promise<ExplainerPort> => {
+    if (!settings.aiEnabled) return new NoExplainer();
+    switch (settings.provider) {
+      case "apple":
+        return apple;
+      case "chatgpt":
+      case "claude_plan":
+        return providers[settings.provider];
+      case "claude":
+      case "ollama":
+        return new DemoExplainer(settings.provider, MACOS_CATALOG, failure, DEMO_EXPLAIN_DELAY_MS, options.chat, options.brief);
+    }
+  };
   return {
     systemState,
     license: new DemoLicense(),
     secrets: new DemoSecretStore(),
-    reports: withDailyScore(new DemoReportStore(options.previousReport ?? null), daily),
+    reports,
     fixes: new DemoFixPort({
       catalog: MACOS_CATALOG,
       outcome: options.fix ?? "ok",
@@ -338,24 +361,13 @@ export function createDemoAdapters(options: DemoOptions): Adapters {
     }),
     openSettingsPane: demoOpenSettingsPane,
     restart: demoRestart,
-    async createExplainer(settings: ExplainerSettings): Promise<ExplainerPort> {
-      if (!settings.aiEnabled) return new NoExplainer();
-      switch (settings.provider) {
-        case "apple":
-          return apple;
-        case "chatgpt":
-        case "claude_plan":
-          return providers[settings.provider];
-        case "claude":
-        case "ollama":
-          return new DemoExplainer(settings.provider, MACOS_CATALOG, failure, DEMO_EXPLAIN_DELAY_MS, options.chat, options.brief);
-      }
-    },
+    createExplainer: async (settings) => withJournalExplainer(await explainerFor(settings), journal),
     aiConnect,
     watch: new DemoWatch(options.watchDemo ?? NO_WATCH_DEMO, options.fixDelayMs ?? DEFAULT_FIX_DELAY_MS),
     daily,
     writeUp: new DemoWriteUp(options.writeUpSave ?? "saved"),
     /* AI presence region: in memory; the seeded daily slot names the URL's provider. */
     briefs: new DemoBriefStore({ dailyReading: options.dailyReading === true, provider: options.provider ?? "chatgpt" }),
+    journal,
   };
 }

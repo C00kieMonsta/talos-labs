@@ -229,11 +229,13 @@ function failureNotice(state: ChatState, reason: ExplainerFailure, until: string
     case "provider_unavailable":
     case "timeout":
     case "network":
-    case "unavailable":
-    case "busy": {
+    case "unavailable": {
       const text = state.provider === "apple" ? AI_UNAVAILABLE_COPY.helper_unavailable : EXPLAIN.didNotAnswer[remote];
       return { text, wayOut: { kind: "chip", label: CHAT.tryAgain, action: "try_again" }, composer: { kind: "ready" } };
     }
+    // A busy after the one re-send keeps its meaning: still writing, never "didn't answer".
+    case "busy":
+      return { text: CHAT.busyExplain, wayOut: { kind: "chip", label: CHAT.tryAgain, action: "try_again" }, composer: { kind: "ready" } };
     case "too_long":
       return { text: CHAT.tooLong, wayOut: null, composer: { kind: "ready" } };
     case "rejected_output":
@@ -280,7 +282,7 @@ function busyQueued(state: ChatState, at: number, turnId: string): ChatState {
 function modelFailed(state: ChatState, action: Extract<ChatAction, { type: "model_failed" }>): ChatState {
   const { at, turnId, reason, until } = action;
   if (state.stream.kind === "idle" || state.stream.turnId !== turnId) return state;
-  // Busy on the first try waits for the slot; busy on the re-send, or while queued, is the did-not-answer line.
+  // Busy on the first try waits for the slot; busy on the re-send, or while queued, is the busy line with Try again.
   if (reason === "busy" && state.stream.kind !== "queued" && state.stream.retried !== true) return busyQueued(state, at, turnId);
   const notice = failureNotice(state, reason, until);
   if (notice === null) return stopped(state, turnId);

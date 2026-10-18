@@ -59,8 +59,7 @@ describe("the accept grammar and the later forms", () => {
     expect(acceptMatches("leave the disk for now", PLAN)).toEqual(["TL-MAC-001"]);
   });
 
-  // Integrator: "now" and "later" join STOP with the chat lane's accept-grammar.ts; drop the gate then.
-  it.runIf(namesNothing("now"))("now and later are stop words, so 'it for now' and 'this later' name nothing", () => {
+  it("now and later are stop words, so 'it for now' and 'this later' name nothing", () => {
     expect(namesNothing("it for now")).toBe(true);
     expect(namesNothing("this later")).toBe(true);
     expect(namesNothing("the disk later")).toBe(false);

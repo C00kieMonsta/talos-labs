@@ -336,6 +336,17 @@ describe("parseDemoQuery agent params", () => {
     expect("writeUpSave" in parseDemoQuery("").options).toBe(false);
   });
 
+  /* JOURNAL region: journal= and journal_export= (docs/DESIGN-JOURNAL.md section 8); the keys appear only when given. */
+  it("reads journal= and journal_export=, and leaves the keys off when absent or unknown", () => {
+    expect(parseDemoQuery("?journal=empty&journal_export=failed").options).toMatchObject({ journal: "empty", journalExport: "failed" });
+    for (const seed of ["week", "month"]) expect(parseDemoQuery(`?journal=${seed}`).options.journal).toBe(seed);
+    for (const word of ["saved", "cancelled"]) expect(parseDemoQuery(`?journal_export=${word}`).options.journalExport).toBe(word);
+    expect("journal" in parseDemoQuery("?journal=year").options).toBe(false);
+    expect("journalExport" in parseDemoQuery("?journal_export=later").options).toBe(false);
+    expect("journal" in parseDemoQuery("").options).toBe(false);
+    expect("journalExport" in parseDemoQuery("").options).toBe(false);
+  });
+
   it("remind=due patches the stored memory with the reminder and its snooze at yesterday 09:00, keeping the rest", () => {
     const stored = JSON.stringify({ version: 1, aiLastAvailable: { provider: "chatgpt", at: "2026-10-16T10:00:00.000Z" } });
     const patched = JSON.parse(withDemoReminder(stored, Date.parse("2026-10-17T12:00:00.000Z"))) as { reminders: Record<string, string>; snoozed: Record<string, string>; aiLastAvailable: unknown };

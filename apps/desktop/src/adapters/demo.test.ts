@@ -234,7 +234,13 @@ describe("createDemoAdapters: explainer", () => {
     expect(answer.ok && validateAnswer(answer.value, report).ok).toBe(true);
 
     await adapters.aiConnect.disconnect("chatgpt");
-    expect(window.__talosDemoCalls).toEqual([{ kind: "aiDisconnect", arg: "chatgpt" }]);
+    // JOURNAL region: the three settled calls each left a model_call line, recorded by kind word only.
+    expect(window.__talosDemoCalls?.filter((c) => c.kind !== "journal_append")).toEqual([{ kind: "aiDisconnect", arg: "chatgpt" }]);
+    expect(window.__talosDemoCalls?.filter((c) => c.kind === "journal_append")).toEqual([
+      { kind: "journal_append", arg: "model_call" },
+      { kind: "journal_append", arg: "model_call" },
+      { kind: "journal_append", arg: "model_call" },
+    ]);
     expect(await chatgpt.availability()).toBe("not_connected");
     await expect(chatgpt.explain({ context, ruleId: "TL-MAC-001" })).resolves.toEqual({ ok: false, reason: "not_configured" });
     // Secrets are untouched by a demo disconnect.

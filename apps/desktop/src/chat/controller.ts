@@ -311,9 +311,12 @@ export function createChatController(deps: ControllerDeps): ChatController {
     }
     if (signal.aborted) return;
     if (!result.ok) {
+      // The ref lags the dispatch by a render, so the stream is read first and the decision mirrors the reducer's.
+      const before = getState().stream;
       dispatch({ type: "model_failed", at: at(), turnId, reason: result.reason, until: deps.until() });
-      // Busy on the first try leaves the turn queued for one re-send; every other failure, and the second busy, ends it.
-      if (getState().stream.kind !== "queued") pending.delete(turnId);
+      // Busy on the first try keeps the envelope for one re-send; every other failure, and the second busy, ends it.
+      const waits = result.reason === "busy" && before.kind !== "idle" && before.kind !== "queued" && before.retried !== true;
+      if (!waits) pending.delete(turnId);
       if (result.reason !== "busy") deps.onFailure(result.reason);
       return;
     }
@@ -637,9 +640,14 @@ export function createChatController(deps: ControllerDeps): ChatController {
     }
     if (open.card.kind === "snooze") {
       primary(open.id);
+      notice(CHAT.ok);
       return;
     }
-    if (open.state !== "failed" && open.step !== null && defer(open.id, open.step, open.card.kind)) return;
+    // The card shows the later line; the turn gets its own short answer so a typed message never ends on nothing.
+    if (open.state !== "failed" && open.step !== null && defer(open.id, open.step, open.card.kind)) {
+      notice(CHAT.ok);
+      return;
+    }
     answer([{ card: { kind: "snooze", ruleId, ruleIds: [ruleId], severity: severityOf([ruleId]) }, step: null, item: null }]);
   };
 

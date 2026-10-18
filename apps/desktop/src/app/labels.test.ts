@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { GUIDED_BANNED_WORDS } from "@talos/core";
 import * as labels from "./labels";
-import { AI_UNAVAILABLE_COPY, GRADE_SUMMARY, PERMISSION_COPY, PRIVACY_SENTENCE_REMOTE, SECTION_LABELS, SECTION_PROGRESS_LABELS, SOCKET_TABLE_COPY, YOUR_AI, providerLines } from "./labels";
+import { AI_UNAVAILABLE_COPY, GRADE_SUMMARY, PERMISSION_COPY, PRIVACY_SENTENCE_REMOTE, PRIVACY_SETTINGS, SECTION_LABELS, SECTION_PROGRESS_LABELS, SOCKET_TABLE_COPY, YOUR_AI, journalDevLine, providerLines } from "./labels";
 import { EXPLANATION_LEAD, LOCKED_FIX_BODY, LOCKED_RECHECK_NOTE } from "../screens/FindingDetail";
 import { CAPPED_SCORE_NOTE, INCOMPLETE_SCORE_NOTE, NO_SCORE_BODY } from "../screens/Overview";
 import { PERMISSION_CARD_COPY } from "../components/PermissionCard";
@@ -112,5 +112,26 @@ describe("fixed app copy", () => {
     expect(LOCKED_RECHECK_NOTE).toBe("Checking one item again is in the full version. You can rescan from the Overview.");
     expect(NO_SCORE_BODY).toBe("Nothing could be checked, so there is no score yet. Grant the permissions below, then check again.");
     expect(INCOMPLETE_SCORE_NOTE).toBe("Some areas could not be checked, so the real score may be lower.");
+  });
+
+  /* JOURNAL region: the Privacy section's strings (docs/DESIGN-JOURNAL.md section 7), walked by the caps above. */
+  it("pins the Privacy section's strings and the Developer line", () => {
+    expect(PRIVACY_SETTINGS).toEqual({
+      title: "Privacy",
+      holds: "I keep a log of what I checked and did. It lists the areas I read, the fixes that ran, the watch runs and the AI calls.",
+      neverHolds: "It never holds file names, paths or program names. Your computer's name and what your AI wrote stay out of it.",
+      export: "Export the log",
+      exportButton: "Export",
+      exported: "Saved.",
+      exportFailed: "I couldn't save it there.",
+      clear: "Clear the log",
+      cleared: "Cleared.",
+      devLine: "{lines} lines, {kb} KB",
+    });
+    expect(tableStrings).toContain(PRIVACY_SETTINGS.holds);
+    expect(journalDevLine(412, 300_000)).toBe("412 lines, 293 KB");
+    expect(journalDevLine(0, 0)).toBe("0 lines, 0 KB");
+    expect(journalDevLine(1, 2048)).toBe("1 lines, 2 KB");
+    for (const text of [PRIVACY_SETTINGS.holds, PRIVACY_SETTINGS.neverHolds]) expect(text).not.toMatch(/\b(log file|json|jsonl|journal)\b/i);
   });
 });

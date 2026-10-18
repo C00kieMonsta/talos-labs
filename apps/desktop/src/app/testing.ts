@@ -12,6 +12,8 @@ import type {
   FixPlan,
   FixPort,
   GuidedMemory,
+  JournalPage,
+  JournalPort,
   LicenseState,
   RuleCatalog,
   RuleId,
@@ -120,6 +122,18 @@ export function fakeAdapters(overrides: Partial<Adapters> = {}, state: SystemSta
     daily: fakeDailyPort(),
     writeUp: { save: vi.fn(async () => "saved" as const) },
     briefs: fakeBriefStore(),
+    journal: fakeJournalPort(),
+    ...overrides,
+  };
+}
+
+/* JOURNAL region: an empty journal whose every method is a vi.fn; the export answers saved with no bytes. */
+export function fakeJournalPort(overrides: Partial<JournalPort> = {}): JournalPort {
+  return {
+    append: vi.fn(async () => undefined),
+    read: vi.fn(async (): Promise<JournalPage> => ({ entries: [], lines: 0, bytes: 0 })),
+    export: vi.fn(async () => ({ outcome: "saved" as const, bytes: 0 })),
+    clear: vi.fn(async () => undefined),
     ...overrides,
   };
 }
