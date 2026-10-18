@@ -119,9 +119,8 @@
   color: var(--fg);
 }
 
-/* Text actions: the title strip's "‹ Check-up" and "Settings", the page head's "‹ Findings". */
+/* Text actions: the title strip's "‹ Back" in both shells, and the subtle button. */
 .subtle-button,
-.titlebar-link,
 .toolbar-back {
   display: inline-flex;
   align-items: center;
@@ -136,7 +135,6 @@
 }
 
 .subtle-button:hover,
-.titlebar-link:hover,
 .toolbar-back:hover {
   color: var(--fg);
   text-decoration: underline;
@@ -318,7 +316,7 @@
   color: var(--success-fg);
 }
 
-/* Title strip: the brand after the traffic lights, text actions at the right. Spans both columns. */
+/* Title strip: the brand after the traffic lights, then Back. Spans both columns. */
 .titlebar {
   display: flex;
   align-items: center;
@@ -326,13 +324,6 @@
   padding: 0 22px 0 86px;
   background: var(--bg-canvas);
   border-bottom: 1px solid var(--border);
-}
-
-.top-actions {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  margin-left: auto;
 }
 
 /* Sidebar: 220 px solid clay-sand column, 34 px rows, Settings and the licence pill at the foot. */

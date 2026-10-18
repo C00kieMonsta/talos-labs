@@ -1,16 +1,16 @@
 import type { ActivityEvent } from "@talos/core";
-import { SEVERITY_ICONS } from "../app/icons";
+import { ICONS, SEVERITY_ICONS } from "../app/icons";
 import { ActivityList } from "../activity/ActivityList";
 import { Icon } from "../components/Icon";
 import { DailyLine, drawsDailyLine } from "../daily/DailyCard";
 import { GuidedList, RowIcon } from "../guided/GuidedList";
-import { ACTIVITY, PLAN, SINCE } from "../guided/copy";
+import { ACTIVITY, SINCE } from "../guided/copy";
 import type { ChatMessage, WalkChecklist } from "./state";
 import { openWalkRow, visibleWalkRows } from "./walk";
 
 type App = Extract<ChatMessage, { kind: "app" }>;
 
-/** The "Do them all" checklist (DESIGN-AGENT 2c): the progress line, the live row and the next two as tappable rows, then "and {n} more". */
+/** The "Do them all" checklist (DESIGN-AGENT 2c): the progress line, the live row with its word, the next two as tappable rows with a chevron, then "and {n} more". */
 function WalkList({ checklist, onPromoteStep }: { checklist: WalkChecklist; onPromoteStep?: (stepId: string) => void }) {
   const { rows, more } = visibleWalkRows(checklist);
   return (
@@ -21,11 +21,12 @@ function WalkList({ checklist, onPromoteStep }: { checklist: WalkChecklist; onPr
           <li key={`${row.stepId}:${row.ruleId}`} className={`guided-row guided-row-${row.icon}`}>
             {row.icon === "pending" && openWalkRow(row) ? (
               <button type="button" className="guided-end-row chat-walk-row" onClick={() => onPromoteStep?.(row.stepId)}>
-                <RowIcon icon="pending" />
+                <RowIcon icon="none" />
                 <span className="guided-row-text">
                   {row.text}
                   {row.tag !== undefined && <span className="guided-tag">{row.tag}</span>}
                 </span>
+                <Icon icon={ICONS.chevronRight} size={16} className="guided-end-row-chevron" />
               </button>
             ) : (
               <>
@@ -63,10 +64,10 @@ export function ChatApp({ message, headlineRef, onPromoteStep, activity = [], mo
           {headline}
         </h2>
       )}
-      {urgent && (
+      {urgent !== null && (
         <p className="guided-urgent">
           <Icon icon={SEVERITY_ICONS.critical} size={16} className="guided-urgent-icon" />
-          <span>{PLAN.urgent}</span>
+          <span>{urgent}</span>
         </p>
       )}
       {body !== null && <p className="chat-app-body">{body}</p>}

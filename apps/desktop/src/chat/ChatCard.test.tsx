@@ -91,7 +91,7 @@ describe("ChatCard", () => {
 
   it("the chooser cards: the 022 folder name, the 029 passphrase form in place of the primary; permission and lock cards", () => {
     const share = mount(card(seedForStep(stepById(PLAN, "fix:TL-MAC-022:/Users/alice/Public"))));
-    expect(share.container.querySelector(".chat-card-folder")?.textContent).toBe("Public");
+    expect(share.container.querySelector(".chat-card-folder")?.textContent).toBe("The folder: Public");
     cleanup();
     const key = mount(card({ card: { kind: "fix", ruleId: "TL-MAC-029", ruleIds: ["TL-MAC-029"], severity: "high" }, step: { id: "fix:TL-MAC-029:/k", kind: "fix", ruleId: "TL-MAC-029", choice: { kind: "ssh_key", path: "/k" }, passphrase: true }, item: null }));
     expect(key.container.querySelector(".passphrase-form")).not.toBeNull();
@@ -135,6 +135,11 @@ describe("ChatCard: the write-up", () => {
     const { container } = mount(message);
     expect(container.querySelector("pre.chat-writeup")?.textContent).toBe(text);
     expect(container.querySelector("pre.chat-writeup")?.getAttribute("tabindex")).toBe("0");
+    // One block span per line; the indented items hang (chat.css .chat-writeup-item); the text itself is unchanged.
+    const lines = Array.from(container.querySelectorAll("pre.chat-writeup > span.chat-writeup-line"));
+    expect(lines.length).toBe(text.split("\n").length);
+    expect(lines.map((l) => l.classList.contains("chat-writeup-item"))).toEqual(text.split("\n").map((l) => l.startsWith("  ")));
+    expect(lines.map((l) => l.textContent?.replace(/\n$/, ""))).toEqual(text.split("\n"));
     expect(container.querySelectorAll(".button-primary")).toHaveLength(1);
     expect(container.querySelector(".button-primary")?.textContent).toBe(ACTIVITY.writeUp.copy);
     expect(container.querySelectorAll(".guided-link")).toHaveLength(1);

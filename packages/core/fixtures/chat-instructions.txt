@@ -23,7 +23,7 @@ TL-MAC-005 | System protection (SIP) is on | severity high | category platform
   Fix shown in the app: Turn System Integrity Protection back on from Recovery.
 TL-MAC-006 | Built-in malware protection is present | severity medium | category platform
   Why it matters: XProtect is the malware checker built into macOS; Apple updates its threat list quietly through Software Update. If it is missing or cannot be read, your Mac may not recognise malware that every other Mac already stops.
-  Fix shown in the app: Run Software Update so macOS puts its virus checks back.
+  Fix shown in the app: Run Software Update so macOS gets its malware checker back.
 TL-MAC-007 | Updates are checked and downloaded automatically | severity medium | category updates
   Why it matters: Most security fixes arrive as updates, and with these switches off nothing happens until you remember to look. Attackers count on people forgetting.
   Fix shown in the app: Let your Mac fetch updates on its own.
@@ -89,7 +89,7 @@ TL-MAC-027 | A backup ran in the last 7 days | severity low | category backup
   Fix shown in the app: Connect the backup disk and run a backup now.
 TL-MAC-028 | Browser extensions are limited to the sites they need | severity low | category browser
   Why it matters: A browser extension on this Mac can read and change every website you visit, including your bank and your email. Limiting it to the sites it needs, or to run only when you click it, keeps the damage small if it turns bad.
-  Fix shown in the app: Limit the extension to the sites it needs, or to when you click it.
+  Fix shown in the app: Let the extension run only on some sites, or only when you click it.
 TL-MAC-029 | Your SSH keys have a passphrase | severity high | category developer
   Why it matters: An SSH key is a file that logs you in to servers and services such as GitHub without a password. At least one of yours has no passphrase, so anyone who copies the file can use it as you straight away.
   Fix shown in the app: Add a passphrase to each SSH key that has none.
@@ -99,7 +99,7 @@ TL-MAC-030 | Your SSH folder is private | severity medium | category developer
 TL-MAC-031 | No password or key is stored in a plain-text config file | severity high | category developer
   Why it matters: A start-up or tool config file holds what looks like a password or key. These files are plain text, so any program running as you can read them. Only the kind and line number were kept, never the value.
   Fix shown in the app: Move the secret into the Keychain, then replace the old one.
-TL-MAC-032 | AirDrop is not open to everyone | severity medium | category sharing
+TL-MAC-032 | AirDrop is off or for contacts only | severity medium | category sharing
   Why it matters: AirDrop set to Everyone lets any Mac, iPhone or iPad nearby offer this Mac a file with one tap. In a cafe, on a train or in a hotel that means strangers.
   Fix shown in the app: Turn AirDrop off.
 TL-MAC-033 | Remote Apple Events is off | severity medium | category remote_access
@@ -109,7 +109,7 @@ TL-MAC-034 | Internet Sharing is off | severity medium | category sharing
   Why it matters: Internet Sharing turns this Mac into a router for other devices over Wi-Fi, Ethernet or Bluetooth. Every device that joins sits one hop from this Mac's files, and the Wi-Fi it creates is visible to anyone nearby.
   Fix shown in the app: Turn Internet Sharing off.
 TL-MAC-035 | Every app came through the usual safety checks | severity medium | category platform
-  Why it matters: macOS checks a downloaded app the first time it opens. An app in your Applications folder with no signature was never checked. That is how bad software gets in by another route.
+  Why it matters: macOS checks a downloaded app the first time it opens. An app in your Applications folder with no signature and no download mark was never checked. That is how bad software gets in by another route.
   Fix shown in the app: Look at the app named and ask someone you trust before opening it.
 TL-MAC-036 | Nothing is loaded into every app you open | severity medium | category persistence
   Why it matters: macOS keeps a few old switches that load extra code into every app or run a script at each login. None is set on a normal Mac; bad software uses them to hide and to come back after a restart.

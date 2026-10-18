@@ -39,11 +39,14 @@ export const FAILED = {
 export const PLAN = {
   go: "Let's go",
   list: "Show me the list",
+  hideList: "Hide the list",
   doThis: "I'll do this",
   showWhere: "I'll show you where",
   nothingMyself: "I found nothing to fix myself.",
   allSettings: "They all need a quick visit to System Settings. I'll show you where.",
   urgent: "One of these is urgent.",
+  /** The same line when the plan has one step. */
+  urgentOne: "This one is urgent.",
 } as const;
 
 export const SINCE = { title: "Since last time.", carryOn: "Carry on" } as const;
@@ -600,7 +603,7 @@ export const ACTIVITY = {
     failed: "I couldn't save it there. Copy it instead.",
     copyFailed: "I couldn't copy it. Select the text and copy it yourself.",
     title: "Talos Labs check-up, {date}",
-    score: "Score {n} out of 100, {grade}.",
+    score: "Score {n} out of 100. {grade}.",
     fixed: "Fixed today:",
     todo: "Still to do:",
     later: "Left for later:",
@@ -686,6 +689,8 @@ export const CHAT = {
   moreLockedOne: "1 more in the full version.",
   lockHeadline: "{n} more things I could fix.",
   lockHeadlineOne: "1 more thing I could fix.",
+  /** The shared folder a fix card names (fragment). */
+  folder: "The folder: {name}",
   /** The chips, at most 25 characters each. */
   chips: {
     doThemAll: "Do them all",

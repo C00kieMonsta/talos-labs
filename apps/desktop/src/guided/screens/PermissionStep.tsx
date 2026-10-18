@@ -18,7 +18,7 @@ export function PermissionStep({ state, controller, notice }: { state: StepState
   }
   if (state.kind === "permission") {
     return (
-      <StepFrame progress={progress} devId={devId} title={PERMISSION.opened} body={bundled ? <p>{PERMISSION.where}</p> : <><p>{PERMISSION.where}</p><p>{DEV_BUILD_FDA_COPY}</p></>} link={{ label: PERMISSION.notNow, onClick: controller.later }} notice={notice} className="guided-permission-watching">
+      <StepFrame progress={progress} devId={devId} title={PERMISSION.opened} body={<p>{bundled ? PERMISSION.where : DEV_BUILD_FDA_COPY}</p>} link={{ label: PERMISSION.notNow, onClick: controller.later }} notice={notice} className="guided-permission-watching">
         <WatchStrip text={SHOW.notice} />
       </StepFrame>
     );

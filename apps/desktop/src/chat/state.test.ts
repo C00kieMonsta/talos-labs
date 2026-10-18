@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ExplainerFailure } from "@talos/core";
 import { AI_UNAVAILABLE_COPY } from "../app/labels";
-import { ACTIVITY, CHAT, END, EXPLAIN, FISHY, SHOW, WATCH_ON } from "../guided/copy";
+import { ACTIVITY, CHAT, END, EXPLAIN, FISHY, PLAN, SHOW, WATCH_ON } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
 import { seedForStep } from "./cards";
 import { walkChecklist } from "./walk";
@@ -32,7 +32,7 @@ describe("reduce: the opening", () => {
     expect(app?.kind).toBe("app");
     if (app?.kind !== "app") return;
     expect(app.headline).toMatch(/^I found \d+ things to fix\.$/);
-    expect(app.urgent).toBe(true);
+    expect(app.urgent).toBe(PLAN.urgent);
     const live = cards(state).find((c) => c.live);
     expect(live?.card.ruleId).toBe("TL-MAC-001");
     expect(state.live).toBe(live?.id);
@@ -43,7 +43,7 @@ describe("reduce: the opening", () => {
     const noCritical = undoneOf(PLAN_L).filter((s) => !(s.kind === "show" && s.ruleId === "TL-MAC-001"));
     const batch = run([openedAction(PLAN_L, { undone: noCritical })]);
     expect(cards(batch).find((c) => c.live)?.card.kind).toBe("batch");
-    expect((batch.messages[0] as Extract<ChatMessage, { kind: "app" }>).urgent).toBe(false);
+    expect((batch.messages[0] as Extract<ChatMessage, { kind: "app" }>).urgent).toBeNull();
     const noBatch = noCritical.filter((s) => s.kind !== "batch");
     const first = run([openedAction(PLAN_L, { undone: noBatch })]);
     expect(cards(first).find((c) => c.live)?.step?.id).toBe(noBatch[0]?.id);

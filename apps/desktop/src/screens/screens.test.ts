@@ -561,7 +561,7 @@ describe("Overview", () => {
     expect(value.scan.applyFix).toHaveBeenCalledWith(undefined);
   });
 
-  it("folds the checks that could not run into one card per reason, each leading to Findings", () => {
+  it("folds the checks that could not run into one card per reason, each leading to All checks", () => {
     const value = readyContext({ state: ALL_UNAVAILABLE, license: NONE });
     render(createElement(AppContext.Provider, { value }, createElement(Overview)));
     expect(screen.getByRole("heading", { name: "Nothing could be checked" })).toBeTruthy();
@@ -579,9 +579,9 @@ describe("Overview", () => {
     expect(reasonCards.length).toBe(reasons.size);
     for (const card of reasonCards) {
       expect(card.textContent).toMatch(/Affects (\d+ checks|1 check: )/);
-      expect(card.querySelector("button")?.textContent).toBe("See in Findings");
+      expect(card.querySelector("button")?.textContent).toBe("See all checks");
     }
-    fireEvent.click(screen.getAllByRole("button", { name: "See in Findings" })[0] as HTMLElement);
+    fireEvent.click(screen.getAllByRole("button", { name: "See all checks" })[0] as HTMLElement);
     expect(value.router.navigate).toHaveBeenCalledWith({ name: "findings" });
   });
 

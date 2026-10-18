@@ -49,7 +49,7 @@ export function Findings() {
   if (report === null) {
     return (
       <div className="screen findings">
-        <p className="lead">Run a check-up to see findings.</p>
+        <p className="lead">Run a check-up to see all checks.</p>
         <button type="button" className="button button-primary" onClick={() => void scan.start()}>
           Run check-up
         </button>

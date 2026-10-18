@@ -1,22 +1,23 @@
 /* The chat surface (docs/DESIGN-CHAT-UI.md section 2). Mineral tokens only; the press scale and the card fade are DESIGN-PLAYFUL's. */
 
+/* The chat box runs from the strip to the bottom; the shell's 72 px top inset is the log's own padding, so the transcript scrolls under the strip and is never cut above a blank band. No bottom padding either: the box is already the full height, and 40 px more made the content column scroll. */
+.guided:has(.guided-chat) {
+  padding: 0;
+}
+
 .guided-chat {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  height: calc(100vh - 52px - 72px);
+  height: calc(100vh - 52px);
   margin: 0;
   padding: 0;
 }
 
-/* The shell's top padding drops to 24 px on a short window, so the log keeps the opening's headline and its primary in view. */
+/* The inset drops to 24 px on a short window, so the log keeps the opening's headline and its primary in view. */
 @media (max-height: 700px) {
-  .guided:has(.guided-chat) {
+  .chat {
     padding-top: 24px;
-  }
-
-  .guided-chat {
-    height: calc(100vh - 52px - 24px);
   }
 }
 
@@ -27,7 +28,7 @@
   gap: 20px;
   min-height: 0;
   margin: 0;
-  padding: 0 0 16px;
+  padding: 72px 0 16px;
   overflow-y: auto;
   /* The hook owns the position; Chrome's anchoring would read a card shrinking above the fold as a scroll-up. */
   overflow-anchor: none;
@@ -72,9 +73,10 @@
   color: var(--fg);
 }
 
+/* The guided list's 29 px bottom margin is the screens' rhythm, not a card's: inside the chat it was an empty block before the primary. */
 .chat-app .guided-list,
 .chat-card .guided-list {
-  margin-top: 12px;
+  margin: 12px 0 0;
 }
 
 .chat-headline {
@@ -128,7 +130,7 @@
   margin: 6px 4px 0 0;
 }
 
-/* The model's voice: a 2 px rule on the left, the badge under it. Shared with AI-PRESENCE's plan brief when built. */
+/* The model's voice: a 2 px rule on the left and the provider's name as hidden text first. Shared with AI-PRESENCE's plan brief. */
 .guided-model {
   padding: 2px 0 2px 12px;
   border-left: 2px solid var(--border);
@@ -237,10 +239,11 @@
   padding: 0;
 }
 
+/* The gap matches the activity rows' icon slot, so the result text lines up with the labels above it. */
 .chat-result {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   margin: 12px 0 0;
   font: var(--text-guided-body);
   color: var(--fg);
@@ -414,11 +417,13 @@
   color: var(--fg-secondary);
 }
 
+/* The limit and sign-out line takes the field's box: its inner padding and corner, so its focus ring hugs the column like the field's. */
 .chat-composer-state {
   grid-column: 1 / -1;
   min-height: 44px;
   margin: 0;
-  padding: 11px 0;
+  padding: 11px 12px;
+  border-radius: var(--radius-sm);
   font: var(--text-guided-body);
   color: var(--fg);
 }
@@ -447,7 +452,7 @@
 
 /* AGENT part B region (docs/DESIGN-AGENT.md 2c, 2f, 2g): the write-up preview, the reminder lead, the walk's rows. */
 .chat-writeup {
-  margin: 0 0 var(--space-3);
+  margin: 12px 0 0;
   padding: var(--space-3);
   max-height: calc(8 * 1.5em + 2 * var(--space-3));
   overflow: auto;
@@ -460,10 +465,25 @@
   background: var(--bg-elevated);
 }
 
+/* Each line is a block, so a wrapped item hangs under its first word; the copied text is the pre's text, unchanged. */
+.chat-writeup-line {
+  display: block;
+}
+
+.chat-writeup-item {
+  padding-left: 1.2em;
+  text-indent: -1.2em;
+}
+
 .chat-writeup-actions {
   display: flex;
   align-items: center;
   gap: var(--space-3);
+  margin-top: 14px;
+}
+
+.chat-card .chat-writeup-actions .chat-card-primary {
+  margin-top: 0;
 }
 
 .chat-writeup-copied {
@@ -502,8 +522,17 @@
   text-align: left;
 }
 
+.chat-walk-row .guided-row-text {
+  flex: 1 1 auto;
+}
+
 .chat-walk-more {
   margin-top: var(--space-1);
+}
+
+/* A card's plain rows (the batch's and the lock card's) carry no icon and no slot: they are a list, not choices. */
+.chat-card .guided-row-none > .guided-icon-slot {
+  display: none;
 }
 
 /* AGENT part B, chat side (docs/DESIGN-AGENT.md 2b, 2e, 2g): the round's grey reason line, its state line, the write-up's save link. */
@@ -519,13 +548,6 @@
   color: var(--fg);
   font: var(--text-guided-meta);
   overflow-wrap: anywhere;
-}
-
-.chat-app[data-label="round"] .guided-model-badge {
-  display: inline-block;
-  max-width: 100%;
-  color: var(--fg-secondary);
-  font: var(--text-guided-meta);
 }
 
 .chat-round-state {

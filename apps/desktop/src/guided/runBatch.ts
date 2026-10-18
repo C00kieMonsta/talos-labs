@@ -81,7 +81,8 @@ export function readBatchOutcome(core: Core, step: BatchStep, fixing: BatchFixin
       rows.push({ ruleId, ok: true, text: watchActive(core.deps.settings, core.deps.gate) ? WATCH_ON.couldNotCheck : FIX.couldNotCheck });
     } else {
       failed.push(ruleId);
-      rows.push({ ruleId, ok: false, text: strings.headline, tag: paneFor(ruleId) !== null ? PLAN.showWhere : END.didNotChange });
+      // A full stop like the done rows, so one list does not mix punctuation.
+      rows.push({ ruleId, ok: false, text: `${strings.headline}.`, tag: paneFor(ruleId) !== null ? PLAN.showWhere : END.didNotChange });
     }
   }
   const nothingRan = outcome.items.every((i) => i.status === "not_run");

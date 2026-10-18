@@ -19,11 +19,10 @@ describe("Toolbar", () => {
     expect(onClick).toHaveBeenCalled();
   });
 
-  it("renders a back button and no h1 when the screen owns its heading", () => {
-    const onClick = vi.fn();
-    render(createElement(Toolbar, { back: { label: "Findings", onClick } }));
+  it("renders no h1 and no Back when the screen owns its heading; Back is the strip's", () => {
+    render(createElement(Toolbar, {}));
     expect(screen.queryByRole("heading")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Findings" }));
-    expect(onClick).toHaveBeenCalled();
+    expect(document.querySelector("button.toolbar-back")).toBeNull();
+    expect(document.querySelector(".expert-head-bare")).not.toBeNull();
   });
 });

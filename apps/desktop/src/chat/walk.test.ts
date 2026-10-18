@@ -23,4 +23,18 @@ describe("the walk checklist", () => {
     expect(visible.rows.length + visible.more).toBe(synced.rows.filter(openWalkRow).length);
     expect(synced.done).toBe(0);
   });
+
+  it("the live row carries the running word as its tag, idle or working, so no spinner stands without a word", () => {
+    const steps = PLAN_L.steps.filter((s) => s.kind !== "paywall");
+    const checklist = walkChecklist(steps);
+    const opened = run([openedAction(PLAN_L)]);
+    const live = opened.messages.find((m) => m.kind === "card" && m.live)!;
+    const idle = syncWalk(checklist, opened.messages).rows.find((r) => r.stepId === (live.kind === "card" ? live.step?.id : ""));
+    expect(idle).toMatchObject({ icon: "running", tag: ACTIVITY.words.working });
+    const started = reduce(opened, { type: "card_started", cardId: live.id });
+    const working = syncWalk(checklist, started.messages).rows.find((r) => r.stepId === idle?.stepId);
+    expect(working).toMatchObject({ icon: "running", tag: ACTIVITY.words.working });
+    for (const row of syncWalk(checklist, started.messages).rows) if (row.icon === "running") expect(row.tag).toBeDefined();
+    expect(visibleWalkRows(syncWalk(checklist, started.messages)).rows.every((r) => r.icon !== "running" || r.tag !== undefined)).toBe(true);
+  });
 });

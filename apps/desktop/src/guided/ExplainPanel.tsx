@@ -2,7 +2,9 @@ import { useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { AiAvailability, RuleId } from "@talos/core";
 import { useApp } from "../app/context";
+import { ICONS } from "../app/icons";
 import { EXPLAINER_FAILURE_LABELS, formatTime } from "../app/labels";
+import { Icon } from "../components/Icon";
 import type { AppleAiState } from "../app/labels";
 import { ChatStreamContext } from "../chat/ChatStreamContext";
 import { remoteOf } from "../chat/providers";
@@ -212,7 +214,10 @@ export function ExplainPanel({ ruleId, others = [], announce = true, onState }: 
 
   return (
     <details className="guided-explain" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>{EXPLAIN.open}</summary>
+      <summary>
+        <Icon icon={ICONS.chevronRight} size={16} className="guided-explain-chevron" />
+        {EXPLAIN.open}
+      </summary>
       {open && (
         <div className="guided-explain-body">
           {body}

@@ -108,7 +108,7 @@ Kit icons first, lucide only where the kit has no glyph. All icons go through `a
 - Status always has a word and an icon. Unknown readings say "Couldn't check". An incomplete score is labelled.
 - No grain inside the app (the kit's grain is for marketing only), no glow, no neon, no 3D, no metallic gradients, no ambient looping motion.
 - System font only; no font binaries shipped.
-- Guided: one 560 px column, 72 px top padding, type 26/17/16/14, one 44 px primary button per step, "Details" as a link.
+- Guided: one 560 px column centred right of the 220 px sidebar in both shells, 72 px top padding, type 26/17/16/14, one 44 px primary button per step; the way out is the sidebar and the strip's Back.
 - Expert: 13 pt body, 52 px title strip, 220 px sidebar, content scrolls alone.
 - Radii 7 (controls), 12 (cards), 16 (sheets).
 - Native shell 1100 x 760 by default, 900 x 600 minimum; the guided buttons must fit at 900 x 600.

@@ -160,7 +160,12 @@ export function createChatController(deps: ControllerDeps): ChatController {
   let turns = Math.max(0, ...getState().messages.map((m) => (m.kind === "model" && /^turn-\d+$/.test(m.turnId) ? Number(m.turnId.slice(5)) : 0)));
   // The paywall step is the lock card's business: it lands through lock_shown only, never as a step card.
   const undoneSteps = () => bridge.undone().filter((s) => s.kind !== "paywall");
-  const nextStep = () => undoneSteps()[0] ?? null;
+  // A step still in flight (a recheck under way) is not offered again: a chip tapped meanwhile names only what is settled.
+  const settledSteps = () => {
+    const active = bridge.active;
+    return undoneSteps().filter((s) => active === null || s.id !== active.id);
+  };
+  const nextStep = () => settledSteps()[0] ?? null;
   const atEnd = () => undoneSteps().length === 0;
 
   const note = (kind: ChatEventInput["kind"], ruleIds: readonly RuleId[]) => {
@@ -379,16 +384,16 @@ export function createChatController(deps: ControllerDeps): ChatController {
     else if (bridge.plan?.later.includes(ruleId) === true) reminded(null, [ruleId], when);
   };
 
-  /** Answered from the plan's points, zero calls: the risk, the cost, and the third line for a critical rule (2h). */
+  /** Answered from the plan's points, zero calls: what leaving it costs, and the third line for a critical rule (2h); the why is the card's. */
   const whatIf = (ruleId: RuleId) => {
     const report = deps.report();
     const plan = bridge.plan;
     const info = report === null ? null : whatIfFor(report, ruleId);
-    const lines = [guidedFor(ruleId).why];
+    const lines: string[] = [];
     if (info !== null) lines.push(ACTIVITY.whatIf.cost.replace("{p}", String(info.points)));
     if (severityFor(ruleId) === "critical") lines.push(ACTIVITY.whatIf.critical);
     const seed = plan === null ? null : cardFor({ kind: "what_if", ruleId, signalId: null, when: null }, plan, deps.allowed());
-    dispatch({ type: "app_answered", at: at(), answer: { headline: ACTIVITY.whatIf.headline.replace("{headline}", guidedFor(ruleId).headline), body: lines.join("\n"), label: "what_if", cards: seed === null ? [] : [seed] } });
+    dispatch({ type: "app_answered", at: at(), answer: { headline: ACTIVITY.whatIf.headline.replace("{headline}", guidedFor(ruleId).headline), body: lines.length === 0 ? null : lines.join("\n"), label: "what_if", cards: seed === null ? [] : [seed] } });
   };
 
   const watchWord = (): "calm" | "look" | "act" | null => {
@@ -619,7 +624,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
   };
 
   const fixWhatYouCan = () => {
-    const undone = bridge.undone();
+    const undone = settledSteps();
     const batch = undone.find((s) => s.kind === "batch");
     const fixes = undone.filter((s) => s.kind === "fix");
     const seeds = [...(batch === undefined ? [] : [batch]), ...fixes].map(seedForStep);
@@ -628,7 +633,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
 
   const urgentStep = (): GuidedStep | null => {
     const report = deps.report();
-    const undone = bridge.undone();
+    const undone = settledSteps();
     let best: { step: GuidedStep; points: number } | null = null;
     for (const step of undone) {
       const severity = severityOf(ruleIdsOf(step));
@@ -753,21 +758,25 @@ export function createChatController(deps: ControllerDeps): ChatController {
       case "whats_next": {
         const next = nextStep();
         echo(id);
-        if (next === null) endIfDone();
-        else answer([seedForStep(next)], CHAT.nextLead);
+        // With the last undone step still rechecking there is nothing to offer yet and nothing to end; its result lands on its own.
+        if (next === null && bridge.active === null) endIfDone();
+        else if (next !== null) answer([seedForStep(next)], CHAT.nextLead);
         return true;
       }
       case "show_list": {
         // The Plan screen's list: one row per rule of each fix, batch and show step; the locked count is a line, not a row.
         echo(id);
         const rows: CardSeed[] = [];
-        for (const step of undoneSteps()) {
+        for (const step of settledSteps()) {
           if (step.kind === "permission") continue;
           const seed = seedForStep(step);
           for (const ruleId of ruleIdsOf(step)) rows.push({ ...seed, rowHeadline: guidedFor(ruleId).headline });
         }
         const plan = bridge.plan;
-        answer(rows, CHAT.list, plan === null || deps.licensed() ? null : lockedMeta(plan.locked), { rowsOnly: true });
+        // The locked count follows the rows, and only when no notice in the transcript (the opening's) already says it.
+        const meta = plan === null || deps.licensed() ? null : lockedMeta(plan.locked);
+        const said = meta !== null && state.messages.some((m) => m.kind === "notice" && m.text === meta);
+        dispatch({ type: "app_answered", at: at(), answer: { headline: CHAT.list, body: said ? null : meta, label: "list", cards: rows, rowsOnly: true } });
         return true;
       }
       case "check_again":

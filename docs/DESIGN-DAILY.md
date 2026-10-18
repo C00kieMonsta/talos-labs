@@ -29,7 +29,7 @@ Decisions taken where the brief left room:
 - **Honest words.** Never "safe", "secure", "protected", "clean" or "fine" (DESIGN-WATCH-WINDOW principles). "Calm" says the watch ran and saw no change; it does not say nothing is wrong. "Checked" says the check-up ran and the watch did not, so no calm is claimed. "Couldn't check" says the app read nothing, and says how much in the next line. A day with no check-up and no cycle has no score bar, not a guessed one. The interpretation on a calm day is authored and costs nothing: "Still open: Your disk is not locked." from the plan's next action.
 - **No nagging and no streak mechanics.** The calm streak is a plain figure, resets silently, never notifies, never a flame or a badge on the tray icon. A broken streak is not announced; the next day's line just has a smaller number or none.
 - **Zero calls unless something happened.** The watch's judge and the plan brief are the calls that exist. The daily paragraph is at most one more a day, only from the main window, only on a day with a change, a diff or a score move, queued behind the plan brief, and never retried.
-- **One primary per guided screen holds.** The reading is a line on the plan screen and a card in the Overview; in the chat it is a meta line of the opening message. The week screen has no primary: it is a reading, not a step, its way out is Back, and its one link is "Show me" on a look or act day, which goes where the window's primary goes.
+- **One primary per guided screen holds.** The reading is a line on the plan screen and a card in the Overview; in the chat it is a meta line of the opening message. The week screen has no primary: it is a reading, not a step, its way out is the strip's `button.toolbar-back`, and its one link is "Show me" on a look or act day, which goes where the window's primary goes.
 
 ## 2. The daily unit and the day document
 
@@ -134,7 +134,7 @@ Unchanged. Row 3 ("No change in 3 days.") is the window's streak; `WatchState`, 
 
 ### "Your week" (new route, guided shell)
 
-`{ name: "week"; returnTo: Route }` in `apps/desktop/src/app/router.ts`, rendered by `apps/desktop/src/daily/WeekScreen.tsx` inside `GuidedShell` with `title="Your week"` and one strip link, `button.guided-strip-link` "Back" (`DAILY.back`) through `GuidedShell`'s `strip` prop (DESIGN-CHAT-UI, "The strip"), which calls `router.back()`; no icon-only control. No hero bands. The column is the `full` card. No primary; at most one link ("Show me", on a look or act day); `assertGuidedScreen` is not applied (as for Settings). The day rows read `formatDayRow(date)`, the day word (`Calm`, `Worth a look`, `Act now`, "·" for a row with `cycles === 0`), the score or "no check-up", then "1 thing got fixed" or "3 changes" when above zero.
+`{ name: "week"; returnTo: Route }` in `apps/desktop/src/app/router.ts`, rendered by `apps/desktop/src/daily/WeekScreen.tsx` inside `GuidedShell` with `title="Your week"`; Back is the strip's `button.toolbar-back`, drawn by the shell from `router.canGoBack` and named after the route under it (no `strip` prop since iteration 5; `DAILY.back` is unused by the screen); no icon-only control. No hero bands. The column is the `full` card. No primary; at most one link ("Show me", on a look or act day); `assertGuidedScreen` is not applied (as for Settings). The day rows read `formatDayRow(date)`, the day word (`Calm`, `Worth a look`, `Act now`, "·" for a row with `cycles === 0`), the score or "no check-up", then "1 thing got fixed" or "3 changes" when above zero.
 
 A calm week:
 

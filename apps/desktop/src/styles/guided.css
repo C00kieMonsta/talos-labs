@@ -24,9 +24,8 @@
   color: var(--fg);
 }
 
-/* Shell: no sidebar, one column. */
+/* Shell: the strip over the body; the sidebar and the content grid are .shell-body in base.css. */
 .guided-shell {
-  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: var(--toolbar-height) minmax(0, 1fr);
 }
 
@@ -46,26 +45,12 @@
   margin: 0;
 }
 
+/* The Cancel icon button during a scan; the strip holds no other action. */
 .guided-strip-actions {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 20px;
-}
-
-.guided-strip-link {
-  min-height: 32px;
-  padding: 5px 0;
-  border: 0;
-  background: none;
-  color: var(--fg-secondary);
-  font: var(--text-body);
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-}
-
-.guided-strip-link:hover {
-  text-decoration: underline;
 }
 
 /* Step frame: a 200 ms crossfade, no transform. */
@@ -400,6 +385,17 @@
 .guided-dev summary:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* The disclosure's chevron turns down when open, so the open and closed states read apart. */
+.guided-explain-chevron {
+  flex: 0 0 auto;
+  margin-right: 6px;
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+
+.guided-explain[open] > summary .guided-explain-chevron {
+  transform: rotate(90deg);
 }
 
 .guided-explain summary:focus-visible,

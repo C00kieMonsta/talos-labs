@@ -122,7 +122,7 @@ The what-if grammar (section 4) routes the typed question; the intent `what_if` 
 > ▍ **Your disk is not locked** … [Show me where] · I'll do it later · ▸ Explain this
 > [Leave it alone] [What's next?] [Show me the list]
 
-Zero calls. The first line is `guided.why`, the risk, because that is the answer; the second is `ACTIVITY.whatIf.cost(points)` where `points` is the finding's `result.points`. No second, higher figure: DESIGN-ACCEPT decided "a second, higher number is the one a person reads", and this document keeps that. For a critical rule a third authored line: `ACTIVITY.whatIf.critical` "This is the one that would hurt most." The card is the step's card (or the Details card for a left-alone rule) and "Leave it alone" is one tap away, so the honest answer and the accept of DESIGN-ACCEPT sit together. When the model is asked instead (a form the grammar misses), its reply streams above the same app card, which the app draws from `what_if` or from `relatedRuleIds`.
+Zero calls. The body is `ACTIVITY.whatIf.cost(points)` where `points` is the finding's `result.points`; the risk, `guided.why`, is the card's own first sentence, so the answer does not repeat it (iteration 5 part 2: the why read as what leaving it does, and the card said it again 60 px lower). No second, higher figure: DESIGN-ACCEPT decided "a second, higher number is the one a person reads", and this document keeps that. For a critical rule a third authored line: `ACTIVITY.whatIf.critical` "This is the one that would hurt most." The card is the step's card (or the Details card for a left-alone rule) and "Leave it alone" is one tap away, so the honest answer and the accept of DESIGN-ACCEPT sit together. When the model is asked instead (a form the grammar misses), its reply streams above the same app card, which the app draws from `what_if` or from `relatedRuleIds`.
 
 ### 2i. The model's order
 
@@ -287,7 +287,7 @@ const INTENT = { type: "object", additionalProperties: false, required: ["kind",
 | `writeUp.lead` | Here is a plain summary you can send. It has no file names or settings paths in it. |
 | `writeUp.copy` / `.save` / `.saved` / `.failed` / `.title(date)` | Copy it / Save as a file… / Saved. / I couldn't save it there. Copy it instead. / Talos Labs check-up, {date} |
 | `writeUp.fixed` / `.todo` / `.later` / `.left` / `.watch` | Fixed today: / Still to do: / Left for later: / Left alone by choice: / The menu bar watch: |
-| `writeUp.quote[provider]` | chatgpt: ChatGPT wrote this. Not verified: / claude_plan and claude: Claude wrote this. Not verified: / apple: Apple Intelligence on this Mac wrote this. Not verified: |
+| `writeUp.quote[provider]` | chatgpt: ChatGPT wrote this: / claude_plan and claude: Claude wrote this: / apple: Apple Intelligence on this Mac wrote this: / ollama: A local model wrote this: |
 | `whatIf.cost(p)` | Leaving it keeps {p} off your score. |
 | `whatIf.critical` | This is the one that would hurt most. |
 | `refuse.cannot_from_here` | I can't stop it by name. I can switch off the start-up entry it uses, if it has one. |

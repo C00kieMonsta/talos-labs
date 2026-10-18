@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { useApp } from "../app/context";
 import { BACK_LABELS } from "../app/labels";
+import type { Route } from "../app/router";
 import { Brand } from "../components/Brand";
 import { Hero } from "../components/Hero";
 import { Icon } from "../components/Icon";
@@ -34,7 +35,14 @@ export interface GuidedNav {
   readonly current: SidebarKey;
   /** True while a scan runs: the rows dim and go inert. */
   readonly dimmed: boolean;
+  /** What Back calls the guided route: "Chat" while the chat phase is on, else "Check-up". */
+  readonly homeLabel: string;
   onSelect(name: SidebarKey): void;
+}
+
+/** The Back label for the route under this one; the guided route reads as the chat while the chat is on it. */
+export function backLabelFor(route: Route, homeLabel: string | null): string {
+  return route.name === "guided" && homeLabel !== null ? homeLabel : BACK_LABELS[route.name];
 }
 
 export const GuidedNavContext = createContext<GuidedNav | null>(null);
@@ -51,7 +59,7 @@ export function GuidedShell({ title, actions = [], inactive, hero, back, childre
   const nav = useContext(GuidedNavContext);
   const [wanted, setWanted] = useState<GuidedHero | null>(null);
   const previous = router.previous;
-  const derived: GuidedBack | null = router.canGoBack && previous !== null ? { label: BACK_LABELS[previous.name], onClick: () => router.back() } : null;
+  const derived: GuidedBack | null = router.canGoBack && previous !== null ? { label: backLabelFor(previous, nav?.homeLabel ?? null), onClick: () => router.back() } : null;
   // While a scan runs the strip holds Cancel only, as the sidebar is inert then.
   const strip = actions.length > 0 ? null : (back ?? derived);
   const classes = ["shell", "guided-shell", inactive ? "window-inactive" : null, nav === null ? "shell-bare" : null].filter((c) => c !== null).join(" ");

@@ -80,6 +80,22 @@ describe("chipsFor", () => {
     for (const state of [dropped, stopped, fromOpening]) expect(labels(state)).not.toContain(CHAT.chips.checkAgain);
   });
 
+  it("a rows-only list answer lands its body after the rows as a second app message; the list context offers What's next? and Check again, never the list chip", () => {
+    const seeds = [seedForStep(stepById(PLAN, "show:TL-MAC-001")), seedForStep(stepById(PLAN, "show:TL-MAC-026"))];
+    const listed = reduce(opened, { type: "app_answered", at: AT, answer: { headline: CHAT.list, body: "2 more in the full version.", label: "list", cards: seeds, rowsOnly: true } });
+    const tail = listed.messages.slice(-4);
+    expect(tail.map((m) => m.kind)).toEqual(["app", "row", "row", "app"]);
+    expect(tail[0]?.kind === "app" && tail[0].body).toBeNull();
+    expect(tail[0]?.kind === "app" && tail[0].headline).toBe(CHAT.list);
+    expect(tail[3]?.kind === "app" && tail[3].body).toBe("2 more in the full version.");
+    expect(tail[3]?.kind === "app" && tail[3].label).toBe("list");
+    expect(labels(listed)).toEqual([CHAT.chips.whatsNext, CHAT.chips.checkAgain]);
+    expect(labels(listed, { ...FACTS, anyUndone: false })).toEqual([CHAT.chips.checkAgain]);
+    const bare = reduce(opened, { type: "app_answered", at: AT, answer: { headline: CHAT.list, body: null, label: "list", cards: seeds, rowsOnly: true } });
+    expect(bare.messages.slice(-3).map((m) => m.kind)).toEqual(["app", "row", "row"]);
+    expect(labels(bare)).toEqual([CHAT.chips.whatsNext, CHAT.chips.checkAgain]);
+  });
+
   it("after the end message and after the watch's act-now card", () => {
     const end = reduce(opened, { type: "end_reached", at: AT, title: "Your Mac is in good shape.", body: null, groups: [], brief: null });
     expect(labels(end, { ...FACTS, anyUndone: false })).toEqual([ACTIVITY.chips.writeUp, CHAT.chips.showList, CHAT.chips.checkAgain]);

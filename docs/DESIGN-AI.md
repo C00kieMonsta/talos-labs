@@ -216,7 +216,7 @@ Two things are new and must be in the privacy page: the summary leaves the Mac, 
 - The person signs in on the provider's own page in the browser. Talos Labs never draws a password field for ChatGPT, Claude or the Mac, and never shows an API key field outside Developer mode.
 - One provider at a time. Switching replaces.
 - AI is never on the path. No step, scan or fix waits on a connection, an explanation or a probe.
-- Every AI text carries the provider's name and "Not verified".
+- Every AI text carries the provider's name as hidden text and the 2 px rule; the disclaimer is said once, at connect time (DESIGN-ITERATION-5 section 6).
 - The app is complete with AI off, as in v0.2 and v0.3.
 - No nagging: the end-screen row and the disclosure's "Not now" are honoured for 14 days; there is no banner, notification or badge about AI.
 - Both providers are offered in every build. A build compiled with `TALOS_CHATGPT_OFF` or `TALOS_CLAUDE_PLAN_OFF` set to any value shows that provider as "Not available yet", never hidden and never pretended.

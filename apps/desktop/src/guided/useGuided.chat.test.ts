@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, waitFor } from "@testing-library/react";
-import type { FixOutcome, GuidedMemory } from "@talos/core";
+import type { BatchOutcome, FixOutcome, GuidedMemory } from "@talos/core";
 import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, HARDENED } from "@talos/core";
-import { fakeAdapters, fakeFixPort, fakePlan, fakeSystemState } from "../app/testing";
+import { fakeAdapters, fakeBatchPlan, fakeFixPort, fakePlan, fakeSystemState } from "../app/testing";
 import { DEFAULT_SETTINGS } from "../settings";
 import type { AppSettings } from "../settings";
 import { NOW, renderGuided, reportFor } from "./testing";
@@ -281,5 +281,77 @@ describe("the chat's transcript store", () => {
     const after = h.hook.result.current.guided.chat;
     expect(after.plan?.reportId).toBe(plan.reportId);
     expect(after.transcript.read(plan.reportId)).toBe(state);
+  });
+});
+
+/* Iteration 5 part 2 (2026-10-18): the owner's live-build report, "What's next?" brought the same batch card back after a partial run. */
+describe("a partial batch in the chat", () => {
+  it("after settle the batch is done, no attempted id is offered again, and the failed item's show step waits with the next unfixed step", async () => {
+    const ruleIds = ["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"] as const;
+    // As demo-fix.ts does for batch=partial: the second item fails, the rest ran; the firewall rules pass on the recheck, AirDrop and 011 do not.
+    const outcome: BatchOutcome = {
+      ok: false,
+      error: null,
+      items: [
+        { ruleId: "TL-MAC-002", status: "done", error: null, step: null },
+        { ruleId: "TL-MAC-032", status: "failed", error: "command_failed", step: 0 },
+        { ruleId: "TL-MAC-003", status: "done", error: null, step: null },
+        { ruleId: "TL-MAC-011", status: "not_run", error: null, step: null },
+      ],
+    };
+    const passing = { ...DEV_MACHINE, sections: { ...DEV_MACHINE.sections, firewall: HARDENED.sections.firewall } };
+    const adapters = fakeAdapters({
+      systemState: fakeSystemState(DEV_MACHINE, {}, passing),
+      fixes: fakeFixPort(fakePlan(), {
+        previewBatch: vi.fn(async () => fakeBatchPlan({ items: ruleIds.map((ruleId) => ({ ruleId: ruleId as "TL-MAC-002", lines: [{ text: "x", privilege: "admin" }], recheck: ["firewall"], previous: null })), recheck: ["firewall"] })),
+        applyBatch: vi.fn(async () => outcome),
+      }),
+    });
+    const h = await renderChat({ adapters, licensed: true });
+    const { chat } = h.hook.result.current.guided;
+    const batch = chat.nextUndone();
+    expect(batch?.kind).toBe("batch");
+    if (batch === null || batch.kind !== "batch") return;
+    expect(batch.ruleIds).toEqual([...ruleIds]);
+    await act(async () => {
+      chat.run(batch);
+    });
+    // A partial batch lands on the machine as failed with no batch error; settle reads it from the items.
+    await waitFor(() => {
+      const s = h.hook.result.current.scan.scan;
+      expect(s.kind === "ready" && (s.fixing?.phase === "done" || s.fixing?.phase === "failed")).toBe(true);
+    });
+    let landed: ReturnType<typeof chat.settle> = null;
+    act(() => {
+      landed = h.hook.result.current.guided.chat.settle();
+    });
+    expect(landed).toMatchObject({ step: { id: "batch" }, state: { kind: "done", line: "2 of 4 fixed." } });
+    const rows = landed!.state.kind === "done" ? landed!.state.rows : [];
+    expect(rows.map((r) => r.ok)).toEqual([true, false, true, false]);
+    const after = h.hook.result.current.guided.chat;
+    expect(after.active).toBeNull();
+    expect(after.fixed).toEqual(["TL-MAC-002", "TL-MAC-003"]);
+    expect(after.leftAlone).toContain("TL-MAC-011");
+    // The recheck is over: nothing is in flight on the scan machine.
+    const scan = h.hook.result.current.scan.scan;
+    expect(scan.kind === "ready" && scan.fixing).toBeNull();
+    // The batch counts as done: its ids are fixed, left alone or routed to a show step. Nothing offers them again.
+    const undone = after.undone();
+    expect(undone.map((s) => s.id)).not.toContain("batch");
+    expect(after.doneStepIds).toContain("batch");
+    for (const step of undone) for (const id of step.kind === "batch" ? step.ruleIds : step.kind === "fix" ? [step.ruleId] : []) expect(ruleIds).not.toContain(id);
+    expect(undone.map((s) => s.id)).toContain("show:TL-MAC-032");
+    const next = after.nextUndone();
+    expect(next?.kind).not.toBe("batch");
+    expect(next?.id).toBe(after.plan?.steps.find((s) => !after.doneStepIds.includes(s.id))?.id);
+    // The walk's count does not jump: the batch step stays in the plan with its four ids.
+    expect(after.plan?.steps.find((s) => s.id === "batch")).toEqual(batch);
+    // A second settle with nothing in flight changes nothing.
+    let again: ReturnType<typeof chat.settle> = null;
+    act(() => {
+      again = h.hook.result.current.guided.chat.settle();
+    });
+    expect(again).toBeNull();
+    expect(h.hook.result.current.guided.chat.undone().map((s) => s.id)).toEqual(undone.map((s) => s.id));
   });
 });

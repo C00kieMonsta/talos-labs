@@ -7,9 +7,9 @@ import { adapters, buildContext, catalog, loadSettings, runEngine, saveSettings 
 import { buildGate } from "./app/gate";
 import { ICONS } from "./app/icons";
 import { parseWatchDemoQuery } from "./app/demo-boot";
-import { useRouter } from "./app/router";
+import { routeKey, useRouter } from "./app/router";
 import type { Route, RouteMove } from "./app/router";
-import { CHAT_LABEL, CHECKUP_LABEL, SCAN_ERROR_LABELS, formatDateTime } from "./app/labels";
+import { NAV_LABELS, SCAN_ERROR_LABELS, formatDateTime } from "./app/labels";
 import { useScan } from "./scan/useScan";
 import type { ScanDeps } from "./scan/useScan";
 import { useScanPacer } from "./scan/useScanPacer";
@@ -29,7 +29,8 @@ import { loadGuidedMemory, saveGuidedMemory } from "./guided/memory";
 import { claimLaunchScan, resetLaunchGuard } from "./guided/timing";
 import { useGuided } from "./guided/useGuided";
 import type { GuidedController } from "./guided/useGuided";
-import { GuidedShell } from "./guided/GuidedShell";
+import { GuidedNavContext, GuidedShell, backLabelFor } from "./guided/GuidedShell";
+import type { GuidedNav } from "./guided/GuidedShell";
 import { Guided } from "./guided/screens/Guided";
 import { ConnectScreen } from "./guided/ConnectScreen";
 import { FishyFlow } from "./guided/FishyFlow";
@@ -49,7 +50,6 @@ import { Brand } from "./components/Brand";
 import { GradientDefs } from "./components/GradientDefs";
 import { Sidebar } from "./components/Sidebar";
 import type { NavItem, SidebarKey } from "./components/Sidebar";
-import { Icon } from "./components/Icon";
 import { Toolbar } from "./components/Toolbar";
 import type { ToolbarAction } from "./components/Toolbar";
 import { ScreenErrorBoundary } from "./components/ScreenErrorBoundary";
@@ -68,6 +68,23 @@ const NAV_ROUTES: Readonly<Record<SidebarKey, Route>> = {
   chat: { name: "chat" },
   settings: { name: "settings" },
 };
+
+/** The sidebar row a route lights: a finding is the list's, a detour (connect, fishy, coverage, week) its origin's, the guided home the chat's while the chat phase is on. */
+function sidebarKeyFor(route: Route, inChat: boolean): SidebarKey {
+  switch (route.name) {
+    case "guided":
+      return inChat ? "chat" : "checkup";
+    case "finding":
+      return "findings";
+    case "connect":
+    case "fishy":
+    case "coverage":
+    case "week":
+      return sidebarKeyFor(route.returnTo, inChat);
+    default:
+      return route.name;
+  }
+}
 
 /** True inside the Tauri webview; the browser demo and jsdom have no window API. */
 function inTauri(): boolean {
@@ -463,16 +480,36 @@ export default function App() {
     guided.start();
   };
 
+  // One sidebar in both shells (DESIGN-ITERATION-5 section 7). Chat is listed while a remote provider is chosen but not yet connected, so the way to connect stays reachable.
+  const { provider } = settings.explainer;
+  const showChat = aiUsable || (aiEnabled && (provider === "chatgpt" || provider === "claude_plan"));
+  const items: NavItem[] = [
+    { name: "checkup", label: NAV_LABELS.checkup },
+    ...(showChat ? [{ name: "chat" as const, label: NAV_LABELS.chat }] : []),
+    { name: "overview", label: NAV_LABELS.overview },
+    { name: "findings", label: NAV_LABELS.findings },
+  ];
+  const current = sidebarKeyFor(router.route, inChat);
+  // A row is a root: the stack resets; Check-up also leaves the chat for the walk, and the chat route enters the chat through the effect above.
+  const onSelect = (name: SidebarKey) => {
+    router.root(NAV_ROUTES[name]);
+    if (name === "checkup") guided.chat.stepByStep();
+  };
+  const homeLabel = inChat ? NAV_LABELS.chat : NAV_LABELS.checkup;
+  const nav: GuidedNav = { items, current, dimmed: scanning, homeLabel, onSelect };
+
   if (!showShell && guidedHome) {
     return (
       <AiConnectContext.Provider value={connect}>
       <AppContext.Provider value={value}>
       <WatchControllerContext.Provider value={watch}>
       <FishyContext.Provider value={fishy}>
+      <GuidedNavContext.Provider value={null}>
         <GradientDefs />
         <GuidedShell inactive={inactive}>
           <Guided controller={guided} onWelcomeStart={onWelcomeStart} />
         </GuidedShell>
+      </GuidedNavContext.Provider>
       </FishyContext.Provider>
       </WatchControllerContext.Provider>
       </AppContext.Provider>
@@ -508,6 +545,7 @@ export default function App() {
       <AppContext.Provider value={value}>
       <WatchControllerContext.Provider value={watch}>
       <FishyContext.Provider value={fishy}>
+      <GuidedNavContext.Provider value={nav}>
       <ChatDraftContext.Provider value={draftSlot}>
         <GradientDefs />
         {scanning ? (
@@ -520,6 +558,7 @@ export default function App() {
           </GuidedShell>
         )}
       </ChatDraftContext.Provider>
+      </GuidedNavContext.Provider>
       </FishyContext.Provider>
       </WatchControllerContext.Provider>
       </AppContext.Provider>
@@ -533,12 +572,14 @@ export default function App() {
       <AppContext.Provider value={value}>
       <WatchControllerContext.Provider value={watch}>
       <FishyContext.Provider value={fishy}>
+      <GuidedNavContext.Provider value={nav}>
         <GradientDefs />
         <GuidedShell inactive={inactive}>
           <ScreenErrorBoundary resetKey="connect" onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
             <ConnectScreen />
           </ScreenErrorBoundary>
         </GuidedShell>
+      </GuidedNavContext.Provider>
       </FishyContext.Provider>
       </WatchControllerContext.Provider>
       </AppContext.Provider>
@@ -552,12 +593,14 @@ export default function App() {
       <AppContext.Provider value={value}>
       <WatchControllerContext.Provider value={watch}>
       <FishyContext.Provider value={fishy}>
+      <GuidedNavContext.Provider value={nav}>
         <GradientDefs />
         <GuidedShell inactive={inactive}>
           <ScreenErrorBoundary resetKey="fishy" onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
             <FishyFlow />
           </ScreenErrorBoundary>
         </GuidedShell>
+      </GuidedNavContext.Provider>
       </FishyContext.Provider>
       </WatchControllerContext.Provider>
       </AppContext.Provider>
@@ -572,10 +615,12 @@ export default function App() {
       <AppContext.Provider value={value}>
       <WatchControllerContext.Provider value={watch}>
       <FishyContext.Provider value={fishy}>
+      <GuidedNavContext.Provider value={nav}>
         <GradientDefs />
         <ScreenErrorBoundary resetKey="coverage" onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
           <CoverageRoute />
         </ScreenErrorBoundary>
+      </GuidedNavContext.Provider>
       </FishyContext.Provider>
       </WatchControllerContext.Provider>
       </AppContext.Provider>
@@ -590,27 +635,18 @@ export default function App() {
       <AppContext.Provider value={value}>
       <WatchControllerContext.Provider value={watch}>
       <FishyContext.Provider value={fishy}>
+      <GuidedNavContext.Provider value={nav}>
         <GradientDefs />
         <ScreenErrorBoundary resetKey="week" onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
           <WeekRoute />
         </ScreenErrorBoundary>
+      </GuidedNavContext.Provider>
       </FishyContext.Provider>
       </WatchControllerContext.Provider>
       </AppContext.Provider>
       </AiConnectContext.Provider>
     );
   }
-
-  // Chat is listed while a remote provider is chosen but not yet connected, so the way to connect stays reachable.
-  const { provider } = settings.explainer;
-  const showChat = aiUsable || (aiEnabled && (provider === "chatgpt" || provider === "claude_plan"));
-  const items: NavItem[] = [
-    { name: "checkup", label: CHECKUP_LABEL },
-    { name: "overview", label: "Overview" },
-    { name: "findings", label: "Findings" },
-    ...(showChat ? [{ name: "chat" as const, label: CHAT_LABEL }] : []),
-  ];
-  const current: SidebarKey = router.route.name === "finding" ? "findings" : router.route.name;
 
   return (
     <AiConnectContext.Provider value={connect}>
@@ -619,15 +655,9 @@ export default function App() {
     <FishyContext.Provider value={fishy}>
       <GradientDefs />
       <div className={inactive ? "shell shell-expert window-inactive" : "shell shell-expert"}>
-        <ExpertTitlebar scanning={scanning} />
-        <div className="expert-shell">
-          <Sidebar
-            items={items}
-            current={current}
-            license={license}
-            dimmed={scanning}
-            onSelect={(name) => router.navigate(NAV_ROUTES[name])}
-          />
+        <ExpertTitlebar scanning={scanning} homeLabel={homeLabel} />
+        <div className="shell-body">
+          <Sidebar items={items} current={current} license={license} dimmed={scanning} onSelect={onSelect} />
           <div className="content">
             {scanning ? (
               <ScanningShell guided={false} inactive={inactive} />
@@ -650,35 +680,21 @@ export default function App() {
   );
 }
 
-/**
- * The 52 px strip across the expert shell: the brand after the traffic lights, text actions on the right.
- * "‹ Check-up" leads back to the guided home; a finding keeps its own "‹ Findings" in the page head instead.
- */
-function ExpertTitlebar({ scanning }: { scanning: boolean }) {
-  const { router, settings } = useApp();
-  const showCheckup = settings.guided.home && router.route.name !== "finding";
+/** The 52 px strip across the expert shell: the brand after the traffic lights, then Back when a route sits under this one; the sidebar holds the rest. */
+function ExpertTitlebar({ scanning, homeLabel }: { scanning: boolean; homeLabel: string }) {
+  const { router } = useApp();
+  const previous = router.previous;
   return (
     <header className="titlebar title-strip" data-tauri-drag-region="true">
       <Brand />
-      {!scanning && (
-        <div className="top-actions">
-          {showCheckup && (
-            <button type="button" className="toolbar-back" onClick={() => router.navigate({ name: "guided" })}>
-              <Icon icon={ICONS.chevronLeft} />
-              <span>{CHECKUP_LABEL}</span>
-            </button>
-          )}
-          <button type="button" className="titlebar-link" onClick={() => router.navigate({ name: "settings" })}>
-            Settings
-          </button>
-        </div>
+      {!scanning && router.canGoBack && previous !== null && (
+        <button type="button" className="toolbar-back" aria-label={`Back to ${backLabelFor(previous, homeLabel)}`} onClick={() => router.back()}>
+          <span aria-hidden="true">‹</span>
+          <span>Back</span>
+        </button>
       )}
     </header>
   );
-}
-
-function routeKey(route: Route): string {
-  return route.name === "finding" ? `finding:${route.ruleId}` : route.name;
 }
 
 /** The content column during a check-up: the Cancel icon button lives in the toolbar so it is always above the fold. */
@@ -745,9 +761,9 @@ function Banners() {
   );
 }
 
-/** Toolbar contents per route. Screens that own their h1 (a finding) get no title here. */
+/** Toolbar contents per route. A finding owns its h1 and its Back is the strip's, so it gets no page head. */
 function RouteToolbar({ route }: { route: Route }) {
-  const { scan, router } = useApp();
+  const { scan } = useApp();
   const report = lastReport(scan.scan);
   const rescan: ToolbarAction = { label: "Rescan", icon: ICONS.rescan, onClick: () => void scan.start() };
   switch (route.name) {
@@ -763,12 +779,12 @@ function RouteToolbar({ route }: { route: Route }) {
       );
     case "findings":
       return (
-        <Toolbar title="Findings" actions={report === null ? [] : [rescan]}>
+        <Toolbar title={NAV_LABELS.findings} actions={report === null ? [] : [rescan]}>
           <div id="toolbar-slot" className="toolbar-slot" />
         </Toolbar>
       );
     case "finding":
-      return <Toolbar back={{ label: "Findings", onClick: () => router.back() }} />;
+      return null;
     case "chat":
       return null;
     case "settings":

@@ -62,6 +62,9 @@ async function main(): Promise<number> {
       let reached = false;
       for (const scheme of SCHEMES) {
         if (!reached || shot.volatile === true) {
+          // A fixed-size shot (the 320 px watch window) leaves its viewport behind; the next app shot is reached at the small app size, where the fold checks run.
+          const current = page.viewportSize();
+          if (shot.size === undefined && current !== null && !SIZES.some((s) => s.width === current.width)) await page.setViewportSize(SIZES[SIZES.length - 1] ?? { width: 900, height: 600 });
           await reach();
           reached = true;
         }

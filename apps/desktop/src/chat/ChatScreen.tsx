@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useApp } from "../app/context";
 import { useGuidedHero } from "../guided/GuidedShell";
+import { CHAT } from "../guided/copy";
 import type { ChatBridge } from "../guided/state";
 import { ChatFoot } from "./ChatFoot";
 import { ChatStatus } from "./ChatStatus";

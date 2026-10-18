@@ -85,7 +85,7 @@ describe("the chat's live regions", () => {
     expect(container.querySelector("h1.visually-hidden")?.textContent).toBe(CHAT.chat);
   });
 
-  it("announces the opening headline and the result of a chip, and the strip holds Step by step", () => {
+  it("announces the opening headline and the result of a chip, and the strip holds no link and no Back on a root", () => {
     const { container } = mount({});
     const status = container.querySelector(".chat-status");
     expect(status?.textContent?.trim()).toMatch(/^I found/);
@@ -96,5 +96,6 @@ describe("the chat's live regions", () => {
     expect(container.querySelectorAll(".chat-card .button-primary")).toHaveLength(1);
     expect(container.querySelectorAll(".chat-row").length).toBeGreaterThan(1);
     expect([...container.querySelectorAll(".guided-strip-link")].map((b) => b.textContent)).toEqual([]);
+    expect(container.querySelector("button.toolbar-back")).toBeNull();
   });
 });

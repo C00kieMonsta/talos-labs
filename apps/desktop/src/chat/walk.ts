@@ -31,10 +31,11 @@ function rowFor(row: WalkRow, card: Card | null): WalkRow {
   if (card === null) return base;
   switch (card.state) {
     case "idle":
-      return card.live ? { ...base, icon: "running" } : base;
+      // The live row carries the activity rows' running word, so its spinner never stands without one.
+      return card.live ? { ...base, icon: "running", tag: ACTIVITY.words.working } : base;
     case "working":
       // A show card whose pane is open waits for the person; the walk does not move on by itself.
-      return card.card.kind === "show" && card.result !== null ? { ...base, icon: "running", tag: ACTIVITY.rows.waitingForYou } : { ...base, icon: "running" };
+      return card.card.kind === "show" && card.result !== null ? { ...base, icon: "running", tag: ACTIVITY.rows.waitingForYou } : { ...base, icon: "running", tag: ACTIVITY.words.working };
     case "resolved": {
       if (card.outcome === "snoozed") return { ...base, tag: ACTIVITY.rows.anotherDay };
       const done = card.rows.find((r) => r.ruleId === row.ruleId);

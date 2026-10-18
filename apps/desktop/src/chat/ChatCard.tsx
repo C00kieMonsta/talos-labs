@@ -11,7 +11,7 @@ import { LicenceField } from "../components/LicenceField";
 import { PassphraseForm } from "../components/PassphraseSheet";
 import { ExplainPanel } from "../guided/ExplainPanel";
 import { GuidedList } from "../guided/GuidedList";
-import { FIX, SHOW, failureCopy } from "../guided/copy";
+import { CHAT, FIX, SHOW, failureCopy } from "../guided/copy";
 import { findingFor, guidedFor, paneFor } from "../guided/plan";
 import { stepLineFor, useBrief } from "../scan/useBrief";
 import { ChatActivity } from "./ChatActivity";
@@ -86,8 +86,8 @@ export function ChatCard({ message, handlers, extraRows, headlineRef }: ChatCard
         <>
           {content.body !== null && <p className="chat-card-body">{content.body}</p>}
           {content.meta !== null && <p className="guided-meta-line chat-card-meta">{content.meta}</p>}
-          {content.folder !== null && <p className="chat-card-folder">{content.folder}</p>}
-          {content.list.length > 0 && <GuidedList rows={content.list.map((text) => ({ key: text, text, icon: "bullet" as const }))} />}
+          {content.folder !== null && <p className="chat-card-folder">{CHAT.folder.replace("{name}", content.folder)}</p>}
+          {content.list.length > 0 && <GuidedList rows={content.list.map((text) => ({ key: text, text, icon: "none" as const }))} />}
         </>
       ) : null}
       {failure !== null && failure.body !== null && <p className="chat-card-body">{failure.body}</p>}

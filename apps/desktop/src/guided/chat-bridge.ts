@@ -30,7 +30,13 @@ function stillSnoozed(until: string | undefined, now: string): boolean {
   return until !== undefined && Date.parse(until) > Date.parse(now);
 }
 
-/** A step the chat need not offer again this check-up: fixed, passing, snoozed, accepted, left alone, granted or snoozed paywall. */
+/** A batch id whose failed item was routed to its own show step (runBatch.ts routeFailed): the batch need not carry it again. */
+function routedToShow(core: Core, step: GuidedStep, id: RuleId): boolean {
+  const phase = chatPhase(core);
+  return step.kind === "batch" && phase !== null && phase.plan.steps.some((s) => s.kind === "show" && s.ruleId === id);
+}
+
+/** A step the chat need not offer again this check-up: fixed, passing, snoozed, accepted, left alone, routed, granted or snoozed paywall. */
 export function stepDone(core: Core, step: GuidedStep, permission: PermissionCardState): boolean {
   const now = core.now();
   const { memory } = core;
@@ -38,7 +44,13 @@ export function stepDone(core: Core, step: GuidedStep, permission: PermissionCar
   if (step.kind === "permission") return permission === "granted" || memory.permissionAskedAt[step.permission] !== undefined;
   const report = lastReport(core.scan.scan);
   return ruleIdsOf(step).every(
-    (id) => core.fixed.includes(id) || core.leftAlone.has(id) || memory.accepted[id] !== undefined || stillSnoozed(memory.snoozed[id], now) || (report !== null && rulePasses(report, id)),
+    (id) =>
+      core.fixed.includes(id) ||
+      core.leftAlone.has(id) ||
+      memory.accepted[id] !== undefined ||
+      stillSnoozed(memory.snoozed[id], now) ||
+      (report !== null && rulePasses(report, id)) ||
+      routedToShow(core, step, id),
   );
 }
 

@@ -43,7 +43,7 @@ function renderWeek(input: { history?: DailyHistory; watch?: WatchState | null; 
   window.__talosDemoToday = TODAY;
   const daily = fakeDailyPort({ load: vi.fn(async () => input.history ?? week()) });
   const base = fakeContextValue({ adapters: fakeAdapters({ daily }), license: { status: "none" }, gate: GATE, scanState: { kind: "idle", last: REPORT } });
-  const value: AppContextValue = { ...base, router: { ...base.router, route: input.route === true ? ({ name: "week", returnTo: { name: "overview" } } as never) : { name: "overview" } } };
+  const value: AppContextValue = { ...base, router: { ...base.router, canGoBack: true, previous: { name: "overview" }, route: input.route === true ? ({ name: "week", returnTo: { name: "overview" } } as never) : { name: "overview" } } };
   const fishy = { ...INERT_FISHY, open: vi.fn() };
   const watch = { ...INERT_WATCH, state: input.watch === undefined ? fakeWatchState() : input.watch };
   const view = render(
@@ -57,8 +57,8 @@ describe("WeekScreen", () => {
     const { container, value } = renderWeek();
     expect(container.querySelector(".guided-strip-title")?.textContent).toBe(DAILY.week);
     await waitFor(() => expect(container.querySelector(".daily-card")).not.toBeNull());
-    const back = Array.from(container.querySelectorAll("button.guided-strip-link")).find((b) => b.textContent === DAILY.back) as HTMLButtonElement;
-    expect(back).toBeDefined();
+    const back = container.querySelector("header.guided-strip button.toolbar-back") as HTMLButtonElement;
+    expect(back.getAttribute("aria-label")).toBe("Back to Overview");
     fireEvent.click(back);
     expect(value.router.back).toHaveBeenCalledTimes(1);
     expect(container.querySelectorAll(".guided .button-primary").length).toBe(0);

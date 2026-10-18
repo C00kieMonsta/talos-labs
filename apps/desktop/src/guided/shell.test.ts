@@ -5,7 +5,7 @@ import { DEFAULT_SETTINGS } from "../settings";
 import { StatefulProvider, fakeAdapters, fakeContextValue } from "../app/testing";
 import { Sidebar } from "../components/Sidebar";
 import { Settings } from "../screens/Settings";
-import { CHECKUP_SETTINGS, YOUR_AI } from "../app/labels";
+import { CHECKUP_SETTINGS, NAV_LABELS, YOUR_AI } from "../app/labels";
 import { WATCH_SETTINGS } from "./copy";
 
 afterEach(cleanup);
@@ -15,8 +15,9 @@ const gate = { licensed: false, freeFixes: [], has: () => false, fixLocked: () =
 describe("the expert shell's guided entry points", () => {
   it("renders the Check-up row first in the sidebar and reports it on select", () => {
     const onSelect = vi.fn();
-    render(createElement(Sidebar, { items: [{ name: "checkup", label: "Check-up" }, { name: "overview", label: "Overview" }], current: "overview", license: { status: "none" }, onSelect }));
+    render(createElement(Sidebar, { items: [{ name: "checkup", label: NAV_LABELS.checkup }, { name: "overview", label: NAV_LABELS.overview }], current: "overview", license: { status: "none" }, onSelect }));
     const rows = screen.getByRole("navigation", { name: "Main" }).querySelectorAll("button.nav-row");
+    expect(rows[0]?.textContent).toBe(NAV_LABELS.checkup);
     expect(rows[0]?.textContent).toBe("Check-up");
     fireEvent.click(rows[0] as HTMLElement);
     expect(onSelect).toHaveBeenCalledWith("checkup");

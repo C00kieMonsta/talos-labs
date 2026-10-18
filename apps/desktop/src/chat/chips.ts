@@ -57,7 +57,7 @@ export function chipLabel(id: ChipId): string {
   return LABELS[id];
 }
 
-type Context = "opening" | "result" | "offer" | "end" | "nothing" | "later" | "what_if" | "reminded" | "watch" | "round" | "closer";
+type Context = "opening" | "result" | "offer" | "end" | "nothing" | "later" | "what_if" | "reminded" | "watch" | "round" | "closer" | "list";
 
 /** A card the person just declined: resolved as snoozed and naming a rule (a batch names several). */
 function declined(m: ChatMessage): boolean {
@@ -95,6 +95,7 @@ function contextOf(messages: readonly ChatMessage[]): Context {
       case "app":
         if (m.label === "end") return "end";
         if (m.label === "opening") return "opening";
+        if (m.label === "list") return "list";
         if (m.label === "result") return "result";
         if (m.label === "what_if") return "what_if";
         if (m.label === "remind") return "reminded";
@@ -174,6 +175,11 @@ export function chipsFor(state: ChatState, facts: ChipFacts): readonly Chip[] {
     case "closer":
       next();
       ids.push("show_list");
+      break;
+    // The list is open, so its chip is not offered again.
+    case "list":
+      next();
+      ids.push("check_again");
       break;
     case "offer":
       if (facts.onDeviceCard) ids.push("leave_alone", "what_if");

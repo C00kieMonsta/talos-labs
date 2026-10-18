@@ -148,6 +148,9 @@ describe("App", () => {
     link.focus();
     fireEvent.click(link);
     await waitFor(() => expect(document.querySelector("button.toolbar-back")).toBeTruthy());
+    // The strip's Back names where it leads; the page head draws none of its own.
+    expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Overview");
+    expect(document.querySelector("main .toolbar-back")).toBeNull();
     expect(document.activeElement?.tagName).toBe("H1");
     expect(document.activeElement?.textContent).toBe("Your disk is not encrypted");
     fireEvent.click(document.querySelector("button.toolbar-back") as HTMLButtonElement);
@@ -160,28 +163,43 @@ describe("App", () => {
     const { default: App } = await import("../App");
     render(createElement(App));
     await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Findings" }));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Findings" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "All checks" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "All checks" })).toBeTruthy());
     fireEvent.change(screen.getByLabelText("Severity"), { target: { value: "high" } });
     fireEvent.click(document.querySelector("a.finding-card-title") as HTMLAnchorElement);
     await waitFor(() => expect(document.querySelector("button.toolbar-back")).toBeTruthy());
     fireEvent.click(document.querySelector("button.toolbar-back") as HTMLButtonElement);
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Findings" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "All checks" })).toBeTruthy());
     expect(document.activeElement?.classList.contains("finding-card-title")).toBe(true);
     fireEvent.change(screen.getByLabelText("Severity"), { target: { value: "critical" } });
     fireEvent.click(document.querySelector("a.finding-card-title") as HTMLAnchorElement);
     await waitFor(() => expect(document.querySelector("button.toolbar-back")).toBeTruthy());
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: "Findings" }));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Findings" })).toBeTruthy());
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: "All checks" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "All checks" })).toBeTruthy());
     expect(document.activeElement?.tagName).toBe("H1");
+  });
+
+  it("a sidebar row is a root: after a finding from the Overview, the Overview row leaves no Back", async () => {
+    const { default: App } = await import("../App");
+    render(createElement(App));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    expect(document.querySelector("header.title-strip button.toolbar-back")).toBeNull();
+    fireEvent.click(document.querySelector("a.finding-card-title") as HTMLAnchorElement);
+    await waitFor(() => expect(document.querySelector("header.title-strip button.toolbar-back")).toBeTruthy());
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: "Overview" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    expect(document.querySelector("header.title-strip button.toolbar-back")).toBeNull();
+    expect(document.querySelector(".top-actions")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Findings" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Settings" })).toBeTruthy();
   });
 
   it("keeps the Findings filters when a finding is opened and closed, and clears them on a fresh visit", async () => {
     const { default: App } = await import("../App");
     render(createElement(App));
     await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Findings" }));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Findings" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "All checks" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "All checks" })).toBeTruthy());
     const all = document.querySelectorAll(".finding-card").length;
     fireEvent.change(screen.getByLabelText("Severity"), { target: { value: "high" } });
     fireEvent.change(screen.getByLabelText("Category"), { target: { value: "network" } });
@@ -191,14 +209,14 @@ describe("App", () => {
     fireEvent.click(document.querySelector("a.finding-card-title") as HTMLAnchorElement);
     await waitFor(() => expect(document.querySelector("button.toolbar-back")).toBeTruthy());
     fireEvent.click(document.querySelector("button.toolbar-back") as HTMLButtonElement);
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Findings" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "All checks" })).toBeTruthy());
     expect((screen.getByLabelText("Severity") as HTMLSelectElement).value).toBe("high");
     expect((screen.getByLabelText("Category") as HTMLSelectElement).value).toBe("network");
     expect(document.querySelectorAll(".finding-card").length).toBe(filtered);
     fireEvent.click(screen.getByRole("button", { name: "Overview" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Findings" }));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Findings" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "All checks" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "All checks" })).toBeTruthy());
     expect((screen.getByLabelText("Severity") as HTMLSelectElement).value).toBe("all");
     expect(document.querySelectorAll(".finding-card").length).toBe(all);
   });
@@ -358,7 +376,9 @@ describe("App", () => {
     act(() => openListener?.({ screen: "noticed" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: FISHY.noticed.headline.persistence })).toBeTruthy());
     expect(document.querySelectorAll(".button-primary").length).toBe(1);
-    expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+    // The guided shell draws the same sidebar; the flow sits over the Overview, so the strip's Back leads there.
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
+    expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Overview");
     // A second noticed while the flow is on screen (the window's button pressed again, a tap on the banner) adds no second entry.
     act(() => openListener?.({ screen: "noticed" }));
     await act(async () => undefined);
@@ -449,7 +469,8 @@ describe("App", () => {
     await waitFor(() => expect(openListener).not.toBeNull());
     act(() => openListener?.({ screen: "chat", question: "why does the firewall matter" }));
     await waitFor(() => expect(document.querySelector(".guided-shell")).toBeTruthy());
-    expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
+    expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Overview");
     // No report was scanned, so no chat can open and nothing was asked of a model; the draft waits in App.
     expect(document.querySelector(".chat-composer")).toBeNull();
     act(() => openListener?.({ screen: "connect" }));

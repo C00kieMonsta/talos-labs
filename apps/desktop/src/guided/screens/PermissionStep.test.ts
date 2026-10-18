@@ -40,9 +40,9 @@ function mount(capabilities: Capabilities | null, state: StepState = { kind: "pe
 }
 
 describe("PermissionStep dev-build hint", () => {
-  it("follows the where line while watching when the binary is not bundled", () => {
+  it("replaces the where line while watching when the binary is not bundled", () => {
     mount({ fullDiskAccess: false, automation: null, bundled: false });
-    expect(screen.getByText(PERMISSION.where)).toBeTruthy();
+    expect(screen.queryByText(PERMISSION.where)).toBeNull();
     const hint = screen.getByText(DEV_BUILD_FDA_COPY);
     expect(hint.closest(".guided-body")).not.toBeNull();
     expect(screen.queryByText(/pnpm desktop:app/)).toBeNull();

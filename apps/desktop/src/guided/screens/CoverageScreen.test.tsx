@@ -28,7 +28,10 @@ function baseInput(over: Partial<Parameters<typeof coverageModel>[0]> = {}) {
 function renderCoverage(input: { licensed?: boolean; watch?: Partial<WatchController>; capabilities?: Capabilities | null; settings?: Partial<AppSettings["watch"]>; route?: boolean } = {}) {
   const licensed = input.licensed ?? true;
   const settings: AppSettings = { ...DEFAULT_SETTINGS, onboarded: true, watch: { ...DEFAULT_SETTINGS.watch, ...input.settings } };
-  const value: AppContextValue = { ...fakeContextValue({ adapters: fakeAdapters(), license: { status: licensed ? "valid" : "none" } as never, gate: licensed ? LICENSED_GATE : FREE_GATE, scanState: { kind: "idle", last: null }, settings }), capabilities: input.capabilities ?? null };
+  const base = fakeContextValue({ adapters: fakeAdapters(), license: { status: licensed ? "valid" : "none" } as never, gate: licensed ? LICENSED_GATE : FREE_GATE, scanState: { kind: "idle", last: null }, settings });
+  // The route sits over Settings, so the strip draws Back.
+  const router = input.route === true ? { ...base.router, route: { name: "coverage", returnTo: { name: "settings" } } as never, canGoBack: true, previous: { name: "settings" } as never } : base.router;
+  const value: AppContextValue = { ...base, router, capabilities: input.capabilities ?? null };
   const watch: WatchController = { ...INERT_WATCH, state: fakeWatchState({ licensed, unavailable: UNSIGNED, everyMinutes: 15 }), ...input.watch };
   render(createElement(StatefulProvider, { value }, createElement(WatchControllerContext.Provider, { value: watch }, createElement(input.route === true ? CoverageRoute : CoverageScreen))));
   return { value, watch };
@@ -166,12 +169,13 @@ describe("CoverageScreen", () => {
     expect(document.querySelectorAll(".coverage-row .coverage-reason").length).toBe(2);
   });
 
-  it("the route draws the shell with the title and one Back strip link that pops the router", () => {
+  it("the route draws the shell with the title and the strip's Back, named after where it came from, which pops the router", () => {
     const { value } = renderCoverage({ route: true });
     expect(screen.getByRole("heading", { level: 1, name: COVERAGE.title })).toBeTruthy();
-    const strip = Array.from(document.querySelectorAll(".guided-strip-link")).map((b) => b.textContent);
-    expect(strip).toEqual([COVERAGE.back, "Details", "Settings"]);
-    fireEvent.click(screen.getByRole("button", { name: COVERAGE.back }));
+    expect(document.querySelectorAll(".guided-strip-link").length).toBe(0);
+    const back = document.querySelector("header.guided-strip button.toolbar-back") as HTMLButtonElement;
+    expect(back.getAttribute("aria-label")).toBe("Back to Settings");
+    fireEvent.click(back);
     expect(value.router.back).toHaveBeenCalledTimes(1);
     expect(document.querySelectorAll(".button-primary").length).toBe(0);
     expect(document.querySelector("main.guided .coverage")).not.toBeNull();

@@ -12,7 +12,7 @@ export type Remote = "chatgpt" | "claude_plan";
 export type ChipId = "do_them_all" | "fix_what_you_can" | "what_is_urgent" | "what_first" | "whats_next" | "show_list" | "check_again" | "leave_alone" | "why" | "try_again" | "send_again" | "remind_tomorrow" | "remind_sunday" | "what_if" | "write_up" | "look_into" | "watch_closer";
 
 /** walk, remind, what_if, round and closer are DESIGN-AGENT part B's app answers (2c, 2f, 2h, 2b, 2e); recover is the fishy flow's line. */
-export type ChatLabel = "opening" | "answer" | "end" | "watch" | "result" | "walk" | "remind" | "what_if" | "round" | "closer" | "recover";
+export type ChatLabel = "opening" | "answer" | "list" | "end" | "watch" | "result" | "walk" | "remind" | "what_if" | "round" | "closer" | "recover";
 
 /** The investigation round an app message stands for (DESIGN-AGENT 2b); its probe rows live outside the transcript, keyed by roundId. */
 export interface ChatRound {
@@ -88,7 +88,8 @@ export type ChatMessage =
       readonly at: number;
       readonly headline: string | null;
       readonly body: string | null;
-      readonly urgent: boolean;
+      /** The urgent line under the headline (PLAN.urgent, or PLAN.urgentOne for a one-item plan); null when nothing is critical. */
+      readonly urgent: string | null;
       readonly rows: readonly ChatAppRow[];
       readonly groups: readonly ChatGroup[];
       readonly since: ReportDiff | null;
@@ -178,7 +179,7 @@ export interface ChatState {
 export interface AppAnswer {
   readonly headline: string | null;
   readonly body: string | null;
-  readonly urgent?: boolean;
+  readonly urgent?: string | null;
   readonly rows?: readonly ChatAppRow[];
   readonly groups?: readonly ChatGroup[];
   readonly source?: string | null;

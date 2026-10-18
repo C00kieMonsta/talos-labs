@@ -414,7 +414,7 @@ describe("useChat: the fixes of the review", () => {
     expect(h.explainer.calls).toHaveLength(0);
   });
 
-  it("Show me the list draws one row per rule, no paywall or permission row, and the locked count as a line", () => {
+  it("Show me the list draws one row per rule, no paywall or permission row, and the locked count once: the opening's notice says it, so the list adds no second line", () => {
     const h = harness({}, false);
     act(() => h.hook.result.current.controller.chip("show_list"));
     const { messages } = h.hook.result.current.state;
@@ -423,7 +423,13 @@ describe("useChat: the fixes of the review", () => {
     expect(rows.some((r) => r.headline.startsWith("There are"))).toBe(false);
     expect(rows.some((r) => r.headline === guidedFor("TL-MAC-002").headline)).toBe(true);
     const list = [...messages].reverse().find((m) => m.kind === "app");
-    expect(list?.kind === "app" && list.body).toMatch(/more in the full version\.$/);
+    expect(list?.kind === "app" && list.label).toBe("list");
+    expect(list?.kind === "app" && list.headline).toBe(CHAT.list);
+    const said = messages.filter((m) => (m.kind === "notice" && /more in the full version\.$/.test(m.text)) || (m.kind === "app" && m.body !== null && /more in the full version\.$/.test(m.body)));
+    expect(said).toHaveLength(1);
+    expect(said[0]?.kind).toBe("notice");
+    // The list is open, so its chip is not offered again; What's next? and Check again are.
+    expect(h.hook.result.current.chips.map((c) => c.id)).toEqual(["whats_next", "check_again"]);
   });
 
   it("the lock card waits for the free show step, lands once, and What's next? never lands a second one", async () => {
@@ -839,12 +845,13 @@ describe("useChat: agent", () => {
     expect(g.explainer.calls).toHaveLength(0);
   });
 
-  it("the what-if answer reads the why first and the cost second, lands the step's card, and offers Leave it alone", () => {
+  it("the what-if answer reads what leaving it costs, then the critical line, with no why (the card carries it); lands the step's card and offers Leave it alone", () => {
     const h = harness();
     act(() => h.hook.result.current.controller.send("what if I leave the disk alone?"));
     const answer = app(h.hook.result.current.state.messages, "what_if").at(-1)!;
     const points = REPORT.results.find((r) => r.ruleId === "TL-MAC-001")?.points ?? 0;
-    expect(answer.body?.split("\n")).toEqual([guidedFor("TL-MAC-001").why, ACTIVITY.whatIf.cost.replace("{p}", String(points)), ACTIVITY.whatIf.critical]);
+    expect(answer.body?.split("\n")).toEqual([ACTIVITY.whatIf.cost.replace("{p}", String(points)), ACTIVITY.whatIf.critical]);
+    expect(answer.body).not.toContain(guidedFor("TL-MAC-001").why);
     expect(cards(h.hook.result.current.state.messages).find((c) => c.live)?.step?.id).toBe("show:TL-MAC-001");
     expect(h.hook.result.current.chips.map((c) => c.label)).toEqual([CHAT.chips.leaveAlone, CHAT.chips.whatsNext, CHAT.chips.showList]);
     expect(h.explainer.calls).toHaveLength(0);
@@ -1879,5 +1886,70 @@ describe("useChat: the readings", () => {
     await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
     expect(h.holder.withPersonRequest).toHaveBeenCalledTimes(1);
     expect(h.explainer.calls).toHaveLength(1);
+  });
+});
+
+/* Iteration 5 part 2 (2026-10-18): after a partial batch no chip offers the attempted ids again (the owner's live-build report). */
+describe("the chips after a partial batch", () => {
+  const partial = (h: ReturnType<typeof harness>) => {
+    act(() => h.hook.result.current.controller.chip("fix_what_you_can"));
+    const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
+    expect(live.card.kind).toBe("batch");
+    act(() => h.hook.result.current.controller.primary(live.id));
+    const step = live.step!;
+    const ids = step.kind === "batch" ? step.ruleIds : [];
+    // Three of four ran; the failed one is routed to its own show step, so the bridge counts the batch as done.
+    h.control.done = [step.id];
+    h.control.settled = { step, outcome: "fixed", state: { kind: "done", line: "3 of 4 fixed.", rows: ids.map((ruleId, i) => ({ ruleId, ok: i !== 1, text: guidedFor(ruleId).headline, ...(i === 1 ? { tag: "I'll show you where" } : {}) })) } };
+    h.holder.scan = { ...h.holder.scan };
+    h.hook.rerender();
+    return { live, ids };
+  };
+
+  it("What's next? offers the next unfixed step, never the batch or one of its ids, and Fix what you can seeds no second batch", async () => {
+    const h = harness();
+    const { live, ids } = partial(h);
+    await waitFor(() => expect(h.hook.result.current.state.working).toBeNull());
+    expect(cards(h.hook.result.current.state.messages).find((c) => c.id === live.id)?.result).toBe("3 of 4 fixed.");
+    expect(h.hook.result.current.chips.map((c) => c.id)).toContain("whats_next");
+    act(() => h.hook.result.current.controller.chip("whats_next"));
+    const newest = cards(h.hook.result.current.state.messages).at(-1)!;
+    expect(newest.id).not.toBe(live.id);
+    expect(newest.card.kind).not.toBe("batch");
+    for (const id of newest.card.ruleIds) expect(ids).not.toContain(id);
+    expect(h.hook.result.current.state.messages.some((m) => m.kind === "app" && m.label === "end")).toBe(false);
+    act(() => h.hook.result.current.controller.chip("fix_what_you_can"));
+    expect(cards(h.hook.result.current.state.messages).filter((c) => c.card.kind === "batch")).toHaveLength(1);
+    act(() => h.hook.result.current.controller.chip("what_first"));
+    expect(cards(h.hook.result.current.state.messages).at(-1)?.card.kind).not.toBe("batch");
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("a later opening on the same plan (resumed) does not bring the settled batch back as the first card", () => {
+    const h = harness();
+    partial(h);
+    const resumed = { ...h.control.rebuild(), plan: { ...h.plan, reportId: "report-resumed" }, resumed: true };
+    h.hook.rerender(resumed);
+    const first = cards(h.hook.result.current.state.messages)[0];
+    expect(first?.card.kind).not.toBe("batch");
+    expect(cards(h.hook.result.current.state.messages).some((c) => c.card.kind === "batch")).toBe(false);
+  });
+
+  it("What's next? while the last undone step is still rechecking neither offers it again nor ends the chat", () => {
+    const h = harness();
+    const steps = h.plan.steps.filter((s) => s.kind !== "paywall");
+    const last = steps[steps.length - 1]!;
+    h.control.done = steps.slice(0, -1).map((s) => s.id);
+    h.hook.rerender({ ...h.control.rebuild(), active: last });
+    const before = cards(h.hook.result.current.state.messages).filter((c) => c.step?.id === last.id).length;
+    act(() => h.hook.result.current.controller.chip("whats_next"));
+    expect(cards(h.hook.result.current.state.messages).filter((c) => c.step?.id === last.id)).toHaveLength(before);
+    expect(h.hook.result.current.state.messages.some((m) => m.kind === "app" && m.label === "end")).toBe(false);
+    expect(h.hook.result.current.state.messages.at(-1)?.kind).toBe("person");
+    // Settled, the same tap ends the chat.
+    h.control.done = steps.map((s) => s.id);
+    h.hook.rerender(h.control.rebuild());
+    act(() => h.hook.result.current.controller.chip("whats_next"));
+    expect(h.hook.result.current.state.messages.some((m) => m.kind === "app" && m.label === "end")).toBe(true);
   });
 });

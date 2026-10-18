@@ -82,6 +82,11 @@
   color: var(--fg-secondary);
 }
 
+/* The connect-time disclaimer, under the rows and above the primary (DESIGN-ITERATION-5 section 6). */
+.guided-connect-note {
+  margin: 12px 0 0;
+}
+
 .guided-connect-status > svg {
   flex: 0 0 16px;
   color: var(--accent);

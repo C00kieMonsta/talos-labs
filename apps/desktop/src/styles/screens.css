@@ -1,15 +1,8 @@
 /* Per-screen rules. The shell grid, title strips and .screen body live in base.css. */
 
-/* Expert shell: the title strip across both columns, then the sidebar and the scrolling content. */
+/* Expert shell: the title strip across both columns, then .shell-body (base.css) with the sidebar and the scrolling content. */
 .shell-expert {
-  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: var(--toolbar-height) minmax(0, 1fr);
-}
-
-.expert-shell {
-  display: grid;
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
-  min-height: 0;
 }
 
 /* Content padding 24/30 (kit .expert-content), left-aligned. */
@@ -496,10 +489,11 @@
   max-width: var(--expert-measure);
 }
 
-/* The finding page centres as one column once the content area is wider than the measure plus its padding. */
+/* The finding page centres as one column once the content area is wider than the measure plus its padding; with no page head (Back is the strip's) it keeps the head's 24 px top. */
 .shell-expert .screen.detail {
   max-width: calc(var(--expert-measure) + 60px);
   margin-inline: auto;
+  padding-top: 24px;
 }
 
 /* Settings keeps the same measure so a label and its switch stay within one glance. */

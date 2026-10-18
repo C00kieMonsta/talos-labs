@@ -57,6 +57,23 @@ describe("ConnectScreen, choosing", () => {
     expect(links()).toEqual([CONNECT.notNow]);
   });
 
+  it("says the disclaimer once under the rows as text, no control in it, above the primary; still one primary and one link", () => {
+    renderConnect();
+    const note = document.querySelector("p.guided-meta.guided-connect-note");
+    expect(note?.textContent).toBe(CONNECT.disclaimer);
+    expect(note?.querySelectorAll("button, a, input").length).toBe(0);
+    const group = screen.getByRole("radiogroup", { name: CONNECT.title });
+    expect(group.compareDocumentPosition(note!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    const primary = document.querySelector(".button-primary")!;
+    expect(note!.compareDocumentPosition(primary) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(primaries()).toEqual([CONNECT.primary.chatgpt]);
+    expect(links()).toEqual([CONNECT.notNow]);
+    expect(document.body.textContent).not.toContain("Not verified");
+    cleanup();
+    renderConnect({ offered: null, connectable: false });
+    expect(document.querySelector(".guided-connect-note")).toBeNull();
+  });
+
   it("moves the primary's label with the selection and starts the chosen provider or uses this Mac", () => {
     const { connect } = renderConnect();
     fireEvent.click(screen.getByRole("radio", { name: new RegExp(CONNECT.rows.claude_plan) }));

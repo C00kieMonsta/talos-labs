@@ -95,12 +95,30 @@ svg {
   border: 0;
 }
 
-/* Shell: solid mineral surfaces, hairline borders, no window material. */
+/* Shell: solid mineral surfaces, hairline borders, no window material. The title strip, then the body. */
 .shell {
   display: grid;
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: var(--toolbar-height) minmax(0, 1fr);
   height: 100%;
   overflow: hidden;
+}
+
+/* The body under the strip in both shells: the 220 px sidebar and the scrolling content. */
+.shell-body {
+  display: grid;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  min-height: 0;
+}
+
+/* Before onboarding the welcome has no sidebar, so the body is one column and the layers span the width. */
+.shell-bare .shell-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.shell-bare .content::before,
+.shell-bare .content::after {
+  left: 0;
 }
 
 .sidebar {
@@ -251,12 +269,6 @@ svg {
   background-size: var(--grain-size);
   opacity: var(--grain-opacity);
   mix-blend-mode: var(--grain-blend);
-}
-
-/* The guided shell has no sidebar, so the layers span the full width. */
-.guided-shell .content::before,
-.guided-shell .content::after {
-  left: 0;
 }
 
 /* Hero bands (components/Hero.tsx): decorative, clipped by .content, under the text. */

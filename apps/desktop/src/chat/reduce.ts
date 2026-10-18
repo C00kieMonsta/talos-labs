@@ -122,7 +122,7 @@ function appMessage(id: string, at: number, answer: AppAnswer, since: ReportDiff
     at,
     headline: answer.headline,
     body: answer.body,
-    urgent: answer.urgent === true,
+    urgent: answer.urgent ?? null,
     rows: answer.rows ?? [],
     groups: answer.groups ?? [],
     since,
@@ -156,7 +156,9 @@ function opened(state: ChatState, action: Extract<ChatAction, { type: "opened" }
   const { at, plan, undone, diff, same, brief, provider } = action;
   // A turn in flight is over with the old transcript, so a busy composer is ready again; a limit or sign-out line stands.
   const base = { ...state, messages: [], stream: { kind: "idle" as const }, composer: state.composer.kind === "busy" ? { kind: "ready" as const } : state.composer, draft: state.draft, live: null, working: null, walking: false, lockShown: false, provider };
-  const urgent = undone.some((s) => ruleIdsOf(s).some((id) => severityFor(id) === "critical"));
+  // The urgent line is singular when the plan names one thing.
+  const critical = undone.some((s) => ruleIdsOf(s).some((id) => severityFor(id) === "critical"));
+  const urgent = critical ? (undone.flatMap(ruleIdsOf).length === 1 ? PLAN.urgentOne : PLAN.urgent) : null;
   const text = planText(plan, same);
   const rows = sinceRows(diff);
   const [id, s1] = alloc(base);
@@ -385,11 +387,16 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
     case "app_answered": {
       const { answer } = action;
       const [id, s1] = alloc(state);
-      let next = push(s1, appMessage(id, action.at, answer));
+      // A rows-only answer draws its body after the rows (the list's locked count), as a second app message in the same exchange.
+      let next = push(s1, appMessage(id, action.at, answer.rowsOnly === true ? { ...answer, body: null } : answer));
       if (answer.rowsOnly === true) {
         for (const seed of answer.cards ?? []) {
           const [rid, s] = alloc(next);
           next = push(s, rowMessage(rid, action.at, seed));
+        }
+        if (answer.body !== null) {
+          const [tid, s] = alloc(next);
+          next = push(s, appMessage(tid, action.at, { headline: null, body: answer.body, label: answer.label }));
         }
       } else {
         next = landCards(next, action.at, answer.cards ?? []);

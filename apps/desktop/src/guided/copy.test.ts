@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { GUIDED_BANNED_WORDS, MACOS_CATALOG, PROBE_IDS } from "@talos/core";
+import { GUIDED_BANNED_WORDS, MACOS_CATALOG, PROBE_IDS, PRODUCT_LABELS } from "@talos/core";
 import * as copy from "./copy";
 import { ACCEPT, ACTIVITY, CHAT, CONNECT, CONNECTING, CONNECT_FAILED, COVERAGE, DAILY, END, EXPLAIN, FISHY, GUIDED_SECTION_LABELS, NOT_ANTIVIRUS, PAYWALL, WATCH, WATCH_ON, WATCH_SETTINGS, WELCOME, chosenLine, failureCopy } from "./copy";
 import { AI_BADGES, AI_OPEN_APPLE_SETTINGS, AI_UNAVAILABLE_COPY, DECIDED_BY_APP, GRADE_LABELS, UNKNOWN_REASON_LABELS, WATCH_PROBE_LABELS } from "../app/labels";
@@ -20,7 +20,9 @@ function strings(value: unknown, out: string[] = []): string[] {
 
 /** The fixed counter from DESIGN-V03.md section 6. Errs long on purpose. */
 export function syllablesPerWord(text: string): number {
-  const words = text
+  // Product names are exempt, as in packages/core/test/helpers.ts.
+  const stripped = PRODUCT_LABELS.reduce((out, label) => out.split(label).join(" "), text);
+  const words = stripped
     .split(/\s+/)
     .filter((token) => /[a-z]/i.test(token))
     .map((token) => token.toLowerCase().replace(/[^a-z]/g, ""))
@@ -179,8 +181,19 @@ describe("watch copy", () => {
       FISHY.recover.body,
       FISHY.evidence,
       FISHY.lessons,
+      CONNECT.disclaimer,
     ];
     for (const text of bodies) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
+  });
+
+  /* Iteration 5 section 6: the disclaimer at connect time replaces the badge, so no fixed string of this file says the old words. */
+  it("the connect disclaimer is the spec's sentence, and no exported string says Not verified or Written by", () => {
+    expect(CONNECT.disclaimer).toBe("No key to paste: it runs on the AI you pick, and I don't check what it writes.");
+    const all = strings(Object.fromEntries(Object.entries(copy).filter(([, v]) => typeof v !== "function")));
+    for (const text of all) {
+      expect(text, text).not.toContain("Not verified");
+      expect(text, text).not.toContain("Written by");
+    }
   });
 
   it("every primary is at or under 28 characters", () => {
