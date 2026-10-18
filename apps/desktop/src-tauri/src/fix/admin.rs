@@ -16,7 +16,7 @@ pub const STATUS_TOOL_EXECUTE_FAILURE: i32 = -60031;
 pub struct AdminStep {
     pub step: usize,
     pub tokens: Vec<String>,
-    /// Read by the osascript fallback only; a launch returns no exit status.
+    /// Honoured by the osascript shell line and by the reaped status of a launch.
     pub tolerate_exit: Option<i32>,
 }
 

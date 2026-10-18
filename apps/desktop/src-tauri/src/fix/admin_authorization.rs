@@ -1,7 +1,8 @@
 //! Authorization Services from the app itself: one `AuthorizationRef` per plan or batch, one
 //! `AuthorizationExecuteWithPrivileges` per catalogue step with the absolute path and literal argv.
 //! The reference lives on a worker thread and is freed with `kAuthorizationFlagDestroyRights`
-//! on every exit path; it never reaches `Running` or the `PlanStore`.
+//! on every exit path; it never reaches `Running` or the `PlanStore`. The child each launch
+//! forks is named by a diff of this process's children and reaped after EOF for its exit status.
 
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -26,6 +27,10 @@ const RIGHT: &str = "system.privilege.admin";
 /// `kAuthorizationEnvironmentPrompt`; shown only when macOS trusts the client's signature.
 const PROMPT_KEY: &str = "prompt";
 const POLL: Duration = Duration::from_millis(200);
+/// How long the worker waits for a launched child to exit once its pipe closed.
+const REAP_BUDGET: Duration = Duration::from_secs(2);
+/// The `waitpid` polling slice.
+const REAP_POLL: Duration = Duration::from_millis(50);
 /// Slack past the per-step budgets before the engine stops waiting for the worker.
 const WORKER_SLACK: Duration = Duration::from_secs(5);
 /// The right's 300 s credential, minus a margin, after which no launch is attempted.
@@ -37,6 +42,24 @@ const WAITING: u8 = 0;
 const ANSWERED: u8 = 1;
 /// The engine stopped waiting; the worker launches nothing more.
 const ABANDONED: u8 = 2;
+
+/// The read end of the pipe and, when the launch forked exactly one child, that child's pid.
+#[derive(Debug)]
+pub struct Launched {
+    pub pipe: OwnedFd,
+    pub pid: Option<libc::pid_t>,
+}
+
+/// What `waitpid` said about a launched child.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    Code(i32),
+    Signal(i32),
+    /// Still running when the budget ran out.
+    Pending,
+    /// Not a child of this process any more, so no status.
+    Unknown,
+}
 
 /// What the sequencer needs from macOS. The real one wraps security-framework; tests spawn unprivileged.
 pub trait Launcher: Send + Sync + 'static {
@@ -50,7 +73,11 @@ pub trait Launcher: Send + Sync + 'static {
         session: &Self::Session,
         program: &str,
         args: &[String],
-    ) -> Result<OwnedFd, i32>;
+    ) -> Result<Launched, i32>;
+    /// Reaps the child `launch` named, waiting up to `budget` for it to exit.
+    fn wait(&self, pid: libc::pid_t, budget: Duration) -> Exit {
+        reap(pid, budget)
+    }
 }
 
 /// Frees the reference with `kAuthorizationFlagDestroyRights` when dropped, unwinding included.
@@ -99,18 +126,95 @@ impl Launcher for SecurityLauncher {
         Ok(Held(Some(auth)))
     }
 
-    fn launch(&self, session: &Held, program: &str, args: &[String]) -> Result<OwnedFd, i32> {
+    fn launch(&self, session: &Held, program: &str, args: &[String]) -> Result<Launched, i32> {
         check_step(program, args)?;
         let auth = session.0.as_ref().ok_or(STATUS_TOOL_EXECUTE_FAILURE)?;
-        let file = auth
-            .execute_with_privileges_piped(program, args, Flags::DEFAULTS)
-            .map_err(|e| e.code())?;
+        let (file, pid) = spawn_tracked(|| {
+            auth.execute_with_privileges_piped(program, args, Flags::DEFAULTS)
+                .map_err(|e| e.code())
+        })?;
         let fd = OwnedFd::from(file);
         // SAFETY: shutdown(2) on a descriptor this process owns; ENOTSOCK is harmless and ignored.
         unsafe {
             libc::shutdown(fd.as_raw_fd(), libc::SHUT_WR);
         }
-        Ok(fd)
+        Ok(Launched { pipe: fd, pid })
+    }
+}
+
+/// The pids of this process's children, zombies included; `None` when the listing failed or overflowed.
+fn children() -> Option<Vec<libc::pid_t>> {
+    let me = std::process::id() as libc::pid_t;
+    // Unlike `proc_listpids`, this one returns a pid count, and a null buffer asks for an upper bound.
+    // SAFETY: a null buffer with size zero is the documented size query.
+    let bound = unsafe { libc::proc_listchildpids(me, std::ptr::null_mut(), 0) };
+    if bound < 0 {
+        return None;
+    }
+    let mut pids: Vec<libc::pid_t> = vec![0; bound as usize + 16];
+    let bytes = (pids.len() * size_of::<libc::pid_t>()).min(i32::MAX as usize) as libc::c_int;
+    // SAFETY: the buffer holds `bytes` bytes and libproc writes at most that many.
+    let count = unsafe { libc::proc_listchildpids(me, pids.as_mut_ptr().cast(), bytes) };
+    if count < 0 || count as usize >= pids.len() {
+        return None;
+    }
+    pids.truncate(count as usize);
+    Some(pids)
+}
+
+/// The one pid in `after` that `before` lacks; `None` for none or several.
+fn only_new(before: &[libc::pid_t], after: &[libc::pid_t]) -> Option<libc::pid_t> {
+    let mut fresh = after.iter().filter(|pid| !before.contains(pid));
+    match (fresh.next(), fresh.next()) {
+        (Some(pid), None) => Some(*pid),
+        _ => None,
+    }
+}
+
+/// Runs `spawn` between two listings of this process's children and names the one child it added.
+pub(super) fn spawn_tracked<T, E>(
+    spawn: impl FnOnce() -> Result<T, E>,
+) -> Result<(T, Option<libc::pid_t>), E> {
+    let before = children();
+    let spawned = spawn()?;
+    let after = children();
+    let pid = match (before, after) {
+        (Some(before), Some(after)) => only_new(&before, &after),
+        _ => None,
+    };
+    Ok((spawned, pid))
+}
+
+/// Reaps this one `pid` with `waitpid(WNOHANG)`, polled until `budget` runs out.
+pub(super) fn reap(pid: libc::pid_t, budget: Duration) -> Exit {
+    if pid <= 0 {
+        return Exit::Unknown;
+    }
+    let deadline = Instant::now() + budget;
+    loop {
+        let mut status: libc::c_int = 0;
+        // SAFETY: one positive pid, a valid status word, and WNOHANG never blocks.
+        let waited = unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) };
+        if waited == pid {
+            return if libc::WIFEXITED(status) {
+                Exit::Code(libc::WEXITSTATUS(status))
+            } else if libc::WIFSIGNALED(status) {
+                Exit::Signal(libc::WTERMSIG(status))
+            } else {
+                Exit::Unknown
+            };
+        }
+        if waited < 0 {
+            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Exit::Unknown;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Exit::Pending;
+        }
+        std::thread::sleep(remaining.min(REAP_POLL));
     }
 }
 
@@ -234,13 +338,25 @@ fn work<L: Launcher>(
                 break;
             };
             match launcher.launch(&session, program, args) {
-                Ok(fd) => match read_to_eof(&fd, job.step_timeout) {
-                    Read::Eof => {}
-                    Read::Timeout | Read::Error => {
+                Ok(launched) => {
+                    let passed = match read_to_eof(&launched.pipe, job.step_timeout) {
+                        Read::Eof => match launched.pid {
+                            // With no pid to reap, EOF alone passes the step, as before.
+                            None => true,
+                            Some(pid) => match launcher.wait(pid, REAP_BUDGET) {
+                                Exit::Code(code) => code == 0 || step.tolerate_exit == Some(code),
+                                Exit::Signal(_) | Exit::Pending => false,
+                                // Reaped elsewhere, so no status; EOF alone passes, as before.
+                                Exit::Unknown => true,
+                            },
+                        },
+                        Read::Timeout | Read::Error => false,
+                    };
+                    if !passed {
                         result = AdminItemResult::Failed(Some(step.step));
                         break;
                     }
-                },
+                }
                 Err(STATUS_CANCELLED) => {
                     error = Some(FixError::Cancelled);
                     break 'items;
@@ -365,7 +481,8 @@ impl<L: Launcher> AdminBackend for AuthorizationBackend<L> {
             }
         }
         let steps: usize = job.items.iter().map(|i| i.steps.len()).sum();
-        let deadline = Instant::now() + job.step_timeout * steps as u32 + WORKER_SLACK;
+        let deadline =
+            Instant::now() + (job.step_timeout + REAP_BUDGET) * steps as u32 + WORKER_SLACK;
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
             match rx.recv_timeout(remaining) {

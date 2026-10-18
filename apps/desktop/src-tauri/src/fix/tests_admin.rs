@@ -1,7 +1,9 @@
 //! The authorization backend's sequencing, cancel, timeout and classify, with a launcher that
 //! spawns unprivileged. Only the two `#[ignore]` probes raise the real dialog.
 
+use std::collections::HashMap;
 use std::os::fd::OwnedFd;
+use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -12,7 +14,10 @@ use super::admin::{
     AdminBackend, AdminItem, AdminItemResult, AdminJob, AdminReport, AdminStep, STATUS_CANCELLED,
     STATUS_TOOL_EXECUTE_FAILURE, classify_status,
 };
-use super::admin_authorization::{AuthorizationBackend, Launcher, check_step};
+use super::admin_authorization::{
+    AuthorizationBackend, Exit, Held, Launched, Launcher, SecurityLauncher, check_step, reap,
+    spawn_tracked,
+};
 use super::plan::Running;
 
 #[derive(Default)]
@@ -20,6 +25,7 @@ struct Counts {
     authorizes: AtomicUsize,
     launches: AtomicUsize,
     destroys: AtomicUsize,
+    waits: AtomicUsize,
 }
 
 impl Counts {
@@ -30,6 +36,19 @@ impl Counts {
             self.destroys.load(Ordering::SeqCst),
         )
     }
+
+    fn waits(&self) -> usize {
+        self.waits.load(Ordering::SeqCst)
+    }
+}
+
+/// What the fake reports for one launch; an unscripted launch waits on its real child.
+#[derive(Clone, Copy)]
+enum Script {
+    /// `launch` names no pid, so the worker has nothing to wait on.
+    UnknownPid,
+    /// `wait` answers this instead of asking the child.
+    Status(Exit),
 }
 
 /// Spawns the program unprivileged with stdout piped; counts every call and every session drop.
@@ -41,6 +60,10 @@ struct UnprivilegedLauncher {
     panic_on_launch: Option<usize>,
     /// Hand back a descriptor whose read fails, to model a broken pipe.
     broken_pipe: bool,
+    /// Scripts by 0-based launch count.
+    scripts: Mutex<HashMap<usize, Script>>,
+    /// Scripted statuses by the pid `launch` handed out.
+    statuses: Mutex<HashMap<libc::pid_t, Exit>>,
     children: Mutex<Vec<Child>>,
 }
 
@@ -62,6 +85,8 @@ impl UnprivilegedLauncher {
             authorize_delay: Duration::ZERO,
             panic_on_launch: None,
             broken_pipe: false,
+            scripts: Mutex::new(HashMap::new()),
+            statuses: Mutex::new(HashMap::new()),
             children: Mutex::new(Vec::new()),
         }
     }
@@ -90,7 +115,7 @@ impl Launcher for UnprivilegedLauncher {
         })
     }
 
-    fn launch(&self, _s: &FakeSession, program: &str, args: &[String]) -> Result<OwnedFd, i32> {
+    fn launch(&self, _s: &FakeSession, program: &str, args: &[String]) -> Result<Launched, i32> {
         let n = self.counts.launches.fetch_add(1, Ordering::SeqCst);
         if self.panic_on_launch == Some(n) {
             panic!("scripted worker crash");
@@ -99,7 +124,10 @@ impl Launcher for UnprivilegedLauncher {
             // The write end of a pipe whose read end is gone: poll says ready, read says EBADF.
             let (reader, writer) = std::io::pipe().map_err(|_| STATUS_TOOL_EXECUTE_FAILURE)?;
             drop(reader);
-            return Ok(OwnedFd::from(writer));
+            return Ok(Launched {
+                pipe: OwnedFd::from(writer),
+                pid: None,
+            });
         }
         let mut child = Command::new(program)
             .args(args)
@@ -109,8 +137,49 @@ impl Launcher for UnprivilegedLauncher {
             .spawn()
             .map_err(|_| STATUS_TOOL_EXECUTE_FAILURE)?;
         let out = child.stdout.take().ok_or(STATUS_TOOL_EXECUTE_FAILURE)?;
+        let pid = child.id() as libc::pid_t;
         self.children.lock().unwrap().push(child);
-        Ok(OwnedFd::from(out))
+        let pid = match self.scripts.lock().unwrap().remove(&n) {
+            Some(Script::UnknownPid) => None,
+            Some(Script::Status(exit)) => {
+                self.statuses.lock().unwrap().insert(pid, exit);
+                Some(pid)
+            }
+            None => Some(pid),
+        };
+        Ok(Launched {
+            pipe: OwnedFd::from(out),
+            pid,
+        })
+    }
+
+    fn wait(&self, pid: libc::pid_t, budget: Duration) -> Exit {
+        self.counts.waits.fetch_add(1, Ordering::SeqCst);
+        if let Some(exit) = self.statuses.lock().unwrap().remove(&pid) {
+            return exit;
+        }
+        // The real child, through std's own bookkeeping so the drop above stays safe.
+        let deadline = Instant::now() + budget;
+        loop {
+            let mut children = self.children.lock().unwrap();
+            let Some(child) = children.iter_mut().find(|c| c.id() as libc::pid_t == pid) else {
+                return Exit::Unknown;
+            };
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    return match (status.code(), status.signal()) {
+                        (Some(code), _) => Exit::Code(code),
+                        (None, Some(signal)) => Exit::Signal(signal),
+                        (None, None) => Exit::Unknown,
+                    };
+                }
+                Ok(None) if Instant::now() < deadline => {}
+                Ok(None) => return Exit::Pending,
+                Err(_) => return Exit::Unknown,
+            }
+            drop(children);
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 }
 
@@ -119,6 +188,13 @@ fn step(index: usize, parts: &[&str]) -> AdminStep {
         step: index,
         tokens: parts.iter().map(|s| (*s).to_owned()).collect(),
         tolerate_exit: None,
+    }
+}
+
+fn tolerant(index: usize, parts: &[&str], code: i32) -> AdminStep {
+    AdminStep {
+        tolerate_exit: Some(code),
+        ..step(index, parts)
     }
 }
 
@@ -149,6 +225,20 @@ const STEP: Duration = Duration::from_secs(5);
 
 fn backend(counts: &Arc<Counts>) -> AuthorizationBackend<UnprivilegedLauncher> {
     AuthorizationBackend::with(UnprivilegedLauncher::new(counts))
+}
+
+/// A backend whose launches with these 0-based counts follow the script.
+fn scripted(
+    counts: &Arc<Counts>,
+    scripts: &[(usize, Script)],
+) -> AuthorizationBackend<UnprivilegedLauncher> {
+    let launcher = UnprivilegedLauncher::new(counts);
+    launcher
+        .scripts
+        .lock()
+        .unwrap()
+        .extend(scripts.iter().copied());
+    AuthorizationBackend::with(launcher)
 }
 
 #[test]
@@ -331,6 +421,201 @@ fn no_launch_after_the_credential_clock_and_the_session_is_destroyed() {
 }
 
 #[test]
+fn a_non_zero_status_fails_the_step_and_the_next_item_still_runs() {
+    let counts = Arc::new(Counts::default());
+    let backend = scripted(&counts, &[(3, Script::Status(Exit::Code(2)))]);
+    let running = Arc::new(Running::default());
+    let items = [
+        item(vec![step(0, &["/bin/echo", "a"])]),
+        // A real exit 1, read back from the child.
+        item(vec![
+            step(0, &["/usr/bin/false"]),
+            step(1, &["/bin/echo", "never"]),
+        ]),
+        item(vec![step(0, &["/bin/echo", "b"])]),
+        // A scripted exit 2.
+        item(vec![
+            step(0, &["/bin/echo", "c"]),
+            step(1, &["/bin/echo", "never"]),
+        ]),
+        item(vec![step(0, &["/bin/echo", "d"])]),
+    ];
+    let report = run(&backend, &items, &running, DIALOG, STEP);
+    assert_eq!(
+        report.items,
+        [
+            AdminItemResult::Done,
+            AdminItemResult::Failed(Some(0)),
+            AdminItemResult::Done,
+            AdminItemResult::Failed(Some(0)),
+            AdminItemResult::Done
+        ]
+    );
+    assert_eq!(report.error, None);
+    assert_eq!(
+        counts.get(),
+        (1, 5, 1),
+        "the step after a failed one never launched"
+    );
+    assert_eq!(counts.waits(), 5, "every launch with a pid was waited for");
+}
+
+#[test]
+fn status_zero_is_done() {
+    let counts = Arc::new(Counts::default());
+    let backend = scripted(
+        &counts,
+        &[
+            (0, Script::Status(Exit::Code(0))),
+            (1, Script::Status(Exit::Code(0))),
+        ],
+    );
+    let running = Arc::new(Running::default());
+    let items = [
+        item(vec![
+            step(0, &["/bin/echo", "a"]),
+            step(1, &["/usr/bin/false"]),
+        ]),
+        item(vec![step(0, &["/bin/echo", "b"])]),
+    ];
+    let report = run(&backend, &items, &running, DIALOG, STEP);
+    assert_eq!(report.items, [AdminItemResult::Done, AdminItemResult::Done]);
+    assert_eq!(report.error, None);
+    assert_eq!(counts.get(), (1, 3, 1));
+    assert_eq!(counts.waits(), 3);
+}
+
+#[test]
+fn an_unknown_pid_keeps_eof_as_done() {
+    let counts = Arc::new(Counts::default());
+    let backend = scripted(
+        &counts,
+        &[(1, Script::UnknownPid), (2, Script::Status(Exit::Unknown))],
+    );
+    let running = Arc::new(Running::default());
+    let items = [
+        item(vec![step(0, &["/bin/echo", "a"])]),
+        // Exit 1, but no pid to reap: EOF alone passes, as before the diff.
+        item(vec![step(0, &["/usr/bin/false"])]),
+        // Exit 1, but the child was reaped elsewhere: the same.
+        item(vec![step(0, &["/usr/bin/false"])]),
+    ];
+    let report = run(&backend, &items, &running, DIALOG, STEP);
+    assert_eq!(report.items, [AdminItemResult::Done; 3]);
+    assert_eq!(report.error, None);
+    assert_eq!(counts.get(), (1, 3, 1));
+    assert_eq!(counts.waits(), 2, "no wait without a pid");
+}
+
+#[test]
+fn a_signal_fails_the_step_and_the_next_item_still_runs() {
+    let counts = Arc::new(Counts::default());
+    let backend = scripted(&counts, &[(0, Script::Status(Exit::Signal(libc::SIGTERM)))]);
+    let running = Arc::new(Running::default());
+    let items = [
+        item(vec![
+            step(0, &["/bin/echo", "a"]),
+            step(1, &["/bin/echo", "never"]),
+        ]),
+        item(vec![step(0, &["/bin/echo", "b"])]),
+    ];
+    let report = run(&backend, &items, &running, DIALOG, STEP);
+    assert_eq!(
+        report.items,
+        [AdminItemResult::Failed(Some(0)), AdminItemResult::Done]
+    );
+    assert_eq!(report.error, None);
+    assert_eq!(counts.get(), (1, 2, 1));
+}
+
+#[test]
+fn a_child_still_running_after_eof_fails_its_step() {
+    let counts = Arc::new(Counts::default());
+    let backend = scripted(&counts, &[(0, Script::Status(Exit::Pending))]);
+    let running = Arc::new(Running::default());
+    let items = [
+        item(vec![
+            step(0, &["/bin/echo", "a"]),
+            step(1, &["/bin/echo", "never"]),
+        ]),
+        item(vec![step(0, &["/bin/echo", "b"])]),
+    ];
+    let report = run(&backend, &items, &running, DIALOG, STEP);
+    assert_eq!(
+        report.items,
+        [AdminItemResult::Failed(Some(0)), AdminItemResult::Done]
+    );
+    assert_eq!(report.error, None);
+}
+
+#[test]
+fn a_tolerated_exit_is_done_and_the_same_code_elsewhere_is_not() {
+    let counts = Arc::new(Counts::default());
+    let backend = scripted(
+        &counts,
+        &[
+            (0, Script::Status(Exit::Code(3))),
+            (1, Script::Status(Exit::Code(3))),
+        ],
+    );
+    let running = Arc::new(Running::default());
+    let items = [
+        item(vec![tolerant(0, &["/bin/echo", "a"], 3)]),
+        item(vec![step(0, &["/bin/echo", "b"])]),
+    ];
+    let report = run(&backend, &items, &running, DIALOG, STEP);
+    assert_eq!(
+        report.items,
+        [AdminItemResult::Done, AdminItemResult::Failed(Some(0))]
+    );
+    assert_eq!(report.error, None);
+}
+
+/// Spawns `program` until the diff names its pid; another test's child in the same window is retried.
+fn spawn_named(program: &str, args: &[&str]) -> (Child, libc::pid_t) {
+    for _ in 0..5 {
+        let (mut child, pid) = spawn_tracked(|| {
+            Command::new(program)
+                .args(args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+        })
+        .unwrap();
+        if let Some(pid) = pid {
+            assert_eq!(pid, child.id() as libc::pid_t, "the diff named our child");
+            return (child, pid);
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    panic!("five spawns in a row shared their window with another new child");
+}
+
+/// The pid diff and the reap on real unprivileged children. No shell, no dialog.
+#[test]
+fn the_pid_diff_names_the_child_and_the_reap_recovers_its_status() {
+    let (_child, pid) = spawn_named("/usr/bin/true", &[]);
+    assert_eq!(reap(pid, Duration::from_secs(5)), Exit::Code(0));
+    let (_child, pid) = spawn_named("/usr/bin/false", &[]);
+    assert_eq!(reap(pid, Duration::from_secs(5)), Exit::Code(1));
+    let (mut sleeper, pid) = spawn_named("/bin/sleep", &["30"]);
+    let started = Instant::now();
+    assert_eq!(reap(pid, Duration::from_millis(100)), Exit::Pending);
+    assert!(started.elapsed() >= Duration::from_millis(100));
+    sleeper.kill().unwrap();
+    assert_eq!(
+        reap(pid, Duration::from_secs(5)),
+        Exit::Signal(libc::SIGKILL)
+    );
+    // Never a pid that could mean "any child", and never a process that is not ours.
+    assert_eq!(reap(0, Duration::ZERO), Exit::Unknown);
+    assert_eq!(reap(-1, Duration::ZERO), Exit::Unknown);
+    assert_eq!(reap(1, Duration::ZERO), Exit::Unknown);
+}
+
+#[test]
 fn a_refused_or_failed_dialog_launches_nothing() {
     let counts = Arc::new(Counts::default());
     let mut launcher = UnprivilegedLauncher::new(&counts);
@@ -438,12 +723,47 @@ fn only_catalogue_programs_with_clean_argv_may_launch() {
     assert_eq!(ok("/bin/launchctl", &["a\0b"]), Err(-60031));
 }
 
+/// Per launch: the pid the diff named, and what its wait returned.
+type Seen = Arc<Mutex<Vec<(Option<libc::pid_t>, Option<Exit>)>>>;
+
+/// The real launcher, recording the pid each launch named and what its wait returned.
+struct Recording {
+    inner: SecurityLauncher,
+    seen: Seen,
+}
+
+impl Launcher for Recording {
+    type Session = Held;
+
+    fn authorize(&self, prompt: &str) -> Result<Held, i32> {
+        self.inner.authorize(prompt)
+    }
+
+    fn launch(&self, session: &Held, program: &str, args: &[String]) -> Result<Launched, i32> {
+        let launched = self.inner.launch(session, program, args)?;
+        self.seen.lock().unwrap().push((launched.pid, None));
+        Ok(launched)
+    }
+
+    fn wait(&self, pid: libc::pid_t, budget: Duration) -> Exit {
+        let exit = self.inner.wait(pid, budget);
+        if let Some(last) = self.seen.lock().unwrap().last_mut() {
+            last.1 = Some(exit);
+        }
+        exit
+    }
+}
+
 /// The section 5 probe: raises the real dialog once and runs a read-only catalogue query as root.
 /// `cargo test -p talos-desktop probe_real_dialog -- --ignored --nocapture`
 #[test]
 #[ignore]
 fn probe_real_dialog() {
-    let backend = super::admin_authorization::Authorization::new();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let backend = AuthorizationBackend::with(Recording {
+        inner: SecurityLauncher,
+        seen: Arc::clone(&seen),
+    });
     let running = Arc::new(Running::default());
     let items = [item(vec![step(
         0,
@@ -459,9 +779,17 @@ fn probe_real_dialog() {
         super::privileged::ADMIN_TIMEOUT,
         super::privileged::STEP_TIMEOUT,
     );
-    println!("probe_real_dialog: {report:?}");
+    let seen = seen.lock().unwrap().clone();
+    println!("probe_real_dialog: {report:?}; (pid, status) per launch: {seen:?}");
     assert_eq!(report.error, None);
     assert_eq!(report.items, [AdminItemResult::Done]);
+    let (pid, status) = seen.first().copied().expect("one launch");
+    assert!(pid.is_some(), "the trampoline was found among the children");
+    assert_eq!(
+        status,
+        Some(Exit::Code(0)),
+        "the tool's status was recovered"
+    );
 }
 
 /// Records which environment variable names the macOS 27 trampoline passes to the root tool.
