@@ -1,20 +1,20 @@
 import type { Dispatch } from "react";
-import type { Allowed, ChatCall, ChatCardKind, ChatEventInput, ChatInput, ChatIntent, ChatOutcome, ChatResult, ExplainerContext, ExplainerPort, GuidedStep, IntentKind, RemindWhen, RuleId, ScanReport, WatchState, WriteUpStrings } from "@talos/core";
-import { CHAT_LIMITS, askWhyQuestion, buildWriteUp, cardsFromRelated, clampChatHistory, clampChatQuestion, historyFor, lockedFor, stillAllowed, toAllowedInput, whatIfFor } from "@talos/core";
-import { GRADE_LABELS } from "../app/labels";
+import type { Allowed, ChatCall, ChatCardKind, ChatEventInput, ChatInput, ChatIntent, ChatOutcome, ChatResult, ExplainerContext, ExplainerPort, GuidedStep, IntentKind, InvestigateAck, RemindWhen, RuleId, ScanReport, SignalId, WatchState, WriteUpStrings } from "@talos/core";
+import { CHAT_LIMITS, askWhyQuestion, buildWriteUp, cardsFromRelated, clampChatHistory, clampChatQuestion, historyFor, lockedFor, nextAction, stillAllowed, toAllowedInput, whatIfFor } from "@talos/core";
+import { GRADE_LABELS, formatTime } from "../app/labels";
 import type { Route } from "../app/router";
 import { rulePasses } from "../scan/machine";
 import type { ChatBridge, ChatSettled, DoneRow } from "../guided/state";
 import { ACTIVITY, CHAT, END, LATER_FLASH, PAYWALL, QUESTION, SHOW, WATCH, WATCH_ON, failureCopy } from "../guided/copy";
 import { guidedFor, paneFor, ruleIdsOf, severityFor } from "../guided/plan";
 import { acceptMatches } from "./accept-grammar";
-import { cardFor, seedForStep, severityOf, writeUpCard } from "./cards";
+import { cardFor, seedForStep, severityOf, watchCard, writeUpCard } from "./cards";
 import { chipLabel } from "./chips";
 import { grammarMatch } from "./grammar";
 import type { GrammarContext, GrammarMatch } from "./grammar";
 import { hasWords, machineText } from "./guard";
 import type { ChatHandlers } from "./handlers";
-import type { CardFailure, CardSeed, ChatAction, ChatMessage, ChatState, ChipId } from "./state";
+import type { CardFailure, CardSeed, ChatAction, ChatMessage, ChatState, ChipId, RoundRefusal } from "./state";
 import { walkChecklist } from "./walk";
 
 type Card = Extract<ChatMessage, { kind: "card" }>;
@@ -50,6 +50,8 @@ export interface ControllerDeps {
   checkWatch(cardId: string): void;
   /** The hook schedules the walk's next card after a tick. */
   scheduleWalk(): void;
+  /** The end message asks for the end reading (DESIGN-AI-PRESENCE moment 3); the hook builds the input and useScan decides. */
+  requestEndBrief(fixed: readonly RuleId[], nextRuleId: RuleId | null): void;
   /** The hook owns the abort controller: a new one per turn, aborted on Stop. */
   abort(): void;
   signal(): AbortSignal;
@@ -59,12 +61,23 @@ export interface ControllerDeps {
   clipboard(text: string): Promise<boolean>;
   /** Today, already formatted for the write-up's title. */
   date(): string;
+  /* AGENT part B, chat side (DESIGN-AGENT 2b, 2e, 2g): the watch port's three members and the hook's round bookkeeping. */
+  /** The switch, the licence and the published watch state all say active; checked before any watch port call. */
+  watchActiveNow(): boolean;
+  investigate(signalId: SignalId): Promise<InvestigateAck>;
+  closeWatch(minutes: 60): Promise<void>;
+  saveWriteUp(text: string): Promise<"saved" | "cancelled">;
+  /** The hook records the round before round_started is dispatched, so its first row is never dropped. */
+  roundOpened(roundId: string): void;
+  /** The id of a round still on screen and unrated, else null; a second tap scrolls to it and starts nothing. */
+  openRound(): string | null;
+  scrollToRound(roundId: string): void;
 }
 
-const ALL_CHIPS: readonly ChipId[] = ["do_them_all", "fix_what_you_can", "what_is_urgent", "what_first", "whats_next", "show_list", "check_again", "leave_alone", "why", "try_again", "send_again", "remind_tomorrow", "remind_sunday", "what_if", "write_up"];
+const ALL_CHIPS: readonly ChipId[] = ["do_them_all", "fix_what_you_can", "what_is_urgent", "what_first", "whats_next", "show_list", "check_again", "leave_alone", "why", "try_again", "send_again", "remind_tomorrow", "remind_sunday", "what_if", "write_up", "look_into", "watch_closer"];
 
-/** The three app-answer kinds the model may name (DESIGN-AGENT 2f, 2g, 2h); they run after the cards land, in the model's order. */
-const PENDING_KINDS: readonly IntentKind[] = ["remind_rule", "what_if", "write_up"];
+/** The five app-answer kinds the model may name (DESIGN-AGENT 2b, 2e, 2f, 2g, 2h); they run after the cards land, in the model's order. */
+const PENDING_KINDS: readonly IntentKind[] = ["remind_rule", "what_if", "write_up", "investigate", "close_watch"];
 /** 2i: a card whose primary changes the Mac is drawn live whatever the model's order. */
 const MAC_CHANGING: readonly ChatCardKind[] = ["fix", "batch", "show"];
 
@@ -143,7 +156,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
   const { dispatch, getState, bridge } = deps;
   const at = () => deps.now();
   const events: { kind: ChatEventInput["kind"]; ruleIds: readonly RuleId[]; turn: number }[] = [];
-  let turns = 0;
+  // The counter starts past the restored transcript's turns, so a reply after a detour never streams into an earlier block.
+  let turns = Math.max(0, ...getState().messages.map((m) => (m.kind === "model" && /^turn-\d+$/.test(m.turnId) ? Number(m.turnId.slice(5)) : 0)));
   // The paywall step is the lock card's business: it lands through lock_shown only, never as a step card.
   const undoneSteps = () => bridge.undone().filter((s) => s.kind !== "paywall");
   const nextStep = () => undoneSteps()[0] ?? null;
@@ -152,6 +166,13 @@ export function createChatController(deps: ControllerDeps): ChatController {
   const note = (kind: ChatEventInput["kind"], ruleIds: readonly RuleId[]) => {
     events.unshift({ kind, ruleIds, turn: turns });
     if (events.length > CHAT_LIMITS.maxEvents) events.length = CHAT_LIMITS.maxEvents;
+  };
+
+  // Check again: the transcript goes with the report, and the resident chat process starts over (ExplainerPort.reset).
+  const rescan = () => {
+    note("rescanned", []);
+    bridge.rescan();
+    void deps.explainer().then((port) => port.reset?.()).catch(() => undefined);
   };
 
   const seedsForIntents = (result: ChatResult, allowed: Allowed): { cards: CardSeed[]; related: CardSeed[]; pending: ChatIntent[] } => {
@@ -183,6 +204,9 @@ export function createChatController(deps: ControllerDeps): ChatController {
   };
 
   const lockedMeta = (locked: readonly RuleId[]): string | null => (locked.length === 0 ? null : locked.length === 1 ? CHAT.moreLockedOne : CHAT.moreLocked.replace("{n}", String(locked.length)));
+
+  /** A turn needs a report and a plan; without them nothing is sent and the draft stays in the field. */
+  const canTurn = (): boolean => deps.context() !== null && bridge.plan !== null;
 
   const input = (question: string): ChatInput | null => {
     const context = deps.context();
@@ -231,6 +255,12 @@ export function createChatController(deps: ControllerDeps): ChatController {
       deps.onFailure(result.reason);
       return;
     }
+    // A blank reply is decided here, so the pending intents never run under the dropped-reply line.
+    if (result.value.reply.trim().length === 0) {
+      dispatch({ type: "model_failed", at: at(), turnId, reason: "rejected_output", until: deps.until() });
+      deps.onFailure("rejected_output");
+      return;
+    }
     // A throw while the seeds are built must not leave the block streaming forever.
     let seeds: ReturnType<typeof seedsForIntents>;
     let meta: string | null;
@@ -265,6 +295,12 @@ export function createChatController(deps: ControllerDeps): ChatController {
     dispatch({ type: "end_reached", at: at(), title, body: deps.watchOn() ? WATCH_ON.nextTime : END.nextTime, groups, brief: null });
     bridge.setWalking(false);
     dispatch({ type: "walk_ended" });
+    // The close is asked for only with fixes and a closable title; the reading lands under the end message when it comes.
+    if (fixed > 0 && (title === END.allDone || title === END.partial)) {
+      const report = deps.report();
+      const next = report === null ? null : nextAction(plan, report);
+      deps.requestEndBrief(bridge.fixed, next !== null && next.kind !== "unlock" ? next.ruleId : null);
+    }
   };
 
   const afterSettle = () => {
@@ -297,7 +333,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     afterSettle();
   };
 
-  /* AGENT part B region (docs/DESIGN-AGENT.md 2c, 2f, 2g, 2h, section 3): zero-call app answers and the two gated lines. */
+  /* AGENT part B region (docs/DESIGN-AGENT.md 2b, 2c, 2e, 2f, 2g, 2h, section 3): the app answers, the round, the closer watch and the refusals. */
   let walkCursor: string | null = null;
 
   const stepForRule = (ruleId: RuleId): GuidedStep | null => bridge.plan?.steps.find((s) => s.kind !== "paywall" && ruleIdsOf(s).includes(ruleId)) ?? null;
@@ -371,13 +407,117 @@ export function createChatController(deps: ControllerDeps): ChatController {
     dispatch({ type: "card_appended", at: at(), seed: writeUpCard(text) });
   };
 
-  /** Section 3: the two kinds whose ports do not exist yet answer an honest line; off or unlicensed, the watch's own refusals. */
-  const gated = (kind: "investigate" | "close_watch") => {
-    const look = kind === "investigate";
-    const notice = (text: string, wayOut: Extract<ChatAction, { type: "notice_added" }>["wayOut"] = null) => dispatch({ type: "notice_added", at: at(), text, wayOut });
-    if (deps.watchOn()) notice(look ? ACTIVITY.refuse.lookNotYet : ACTIVITY.refuse.closerNotYet, look ? null : { kind: "link", label: ACTIVITY.links.settings, route: { name: "settings" } });
-    else if (!deps.licensed()) notice(look ? ACTIVITY.refuse.full_version : ACTIVITY.refuse.full_version_closer);
-    else notice(ACTIVITY.refuse.watch_off, { kind: "link", label: ACTIVITY.links.settings, route: { name: "settings" } });
+  const notice = (text: string, wayOut: Extract<ChatAction, { type: "notice_added" }>["wayOut"] = null) => dispatch({ type: "notice_added", at: at(), text, wayOut });
+  const refused = (roundId: string | null, reason: RoundRefusal) => dispatch({ type: "round_refused", at: at(), roundId, reason });
+
+  /** The live item a bare "Look into this" means: the newest watch card's item while it is still live, else the watch's first item. */
+  const targetSignal = (): SignalId | null => {
+    const live = deps.allowed().investigate;
+    const card = newestCard(getState(), (c) => c.card.kind === "watch" && c.item !== null && live.includes(c.item.signalId));
+    return card?.item?.signalId ?? live[0] ?? null;
+  };
+
+  // True from the tap to the ack, so a second tap in that gap asks the port nothing.
+  let roundPending = false;
+  /** A round is on screen or its ack is still out: true after scrolling to the one on screen, so the caller draws nothing. */
+  const roundBusy = (): boolean => {
+    const open = deps.openRound();
+    if (open !== null) deps.scrollToRound(open);
+    return open !== null || roundPending;
+  };
+
+  /** One round on a watch item (2b): the ack at once, the rows by watch:activity, the rating by the next watch:state; the hook owns both. */
+  const investigateSignal = (signalId: SignalId) => {
+    if (roundBusy()) return;
+    if (!deps.licensed()) {
+      refused(null, "full_version");
+      return;
+    }
+    if (!deps.watchActiveNow()) {
+      refused(null, "watch_off");
+      return;
+    }
+    roundPending = true;
+    void deps
+      .investigate(signalId)
+      .then((ack) => {
+        if (ack.reason !== null) {
+          refused(ack.roundId, ack.reason);
+          return;
+        }
+        deps.roundOpened(ack.roundId);
+        // A cycle already running holds the round: the wait line stands until the first row (2b).
+        dispatch({ type: "round_started", at: at(), roundId: ack.roundId, signalId, ruleId: null, waiting: ack.queued && deps.watchState()?.checking === true });
+      })
+      // A throw is not the ack's busy: nothing will follow, so the line ends the exchange.
+      .catch(() => notice(ACTIVITY.refuse.could_not_start))
+      .finally(() => {
+        roundPending = false;
+      });
+  };
+
+  /** The chip and the typed label: the live watch item when there is one (the chip is offered for it), else the newest card's rule as a recheck. */
+  const lookIntoChip = () => {
+    const signalId = targetSignal();
+    const rule = newestCard(getState())?.card.ruleIds[0] ?? null;
+    if (signalId !== null) investigateSignal(signalId);
+    else if (rule !== null) lookInto(rule);
+    else lookIntoSignal();
+  };
+
+  /** The bare form with no card to recheck: the live item when there is one; otherwise the honest line for why not. */
+  const lookIntoSignal = () => {
+    const signalId = targetSignal();
+    if (signalId !== null) investigateSignal(signalId);
+    else if (!deps.licensed()) refused(null, "full_version");
+    else if (!deps.watchActiveNow()) refused(null, "watch_off");
+    else refused(null, "no_item");
+  };
+
+  /** "Watch closer for an hour" (2e): the command, then the until line from max(existing, now + 60 min); nothing runs on the Mac. */
+  const closer = () => {
+    if (!deps.licensed()) {
+      notice(ACTIVITY.refuse.full_version_closer);
+      return;
+    }
+    if (!deps.watchActiveNow()) {
+      notice(ACTIVITY.refuse.watch_off_closer, { kind: "link", label: ACTIVITY.links.settings, route: { name: "settings" } });
+      return;
+    }
+    const before = deps.watchState();
+    if (before?.everyMinutes === 15) {
+      notice(ACTIVITY.closer.already);
+      return;
+    }
+    void deps
+      .closeWatch(60)
+      .then(() => {
+        const now = deps.now();
+        const paused = before !== null && before.pausedUntil !== null && Date.parse(before.pausedUntil) > now;
+        const existing = before === null || before.closeWatchUntil === null ? Number.NaN : Date.parse(before.closeWatchUntil);
+        const until = Math.max(Number.isNaN(existing) ? 0 : existing, now + 60 * 60_000);
+        const line = paused ? ACTIVITY.closer.paused : ACTIVITY.closer.until.replace("{time}", formatTime(new Date(until).toISOString()));
+        dispatch({ type: "closer_set", at: at(), line });
+      })
+      .catch(() => notice(ACTIVITY.refuse.could_not_start));
+  };
+
+  // The write-up cards whose save panel is up, so a second click opens no second panel.
+  const savesPending = new Set<string>();
+  /** "Save as a file…" (2g): the card's own text to the save panel; saved draws the word, cancelled nothing, an error the fallback line. */
+  const save = (cardId: string) => {
+    const card = cardById(getState(), cardId);
+    if (card === null || card.card.kind !== "write_up" || card.writeUpText === null || savesPending.has(cardId)) return;
+    savesPending.add(cardId);
+    void deps
+      .saveWriteUp(card.writeUpText)
+      .then((word) => {
+        if (word !== "saved") return;
+        dispatch({ type: "card_saved", at: at(), cardId });
+        dispatch({ type: "explain_state", text: ACTIVITY.writeUp.saved });
+      })
+      .catch(() => notice(ACTIVITY.writeUp.failed))
+      .finally(() => savesPending.delete(cardId));
   };
 
   const agentTurn = (match: GrammarMatch) => {
@@ -392,11 +532,12 @@ export function createChatController(deps: ControllerDeps): ChatController {
         writeUp();
         return;
       case "investigate":
-        if (match.ruleId === null) gated("investigate");
+        // The bare form targets the newest card first; with a check-up card newest it rechecks that card.
+        if (match.ruleId === null) lookIntoSignal();
         else lookInto(match.ruleId);
         return;
       case "close_watch":
-        gated("close_watch");
+        closer();
         return;
     }
   };
@@ -414,8 +555,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     }
     const step = undoneSteps().find((s) => ruleIdsOf(s).includes(ruleId));
     if (step === undefined) {
-      note("rescanned", []);
-      bridge.rescan();
+      rescan();
       return;
     }
     dispatch({ type: "card_appended", at: at(), seed: seedForStep(step) });
@@ -423,11 +563,20 @@ export function createChatController(deps: ControllerDeps): ChatController {
     if (card !== null) checkAgain(card.id);
   };
 
-  /** A model-named app answer, run after its cards landed (2i). */
+  /** A model-named app answer, run after its cards landed (2i). The model never starts a round or the closer hour: a named signal lands the item's watch card, close_watch draws nothing, and only the person's tap reaches the port. */
   const pendingIntent = (intent: ChatIntent) => {
     if (intent.kind === "remind_rule" && intent.ruleId !== null) remindRule(intent.ruleId, intent.when ?? "tomorrow");
     else if (intent.kind === "what_if" && intent.ruleId !== null) whatIf(intent.ruleId);
     else if (intent.kind === "write_up") writeUp();
+    else if (intent.kind === "investigate" && typeof intent.signalId === "string") {
+      const signalId = intent.signalId;
+      const item = deps.watchState()?.items.find((i) => i.signalId === signalId) ?? null;
+      if (item !== null) dispatch({ type: "card_appended", at: at(), seed: watchCard(item) });
+    } else if (intent.kind === "investigate" && intent.ruleId !== null) {
+      const step = stepForRule(intent.ruleId);
+      const seed: CardSeed = step === null ? { card: { kind: "details", ruleId: intent.ruleId, ruleIds: [intent.ruleId], severity: severityOf([intent.ruleId]) }, step: null, item: null } : seedForStep(step);
+      dispatch({ type: "card_appended", at: at(), seed });
+    }
   };
 
   // The reminder targets are the undone, later and just-declined ids less the accepted; the newest card's first rule covers a batch card.
@@ -506,11 +655,9 @@ export function createChatController(deps: ControllerDeps): ChatController {
       dispatch({ type: "guard_refused", at: at(), text: CHAT.guard });
       return false;
     }
+    // A chip label that did nothing (a second "Look into this" mid-round) leaves the draft in the field.
     const chipId = chipFromText(trimmed);
-    if (chipId !== null) {
-      chip(chipId);
-      return true;
-    }
+    if (chipId !== null) return chip(chipId);
     const plan = bridge.plan;
     const matches = plan === null ? [] : acceptMatches(trimmed, plan, bridge.doneStepIds);
     if (matches.length > 0) {
@@ -525,6 +672,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       agentTurn(match);
       return true;
     }
+    if (!canTurn()) return false;
     void turn(trimmed);
     return true;
   };
@@ -534,9 +682,10 @@ export function createChatController(deps: ControllerDeps): ChatController {
     if (last !== null) send(last.text);
   };
 
-  const chip = (id: ChipId) => {
+  /** False when the chip did nothing: a turn is running, or a second "Look into this" only scrolled to the round. */
+  const chip = (id: ChipId): boolean => {
     const state = getState();
-    if (state.stream.kind !== "idle") return;
+    if (state.stream.kind !== "idle") return false;
     const echo = (chipId: ChipId) => dispatch({ type: "chip_pressed", at: at(), chipId, text: chipLabel(chipId) });
     switch (id) {
       case "do_them_all": {
@@ -544,12 +693,12 @@ export function createChatController(deps: ControllerDeps): ChatController {
         echo(id);
         if (next === null) {
           endIfDone();
-          return;
+          return true;
         }
         bridge.setWalking(true);
         walkCursor = null;
         dispatch({ type: "app_answered", at: at(), answer: { headline: chipLabel(id), body: ACTIVITY.plan.lead, label: "walk", checklist: walkChecklist(undoneSteps()), cards: [seedForStep(next)], walking: true } });
-        return;
+        return true;
       }
       case "remind_tomorrow":
       case "remind_sunday": {
@@ -558,44 +707,55 @@ export function createChatController(deps: ControllerDeps): ChatController {
         echo(id);
         const first = target?.card.ruleIds[0];
         if (first !== undefined) remindRule(first, id === "remind_tomorrow" ? "tomorrow" : "sunday");
-        return;
+        return true;
       }
       case "what_if": {
         const ruleId = newestCard(state, namesRule)?.card.ruleId ?? null;
         echo(id);
         if (ruleId !== null) whatIf(ruleId);
-        return;
+        return true;
       }
       case "write_up":
         echo(id);
         writeUp();
-        return;
+        return true;
+      case "look_into": {
+        // A second ask while a round is on screen or its ack is out does nothing but scroll to it (2b); no echo, as with a chip pressed mid-turn.
+        if (roundBusy()) return false;
+        echo(id);
+        lookIntoChip();
+        return true;
+      }
+      case "watch_closer":
+        echo(id);
+        closer();
+        return true;
       case "fix_what_you_can":
         echo(id);
         fixWhatYouCan();
-        return;
+        return true;
       case "what_is_urgent": {
         const step = urgentStep();
         echo(id);
-        if (step === null) return;
+        if (step === null) return true;
         const seed = seedForStep(step);
         const id0 = ruleIdsOf(step)[0];
         const g = id0 === undefined ? null : guidedFor(id0);
         answer([seed], g === null ? CHAT.urgentLead : `${CHAT.urgentLead} ${g.headline}.`, g === null ? null : g.why);
-        return;
+        return true;
       }
       case "what_first": {
         const next = nextStep();
         echo(id);
         if (next !== null) answer([seedForStep(next)], CHAT.firstLead);
-        return;
+        return true;
       }
       case "whats_next": {
         const next = nextStep();
         echo(id);
         if (next === null) endIfDone();
         else answer([seedForStep(next)], CHAT.nextLead);
-        return;
+        return true;
       }
       case "show_list": {
         // The Plan screen's list: one row per rule of each fix, batch and show step; the locked count is a line, not a row.
@@ -608,30 +768,29 @@ export function createChatController(deps: ControllerDeps): ChatController {
         }
         const plan = bridge.plan;
         answer(rows, CHAT.list, plan === null || deps.licensed() ? null : lockedMeta(plan.locked), { rowsOnly: true });
-        return;
+        return true;
       }
       case "check_again":
         echo(id);
-        note("rescanned", []);
-        bridge.rescan();
-        return;
+        rescan();
+        return true;
       case "leave_alone": {
         const card = newestCard(state);
         const ruleId = card?.card.ruleId ?? null;
         echo(id);
-        if (ruleId === null) return;
+        if (ruleId === null) return true;
         answer([{ card: { kind: "accept", ruleId, ruleIds: [ruleId], severity: severityOf([ruleId]) }, step: null, item: null }]);
-        return;
+        return true;
       }
       case "why": {
         const text = whyFor(newestCard(state));
-        if (text !== null) void turn(text);
-        return;
+        if (text !== null && canTurn()) void turn(text);
+        return true;
       }
       case "try_again":
       case "send_again":
         resend();
-        return;
+        return true;
     }
   };
 
@@ -694,8 +853,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
         deps.openBuyPage();
         return;
       case "rescan":
-        note("rescanned", []);
-        bridge.rescan();
+        rescan();
         return;
       case "change_ai":
         deps.openConnect();
@@ -817,6 +975,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       dispatch({ type: "stopped", at: at(), turnId: state.stream.turnId });
     },
     licenceAccepted,
+    save,
     navigate: deps.navigate,
     draftConsumed: () => dispatch({ type: "draft_consumed" }),
     explainState: (text) => dispatch({ type: "explain_state", text }),

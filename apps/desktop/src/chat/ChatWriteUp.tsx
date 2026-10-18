@@ -5,10 +5,10 @@ import { ACTIVITY } from "../guided/copy";
 export const COPIED_MS = 1500;
 
 /**
- * The write-up card's preview and its one primary (docs/DESIGN-AGENT.md 2g): a pre that scrolls past eight lines, "Copy it",
- * and the word "Copied" for 1500 ms after a successful copy. No live region: the chat's one status element announces the copy.
+ * The write-up card's preview, its one primary and its one link (docs/DESIGN-AGENT.md 2g): a pre that scrolls past eight lines (focusable, so the keyboard can scroll it),
+ * "Copy it" with the word "Copied" for 1500 ms after a successful copy, and "Save as a file…" with "Saved." once the panel answered saved. No live region: the chat's one status element announces both.
  */
-export function ChatWriteUp({ text, copiedAt, onCopy }: { text: string; copiedAt: number | null; onCopy: () => void }) {
+export function ChatWriteUp({ text, copiedAt, savedAt, onCopy, onSave }: { text: string; copiedAt: number | null; savedAt: number | null; onCopy: () => void; onSave: () => void }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (copiedAt === null) return;
@@ -18,12 +18,18 @@ export function ChatWriteUp({ text, copiedAt, onCopy }: { text: string; copiedAt
   }, [copiedAt]);
   return (
     <>
-      <pre className="chat-writeup">{text}</pre>
+      <pre className="chat-writeup" tabIndex={0}>{text}</pre>
       <div className="chat-writeup-actions">
         <button type="button" className="button button-primary chat-card-primary" onClick={onCopy}>
           {ACTIVITY.writeUp.copy}
         </button>
         {copied && <span className="chat-writeup-copied">{ACTIVITY.writeUp.copied}</span>}
+      </div>
+      <div className="chat-writeup-actions">
+        <button type="button" className="guided-link chat-writeup-save" onClick={onSave}>
+          {ACTIVITY.writeUp.save}
+        </button>
+        {savedAt !== null && <span className="chat-writeup-saved">{ACTIVITY.writeUp.saved}</span>}
       </div>
     </>
   );

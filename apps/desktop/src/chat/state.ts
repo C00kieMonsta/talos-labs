@@ -1,4 +1,4 @@
-import type { AiAvailability, ChatCard, ChatOutcome, ChatResult, ExplainerFailure, FixError, GuidedPlan, GuidedStep, ReportDiff, RuleId, WatchItem } from "@talos/core";
+import type { AiAvailability, ChatCard, ChatOutcome, ChatResult, DailyReading, ExplainerFailure, FixError, GuidedPlan, GuidedStep, ReportDiff, RuleId, SignalId, WatchItem } from "@talos/core";
 import type { Route } from "../app/router";
 import type { GuidedRowIcon } from "../guided/GuidedList";
 import type { DoneRow } from "../guided/state";
@@ -9,10 +9,26 @@ import type { ExplainerProvider } from "../settings";
 /** The key into EXPLAIN.limit, signedOut and didNotAnswer. */
 export type Remote = "chatgpt" | "claude_plan";
 
-export type ChipId = "do_them_all" | "fix_what_you_can" | "what_is_urgent" | "what_first" | "whats_next" | "show_list" | "check_again" | "leave_alone" | "why" | "try_again" | "send_again" | "remind_tomorrow" | "remind_sunday" | "what_if" | "write_up";
+export type ChipId = "do_them_all" | "fix_what_you_can" | "what_is_urgent" | "what_first" | "whats_next" | "show_list" | "check_again" | "leave_alone" | "why" | "try_again" | "send_again" | "remind_tomorrow" | "remind_sunday" | "what_if" | "write_up" | "look_into" | "watch_closer";
 
-/** walk, remind and what_if are DESIGN-AGENT part B's app answers (2c, 2f, 2h). */
-export type ChatLabel = "opening" | "answer" | "end" | "watch" | "result" | "walk" | "remind" | "what_if";
+/** walk, remind, what_if, round and closer are DESIGN-AGENT part B's app answers (2c, 2f, 2h, 2b, 2e); recover is the fishy flow's line. */
+export type ChatLabel = "opening" | "answer" | "end" | "watch" | "result" | "walk" | "remind" | "what_if" | "round" | "closer" | "recover";
+
+/** The investigation round an app message stands for (DESIGN-AGENT 2b); its probe rows live outside the transcript, keyed by roundId. */
+export interface ChatRound {
+  readonly roundId: string;
+  readonly signalId: SignalId | null;
+  readonly ruleId: RuleId | null;
+  /** True while the ack said queued and no row has arrived: the lead reads the wait line. */
+  readonly waiting: boolean;
+  /** The state line once re-rated; null while the round runs. */
+  readonly state: string | null;
+  /** The cap or limit line said once inside the round, above its state line; null otherwise. */
+  readonly refusal: string | null;
+}
+
+/** Why a round was refused (section 3); every reason is an app line with at most one way out. */
+export type RoundRefusal = "watch_off" | "full_version" | "full_version_recheck" | "cap_reached" | "limit_reached" | "busy" | "no_item";
 
 /** One row of the "Do them all" checklist (docs/DESIGN-AGENT.md 2c), keyed by step id and rule id. */
 export interface WalkRow {
@@ -76,8 +92,8 @@ export type ChatMessage =
       readonly rows: readonly ChatAppRow[];
       readonly groups: readonly ChatGroup[];
       readonly since: ReportDiff | null;
-      /** DESIGN-DAILY is not built: always null. */
-      readonly reading: null;
+      /** The daily reading's line, first in the opening (DESIGN-DAILY section 3); null elsewhere and before the first row. */
+      readonly reading: DailyReading | null;
       /** A quieter line after the body (the watch's source line). */
       readonly sourceLine: string | null;
       readonly label: ChatLabel;
@@ -85,8 +101,10 @@ export type ChatMessage =
       readonly lead: string | null;
       /** The "Do them all" checklist (2c), null otherwise. */
       readonly checklist: WalkChecklist | null;
+      /** The investigation round (2b), null on every other message. */
+      readonly round: ChatRound | null;
     }
-  | { readonly id: string; readonly kind: "person"; readonly at: number; readonly text: string; readonly source: "typed" | "chip"; readonly stopped: boolean; readonly resend: boolean }
+  | { readonly id: string; readonly kind: "person"; readonly at: number; readonly text: string; readonly source: "typed" | "chip"; readonly stopped: boolean; readonly resend: boolean; /** The turn was stopped by leaving the screen, not by Stop. */ readonly detour?: true }
   | {
       readonly id: string;
       readonly kind: "model";
@@ -97,6 +115,8 @@ export type ChatMessage =
       readonly streaming: boolean;
       readonly stillWaiting: boolean;
       readonly outsideScope: boolean;
+      /** The brief slot key a reading block came from; absent on a chat turn. */
+      readonly briefKey?: string;
     }
   | {
       readonly id: string;
@@ -118,6 +138,8 @@ export type ChatMessage =
       readonly writeUpText: string | null;
       /** When "Copy it" last succeeded, for the 1500 ms "Copied" word. */
       readonly copiedAt: number | null;
+      /** When "Save as a file…" answered saved; null before and after cancelled. */
+      readonly savedAt: number | null;
     }
   | { readonly id: string; readonly kind: "row"; readonly at: number; readonly cardId: string; readonly seed: CardSeed; readonly headline: string }
   | { readonly id: string; readonly kind: "notice"; readonly at: number; readonly text: string; readonly wayOut: WayOut };
@@ -168,13 +190,16 @@ export interface AppAnswer {
   readonly rowsOnly?: boolean;
   readonly lead?: string | null;
   readonly checklist?: WalkChecklist | null;
+  readonly round?: ChatRound | null;
 }
 
 /** The events of docs/DESIGN-CHAT-UI.md section 4, every payload. `at` is Date.now() so the reducer stays pure. */
 export type ChatAction =
-  | { readonly type: "opened"; readonly at: number; readonly plan: GuidedPlan; readonly undone: readonly GuidedStep[]; readonly diff: ReportDiff | null; readonly same: boolean; readonly brief: { readonly text: string; readonly provider: ExplainerProvider } | null; readonly provider: ExplainerProvider; readonly reading: null; readonly licensedMeta: string | null; readonly watchOn?: boolean; readonly reminders?: readonly RuleId[] }
+  | { readonly type: "opened"; readonly at: number; readonly plan: GuidedPlan; readonly undone: readonly GuidedStep[]; readonly diff: ReportDiff | null; readonly same: boolean; readonly brief: { readonly text: string; readonly provider: ExplainerProvider } | null; readonly provider: ExplainerProvider; readonly reading: DailyReading | null; readonly licensedMeta: string | null; readonly watchOn?: boolean; readonly reminders?: readonly RuleId[] }
+  | { readonly type: "reading_changed"; readonly reading: DailyReading }
   | { readonly type: "step_appended"; readonly at: number; readonly seed: CardSeed }
-  | { readonly type: "brief_ready"; readonly at: number; readonly text: string; readonly provider: ExplainerProvider }
+  /** The plan reading under the opening ("brief", once) or the end reading under the last end message ("end", once per slot key). */
+  | { readonly type: "brief_ready"; readonly at: number; readonly turnId: "brief" | "end"; readonly key: string; readonly text: string; readonly provider: ExplainerProvider }
   | { readonly type: "guard_refused"; readonly at: number; readonly text: string }
   | { readonly type: "notice_added"; readonly at: number; readonly text: string; readonly wayOut: WayOut }
   | { readonly type: "draft_received"; readonly text: string; readonly autoSend: boolean }
@@ -188,6 +213,7 @@ export type ChatAction =
   | { readonly type: "model_ready"; readonly at: number; readonly turnId: string; readonly result: ChatResult; readonly cards: readonly CardSeed[]; readonly related: readonly CardSeed[]; readonly lockedMeta: string | null }
   | { readonly type: "model_failed"; readonly at: number; readonly turnId: string; readonly reason: ExplainerFailure; readonly until: string | null }
   | { readonly type: "stopped"; readonly at: number; readonly turnId: string }
+  | { readonly type: "left_mid_turn"; readonly at: number; readonly turnId: string }
   | { readonly type: "card_started"; readonly cardId: string }
   | { readonly type: "card_result"; readonly at: number; readonly cardId: string; readonly outcome: ChatOutcome; readonly line: string; readonly rows: readonly DoneRow[]; readonly failure?: CardFailure | null; readonly settledRuleIds?: readonly RuleId[] }
   | { readonly type: "row_promoted"; readonly at: number; readonly rowId: string }
@@ -202,7 +228,12 @@ export type ChatAction =
   | { readonly type: "counter_near_limit"; readonly left: number }
   | { readonly type: "explain_state"; readonly text: string }
   | { readonly type: "walk_ended" }
-  | { readonly type: "cleared" };
+  /* AGENT part B, chat side (DESIGN-AGENT 2b, 2e, 2g): the round events, the closer line and the saved word. */
+  | { readonly type: "round_started"; readonly at: number; readonly roundId: string; readonly signalId: SignalId | null; readonly ruleId: RuleId | null; readonly waiting: boolean }
+  | { readonly type: "round_rated"; readonly at: number; readonly roundId: string; readonly line: string; readonly card: CardSeed | null }
+  | { readonly type: "round_refused"; readonly at: number; readonly roundId: string | null; readonly reason: RoundRefusal }
+  | { readonly type: "closer_set"; readonly at: number; readonly line: string }
+  | { readonly type: "card_saved"; readonly at: number; readonly cardId: string };
 
 export function initialChatState(provider: ExplainerProvider): ChatState {
   return {

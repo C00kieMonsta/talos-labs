@@ -7,7 +7,9 @@ import { DEV_MACHINE } from "@talos/core";
 import { AppContext } from "../app/context";
 import { fakeAdapters, fakeBatchPlan, fakeContextValue } from "../app/testing";
 import { ACTIVITY, CHAT, EXPLAIN, FIX, PAYWALL, PERMISSION, QUESTION } from "../guided/copy";
-import type { FixingState } from "../scan/machine";
+import type { BriefState, FixingState } from "../scan/machine";
+import { EMPTY_BRIEF } from "../scan/machine";
+import { AI_BADGES } from "../app/labels";
 import { ChatCard } from "./ChatCard";
 import { chatActivityRow } from "./ChatActivity";
 import type { ChatHandlers } from "./handlers";
@@ -18,23 +20,23 @@ import { lockCard, seedForStep, watchCard, writeUpCard } from "./cards";
 afterEach(cleanup);
 
 type Card = Extract<ChatMessage, { kind: "card" }>;
-const HANDLERS: ChatHandlers = { send: vi.fn(), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn() };
+const HANDLERS: ChatHandlers = { send: vi.fn(), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn() };
 const PLAN = planFor(true);
 
-function mount(message: Card, options: { fixing?: FixingState | null; licensed?: boolean; aiEnabled?: boolean; extra?: readonly ActivityEvent[] } = {}) {
+function mount(message: Card, options: { fixing?: FixingState | null; licensed?: boolean; aiEnabled?: boolean; extra?: readonly ActivityEvent[]; brief?: BriefState } = {}) {
   const licensed = options.licensed ?? true;
   const base = fakeContextValue({
     adapters: fakeAdapters(),
     license: { status: "none" },
     gate: { licensed, freeFixes: [], has: () => licensed, fixLocked: () => !licensed, explainLocked: () => false, watchLocked: !licensed },
-    scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: options.fixing ?? null, watching: null },
+    scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: options.fixing ?? null, watching: null, brief: options.brief ?? EMPTY_BRIEF },
   });
-  const value = { ...base, settings: { ...base.settings, explainer: { ...base.settings.explainer, aiEnabled: options.aiEnabled ?? true } } };
+  const value = { ...base, settings: { ...base.settings, explainer: { ...base.settings.explainer, aiEnabled: options.aiEnabled ?? true } }, ai: { ...base.ai, availability: "available" as const } };
   return render(createElement(AppContext.Provider, { value }, createElement(ChatCard, { message, handlers: HANDLERS, extraRows: options.extra ?? [] })));
 }
 
 function card(seed = seedForStep(stepById(PLAN, "batch")), live = true): Card {
-  return { id: "c1", kind: "card", at: AT, cardId: "c1", card: seed.card, step: seed.step, item: seed.item, noticedAt: null, state: "idle", live, outcome: null, result: null, rows: [], failure: null, writeUpText: null, copiedAt: null };
+  return { id: "c1", kind: "card", at: AT, cardId: "c1", card: seed.card, step: seed.step, item: seed.item, noticedAt: null, state: "idle", live, outcome: null, result: null, rows: [], failure: null, writeUpText: null, copiedAt: null, savedAt: null };
 }
 
 const batchFixing = (phase: FixingState["phase"]): FixingState => ({ kind: "batch", plan: fakeBatchPlan(), phase, step: 0, of: 0, item: null, error: null, outcome: null, byRule: {} });
@@ -128,14 +130,19 @@ describe("ChatCard", () => {
 
 /* AGENT part B region: the write-up card (docs/DESIGN-AGENT.md 2g). */
 describe("ChatCard: the write-up", () => {
-  it("draws the pre, one Copy it primary, no link, no Explain and no live region; Copied shows after a copy", () => {
+  it("draws the pre, one Copy it primary, one Save as a file… link, no Explain and no live region; Copied shows after a copy, Saved. after a save", () => {
     const text = "Talos Labs check-up, 17 October\nScore 72 out of 100, Fair.";
     const message: Card = { ...card(writeUpCard(text)), writeUpText: text };
     const { container } = mount(message);
     expect(container.querySelector("pre.chat-writeup")?.textContent).toBe(text);
+    expect(container.querySelector("pre.chat-writeup")?.getAttribute("tabindex")).toBe("0");
     expect(container.querySelectorAll(".button-primary")).toHaveLength(1);
     expect(container.querySelector(".button-primary")?.textContent).toBe(ACTIVITY.writeUp.copy);
-    expect(container.querySelectorAll(".guided-link")).toHaveLength(0);
+    expect(container.querySelectorAll(".guided-link")).toHaveLength(1);
+    expect(container.querySelector(".guided-link.chat-writeup-save")?.textContent).toBe(ACTIVITY.writeUp.save);
+    expect(container.querySelector(".chat-writeup-saved")).toBeNull();
+    (container.querySelector(".chat-writeup-save") as HTMLButtonElement).click();
+    expect(HANDLERS.save).toHaveBeenCalledWith("c1");
     expect(container.querySelector(".guided-explain")).toBeNull();
     expect(container.querySelector("[role='status'], [aria-live]")).toBeNull();
     expect(container.querySelector(".chat-card-body")?.textContent).toBe(ACTIVITY.writeUp.lead);
@@ -143,5 +150,46 @@ describe("ChatCard: the write-up", () => {
     cleanup();
     const copied = mount({ ...message, copiedAt: AT });
     expect(copied.container.querySelector(".chat-writeup-copied")?.textContent).toBe(ACTIVITY.writeUp.copied);
+    cleanup();
+    const saved = mount({ ...message, savedAt: AT });
+    expect(saved.container.querySelector(".chat-writeup-saved")?.textContent).toBe(ACTIVITY.writeUp.saved);
+    expect(saved.container.querySelectorAll(".guided-link")).toHaveLength(1);
+    expect(saved.container.querySelector("[role='status'], [aria-live]")).toBeNull();
+  });
+});
+
+/* AI presence region (DESIGN-AI-PRESENCE moment 2, the chat's form): the cached step line under the card's link. */
+describe("ChatCard: the step line", () => {
+  const LINE = "You work from cafés, so this is the one strangers on the same Wi-Fi can reach.";
+  const batch = stepById(PLAN, "batch");
+  const first = batch.kind === "batch" ? batch.ruleIds[0]! : "TL-MAC-002";
+  const brief = (ruleId: string): BriefState => ({ ...EMPTY_BRIEF, plan: { key: "k", kind: "ready", value: { summary: "s", stepLines: [{ ruleId: ruleId as never, line: LINE }] }, provider: "chatgpt", reason: null, fromFile: false } });
+
+  it("draws the line after the link and before the Explain disclosure on an idle card, with the badge, never between the body and the primary", () => {
+    const { container } = mount(card(), { brief: brief(first) });
+    const block = container.querySelector("div.guided-model.chat-step-line") as HTMLElement;
+    expect(block.querySelector(".model-text p")?.textContent).toBe(LINE);
+    expect(block.querySelector("p.chat-badge")?.textContent).toBe(AI_BADGES.chatgpt);
+    const primary = container.querySelector(".chat-card-primary") as HTMLElement;
+    const link = container.querySelector(".guided-link") as HTMLElement;
+    const explain = container.querySelector(".guided-explain") as HTMLElement;
+    expect(primary.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(link.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(block.compareDocumentPosition(explain) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container.querySelectorAll(".button-primary")).toHaveLength(1);
+  });
+
+  it("a batch card reads its first rule's line; a show card its own; nothing without a line, while working or resolved", () => {
+    const show = mount(card(seedForStep(stepById(PLAN, "show:TL-MAC-026"))), { brief: brief("TL-MAC-026") });
+    expect(show.container.querySelector(".chat-step-line .model-text p")?.textContent).toBe(LINE);
+    cleanup();
+    const other = mount(card(), { brief: brief("TL-MAC-026") });
+    expect(other.container.querySelector(".chat-step-line")).toBeNull();
+    cleanup();
+    const working = mount({ ...card(), state: "working", live: false }, { brief: brief(first) });
+    expect(working.container.querySelector(".chat-step-line")).toBeNull();
+    cleanup();
+    const resolved = mount({ ...card(), state: "resolved", live: false, outcome: "fixed", result: "Done." }, { brief: brief(first) });
+    expect(resolved.container.querySelector(".chat-step-line")).toBeNull();
   });
 });

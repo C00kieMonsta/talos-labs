@@ -1,11 +1,16 @@
-import { replyRejected, validateChat, validateChatAnswer } from "@talos/core";
-import type { AbortSignalLike, ChatCall, ChatResult, ExplainOptions, ExplainerContext, ExplainerFailure, ExplainerResult, RemoteTask, RemoteTurn, RuleId, ScanReport } from "@talos/core";
+import { replyRejected, validateChat, validateChatAnswer, validateCheckup } from "@talos/core";
+import type { AbortSignalLike, ChatCall, ChatResult, Checkup, CheckupInput, ExplainOptions, ExplainerContext, ExplainerFailure, ExplainerResult, RemoteTask, RemoteTurn, RuleId, ScanReport } from "@talos/core";
 
 /**
  * Helpers shared by the HTTP explainer adapters. The turn builders live in core
  * (packages/core/src/explainer/remote.ts) so the canary test covers their bytes.
  */
-export { askTurns, chatTurns, explainTurns, prioritiseTurns } from "@talos/core";
+export { askTurns, chatTurns, checkupTurns, explainTurns, prioritiseTurns } from "@talos/core";
+
+/** The checkup validator bound to one call's moment and step ids; a stored brief is re-validated with the same shape. */
+export function checkupValidator(input: CheckupInput): (raw: unknown, report: ScanReport) => ExplainerResult<Checkup> {
+  return (raw, report) => validateCheckup(raw, report, input);
+}
 
 /** The chat validator bound to one call's allow-lists and locked ids; the ChatResult shape. */
 export function chatValidator(call: ChatCall): (raw: unknown, report: ScanReport) => ExplainerResult<ChatResult> {

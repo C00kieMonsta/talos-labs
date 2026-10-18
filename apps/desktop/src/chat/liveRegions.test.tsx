@@ -11,6 +11,7 @@ import { DEFAULT_SETTINGS } from "../settings";
 import { ChatScreen } from "./ChatScreen";
 import { REPORT, fakeBridge, planFor, scriptedExplainer } from "./testing";
 import type { ScriptedChat } from "./testing";
+import { EMPTY_BRIEF } from "../scan/machine";
 
 afterEach(() => {
   cleanup();
@@ -24,7 +25,7 @@ function mount(script: ScriptedChat) {
     adapters: fakeAdapters({ createExplainer: vi.fn(async () => explainer.port) }),
     license: { status: "none" },
     gate: { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false },
-    scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null },
+    scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF },
     settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } },
   });
   const value: AppContextValue = { ...base, ai: { ...base.ai, availability: "available" } };

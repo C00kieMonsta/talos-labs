@@ -11,11 +11,15 @@ import { useRouter } from "./app/router";
 import type { Route, RouteMove } from "./app/router";
 import { CHAT_LABEL, CHECKUP_LABEL, SCAN_ERROR_LABELS, formatDateTime } from "./app/labels";
 import { useScan } from "./scan/useScan";
+import type { ScanDeps } from "./scan/useScan";
 import { useScanPacer } from "./scan/useScanPacer";
 import { useAiAvailability, REPROBE_SETTINGS_MS, limitReprobeMs } from "./scan/useAiAvailability";
+import type { AiController } from "./scan/useAiAvailability";
+import { useDailyBrief } from "./daily/useDailyBrief";
 import { useAiLastAvailable } from "./scan/useAiLastAvailable";
 import { ChatDraftContext } from "./chat/draft";
 import type { ChatDraft, ChatDraftSlot } from "./chat/draft";
+import { chatProcessOff } from "./chat/useChat";
 import { AiConnectContext, CONNECT_POLL_MS, useConnect } from "./scan/ai-connect";
 import { useAiConnect } from "./scan/useAiConnect";
 import type { PermissionKind } from "./scan/useCapabilityPoll";
@@ -200,12 +204,23 @@ export default function App() {
     });
   }, []);
 
+  // AI presence region: the brief's gate reads the AI controller through a ref, since that controller is built after the scan.
+  const aiRef = useRef<AiController | null>(null);
   const deps = useMemo(
-    () => ({
+    (): ScanDeps => ({
       adapters,
       engine: runEngine,
       createExplainer: () => adapters.createExplainer(settings.explainer),
       toContext: (report: ScanReport) => buildContext(report, settings.profile, acceptedRef.current),
+      briefs: adapters.briefs,
+      ai: {
+        get availability() {
+          return aiRef.current?.availability ?? null;
+        },
+        probe: (fresh?: boolean) => aiRef.current?.probe(fresh) ?? Promise.resolve<AiAvailability>("helper_unavailable"),
+        report: (detail) => aiRef.current?.report(detail),
+      },
+      provider: () => (settings.explainer.aiEnabled ? settings.explainer.provider : null),
     }),
     [settings.explainer, settings.profile],
   );
@@ -255,6 +270,7 @@ export default function App() {
   const report = lastReport(scan.scan);
   const gate = useMemo(() => buildGate(report, license), [report, license]);
   const ai = useAiAvailability(deps.createExplainer);
+  aiRef.current = ai;
   const aiUsable = computeAiUsable(settings, ai.availability);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const refreshCapabilities = useCallback(async () => {
@@ -407,6 +423,22 @@ export default function App() {
     if (!inChat) return;
     if (!aiEnabled || availability === "not_offered" || availability === "plan_not_eligible") leaveChat();
   }, [inChat, aiEnabled, availability, leaveChat]);
+  // The switch going off, or another provider chosen, ends the old provider's resident chat process (ExplainerPort.off) wherever the person is; Disconnect does the same below.
+  const explainerSettings = settings.explainer;
+  const lastExplainer = useRef(explainerSettings);
+  const { clearBriefs } = scan;
+  useEffect(() => {
+    const last = lastExplainer.current;
+    lastExplainer.current = explainerSettings;
+    if (last.aiEnabled && (!explainerSettings.aiEnabled || last.provider !== explainerSettings.provider)) {
+      chatProcessOff(adapters, last);
+      // AI presence region: the readings go with the connection (DESIGN-AI-PRESENCE section 3).
+      clearBriefs();
+      void adapters.briefs.clear().catch(() => undefined);
+    }
+  }, [explainerSettings, clearBriefs]);
+  // AI presence region: the day's paragraph, queued behind the plan brief (DESIGN-DAILY section 4).
+  useDailyBrief({ scan, adapters, settings, memory });
   // The chat route reached with the plan on screen (the expert sidebar, chatHome off): enter the chat when the AI can answer.
   const onChatRoute = router.route.name === "chat";
   const hasPlan = guided.phase.kind === "since" || guided.phase.kind === "plan" || guided.phase.kind === "step" || guided.phase.kind === "end";
@@ -605,7 +637,7 @@ export default function App() {
                 onRescan={() => void scan.start()}
                 onSettings={() => router.navigate({ name: "settings" })}
               >
-                <Screen launchKey={launchKey} guided={guided} onResetMemory={() => { saveMemory(EMPTY_GUIDED_MEMORY); void adapters.daily.clear().catch(() => undefined); }} />
+                <Screen launchKey={launchKey} guided={guided} onResetMemory={() => { saveMemory(EMPTY_GUIDED_MEMORY); void adapters.daily.clear().catch(() => undefined); scan.clearBriefs(); void adapters.briefs.clear().catch(() => undefined); }} />
               </ScreenErrorBoundary>
             )}
           </div>
@@ -845,7 +877,13 @@ function SettingsRoute({ guided, onResetMemory }: { guided: GuidedController; on
       // Disconnect removes the chat home as AI off does (DESIGN-CHAT section 2).
       onDisconnect={async () => {
         const cleared = await connect.disconnect();
-        if (cleared) guided.chat.leaveChat();
+        if (cleared) {
+          guided.chat.leaveChat();
+          chatProcessOff(ports, settings.explainer);
+          // AI presence region: the readings go with the connection.
+          scan.clearBriefs();
+          void ports.briefs.clear().catch(() => undefined);
+        }
         return cleared;
       }}
       providerInfo={providerInfo}

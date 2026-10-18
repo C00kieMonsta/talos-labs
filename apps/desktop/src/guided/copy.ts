@@ -582,8 +582,8 @@ export const ACTIVITY = {
     headline: "Watch this closer for an hour",
     until: "I'll check every 15 minutes until {time}.",
     paused: "I'll start when the pause ends, then check every 15 minutes for an hour.",
-    // Reworded from the doc's "I already check every 15 minutes." (2.2) to pass the 1.6 counter.
-    already: "I already check that often.",
+    // The doc's "I already check every 15 minutes." scores 2.2 on the counter; this one names the interval and passes.
+    already: "I check every 15 minutes as it is.",
   },
   remind: {
     tomorrow: "OK. I'll bring this up tomorrow when you open me: {headline}.",
@@ -629,8 +629,10 @@ export const ACTIVITY = {
     limit_reached: "Your AI has hit its limit for now. I'll keep checking the usual way.",
     no_notify: "I'll say it next time you open me. I don't send reminders.",
     busy: "I'm in the middle of something. One moment.",
-    lookNotYet: "I can't look closer from here yet. I'll keep checking on my usual timer.",
-    closerNotYet: "I can't change how often I check from here yet. You can set it in Settings.",
+    no_item: "I can't look closer at that one from here. I'll keep checking the usual way.",
+    watch_off_closer: "The menu bar watch is off. Turn it on in Settings and I can watch closer.",
+    /** The watch port threw rather than answered: not a wait, the exchange ends and the chips stay. */
+    could_not_start: "I couldn't start that. Try again in a moment.",
   },
   /** The one way out a refusal may carry (section 3). */
   links: { settings: "Open Settings" },

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import type { BatchOutcome, BatchPlan, FixError, FixProgress, ScanReport, SystemState } from "@talos/core";
 import { DEV_MACHINE, HARDENED, MACOS_CATALOG, evaluate } from "@talos/core";
-import { fakeAdapters, fakeBatchPlan, fakeFixPort, fakeSystemState, noExplainer } from "../app/testing";
+import { fakeAdapters, fakeBatchPlan, fakeFixPort, fakeSystemState, fakeBriefDeps, noExplainer } from "../app/testing";
 import { useScan } from "./useScan";
 import type { ScanDeps } from "./useScan";
 
@@ -26,7 +26,7 @@ async function readyHook(options: { applyBatch?: ApplyBatch; plan?: BatchPlan; a
     ...(options.applyBatch === undefined ? {} : { applyBatch: vi.fn(options.applyBatch) as never }),
   });
   const adapters = fakeAdapters({ systemState, fixes });
-  const deps: ScanDeps = { adapters, engine, createExplainer: async () => noExplainer, toContext: () => ({ schemaVersion: 1, os: "macos", osVersion: "27", profile: { role: "individual", technical: "low", handlesClientData: false, laptopLeavesHome: true }, score: 0, counts: { pass: 0, fail: 0, review: 0, unknown: 0, not_applicable: 0 }, findings: [] }) };
+  const deps: ScanDeps = { adapters, engine, createExplainer: async () => noExplainer, ...fakeBriefDeps(), toContext: () => ({ schemaVersion: 1, os: "macos", osVersion: "27", profile: { role: "individual", technical: "low", handlesClientData: false, laptopLeavesHome: true }, score: 0, counts: { pass: 0, fail: 0, review: 0, unknown: 0, not_applicable: 0 }, findings: [] }) };
   const hook = renderHook(() => useScan(deps));
   await act(async () => {
     await hook.result.current.start();

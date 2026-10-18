@@ -54,14 +54,18 @@ export interface ChatTranscriptProps {
   readonly logRef: RefObject<HTMLDivElement | null>;
   /** Registers each headline so the screen can move focus to the newest one. */
   readonly headlineRef: (id: string, el: HTMLHeadingElement | null) => void;
+  /** A transcript restored after a detour: its cards were seen already and do not fade in again. */
+  readonly restored?: boolean;
+  /** The judge's short badge for a round's grey lines (AI_BADGES_SHORT), null with AI off or no provider. */
+  readonly badge?: string | null;
 }
 
 /** div.chat: a region, not a log; nothing inside it is live. Exchanges in order with a time divider after a ten-minute gap. */
-export function ChatTranscript({ messages, handlers, extras, logRef, headlineRef }: ChatTranscriptProps) {
+export function ChatTranscript({ messages, handlers, extras, logRef, headlineRef, restored = false, badge = null }: ChatTranscriptProps) {
   const exchanges = exchangesOf(messages);
   let lastAt: number | null = null;
   return (
-    <div ref={logRef} className="chat" role="region" aria-label={CHAT.conversation}>
+    <div ref={logRef} className="chat" role="region" aria-label={CHAT.conversation} data-restored={restored ? "true" : undefined}>
       <div className="chat-inner">
       {exchanges.map((exchange) => {
         const first = exchange.messages[0]!;
@@ -74,7 +78,8 @@ export function ChatTranscript({ messages, handlers, extras, logRef, headlineRef
               {exchange.messages.map((m) => {
                 switch (m.kind) {
                   case "app":
-                    return <ChatApp key={m.id} message={m} headlineRef={(el) => headlineRef(m.id, el)} onPromoteStep={handlers.promoteStep} />;
+                    // A round's rows are keyed by its roundId, a card's by the card id.
+                    return <ChatApp key={m.id} message={m} headlineRef={(el) => headlineRef(m.id, el)} onPromoteStep={handlers.promoteStep} activity={m.round === null ? [] : (extras[m.round.roundId] ?? [])} badge={badge} />;
                   case "person":
                     return <ChatPerson key={m.id} message={m} onResend={handlers.send} />;
                   case "model":

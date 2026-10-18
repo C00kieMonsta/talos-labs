@@ -1,7 +1,7 @@
-import { ANSWER_JSON_SCHEMA, CHAT_JSON_SCHEMA, EXPLANATION_JSON_SCHEMA, MACOS_CATALOG, PRIORITISATION_JSON_SCHEMA, buildChatInstructions, buildExplainerSystemPrompt, chatTurns } from "@talos/core";
+import { ANSWER_JSON_SCHEMA, CHAT_JSON_SCHEMA, CHECKUP_JSON_SCHEMA, EXPLANATION_JSON_SCHEMA, MACOS_CATALOG, PRIORITISATION_JSON_SCHEMA, buildChatInstructions, buildCheckupInstructions, chatTurns, checkupTurns, buildExplainerSystemPrompt } from "@talos/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_OLLAMA_MODEL, OLLAMA_CHAT_URL, OllamaExplainerAdapter } from "./ollama-explainer";
-import { TEST_CHAT_CALL, TEST_CONTEXT, TEST_REPORT, VALID_ANSWER, VALID_CHAT, VALID_EXPLANATION, VALID_PRIORITISATION } from "./test-fixtures";
+import { TEST_CHAT_CALL, TEST_CHECKUP_INPUT, TEST_CONTEXT, TEST_REPORT, VALID_ANSWER, VALID_CHAT, VALID_CHECKUP, VALID_EXPLANATION, VALID_PRIORITISATION } from "./test-fixtures";
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -130,6 +130,22 @@ describe("OllamaExplainerAdapter chat", () => {
     expect(partials).toEqual([{ ...VALID_CHAT, locked: [] }]);
     fetchMock.mockResolvedValueOnce(reply({ ...VALID_CHAT, reply: "Done. I have turned your firewall on." }));
     expect(await adapter().chat(TEST_CHAT_CALL)).toEqual({ ok: false, reason: "rejected_output" });
+  });
+});
+
+describe("OllamaExplainerAdapter checkup", () => {
+  it("sends the checkup instructions as the system message with the checkup schema as format, and one partial", async () => {
+    fetchMock.mockResolvedValueOnce(reply(VALID_CHECKUP));
+    const partials: unknown[] = [];
+    const result = await adapter().checkup(TEST_CHECKUP_INPUT, { onPartial: (p) => partials.push(p) });
+    expect(result).toEqual({ ok: true, value: VALID_CHECKUP });
+    const body = sentBody();
+    expect(body.format).toEqual(CHECKUP_JSON_SCHEMA);
+    expect(body.messages[0]).toEqual({ role: "system", content: buildCheckupInstructions(MACOS_CATALOG) });
+    expect(body.messages.slice(1)).toEqual(checkupTurns(TEST_CHECKUP_INPUT));
+    expect(partials).toEqual([VALID_CHECKUP]);
+    fetchMock.mockResolvedValueOnce(reply({ summary: "Done. I have turned your firewall on.", stepLines: [] }));
+    expect(await adapter().checkup(TEST_CHECKUP_INPUT)).toEqual({ ok: false, reason: "rejected_output" });
   });
 });
 

@@ -26,14 +26,17 @@ import { bindDailyPort, withDailyScore } from "../daily/record";
 import type { ExplainerProvider, ExplainerSettings } from "../settings";
 import type { Adapters } from "./index";
 import { DemoAiConnect, type DemoConnectOutcome } from "./demo-ai-connect";
+import { DemoBriefStore } from "./demo-brief-store";
 import { DEFAULT_DAILY_DEMO, DemoDaily, type DailyDemoFlags } from "./demo-daily";
 import { DemoAppleExplainer, DemoExplainer } from "./demo-explainer";
-import type { DemoChatOptions } from "./demo-explainer";
+import type { DemoBriefOptions, DemoChatOptions } from "./demo-explainer";
 import { DemoFixPort, type DemoBatchOutcome, type DemoFixOutcome } from "./demo-fix";
 import { DemoProviderExplainer } from "./demo-provider-explainer";
 import { DemoWatch } from "./demo-watch";
 import { cancelled, recordDemoCall, wait } from "./demo-shared";
 import { NoExplainer } from "./no-explainer";
+import { DemoWriteUp } from "./writeup";
+import type { WriteUpSaveOutcome } from "./writeup";
 
 export { DemoAiConnect, DEFAULT_CONNECT_DELAY_MS, DEMO_CONNECT_OUTCOMES, type DemoConnectOutcome } from "./demo-ai-connect";
 export { DemoAppleExplainer, DemoExplainer, DEMO_WORD_CHUNK_MS } from "./demo-explainer";
@@ -41,6 +44,7 @@ export { DemoProviderExplainer } from "./demo-provider-explainer";
 export { DemoFixPort, DEMO_BATCH_OUTCOMES, DEMO_FIX_OUTCOMES, type DemoBatchOutcome, type DemoFixOutcome } from "./demo-fix";
 export { recordDemoCall } from "./demo-shared";
 export { DemoWatch, DEFAULT_WATCH_DELAY_MS, DEMO_WATCH_PLAN_TTL_MS } from "./demo-watch";
+export { DemoWriteUp, WRITEUP_SAVE_OUTCOMES, type WriteUpSaveOutcome } from "./writeup";
 
 /**
  * Fixture-backed adapters so the web build runs in a plain browser for QA.
@@ -100,6 +104,11 @@ export interface DemoOptions {
   readonly chat?: DemoChatOptions;
   /* DAILY region: the seeded history and the pinned day (DESIGN-DAILY section 5, "Demo"). */
   readonly dailyDemo?: DailyDemoFlags;
+  /* AGENT part B, chat side: ?writeup_save= scripts the save panel's answer; absent reads as saved. */
+  readonly writeUpSave?: WriteUpSaveOutcome;
+  /* AI presence region: ?brief= and ?daily_fail= script the checkup task; ?daily_reading=1 seeds the daily slot (DESIGN-AI-PRESENCE "As built", DESIGN-DAILY section 5). */
+  readonly brief?: DemoBriefOptions;
+  readonly dailyReading?: boolean;
 }
 
 /** No ?watch= params: the same as DEFAULT_WATCH_DEMO in demo-boot.ts, kept here so demo.ts imports no value from it. */
@@ -299,11 +308,12 @@ export function createDemoAdapters(options: DemoOptions): Adapters {
     readyAfterMs: options.aiReadyMs ?? null,
     failure,
     chat: options.chat,
+    brief: options.brief,
   });
   const aiConnect = new DemoAiConnect(options);
   const providers: Record<"chatgpt" | "claude_plan", DemoProviderExplainer> = {
-    chatgpt: new DemoProviderExplainer("chatgpt", { catalog: MACOS_CATALOG, connect: aiConnect, failure, chat: options.chat }),
-    claude_plan: new DemoProviderExplainer("claude_plan", { catalog: MACOS_CATALOG, connect: aiConnect, failure, chat: options.chat }),
+    chatgpt: new DemoProviderExplainer("chatgpt", { catalog: MACOS_CATALOG, connect: aiConnect, failure, chat: options.chat, brief: options.brief }),
+    claude_plan: new DemoProviderExplainer("claude_plan", { catalog: MACOS_CATALOG, connect: aiConnect, failure, chat: options.chat, brief: options.brief }),
   };
   /* DAILY region: the in-memory history, bound for landed() and decorating saveLast as the Tauri adapters do. */
   const daily = new DemoDaily(options.dailyDemo ?? DEFAULT_DAILY_DEMO);
@@ -332,11 +342,14 @@ export function createDemoAdapters(options: DemoOptions): Adapters {
           return providers[settings.provider];
         case "claude":
         case "ollama":
-          return new DemoExplainer(settings.provider, MACOS_CATALOG, failure, DEMO_EXPLAIN_DELAY_MS, options.chat);
+          return new DemoExplainer(settings.provider, MACOS_CATALOG, failure, DEMO_EXPLAIN_DELAY_MS, options.chat, options.brief);
       }
     },
     aiConnect,
     watch: new DemoWatch(options.watchDemo ?? NO_WATCH_DEMO, options.fixDelayMs ?? DEFAULT_FIX_DELAY_MS),
     daily,
+    writeUp: new DemoWriteUp(options.writeUpSave ?? "saved"),
+    /* AI presence region: in memory; the seeded daily slot names the URL's provider. */
+    briefs: new DemoBriefStore({ dailyReading: options.dailyReading === true, provider: options.provider ?? "chatgpt" }),
   };
 }

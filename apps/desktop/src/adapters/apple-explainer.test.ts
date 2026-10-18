@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEV_MACHINE, MACOS_CATALOG, buildOnDeviceChatInstructions, buildOnDevicePrompt, evaluate, toExplainerContext } from "@talos/core";
-import type { ChatResult, Explanation } from "@talos/core";
+import { DEV_MACHINE, MACOS_CATALOG, buildOnDeviceChatInstructions, buildOnDeviceCheckupInstructions, buildOnDevicePrompt, evaluate, toExplainerContext } from "@talos/core";
+import type { ChatResult, CheckupInput, Explanation } from "@talos/core";
 import { DEFAULT_SETTINGS } from "../settings";
 import { AppleExplainerAdapter, mapAiError, snapshotHasCommandText } from "./apple-explainer";
 import type { StreamEvent } from "./apple-explainer";
@@ -71,6 +71,43 @@ describe("AppleExplainerAdapter chat", () => {
     expect(await b.adapter.chat(call, { onPartial: (p) => partials.push(p) })).toEqual({ ok: false, reason: "rejected_output" });
     expect(b.invoke).toHaveBeenCalledWith("ai_cancel", { id: b.ids[0] });
     expect(partials).toEqual([]);
+  });
+});
+
+describe("AppleExplainerAdapter checkup", () => {
+  /** The plan moment on the dev machine's report: two step ids, a first launch. */
+  const input: CheckupInput = { moment: "plan", context, stepRuleIds: ["TL-MAC-001", "TL-MAC-002"], fixedRuleIds: [], nextRuleId: null, previous: null };
+  const SUMMARY = "Your Mac goes out with you and its disk is not locked. The firewall is the quick one and the app puts it first.";
+
+  it("sends the wire task checkup with the checkup instructions and prompt; a done { summary } with no stepLines validates to an empty list", async () => {
+    const b = bus((_id, emit) => emit({ kind: "done", json: { summary: SUMMARY } }));
+    const partials: unknown[] = [];
+    expect(await b.adapter.checkup(input, { onPartial: (p) => partials.push(p) })).toEqual({ ok: true, value: { summary: SUMMARY, stepLines: [] } });
+    expect(partials).toEqual([]);
+    const request = (b.invoke.mock.calls.find((c) => c[0] === "ai_generate")?.[1] as { request: Record<string, unknown> }).request;
+    expect(request["task"]).toBe("checkup");
+    expect(request["instructions"]).toBe(buildOnDeviceCheckupInstructions());
+    const built = buildOnDevicePrompt("checkup", context, MACOS_CATALOG, { checkup: { moment: "plan", stepRuleIds: input.stepRuleIds, fixedRuleIds: [], nextRuleId: null, previous: null } });
+    expect(request["prompt"]).toBe(built.text);
+    expect(String(request["prompt"]).length).toBeLessThan(7000);
+    expect(String(request["prompt"])).toContain('"task":"checkup","moment":"plan"');
+    expect(String(request["prompt"])).toContain('"names":[{"ruleId":"TL-MAC-001"');
+  });
+
+  it("the daily moment carries day in the prompt and its rules drop a summary with a weekday; a fenced summary is rejected", async () => {
+    const day = { score: 38, previousScore: null, fixed: 0, appeared: 1, unreadable: 0, cycles: 0, changes: 0, worst: "calm" as const, calmStreak: 0, trend7: [null, null, null, null, null, null, 38] };
+    const daily: CheckupInput = { ...input, moment: "daily", stepRuleIds: [], day };
+    const weekday = bus((_id, emit) => emit({ kind: "done", json: { summary: "Thursday was the day something new showed up." } }));
+    expect(await weekday.adapter.checkup(daily)).toEqual({ ok: false, reason: "rejected_output" });
+    const request = (weekday.invoke.mock.calls.find((c) => c[0] === "ai_generate")?.[1] as { request: Record<string, unknown> }).request;
+    expect(String(request["prompt"])).toContain('"moment":"daily"');
+    expect(String(request["prompt"])).toContain('"day":{"score":38');
+    const fenced = bus((_id, emit) => emit({ kind: "done", json: { summary: "Run this:\n```\nls\n```" } }));
+    expect(await fenced.adapter.checkup(input)).toEqual({ ok: false, reason: "rejected_output" });
+    const busy = bus(() => {
+      throw "busy";
+    });
+    expect(await busy.adapter.checkup(input)).toEqual({ ok: false, reason: "busy" });
   });
 });
 

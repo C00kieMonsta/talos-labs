@@ -2,6 +2,7 @@ import type { Capabilities, ChatOutcome, FixError, GuidedMemory, GuidedPlan, Gui
 import type { Gate } from "../app/gate";
 import type { ScanError } from "../scan/machine";
 import type { PermissionCardState, PermissionKind } from "../scan/useCapabilityPoll";
+import type { ChatStore } from "../chat/store";
 import type { AppSettings } from "../settings";
 
 export type GuidedPhase =
@@ -154,6 +155,8 @@ export interface ChatBridge {
   toChat(): void;
   /** "Check again" from the chat: a fresh check-up; landed() decides the home again. */
   rescan(): void;
+  /** The chat's transcript across Details, Step by step and the expert screens, keyed by plan.reportId; a new report starts empty. */
+  readonly transcript: ChatStore;
 }
 
 export interface GuidedDeps {

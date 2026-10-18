@@ -20,6 +20,8 @@ import { ChatGptExplainerAdapter } from "./chatgpt-explainer";
 import { ClaudeExplainerAdapter } from "./claude-explainer";
 import { ClaudePlanExplainerAdapter } from "./claude-plan-explainer";
 import type { ReportSource } from "./explainer-shared";
+import type { BriefStore } from "./brief-store";
+import { FileBriefStore } from "./file-brief-store";
 import { FileReportStore } from "./file-report-store";
 import { KeychainSecretStore } from "./keychain-secret-store";
 import { LicenseAdapter } from "./license";
@@ -32,6 +34,8 @@ import { TauriAiConnect } from "./tauri-ai-connect";
 import { TauriDailyAdapter } from "./tauri-daily";
 import { TauriSystemStateAdapter } from "./tauri-system-state";
 import { TauriWatchAdapter } from "./tauri-watch";
+import { TauriWriteUp } from "./writeup";
+import type { WriteUpPort } from "./writeup";
 
 export { AppleExplainerAdapter } from "./apple-explainer";
 export { ChatGptExplainerAdapter, CHATGPT_RESPONSES_URL } from "./chatgpt-explainer";
@@ -42,6 +46,8 @@ export { NoApiKeyExplainer, NoExplainer } from "./no-explainer";
 export { NotOfferedConnect } from "./ai-connect";
 export { TauriAiConnect } from "./tauri-ai-connect";
 export { FileReportStore } from "./file-report-store";
+export { FileBriefStore } from "./file-brief-store";
+export { parseStoredBrief, type BriefStore, type StoredBrief, type StoredPlanBrief, type StoredDailyBrief } from "./brief-store";
 export { KeychainSecretStore } from "./keychain-secret-store";
 export { LicenseAdapter } from "./license";
 export { openSettingsPane } from "./settings-pane";
@@ -49,6 +55,7 @@ export { TauriFixAdapter, appRestart } from "./tauri-fix";
 export { ScanError, TauriSystemStateAdapter, type ScanErrorKind } from "./tauri-system-state";
 export { TauriWatchAdapter, FORBIDDEN_WINDOW, type TauriWatchOptions, type WatchListenFn } from "./tauri-watch";
 export { TauriDailyAdapter } from "./tauri-daily";
+export { DemoWriteUp, TauriWriteUp, WRITEUP_SAVE_OUTCOMES, type WriteUpPort, type WriteUpSaveOutcome } from "./writeup";
 export type { ReportSource } from "./explainer-shared";
 
 export interface Adapters {
@@ -68,6 +75,10 @@ export interface Adapters {
   watch: WatchPort;
   /** daily.json: one row of counts per local day; Rust stamps the date (DESIGN-DAILY section 5). */
   daily: DailyPort;
+  /** "Save as a file…" on the write-up card: authored text in, a word out (DESIGN-AGENT 2g). */
+  writeUp: WriteUpPort;
+  /** last-brief.json: the plan reading and the day's paragraph, validated text only (DESIGN-AI-PRESENCE section 3). */
+  briefs: BriefStore;
 }
 
 export interface ExplainerDeps {
@@ -118,5 +129,7 @@ export function createAdapters(): Adapters {
     aiConnect: new TauriAiConnect(),
     watch: new TauriWatchAdapter(),
     daily,
+    writeUp: new TauriWriteUp(),
+    briefs: new FileBriefStore(),
   };
 }

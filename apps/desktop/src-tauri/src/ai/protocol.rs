@@ -16,6 +16,8 @@ pub enum Task {
     Watch,
     /// The chat task: Claude Code only. The helper has no chat case, so the engine refuses it.
     Chat,
+    /// The checkup task: the plan, end and daily readings; the helper answers { summary } with no partials.
+    Checkup,
 }
 
 /// A request written to the helper's stdin.

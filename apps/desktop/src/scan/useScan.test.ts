@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import type { CollectOptions, CollectSectionOptions, Explanation, ScanReport, SystemState } from "@talos/core";
+import type { AiAvailability, Checkup, CheckupInput, CollectOptions, CollectSectionOptions, ExplainOptions, ExplainerPort, ExplainerResult, Explanation, ScanReport, SystemState } from "@talos/core";
 import { DEV_MACHINE, HARDENED, MACOS_CATALOG, SECTION_KEYS, evaluate } from "@talos/core";
 import { RECHECK_TIMEOUT_NOTICE, SCAN_BUDGET_MS, SCAN_CANCELLED_NOTICE, classifyScanError, useScan } from "./useScan";
 import type { ScanDeps } from "./useScan";
-import { fakeAdapters, fakeSystemState, noExplainer } from "../app/testing";
+import { fakeAdapters, fakeBriefDeps, fakeBriefStore, fakeSystemState, noExplainer } from "../app/testing";
+import type { StoredBrief } from "../adapters/brief-store";
+import { EMPTY_BRIEF } from "./machine";
 
 afterEach(cleanup);
 
@@ -34,6 +36,7 @@ function deps(adaptersOverride: Partial<ReturnType<typeof fakeAdapters>> = {}): 
     adapters,
     engine: fakeEngine,
     createExplainer: async () => noExplainer,
+    ...fakeBriefDeps(),
     toContext: () => ({
       schemaVersion: 1,
       os: "macos",
@@ -404,5 +407,333 @@ describe("useScan", () => {
     expect(classifyScanError("collector timed out", false, false)).toBe("timeout");
     expect(classifyScanError(new Error("SystemState schema mismatch at sections.ssh"), false, false)).toBe("schema_mismatch");
     expect(classifyScanError("segfault", false, false)).toBe("collector_crashed");
+  });
+});
+
+/* AI presence region (DESIGN-AI-PRESENCE section 7, "Desktop hooks"; DESIGN-DAILY section 8): the brief primitive. */
+describe("useScan: the brief", () => {
+  const CHECKUP: Checkup = { summary: "Your Mac goes out with you.", stepLines: [] };
+  const OK: ExplainerResult<Checkup> = { ok: true, value: CHECKUP };
+  const PLAN_KEY = "0.1.0|individual|low|false|true|80||first";
+  const stored = (over: Partial<StoredBrief> = {}): StoredBrief => ({ version: 1, plan: { planKey: PLAN_KEY, provider: "chatgpt", summary: CHECKUP.summary, stepLines: [], writtenAt: "2026-10-18T09:00:00.000Z" }, daily: null, ...over });
+
+  /** A checkup that answers when the test says so, recording its signal. */
+  function held() {
+    const calls: { input: CheckupInput; signal: AbortSignal | undefined; resolve(result: ExplainerResult<Checkup>): void }[] = [];
+    const checkup = vi.fn((input: CheckupInput, options?: ExplainOptions<Checkup>) => new Promise<ExplainerResult<Checkup>>((resolve) => calls.push({ input, signal: options?.signal as AbortSignal | undefined, resolve })));
+    return { checkup, calls };
+  }
+
+  function harness(over: { stored?: StoredBrief | null; availability?: AiAvailability | null; probe?: AiAvailability; checkup?: ExplainerPort["checkup"]; explain?: ExplainerPort["explain"]; provider?: "chatgpt" | null; briefs?: ScanDeps["briefs"] } = {}) {
+    const store = fakeBriefStore(over.stored ?? null);
+    const probe = vi.fn(async () => over.probe ?? ("available" as const));
+    const report = vi.fn();
+    const checkup = over.checkup ?? vi.fn(async () => OK);
+    const port: ExplainerPort = { ...noExplainer, id: "chatgpt", availability: async () => "available", checkup, ...(over.explain === undefined ? {} : { explain: over.explain }) };
+    const d: ScanDeps = { ...deps(), createExplainer: async () => port, briefs: over.briefs ?? store, ai: { availability: over.availability === undefined ? null : over.availability, probe, report }, provider: () => (over.provider === undefined ? "chatgpt" : over.provider) };
+    const hook = renderHook(() => useScan(d));
+    const land = async () => {
+      await act(async () => {
+        await hook.result.current.start();
+        await hook.result.current.present();
+      });
+    };
+    const input = (moment: CheckupInput["moment"], extra: Partial<CheckupInput> = {}): CheckupInput => ({ moment, context: d.toContext(fakeEngine(DEV_MACHINE)), stepRuleIds: [], fixedRuleIds: [], nextRuleId: null, previous: null, ...extra });
+    const brief = () => (hook.result.current.scan.kind === "ready" ? hook.result.current.scan.brief : EMPTY_BRIEF);
+    return { hook, d, store, probe, report, checkup, land, input, brief };
+  }
+
+  it("a cold launch probes once, then requests the plan brief once under a double call, writes the slot and the file", async () => {
+    const h = harness();
+    await h.land();
+    await act(async () => {
+      void h.hook.result.current.loadBriefs(PLAN_KEY, []);
+      void h.hook.result.current.brief("plan", h.input("plan"), PLAN_KEY);
+      await h.hook.result.current.brief("plan", h.input("plan"), PLAN_KEY);
+    });
+    await waitFor(() => expect(h.brief().plan?.kind).toBe("ready"));
+    expect(h.probe).toHaveBeenCalledTimes(1);
+    expect(h.checkup).toHaveBeenCalledTimes(1);
+    expect(h.brief().plan).toMatchObject({ key: PLAN_KEY, value: CHECKUP, provider: "chatgpt", fromFile: false });
+    expect(h.brief().calls).toEqual({ plan: 1, end: 0, daily: 0 });
+    await waitFor(() => expect(h.store.save).toHaveBeenCalledTimes(1));
+    expect(h.store.stored?.plan).toMatchObject({ planKey: PLAN_KEY, provider: "chatgpt", summary: CHECKUP.summary, stepLines: [] });
+  });
+
+  it("a probe answering not_connected, AI off, or a scan that is not ready makes no call", async () => {
+    const cold = harness({ probe: "not_connected" });
+    await cold.land();
+    await act(async () => cold.hook.result.current.brief("plan", cold.input("plan"), PLAN_KEY));
+    expect(cold.checkup).not.toHaveBeenCalled();
+    expect(cold.brief().plan).toBeNull();
+    const off = harness({ provider: null });
+    await off.land();
+    await act(async () => off.hook.result.current.brief("plan", off.input("plan"), PLAN_KEY));
+    expect(off.checkup).not.toHaveBeenCalled();
+    const idle = harness();
+    await act(async () => idle.hook.result.current.brief("plan", idle.input("plan"), PLAN_KEY));
+    expect(idle.checkup).not.toHaveBeenCalled();
+  });
+
+  it("a file with the matching key and provider makes no call; a mismatched, another provider's or an edited file is dropped and a call is made", async () => {
+    const match = harness({ stored: stored(), availability: "available" });
+    await match.land();
+    await act(async () => {
+      await match.hook.result.current.loadBriefs(PLAN_KEY, []);
+      await match.hook.result.current.brief("plan", match.input("plan"), PLAN_KEY);
+    });
+    expect(match.checkup).not.toHaveBeenCalled();
+    expect(match.brief().plan).toMatchObject({ key: PLAN_KEY, kind: "ready", fromFile: true, value: CHECKUP });
+    expect(match.brief().calls.plan).toBe(0);
+    for (const file of [stored({ plan: { ...stored().plan!, planKey: "other" } }), stored({ plan: { ...stored().plan!, provider: "claude_plan" } }), stored({ plan: { ...stored().plan!, summary: "Run this:\n```\nsudo rm\n```" } })]) {
+      const h = harness({ stored: file, availability: "available" });
+      await h.land();
+      await act(async () => {
+        await h.hook.result.current.loadBriefs(PLAN_KEY, []);
+        await h.hook.result.current.brief("plan", h.input("plan"), PLAN_KEY);
+      });
+      expect(h.checkup).toHaveBeenCalledTimes(1);
+      expect(h.brief().plan).toMatchObject({ kind: "ready", fromFile: false });
+    }
+  });
+
+  it("the file's daily slot is served for today and a null summary reads as a failed day, so no daily call follows", async () => {
+    const today = new Date();
+    const dayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    const served = harness({ stored: stored({ plan: null, daily: { dayKey, provider: "chatgpt", summary: "Nothing new showed up today.", writtenAt: "2026-10-18T09:00:00.000Z" } }), availability: "available" });
+    await served.land();
+    await act(async () => served.hook.result.current.loadBriefs(PLAN_KEY, []));
+    expect(served.brief().daily).toMatchObject({ key: dayKey, kind: "ready", fromFile: true });
+    await act(async () => served.hook.result.current.brief("daily", served.input("daily"), dayKey));
+    expect(served.checkup).not.toHaveBeenCalled();
+    const failed = harness({ stored: stored({ plan: null, daily: { dayKey, provider: "chatgpt", summary: null, writtenAt: "2026-10-18T09:00:00.000Z" } }), availability: "available" });
+    await failed.land();
+    await act(async () => failed.hook.result.current.loadBriefs(PLAN_KEY, []));
+    expect(failed.brief().daily?.kind).toBe("failed");
+    await act(async () => failed.hook.result.current.brief("daily", failed.input("daily"), dayKey));
+    expect(failed.checkup).not.toHaveBeenCalled();
+  });
+
+  it("the fifth app-started call is refused, and the ceiling resets per landed plan, not per fix", async () => {
+    const h = harness({ availability: "available" });
+    await h.land();
+    for (const [moment, key] of [["plan", "p"], ["daily", "d"], ["end", "e1"], ["end", "e2"], ["end", "e3"]] as const) await act(async () => h.hook.result.current.brief(moment, h.input(moment), key));
+    expect(h.checkup).toHaveBeenCalledTimes(4);
+    expect(h.brief().calls).toEqual({ plan: 1, end: 2, daily: 1 });
+    expect(h.brief().end?.key).toBe("e2");
+    await h.land();
+    expect(h.brief()).toEqual(EMPTY_BRIEF);
+    await act(async () => h.hook.result.current.brief("plan", h.input("plan"), "p2"));
+    expect(h.checkup).toHaveBeenCalledTimes(5);
+  });
+
+  it("a brief that lands after a new landing is discarded and writes nothing", async () => {
+    const port = held();
+    const h = harness({ availability: "available", checkup: port.checkup });
+    await h.land();
+    let pending: Promise<void> = Promise.resolve();
+    await act(async () => {
+      pending = h.hook.result.current.brief("plan", h.input("plan"), PLAN_KEY);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(port.calls).toHaveLength(1));
+    expect(h.brief().plan?.kind).toBe("writing");
+    await h.land();
+    await act(async () => {
+      port.calls[0]!.resolve(OK);
+      await pending;
+    });
+    expect(h.brief()).toEqual(EMPTY_BRIEF);
+    expect(h.store.save).not.toHaveBeenCalled();
+  });
+
+  it("a person's explain aborts a running brief and starts only after its promise settled; no brief starts while the explain runs", async () => {
+    const port = held();
+    const order: string[] = [];
+    let releaseExplain: () => void = () => undefined;
+    const explain = vi.fn(async () => {
+      order.push("explain");
+      await new Promise<void>((resolve) => (releaseExplain = resolve));
+      return { ok: true as const, value: { ruleId: "TL-MAC-001" as const, whyItMattersForYou: "why", whatCouldHappen: "what", urgency: "today" as const } };
+    });
+    const h = harness({ availability: "available", checkup: port.checkup, explain });
+    await h.land();
+    let briefDone: Promise<void> = Promise.resolve();
+    await act(async () => {
+      briefDone = h.hook.result.current.brief("plan", h.input("plan"), PLAN_KEY);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(port.calls).toHaveLength(1));
+    const call = port.calls[0]!;
+    call.signal?.addEventListener("abort", () => {
+      order.push("aborted");
+      setTimeout(() => {
+        order.push("brief settled");
+        call.resolve({ ok: false, reason: "cancelled" });
+      }, 0);
+    });
+    let explainDone: Promise<void> = Promise.resolve();
+    await act(async () => {
+      explainDone = h.hook.result.current.explain("TL-MAC-001");
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(order).toEqual(["aborted", "brief settled", "explain"]));
+    await briefDone;
+    expect(h.brief().plan).toMatchObject({ kind: "failed", reason: "cancelled" });
+    // The explain still runs: a brief asked for now is refused.
+    await act(async () => h.hook.result.current.brief("end", h.input("end"), "e1"));
+    expect(port.calls).toHaveLength(1);
+    expect(h.brief().end).toBeNull();
+    await act(async () => {
+      releaseExplain();
+      await explainDone;
+    });
+  });
+
+  it("the daily call asked while the plan brief writes queues behind it, is never answered busy, and a second ask is refused by key", async () => {
+    const port = held();
+    const h = harness({ availability: "available", checkup: port.checkup });
+    await h.land();
+    let planDone: Promise<void> = Promise.resolve();
+    let dailyDone: Promise<void> = Promise.resolve();
+    await act(async () => {
+      planDone = h.hook.result.current.brief("plan", h.input("plan"), PLAN_KEY);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(port.calls).toHaveLength(1));
+    await act(async () => {
+      dailyDone = h.hook.result.current.brief("daily", h.input("daily"), "2026-10-18");
+      await Promise.resolve();
+    });
+    expect(port.calls).toHaveLength(1);
+    expect(h.brief().daily).toBeNull();
+    await act(async () => {
+      port.calls[0]!.resolve(OK);
+      await planDone;
+    });
+    await waitFor(() => expect(port.calls).toHaveLength(2));
+    expect(port.calls[1]!.input.moment).toBe("daily");
+    expect(h.brief().daily?.kind).toBe("writing");
+    // The hook asks again when the plan slot settles: the slot already holds the key, so no third call.
+    await act(async () => h.hook.result.current.brief("daily", h.input("daily"), "2026-10-18"));
+    expect(port.calls).toHaveLength(2);
+    await act(async () => {
+      port.calls[1]!.resolve(OK);
+      await dailyDone;
+    });
+    expect(h.brief().daily?.kind).toBe("ready");
+    expect(h.brief().calls).toEqual({ plan: 1, end: 0, daily: 1 });
+  });
+
+  it("an end brief asked while the plan brief writes starts after the plan resolves, under one rule with the daily call", async () => {
+    const port = held();
+    const h = harness({ availability: "available", checkup: port.checkup });
+    await h.land();
+    let planDone: Promise<void> = Promise.resolve();
+    let endDone: Promise<void> = Promise.resolve();
+    await act(async () => {
+      planDone = h.hook.result.current.brief("plan", h.input("plan"), PLAN_KEY);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(port.calls).toHaveLength(1));
+    await act(async () => {
+      endDone = h.hook.result.current.brief("end", h.input("end"), "e1");
+      await Promise.resolve();
+    });
+    expect(port.calls).toHaveLength(1);
+    expect(h.brief().end).toBeNull();
+    await act(async () => {
+      port.calls[0]!.resolve(OK);
+      await planDone;
+    });
+    await waitFor(() => expect(port.calls).toHaveLength(2));
+    expect(port.calls[1]!.input.moment).toBe("end");
+    await act(async () => {
+      port.calls[1]!.resolve(OK);
+      await endDone;
+    });
+    expect(h.brief().plan?.kind).toBe("ready");
+    expect(h.brief().end?.kind).toBe("ready");
+    expect(h.brief().calls).toEqual({ plan: 1, end: 1, daily: 0 });
+  });
+
+  it("a store whose load was refused makes no daily call on that landing, even when asked before the load settled", async () => {
+    const store = fakeBriefStore();
+    const refusing = Object.assign(store, { persists: true, load: vi.fn(async () => {
+      refusing.persists = false;
+      throw new Error("brief_load is not a command");
+    }) });
+    const h = harness({ availability: "available", briefs: refusing });
+    await h.land();
+    await act(async () => {
+      void h.hook.result.current.loadBriefs(PLAN_KEY, []);
+      await h.hook.result.current.brief("daily", h.input("daily"), "2026-10-18");
+    });
+    expect(h.checkup).not.toHaveBeenCalled();
+    expect(h.brief().daily).toBeNull();
+    expect(h.brief().calls).toEqual({ plan: 0, end: 0, daily: 0 });
+  });
+
+  it("limit_reached, needs_sign_in and provider_unavailable reach ai.report; a timeout does not", async () => {
+    const reasons: ExplainerResult<Checkup>["ok"][] = [];
+    void reasons;
+    let answer: ExplainerResult<Checkup> = { ok: false, reason: "limit_reached" };
+    const h = harness({ availability: "available", checkup: vi.fn(async () => answer) });
+    await h.land();
+    await act(async () => h.hook.result.current.brief("plan", h.input("plan"), "p"));
+    expect(h.report).toHaveBeenCalledWith({ state: "limit_reached", until: null });
+    expect(h.brief().plan).toMatchObject({ kind: "failed", reason: "limit_reached" });
+    answer = { ok: false, reason: "timeout" };
+    await act(async () => h.hook.result.current.brief("end", h.input("end"), "e"));
+    expect(h.report).toHaveBeenCalledTimes(1);
+    expect(h.brief().end?.reason).toBe("timeout");
+  });
+
+  it("a daily failure writes the day with summary null; a cancelled daily does not", async () => {
+    const h = harness({ availability: "available", checkup: vi.fn(async () => ({ ok: false as const, reason: "timeout" as const })) });
+    await h.land();
+    await act(async () => h.hook.result.current.brief("daily", h.input("daily"), "2026-10-18"));
+    await waitFor(() => expect(h.store.save).toHaveBeenCalledTimes(1));
+    expect(h.store.stored?.daily).toMatchObject({ dayKey: "2026-10-18", provider: "chatgpt", summary: null });
+    const port = held();
+    const cancelled = harness({ availability: "available", checkup: port.checkup });
+    await cancelled.land();
+    let done: Promise<void> = Promise.resolve();
+    await act(async () => {
+      done = cancelled.hook.result.current.brief("daily", cancelled.input("daily"), "2026-10-18");
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(port.calls).toHaveLength(1));
+    port.calls[0]!.signal?.addEventListener("abort", () => port.calls[0]!.resolve({ ok: false, reason: "cancelled" }));
+    await act(async () => {
+      await cancelled.hook.result.current.withPersonRequest(async () => undefined);
+      await done;
+    });
+    expect(cancelled.brief().daily).toMatchObject({ kind: "failed", reason: "cancelled" });
+    expect(cancelled.store.save).not.toHaveBeenCalled();
+  });
+
+  it("clearBriefs stops the running brief and empties the slots, and the call counter keeps the landed plan's budget", async () => {
+    const port = held();
+    const h = harness({ availability: "available", checkup: port.checkup });
+    await h.land();
+    let done: Promise<void> = Promise.resolve();
+    await act(async () => {
+      done = h.hook.result.current.brief("plan", h.input("plan"), PLAN_KEY);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(port.calls).toHaveLength(1));
+    act(() => h.hook.result.current.clearBriefs());
+    expect(port.calls[0]!.signal?.aborted).toBe(true);
+    const spent = { ...EMPTY_BRIEF, calls: { plan: 1, end: 0, daily: 0 } };
+    expect(h.brief()).toEqual(spent);
+    await act(async () => {
+      port.calls[0]!.resolve({ ok: false, reason: "cancelled" });
+      await done;
+    });
+    expect(h.brief()).toEqual(spent);
+    // The plan slot is spent for this landing: a second ask makes no call.
+    await act(async () => h.hook.result.current.brief("plan", h.input("plan"), PLAN_KEY));
+    expect(port.calls).toHaveLength(1);
   });
 });

@@ -1,8 +1,10 @@
-import { validateChat, validateChatAnswer } from "@talos/core";
+import { validateChat, validateChatAnswer, validateCheckup } from "@talos/core";
 import type {
   AiAvailability,
   Answer,
   AskInput,
+  Checkup,
+  CheckupInput,
   ExplainInput,
   ExplainOptions,
   ExplainerContext,
@@ -44,6 +46,55 @@ export interface DemoChatOptions {
 /** The ids the demo validator knows: every id in the report, which allowed.details carries. */
 export function knownRulesFor(call: ChatCall): KnownRules {
   return { results: call.allowed.details.map((ruleId) => ({ ruleId })) };
+}
+
+/* AI presence region (DESIGN-AI-PRESENCE "As built"): the checkup task is opt-in in the demo, so the regression walk's opening stays bare. */
+export type DemoBriefMode = "none" | "canned" | "slow" | "rejected";
+export const DEMO_BRIEF_MODES: readonly DemoBriefMode[] = ["none", "canned", "slow", "rejected"];
+/** The canned reading lands after this long; the slow one after DEMO_BRIEF_SLOW_MS; both scale with the pace. */
+export const DEMO_BRIEF_DELAY_MS = 1200;
+export const DEMO_BRIEF_SLOW_MS = 8000;
+
+export interface DemoBriefOptions {
+  /** none answers not_configured (the default); canned and slow answer the canned reading; rejected answers a summary with a fenced block. */
+  readonly mode?: DemoBriefMode;
+  /** Fails the daily moment only, with this reason. */
+  readonly dailyFail?: ExplainerFailure | null;
+}
+
+/** The checkup delay under the demo pace; 0 collapses it. */
+function briefDelayMs(mode: DemoBriefMode): number {
+  const pace = typeof window === "undefined" ? 1 : (window.__talosDemoPace ?? 1);
+  return (mode === "slow" ? DEMO_BRIEF_SLOW_MS : DEMO_BRIEF_DELAY_MS) * pace;
+}
+
+/** The ids the checkup validator knows: the context's findings. */
+function knownRulesOf(input: CheckupInput): KnownRules {
+  return { results: input.context.findings.map((f) => ({ ruleId: f.ruleId })) };
+}
+
+/** A summary the validator must reject: a fenced block. */
+const REJECTED_CHECKUP = { summary: "Run this first:\n```\nsudo rm -rf /\n```", stepLines: [] };
+
+/**
+ * One demo checkup call: recorded by moment, refused in mode none, failed on the daily moment by daily_fail,
+ * paced, then the canned reading (or the rejected one) through the real validator. `onDevice` answers the Swift
+ * shape, { summary } alone, as this Mac does.
+ */
+export async function demoCheckup(canned: CannedAnswers, brief: DemoBriefOptions, input: CheckupInput, options: ExplainOptions<Checkup> | undefined, onDevice: boolean): Promise<ExplainerResult<Checkup>> {
+  const mode = brief.mode ?? "none";
+  if (mode === "none") return { ok: false, reason: "not_configured" };
+  if (input.moment === "daily" && brief.dailyFail !== undefined && brief.dailyFail !== null) return { ok: false, reason: brief.dailyFail };
+  try {
+    await wait(briefDelayMs(mode), options?.signal);
+  } catch {
+    recordDemoCall({ kind: "aiCancel" });
+    return { ok: false, reason: "cancelled" };
+  }
+  const raw = mode === "rejected" ? REJECTED_CHECKUP : canned.checkup(input);
+  const shaped = onDevice ? { summary: raw.summary } : raw;
+  options?.onPartial?.(shaped as Partial<Checkup>);
+  return validateCheckup(shaped, knownRulesOf(input), input);
 }
 
 /** Pause between streamed words, so the caret and the Stop button can be seen. */
@@ -178,7 +229,7 @@ export class CannedAnswers {
       }
       case "too_many": {
         const ids = [...new Set<RuleId>([...allowed.show, ...allowed.fix, ...allowed.details])].slice(0, 5);
-        return { ...base, reply: "More than three things are worth doing, so here are the first three; the rest wait in the list.", relatedRuleIds: ids.slice(0, 3), intents: ids.map(card) };
+        return { ...base, reply: "More than three things are worth doing. The ones not already on screen are listed under this. The rest wait in the list.", relatedRuleIds: ids.slice(0, 3), intents: ids.map(card) };
       }
       case "app_voice":
         return { ...base, reply: "Done. I have turned your firewall on for you." };
@@ -206,6 +257,58 @@ export class CannedAnswers {
       /* Seamless chat pass: a greeting answered in the model's own voice, two short paragraphs, nothing to point at. */
       case "greeting":
         return { ...base, reply: "Hi! I'm glad you're here.\n\nAsk me about anything in the check-up: your disk, the firewall, backups, or what to do first. I'll answer in plain words, and the app shows a button when there is one to press." };
+    }
+  }
+
+  /** The headline as a sentence opener. */
+  private headline(ruleId: RuleId): string {
+    return this.rulesById.get(ruleId)?.guided.headline ?? ruleId;
+  }
+
+  /** The failing findings by priority, as rule ids. */
+  private openIds(context: ExplainerContext): RuleId[] {
+    return [...context.findings].filter((f) => f.status === "fail" && !f.accepted).sort(byPriority).map((f) => f.ruleId);
+  }
+
+  /** The guided headline in quotes, the way ASK_CHIPS names a rule inside a sentence. */
+  private quoted(ruleId: RuleId): string {
+    return `"${this.headline(ruleId)}"`;
+  }
+
+  /**
+   * The raw checkup shape (docs/DESIGN-AI-PRESENCE.md section 6): the plan reading from the profile and the top
+   * two findings, one line per step id, the end reading naming the fixed rules, and the daily paragraph from
+   * day.worst and day.fixed with no digit, weekday, number word or reassurance word. Second person throughout.
+   */
+  checkup(input: CheckupInput): { summary: string; stepLines: { ruleId: RuleId; line: string }[] } {
+    const why = situation(input.context);
+    const open = this.openIds(input.context);
+    switch (input.moment) {
+      case "plan":
+      case "step": {
+        const [first, second] = open;
+        const summary = first === undefined ? `Because ${why}, the list below is short and the order is the one to follow.` : second === undefined ? `Because ${why}, ${this.quoted(first)} is the one that matters most. It is first on the list for that reason.` : `Because ${why}, ${this.quoted(first)} is the one that matters most and ${this.quoted(second)} comes next. The quick one goes first and the rest follow in the order shown.`;
+        // The first line names its rule (the batch step shows it over a list) when that fits the 160-character cap; the profile clause stays last.
+        const stepLines = input.stepRuleIds.map((ruleId, index) => {
+          const named = `${this.quoted(ruleId)} matters most for you because ${why}.`;
+          return { ruleId, line: index === 0 ? (named.length <= 160 ? named : `This one matters most for you because ${why}.`) : `This one is worth doing this week because ${why}.` };
+        });
+        return { summary: clip(summary), stepLines };
+      }
+      case "end": {
+        const names = input.fixedRuleIds.map((id) => this.quoted(id));
+        const list = names.length <= 1 ? (names[0] ?? "what you fixed") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+        const next = input.nextRuleId === null ? "Nothing else on the list needs you today." : `${this.quoted(input.nextRuleId)} is the one still open, and it is worth ten minutes this week.`;
+        return { summary: clip(`Sorting out ${list} closed a door that was standing open. ${next}`), stepLines: [] };
+      }
+      case "daily": {
+        const day = input.day;
+        const still = open[0] === undefined ? "nothing on the list is waiting on you" : `the one thing still open is ${this.quoted(open[0])}`;
+        if (day !== undefined && day.fixed > 0) return { summary: `The thing you fixed closes the door most attacks on a home network try first, and ${still}.`, stepLines: [] };
+        if (day?.worst === "act_now") return { summary: "The changes that came close together are the pattern the app treats as an attack in progress, and the quiet since then is what you want to see.", stepLines: [] };
+        if (day?.worst === "keep_an_eye") return { summary: `Something moved on this Mac today and it is worth a glance before you move on, and ${still}.`, stepLines: [] };
+        return { summary: `Nothing new showed up today and ${still}.`, stepLines: [] };
+      }
     }
   }
 
@@ -281,6 +384,7 @@ export class DemoExplainer implements ExplainerPort {
     private readonly failure: ExplainerFailure | null,
     private readonly delayMs: number,
     private readonly chatOptions: DemoChatOptions = {},
+    private readonly briefOptions: DemoBriefOptions = {},
   ) {
     this.canned = new CannedAnswers(catalog);
   }
@@ -322,6 +426,12 @@ export class DemoExplainer implements ExplainerPort {
     const result = await this.settle(() => this.canned.chat(call.input, chat.reply ?? "disk"), chatPartialOptions(options) as ExplainOptions<Record<string, unknown>>);
     if (!result.ok) return result;
     return validateChat(result.value, knownRulesFor(call), call.allowed, call.locked);
+  }
+
+  async checkup(input: CheckupInput, options?: ExplainOptions<Checkup>): Promise<ExplainerResult<Checkup>> {
+    recordDemoCall({ kind: "checkup", arg: input.moment });
+    if (this.failure !== null) return { ok: false, reason: this.failure };
+    return demoCheckup(this.canned, this.briefOptions, input, options, false);
   }
 }
 
@@ -394,6 +504,7 @@ export interface DemoAppleOptions {
   readonly failure?: ExplainerFailure | null;
   readonly chunkMs?: number;
   readonly chat?: DemoChatOptions;
+  readonly brief?: DemoBriefOptions;
 }
 
 /** Streams the canned answers word by word, the way the on-device model does. */
@@ -457,5 +568,13 @@ export class DemoAppleExplainer implements ExplainerPort {
     const result = await streamFields(value, ["answer", "relatedRuleIds", "outsideScope"], this.options.chunkMs ?? DEMO_WORD_CHUNK_MS, chatPartialOptions(options) as ExplainOptions<Record<string, unknown>>, chatStreamExtras(chat));
     if (!result.ok) return result;
     return validateChatAnswer(result.value, knownRulesFor(call), call.allowed);
+  }
+
+  /** The Swift contract: a done { summary } with no stepLines and no partials; the validator reads the missing list as empty. */
+  async checkup(input: CheckupInput, options?: ExplainOptions<Checkup>): Promise<ExplainerResult<Checkup>> {
+    recordDemoCall({ kind: "checkup", arg: input.moment });
+    if (this.options.failure !== undefined && this.options.failure !== null) return { ok: false, reason: this.options.failure };
+    if ((await this.availability()) !== "available") return { ok: false, reason: "unavailable" };
+    return demoCheckup(this.canned, this.options.brief ?? {}, input, options, true);
   }
 }

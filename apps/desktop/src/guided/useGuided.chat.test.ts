@@ -234,3 +234,52 @@ describe("the chat home's reminders", () => {
     expect(h.saved.at(-1)?.reminders).toEqual({});
   });
 });
+
+/* First-paint pass (2026-10-18): the transcript store on the bridge. */
+describe("the chat's transcript store", () => {
+  it("leaveChat and rescan drop the transcript; Step by step and Chat keep it", async () => {
+    const h = await renderChat();
+    const { chat } = h.hook.result.current.guided;
+    const plan = chat.plan;
+    if (plan === null) throw new Error("no plan");
+    const state = { messages: [], stream: { kind: "idle" as const }, composer: { kind: "ready" as const }, draft: null, live: null, working: null, walking: false, lockShown: false, calls: 3, announce: { text: "", seq: 0 }, provider: "chatgpt" as const, seq: 1 };
+    chat.transcript.write(plan.reportId, state);
+    act(() => h.hook.result.current.guided.chat.stepByStep());
+    expect(h.hook.result.current.guided.chat.transcript.read(plan.reportId)).toBe(state);
+    act(() => h.hook.result.current.guided.chat.toChat());
+    expect(h.hook.result.current.guided.chat.transcript.read(plan.reportId)).toBe(state);
+    act(() => h.hook.result.current.guided.chat.leaveChat());
+    expect(h.hook.result.current.guided.chat.transcript.read(plan.reportId)).toBeNull();
+    act(() => h.hook.result.current.guided.chat.toChat());
+    h.hook.result.current.guided.chat.transcript.write(plan.reportId, state);
+    act(() => h.hook.result.current.guided.chat.rescan());
+    expect(h.hook.result.current.guided.chat.transcript.read(plan.reportId)).toBeNull();
+  });
+
+  it("a fix in Step by step keeps the check-up's reportId, so Chat finds the transcript after the recheck", async () => {
+    const passing = { ...DEV_MACHINE, sections: { ...DEV_MACHINE.sections, firewall: HARDENED.sections.firewall } };
+    const h = await renderChat({ adapters: fakeAdapters({ systemState: fakeSystemState(DEV_MACHINE, {}, passing), fixes: fakeFixPort(fakePlan({ ruleId: "TL-MAC-002" })) }) });
+    const { chat } = h.hook.result.current.guided;
+    const plan = chat.plan;
+    if (plan === null) throw new Error("no plan");
+    const state = { messages: [], stream: { kind: "idle" as const }, composer: { kind: "ready" as const }, draft: null, live: null, working: null, walking: false, lockShown: false, calls: 3, announce: { text: "", seq: 0 }, provider: "chatgpt" as const, seq: 1 };
+    chat.transcript.write(plan.reportId, state);
+    act(() => h.hook.result.current.guided.chat.stepByStep());
+    await act(async () => {
+      h.hook.result.current.guided.primary();
+    });
+    await waitFor(() => {
+      const phase = h.hook.result.current.guided.phase;
+      expect(phase.kind === "step" && phase.state.kind).toBe("done");
+    });
+    await act(async () => {
+      h.hook.result.current.guided.next();
+    });
+    const walk = h.hook.result.current.guided.phase;
+    expect(walk.kind === "step" || walk.kind === "end" || walk.kind === "plan" ? walk.plan.reportId : null).toBe(plan.reportId);
+    act(() => h.hook.result.current.guided.chat.toChat());
+    const after = h.hook.result.current.guided.chat;
+    expect(after.plan?.reportId).toBe(plan.reportId);
+    expect(after.transcript.read(plan.reportId)).toBe(state);
+  });
+});

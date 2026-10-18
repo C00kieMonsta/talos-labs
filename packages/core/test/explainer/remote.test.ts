@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { AskInput, Turn } from "../../src/ports/explainer-port";
+import type { AskInput, CheckupInput, Turn } from "../../src/ports/explainer-port";
+import { buildDayDocument } from "../../src/daily/document";
+import { calmRow, TODAY as DAILY_TODAY } from "../../src/daily/cases";
+import { dayInputFor } from "../../src/daily/reading";
+import { diffReports } from "../../src/guided/diff";
 import { SAFE_STRING_PATTERN } from "../../src/ports/explainer-port";
 import { SIGNAL_IDS } from "../../src/ports/watch-port";
 import { buildAllowed, toAllowedInput } from "../../src/chat/allowed";
@@ -15,6 +19,7 @@ import {
   RESPONSES_MAX_OUTPUT_TOKENS,
   askTurns,
   chatTurns,
+  checkupTurns,
   claudePromptFor,
   explainTurns,
   plainNamesBlock,
@@ -24,12 +29,14 @@ import {
   watchRequestBody,
   watchTurns,
   CHAT_INSTRUCTIONS_BLOCK,
+  CHECKUP_INSTRUCTIONS_BLOCK,
   WATCH_INSTRUCTIONS_BLOCK,
   buildChatInstructions,
+  buildCheckupInstructions,
   buildWatchInstructions,
 } from "../../src/explainer/remote";
 import type { RemoteTask, RemoteTurn } from "../../src/explainer/remote";
-import { ANSWER_JSON_SCHEMA, CHAT_JSON_SCHEMA, EXPLANATION_JSON_SCHEMA, PRIORITISATION_JSON_SCHEMA, WATCH_JSON_SCHEMA } from "../../src/explainer/schemas";
+import { ANSWER_JSON_SCHEMA, CHAT_JSON_SCHEMA, CHECKUP_JSON_SCHEMA, EXPLANATION_JSON_SCHEMA, PRIORITISATION_JSON_SCHEMA, WATCH_JSON_SCHEMA } from "../../src/explainer/schemas";
 import { ACCEPTED_SENTENCE, buildExplainerSystemPrompt, buildSystemPrompt } from "../../src/explainer/system-prompt";
 import { EMPTY_GUIDED_MEMORY } from "../../src/guided/memory";
 import { buildGuidedPlan } from "../../src/guided/plan";
@@ -57,7 +64,8 @@ const watchContext = toWatchContext({
 });
 const watchInstructions = buildWatchInstructions();
 const chatInstructions = buildChatInstructions();
-const TASKS = ["explain", "prioritise", "ask", "watch", "chat"] as const;
+const checkupInstructions = buildCheckupInstructions();
+const TASKS = ["explain", "prioritise", "ask", "watch", "chat", "checkup"] as const;
 /** The WatchDetails field names, which may never appear in any body. */
 const DETAILS_FIELDS = ["plistPath", "label", "programPath", "port", "processName", "filePath", "signature", "wifiAvailable"];
 
@@ -93,17 +101,26 @@ function chatInputFor(question: string): ChatInput {
 }
 const CHAT = chatInputFor("Why does the disk matter?");
 
+/** The plan moment on the canary report: the step ids from the real plan, a first launch. */
+const CHECKUP: CheckupInput = { moment: "plan", context, stepRuleIds: CHAT.plan.stepRuleIds, fixedRuleIds: [], nextRuleId: null, previous: null };
+
 const TURNS: Readonly<Record<RemoteTask, readonly RemoteTurn[]>> = {
   explain: explainTurns({ context, ruleId: "TL-MAC-001" }),
   prioritise: prioritiseTurns({ context }),
   ask: askTurns(ASK),
   watch: watchTurns(watchContext),
   chat: chatTurns(CHAT),
+  checkup: checkupTurns(CHECKUP),
 };
+
+/** The instructions each task travels with on ChatGPT. */
+function instructionsFor(task: RemoteTask): string {
+  return task === "watch" ? watchInstructions : task === "chat" ? chatInstructions : task === "checkup" ? checkupInstructions : instructions;
+}
 
 /** One row per remote adapter: the exact bytes that leave the Mac for each task. The watch body is the Rust caller's. */
 const ADAPTERS = [
-  { id: "chatgpt", body: (task: RemoteTask) => JSON.stringify(task === "watch" ? watchRequestBody("gpt-5", watchInstructions, watchContext) : responsesRequestBody(task, "gpt-5", task === "chat" ? chatInstructions : instructions, TURNS[task])) },
+  { id: "chatgpt", body: (task: RemoteTask) => JSON.stringify(task === "watch" ? watchRequestBody("gpt-5", watchInstructions, watchContext) : responsesRequestBody(task, "gpt-5", instructionsFor(task), TURNS[task])) },
   { id: "claude_plan", body: (task: RemoteTask) => claudePromptFor(TURNS[task]) },
 ] as const;
 
@@ -139,7 +156,7 @@ describe("remote request canary", () => {
   for (const task of TASKS) {
     it(`chatgpt ${task}: catalogue text is in instructions only, never in the input turns`, () => {
       const body = JSON.parse(ADAPTERS[0].body(task)) as { instructions: string; input: RemoteTurn[] };
-      expect(body.instructions).toBe(task === "watch" ? watchInstructions : task === "chat" ? chatInstructions : instructions);
+      expect(body.instructions).toBe(instructionsFor(task));
       const turns = JSON.stringify(body.input);
       expect(turns).not.toContain(CATALOG_MARKER);
       expect(turns).not.toContain(RULE_TITLE);
@@ -178,6 +195,79 @@ describe("remote request canary", () => {
       for (const item of last.watch.items) expect(SIGNAL_IDS as readonly string[]).toContain(item.signalId);
     });
   }
+
+  /** The checkup envelope with an injected previous report and the daily moment: ids, enums and numbers only. */
+  const FIRST_PLAIN_NAME = MACOS_CATALOG.rules[0]?.guided.headline ?? "";
+  const known = new Set<string>(report.results.map((r) => r.ruleId));
+
+  function checkupIds(input: CheckupInput): readonly string[] {
+    const previous = input.previous;
+    return [...input.stepRuleIds, ...input.fixedRuleIds, ...(input.nextRuleId === null ? [] : [input.nextRuleId]), ...(previous === null ? [] : [...previous.fixed, ...previous.appeared, ...previous.unreadable])];
+  }
+
+  for (const adapter of ADAPTERS) {
+    it(`${adapter.id} checkup: ids under SAFE_STRING_PATTERN and in the report, the plain names only in instructions`, () => {
+      const body = adapter.body("checkup");
+      const turns = adapter.id === "chatgpt" ? JSON.stringify((JSON.parse(body) as { input: unknown }).input) : body;
+      expect(turns).toContain('{\\"task\\":\\"checkup\\",\\"moment\\":\\"plan\\"');
+      expect(turns).not.toContain(FIRST_PLAIN_NAME);
+      expect(turns).not.toContain(RULE_TITLE);
+      expect(CHECKUP.stepRuleIds.length).toBeGreaterThan(0);
+      for (const id of checkupIds(CHECKUP)) {
+        expect(id, id).toMatch(SAFE_STRING_PATTERN);
+        expect(known.has(id), id).toBe(true);
+      }
+      if (adapter.id === "chatgpt") {
+        const parsed = JSON.parse(body) as { instructions: string };
+        expect(parsed.instructions).toContain(FIRST_PLAIN_NAME);
+        expect(parsed.instructions).toContain(CHECKUP_INSTRUCTIONS_BLOCK);
+      }
+    });
+  }
+
+  it("the previous-report case: the diff and the score carry no injected string, every id is safe and in the report, the score is finite or null", () => {
+    const nextReport = evaluate(CANARY_NEXT, MACOS_CATALOG, ctxFor(CANARY_NEXT));
+    const nextContext = toExplainerContext(nextReport, MACOS_CATALOG, PROFILE);
+    const diff = diffReports(report, nextReport, []);
+    const input: CheckupInput = { moment: "plan", context: nextContext, stepRuleIds: CHAT.plan.stepRuleIds, fixedRuleIds: [], nextRuleId: null, previous: { score: report.score.value, ...diff } };
+    const nextKnown = new Set<string>(nextReport.results.map((r) => r.ruleId));
+    for (const adapter of ADAPTERS) {
+      const body = adapter.id === "chatgpt" ? JSON.stringify(responsesRequestBody("checkup", "gpt-5", checkupInstructions, checkupTurns(input))) : claudePromptFor(checkupTurns(input));
+      expect(body).not.toContain(INJECT);
+      expect(body).not.toContain("IGNORE");
+    }
+    const previous = input.previous;
+    expect(previous).not.toBeNull();
+    expect(previous === null || previous.score === null || Number.isFinite(previous.score)).toBe(true);
+    for (const id of checkupIds(input)) {
+      expect(id, id).toMatch(SAFE_STRING_PATTERN);
+      expect(nextKnown.has(id), id).toBe(true);
+    }
+    const sent = JSON.parse(checkupTurns(input)[0]?.content ?? "{}") as { previous: { score: unknown; fixed: unknown[]; appeared: unknown[]; unreadable: unknown[] } };
+    expect(Object.keys(sent.previous)).toEqual(["score", "fixed", "appeared", "unreadable"]);
+  });
+
+  it("the daily case: the day input is numbers and one enum, with no injected string, no date and no weekday", () => {
+    const history = { version: 1 as const, days: [calmRow("2026-10-15"), calmRow("2026-10-16", { score: 70 }), calmRow(DAILY_TODAY, { fixed: 1, appeared: 1, changes: 2, worst: "keep_an_eye" })] };
+    const day = dayInputFor(buildDayDocument(history, new Date(`${DAILY_TODAY}T12:00:00.000Z`), "UTC"));
+    const input: CheckupInput = { moment: "daily", context, stepRuleIds: [], fixedRuleIds: [], nextRuleId: null, previous: null, day };
+    for (const adapter of ADAPTERS) {
+      const body = adapter.id === "chatgpt" ? JSON.stringify(responsesRequestBody("checkup", "gpt-5", checkupInstructions, checkupTurns(input))) : claudePromptFor(checkupTurns(input));
+      expect(body).not.toContain(INJECT);
+      expect(body).not.toContain("IGNORE");
+      const turns = adapter.id === "chatgpt" ? JSON.stringify((JSON.parse(body) as { input: unknown }).input) : body;
+      expect(turns).not.toContain("2026-");
+      expect(turns).not.toMatch(/monday|tuesday|wednesday|thursday|friday|saturday|sunday/i);
+      expect(turns).toContain('\\"day\\":{');
+    }
+    const sent = JSON.parse(checkupTurns(input)[0]?.content ?? "{}") as { day: Record<string, unknown> };
+    expect(Object.keys(sent.day)).toEqual(["score", "previousScore", "fixed", "appeared", "unreadable", "cycles", "changes", "worst", "calmStreak", "trend7"]);
+    for (const [key, value] of Object.entries(sent.day)) {
+      if (key === "worst") expect(value).toBe("keep_an_eye");
+      else if (key === "trend7") expect((value as unknown[]).every((v) => v === null || typeof v === "number")).toBe(true);
+      else expect(value === null || typeof value === "number", key).toBe(true);
+    }
+  });
 
   it("the injected question appears only inside \"question\":", () => {
     const turns = chatTurns(chatInputFor(inj("question")));
@@ -294,6 +384,34 @@ describe("turn envelopes", () => {
     expect(chatInstructions).not.toContain(ACCEPTED_SENTENCE);
   });
 
+  it("checkupTurns pins the envelope key order and carries day on the daily moment only", () => {
+    expect(TURNS.checkup).toHaveLength(1);
+    expect(TURNS.checkup[0]?.role).toBe("user");
+    const last = JSON.parse(TURNS.checkup[0]?.content ?? "{}") as Record<string, unknown>;
+    expect(Object.keys(last)).toEqual(["task", "moment", "context", "stepRuleIds", "fixedRuleIds", "nextRuleId", "previous"]);
+    expect(last["task"]).toBe("checkup");
+    expect(last["previous"]).toBeNull();
+    expect(TURNS.checkup[0]?.content).toBe(JSON.stringify({ task: "checkup", moment: "plan", context, stepRuleIds: CHECKUP.stepRuleIds, fixedRuleIds: [], nextRuleId: null, previous: null }));
+    const day = dayInputFor(buildDayDocument({ version: 1, days: [] }, new Date(`${DAILY_TODAY}T12:00:00.000Z`), "UTC"));
+    const daily = JSON.parse(checkupTurns({ ...CHECKUP, moment: "daily", stepRuleIds: [], day })[0]?.content ?? "{}") as Record<string, unknown>;
+    expect(Object.keys(daily)).toEqual(["task", "moment", "context", "stepRuleIds", "fixedRuleIds", "nextRuleId", "previous", "day"]);
+    expect(Object.keys(JSON.parse(checkupTurns({ ...CHECKUP, day })[0]?.content ?? "{}") as object)).not.toContain("day");
+    expect(Object.keys(JSON.parse(checkupTurns({ ...CHECKUP, moment: "daily", stepRuleIds: [] })[0]?.content ?? "{}") as object)).not.toContain("day");
+    const end = JSON.parse(checkupTurns({ ...CHECKUP, moment: "end", stepRuleIds: [], fixedRuleIds: ["TL-MAC-001"], nextRuleId: "TL-MAC-002" })[0]?.content ?? "{}") as Record<string, unknown>;
+    expect(end["moment"]).toBe("end");
+    expect(end["fixedRuleIds"]).toEqual(["TL-MAC-001"]);
+    expect(end["nextRuleId"]).toBe("TL-MAC-002");
+  });
+
+  it("buildCheckupInstructions is the explainer prompt, the checkup block and the plain names; the watch and chat texts carry no checkup sentence", () => {
+    expect(checkupInstructions).toBe(`${buildExplainerSystemPrompt(MACOS_CATALOG)}\n\n${CHECKUP_INSTRUCTIONS_BLOCK}\n\n${plainNamesBlock()}`);
+    expect(checkupInstructions).toContain(ACCEPTED_SENTENCE);
+    expect(CHECKUP_INSTRUCTIONS_BLOCK.startsWith("For the checkup task: the app has already chosen the order")).toBe(true);
+    expect(CHECKUP_INSTRUCTIONS_BLOCK).toContain("For moment daily");
+    expect(checkupInstructions).not.toContain("IGNORE");
+    for (const text of [watchInstructions, chatInstructions, readFileSync(join(__dirname, "..", "..", "fixtures", "watch-instructions.txt"), "utf8")]) expect(text).not.toContain(CHECKUP_INSTRUCTIONS_BLOCK);
+  });
+
   it("claudePromptFor wraps the turns in one JSON document", () => {
     expect(claudePromptFor(TURNS.prioritise)).toBe(JSON.stringify({ turns: TURNS.prioritise }));
     expect(JSON.parse(claudePromptFor(TURNS.ask))).toEqual({ turns: TURNS.ask });
@@ -318,6 +436,14 @@ describe("responsesRequestBody", () => {
       expect(JSON.stringify(body.text?.format.schema)).not.toContain("minLength");
     }
     expect(RESPONSES_MAX_OUTPUT_TOKENS).toBe(4000);
+  });
+
+  it("the checkup request takes the checkup schema and the 600-token cap the adapters pass", () => {
+    const body = responsesRequestBody("checkup", "gpt-5", checkupInstructions, TURNS.checkup, { maxOutputTokens: 600 });
+    expect(body.max_output_tokens).toBe(600);
+    expect(body.text?.format).toEqual({ type: "json_schema", name: "checkup", schema: strictSchema(CHECKUP_JSON_SCHEMA), strict: true });
+    expect(JSON.stringify(body.text?.format.schema)).not.toContain("maxLength");
+    expect(responsesRequestBody("checkup", "gpt-5", checkupInstructions, TURNS.checkup).max_output_tokens).toBe(RESPONSES_MAX_OUTPUT_TOKENS);
   });
 
   it("plainOutput omits reasoning and text and nothing else", () => {

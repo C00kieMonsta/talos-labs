@@ -1,5 +1,5 @@
-import type { GuidedPlan, GuidedStep, RuleId, ScanReport } from "@talos/core";
-import { aiAvailableRecently, buildGuidedPlan, clearAcceptedThatPass, clearReminders, diffReports, dueFirst, reminderDue } from "@talos/core";
+import type { CheckupPrevious, ExplainerProfile, GuidedPlan, GuidedStep, RuleId, ScanReport } from "@talos/core";
+import { CHECKUP_LIMITS, MACOS_CATALOG, aiAvailableRecently, buildGuidedPlan, clearAcceptedThatPass, clearReminders, diffReports, dueFirst, reminderDue, toExplainerContext } from "@talos/core";
 import { recordDailyLanding } from "../daily/record";
 import { rulePasses } from "../scan/machine";
 import type { Core } from "./core";
@@ -12,6 +12,38 @@ function clearPassedAcceptances(core: Core, report: ScanReport): void {
   if (cleared !== core.memory) writeMemory(core, { accepted: cleared.accepted });
 }
 
+/* AI presence region (docs/DESIGN-AI-PRESENCE.md moment 1): the plan reading's key and its request. */
+
+/** One id per batch, fix or show step in step order (a batch's first rule), at most 10. */
+export function stepRuleIdsOf(plan: GuidedPlan): RuleId[] {
+  const ids: RuleId[] = [];
+  for (const step of plan.steps) {
+    if (ids.length >= CHECKUP_LIMITS.maxStepRuleIds) break;
+    const id = step.kind === "batch" ? step.ruleIds[0] : step.kind === "fix" || step.kind === "show" ? step.ruleId : undefined;
+    if (id !== undefined && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+/** What the model saw: the catalogue version, the profile, the score, the step ids, and the previous lists and score or "first". */
+export function planKeyFor(report: ScanReport, profile: ExplainerProfile, stepRuleIds: readonly RuleId[], previous: CheckupPrevious | null): string {
+  const who = `${profile.role}|${profile.technical}|${profile.handlesClientData}|${profile.laptopLeavesHome}`;
+  const before = previous === null ? "first" : `${previous.score ?? "null"}|${previous.fixed.join(",")}|${previous.appeared.join(",")}|${previous.unreadable.join(",")}`;
+  return `${report.catalogVersion}|${who}|${report.score.value ?? "null"}|${stepRuleIds.join(",")}|${before}`;
+}
+
+/** Reads last-brief.json for this landing, then asks for the plan reading when the plan has steps; useScan decides whether a call is made. */
+function requestPlanBrief(core: Core, report: ScanReport, plan: GuidedPlan, diff: { readonly fixed: readonly RuleId[]; readonly appeared: readonly RuleId[]; readonly unreadable: readonly RuleId[] }): void {
+  const { profile } = core.deps.settings;
+  const previous: CheckupPrevious | null = core.previousReport === null ? null : { score: core.previousReport.score.value, fixed: diff.fixed, appeared: diff.appeared, unreadable: diff.unreadable };
+  const stepRuleIds = stepRuleIdsOf(plan);
+  const planKey = planKeyFor(report, profile, stepRuleIds, previous);
+  void core.scan.loadBriefs(planKey, stepRuleIds).catch(() => undefined);
+  if (stepRuleIds.length === 0) return;
+  const context = toExplainerContext(report, MACOS_CATALOG, profile, Object.keys(core.memory.accepted) as RuleId[]);
+  void core.scan.brief("plan", { moment: "plan", context, stepRuleIds, fixedRuleIds: [], nextRuleId: null, previous }, planKey).catch(() => undefined);
+}
+
 /** The paced scan landed: freeze the free set, diff against the previous report, open since, plan or end. */
 export function landed(core: Core, report: ScanReport): void {
   clearPassedAcceptances(core, report);
@@ -21,6 +53,7 @@ export function landed(core: Core, report: ScanReport): void {
   const diff = diffReports(core.previousReport, report, core.memory.pendingRestart);
   /* DAILY region: one landing row per landed(), counts only (docs/DESIGN-DAILY.md section 2). */
   recordDailyLanding(report, diff);
+  requestPlanBrief(core, report, plan, diff);
   const pendingRestart = core.memory.pendingRestart.filter((id) => !rulePasses(report, id));
   if (pendingRestart.length !== core.memory.pendingRestart.length) writeMemory(core, { pendingRestart });
   core.plannedReport = report;

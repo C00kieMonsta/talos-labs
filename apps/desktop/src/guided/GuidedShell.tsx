@@ -23,10 +23,11 @@ export interface GuidedStrip {
 
 const StripContext = createContext<(strip: GuidedStrip | null) => void>(() => undefined);
 
-/** A screen rendered inside the shell asks for its strip links; they go when the screen does. */
+/** A screen rendered inside the shell asks for its strip links; they go when the screen does. A null ask clears nothing, so a parent remounting with its child keeps the child's links. */
 export function useGuidedStrip(strip: GuidedStrip | null): void {
   const set = useContext(StripContext);
   useEffect(() => {
+    if (strip === null) return;
     set(strip);
     return () => set(null);
   }, [set, strip]);

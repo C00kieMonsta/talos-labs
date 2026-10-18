@@ -25,6 +25,10 @@ export interface ChipFacts {
   readonly onDeviceCard: boolean;
   /** The newest card names one rule: "Why?" has a headline to ask about. */
   readonly ruleCard: boolean;
+  /** The watch is active with a live item the chat may look into (allowed.investigate is not empty). */
+  readonly lookInto: boolean;
+  /** The watch is active and not already at 15 minutes: "Watch closer for an hour" applies. */
+  readonly closer: boolean;
 }
 
 /** AGENT part B (2j): the chip row's slots after "Do this later" and after a what-if answer are read off the messages. */
@@ -45,13 +49,15 @@ const LABELS: Readonly<Record<ChipId, string>> = {
   remind_sunday: ACTIVITY.chips.remindSunday,
   what_if: ACTIVITY.chips.whatIf,
   write_up: ACTIVITY.chips.writeUp,
+  look_into: ACTIVITY.chips.lookInto,
+  watch_closer: ACTIVITY.chips.watchCloser,
 };
 
 export function chipLabel(id: ChipId): string {
   return LABELS[id];
 }
 
-type Context = "opening" | "result" | "offer" | "end" | "nothing" | "later" | "what_if" | "reminded";
+type Context = "opening" | "result" | "offer" | "end" | "nothing" | "later" | "what_if" | "reminded" | "watch" | "round" | "closer";
 
 /** A card the person just declined: resolved as snoozed and naming a rule (a batch names several). */
 function declined(m: ChatMessage): boolean {
@@ -66,13 +72,21 @@ function contextOf(messages: readonly ChatMessage[]): Context {
     switch (m.kind) {
       case "card": {
         if (m.card.kind === "lock") return "result";
+        // 2j: a watch card with an item (idle or resolved) offers the watch chips; the card a round appended keeps the round's.
+        if (m.card.kind === "watch" && m.item !== null) {
+          // A second tap's echo may sit between the round and the card it appended.
+          const before = [...messages.slice(0, i)].reverse().find((p) => p.kind !== "row" && p.kind !== "notice" && p.kind !== "person");
+          return before?.kind === "app" && before.label === "round" ? "round" : "watch";
+        }
         if (m.card.kind === "watch") return m.state === "idle" ? "offer" : "result";
         if (declined(m)) return "later";
         if (m.state !== "idle" && m.state !== "working" && m.state !== "failed") return "result";
         const earlier = messages.slice(0, i);
-        if (earlier.every((p) => p.kind !== "person" && !(p.kind === "app" && p.label !== "opening"))) return "opening";
         // A card promoted after a result (the row that came with it) keeps the result's chips, not an offer's.
         const before = [...earlier].reverse().find((p) => p.kind !== "row" && p.kind !== "notice");
+        // "This is fine, I know it" steps the next row up; the watch chips stay while the item is live (2e).
+        if (before?.kind === "card" && before.card.kind === "watch" && before.item !== null && before.state === "resolved") return "watch";
+        if (earlier.every((p) => p.kind !== "person" && !(p.kind === "app" && p.label !== "opening"))) return "opening";
         if (before !== undefined && declined(before)) return "later";
         if (before?.kind === "app" && before.label === "what_if") return "what_if";
         if (before?.kind === "app" && before.label === "remind") return "reminded";
@@ -84,11 +98,14 @@ function contextOf(messages: readonly ChatMessage[]): Context {
         if (m.label === "result") return "result";
         if (m.label === "what_if") return "what_if";
         if (m.label === "remind") return "reminded";
+        if (m.label === "recover") return "watch";
+        if (m.label === "round") return "round";
+        if (m.label === "closer") return "closer";
         return "offer";
       case "model":
         return "offer";
+      // A question with no answer keeps the chips of the message before it; its own "Send again" sits on the turn.
       case "person":
-        return "result";
       case "row":
       case "notice":
         continue;
@@ -141,6 +158,22 @@ export function chipsFor(state: ChatState, facts: ChipFacts): readonly Chip[] {
     case "result":
       next();
       ids.push("show_list", "check_again");
+      break;
+    // DESIGN-AGENT 2j: after a watch look or act message, Look into this, Watch closer for an hour, What's next?, the list.
+    case "watch":
+      if (facts.lookInto) ids.push("look_into");
+      if (facts.closer) ids.push("watch_closer");
+      next();
+      ids.push("show_list");
+      break;
+    case "round":
+      if (facts.closer) ids.push("watch_closer");
+      next();
+      ids.push("show_list", "check_again");
+      break;
+    case "closer":
+      next();
+      ids.push("show_list");
       break;
     case "offer":
       if (facts.onDeviceCard) ids.push("leave_alone", "what_if");

@@ -43,6 +43,8 @@ export interface StepFrameProps {
   readonly mark?: boolean;
   /** Rendered between the primary button and the link (the paywall's licence field). */
   readonly afterPrimary?: ReactNode;
+  /** One model block (DESIGN-AI-PRESENCE section 1): after the link and before the Explain disclosure, never above a control. */
+  readonly model?: ReactNode;
   readonly className?: string;
 }
 
@@ -63,7 +65,7 @@ export function markInteracted(): void {
 
 /** Progress, headline, sentences, one primary button and one text link. Focus moves to the headline on every step. */
 export function StepFrame(props: StepFrameProps) {
-  const { progress, devId, title, titleId, body, children, primary, link, explainRuleId, notice, status, activity, done, mark, className, afterPrimary } = props;
+  const { progress, devId, title, titleId, body, children, primary, link, explainRuleId, notice, status, activity, done, mark, className, afterPrimary, model } = props;
   const { settings, ai } = useApp();
   const heading = useRef<HTMLHeadingElement>(null);
   // The disclosure shows whenever AI is on; its body carries the not-connected states itself.
@@ -141,6 +143,7 @@ export function StepFrame(props: StepFrameProps) {
           {link.label}
         </button>
       )}
+      {model}
       {wantsExplain && explainRuleId !== null && explainRuleId !== undefined && <ExplainPanel ruleId={explainRuleId} />}
     </div>
   );

@@ -43,10 +43,16 @@ interface TalosDemoCall {
     | "watch:notified"
     | "watch_investigate"
     | "watch_close_watch"
+    /** The arg is the text's length, never the text. */
+    | "writeup_save"
     | "chat"
     | "dailyRecordLanding"
     | "dailyRecordScore"
-    | "dailyRecordFix";
+    | "dailyRecordFix"
+    /* AI presence region: the checkup call (the arg is the moment) and the brief file. */
+    | "checkup"
+    | "briefSave"
+    | "briefClear";
   /** A rule, signal, action or watch.* id, a boolean or a number; never a URL, a path or profile text. */
   readonly arg?: string | number | boolean | readonly string[];
   readonly prompt?: string;

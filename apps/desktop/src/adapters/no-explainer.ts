@@ -2,6 +2,8 @@ import type {
   AiAvailability,
   Answer,
   AskInput,
+  Checkup,
+  CheckupInput,
   ExplainInput,
   ExplainerPort,
   ChatCall,
@@ -35,6 +37,10 @@ export class NoExplainer implements ExplainerPort {
   async chat(_call: ChatCall): Promise<ExplainerResult<ChatResult>> {
     return { ok: false, reason: "not_configured" };
   }
+
+  async checkup(_input: CheckupInput): Promise<ExplainerResult<Checkup>> {
+    return { ok: false, reason: "not_configured" };
+  }
 }
 
 /** Claude selected but no key in the keychain yet. */
@@ -58,6 +64,10 @@ export class NoApiKeyExplainer implements ExplainerPort {
   }
 
   async chat(_call: ChatCall): Promise<ExplainerResult<ChatResult>> {
+    return { ok: false, reason: "no_api_key" };
+  }
+
+  async checkup(_input: CheckupInput): Promise<ExplainerResult<Checkup>> {
     return { ok: false, reason: "no_api_key" };
   }
 }

@@ -371,6 +371,11 @@ svg {
   }
 }
 
+/* The mark keeps its own layer from mount, so a send changes no layer tree in WebKit. */
+.hero-spiral svg {
+  will-change: opacity;
+}
+
 .guided-content > .hero-horizon {
   animation: horizon-rise var(--motion-slow) var(--ease-out) both;
 }

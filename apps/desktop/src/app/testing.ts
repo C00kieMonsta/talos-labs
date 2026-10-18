@@ -25,6 +25,7 @@ import type {
 } from "@talos/core";
 import { DEV_MACHINE, EMPTY_DAILY_HISTORY, EMPTY_GUIDED_MEMORY, EMPTY_WATCH_MEMORY, MACOS_CATALOG, SECTION_KEYS } from "@talos/core";
 import type { Adapters } from "../adapters";
+import type { BriefStore, StoredBrief } from "../adapters/brief-store";
 import { DEFAULT_SETTINGS } from "../settings";
 import type { AppSettings } from "../settings";
 import type { AppContextValue } from "./context";
@@ -32,7 +33,7 @@ import type { Gate } from "./gate";
 import type { ScanState } from "../scan/machine";
 import { lastReport } from "../scan/machine";
 import { buildGate } from "./gate";
-import type { ScanController } from "../scan/useScan";
+import type { ScanController, ScanDeps } from "../scan/useScan";
 import { AppContext } from "./context";
 import type { AiConnectController } from "../scan/ai-connect";
 import { AiConnectContext, INERT_CONNECT } from "../scan/ai-connect";
@@ -49,7 +50,33 @@ export const noExplainer: ExplainerPort = {
   prioritise: async () => ({ ok: false, reason: "not_configured" }),
   ask: async () => ({ ok: false, reason: "not_configured" }),
   chat: async () => ({ ok: false, reason: "not_configured" }),
+  checkup: async () => ({ ok: false, reason: "not_configured" }),
 };
+
+/** An in-memory last-brief.json whose every method is a vi.fn; `stored` is what load() answers. */
+export function fakeBriefStore(stored: StoredBrief | null = null): BriefStore & { stored: StoredBrief | null } {
+  const store = {
+    stored,
+    load: vi.fn(async () => store.stored),
+    save: vi.fn(async (brief: StoredBrief) => {
+      store.stored = brief;
+    }),
+    clear: vi.fn(async () => {
+      store.stored = null;
+    }),
+  };
+  return store;
+}
+
+/** The brief side of ScanDeps: no file, AI off, no provider, so no brief is ever requested unless a test says so. */
+export function fakeBriefDeps(overrides: Partial<Pick<ScanDeps, "briefs" | "ai" | "provider">> = {}): Pick<ScanDeps, "briefs" | "ai" | "provider"> {
+  return {
+    briefs: fakeBriefStore(),
+    ai: { availability: "off", probe: vi.fn(async () => "off" as const), report: vi.fn() },
+    provider: () => null,
+    ...overrides,
+  };
+}
 
 /** collect returns `state`; collectSection reads from `sectionSource` so a recheck can observe a change. */
 export function fakeSystemState(
@@ -91,6 +118,8 @@ export function fakeAdapters(overrides: Partial<Adapters> = {}, state: SystemSta
     aiConnect: new NotOfferedConnect(),
     watch: fakeWatchPort(),
     daily: fakeDailyPort(),
+    writeUp: { save: vi.fn(async () => "saved" as const) },
+    briefs: fakeBriefStore(),
     ...overrides,
   };
 }
@@ -242,6 +271,10 @@ export function fakeScanController(scan: ScanState): ScanController {
     startWatch: vi.fn(),
     stopWatch: vi.fn(),
     reveal: vi.fn(async () => undefined),
+    loadBriefs: vi.fn(async () => undefined),
+    brief: vi.fn(async () => undefined),
+    withPersonRequest: vi.fn((run) => run()),
+    clearBriefs: vi.fn(),
   };
 }
 

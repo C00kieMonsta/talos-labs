@@ -1,10 +1,11 @@
-import type { Allowed, ChatCall, ChatResult, ExplainOptions, ExplainerFailure, ExplainerPort, ExplainerProfile, ExplainerResult, GuidedMemory, GuidedPlan, GuidedStep, ScanReport, WatchItem } from "@talos/core";
+import type { Allowed, ChatCall, ChatResult, DailyReading, ExplainOptions, ExplainerFailure, ExplainerPort, ExplainerProfile, ExplainerResult, GuidedMemory, GuidedPlan, GuidedStep, RuleId, ScanReport, SignalId, WatchItem } from "@talos/core";
 import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, buildAllowed, buildGuidedPlan, evaluate, freeFixRuleIds } from "@talos/core";
 import { vi } from "vitest";
 import { noExplainer } from "../app/testing";
 import type { ChatBridge, ChatSettled } from "../guided/state";
 import type { ChatAction, ChatState } from "./state";
 import { initialChatState, reduce } from "./state";
+import { createChatStore } from "./store";
 
 /** Fixtures for the chat tests: the dev-machine plan, a scripted chat port, and a reducer runner. */
 
@@ -17,8 +18,8 @@ export function planFor(licensed: boolean, memory: GuidedMemory = EMPTY_GUIDED_M
   return buildGuidedPlan(REPORT, { freeFixes: freeFixRuleIds(REPORT), licensed }, PROFILE, memory, NOW);
 }
 
-export function allowedFor(plan: GuidedPlan, licensed: boolean, done: readonly string[] = []): Allowed {
-  return buildAllowed({ plan, report: REPORT, gate: { freeFixes: freeFixRuleIds(REPORT), licensed }, scanReady: true, watchEnabled: true, memory: EMPTY_GUIDED_MEMORY, doneStepIds: done });
+export function allowedFor(plan: GuidedPlan, licensed: boolean, done: readonly string[] = [], watchItems: readonly SignalId[] = []): Allowed {
+  return buildAllowed({ plan, report: REPORT, gate: { freeFixes: freeFixRuleIds(REPORT), licensed }, scanReady: true, watchEnabled: true, memory: EMPTY_GUIDED_MEMORY, doneStepIds: done, watchItems });
 }
 
 /** The steps a card can be drawn from: batch, fix, show and permission; the paywall is the lock card's business. */
@@ -47,6 +48,9 @@ export const ACT_ITEM: WatchItem = {
   modelSentence: null,
   modelProvider: null,
 };
+
+/** A calm reading on the third quiet day: what the opening's first line draws. */
+export const READING: DailyReading = { kind: "calm", word: "Calm.", clause: "Day 3 of nothing changed.", held: "27 of 31 checks held.", scoreLine: "72, Fair.", moveLine: null, fogLine: null, showMe: null, streak: 3, dayRows: [] };
 
 export function openedAction(plan: GuidedPlan, overrides: Partial<Extract<ChatAction, { type: "opened" }>> = {}): ChatAction {
   return { type: "opened", at: AT, plan, undone: undoneOf(plan), diff: null, same: false, brief: null, provider: "chatgpt", reading: null, licensedMeta: null, reminders: [], ...overrides };
@@ -106,25 +110,16 @@ export function scriptedExplainer(script: ScriptedChat = {}) {
   };
 }
 
-/** A ChatBridge over a fixed plan: every mutation is a vi.fn, `settled` is what settle() answers next, `done` the settled step ids. */
+/**
+ * A ChatBridge over a fixed plan: every mutation is a vi.fn, `settled` is what settle() answers next, `done` the settled step
+ * ids, `fixed` the rules fixed so far. `rebuild()` builds a fresh object the way useGuided does per phase, sharing the
+ * transcript and the same vi.fn instances; `leaveChat` and `rescan` clear the transcript as the real bridge does.
+ */
 export function fakeBridge(plan: GuidedPlan, overrides: Partial<ChatBridge> = {}) {
-  const control = { settled: null as ChatSettled | null, done: [] as string[], watchingSince: null as string | null };
+  const control = { settled: null as ChatSettled | null, done: [] as string[], fixed: [] as RuleId[], watchingSince: null as string | null, rebuild: () => bridge };
+  const transcript = createChatStore();
   const undone = () => plan.steps.filter((s) => s.kind !== "paywall" && !control.done.includes(s.id));
-  const bridge: ChatBridge = {
-    plan,
-    diff: null,
-    resumed: false,
-    active: null,
-    walking: false,
-    fixed: [],
-    leftAlone: [],
-    get doneStepIds() {
-      return control.done;
-    },
-    permission: "not_determined",
-    undone,
-    nextUndone: () => undone()[0] ?? null,
-    atEnd: () => undone().length === 0,
+  const fns = {
     endPlan: vi.fn(() => plan),
     run: vi.fn(),
     checkAgain: vi.fn(async () => null),
@@ -134,11 +129,9 @@ export function fakeBridge(plan: GuidedPlan, overrides: Partial<ChatBridge> = {}
       return s;
     }),
     observeShow: vi.fn(() => null),
-    watchingSince: () => control.watchingSince,
     later: vi.fn(() => []),
     remind: vi.fn(),
     remindRules: vi.fn(),
-    reminders: [],
     accept: vi.fn(),
     answerNo: vi.fn(),
     leaveAlone: vi.fn(),
@@ -146,10 +139,34 @@ export function fakeBridge(plan: GuidedPlan, overrides: Partial<ChatBridge> = {}
     unlock: vi.fn(() => []),
     setWalking: vi.fn(),
     stepByStep: vi.fn(),
-    leaveChat: vi.fn(),
+    leaveChat: vi.fn(() => transcript.clear()),
     toChat: vi.fn(),
-    rescan: vi.fn(),
-    ...overrides,
+    rescan: vi.fn(() => transcript.clear()),
   };
+  const make = (): ChatBridge => ({
+    plan,
+    diff: null,
+    resumed: false,
+    active: null,
+    walking: false,
+    get fixed() {
+      return [...control.fixed];
+    },
+    leftAlone: [],
+    get doneStepIds() {
+      return control.done;
+    },
+    permission: "not_determined",
+    undone,
+    nextUndone: () => undone()[0] ?? null,
+    atEnd: () => undone().length === 0,
+    watchingSince: () => control.watchingSince,
+    reminders: [],
+    transcript,
+    ...fns,
+    ...overrides,
+  });
+  const bridge = make();
+  control.rebuild = make;
   return { bridge, control };
 }

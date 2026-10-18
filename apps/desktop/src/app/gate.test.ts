@@ -10,6 +10,7 @@ import { FindingDetail } from "../screens/FindingDetail";
 import { Overview } from "../screens/Overview";
 import { fakeAdapters, fakeContextValue } from "./testing";
 import { DEFAULT_SETTINGS } from "../settings";
+import { EMPTY_BRIEF } from "../scan/machine";
 
 afterEach(cleanup);
 
@@ -97,7 +98,7 @@ function renderDetail(ruleId: RuleId, license: LicenseState, developerMode = fal
     license,
     gate: buildGate(report, license),
     settings: { ...DEFAULT_SETTINGS, onboarded: true, developer: { ...DEFAULT_SETTINGS.developer, enabled: developerMode } },
-    scanState: { kind: "ready", report, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null },
+    scanState: { kind: "ready", report, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF },
   });
   return render(createElement(AppContext.Provider, { value }, createElement(FindingDetail, { ruleId })));
 }

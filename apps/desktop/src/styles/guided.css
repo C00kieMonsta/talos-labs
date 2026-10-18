@@ -1113,3 +1113,23 @@
   margin: 0;
   padding: 13px 16px;
 }
+
+/* Seamless chat final check: with five locked rules the paywall's "Not now" sat 12 px under the 600 px fold, so short windows close the list up. */
+@media (max-height: 700px) {
+  .guided-paywall .guided-row {
+    padding: 6px 0;
+  }
+
+  .guided-paywall .guided-list + .guided-actions {
+    margin-top: 12px;
+  }
+}
+
+/* AI presence region (DESIGN-AI-PRESENCE section 5): one model block under the link on a guided screen, and under the next card at the end. */
+.guided-step > .guided-model {
+  margin-top: 20px;
+}
+
+.guided-summary > .guided-end-brief {
+  margin: 20px 0 4px;
+}

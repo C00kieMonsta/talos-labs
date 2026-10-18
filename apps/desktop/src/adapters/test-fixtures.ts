@@ -1,6 +1,7 @@
 import type {
   ChatCall,
   ChatInput,
+  CheckupInput,
   ExplainerContext,
   Finding,
   Fix,
@@ -165,3 +166,12 @@ export const VALID_CHAT = (() => {
   const intents = showId !== undefined ? [{ kind: "show_where", ruleId: showId, signalId: null, when: null }] : fixId !== undefined ? [{ kind: "fix_rule", ruleId: fixId, signalId: null, when: null }] : [];
   return { reply: "Your disk is not locked. Start from the button below.", relatedRuleIds: ["TL-MAC-001"], outsideScope: false, intents } as const;
 })();
+
+/** The plan moment on TEST_REPORT: the step ids from the real plan, a first launch. */
+export const TEST_CHECKUP_INPUT: CheckupInput = { moment: "plan", context: TEST_CONTEXT, stepRuleIds: TEST_CHAT_CALL.input.plan.stepRuleIds, fixedRuleIds: [], nextRuleId: null, previous: null };
+
+/** A reading that passes the validator on TEST_CHECKUP_INPUT: two sentences and one line for the first step. */
+export const VALID_CHECKUP = {
+  summary: "Your Mac goes out with you and its disk is not locked, so a lost bag means lost photos. The firewall is the quick one and the app puts it first.",
+  stepLines: [{ ruleId: TEST_CHECKUP_INPUT.stepRuleIds[0] ?? "TL-MAC-001", line: "You carry this Mac around, so this is the one that matters most for you this week." }],
+} as const;

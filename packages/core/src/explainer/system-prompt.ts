@@ -55,3 +55,12 @@ export const ACCEPTED_SENTENCE = "A finding marked accepted is one the reader kn
 export function buildExplainerSystemPrompt(catalog: RuleCatalog): string {
   return `${buildSystemPrompt(catalog)}\n\n6. Accepted\n${ACCEPTED_SENTENCE}`;
 }
+
+/** The checkup task's sentences (DESIGN-AI-PRESENCE section 6, DESIGN-DAILY section 4); remote.ts joins them into its block. */
+export const CHECKUP_SENTENCES: readonly string[] = [
+  "For the checkup task: the app has already chosen the order; comment on it, never propose a different one, and never write what to click.",
+  "Write to the reader in the second person. Never write as the app or as Talos Labs and never say that you or the app changed anything.",
+  "Use the plain names. summary is two short sentences for this reader, at most 600 characters.",
+  "stepLines is one reason sentence per id in stepRuleIds, in the same order, at most 160 characters each, or an empty list when stepRuleIds is empty.",
+  "For moment daily: the app has already said what changed and what the numbers are; never repeat a number, a count or a day. Say what this day means for this person in one or two sentences, in the second person, and name at most one thing still open by its plain name. Never say the Mac is safe, protected, secure, clean or fine.",
+];

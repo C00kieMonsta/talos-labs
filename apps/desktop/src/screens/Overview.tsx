@@ -3,6 +3,8 @@ import { acceptedFailing, buildGuidedPlan } from "@talos/core";
 import { AiCard, useAiCardFlow } from "../components/AiCard";
 import { DailyCard } from "../daily/DailyCard";
 import { useDaily } from "../daily/useDaily";
+import { GuidedModelBlock } from "../components/GuidedModelBlock";
+import { useBrief } from "../scan/useBrief";
 import { FindingCard } from "../components/FindingCard";
 import { FixFlow } from "../components/FixSheet";
 import { PermissionCard } from "../components/PermissionCard";
@@ -185,11 +187,14 @@ function OverviewBody({
   const { router, gate, settings, guidedMemory } = useApp();
   const daily = useDaily();
   const plan = buildGuidedPlan(report, { freeFixes: gate.freeFixes, licensed: gate.licensed }, settings.profile, guidedMemory, new Date().toISOString());
+  // DESIGN-DAILY section 4: the paragraph only when the daily slot holds today's key.
+  const dailyBrief = useBrief("daily");
+  const dailyModel = dailyBrief.kind === "ready" && dailyBrief.key === daily.doc.todayKey && dailyBrief.value.summary !== null ? <GuidedModelBlock className="daily-brief" text={dailyBrief.value.summary} provider={dailyBrief.provider} /> : undefined;
 
   return (
     <div className="screen overview">
       <div className="expert-grid">
-        {daily.reading !== null && <DailyCard size="card" reading={daily.reading} doc={daily.doc} plan={plan} report={report} onWeek={() => router.navigate({ name: "week", returnTo: { name: "overview" } })} />}
+        {daily.reading !== null && <DailyCard size="card" reading={daily.reading} doc={daily.doc} plan={plan} report={report} onWeek={() => router.navigate({ name: "week", returnTo: { name: "overview" } })} model={dailyModel} />}
         {score.value === null || score.grade === null ? (
           <section className="card score-card" aria-labelledby="no-score">
             <h2 id="no-score">Nothing could be checked</h2>

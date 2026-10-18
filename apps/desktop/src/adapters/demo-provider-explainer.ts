@@ -3,6 +3,8 @@ import type {
   AiAvailabilityDetail,
   Answer,
   AskInput,
+  Checkup,
+  CheckupInput,
   ExplainInput,
   ExplainOptions,
   ExplainerFailure,
@@ -18,7 +20,7 @@ import type {
 import type { ConnectProvider } from "../scan/ai-connect";
 import type { DemoAiConnect } from "./demo-ai-connect";
 import { validateChat } from "@talos/core";
-import { CannedAnswers, DEMO_WORD_CHUNK_MS, chatStreamExtras, knownRulesFor, streamFields, type DemoChatOptions } from "./demo-explainer";
+import { CannedAnswers, DEMO_WORD_CHUNK_MS, chatStreamExtras, demoCheckup, knownRulesFor, streamFields, type DemoBriefOptions, type DemoChatOptions } from "./demo-explainer";
 import { recordDemoCall, wait } from "./demo-shared";
 import { chatPartialOptions } from "./explainer-shared";
 
@@ -29,6 +31,7 @@ export interface DemoProviderOptions {
   readonly failure?: ExplainerFailure | null;
   readonly chunkMs?: number;
   readonly chat?: DemoChatOptions;
+  readonly brief?: DemoBriefOptions;
 }
 
 /** The fake ChatGPT or Claude: availability follows the demo connect, answers stream word by word. */
@@ -95,6 +98,14 @@ export class DemoProviderExplainer implements ExplainerPort {
     const result = await streamFields(value, ["reply", "relatedRuleIds", "outsideScope", "intents"], this.chunkMs(), chatPartialOptions(options) as ExplainOptions<Record<string, unknown>>, chatStreamExtras(chat));
     if (!result.ok) return result;
     return validateChat(result.value, knownRulesFor(call), call.allowed, call.locked);
+  }
+
+  /** The checkup task: recorded by moment, gated like every other call, then the canned reading through the validator. */
+  async checkup(input: CheckupInput, options?: ExplainOptions<Checkup>): Promise<ExplainerResult<Checkup>> {
+    recordDemoCall({ kind: "checkup", arg: input.moment });
+    const blocked = await this.gate();
+    if (blocked !== null) return { ok: false, reason: blocked };
+    return demoCheckup(this.canned, this.options.brief ?? {}, input, options, false);
   }
 
   private chunkMs(): number {

@@ -3,6 +3,7 @@ import { listen as tauriListen } from "@tauri-apps/api/event";
 import {
   MACOS_CATALOG,
   buildOnDeviceChatInstructions,
+  buildOnDeviceCheckupInstructions,
   buildOnDeviceInstructions,
   buildOnDevicePrompt,
   clampChatHistory,
@@ -21,6 +22,8 @@ import type {
   ExplainerPort,
   ChatCall,
   ChatResult,
+  Checkup,
+  CheckupInput,
   ExplainerResult,
   Explanation,
   OnDeviceExtra,
@@ -31,7 +34,7 @@ import type {
   RuleId,
   ScanReport,
 } from "@talos/core";
-import { chatAnswerValidator, chatPartialOptions, chatPartialRejected, failure, type ReportSource } from "./explainer-shared";
+import { chatAnswerValidator, chatPartialOptions, chatPartialRejected, checkupValidator, failure, type ReportSource } from "./explainer-shared";
 
 /** The ai:stream payload the Rust engine emits. */
 export interface StreamEvent {
@@ -180,6 +183,16 @@ export class AppleExplainerAdapter implements ExplainerPort {
     return this.generate("chat", input, extra, chatAnswerValidator(call), chatPartialOptions(options) as ExplainOptions<ChatResult>);
   }
 
+  /**
+   * The checkup on this Mac (the Swift contract): wire task "checkup", the checkup instructions, a done
+   * { summary } with no stepLines and no partials; the validator reads the missing list as empty.
+   */
+  checkup(input: CheckupInput, options?: ExplainOptions<Checkup>): Promise<ExplainerResult<Checkup>> {
+    const { moment, stepRuleIds, fixedRuleIds, nextRuleId, previous } = input;
+    const extra: OnDeviceExtra = { checkup: { moment, stepRuleIds, fixedRuleIds, nextRuleId, previous, ...(input.day === undefined ? {} : { day: input.day }) } };
+    return this.generate("checkup", input, extra, checkupValidator(input), options);
+  }
+
   private async generate<T>(
     task: OnDeviceTask,
     input: { readonly context: PrioritiseInput["context"] },
@@ -243,7 +256,7 @@ export class AppleExplainerAdapter implements ExplainerPort {
           if (signal?.aborted) return onAbort();
           // The chat travels as the ask task with its own instructions; Rust and the sidecar know no chat task.
           const wireTask = task === "chat" ? "ask" : task;
-          const instructions = task === "chat" ? buildOnDeviceChatInstructions() : buildOnDeviceInstructions();
+          const instructions = task === "chat" ? buildOnDeviceChatInstructions() : task === "checkup" ? buildOnDeviceCheckupInstructions() : buildOnDeviceInstructions();
           const request = { id, task: wireTask, instructions, prompt: built.text };
           return this.invoke("ai_generate", { request }).catch((error: unknown) => {
             finish({ ok: false, reason: typeof error === "string" ? mapAiError(error) : "unknown" });

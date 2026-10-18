@@ -8,7 +8,7 @@ import { buildGuidedPlan, type GuidedGate, type GuidedPlan } from "../../src/gui
 import { freeFixRuleIds } from "../../src/license/entitled";
 import type { ExplainerProfile } from "../../src/ports/explainer-port";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
-import { WATCH_AGENT_PORTS_READY, buildAllowed, cardsFromRelated, intentsFor, lockedFor, stillAllowed, toAllowedInput, type Allowed, type AllowedSource } from "../../src/chat/allowed";
+import { WATCH_AGENT_PORTS_READY, buildAllowed, cardsFromRelated, lockedFor, stillAllowed, toAllowedInput, type Allowed, type AllowedSource } from "../../src/chat/allowed";
 import { ctxFor, NOW } from "../helpers";
 
 const PROFILE: ExplainerProfile = { role: "individual", technical: "low", handlesClientData: false, laptopLeavesHome: true };
@@ -83,9 +83,14 @@ describe("buildAllowed on the licensed dev machine", () => {
     expect(allowed.investigate).toEqual(WATCH_AGENT_PORTS_READY ? [...WATCH_ITEMS] : []);
   });
 
-  it("the constant is false until the watch port exists; the true branch is reachable through the second argument", () => {
-    expect(WATCH_AGENT_PORTS_READY).toBe(false);
+  it("the constant is true now that the watch port exists; the second argument still reaches both branches", () => {
+    expect(WATCH_AGENT_PORTS_READY).toBe(true);
     const ready = buildAllowed(source, true);
+    // 2e: at 15 minutes the closer watch leaves kinds and investigate stays.
+    const every15 = buildAllowed({ ...source, watchEveryMinutes: 15 }, true).kinds;
+    expect(every15).not.toContain("close_watch");
+    expect(every15).toContain("investigate");
+    expect(buildAllowed({ ...source, watchEveryMinutes: 60 }, true).kinds).toContain("close_watch");
     expect(ready.kinds.slice(-5)).toEqual([...AGENT_KINDS]);
     expect(ready.investigate).toEqual([...WATCH_ITEMS]);
     expect(buildAllowed({ ...source, watchItems: [...WATCH_ITEMS, "sig.persistence_new"] }, true).investigate).toEqual([...WATCH_ITEMS]);
@@ -207,13 +212,6 @@ describe("cardsFromRelated", () => {
     expect(cardsFromRelated([], allowed)).toEqual([]);
   });
 
-  it("intentsFor is the validated intents and never derives a card from relatedRuleIds", () => {
-    const intents = [{ kind: "rescan" as const, ruleId: null }];
-    const pointed = { intents, relatedRuleIds: ["TL-MAC-022" as RuleId] };
-    const greeting = { intents: [], relatedRuleIds: ["TL-MAC-022" as RuleId] };
-    expect(intentsFor(pointed, allowed)).toBe(intents);
-    expect(intentsFor(greeting, allowed)).toEqual([]);
-  });
 });
 
 describe("stillAllowed", () => {

@@ -243,6 +243,7 @@ ai_generate({ request }) -> void             emits "ai:stream" events; see DESIG
 ai_cancel({ id }) -> void
 secret_get({ name }) / secret_set({ name, value }) / secret_delete({ name })
 report_save_last({ report }) / report_load_last()
+brief_load() / brief_save({ brief }) / brief_clear()   last-brief.json next to the report, mode 0600; save takes one object of at most 16 KiB
 license_read() / license_write({ key }) / license_delete()
 ```
 

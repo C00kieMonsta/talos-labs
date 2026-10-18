@@ -346,8 +346,9 @@ impl Engine {
             return Ok(());
         }
         let started = Instant::now();
-        let mut first_deadline = (!matches!(request.task, Task::Prioritise | Task::Watch))
-            .then(|| started + self.timeouts.first_partial);
+        let mut first_deadline =
+            (!matches!(request.task, Task::Prioritise | Task::Watch | Task::Checkup))
+                .then(|| started + self.timeouts.first_partial);
         let whole_deadline = started + self.timeouts.whole;
         loop {
             if self

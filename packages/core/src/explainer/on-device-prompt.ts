@@ -1,6 +1,6 @@
 import type { RuleId } from "../domain/finding";
 import type { Rule, RuleCatalog } from "../domain/rule";
-import type { ExplainerContext, ExplainerFinding, Turn } from "../ports/explainer-port";
+import type { CheckupInput, ExplainerContext, ExplainerFinding, Turn } from "../ports/explainer-port";
 import { clampString } from "./limits";
 import { ACCEPTED_SENTENCE } from "./system-prompt";
 
@@ -24,8 +24,8 @@ export const ON_DEVICE_CHAT_LIMITS = {
   maxPromptChars: 5000,
 } as const;
 
-/** chat renders the ask shape with the chat budget; the wire task stays "ask", the sidecar has no chat output. */
-export type OnDeviceTask = "explain" | "prioritise" | "ask" | "chat";
+/** chat renders the ask shape with the chat budget; the wire task stays "ask", the sidecar has no chat output. checkup is its own wire task. */
+export type OnDeviceTask = "explain" | "prioritise" | "ask" | "chat" | "checkup";
 
 export interface OnDeviceExtra {
   readonly ruleId?: RuleId;
@@ -35,6 +35,8 @@ export interface OnDeviceExtra {
   readonly explanations?: boolean;
   /** chat only: the undone steps' ids, whose plain names the envelope carries. */
   readonly undoneRuleIds?: readonly RuleId[];
+  /** checkup only: the moment, the id lists, the diff and the day; the envelope adds the step rules' plain names. */
+  readonly checkup?: Omit<CheckupInput, "context">;
 }
 
 /** The one sentence the chat adds for the on-device model; the base and the accepted sentence stay frozen. */
@@ -43,6 +45,14 @@ export const ON_DEVICE_CHAT_SENTENCE = "Answer in plain words, in short paragrap
 /** The instructions for the on-device chat: the explainer instructions plus the chat sentence. */
 export function buildOnDeviceChatInstructions(): string {
   return `${buildOnDeviceInstructions()} ${ON_DEVICE_CHAT_SENTENCE}`;
+}
+
+/** The checkup's one sentence for the on-device model: the Swift guide caps summary at 300 characters and the output has no stepLines. */
+export const ON_DEVICE_CHECKUP_SENTENCE = "For the checkup task, write to the reader as you, never as the app, and use the plain names: the app has already chosen the order, so comment on it, never propose another and never say what to click; summary is two short sentences of at most 300 characters; for moment daily never repeat a number, a count or a day, and never say the Mac is safe, protected, secure, clean or fine.";
+
+/** The instructions for the on-device checkup: the explainer instructions plus the checkup sentence. */
+export function buildOnDeviceCheckupInstructions(): string {
+  return `${buildOnDeviceInstructions()} ${ON_DEVICE_CHECKUP_SENTENCE}`;
 }
 
 export interface OnDevicePrompt {
@@ -105,7 +115,7 @@ function catalogFor(
     return [explanations ? { ...entry, explanation: rule.explanation } : entry];
   }
   const fails = findings.map((_, index) => index).filter((index) => findings[index]?.status === "fail");
-  const explainedCount = task === "ask" ? 3 : task === "chat" ? ON_DEVICE_CHAT_LIMITS.maxExplained : 0;
+  const explainedCount = task === "ask" || task === "checkup" ? 3 : task === "chat" ? ON_DEVICE_CHAT_LIMITS.maxExplained : 0;
   const explained = new Set(explanations ? byPriority(findings, fails).slice(0, explainedCount).map((index) => findings[index]?.ruleId) : []);
   const out: CatalogEntry[] = [];
   for (const finding of findings) {
@@ -161,6 +171,7 @@ function render(
   rules: ReadonlyMap<RuleId, Rule>,
 ): string {
   const budget = budgetFor(task);
+  if (task === "checkup") return renderCheckup(context, findings, catalog, extra.checkup, omitted, rules);
   // The chat renders the ask envelope: the sidecar answers it with the ask output shape.
   const envelope: Record<string, unknown> = { task: task === "chat" ? "ask" : task, context: { ...context, findings } };
   if (task === "explain" && extra.ruleId !== undefined) {
@@ -178,12 +189,40 @@ function render(
   return JSON.stringify(envelope);
 }
 
+/** The checkup envelope in the remote key order, then names for the step rules, the catalog and omitted; a missing extra reads as a plan moment with nothing to name. */
+function renderCheckup(
+  context: ExplainerContext,
+  findings: readonly ExplainerFinding[],
+  catalog: readonly CatalogEntry[],
+  checkup: OnDeviceExtra["checkup"],
+  omitted: number,
+  rules: ReadonlyMap<RuleId, Rule>,
+): string {
+  const stepRuleIds = checkup?.stepRuleIds ?? [];
+  const envelope: Record<string, unknown> = {
+    task: "checkup",
+    moment: checkup?.moment ?? "plan",
+    context: { ...context, findings },
+    stepRuleIds,
+    fixedRuleIds: checkup?.fixedRuleIds ?? [],
+    nextRuleId: checkup?.nextRuleId ?? null,
+    previous: checkup?.previous ?? null,
+  };
+  if (checkup?.moment === "daily" && checkup.day !== undefined) envelope["day"] = checkup.day;
+  envelope["names"] = namesFor(stepRuleIds, rules);
+  envelope["catalog"] = catalog;
+  envelope["omitted"] = omitted;
+  return JSON.stringify(envelope);
+}
+
 /**
  * The user message: a JSON envelope { task, context, ruleId?, question?, history?, catalog, omitted }.
  * catalog holds only the rules the task needs: explain, the one rule (title, failTitle, explanation, fix.summary);
  * prioritise, title and fix.summary for every finding in the context; ask, titles for every finding and
  * explanations for the three highest-point failing ones; chat, the ask envelope under ON_DEVICE_CHAT_LIMITS
- * (8 findings, 2 turns of 400, explanations for the top 2) plus names for the undone steps. Over maxPromptChars,
+ * (8 findings, 2 turns of 400, explanations for the top 2) plus names for the undone steps; checkup, the ask
+ * catalogue shape under ON_DEVICE_LIMITS plus the moment, the id lists, the diff, the day and the step rules'
+ * plain names. Over maxPromptChars,
  * explanations are dropped first, then findings from the end, and omitted says how many.
  */
 export function buildOnDevicePrompt(

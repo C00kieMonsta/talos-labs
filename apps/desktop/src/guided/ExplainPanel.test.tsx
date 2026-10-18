@@ -9,6 +9,7 @@ import { StatefulProvider, fakeAdapters, fakeConnectController, fakeContextValue
 import type { AppContextValue } from "../app/context";
 import type { AiConnectController } from "../scan/ai-connect";
 import type { ExplainState } from "../scan/machine";
+import { EMPTY_BRIEF } from "../scan/machine";
 import { DEFAULT_SETTINGS } from "../settings";
 import type { ExplainerProvider } from "../settings";
 import { ChatStreamContext } from "../chat/ChatStreamContext";
@@ -37,7 +38,7 @@ function renderPanel(options: Options = {}) {
     adapters: fakeAdapters(),
     license: { status: "none" },
     gate: { licensed: !locked, freeFixes: [], has: () => !locked, fixLocked: () => locked, explainLocked: () => false, watchLocked: locked },
-    scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: options.explain ?? { kind: "off" }, lastRecheck: null, fixing: null, watching: null },
+    scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: options.explain ?? { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF },
     settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: options.provider ?? "chatgpt" } },
   });
   const value: AppContextValue = { ...base, ai: { ...base.ai, availability: options.availability === undefined ? "available" : options.availability, until: options.until ?? null, probe: vi.fn(async () => "available" as const), reprobe: vi.fn(() => () => undefined) } };
@@ -165,7 +166,7 @@ describe("ExplainPanel, before anything is connected", () => {
       adapters: fakeAdapters(),
       license: { status: "none" },
       gate: { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false },
-      scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null },
+      scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF },
       settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } },
     });
     const value: AppContextValue = { ...base, ai: { ...base.ai, availability: "available", until: null, probe: vi.fn(async () => "available" as const) } };
@@ -248,7 +249,7 @@ describe("ExplainPanel, state lines", () => {
       adapters: fakeAdapters(),
       license: { status: "none" },
       gate: { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false },
-      scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain, lastRecheck: null, fixing: null, watching: null },
+      scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF },
       settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } },
     });
     const probe = vi.fn(async (_fresh?: boolean) => "limit_reached" as const);
@@ -316,7 +317,7 @@ describe("ExplainPanel while the chat answers", () => {
       adapters: fakeAdapters(),
       license: { status: "none" },
       gate: { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false },
-      scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null },
+      scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF },
       settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } },
     });
     const value: AppContextValue = { ...base, ai: { ...base.ai, availability: "available", probe: vi.fn(async () => "available" as const), reprobe: vi.fn(() => () => undefined) } };

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Explanation, RuleId, ScanReport, SystemState } from "@talos/core";
 import { DEV_MACHINE, HARDENED, SECTION_KEYS } from "@talos/core";
-import { explainFrom, heldState, initialScanState, lastReport, reduce, replaceSection, survivingExplanations } from "./machine";
-import type { ScanState } from "./machine";
+import type { Checkup } from "@talos/core";
+import { BRIEF_CAPS, briefCallAllowed, explainFrom, heldState, initialScanState, lastReport, reduce, replaceSection, survivingExplanations, survivingStepLines } from "./machine";
+import { EMPTY_BRIEF } from "./machine";
+import type { BriefState, ScanState } from "./machine";
 
 function fakeReport(id: string): ScanReport {
   const sections = {} as Record<(typeof SECTION_KEYS)[number], { status: "ok" }>;
@@ -98,7 +100,7 @@ describe("scan reducer", () => {
 
   it("evaluating -> presenting -> ready with explain off and no fix or watch", () => {
     const state = ready();
-    expect(state).toEqual({ kind: "ready", report: REPORT_A, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null });
+    expect(state).toEqual({ kind: "ready", report: REPORT_A, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF });
   });
 
   it("collecting -> failed on collect_failed and keeps the last report", () => {
@@ -162,7 +164,7 @@ describe("scan reducer", () => {
     const rechecking = reduce(ready(), { type: "recheck_started", key: "firewall" });
     const collecting = reduce(rechecking, { type: "scan_started", startedAt: STARTED });
     const back = reduce(collecting, { type: "collect_failed", error: "cancelled", last: REPORT_A });
-    expect(back).toEqual({ kind: "ready", report: REPORT_A, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null });
+    expect(back).toEqual({ kind: "ready", report: REPORT_A, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF });
   });
 
   it("only a cancel goes back; any other failure of a rescan still lands in failed", () => {
@@ -189,7 +191,7 @@ describe("scan reducer", () => {
 
   it("ready -> rechecking on recheck_started, keeping report and state", () => {
     const state = reduce(ready(), { type: "recheck_started", key: "firewall" });
-    expect(state).toEqual({ kind: "rechecking", report: REPORT_A, state: DEV_MACHINE, key: "firewall", explain: { kind: "off" }, watching: null });
+    expect(state).toEqual({ kind: "rechecking", report: REPORT_A, state: DEV_MACHINE, key: "firewall", explain: { kind: "off" }, watching: null, brief: EMPTY_BRIEF });
   });
 
   it("recheck_started keeps an explanation on screen and drops one still running", () => {
@@ -218,13 +220,14 @@ describe("scan reducer", () => {
       lastRecheck: { key: "firewall", at: REPORT_B.scannedAt },
       fixing: null,
       watching: null,
+      brief: EMPTY_BRIEF,
     });
   });
 
   it("rechecking -> ready on recheck_failed with the previous report and no recheck record", () => {
     const rechecking = reduce(ready(), { type: "recheck_started", key: "firewall" });
     const state = reduce(rechecking, { type: "recheck_failed", byRule: {}, order: null });
-    expect(state).toEqual({ kind: "ready", report: REPORT_A, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null });
+    expect(state).toEqual({ kind: "ready", report: REPORT_A, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF });
   });
 
   it("recheck_failed hands back the explanations and order, since the report did not change", () => {
@@ -359,5 +362,71 @@ describe("scan reducer", () => {
     expect(lastReport({ kind: "failed", error: "cancelled", last: REPORT_B })).toBe(REPORT_B);
     expect(heldState(ready())).toBe(DEV_MACHINE);
     expect(heldState(initialScanState)).toBeNull();
+  });
+});
+
+/* AI presence region (DESIGN-AI-PRESENCE section 7, "Desktop reducer"): the brief slice. */
+describe("scan reducer: the brief", () => {
+  const CHECKUP: Checkup = { summary: "Your Mac goes out with you.", stepLines: [{ ruleId: "TL-MAC-001", line: "This is the one that matters most." }, { ruleId: "TL-MAC-002", line: "The quick one." }] };
+  const briefOf = (state: ScanState): BriefState => (state.kind === "ready" || state.kind === "rechecking" ? state.brief : EMPTY_BRIEF);
+  const started = (state: ScanState, moment: "plan" | "end" | "daily", key: string) => reduce(state, { type: "brief_started", moment, key, provider: "chatgpt" });
+
+  it("brief_started, brief_ready and brief_failed on each moment, counting the call", () => {
+    for (const moment of ["plan", "end", "daily"] as const) {
+      const writing = started(ready(), moment, "k1");
+      expect(briefOf(writing)[moment]).toEqual({ key: "k1", kind: "writing", value: null, provider: "chatgpt", reason: null, fromFile: false });
+      expect(briefOf(writing).calls[moment]).toBe(1);
+      const done = reduce(writing, { type: "brief_ready", moment, key: "k1", value: CHECKUP, provider: "chatgpt", fromFile: false });
+      expect(briefOf(done)[moment]).toEqual({ key: "k1", kind: "ready", value: CHECKUP, provider: "chatgpt", reason: null, fromFile: false });
+      const failed = reduce(writing, { type: "brief_failed", moment, key: "k1", reason: "limit_reached" });
+      expect(briefOf(failed)[moment]).toEqual({ key: "k1", kind: "failed", value: null, provider: "chatgpt", reason: "limit_reached", fromFile: false });
+    }
+  });
+
+  it("a brief_ready or brief_failed with a stale key is ignored while another key writes; a file-served slot needs no call", () => {
+    const writing = started(ready(), "plan", "k2");
+    expect(reduce(writing, { type: "brief_ready", moment: "plan", key: "k1", value: CHECKUP, provider: "chatgpt", fromFile: false })).toBe(writing);
+    expect(reduce(writing, { type: "brief_failed", moment: "plan", key: "k1", reason: "timeout" })).toBe(writing);
+    const fromFile = reduce(ready(), { type: "brief_ready", moment: "plan", key: "k1", value: CHECKUP, provider: "chatgpt", fromFile: true });
+    expect(briefOf(fromFile).plan?.fromFile).toBe(true);
+    expect(briefOf(fromFile).calls.plan).toBe(0);
+  });
+
+  it("recheck_done filters the step lines by section; recheck_failed, fix_done, batch_done and watch_tick carry the brief", () => {
+    const report = { ...REPORT_B, findings: [{ ruleId: "TL-MAC-001", requires: ["diskEncryption"] }, { ruleId: "TL-MAC-002", requires: ["firewall"] }] as never };
+    const withPlan = reduce(ready(), { type: "brief_ready", moment: "plan", key: "k1", value: CHECKUP, provider: "chatgpt", fromFile: false });
+    const rechecking = reduce(withPlan, { type: "recheck_started", key: "firewall" });
+    expect(briefOf(rechecking).plan?.value).toEqual(CHECKUP);
+    const done = reduce(rechecking, { type: "recheck_done", state: DEV_MACHINE, report, byRule: {} });
+    expect(briefOf(done).plan?.value?.stepLines).toEqual([{ ruleId: "TL-MAC-001", line: "This is the one that matters most." }]);
+    const failed = reduce(rechecking, { type: "recheck_failed", byRule: {}, order: null });
+    expect(briefOf(failed)).toEqual(briefOf(withPlan));
+    const watching = reduce(withPlan, { type: "watch_started", ruleId: "TL-MAC-001", sections: ["firewall"], everyMs: 3000, startedAt: STARTED });
+    expect(briefOf(reduce(watching, { type: "watch_tick", state: DEV_MACHINE, report: REPORT_B, at: STARTED, byRule: {} }))).toEqual(briefOf(withPlan));
+    expect(survivingStepLines(CHECKUP.stepLines, report, "diskEncryption")).toEqual([{ ruleId: "TL-MAC-002", line: "The quick one." }]);
+  });
+
+  it("presented resets the brief; brief_cleared empties the slots in ready and during a recheck but keeps the call counter", () => {
+    const withPlan = reduce(started(ready(), "plan", "k1"), { type: "brief_ready", moment: "plan", key: "k1", value: CHECKUP, provider: "chatgpt", fromFile: false });
+    const spent = { plan: 1, end: 0, daily: 0 };
+    expect(briefOf(reduce(withPlan, { type: "brief_cleared" }))).toEqual({ ...EMPTY_BRIEF, calls: spent });
+    const rechecking = reduce(withPlan, { type: "recheck_started", key: "firewall" });
+    expect(briefOf(reduce(rechecking, { type: "brief_cleared" }))).toEqual({ ...EMPTY_BRIEF, calls: spent });
+    const rescanned = reduce(reduce(reduce(withPlan, { type: "scan_started", startedAt: STARTED }), { type: "collected", state: DEV_MACHINE }), { type: "evaluated", report: REPORT_B });
+    expect(briefOf(reduce(rescanned, { type: "presented" }))).toEqual(EMPTY_BRIEF);
+  });
+
+  it("briefCallAllowed caps plan at 1, daily at 1, end at 2 and the total at 4", () => {
+    expect(BRIEF_CAPS).toEqual({ plan: 1, end: 2, daily: 1, total: 4 });
+    expect(briefCallAllowed(EMPTY_BRIEF, "plan")).toBe(true);
+    expect(briefCallAllowed({ ...EMPTY_BRIEF, calls: { plan: 1, end: 0, daily: 0 } }, "plan")).toBe(false);
+    expect(briefCallAllowed({ ...EMPTY_BRIEF, calls: { plan: 0, end: 1, daily: 0 } }, "end")).toBe(true);
+    expect(briefCallAllowed({ ...EMPTY_BRIEF, calls: { plan: 0, end: 2, daily: 0 } }, "end")).toBe(false);
+    expect(briefCallAllowed({ ...EMPTY_BRIEF, calls: { plan: 1, end: 2, daily: 0 } }, "daily")).toBe(true);
+    expect(briefCallAllowed({ ...EMPTY_BRIEF, calls: { plan: 1, end: 2, daily: 1 } }, "end")).toBe(false);
+    let state = ready();
+    for (const [moment, key] of [["plan", "p"], ["daily", "d"], ["end", "e1"], ["end", "e2"]] as const) state = started(state, moment, key);
+    expect(briefOf(state).calls).toEqual({ plan: 1, end: 2, daily: 1 });
+    expect(briefCallAllowed(briefOf(state), "end")).toBe(false);
   });
 });

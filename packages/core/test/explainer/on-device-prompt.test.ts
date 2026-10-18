@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { evaluate } from "../../src/engine/evaluate";
 import { toExplainerContext } from "../../src/explainer/context";
-import { ON_DEVICE_BASE_INSTRUCTIONS, ON_DEVICE_CHAT_LIMITS, ON_DEVICE_CHAT_SENTENCE, ON_DEVICE_LIMITS, buildOnDeviceChatInstructions, buildOnDeviceInstructions, buildOnDevicePrompt } from "../../src/explainer/on-device-prompt";
+import { ON_DEVICE_BASE_INSTRUCTIONS, ON_DEVICE_CHAT_LIMITS, ON_DEVICE_CHAT_SENTENCE, ON_DEVICE_CHECKUP_SENTENCE, ON_DEVICE_LIMITS, buildOnDeviceChatInstructions, buildOnDeviceCheckupInstructions, buildOnDeviceInstructions, buildOnDevicePrompt } from "../../src/explainer/on-device-prompt";
 import { ACCEPTED_SENTENCE } from "../../src/explainer/system-prompt";
 import { buildOnDeviceWatchInstructions } from "../../src/explainer/watch-prompt";
 import { DEV_MACHINE } from "../../src/fixtures/dev-machine";
@@ -13,7 +13,7 @@ import { ctxFor } from "../helpers";
 import { CANARY, CANARY_PROFILE, INJECT } from "../helpers/canary-state";
 
 const PROFILE: ExplainerProfile = { role: "individual", technical: "medium", handlesClientData: false, laptopLeavesHome: false };
-const TASKS = ["explain", "prioritise", "ask", "chat"] as const;
+const TASKS = ["explain", "prioritise", "ask", "chat", "checkup"] as const;
 
 function contextFor(state: SystemState, profile: ExplainerProfile = PROFILE): ExplainerContext {
   const report = evaluate(state, MACOS_CATALOG, ctxFor(state));
@@ -104,6 +104,61 @@ describe("buildOnDevicePrompt chat", () => {
     expect(text.length).toBeLessThan(ON_DEVICE_LIMITS.maxInstructionChars);
     expect(buildOnDeviceInstructions()).not.toContain(ON_DEVICE_CHAT_SENTENCE);
     expect(buildOnDeviceWatchInstructions()).not.toContain(ON_DEVICE_CHAT_SENTENCE);
+  });
+});
+
+describe("buildOnDevicePrompt checkup", () => {
+  const context = contextFor(DEV_MACHINE);
+  const checkup = { moment: "plan" as const, stepRuleIds: ["TL-MAC-002", "TL-MAC-001", "TL-MAC-999"] as const, fixedRuleIds: [], nextRuleId: null, previous: { score: 60, fixed: ["TL-MAC-003" as const], appeared: [], unreadable: [] } };
+
+  it("renders the checkup envelope under 7,000 characters with 12 findings kept, the ask catalogue shape and the plain names", () => {
+    const built = buildOnDevicePrompt("checkup", context, MACOS_CATALOG, { checkup });
+    expect(built.text.length).toBeLessThan(7000);
+    expect(built.text.length).toBeLessThanOrEqual(ON_DEVICE_LIMITS.maxPromptChars);
+    expect(built.kept).toHaveLength(12);
+    expect(built.omitted).toBe(context.findings.length - 12);
+    const env = parse(built.text) as { task: string; moment: string; stepRuleIds: string[]; fixedRuleIds: string[]; nextRuleId: unknown; previous: unknown; names: { ruleId: string; name: string }[]; catalog: { ruleId: string; explanation?: string; fixSummary?: string }[]; omitted: number };
+    expect(Object.keys(env)).toEqual(["task", "moment", "context", "stepRuleIds", "fixedRuleIds", "nextRuleId", "previous", "names", "catalog", "omitted"]);
+    expect(env.task).toBe("checkup");
+    expect(env.moment).toBe("plan");
+    expect(env.stepRuleIds).toEqual(["TL-MAC-002", "TL-MAC-001", "TL-MAC-999"]);
+    expect(env.previous).toEqual(checkup.previous);
+    expect(env.names).toEqual([
+      { ruleId: "TL-MAC-002", name: rule("TL-MAC-002").guided.headline },
+      { ruleId: "TL-MAC-001", name: rule("TL-MAC-001").guided.headline },
+    ]);
+    const explained = env.catalog.filter((c) => c.explanation !== undefined).map((c) => c.ruleId);
+    const topFails = [...context.findings].filter((f) => f.status === "fail").sort((a, b) => b.points - a.points).slice(0, 3).map((f) => f.ruleId);
+    expect([...explained].sort()).toEqual([...topFails].sort());
+    expect(env.catalog.every((c) => c.fixSummary === undefined)).toBe(true);
+    expect(env.omitted).toBe(built.omitted);
+    expect(built.text).not.toContain('"question"');
+    expect(built.text).not.toContain('"history"');
+  });
+
+  it("the daily moment carries day between previous and names; a missing extra reads as a plan with nothing to name", () => {
+    const day = { score: 72, previousScore: 70, fixed: 1, appeared: 0, unreadable: 0, cycles: 3, changes: 1, worst: "calm" as const, calmStreak: 2, trend7: [null, 70, 70, 70, 71, 71, 72] };
+    const built = buildOnDevicePrompt("checkup", context, MACOS_CATALOG, { checkup: { moment: "daily", stepRuleIds: [], fixedRuleIds: [], nextRuleId: null, previous: null, day } });
+    const env = parse(built.text) as { moment: string; day: unknown; names: unknown[] };
+    expect(Object.keys(env)).toEqual(["task", "moment", "context", "stepRuleIds", "fixedRuleIds", "nextRuleId", "previous", "day", "names", "catalog", "omitted"]);
+    expect(env.moment).toBe("daily");
+    expect(env.day).toEqual(day);
+    expect(env.names).toEqual([]);
+    const bare = parse(buildOnDevicePrompt("checkup", context, MACOS_CATALOG).text) as Record<string, unknown>;
+    expect(bare["moment"]).toBe("plan");
+    expect(bare["stepRuleIds"]).toEqual([]);
+    expect(bare["previous"]).toBeNull();
+    expect(bare).not.toHaveProperty("day");
+  });
+
+  it("the checkup instructions add the exact checkup sentence to the explainer instructions and stay under the cap", () => {
+    expect(ON_DEVICE_CHECKUP_SENTENCE).toBe("For the checkup task, write to the reader as you, never as the app, and use the plain names: the app has already chosen the order, so comment on it, never propose another and never say what to click; summary is two short sentences of at most 300 characters; for moment daily never repeat a number, a count or a day, and never say the Mac is safe, protected, secure, clean or fine.");
+    const text = buildOnDeviceCheckupInstructions();
+    expect(text).toBe(`${buildOnDeviceInstructions()} ${ON_DEVICE_CHECKUP_SENTENCE}`);
+    expect(text.length).toBeLessThan(ON_DEVICE_LIMITS.maxInstructionChars);
+    expect(buildOnDeviceInstructions()).not.toContain(ON_DEVICE_CHECKUP_SENTENCE);
+    expect(buildOnDeviceChatInstructions()).not.toContain(ON_DEVICE_CHECKUP_SENTENCE);
+    expect(buildOnDeviceWatchInstructions()).not.toContain(ON_DEVICE_CHECKUP_SENTENCE);
   });
 });
 

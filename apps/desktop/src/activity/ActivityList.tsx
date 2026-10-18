@@ -36,8 +36,9 @@ function RowIcon({ row, word }: { row: ActivityEvent; word: string }) {
 /**
  * The activity rows under a working step or card: icon slot, authored label, visible state word.
  * `announce` adds one visually-hidden status line for the newest row; the rows themselves carry no live region.
+ * `badge` is the judge's short badge; with it, a probe row's modelLine draws as a grey line under the row (the investigation message only).
  */
-export function ActivityList({ rows, listClass, announce = false }: { rows: readonly ActivityEvent[]; listClass: "guided-activity" | "chat-activity"; announce?: boolean }) {
+export function ActivityList({ rows, listClass, announce = false, badge = null }: { rows: readonly ActivityEvent[]; listClass: "guided-activity" | "chat-activity"; announce?: boolean; badge?: string | null }) {
   const newest = rows[rows.length - 1] ?? null;
   return (
     <>
@@ -51,6 +52,11 @@ export function ActivityList({ rows, listClass, announce = false }: { rows: read
               </span>
               <span className="activity-label">{activityLabel(row, ACTIVITY_STRINGS)}</span>
               <span className="activity-word">{word}</span>
+              {badge !== null && row.modelLine !== null && (
+                <p className="guided-model-line">
+                  {row.modelLine} <span className="guided-model-badge">{badge}</span>
+                </p>
+              )}
             </li>
           );
         })}

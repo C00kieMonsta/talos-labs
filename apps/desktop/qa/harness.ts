@@ -660,6 +660,34 @@ export async function assertGuidedScreen(page: Page, options: { primaries?: numb
   }
 }
 
+/** The app-started checkup calls in order, less the day's paragraph (DESIGN-DAILY section 4), which is queued behind the plan brief and never before it. */
+async function assertCheckupCalls(page: Page, expected: readonly string[]): Promise<void> {
+  const calls = (await demoCalls(page)).filter((c) => c.kind === "checkup").map((c) => String(c.arg));
+  const others = calls.filter((c) => c !== "daily");
+  if (others.join(",") !== expected.join(",")) throw new Error(`expected the checkup calls ${expected.join(",")}, recorded ${calls.join(",")}`);
+  const daily = calls.indexOf("daily");
+  if (daily !== -1 && daily < calls.indexOf("plan")) throw new Error(`the daily call ran before the plan brief: ${calls.join(",")}`);
+  if (calls.filter((c) => c === "daily").length > 1) throw new Error(`the daily call ran more than once: ${calls.join(",")}`);
+}
+
+/** AI presence: one model block with the full badge, in the DOM after the primary and the link (DESIGN-AI-PRESENCE section 1, "Below the controls"). */
+async function assertModelBelowLink(page: Page, selector: string, badge: string): Promise<void> {
+  const block = page.locator(`.guided ${selector}`);
+  await block.waitFor({ timeout: STEP_TIMEOUT });
+  if ((await page.locator(".guided .guided-model").count()) !== 1) throw new Error("the screen draws more than one model block");
+  const text = ((await block.locator(".model-text").textContent()) ?? "").trim();
+  if (text.length === 0) throw new Error("the model block is empty");
+  if (((await block.locator(".chat-badge").textContent()) ?? "").trim() !== badge) throw new Error(`the model block's badge is not "${badge}"`);
+  if ((await block.locator("button, a").count()) !== 0) throw new Error("the model block holds a control");
+  const placed = await page.evaluate((sel) => {
+    const model = document.querySelector(`.guided ${sel}`);
+    if (model === null) return "missing";
+    const controls = [document.querySelector(".guided .button-primary"), document.querySelector(".guided .guided-link")].filter((el): el is Element => el !== null);
+    return controls.every((el) => (el.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) ? "ok" : "above";
+  }, selector);
+  if (placed !== "ok") throw new Error(`the model block is ${placed}: it belongs below the primary and the link`);
+}
+
 /** The end screen's "Do this next" card: the one primary, the cue class, and the spiral and horizon bands around it. */
 async function assertEndScreen(page: Page, next: { label: string; cue: "critical" | "high" | null } | null): Promise<void> {
   await assertGuidedScreen(page, { primaries: next === null ? 0 : 1, foldLink: false });
@@ -749,6 +777,53 @@ export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Pro
   await visit({ name: "guided-plan-list" }, async () => {
     await link(page, "Show me the list");
     await page.locator(".guided-list").waitFor({ timeout: STEP_TIMEOUT });
+    await assertGuidedScreen(page);
+  });
+  /* AI presence region (DESIGN-AI-PRESENCE section 7): the plan reading and the step lines; brief=canned opts the demo's checkup in. */
+  const BRIEF = `${DEV}&provider=chatgpt&ai=available&brief=canned`;
+  const BRIEF_LICENSED = `${DEV_LICENSED}&provider=chatgpt&ai=available&brief=canned`;
+  await visit({ name: "guided-plan-brief" }, async () => {
+    await goto(BRIEF);
+    await guidedTitle(page, "I found 3 things to fix.");
+    await assertModelBelowLink(page, ".guided-plan-brief", CHATGPT_BADGE);
+    await assertGuidedScreen(page);
+    await assertCheckupCalls(page, ["plan"]);
+  });
+  await visit({ name: "guided-plan-brief-none" }, async () => {
+    await goto(`${DEV}&provider=chatgpt&ai=available`);
+    await guidedTitle(page, "I found 3 things to fix.");
+    await page.waitForTimeout(300);
+    if ((await page.locator(".guided-model").count()) !== 0) throw new Error("a model block is drawn with the brief refused");
+    await assertGuidedScreen(page);
+  });
+  await visit({ name: "guided-plan-brief-apple" }, async () => {
+    await goto(`${DEV}&brief=canned`);
+    await guidedTitle(page, "I found 3 things to fix.");
+    await assertModelBelowLink(page, ".guided-plan-brief", APPLE_BADGE);
+    await assertGuidedScreen(page);
+  });
+  await visit({ name: "guided-fix-step-line" }, async () => {
+    await goto(BRIEF);
+    await guidedTitle(page, "I found 3 things to fix.");
+    await page.locator(".guided-plan-brief").waitFor({ timeout: STEP_TIMEOUT });
+    await primary(page, "Let's go");
+    await guidedTitle(page, "The firewall is off");
+    await assertModelBelowLink(page, ".guided-step-line", CHATGPT_BADGE);
+    await assertGuidedScreen(page);
+  });
+  await visit({ name: "guided-show-step-line" }, async () => {
+    await link(page, "Do this later");
+    await guidedTitle(page, "Your disk is not locked");
+    await assertModelBelowLink(page, ".guided-step-line", CHATGPT_BADGE);
+    await assertGuidedScreen(page);
+  });
+  await visit({ name: "guided-batch-step-line" }, async () => {
+    await goto(`${BRIEF_LICENSED}&fix_delay=0`);
+    await guidedTitle(page, /^I found \d+ things to fix\.$/);
+    await page.locator(".guided-plan-brief").waitFor({ timeout: STEP_TIMEOUT });
+    await primary(page, "Let's go");
+    await guidedTitle(page, /^I can fix \d+ things for you now\.$/);
+    await assertModelBelowLink(page, ".guided-step-line", CHATGPT_BADGE);
     await assertGuidedScreen(page);
   });
   await visit({ name: "guided-since" }, async () => {
@@ -974,6 +1049,48 @@ export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Pro
     await link(page, "Not now");
     await guidedTitle(page, "Your Mac is safer than it was.");
     await page.getByText(/^Your disk is not locked\. That is the biggest risk left\.$/).waitFor({ timeout: STEP_TIMEOUT });
+    await assertEndScreen(page, { label: "Show me where", cue: "critical" });
+  });
+  /* AI presence region (DESIGN-AI-PRESENCE moment 3): the close under the next card, only after a fix. */
+  await visit({ name: "guided-end-brief" }, async () => {
+    await goto(`${BRIEF}&fix=ok&fix_delay=0`);
+    await primary(page, "Let's go");
+    await primary(page, "Turn it on");
+    await guidedTitle(page, "Your disk is not locked");
+    await link(page, "Do this later");
+    await link(page, "Do this later");
+    await link(page, "Not now");
+    await link(page, "Not now");
+    await guidedTitle(page, "Your Mac is safer than it was.");
+    const block = page.locator(".guided-summary .guided-end-brief");
+    await block.waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".guided-model").count()) !== 1) throw new Error("the end screen draws more than one model block");
+    if (((await block.locator(".chat-badge").textContent()) ?? "").trim() !== CHATGPT_BADGE) throw new Error("the end reading has no ChatGPT badge");
+    const order = await page.evaluate(() => {
+      const card = document.querySelector(".guided-next-card");
+      const model = document.querySelector(".guided-summary .guided-end-brief");
+      const group = document.querySelector(".guided-end-group:not(.guided-next)");
+      if (card === null || model === null) return "missing";
+      const below = (card.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      const above = group === null || (model.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      return below && above ? "ok" : "misplaced";
+    });
+    if (order !== "ok") throw new Error(`the end reading is ${order}: it belongs under the next card and above the groups`);
+    await assertEndScreen(page, { label: "Show me where", cue: "critical" });
+    await assertCheckupCalls(page, ["plan", "end"]);
+  });
+  await visit({ name: "guided-end-brief-none" }, async () => {
+    await goto(`${DEV}&provider=chatgpt&ai=available&fix=ok&fix_delay=0`);
+    await primary(page, "Let's go");
+    await primary(page, "Turn it on");
+    await guidedTitle(page, "Your disk is not locked");
+    await link(page, "Do this later");
+    await link(page, "Do this later");
+    await link(page, "Not now");
+    await link(page, "Not now");
+    await guidedTitle(page, "Your Mac is safer than it was.");
+    await page.waitForTimeout(300);
+    if ((await page.locator(".guided-model").count()) !== 0) throw new Error("a model block is drawn with the brief refused");
     await assertEndScreen(page, { label: "Show me where", cue: "critical" });
   });
   await visit({ name: "guided-end-nothing" }, async () => {
@@ -1423,11 +1540,12 @@ export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise
 export const WATCH_WINDOW_SIZE = { width: 320, height: 420 } as const;
 
 /**
- * The fifteen window shots (DESIGN-WATCH-WINDOW.md section 7, DESIGN-THREATS-V2.md section 9): the demo query, the height the sum rule gives the state
- * (src/watch/height.ts, pinned to the shared fixture), the status word and the one primary or none.
+ * The sixteen window shots (DESIGN-WATCH-WINDOW.md section 7, DESIGN-THREATS-V2.md section 9, DESIGN-AGENT.md section 4): the demo query, the height the
+ * sum rule gives the state (src/watch/height.ts, pinned to the shared fixture), the status word and the one primary or none.
  */
 const WATCH_WINDOW_SHOTS = [
   { name: "watch-window-calm", query: "watch=calm&watchAi=chatgpt&watchReason=0", height: 280, status: "Nothing changed", primary: null },
+  { name: "watch-window-closer-hour", query: "watch=calm&watchAi=chatgpt&watchReason=0&closeWatch=60", height: 280, status: "Nothing changed", primary: null },
   { name: "watch-window-calm-reason", query: "watch=calm&watchAi=chatgpt", height: 332, status: "Nothing changed", primary: null },
   { name: "watch-window-calm-apple", query: "watch=calm&watchAi=apple", height: 280, status: "Nothing changed", primary: null },
   { name: "watch-window-calm-no-ai", query: "watch=calm&watchAi=off", height: 228, status: "Nothing changed", primary: null },
@@ -1447,7 +1565,7 @@ const WATCH_WINDOW_SHOTS = [
 /** The shots whose query leaves the judge's line on (contract J: the -reason shots, and the unreadable and look-empty states, whose heights carry the 72 px row); every other shot draws none. */
 const WATCH_REASON_SHOTS: readonly string[] = ["watch-window-calm-reason", "watch-window-calm-unreadable", "watch-window-look-reason", "watch-window-look-empty", "watch-window-act-reason"];
 /** The calm shots with an AI: the ask field is present on these and on no other shot. */
-const WATCH_FIELD_SHOTS: readonly string[] = ["watch-window-calm", "watch-window-calm-reason", "watch-window-calm-apple", "watch-window-calm-unreadable", "watch-window-calm-no-report"];
+const WATCH_FIELD_SHOTS: readonly string[] = ["watch-window-calm", "watch-window-closer-hour", "watch-window-calm-reason", "watch-window-calm-apple", "watch-window-calm-unreadable", "watch-window-calm-no-report"];
 
 /** Screen 1's headline per kind (DESIGN-WATCH.md section 6). */
 const FISHY_HEADLINES = {
@@ -1586,7 +1704,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
   // The 320 px window, one shot per state, at the height the sum rule gives that state.
   for (const row of WATCH_WINDOW_SHOTS) {
     const size = { width: WATCH_WINDOW_SIZE.width, height: row.height };
-    const calmShot = row.name.startsWith("watch-window-calm");
+    const calmShot = row.name.startsWith("watch-window-calm") || row.name === "watch-window-closer-hour";
     await visit({ name: row.name, size }, async () => {
       await page.setViewportSize(size);
       await page.goto(`${baseUrl}/watch.html?${row.query}&pace=0`);
@@ -1665,6 +1783,12 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
           await connect.filter({ hasText: "Connect your AI to ask me things from here." }).waitFor({ timeout: STEP_TIMEOUT });
           await connect.locator("button.watch-link").filter({ hasText: "Connect my AI" }).waitFor({ timeout: STEP_TIMEOUT });
         }
+        // A closer watch (DESIGN-AGENT.md): the meta line reads the 15-minute line with the hour's end, in place of "Next check"; nothing else moves.
+        const nextLine = page.locator(".watch-meta-next");
+        if (row.name === "watch-window-closer-hour") {
+          await nextLine.filter({ hasText: /^Checking every 15 minutes until \d\d:\d\d$/ }).waitFor({ timeout: STEP_TIMEOUT });
+          if ((await page.locator(".watch-calm-line").filter({ hasText: /^No change in 3 days\.$/ }).count()) !== 1) throw new Error("the closer watch keeps the calm line");
+        } else if ((await nextLine.filter({ hasText: /^Checking every 15 minutes/ }).count()) !== 0) throw new Error(`${row.name} reads the closer line without a closer watch`);
       }
       if (row.name === "watch-window-calm") {
         // Enter in the field opens the main window on the chat with the draft; the demo records the screen, never the text.
@@ -2485,7 +2609,8 @@ function card(page: Page, kind?: string) {
  * Every chat shot: at most one primary and one link per card; exactly `primaries` primaries inside the transcript (one while a
  * card is idle, none while it works); none in the composer; every model block carries a badge; one live region on the page, the
  * status element outside the transcript; the newest primary above the 600 px fold; activity rows each with a state word and at most
- * one running, and no spinner beside the word "your password"; `calls` chat calls recorded; never a URL.
+ * one running, and no spinner beside the word "your password"; a model line only inside the investigation message and with its
+ * badge; a signal id only as a watch command's argument and a write-up save as a length; `calls` chat calls recorded; never a URL or a path.
  */
 async function assertChatScreen(page: Page, options: { primaries?: number; calls?: number; fold?: boolean } = {}): Promise<void> {
   const cards = page.locator(".chat-card");
@@ -2518,6 +2643,21 @@ async function assertChatScreen(page: Page, options: { primaries?: number; calls
     const word = (await row.locator(".activity-word").textContent())?.trim() ?? "";
     if (word.length === 0) throw new Error(`activity row ${i} has no state word`);
     if (word === "your password" && (await row.locator(".spin").count()) !== 0) throw new Error("a spinner turns beside the word your password");
+  }
+  // DESIGN-AGENT 2b: the judge's grey line draws only inside the investigation message, each with its short badge, never inside a card.
+  if ((await page.locator(".chat-card p.guided-model-line").count()) !== 0) throw new Error("a model line sits inside a card");
+  const modelLines = page.locator("p.guided-model-line");
+  if ((await modelLines.count()) !== (await page.locator('.chat-app[data-label="round"] p.guided-model-line').count())) throw new Error("a model line sits outside the investigation message");
+  for (let i = 0; i < (await modelLines.count()); i += 1) {
+    if ((await modelLines.nth(i).locator(".guided-model-badge").count()) !== 1) throw new Error(`model line ${i} has no badge`);
+  }
+  // The recorded calls: a signal id travels only as a watch command's argument, a chat prompt never carries one, and a saved write-up is a length.
+  for (const c of await demoCalls(page)) {
+    const prompt = (c as { prompt?: string }).prompt;
+    if (c.kind === "watch_investigate" && !(typeof c.arg === "string" && c.arg.startsWith("sig."))) throw new Error(`watch_investigate recorded without a signal id: ${JSON.stringify(c)}`);
+    if (c.kind === "chat" && JSON.stringify(c).includes("sig.")) throw new Error(`a chat call carries a signal id: ${JSON.stringify(c)}`);
+    if (c.kind === "writeup_save" && (typeof c.arg !== "number" || prompt !== undefined)) throw new Error(`writeup_save recorded more than a length: ${JSON.stringify(c)}`);
+    if (/\/Users\/|\.txt/.test(JSON.stringify(c))) throw new Error(`a path was recorded: ${JSON.stringify(c)}`);
   }
   if (options.calls !== undefined) {
     const chatCalls = (await demoCalls(page)).filter((c) => c.kind === "chat").length;
@@ -2622,6 +2762,35 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   await visit({ name: "chat-opening-since" }, async () => {
     await opening(`${C}&since=1`);
     await page.locator(".chat").getByText("Since last time.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertChatScreen(page, { calls: 0 });
+  });
+  /* AI presence region (DESIGN-AI-PRESENCE moment 4 as the chat carries it): the plan reading under the opening and the step line under a card's link. */
+  await visit({ name: "chat-opening-brief" }, async () => {
+    await opening(`${C}&brief=canned`);
+    const block = page.locator('.chat-app[data-label="opening"] + .guided-model');
+    await block.waitFor({ timeout: STEP_TIMEOUT });
+    if (((await block.locator(".chat-badge").textContent()) ?? "").trim() !== CHATGPT_BADGE) throw new Error("the opening's reading has no ChatGPT badge");
+    if ((await page.locator(".guided-model").count()) !== 2) throw new Error(`expected the reading and the live card's line, found ${await page.locator(".guided-model").count()} model blocks`);
+    await assertCheckupCalls(page, ["plan"]);
+    await assertChatScreen(page, { calls: 0 });
+  });
+  await visit({ name: "chat-card-step-line" }, async () => {
+    const line = card(page).locator(".chat-step-line");
+    await line.waitFor({ timeout: STEP_TIMEOUT });
+    if (((await line.locator(".chat-badge").textContent()) ?? "").trim() !== CHATGPT_BADGE) throw new Error("the step line has no ChatGPT badge");
+    const placed = await page.evaluate(() => {
+      const c = document.querySelector('.chat-card[data-live="true"]');
+      const model = c?.querySelector(".chat-step-line") ?? null;
+      const primary = c?.querySelector(".chat-card-primary") ?? null;
+      const link = c?.querySelector(".guided-link") ?? null;
+      const explain = c?.querySelector(".guided-explain") ?? null;
+      if (model === null || primary === null) return "missing";
+      const afterPrimary = (primary.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      const afterLink = link === null || (link.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      const beforeExplain = explain === null || (model.compareDocumentPosition(explain) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      return afterPrimary && afterLink && beforeExplain ? "ok" : "misplaced";
+    });
+    if (placed !== "ok") throw new Error(`the step line is ${placed}: it belongs under the link and before the disclosure`);
     await assertChatScreen(page, { calls: 0 });
   });
   await visit({ name: "chat-opening-nothing" }, async () => {
@@ -2772,6 +2941,17 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await card(page).locator(".guided-link").first().click();
     await page.locator(".chat-headline").filter({ hasText: /Your Mac is safer than it was\.|Your Mac is in good shape\.|Nothing left for me to do\./ }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator("button.chat-chip").count()) !== 3) throw new Error("the end message offers three chips (DESIGN-AGENT 2j adds \"Write this up\")");
+    await assertChatScreen(page, { primaries: 0, calls: 0 });
+  });
+  await visit({ name: "chat-end-brief" }, async () => {
+    // One user-level fix, applied: the end message with the close under it, and the end checkup call after the plan's.
+    await opening(`reset=1&fixture=hardened&fail=013&onboarded=1&delay=0&provider=chatgpt&ai=available&brief=canned&fix=ok&fix_delay=0&memory=${stored}`);
+    await card(page).locator(".chat-card-primary").click();
+    await page.locator(".chat-headline").filter({ hasText: /Your Mac is safer than it was\.|Your Mac is in good shape\./ }).waitFor({ timeout: STEP_TIMEOUT });
+    const block = page.locator('.chat-app[data-label="end"] + .guided-model');
+    await block.waitFor({ timeout: STEP_TIMEOUT });
+    if (((await block.locator(".chat-badge").textContent()) ?? "").trim() !== CHATGPT_BADGE) throw new Error("the end reading has no ChatGPT badge");
+    await assertCheckupCalls(page, ["plan", "end"]);
     await assertChatScreen(page, { primaries: 0, calls: 0 });
   });
   await visit({ name: "chat-model-waiting", volatile: true }, async () => {
@@ -3064,7 +3244,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertChatScreen(page, { primaries: 0, calls: 1 });
   });
 
-  /* AGENT part B region (docs/DESIGN-AGENT.md section 6): reminders, the write-up, the what-if, the walk's checklist, the gated lines. */
+  /* AGENT part B region (docs/DESIGN-AGENT.md section 6): reminders, the write-up, the what-if, the walk's checklist. */
   const DISK_HEADLINE = "Your disk is not locked";
   const FIREWALL_HEADLINE = "The firewall is off";
   const reminders = async (): Promise<Record<string, string>> => {
@@ -3123,7 +3303,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertChatScreen(page, { calls: 0 });
   });
   await visit({ name: "chat-writeup" }, async () => {
-    // Authored text: no path, no "Where:", one primary ("Copy it"), no link.
+    // Authored text: no path, no "Where:", one primary ("Copy it"), one link ("Save as a file…").
     await opening(C);
     await chip(page, "Write this up");
     const pre = page.locator("pre.chat-writeup");
@@ -3131,7 +3311,8 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     const text = (await pre.textContent()) ?? "";
     if (text.includes("/") || text.includes("Where:") || text.includes("TL-MAC-")) throw new Error("the write-up carries a path, a Where: line or a rule id");
     if (!text.startsWith("Talos Labs check-up, ")) throw new Error(`the write-up does not start with its title: ${text.slice(0, 40)}`);
-    if ((await card(page, "write_up").locator(".guided-link").count()) !== 0) throw new Error("the write-up card draws a link");
+    const links = card(page, "write_up").locator(".guided-link");
+    if ((await links.count()) !== 1 || ((await links.first().textContent()) ?? "").trim() !== "Save as a file…") throw new Error("the write-up card does not draw its one save link");
     await assertChatScreen(page, { primaries: 1, calls: 0 });
   });
   await visit({ name: "chat-do-them-all-list", volatile: true }, async () => {
@@ -3167,21 +3348,260 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     if (animation !== "none") throw new Error(`the checklist spinner animates under reduced motion: ${animation}`);
     await assertChatScreen(page, { primaries: 1, calls: 0 });
   });
-  await visit({ name: "chat-look-into-gated" }, async () => {
-    // With no check-up item under the form (the write-up card names none), the watch's port does not exist yet: the honest line, no call, no card.
-    await opening(C_LICENSED);
+  /* DESIGN-AGENT part B, chat side (section 6 "Harness"): the investigation round, the closer watch, the saved write-up. */
+  const CHAT_LOOK_CHIP = "Look into this";
+  const CHAT_CLOSER_CHIP = "Watch closer for an hour";
+  const ROUND = '.chat-app[data-label="round"]';
+  const ROUND_LEAD = "I'll re-read the areas this touches and tell you what changed.";
+  const ROUND_STATE = /^(Nothing changed in what I re-read\.|Still (one thing|\d+ things) to look at\.|This needs doing now\.)$/;
+  const ROUND_ACT = "This needs doing now.";
+  const REFUSE_WATCH_OFF = "The menu bar watch is off, so I can't look closer from here.";
+  const REFUSE_FULL_VERSION = "Looking closer from the menu bar is in the full version.";
+  const REFUSE_FULL_VERSION_RECHECK = "Checking again is in the full version.";
+  const REFUSE_CAP = "I've used today's allowance for the watch. I'll keep checking the usual way until tomorrow.";
+  const REFUSE_LIMIT = "Your AI has hit its limit for now. I'll keep checking the usual way.";
+  const CLOSER_HEADLINE = "Watch this closer for an hour";
+  const CLOSER_UNTIL = /^I'll check every 15 minutes until \d{2}:\d{2}\.$/;
+  const CLOSER_PAUSED = "I'll start when the pause ends, then check every 15 minutes for an hour.";
+  const CLOSER_ALREADY = "I check every 15 minutes as it is.";
+  const BADGE_CHATGPT_SHORT = "ChatGPT, not verified";
+  const BADGE_APPLE_SHORT = "Apple Intelligence on this Mac, not verified";
+  const DECIDED_BY_APP = "Decided by the app itself";
+  const WRITEUP_SAVE = "Save as a file…";
+  const WRITEUP_SAVED = "Saved.";
+  const round = () => page.locator(ROUND).last();
+  const roundRows = () => round().locator('li.chat-activity-row[data-activity="probe"]');
+  /** Waits for the round's state line (the rows settled and the re-rate landed) and returns it. */
+  const roundRated = async (): Promise<string> => {
+    const line = round().locator("p.chat-round-state");
+    await line.waitFor({ timeout: STEP_TIMEOUT });
+    const text = ((await line.textContent()) ?? "").trim();
+    if (!ROUND_STATE.test(text)) throw new Error(`the round's state line is not one of the three: ${text}`);
+    return text;
+  };
+  /** Every probe row of the newest round is terminal and reads `word`; `count` rows in all. */
+  const assertRoundRows = async (count: number, word: string): Promise<void> => {
+    const rows = roundRows();
+    if ((await rows.count()) !== count) throw new Error(`expected ${count} probe rows in the round, found ${await rows.count()}`);
+    for (let i = 0; i < count; i += 1) {
+      const state = await rows.nth(i).getAttribute("data-state");
+      if (state === "running") throw new Error(`probe row ${i} is still running`);
+      const got = ((await rows.nth(i).locator(".activity-word").textContent()) ?? "").trim();
+      if (got !== word) throw new Error(`probe row ${i} reads "${got}", expected "${word}"`);
+    }
+  };
+  /** One grey line under a probe row with the short badge, or none when `badge` is null. */
+  const assertModelLine = async (badge: string | null): Promise<void> => {
+    const lines = round().locator("p.guided-model-line");
+    if ((await lines.count()) !== (badge === null ? 0 : 1)) throw new Error(`expected ${badge === null ? "no" : "one"} model line in the round, found ${await lines.count()}`);
+    if (badge !== null && ((await lines.first().locator(".guided-model-badge").textContent()) ?? "").trim() !== badge) throw new Error(`the model line's badge is not "${badge}"`);
+  };
+  /** The round's lead, its rows and the state line, then the screen rules. */
+  const assertRoundDone = async (count: number, word: string, badge: string | null): Promise<string> => {
+    await round().locator(".chat-headline").filter({ hasText: new RegExp(`^${CHAT_LOOK_CHIP}$`) }).waitFor({ timeout: STEP_TIMEOUT });
+    const state = await roundRated();
+    await round().locator(".chat-app-body").filter({ hasText: ROUND_LEAD }).first().waitFor({ timeout: STEP_TIMEOUT });
+    await assertRoundRows(count, word);
+    await assertModelLine(badge);
+    if ((await round().locator(".button-primary, .guided-link, button.chat-chip").count()) !== 0) throw new Error("the investigation message carries a primary, a link or a chip");
+    if ((await callsOf(page, "watch_investigate")).length !== 1) throw new Error(`expected one watch_investigate, recorded ${(await callsOf(page, "watch_investigate")).length}`);
+    return state;
+  };
+  /** A refusal line with no way out at all: no link and no chip in its block. */
+  const assertRefusal = async (text: string, link: string | null): Promise<void> => {
+    const block = page.locator(".chat-notice-block").filter({ has: page.locator(".chat-notice", { hasText: text }) }).last();
+    await block.waitFor({ timeout: STEP_TIMEOUT });
+    if ((await block.locator("button.chat-chip").count()) !== 0) throw new Error("the refusal carries a chip");
+    const links = block.locator(".guided-link");
+    if (link === null && (await links.count()) !== 0) throw new Error(`the refusal "${text}" carries a link`);
+    if (link !== null && (await links.filter({ hasText: new RegExp(`^${link}$`) }).count()) !== 1) throw new Error(`the refusal "${text}" lacks its "${link}" link`);
+  };
+  /** The cap or limit line reads inside the round, above its state line, with no link and no chip; never as a notice. */
+  const assertRoundRefusal = async (text: string): Promise<void> => {
+    const line = round().locator("p.chat-round-refusal").filter({ hasText: text });
+    await line.waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".chat-notice").filter({ hasText: text }).count()) !== 0) throw new Error(`the refusal "${text}" is a notice outside the round`);
+    const refusal = await line.boundingBox();
+    const state = await round().locator("p.chat-round-state").boundingBox();
+    if (refusal === null || state === null || refusal.y >= state.y) throw new Error("the round's refusal does not sit above its state line");
+  };
+  /** The round's first grey line near the top of the log, so the shot shows the badge. */
+  const showModelLine = async (): Promise<void> => {
+    await page.locator(".chat").evaluate((log) => {
+      const line = log.querySelector("p.guided-model-line");
+      if (line instanceof HTMLElement) log.scrollTo({ top: Math.max(0, line.offsetTop - 120), behavior: "instant" });
+    });
+    await settle(page);
+  };
+  /** The typed form with the write-up card newest (it names no rule), so the bare phrase takes the signal path and never a recheck. */
+  const typedOnWriteUp = async (query: string, text: string): Promise<void> => {
+    await opening(query);
     await chip(page, "Write this up");
     await page.locator("pre.chat-writeup").waitFor({ timeout: STEP_TIMEOUT });
+    await sendText(page, text);
+  };
+  await visit({ name: "chat-investigate", volatile: true }, async () => {
+    // The chip on the act card: the round's lead at the tap, one running row, no second round from a second ask while it runs.
+    await opening(`${C_LICENSED}&watch=act&watchAi=chatgpt&investigate=changed&fix_delay=60000`);
+    await chip(page, CHAT_LOOK_CHIP);
+    await round().locator(".chat-app-body").filter({ hasText: ROUND_LEAD }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(`${ROUND} li.chat-activity-row[data-state="running"]`).first().waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(`${ROUND} li.chat-activity-row[data-state="running"]`).count()) !== 1) throw new Error("expected one running probe row in the round");
+    if ((await round().locator("p.chat-round-state").count()) !== 0) throw new Error("the state line is drawn before the rows settle");
     await sendText(page, "look into this");
-    await page.locator(".chat-notice").filter({ hasText: "I can't look closer from here yet. I'll keep checking on my usual timer." }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertChatScreen(page, { calls: 0 });
+    await settle(page);
+    if ((await page.locator(".chat-person").count()) !== 1) throw new Error("a second ask while the round runs was echoed; it does nothing but scroll");
+    if ((await composer(page).inputValue()) !== "look into this") throw new Error("a second ask while the round runs cleared the draft for nothing");
+    await composer(page).fill("");
+    if ((await page.locator(ROUND).count()) !== 1) throw new Error("a second ask while the round runs started a second round");
+    if ((await callsOf(page, "watch_investigate")).length !== 1) throw new Error("a second ask while the round runs called watch_investigate again");
+    await assertRecorded(page, "watch_investigate", "sig.persistence_new");
+    await assertChatScreen(page, { primaries: 1, calls: 0 });
   });
-  await visit({ name: "chat-closer-gated" }, async () => {
-    await opening(C_LICENSED);
+  await visit({ name: "chat-investigate-done" }, async () => {
+    // Typed on a look state with the write-up card newest: three rows reading changed, one grey line with the ChatGPT badge, the state line, the closer chip after it.
+    await typedOnWriteUp(`${C_LICENSED}&watch=look&watchAi=chatgpt&investigate=changed&fix_delay=0`, "look into this");
+    await assertRoundDone(3, "changed", BADGE_CHATGPT_SHORT);
+    await page.locator("button.chat-chip").filter({ hasText: new RegExp(`^${CHAT_CLOSER_CHIP}$`) }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator("button.chat-chip").filter({ hasText: new RegExp(`^${CHAT_LOOK_CHIP}$`) }).count()) !== 0) throw new Error("the look chip is offered again right after its own round");
+    await assertChatScreen(page, { primaries: 1, calls: 0 });
+  });
+  await visit({ name: "chat-investigate-apple" }, async () => {
+    // The demo's apple judge does give a reason (adapters/demo-watch.ts providerFor), so the line carries the apple badge and never the app's own label.
+    await opening(`${C_LICENSED}&watch=act&watchAi=apple&investigate=changed&fix_delay=0`);
+    await chip(page, CHAT_LOOK_CHIP);
+    await assertRoundDone(3, "changed", BADGE_APPLE_SHORT);
+    if (((await page.locator(".chat").textContent()) ?? "").includes(DECIDED_BY_APP)) throw new Error("the round draws the app's own decided-by label");
+    await showModelLine();
+    await assertChatScreen(page, { primaries: 1, calls: 0 });
+  });
+  await visit({ name: "chat-investigate-off" }, async () => {
+    // AI off: the rows run on the rules, no grey line, no notice, DECIDED_BY_APP nowhere.
+    await opening(`${C_LICENSED}&watch=act&watchAi=off&investigate=off&fix_delay=0`);
+    await chip(page, CHAT_LOOK_CHIP);
+    await assertRoundDone(3, "same", null);
+    if ((await page.locator(".chat-notice").count()) !== 0) throw new Error("ai_off drew a notice");
+    if (((await page.locator(".chat").textContent()) ?? "").includes(DECIDED_BY_APP)) throw new Error("the round draws the app's own decided-by label");
+    await assertChatScreen(page, { primaries: 1, calls: 0 });
+  });
+  await visit({ name: "chat-investigate-cap" }, async () => {
+    await opening(`${C_LICENSED}&watch=act&watchAi=chatgpt&investigate=cap&fix_delay=0`);
+    await chip(page, CHAT_LOOK_CHIP);
+    await assertRoundDone(3, "same", null);
+    await assertRoundRefusal(REFUSE_CAP);
+    await assertChatScreen(page, { primaries: 1, calls: 0 });
+  });
+  await visit({ name: "chat-investigate-limit" }, async () => {
+    await opening(`${C_LICENSED}&watch=act&watchAi=chatgpt&investigate=limit&fix_delay=0`);
+    await chip(page, CHAT_LOOK_CHIP);
+    await assertRoundDone(3, "same", null);
+    await assertRoundRefusal(REFUSE_LIMIT);
+    await assertChatScreen(page, { primaries: 1, calls: 0 });
+  });
+  await visit({ name: "chat-investigate-noprovider" }, async () => {
+    await opening(`${C_LICENSED}&watch=act&watchAi=chatgpt&investigate=noprovider&fix_delay=0`);
+    await chip(page, CHAT_LOOK_CHIP);
+    await assertRoundDone(3, "same", null);
+    if ((await page.locator(".chat-notice").count()) !== 0) throw new Error("no_provider drew a notice");
+    await assertChatScreen(page, { primaries: 1, calls: 0 });
+  });
+  await visit({ name: "chat-investigate-watch-off" }, async () => {
+    // The watch switch off while licensed: the refusal with its one way out, and the port is never asked.
+    await typedOnWriteUp(`${C_LICENSED}&coverage=off`, "look into this");
+    await assertRefusal(REFUSE_WATCH_OFF, "Open Settings");
+    await assertNotRecorded(page, "watch_investigate");
+    if ((await page.locator(ROUND).count()) !== 0) throw new Error("a round message landed with the watch off");
+    await assertChatScreen(page, { primaries: 1, calls: 0 });
+  });
+  await visit({ name: "chat-investigate-free" }, async () => {
+    await typedOnWriteUp(`${C}&watch=look`, "look into this");
+    await assertRefusal(REFUSE_FULL_VERSION, null);
+    await assertNotRecorded(page, "watch_investigate");
+    await assertChatScreen(page, { primaries: 1, calls: 0 });
+  });
+  await visit({ name: "chat-check-again-free" }, async () => {
+    // The bare form with a check-up card newest is a recheck of that card; unlicensed it is the honest line and no recheck runs.
+    await opening(C);
+    await sendText(page, "check that again");
+    await assertRefusal(REFUSE_FULL_VERSION_RECHECK, null);
+    for (const kind of FIX_CALLS) await assertNotRecorded(page, kind);
+    if ((await page.locator(".chat-activity-row").count()) !== 0) throw new Error("a recheck drew rows on the free version");
+    await assertChatScreen(page, { primaries: 1, calls: 0 });
+  });
+  await visit({ name: "chat-investigate-act" }, async () => {
+    // The chip on the act card; when the demo re-rates to act the watch card is appended live after the round, one primary in all.
+    await opening(`${C_LICENSED}&watch=act&watchAi=chatgpt&investigate=changed&fix_delay=0`);
+    await chip(page, CHAT_LOOK_CHIP);
+    const state = await assertRoundDone(3, "changed", BADGE_CHATGPT_SHORT);
+    if (state === ROUND_ACT) {
+      const live = await page.locator('.chat-card[data-kind="watch"][data-live="true"]').last().boundingBox();
+      const top = await round().boundingBox();
+      if (live === null || top === null || live.y <= top.y) warn("chat-investigate-act: the act-rated round appended no live watch card after it");
+    }
+    await assertChatScreen(page, { primaries: 1, calls: 0 });
+  });
+  await visit({ name: "chat-closer-watch" }, async () => {
+    // The chip after the act card: the closer message with its one ok row and the until time, watch_close_watch with 60, two chips after it.
+    await opening(`${C_LICENSED}&watch=act`);
+    await chip(page, CHAT_CLOSER_CHIP);
+    const closer = page.locator('.chat-app[data-label="closer"]').last();
+    await closer.locator(".chat-headline").filter({ hasText: new RegExp(`^${CLOSER_HEADLINE}$`) }).waitFor({ timeout: STEP_TIMEOUT });
+    const row = closer.locator("li.guided-row.guided-row-ok .guided-row-text");
+    await row.waitFor({ timeout: STEP_TIMEOUT });
+    const line = ((await row.textContent()) ?? "").trim();
+    if (!CLOSER_UNTIL.test(line)) throw new Error(`the closer line does not read the until time: ${line}`);
+    if ((await closer.locator(".button-primary, .guided-link, button.chat-chip").count()) !== 0) throw new Error("the closer message carries a primary, a link or a chip");
+    await assertRecorded(page, "watch_close_watch", 60);
+    if ((await callsOf(page, "watch_close_watch")).length !== 1) throw new Error("watch_close_watch was recorded more than once");
+    const chips = await page.locator("button.chat-chip").allTextContents();
+    if (chips.map((c) => c.trim()).join(" · ") !== "What's next? · Show me the list") throw new Error(`the chips after the closer message are ${chips.join(" · ")}`);
+    await assertChatScreen(page, { primaries: 1, calls: 0 });
+  });
+  await visit({ name: "chat-closer-paused" }, async () => {
+    // A paused watch: the hour is set and the line says it starts when the pause ends.
+    await opening(`${C_LICENSED}&watch=paused`);
     await sendText(page, "watch closer for an hour");
-    await page.locator(".chat-notice").filter({ hasText: "I can't change how often I check from here yet. You can set it in Settings." }).waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".chat-notice-block .guided-link").filter({ hasText: /^Open Settings$/ }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertChatScreen(page, { calls: 0 });
+    await page.locator('.chat-app[data-label="closer"] li.guided-row-ok .guided-row-text').filter({ hasText: CLOSER_PAUSED }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertRecorded(page, "watch_close_watch", 60);
+    await assertChatScreen(page, { primaries: 1, calls: 0 });
+  });
+  await visit({ name: "chat-closer-already" }, async () => {
+    // Already every 15 minutes: the chip is left out of the row after the act card and the typed form answers the already line with no call.
+    await opening(`${C_LICENSED}&watch=act&closeWatch=60`);
+    await page.locator("button.chat-chip").filter({ hasText: new RegExp(`^${CHAT_LOOK_CHIP}$`) }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator("button.chat-chip").filter({ hasText: new RegExp(`^${CHAT_CLOSER_CHIP}$`) }).count()) !== 0) throw new Error("the closer chip is offered while the watch already checks every 15 minutes");
+    await sendText(page, "watch closer for an hour");
+    await page.locator(".chat-notice, .chat-app-body").filter({ hasText: CLOSER_ALREADY }).first().waitFor({ timeout: STEP_TIMEOUT });
+    await assertNotRecorded(page, "watch_close_watch");
+    await assertChatScreen(page, { primaries: 1, calls: 0 });
+  });
+  await visit({ name: "chat-writeup-saved" }, async () => {
+    // "Save as a file…" hands the card's own text to writeup_save; the demo records its length only and the card reads Saved.
+    await opening(`${C}&writeup_save=saved`);
+    await chip(page, "Write this up");
+    await page.locator("pre.chat-writeup").waitFor({ timeout: STEP_TIMEOUT });
+    const text = (await page.locator("pre.chat-writeup").textContent()) ?? "";
+    const noticesBefore = await page.locator(".chat-notice").count();
+    await card(page, "write_up").locator("button.guided-link.chat-writeup-save").filter({ hasText: WRITEUP_SAVE }).click();
+    await card(page, "write_up").locator(".chat-writeup-saved").filter({ hasText: new RegExp(`^${WRITEUP_SAVED.replace(".", "\\.")}$`) }).waitFor({ timeout: STEP_TIMEOUT });
+    const saves = await callsOf(page, "writeup_save");
+    if (saves.length !== 1) throw new Error(`expected one writeup_save, recorded ${saves.length}`);
+    const save = saves[0] as DemoCall & { prompt?: string };
+    if (typeof save.arg !== "number" || save.arg !== text.length || save.prompt !== undefined) throw new Error(`writeup_save recorded ${JSON.stringify(save)}, expected the text's length alone`);
+    if (JSON.stringify(await demoCalls(page)).includes("Talos Labs check-up")) throw new Error("the write-up's text was recorded");
+    if ((await page.locator(".chat-notice").count()) !== noticesBefore) throw new Error("a saved write-up drew a notice");
+    await assertChatScreen(page, { primaries: 1, calls: 0 });
+  });
+  await visit({ name: "chat-writeup-cancelled" }, async () => {
+    await opening(`${C}&writeup_save=cancelled`);
+    await chip(page, "Write this up");
+    const noticesBefore = await page.locator(".chat-notice").count();
+    await card(page, "write_up").locator("button.guided-link.chat-writeup-save").click();
+    await page.waitForFunction(() => ((window as unknown as { __talosDemoCalls?: { kind: string }[] }).__talosDemoCalls ?? []).some((c) => c.kind === "writeup_save"), undefined, { timeout: STEP_TIMEOUT });
+    await settle(page);
+    if ((await page.locator(".chat-writeup-saved").count()) !== 0) throw new Error("a cancelled save reads Saved.");
+    if ((await page.locator(".chat-notice").count()) !== noticesBefore) throw new Error("a cancelled save drew a notice");
+    await assertChatScreen(page, { primaries: 1, calls: 0 });
   });
   await visit({ name: "chat-model-remind" }, async () => {
     // The model names remind_rule: the reminder answer lands after the block, one call.
@@ -3279,6 +3699,25 @@ async function assertDailyWord(page: Page, selector: string, word: string, claus
   }
 }
 
+/** The day's paragraph: one model block inside the card's .daily-model, after the bars, with the full badge and no control; never on the word line. */
+async function assertDailyParagraph(page: Page, cardSelector: string): Promise<void> {
+  const block = page.locator(`${cardSelector} .daily-model .guided-model.daily-brief`);
+  await block.waitFor({ timeout: STEP_TIMEOUT });
+  if ((await page.locator(".guided-model").count()) !== 1) throw new Error("more than one model block on the screen");
+  if (((await block.locator(".chat-badge").textContent()) ?? "").trim() !== CHATGPT_BADGE) throw new Error("the paragraph has no ChatGPT badge");
+  if ((await block.locator("button, a").count()) !== 0) throw new Error("the paragraph holds a control");
+  const text = ((await block.locator(".model-text").textContent()) ?? "").trim();
+  if (/\d/.test(text) || /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(text)) throw new Error(`the paragraph carries a number or a day: "${text}"`);
+  const placed = await page.evaluate((sel) => {
+    const bars = document.querySelector(`${sel} .daily-week`);
+    const model = document.querySelector(`${sel} .daily-model .guided-model`);
+    if (bars === null || model === null) return "missing";
+    return (bars.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 ? "ok" : "above";
+  }, cardSelector);
+  if (placed !== "ok") throw new Error(`the paragraph is ${placed}: it belongs under everything authored`);
+  if ((await page.locator(".daily-word-line .guided-model, .guided-daily .guided-model").count()) !== 0) throw new Error("the paragraph sits on the word line");
+}
+
 /** The week screen: the strip title, the full card, no primary, at most one link. */
 async function assertWeekScreen(page: Page): Promise<void> {
   await page.locator(".guided-strip-title").filter({ hasText: "Your week" }).waitFor({ timeout: STEP_TIMEOUT });
@@ -3368,7 +3807,23 @@ export async function walkDaily(page: Page, baseUrl: string, visit: Visit): Prom
     await assertDailyWord(page, ".daily-card .daily-word-line", "Calm.");
     await page.locator(".daily-day-row").filter({ hasText: "1 thing got fixed" }).waitFor({ timeout: STEP_TIMEOUT });
   });
-  // daily-week-fix-reading: DESIGN-DAILY section 4 (the model paragraph and daily_reading=1) is not built; skipped.
+  /* AI presence region (DESIGN-DAILY section 4): the day's paragraph on the week screen and the Overview card, from the seeded slot. */
+  await visit({ name: "daily-week-fix-reading" }, async () => {
+    await goto("daily=fix&daily_reading=1&provider=chatgpt&ai=available&guided=0");
+    await openWeek(page);
+    await assertDailyWord(page, ".daily-card .daily-word-line", "Calm.");
+    await assertDailyParagraph(page, ".guided .daily-card");
+    await assertWeekScreen(page);
+  });
+  await page.locator(".guided-strip-link").filter({ hasText: "Back" }).click();
+  await heading(page, "Overview");
+  await visit({ name: "daily-overview-reading" }, async () => {
+    await goto("daily=fix&daily_reading=1&provider=chatgpt&ai=available&guided=0");
+    await heading(page, "Overview");
+    await page.getByRole("button", { name: "Run check-up" }).click();
+    await page.locator(".expert-grid .daily-card").waitFor({ timeout: STEP_TIMEOUT });
+    await assertDailyParagraph(page, ".expert-grid .daily-card");
+  });
   await visit({ name: "daily-week-act" }, async () => {
     await goto("daily=act&watch=act&guided=0");
     await openWeek(page);

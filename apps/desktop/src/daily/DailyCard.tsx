@@ -77,22 +77,30 @@ export function barRows(slots: readonly (DayRow | null)[], todayKey: string): Tr
   return slots.map((row, index) => (row === null ? { date: shiftDayKey(todayKey, index - (n - 1)), score: null, grade: null } : { date: row.date, score: row.score, grade: row.grade }));
 }
 
+/** The plan screen and the chat opening draw the line: not before the first row, not without a word today, not on an act-now day (the fishy flow is the path). */
+export function drawsDailyLine(reading: DailyReading | null): reading is DailyReading {
+  return reading !== null && reading.kind !== "act" && reading.kind !== "none";
+}
+
+/** The `line` size alone: one p.guided-daily with the kit icon, the word and the clause, never a control. */
+export function DailyLine({ reading }: { reading: DailyReading }) {
+  const act = reading.kind === "act";
+  return (
+    <p className="guided-daily">
+      <Icon icon={dailyIcon(reading.kind)} size={16} className={act ? "daily-word-icon daily-act" : "daily-word-icon"} />
+      <span className={act ? "daily-word daily-act" : "daily-word"}>{reading.word}</span>
+      <span className="daily-clause">{reading.clause}</span>
+    </p>
+  );
+}
+
 export function DailyCard({ size, reading, doc, plan, report, onWeek, onShowMe, model }: DailyCardProps) {
   const labelId = useId();
   const act = reading.kind === "act";
   // Rows exist but none today: no word, so the line is nothing and the card opens on the held line.
   const wordless = reading.kind === "none";
   const icon = dailyIcon(reading.kind);
-  if (size === "line") {
-    if (wordless) return null;
-    return (
-      <p className="guided-daily">
-        <Icon icon={icon} size={16} className={act ? "daily-word-icon daily-act" : "daily-word-icon"} />
-        <span className={act ? "daily-word daily-act" : "daily-word"}>{reading.word}</span>
-        <span className="daily-clause">{reading.clause}</span>
-      </p>
-    );
-  }
+  if (size === "line") return wordless ? null : <DailyLine reading={reading} />;
   const open = openLine(plan, report);
   const score = reading.scoreLine === null ? null : reading.moveLine === null ? reading.scoreLine : `${reading.scoreLine} ${reading.moveLine}`;
   const weekRows = barRows(doc.week, doc.todayKey);

@@ -7,7 +7,7 @@ import { reduce } from "./reduce";
 import { ACT_ITEM, AT, REPLY, openedAction, planFor, run, stepById } from "./testing";
 
 const PLAN = planFor(true);
-const FACTS: ChipFacts = { fixable: true, anyUndone: true, urgentOrHigh: true, urgentLive: true, onDeviceCard: false, ruleCard: true };
+const FACTS: ChipFacts = { fixable: true, anyUndone: true, urgentOrHigh: true, urgentLive: true, onDeviceCard: false, ruleCard: true, lookInto: false, closer: false };
 const labels = (state: ReturnType<typeof run>, facts: ChipFacts = FACTS) => chipsFor(state, facts).map((c) => c.label);
 
 describe("chipsFor", () => {
@@ -68,6 +68,18 @@ describe("chipsFor", () => {
     expect(labels(limited)).toEqual([CHAT.chips.whatsNext, CHAT.chips.showList]);
   });
 
+  it("a dropped or stopped turn keeps the chips of the message before the question: never Check again beside Send again", () => {
+    const offer = reduce(opened, { type: "app_answered", at: AT, answer: { headline: CHAT.firstLead, body: null, label: "answer", cards: [seedForStep(stepById(PLAN, "show:TL-MAC-026"))] } });
+    const asked = reduce(offer, { type: "person_sent", at: AT, text: "hi", turnId: "t1" });
+    const dropped = reduce(asked, { type: "model_failed", at: AT, turnId: "t1", reason: "rejected_output", until: null });
+    expect(labels(dropped)).toEqual([CHAT.chips.why, CHAT.chips.whatsNext, CHAT.chips.showList]);
+    const stopped = reduce(asked, { type: "stopped", at: AT, turnId: "t1" });
+    expect(labels(stopped)).toEqual([CHAT.chips.why, CHAT.chips.whatsNext, CHAT.chips.showList]);
+    const fromOpening = reduce(reduce(opened, { type: "person_sent", at: AT, text: "hi", turnId: "t1" }), { type: "model_failed", at: AT, turnId: "t1", reason: "rejected_output", until: null });
+    expect(labels(fromOpening)).toEqual(labels(opened));
+    for (const state of [dropped, stopped, fromOpening]) expect(labels(state)).not.toContain(CHAT.chips.checkAgain);
+  });
+
   it("after the end message and after the watch's act-now card", () => {
     const end = reduce(opened, { type: "end_reached", at: AT, title: "Your Mac is in good shape.", body: null, groups: [], brief: null });
     expect(labels(end, { ...FACTS, anyUndone: false })).toEqual([ACTIVITY.chips.writeUp, CHAT.chips.showList, CHAT.chips.checkAgain]);
@@ -124,5 +136,32 @@ describe("chipsFor: the agent rows", () => {
         for (const chip of chips) expect(chip.label.length, chip.label).toBeLessThanOrEqual(MAX_CHIP_CHARS);
       }
     }
+  });
+
+  /* Chat side (2026-10-18): the watch, round and closer contexts of 2j. */
+  it("after a watch look or act message: Look into this, Watch closer for an hour, What's next?, the list; a false fact drops its chip and the next moves up", () => {
+    const WATCH: ChipFacts = { ...FACTS, ruleCard: false, lookInto: true, closer: true };
+    const noticed = reduce(opened, { type: "watch_noticed", at: AT, item: ACT_ITEM, changedAt: null });
+    expect(labels(noticed, WATCH)).toEqual([ACTIVITY.chips.lookInto, ACTIVITY.chips.watchCloser, CHAT.chips.whatsNext, CHAT.chips.showList]);
+    expect(labels(noticed, { ...WATCH, lookInto: false })).toEqual([ACTIVITY.chips.watchCloser, CHAT.chips.whatsNext, CHAT.chips.showList]);
+    expect(labels(noticed, { ...WATCH, closer: false })).toEqual([ACTIVITY.chips.lookInto, CHAT.chips.whatsNext, CHAT.chips.showList]);
+    // "This is fine, I know it": the resolved card still offers the watch chips while the item is live.
+    const fine = reduce(noticed, { type: "card_result", at: AT, cardId: noticed.live as string, outcome: "snoozed", line: CHAT.ok, rows: [] });
+    expect(labels(fine, WATCH)).toEqual([ACTIVITY.chips.lookInto, ACTIVITY.chips.watchCloser, CHAT.chips.whatsNext, CHAT.chips.showList]);
+    // The fishy flow's recover line reads the same.
+    const recovered = reduce(opened, { type: "watch_returned", at: AT, ran: true });
+    expect(labels(recovered, WATCH)).toEqual([ACTIVITY.chips.lookInto, ACTIVITY.chips.watchCloser, CHAT.chips.whatsNext, CHAT.chips.showList]);
+  });
+
+  it("after the round: Watch closer, What's next?, the list, Check again, also under the watch card the round appended; after the closer line: What's next?, the list", () => {
+    const WATCH: ChipFacts = { ...FACTS, ruleCard: false, lookInto: true, closer: true };
+    const started = reduce(opened, { type: "round_started", at: AT, roundId: "r1", signalId: ACT_ITEM.signalId, ruleId: null, waiting: false });
+    expect(labels(started, WATCH)).toEqual([ACTIVITY.chips.watchCloser, CHAT.chips.whatsNext, CHAT.chips.showList, CHAT.chips.checkAgain]);
+    const rated = reduce(started, { type: "round_rated", at: AT, roundId: "r1", line: ACTIVITY.investigate.act, card: { card: { kind: "watch", ruleId: null, ruleIds: [], severity: "critical" }, step: null, item: ACT_ITEM } });
+    expect(labels(rated, WATCH)).toEqual([ACTIVITY.chips.watchCloser, CHAT.chips.whatsNext, CHAT.chips.showList, CHAT.chips.checkAgain]);
+    expect(labels(rated, { ...WATCH, closer: false })).not.toContain(ACTIVITY.chips.watchCloser);
+    const closer = reduce(opened, { type: "closer_set", at: AT, line: "I'll check every 15 minutes until 15:40." });
+    expect(labels(closer, WATCH)).toEqual([CHAT.chips.whatsNext, CHAT.chips.showList]);
+    for (const state of [started, rated, closer]) for (const lookInto of [true, false]) expect(chipsFor(state, { ...WATCH, lookInto }).length).toBeLessThanOrEqual(MAX_CHIPS);
   });
 });

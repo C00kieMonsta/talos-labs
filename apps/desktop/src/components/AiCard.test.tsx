@@ -6,6 +6,7 @@ import { AI_ACTIONS, AI_BADGES, formatTime, providerLines } from "../app/labels"
 import type { Gate } from "../app/gate";
 import { StatefulProvider, fakeAdapters, fakeConnectController, fakeContextValue, fakeFinding, fakeReport } from "../app/testing";
 import type { ExplainState } from "../scan/machine";
+import { EMPTY_BRIEF } from "../scan/machine";
 import { DEFAULT_SETTINGS } from "../settings";
 import type { ExplainerProvider } from "../settings";
 import { AI_UNAVAILABLE_COPY, AiCard, aiCardState, aiUnavailableCopy, useAiCardFlow } from "./AiCard";
@@ -219,7 +220,7 @@ function flowContext(input: { availability: AiAvailability | null; until?: strin
     license: NONE,
     gate: freeGate(),
     settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: input.provider ?? "chatgpt" } },
-    scanState: { kind: "ready", report, state: { schemaVersion: 1, collectedAt: report.collectedAt, host: report.platform, sections: {} as never }, explain: input.explain ?? { kind: "off" }, lastRecheck: null, fixing: null, watching: null },
+    scanState: { kind: "ready", report, state: { schemaVersion: 1, collectedAt: report.collectedAt, host: report.platform, sections: {} as never }, explain: input.explain ?? { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF },
   });
   return {
     ...value,

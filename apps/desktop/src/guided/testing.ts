@@ -1,14 +1,15 @@
 import { vi } from "vitest";
 import { renderHook } from "@testing-library/react";
-import type { Capabilities, GuidedMemory, ScanReport, SystemState } from "@talos/core";
+import type { Capabilities, ExplainerPort, GuidedMemory, ScanReport, SystemState } from "@talos/core";
 import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, evaluate } from "@talos/core";
 import type { Adapters } from "../adapters";
 import { buildGate } from "../app/gate";
-import { fakeAdapters, noExplainer } from "../app/testing";
+import { fakeAdapters, fakeBriefDeps, noExplainer } from "../app/testing";
 import { useScan } from "../scan/useScan";
 import type { ScanDeps } from "../scan/useScan";
 import { DEFAULT_SETTINGS } from "../settings";
 import type { AppSettings } from "../settings";
+import { createChatStore } from "../chat/store";
 import { useGuided } from "./useGuided";
 import type { ChatBridge, GuidedDeps } from "./state";
 
@@ -46,6 +47,7 @@ export const INERT_CHAT_BRIDGE: ChatBridge = {
   leaveChat: () => undefined,
   toChat: () => undefined,
   rescan: () => undefined,
+  transcript: createChatStore(),
 };
 
 /** Test doubles for the guided controller over a real scan machine. */
@@ -64,6 +66,9 @@ export interface HarnessOptions {
   readonly loadedReport?: ScanReport | null;
   readonly reducedMotion?: boolean;
   readonly resume?: boolean;
+  /** The brief side of the scan deps (the file, the AI gate, the provider); absent, no brief is ever requested. */
+  readonly briefDeps?: Partial<Pick<ScanDeps, "briefs" | "ai" | "provider">>;
+  readonly createExplainer?: () => Promise<ExplainerPort>;
 }
 
 export function renderGuided(options: HarnessOptions = {}) {
@@ -71,8 +76,9 @@ export function renderGuided(options: HarnessOptions = {}) {
   const scanDeps: ScanDeps = {
     adapters,
     engine: reportFor,
-    createExplainer: async () => noExplainer,
+    createExplainer: options.createExplainer ?? (async () => noExplainer),
     toContext: () => ({ findings: [], profile: DEFAULT_SETTINGS.profile }) as never,
+    ...fakeBriefDeps(options.briefDeps),
   };
   const saved: GuidedMemory[] = [];
   const settings: AppSettings = { ...DEFAULT_SETTINGS, onboarded: true, ...options.settings };

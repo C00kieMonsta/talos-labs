@@ -15,6 +15,7 @@ import type { Gate } from "../app/gate";
 import { StatefulProvider, fakeAdapters, fakeConnectController, fakeContextValue, fakeFinding, fakePlan, fakeReport } from "../app/testing";
 import type { ExplainerProvider } from "../settings";
 import type { ExplainState, FixingState, LastRecheck, ReadyState, SingleFixingState, WatchingState } from "../scan/machine";
+import { EMPTY_BRIEF } from "../scan/machine";
 import type { PacerView, RowState } from "../scan/useScanPacer";
 import { Scanning, PROMPTING_ROW_COPY } from "./Scanning";
 import { SECTION_PROGRESS_LABELS } from "../app/labels";
@@ -122,7 +123,7 @@ const EMPTY_STATE = { schemaVersion: 1 as const, collectedAt: report.collectedAt
 
 /** A ready state with no fix or watch running. */
 function readyState(explain: ExplainState = { kind: "off" }, extra: Partial<ReadyState> = {}): ReadyState {
-  return { kind: "ready", report, state: EMPTY_STATE, explain, lastRecheck: null, fixing: null, watching: null, ...extra };
+  return { kind: "ready", report, state: EMPTY_STATE, explain, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF, ...extra };
 }
 
 /** fakeContextValue plus a probed on-device availability. */
@@ -420,6 +421,7 @@ function readyContext(input: {
       lastRecheck: input.lastRecheck ?? null,
       fixing: input.fixing ?? null,
       watching: input.watching ?? null,
+      brief: EMPTY_BRIEF,
     },
   });
   const probed = withAi(value, input.ai === undefined ? "available" : input.ai);
@@ -720,7 +722,7 @@ describe("FindingDetail", () => {
     fireEvent.click(button);
     expect(value.scan.recheck).toHaveBeenCalledWith(["firewall"]);
     const report = evaluate(DEV_MACHINE, MACOS_CATALOG, { now: NOW, os: "macos" });
-    const rechecking = { ...value, scan: { ...value.scan, scan: { kind: "rechecking" as const, report, state: DEV_MACHINE, key: "firewall" as const, explain: { kind: "off" as const }, watching: null } } };
+    const rechecking = { ...value, scan: { ...value.scan, scan: { kind: "rechecking" as const, report, state: DEV_MACHINE, key: "firewall" as const, explain: { kind: "off" as const }, watching: null, brief: EMPTY_BRIEF } } };
     rerender(createElement(AppContext.Provider, { value: rechecking }, createElement(FindingDetail, { ruleId: "TL-MAC-002" })));
     const busy = screen.getByRole("button", { name: "Checking again" });
     expect(busy.getAttribute("aria-disabled")).toBe("true");
@@ -773,7 +775,7 @@ describe("FindingDetail", () => {
     const explain: ExplainState = { kind: "ready", byRule: { "TL-MAC-001": explanation }, order: null, priority: null };
     const value = readyContext({ state: DEV_MACHINE, license: VALID, explain });
     const report = evaluate(DEV_MACHINE, MACOS_CATALOG, { now: NOW, os: "macos" });
-    const rechecking = { ...value, scan: { ...value.scan, scan: { kind: "rechecking" as const, report, state: DEV_MACHINE, key: "ssh" as const, explain, watching: null } } };
+    const rechecking = { ...value, scan: { ...value.scan, scan: { kind: "rechecking" as const, report, state: DEV_MACHINE, key: "ssh" as const, explain, watching: null, brief: EMPTY_BRIEF } } };
     renderDetail(rechecking, "TL-MAC-001");
     expect(screen.getByText("Why for you.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Explain this for me" })).toBeNull();

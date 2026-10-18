@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { MACOS_CATALOG, buildChatInstructions, buildExplainerSystemPrompt, chatTurns, claudePromptFor, explainTurns } from "@talos/core";
-import type { ChatResult, Explanation } from "@talos/core";
+import { MACOS_CATALOG, buildChatInstructions, buildCheckupInstructions, buildExplainerSystemPrompt, chatTurns, checkupTurns, claudePromptFor, explainTurns } from "@talos/core";
+import type { Checkup, ChatResult, Explanation } from "@talos/core";
 import type { StreamEvent } from "./apple-explainer";
 import { ClaudePlanExplainerAdapter, LIMIT_TTL_MS, mapClaudePlanError } from "./claude-plan-explainer";
-import { TEST_CHAT_CALL, TEST_CONTEXT, TEST_REPORT, VALID_ANSWER, VALID_CHAT, VALID_EXPLANATION, VALID_PRIORITISATION } from "./test-fixtures";
+import { TEST_CHAT_CALL, TEST_CHECKUP_INPUT, TEST_CONTEXT, TEST_REPORT, VALID_ANSWER, VALID_CHAT, VALID_CHECKUP, VALID_EXPLANATION, VALID_PRIORITISATION } from "./test-fixtures";
 
 const NOW = "2026-10-16T12:00:00.000Z";
 
@@ -351,5 +351,41 @@ describe("ClaudePlanExplainerAdapter and the rules the person chose to leave", (
     expect(named.requests[0]?.prompt).not.toContain("TL-MAC-001");
     const without = bus((_id, emit) => emit({ kind: "done", json: PRIORITISATION_WITHOUT_001 }));
     expect(await without.adapter.prioritise({ context: ACCEPTED_CONTEXT })).toEqual({ ok: true, value: PRIORITISATION_WITHOUT_001 });
+  });
+});
+
+describe("ClaudePlanExplainerAdapter checkup", () => {
+  it("sends task checkup with the checkup instructions and envelope on claude_generate, forwards partials and validates done", async () => {
+    const b = bus((_id, emit) => {
+      emit({ kind: "partial", json: { summary: "Your Mac" } });
+      emit({ kind: "done", json: VALID_CHECKUP });
+    });
+    const partials: Partial<Checkup>[] = [];
+    expect(await b.adapter.checkup(TEST_CHECKUP_INPUT, { onPartial: (p) => partials.push(p) })).toEqual({ ok: true, value: VALID_CHECKUP });
+    expect(partials).toEqual([{ summary: "Your Mac" }]);
+    expect(b.commands).toEqual(["claude_generate"]);
+    const request = b.requests[0] as Generated;
+    expect(request.task).toBe("checkup");
+    expect(request.instructions).toBe(buildCheckupInstructions(MACOS_CATALOG));
+    expect(request.prompt).toBe(claudePromptFor(checkupTurns(TEST_CHECKUP_INPUT)));
+    expect(Object.keys(request).sort()).toEqual(["id", "instructions", "prompt", "task"]);
+    expect(request.prompt).not.toContain("Why it matters:");
+  });
+
+  it("a done that claims a change with no surviving line is rejected_output; a command-like partial cancels", async () => {
+    const bad = bus((_id, emit) => emit({ kind: "done", json: { summary: "The app has turned your firewall on.", stepLines: [] } }));
+    expect(await bad.adapter.checkup(TEST_CHECKUP_INPUT)).toEqual({ ok: false, reason: "rejected_output" });
+    const fenced = bus((_id, emit) => {
+      emit({ kind: "partial", json: { summary: "Run this:\n```\nls" } });
+      emit({ kind: "done", json: VALID_CHECKUP });
+    });
+    expect(await fenced.adapter.checkup(TEST_CHECKUP_INPUT)).toEqual({ ok: false, reason: "rejected_output" });
+    expect(invoked(fenced)).toContain("claude_cancel");
+  });
+
+  it("a limit_reached error is remembered for availability", async () => {
+    const b = bus((_id, emit) => emit({ kind: "error", code: "limit_reached", until: "2026-10-16T13:00:00.000Z" }));
+    expect(await b.adapter.checkup(TEST_CHECKUP_INPUT)).toEqual({ ok: false, reason: "limit_reached" });
+    expect(await b.adapter.availabilityDetail()).toEqual({ state: "limit_reached", until: "2026-10-16T13:00:00.000Z" });
   });
 });

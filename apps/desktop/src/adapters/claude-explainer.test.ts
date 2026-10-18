@@ -1,8 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { ANSWER_JSON_SCHEMA, CHAT_JSON_SCHEMA, EXPLANATION_JSON_SCHEMA, MACOS_CATALOG, PRIORITISATION_JSON_SCHEMA, buildChatInstructions, buildExplainerSystemPrompt, chatTurns, type SecretStorePort } from "@talos/core";
+import { ANSWER_JSON_SCHEMA, CHAT_JSON_SCHEMA, CHECKUP_JSON_SCHEMA, EXPLANATION_JSON_SCHEMA, MACOS_CATALOG, PRIORITISATION_JSON_SCHEMA, buildChatInstructions, buildCheckupInstructions, buildExplainerSystemPrompt, chatTurns, checkupTurns, type SecretStorePort } from "@talos/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ClaudeExplainerAdapter, DEFAULT_CLAUDE_MODEL } from "./claude-explainer";
-import { TEST_CHAT_CALL, TEST_CONTEXT, TEST_REPORT, VALID_ANSWER, VALID_CHAT, VALID_EXPLANATION, VALID_PRIORITISATION } from "./test-fixtures";
+import { TEST_CHAT_CALL, TEST_CHECKUP_INPUT, TEST_CONTEXT, TEST_REPORT, VALID_ANSWER, VALID_CHAT, VALID_CHECKUP, VALID_EXPLANATION, VALID_PRIORITISATION } from "./test-fixtures";
 
 const { createMock } = vi.hoisted(() => ({ createMock: vi.fn() }));
 
@@ -149,6 +149,23 @@ describe("ClaudeExplainerAdapter chat", () => {
     expect(partials).toEqual([{ ...VALID_CHAT, locked: [] }]);
     createMock.mockResolvedValueOnce(textResponse({ ...VALID_CHAT, reply: "I've turned on your firewall" }));
     expect(await adapter().chat(TEST_CHAT_CALL)).toEqual({ ok: false, reason: "rejected_output" });
+  });
+});
+
+describe("ClaudeExplainerAdapter checkup", () => {
+  it("sends the checkup instructions as the system text with the checkup schema at low effort, and one partial", async () => {
+    createMock.mockResolvedValueOnce(textResponse(VALID_CHECKUP));
+    const partials: unknown[] = [];
+    const result = await adapter().checkup(TEST_CHECKUP_INPUT, { onPartial: (p) => partials.push(p) });
+    expect(result).toEqual({ ok: true, value: VALID_CHECKUP });
+    const [params] = createMock.mock.calls[0] as [Anthropic.MessageCreateParamsNonStreaming];
+    expect(params.system).toEqual([{ type: "text", text: buildCheckupInstructions(MACOS_CATALOG), cache_control: { type: "ephemeral" } }]);
+    expect(params.output_config).toEqual({ effort: "low", format: { type: "json_schema", schema: CHECKUP_JSON_SCHEMA } });
+    expect(params.messages).toEqual(checkupTurns(TEST_CHECKUP_INPUT).map((t) => ({ role: t.role, content: t.content })));
+    expect(partials).toEqual([VALID_CHECKUP]);
+    createMock.mockResolvedValueOnce(textResponse({ summary: "I've turned on your firewall", stepLines: [] }));
+    expect(await adapter().checkup(TEST_CHECKUP_INPUT)).toEqual({ ok: false, reason: "rejected_output" });
+    expect(await adapter(null).checkup(TEST_CHECKUP_INPUT)).toEqual({ ok: false, reason: "no_api_key" });
   });
 });
 

@@ -6,6 +6,7 @@ import { PassphraseForm } from "../../components/PassphraseSheet";
 import type { GuidedController, StepState } from "../state";
 import { stepProgress } from "../state";
 import { StepFrame } from "../StepFrame";
+import { StepLine } from "../StepLine";
 import { FIX, LATER_FLASH, STATUS, failureCopy } from "../copy";
 import { guidedFor, paneFor } from "../plan";
 import { WhatWillRun } from "./WhatWillRun";
@@ -75,13 +76,13 @@ export function FixStep({ step, state, controller, notice }: { step: FixStepT; s
     default:
       if (step.passphrase) {
         return (
-          <StepFrame progress={progress} devId={step.ruleId} title={strings.headline} body={body} link={{ label: FIX.later, onClick: controller.later }} explainRuleId={step.ruleId} notice={notice}>
+          <StepFrame progress={progress} devId={step.ruleId} title={strings.headline} body={body} link={{ label: FIX.later, onClick: controller.later }} explainRuleId={step.ruleId} notice={notice} model={<StepLine ruleId={step.ruleId} />}>
             <PassphraseForm keyPath={keyPath} submitLabel={FIX.passphrase} onSubmit={(passphrase) => controller.primary(passphrase)} />
           </StepFrame>
         );
       }
       return (
-        <StepFrame progress={progress} devId={step.ruleId} title={strings.headline} body={body} primary={{ label: strings.verb, onClick: () => controller.primary() }} link={{ label: FIX.later, onClick: controller.later }} explainRuleId={step.ruleId} notice={notice} />
+        <StepFrame progress={progress} devId={step.ruleId} title={strings.headline} body={body} primary={{ label: strings.verb, onClick: () => controller.primary() }} link={{ label: FIX.later, onClick: controller.later }} explainRuleId={step.ruleId} notice={notice} model={<StepLine ruleId={step.ruleId} />} />
       );
   }
 }

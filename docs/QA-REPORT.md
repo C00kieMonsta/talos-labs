@@ -495,3 +495,249 @@ Observations, not changed: the lock card at 900x600 and the batch card at 1100 a
 ChatGPT and Claude streaming (time to first word, the 8 s still-waiting line, a 429 arriving mid-stream, Claude Code's spawn with a watch call in flight); the password dialog's timing against the "your password" row on a fast batch; VoiceOver's reading of the one status element during a batch and a model turn (rows and headlines announced once, the transcript not re-read); the 900x600 fold with the Explain disclosure open on the live card; a `watch:open` draft arriving before the launch check-up lands; the spiral breath's CPU cost on an Intel Mac over a long Claude turn; the single-instance hand-off above, run again with no other instance alive.
 
 The demo server on 1499 (vite pid 73389) was stopped. No git commands were run.
+
+## Seamless chat
+
+Date: 18 October 2026. Final check of the seamless chat pass (TASKS #25 with #20 and #23, `docs/DESIGN-CHAT.md` "As built", `docs/DESIGN-CHAT-UI.md` sections 2, 4 and 5), session talos-labs-95, on HEAD a963e86 plus the uncommitted work of this pass and of the other session (threats v2, DESIGN-DAILY and the long-lived Claude Code process). Nothing under `src-tauri/`, the Claude adapter, the watch files, the rules or the fixtures was touched. Demo mode only; no fix, no admin command, no git command, no `claude` binary.
+
+### The owner's six points
+
+1. Two identical "Details: Your disk is not locked" rows under one reply. Rows are deduplicated by rule id (`apps/desktop/src/chat/reduce.ts` `rowCovered`, `dropRowsFor`): never twice in one reply, never for a rule an idle, working or failed card already names, never again in the same exchange. `chat-model-cards` and `chat-apple-derived-row` assert it; the shots show one card and no row for its rule.
+2. "hi" produced an empty block with "Written by Claude. Not verified." and a disk card. The register is amended: the model may speak as itself, and `packages/core/src/explainer/prose.ts` rejects only action claims and app-identity claims, so a greeting passes (`chat-greeting`: two paragraphs, the badge, no card, no row). A blank or dropped reply never renders as a block: the one line `CHAT.couldNotUse` with "Send again" on the person's turn, no badge, no card, pending intents not run (`chat-dropped-reply`, both schemes). The badge renders only with text (`ChatModel.tsx`). A conversational turn with no intents and no related ids attaches nothing. The exact empty block the owner saw on the live Claude build was not reproduced on the UI side; the Claude adapter and `claude_stream.rs` are the other session's.
+3. No visible streaming. The UI side holds. The model block appears at `person_sent` with the caret (14 ms after Enter in the probe) and the spiral breathes until the first partial; partials render at the 80 ms floor (`CHAT_PARTIAL_MS`), the caret following the text. `useChat.test.tsx` proves ten partials 100 ms apart render ten distinct lengths and the 80 ms coalescing. Streaming evidence from a Playwright probe on the demo's word-by-word stream (one word per 40 ms, the 238-character disk reply, sampled every 8 ms): at the real pace 27 distinct rendered lengths over 2.16 s with a median gap of 88 ms, the badge on every sample with text; under `pace=0` or reduced motion 8 distinct lengths at a 407 ms median gap, because `pace=0` turns motion off (`app/motion.ts`) and the hook coalesces at `CHAT_REDUCED_PARTIAL_MS` (400 ms). The harness probe on `chat-model-cards` ran under `pace=0` and so measured the reduced cadence; it now runs at the real pace and asks for at least twelve distinct lengths (passes: 229 chat shots, exit 0). What the Claude side still owes: the adapter must forward every `partial` event carrying a `reply` string, and `claude_stream.rs` must emit a partial on every `input_json_delta` that completes a `reply` prefix, not only when the whole object closes; without that the block fills at once however fast the UI is.
+4. A reply as one wall of text. `components/ModelText.tsx` splits on blank lines into separate `p` elements of text nodes, no markdown, partials through the same path; the chat instructions ask for paragraphs of at most three sentences with a blank line between. `chat-greeting` and `chat-model-cards` show two paragraphs each and the harness asserts two `p`.
+5. The 560 px column about 160 pt left of centre at 1512 pt. The spiral band (`components/Hero.tsx`) clips its own overhang so `.content` never scrolls sideways. `chat-wide` (1512x900, light) asserts the column's left edge equals (1512 minus 560) / 2 = 476 within 2 px on the chat home and on the plan screen, with no chat call; the shot reads centred.
+6. A lone "," sent as a turn. The composer sends only text with a letter or a digit (`chat/guard.ts` `hasWords`): Send disabled, Enter ignored, no guard line; the draft path applies the same rule; the machine-text guard stays. `chat-comma` asserts no call.
+
+### Checks on the final tree
+
+| Command | Result |
+|---|---|
+| `pnpm -r typecheck` | Core clean. Desktop fails with four errors, all in the other session's in-flight daily work: `src/daily/WeekScreen.tsx` (21, 35 twice) and `src/screens/Overview.tsx` (192), a `"week"` screen id not yet in `app/router.ts` (forbidden here). Zero errors in any file this pass touched; `qa/tsconfig.json` clean. |
+| `pnpm -r test` | Core 87 files, 914 passed. Desktop 117 files, 1320 passed, 3 failed, all the other session's daily work: `src/app/demo-boot.test.ts` parseDemoQuery twice (the `dailyDemo` field) and `src/guided/copy.test.ts` "daily copy" under the 1.6 counter ("Checked." scores 2). Every `src/chat` test, the adapter tests and the CHAT block of `guided/copy.test.ts` pass. |
+| `cargo test --no-fail-fast` (apps/desktop/src-tauri) | Lib 475 passed, 9 ignored. Integration: 11 binaries pass (32 tests, 2 ignored); `tests/explainer_schemas_contract.rs` fails: the `chat` schema in `ai/schemas.rs` lacks `investigate`, `close_watch`, `remind_rule`, `write_up`, `what_if`, `signalId` and `when`, which `packages/core/fixtures/explainer-schemas.json` has carried since DESIGN-AGENT part B. `src-tauri` is forbidden in this pass; the Rust side's. |
+| `cargo clippy --all-targets -- -D warnings` | Clean. |
+| `cargo fmt --check` | Clean. |
+| `pnpm --filter @talos/desktop build` | Fails at `tsc` on the same four `"week"` errors; `vite build` alone builds (main chunk 648 kB, the standing advisory). |
+| `pnpm exec tsx qa/snap.ts --port 1505 --out qa/screenshots/seamless` | The whole walk twice died on the other session's edits: a `page reload src/App.tsx` at 1:45:14 inside `scanning-paced-5s` (a timed visit), then `guided-paywall` at 900x600 (fixed below). Run per walk after that: expert 240 shots exit 0, ai 164 exit 0, watch 190 exit 0, accept 40 exit 0, chat 229 exit 0 (re-shot after the probe change, exit 0). Guided: 116 shots then exit 1 at `guided-end-all-done`, where the harness expects "Your disk is not locked" after the backup step and the licensed plan now shows "Anyone nearby can send you files" (4 of 7), the other session's new rule; outside this pass's harness region, so the expectation is left for that session. |
+| `pnpm exec tsx qa/axe.ts --port 1505 --only <walk>` | expert 0 violations, ai 0 (a first run hit the 2:08:19 page reload mid-click and was rerun), watch 30 moderate `page-has-heading-one` on the 320 px window states (by design, as before), accept 0, chat 0 serious or critical and 0 in all. Guided stops at the same stale `guided-end-all-done` step. |
+| `pnpm exec tsx qa/motion.ts --port 1505` | "every moment measured", exit 0: 29 moments in motion and under reduced motion, one logged skip (`motion-reading`, DESIGN-DAILY). |
+| `pnpm exec tsx scripts/contrast.ts` | "all pairs pass". |
+
+### Read on screen
+
+Folder `apps/desktop/qa/screenshots/seamless/` (git-ignored). Read in light and dark: `chat-greeting` (two paragraphs, badge, no card, the three chips), `chat-dropped-reply` (no block, "I couldn't use that answer. Try asking another way.", "Send again", the opening chips, no "Check again"), `chat-wide-light-1512` (centred, the strip's three links, four chips), `chat-model-cards` (two paragraphs, one card, no duplicate row), `chat-activity-batch`, `chat-activity-done`, `chat-activity-failed` (the key row with "your password", the ticks, the cross with "Did not change"), `chat-writeup` (the pre, "Copy it", no path), `chat-remind-tomorrow` and `chat-remind-sunday` (the card collapsed to the clock line, the reply block), `chat-whatif` and `chat-whatif-critical` ("If you leave it:", the score line, "This is the one that would hurt most." on the critical), `chat-do-them-all-list` and `chat-do-them-all-promoted` (the checklist rows with the spinner and dots, "and 3 more", the promoted batch row). Dark values hold on every token.
+
+One defect fixed: the paywall with five locked rules (the fixture gained one with the other session's new rule) put "Not now" 12 px under the 600 px fold at 900x600. `apps/desktop/src/styles/guided.css` (appended): in short windows `.guided-paywall .guided-row` pads 6 px and the list-to-button gap is 12 px; the link now ends at 596 px. Observed, not changed: the write-up's "Still to do" lines are indented by two spaces with no marker inside the `pre` (`buildWriteUp`, core).
+
+### Docs touched in this pass
+
+`docs/DESIGN-CHAT.md` "As built": the final-check sentences on the register, the `pace=0` cadence and the paywall rule. `docs/SECURITY-MODEL.md` "Injection defences": the prose check drops only action and identity claims; paths, ports and commands are still dropped by the machine-text rules. `docs/TASKS.md` rows 20 and 23 state cells. `apps/desktop/qa/README.md` `chat-model-cards` cell. `apps/desktop/qa/harness.ts` `chat-model-cards`: `{ paced: true }` and the twelve-length bar.
+
+### What the Claude adapter side still owes
+
+`apps/desktop/src/adapters/claude-plan-explainer.ts` and `src-tauri/src/ai/claude_stream.rs` (the other session): word-by-word partials as in point 3; the first partial `{ reply: "" }` as soon as the output call starts so the still-waiting line is not shown for a model already writing; and `ai/schemas.rs` brought level with the core fixture (the failing contract above). `docs/DESIGN-CHAT.md` section 3 (lines 27, 34, 338, 413) still describes the old second-person rule and `containsAppVoice` outside "As built".
+
+### Only on a real Mac
+
+The live Claude build: whether "hi" still yields an empty block once the adapter forwards partials; time to first word on the long-lived process; the 8 s still-waiting line against a slow first token; the on-device 3B model's window with the longer `ON_DEVICE_CHAT_SENTENCE`; VoiceOver's reading of a streamed paragraph; the spiral breath's CPU on an Intel Mac over a long turn.
+
+The demo server on 1505 (vite pid 84072) was stopped. No git commands were run.
+
+## First paint
+
+Date: 18 October 2026. Final check of the first-paint pass (TASKS #20 and #25, `docs/DESIGN-CHAT-UI.md` "As built" paragraph "First-paint pass", `docs/DESIGN-CHAT.md` "As built" bullet), on HEAD cebf836 plus the uncommitted work of this pass and of the other session (daily reading). The owner's report: "the chat interface is very weird and not working, you can see it keeps being blank and you don't see message sent for the first 10 seconds."
+
+### The five invariants
+
+1. The person's bubble renders on send before any call: `useChat.test.tsx` (kinds end `["person", "model"]` with no timers run and no `chat` call); `chat-model-waiting` reads `.chat-person` in one `page.evaluate` right after Enter with no `waitFor`.
+2. Within one frame a model block with the caret, a visible "Writing" line and Stop, and the spiral breathes: `ChatModel.tsx` draws `p.chat-meta.chat-writing` while a block streams with no text; `chat-model-waiting` reads the caret, the line, Stop, `data-writing="true"` and `animationName` `spiral-breathe` in the same evaluate; `qa/webkit.ts` repeats it in Playwright's WebKit.
+3. The opening is first after Check again (`chat-check-again-opening`, the `.chat` element replaced), on a relaunch (`chat-continue-opening`) and across a Details or a Step by step round trip, where the person turn survives with "Stopped." and "Send again" (`chat-details-round-trip`, `chat-step-by-step-round-trip`; `chat/store.ts` keyed by `plan.reportId`).
+4. Partial text replaces the caret: `chat-model-cards` at the real pace, unchanged.
+5. The still-waiting line at 8 s: `chat-still-waiting-paced` at the real pace (absent at 7 s with the Writing line present, present at 8.5 s with the Writing line gone, both gone at the first partial); a failed or empty reply is the authored line (`chat-dropped-reply`, unchanged).
+
+### The six defects and the layer change
+
+- D1, the stale bridge: `useChat.ts` hands the controller a Proxy over `live.current.bridge`, so `fixed`, `doneStepIds`, the plan and `permission` are read at call time; the test fake rebuilds its bridge object so a stale read would fail.
+- D2, the transcript lost on every route away: `chat/store.ts` holds the `ChatState` on `ChatBridge.transcript`, keyed by `plan.reportId`, written on every state change and read as the reducer's initial state on remount. A turn in flight at unmount ends with `left_mid_turn` ("Stopped when you left.", "Send again"); the controller seeds its turn counter from the restored transcript; a transcript written under another provider is not restored; `rebuilt()` and `finalPlan` keep the `reportId` across a recheck.
+- D3, `opened` leaving the composer busy with the request alive: the reducer readies the composer and `useChat` aborts before dispatching it.
+- D4, `send` returning true with nothing sent: it returns false with no report or plan, so the draft stays in the field.
+- D5, no visible Writing line: `ChatModel.tsx` draws `p.chat-meta.chat-writing` "Writing" while a block streams with no text and no still-waiting line; the status element keeps its announcement.
+- D6, the dead `cleared` action: deleted from `ChatAction` and the reducer. "Check again" is `rescan`, which unmounts the screen; `opened` follows on remount with the new `reportId`.
+- The layer change: `.hero-spiral svg { will-change: opacity }` (`base.css`, next to the breath keyframe) and `.chat-inner { will-change: transform }` (`chat.css`), so the send that flips `data-writing` and grows the log adds no compositing layer in WebKit. Reduced motion is unchanged. It is a mitigation for a hypothesis, not a reproduced defect (see "Left open").
+
+### Checks on the final tree
+
+Re-run on the whole walk at the final check (2026-10-18, after the review fixes).
+
+| Command | Result |
+|---|---|
+| `pnpm -r typecheck` | Core and desktop clean (src and `qa/tsconfig.json`). |
+| `pnpm -r test` | Core 87 files, 917 passed. Desktop 120 files, 1371 passed, 0 failed. |
+| `cargo test --no-fail-fast` (apps/desktop/src-tauri) | Lib 479 passed, 9 ignored; every integration binary passes, `explainer_schemas_contract` included. |
+| `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check` | Clean. |
+| `pnpm --filter @talos/desktop build` | Clean (main chunk 652 kB, the standing advisory). |
+| `VITE_TALOS_DEMO=1 pnpm exec vite build --outDir /tmp/talos-demo-dist-1510`, `vite preview --port 1510` | The static bundle; no source edit in this check. |
+| `pnpm exec tsx qa/snap.ts --port 1510 --out qa/screenshots/first-paint` | The whole walk: exit 0, 1083 shots, no layout warning. |
+| `pnpm exec tsx qa/axe.ts --port 1510` | Exit 0: 30 moderate `page-has-heading-one` on the 320 px watch states (by design), 0 serious or critical. |
+| `pnpm exec tsx qa/motion.ts --port 1510` | "every moment measured", exit 0; one logged skip, `motion-reading`, whose "not built" message is stale now that 940f292 landed (`qa/motion.ts` is the other session's). |
+| `pnpm exec tsx qa/webkit.ts --port 1510 --out qa/screenshots/first-paint-webkit` | Exit 0: `chat-opening-webkit`, `chat-model-waiting-webkit`. |
+| `pnpm exec tsx scripts/contrast.ts` | "all pairs pass". |
+
+The earlier chat-only and guided-only runs on 1509 (249 and 200 shots) stand as recorded below; the table above is the re-run on the whole walk.
+
+| Earlier run | Result |
+|---|---|
+| `pnpm -r test` (before the review fixes) | Core 87 files, 917 passed. Desktop 120 files, 1359 passed. |
+| `cargo fmt --check`, `cargo test --test explainer_schemas_contract` | Clean; `rust_schemas_match_the_core_fixture` passes (`ai/schemas.rs` carries the five part B intents, `signalId` and `when`). |
+| `VITE_TALOS_DEMO=1 pnpm exec vite build --outDir /tmp/talos-demo-dist`, `vite preview --port 1509` | The static bundle, rebuilt after the last source edit. |
+| `pnpm exec tsx qa/snap.ts --port 1509 --out qa/screenshots/first-paint --only chat` | Exit 0, 249 shots, no layout warning. |
+| `pnpm exec tsx qa/axe.ts --port 1509 --only chat` | 0 violations. |
+| `pnpm exec tsx qa/webkit.ts --port 1509 --out qa/screenshots/first-paint-webkit` | Exit 0: `chat-opening-webkit` and `chat-model-waiting-webkit`. |
+| `pnpm exec tsx qa/snap.ts --port 1509 --out qa/screenshots/first-paint-guided --only guided` | Exit 0, 200 shots, through `guided-end-all-done` (the AirDrop step between the backup and the disk) and the daily walk. |
+
+### Read on screen
+
+`chat-model-waiting` (Chrome, light 1100) and `chat-model-waiting-webkit`: the bubble, the caret, "Writing" under it, the Stop square, the opening first. `chat-still-waiting` (dark 900): "Still waiting for ChatGPT." in place of the Writing line. `chat-still-waiting-paced`: captured after the first word, "Your disk" with the badge and no meta line. `chat-details-round-trip` (light) and `chat-step-by-step-round-trip` (dark): the opening, the one person turn, "Stopped.", "Send again", the opening chips, no block, Send in the slot. `chat-check-again-opening`: "Nothing needs fixing." first, two chips, no person turn. `chat-continue-opening` (dark 900): the opening, the disk row, the firewall card inside the first exchange. `chat-activity-batch`: "Getting ready done" and "Fixing 3 things your password" with the key icon.
+
+One harness fix: `chat-activity-batch` waited for any running row and read its word, and the "Getting ready" row runs for a moment before the admin row, so the read raced ("working"); it now waits for `[data-activity="fixing"]`. Not a product change.
+
+### Left open
+
+Every detour unmounts `ChatScreen`, so a turn in flight is stopped at the detour rather than continued (the brief asked for Details to continue it; it needs the controller hoisted out of `useChat`, deferred as the plan said). Activity rows under a card are not in the store and do not survive a detour. `useChat.test.tsx` holds two first-paint describes with one overlapping case (the unmount-to-stopped-turn); both pass. The strip reads the old links for one frame on every phase change (pre-existing). The live Claude build is unverified by the owner.
+
+Review fixes (2026-10-18): the detour stop now reads "Stopped when you left." rather than "Stopped." (the round-trip shots assert the new line); continuing a turn across Details stays deferred. The compositing cause of the owner's blank transcript is a hypothesis: Playwright WebKit drew the first frame correctly before and after the `will-change` layers, so the shots cannot tell fixed from unaffected. One run of the real Tauri app is needed: type a question and watch the first second for the bubble, the caret and the Writing line. If the blank persists, the next leads are the Claude adapter's `claude_chat_turn` path (a turn hangs while the Rust command is missing) and HMR mid-edit; text antialiasing is not a lead, since `base.css` sets `-webkit-font-smoothing: antialiased` globally.
+
+### WebKit evidence
+
+`qa/screenshots/first-paint-webkit/chat-model-waiting-webkit-light-1100.png` (Playwright WebKit, light, 1100x760, one plain screenshot after the one-evaluate read): the opening at the top, the disk card, "5 more in the full version.", the person's bubble "Why does the disk matter?", the model block's rule with "Writing" under the caret, the Stop square beside the field. `chat-opening-webkit-light-1100.png`: the same opening with the four chips and the Send arrow, no block. The same two states in Chrome (`first-paint/chat-model-waiting-light-1100.png`, `-dark-900.png`) read identically apart from the scheme. What WebKit cannot show: the engine drew the first frame correctly before the `will-change` layers too, so the shots prove the DOM and the paint in Playwright's WebKit, not the fix in WKWebView.
+
+### What only the Tauri window can confirm
+
+The owner's blank transcript was not reproduced in Chrome or in Playwright's WebKit. Please run the app, open the chat on Claude, type a question and press Enter, and report the first second in order: does the bubble appear at once, does the block with the caret and the "Writing" line appear under it, and does the first word replace the caret (or the "Still waiting for Claude." line arrive at 8 s)? If the transcript is blank for those ten seconds, the next leads are the Claude adapter's `claude_chat_turn` path and HMR mid-edit, both outside this pass.
+
+The demo servers on 1510 and on 1509 (left from the earlier run, which this section had recorded as stopped) were stopped at the end of this check. No git commands were run.
+
+## Chat follow-up: warm-up hooks and the daily line
+
+Date: 18 October 2026. Three small items in the chat on HEAD 940f292 plus the uncommitted tree, demo mode only. Nothing under `src-tauri/`, the watch files, `app/demo-boot.ts` or the Claude adapter was touched; no git command, no `claude` binary.
+
+- The resident Claude process. `apps/desktop/src/chat/useChat.ts` calls the port's `warm?.()` once per mount (a ref survives StrictMode's double effect) and once more when the provider changes while mounted; `reset?.()` when a later `reportId` opens on the same mount, and `chat/controller.ts` calls it on every Check again (`rescan`), so the fresh process starts during the scan; `off?.()` when availability reads `off` while mounted. The switch and Disconnect live on Settings while the chat is unmounted, so `App.tsx` calls the exported `chatProcessOff` where it already leaves the chat: the `settings.explainer` effect (the switch going off, or another provider chosen, on the old provider's settings) and `onDisconnect`. The port is built with `aiEnabled: true` so the provider's adapter answers rather than the no-explainer. Every call is fire-and-forget with the rejection swallowed; the demo and test ports without the methods are left alone. `useChat.test.tsx` "the resident chat process and the daily line": one warm at mount, one more on `claude_plan`, one reset per new `reportId` and per Check again, one off on `off`, one warm under StrictMode, a plain port untouched.
+- The daily line. `useChat` reads `useDaily().reading`; `opened` carries it (`state.ts` `reading: DailyReading | null`) and a new `reading_changed` event lands it on the opening once the history loads (`reduce.ts`; an equal kind, word and clause returns the same state, so a restored transcript stays restored). `ChatApp.tsx` draws it first, above the Since rows and the headline, through `DailyLine` and `drawsDailyLine` exported from `daily/DailyCard.tsx`; the plan screen uses the same two, so both skip an act-now day, a day with rows but no word, and anything before the first row. No "Today:" label, as on the plan screen; `DAILY.label` stays unused. Tests: `state.test.ts` (opened with and without a reading, `reading_changed`), `ChatApp.test.tsx` (new), the hook test above. The demo's default calm seed puts "Calm. Day 30 of nothing changed." first on `chat-opening` (`qa/screenshots/first-paint/chat-opening-light-1100.png`).
+- `qa/motion.ts`: `motion-reading` measures the line's arrival on the plan screen (`.daily-word` fade-in over 0.2 s, `.daily-clause` 0.1 s behind, both at opacity 1 after, no control, frozen under reduced motion) and the bars on the Overview's card (`rect.daily-bar` runs `bar-grow` over 0.6 s from a scaleY under 1 to rest, `none` under reduced motion, seven bars). Both are polled from the page load or the click: a locator wait re-checks at 100 to 250 ms and missed the fade on the first run. No skip is left.
+
+| Command | Result |
+|---|---|
+| `pnpm -r typecheck` | Core clean. Desktop fails only in the other session's watch-port work (`WatchPort` gained `onActivity`, `investigate` and `closeWatch`: `adapters/demo-watch.ts`, `adapters/tauri-watch.ts`, `adapters/index.ts`, `adapters/demo.ts`, `app/testing.ts`, `guided/fishy/useFishy.test.ts`). Zero errors in any file this pass touched; `qa/tsconfig.json` clean. |
+| `pnpm -r test` | Core 88 files, 925 passed. Desktop 121 files, 1401 passed, 0 failed. |
+| `VITE_TALOS_DEMO=1 pnpm exec vite build --outDir /tmp/talos-demo-dist`, `vite preview --port 1511` | The static bundle, rebuilt after the last source edit. |
+| `pnpm exec tsx qa/motion.ts --port 1511` | "every moment measured", exit 0: 15 moments in motion and under reduced motion plus the idle screen, no skip. |
+| `pnpm exec tsx qa/snap.ts --port 1511 --out qa/screenshots/first-paint --only chat` | Exit 0, 249 shots. |
+
+Not done: the "Your week" chip in the fourth opening slot (DESIGN-DAILY section 3, DESIGN-AGENT 2j), and the "designed, not built" headings in `docs/DESIGN-DAILY.md` section 3 and `docs/DESIGN-CHAT-UI.md` section 2 still read so. Only on a real Mac: `claude_chat_warm` at mount on the live build, and whether a turn after Check again answers on the fresh process.
+
+The demo server on 1511 (vite pid 27705) was stopped. No git commands were run.
+
+## Agent part B, chat side
+
+Date: 18 October 2026. The final check of the chat side of docs/DESIGN-AGENT.md part B on HEAD 98982bf plus the uncommitted tree, after the review fixes (DESIGN-AGENT section 12). Demo mode only, a static build on port 1514; no git command, no `pnpm tauri dev`, no `claude` binary, nothing run as admin. The seven items of the brief, as built:
+
+1. `WATCH_AGENT_PORTS_READY` is true (`packages/core/src/chat/allowed.ts`). `buildAllowed` lists `investigate` with the live `watch.items[].signalId` while the watch is active, and `close_watch` while it is active and `watchEveryMinutes` is not 15; the grammars route "look into this" and "watch closer for an hour" to the real intents.
+2. `apps/desktop/src/activity/useActivity.ts` (`useWatchActivity`) subscribes to `port.onActivity` once per port and turns each payload into one `probe` row (`cardId` the round id, `id` round plus probe, `reason` as `modelLine`, the outcome word); a payload for a round the chat no longer shows is dropped.
+3. "Look into this": the chip and the typed form call `port.investigate(signalId)` once (`controller.ts` `investigateSignal`, guarded by `roundPending`); the round message carries `ACTIVITY.investigate.lead`, the rows through `rowsFor`, the grey reason line with the provider badge, and the re-rated state line; `round_started`, `round_rated` and `round_refused` in `reduce.ts`; the refusals for `watch_off` (with "Open Settings"), `full_version`, `full_version_recheck`, `cap_reached` and `limit_reached` (inside the round, above its state line), `busy`, `no_provider` and `could_not_start`; a second tap while the round is on screen or its ack is out scrolls to the round and calls nothing.
+4. "Watch closer for an hour": the chip in 2e's states, `port.closeWatch(60)` once, the until line through `formatTime`, `closer.paused` on a paused watch, `closer.already` ("I check every 15 minutes as it is.") with the chip suppressed at 15 minutes.
+5. The write-up card's "Save as a file…" calls `writeup_save` with the card's own text through `apps/desktop/src/adapters/writeup.ts` (`TauriWriteUp`, `DemoWriteUp` scripted by `writeup_save=saved|cancelled` and recorded as a length only); "Saved." on `saved`, nothing on `cancelled`, `writeUp.failed` on an error; a second tap while the panel is up calls nothing (`savesPending`).
+6. The chip row follows 2j (`apps/desktop/src/chat/chips.ts`): Look into this and Watch closer for an hour after a watch look or act message, neither after the closer message, at most four chips in every state.
+7. Tests and shots: `useChat.test.tsx` "the investigation round, the closer watch and the save link" (14 cases), `useActivity.test.ts`, `adapters/writeup.test.ts`, `state.test.ts`, `chips.test.ts`, `copy.test.ts`, core's `allowed.test.ts` and `validate.test.ts`; the harness rows `chat-investigate`, `-done`, `-apple`, `-off`, `-cap`, `-limit`, `-noprovider`, `-watch-off`, `-free`, `-act`, `chat-check-again-free`, `chat-closer-watch`, `-paused`, `-already`, `chat-writeup-saved` and `-cancelled`.
+
+### Checks on the final tree
+
+| Command | Result |
+|---|---|
+| `pnpm -r typecheck` | Core and desktop clean, `qa/tsconfig.json` included. |
+| `pnpm -r test` | Core 88 files, 925 passed. Desktop 122 files, 1435 passed, 0 failed. |
+| `cargo test` in `apps/desktop/src-tauri` | 539 passed, 0 failed, 11 ignored across the lib (505), the twelve integration suites and the doc tests. `tests/explainer_schemas_contract.rs` passes: `ai/schemas.rs` now carries the sixteen kinds, `signalId` and `when` (an uncommitted change by the other session; nothing under `src-tauri/` was touched in this check). |
+| `cargo clippy --all-targets -- -D warnings` | Clean. |
+| `cargo fmt --check` | Clean. |
+| `pnpm --filter @talos/desktop build` | Passes (the standing chunk-size advisory). |
+| `VITE_TALOS_DEMO=1 pnpm exec vite build --outDir /tmp/talos-demo-dist`, `vite preview --port 1514 --strictPort` | The static bundle; no source edit followed it. |
+| `pnpm exec tsx qa/snap.ts --port 1514 --out qa/screenshots/agent-b-wire` | The whole walk: exit 0, 1139 shots, no `[qa]` warning. |
+| `pnpm exec tsx qa/axe.ts --port 1514` | Exit 0: 30 moderate `page-has-heading-one` on the 15 watch-window states in both schemes (the 320 px window, by design, as in every earlier round); 0 on every chat, guided, ai, accept, daily and expert screen; 0 serious or critical. |
+| `pnpm exec tsx qa/motion.ts --port 1514` | "every moment measured", exit 0: 15 moments in motion and under reduced motion plus the idle plan screen, no skip. |
+| `pnpm exec tsx qa/webkit.ts --port 1514` | Exit 0, the two WebKit chat shots in `qa/screenshots/webkit`. |
+| `pnpm exec tsx scripts/contrast.ts` | "all pairs pass". |
+
+### Read on screen
+
+`apps/desktop/qa/screenshots/agent-b-wire/`. Read in both schemes across 1100 and 900: `chat-investigate` (the lead, one row reading "working", no state line yet, the chips unchanged), `chat-investigate-done` (three rows reading "changed", the ChatGPT badge under the first, "Still one thing to look at.", the closer chip after it and no second look chip), `chat-investigate-apple` (the Apple Intelligence badge, no "Decided by the app itself"), `chat-investigate-off` and `-noprovider` (rows reading "same", no grey line, no notice), `chat-investigate-cap` and `-limit` (the refusal inside the round between the rows and "This needs doing now.", then the act card), `chat-investigate-watch-off` (the refusal with its one "Open Settings" link), `chat-investigate-free` and `chat-check-again-free` (the full-version lines with no way out), `chat-investigate-act` (the act card appended live after the round, one primary), `chat-closer-watch` ("I'll check every 15 minutes until HH:MM." as one ok row, "What's next? · Show me the list" after it), `chat-closer-paused`, `chat-closer-already` (no closer chip, the look chip kept), `chat-writeup-saved` ("Saved." on the link's baseline at both widths) and `chat-writeup-cancelled` (the link alone). Nothing needed a fix; no source file changed in this check.
+
+### Docs touched in this pass
+
+docs/DESIGN-AGENT.md section 12 (a final-check paragraph appended), docs/TASKS.md row 23 (the state cell only), this section. docs/SECURITY-MODEL.md is unchanged: the chat-side paragraph already describes the three calls, and nothing new is persisted or sent (the transcript store is one in-memory entry; `closeWatchUntil` is in Rust's `watch-settings.json`, already in the table).
+
+### Left open
+
+- `watch-window-closer-hour` (320 px, `watch=calm&closeWatch=60`) is the watch walk's and is not in the harness yet.
+- A look-rated round appends no watch card (`cardHeadline` would read "Act now:"); the state line stands alone until the owner chooses a look headline.
+- The demo's apple provider emits the judge's reason, so `chat-investigate-apple` asserts the badge, not "no grey line".
+- The activity rows of a round live in `useChat`'s `extras`, not in the transcript store; a detour drops them and the state line survives.
+
+### Only on a real Mac
+
+A full investigation round on a licensed signed build (the socket-table probes are unreadable on `pnpm desktop`); the `rfd` save panel under `Accessory` activation when the main window was opened from the tray; the one-hour closer watch across a sleep; the time from tap to first row on a cold sweep.
+
+The preview server on 1514 (vite pid 19109) was stopped. No git commands were run.
+
+## Checkup task and the daily paragraph
+
+Date: 18 October 2026. The final check of docs/DESIGN-AI-PRESENCE.md moments 1 to 4 and docs/DESIGN-DAILY.md section 4 on HEAD 69993b3 plus the uncommitted tree, after the review fixes (DESIGN-AI-PRESENCE section 11). Demo mode only, a static build on port 1516; no git command, no `pnpm tauri dev`, no `claude` binary, nothing run as admin. No source file changed in this check.
+
+### The four readings
+
+1. The plan reading: one `checkup` call with `moment: "plan"`, the derived context, the step rule ids and the previous diff. It is the model block under "Show me the list" on the plan screen (`.guided-plan-brief`, below the list when the list is open) and the block under the chat's opening message (`brief_ready`, `turnId: "brief"`). The demo answers it only with `brief=canned`.
+2. The step lines: `stepLines[]` come back with the plan reading and are cached in the plan slot, one per step. Each sits under the step's link and above "Explain this" on the fix, show and batch frames (`.guided-step-line`) and under a card's link in the chat (`.chat-step-line`), never between the sentence and the primary.
+3. The end reading: `moment: "end"` with the fixed rule ids and the next rule id, asked after the last fix and refreshed once. It sits under the next card and above the group rows on the end screen (`.guided-summary .guided-end-brief`) and under the end message in the chat, keyed on the slot so a refreshed end lands under the last end message.
+4. The daily paragraph: `moment: "daily"` with `day: DayInput` (numbers, one enum, rule ids), validated by the numbers check (no digit, weekday or number word before minutes, hours, days, weeks or changes) and the reassurance list on top of the prose checks. It renders on "Your week" and the Overview daily card only (`div.daily-model > div.guided-model.daily-brief`), never in the chat.
+
+### The call budget as built
+
+At most four app-started calls per landed plan: the plan reading at `landed()` when AI is available (one probe when the availability is still null, shared by concurrent briefs), the daily call queued behind it from `useDailyBrief` once today's `daily.json` row exists, on a non-empty day, once per local day, and the end reading after the last fix plus one refresh. `BriefState.calls` is the landed plan's: `brief_cleared` (the AI switch off, a provider change, Disconnect) empties the slots and keeps the count, and only a new landing resets it. A person's request that starts first wins; a brief never retries and never answers `busy`; an end or daily call asked while another brief writes waits for it and re-checks the refusals before starting. `last-brief.json` holds the plan slot and the daily slot, re-validated on load and cleared on Disconnect, a provider change, the switch off and the Developer Reset; its Rust command trio is still deferred, so the Tauri build keeps nothing yet (below).
+
+### Checks on the final tree
+
+| Command | Result |
+|---|---|
+| `pnpm -r typecheck` | Core and desktop clean, `qa/tsconfig.json` included. |
+| `pnpm -r test` | Core 89 files, 957 passed. Desktop 131 files, 1519 passed, 0 failed. |
+| `cargo test` in `apps/desktop/src-tauri` | 506 lib tests plus 34 across the integration suites and doc tests, 0 failed, 11 ignored. `tests/explainer_schemas_contract.rs` pins the wire name `checkup`. |
+| `cargo clippy --all-targets -- -D warnings` | Clean. |
+| `cargo fmt --check` | Clean. |
+| `pnpm --filter @talos/desktop build` | Passes (the standing chunk-size advisory). |
+| `pnpm sidecar:build` | Writes `aarch64-apple-darwin`, `x86_64-apple-darwin` and `universal`. The binaries are gitignored; the on-device path cannot be exercised on this Mac. |
+| `VITE_TALOS_DEMO=1 pnpm exec vite build --outDir /tmp/talos-demo-dist`, `vite preview --port 1516 --strictPort` | The static bundle; no source edit followed it. |
+| `pnpm exec tsx qa/snap.ts --port 1516 --out qa/screenshots/checkup` | The whole walk: exit 0, 1193 shots, no `[qa]` warning. |
+| `pnpm exec tsx qa/axe.ts --port 1516` | Exit 0: 32 moderate `page-has-heading-one` on the 16 watch-window states in both schemes (the 320 px window, by design; `watch-window-closer-hour` is the state added since the last pass); 0 on every chat, guided, ai, accept, daily and expert screen; 0 serious or critical. |
+| `pnpm exec tsx qa/motion.ts --port 1516` | "every moment measured", exit 0: every moment in motion and under reduced motion plus the idle plan screen, `motion-reading` among them, no skip. |
+| `pnpm exec tsx qa/webkit.ts --port 1516` | Exit 0, the two WebKit chat shots in `qa/screenshots/webkit`. |
+| `pnpm exec tsx scripts/contrast.ts` | "all pairs pass". |
+
+### Read on screen
+
+`apps/desktop/qa/screenshots/checkup/` (gitignored). The thirteen reading shots were read in both schemes at 1100, and `daily-week-fix-reading`, `chat-opening-brief` and `daily-overview-reading` at 900 as well: `guided-plan-brief` and `-apple` (the block under "Show me the list" with the ChatGPT and the "Written on this Mac by Apple Intelligence" badge, the quoted headlines in the text), `guided-plan-brief-none` and `guided-end-brief-none` (no block), `guided-fix-step-line`, `-show-` and `-batch-` (the line under "Do this later" or "Do these later", above "Explain this"), `guided-end-brief` (under the "Do this next" card, above "Still waiting"), `chat-opening-brief` (the reading under the opening's sentence, the card's own line inside the card under "I'll do it later"), `chat-card-step-line`, `chat-end-brief` (the end reading under "I'll check again next time you open me."), `daily-week-fix-reading` (under the month bars, beside "Still open: The firewall is off.") and `daily-overview-reading` (under the week bars, above the "Your week" link). Every badge reads "Not verified." Nothing needed a fix.
+
+### Docs touched in this pass
+
+docs/DESIGN-AI-PRESENCE.md section 11 (a final-check paragraph), docs/DESIGN-DAILY.md "Section 4 as built" (a final-check paragraph), docs/SECURITY-MODEL.md Boundary 3 "The checkup task" and the "Last readings" row of Data at rest (one sentence each), docs/TASKS.md rows 10 and 24 (the state cells only), this section.
+
+### Left open
+
+- The Rust commands `brief_load`, `brief_save` and `brief_clear`: until they land the Tauri build re-asks the plan brief once per launch and skips the daily call (`FileBriefStore.persists` false).
+- `engine.rs` does not exempt `Task::Checkup` from the 25 s first-partial timeout, so a slow on-device reading is reported as `internal`; the `mod.rs` task-name assertion and the Swift field-name parity test are not written.
+- Moments 5 to 8 of DESIGN-AI-PRESENCE and the watch window line; `markFixed` is not wired to `recordDailyFix`.
+- `App.test.ts` has no case for the Reset, Disconnect and switch-off clears wired in `App.tsx`.
+
+### Only on a real Mac
+
+The real plan reading on ChatGPT and on Claude Code (the demo's text is canned); the daily paragraph's drop rate under the numbers rule, which a live model may fail often enough to leave the card bare; the on-device checkup once Apple Intelligence reports the model ready (this Mac answers `model_not_ready`); the busy rule on Claude Code, where a person's request must stop a running brief on the one long-lived session.
+
+The preview server on 1516 (vite pid 80292) was stopped. No git commands were run.

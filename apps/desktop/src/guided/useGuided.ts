@@ -99,7 +99,10 @@ export function useGuided(scan: ScanController, deps: GuidedDeps): GuidedControl
       active: inChat ? phase.active : null,
       walking: inChat && phase.walking,
       reminders: inChat ? phase.reminders : [],
-      fixed: [...core.fixed],
+      // Read live: settle() marks a rule fixed in the same tick the controller reads the list.
+      get fixed() {
+        return [...core.fixed];
+      },
       leftAlone: [...core.leftAlone],
       doneStepIds: inChat ? phase.plan.steps.filter((s) => stepDone(core, s, flow.state)).map((s) => s.id) : [],
       permission: flow.state,

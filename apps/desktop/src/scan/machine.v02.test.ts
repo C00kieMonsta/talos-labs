@@ -3,6 +3,7 @@ import type { Explanation, FixPlan, RuleId } from "@talos/core";
 import { DEV_MACHINE, HARDENED, MACOS_CATALOG, SECTION_KEYS, evaluate } from "@talos/core";
 import { fakePlan } from "../app/testing";
 import { emptyPlan, initialScanState, lastReport, reduce, replaceSection, rulePasses } from "./machine";
+import { EMPTY_BRIEF } from "./machine";
 import type { ReadyState, ScanState } from "./machine";
 
 const NOW = "2026-10-15T10:00:00.000Z";
@@ -37,7 +38,7 @@ describe("presenting", () => {
     s = reduce(s, { type: "preparing" });
     expect(s.kind === "presenting" && s.phase).toBe("preparing");
     s = reduce(s, { type: "presented" });
-    expect(s).toEqual({ kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null });
+    expect(s).toEqual({ kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF });
   });
 
   it("presentation_cancelled hands previous back with its explain state intact, or idle on a first run", () => {

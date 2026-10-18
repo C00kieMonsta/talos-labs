@@ -7,8 +7,8 @@ import type { AllowedInput } from "./input";
 import { CHAT_LIMITS } from "../explainer/limits";
 import type { ChatIntent, IntentKind } from "./intents";
 
-// Flip when WatchPort gains investigate() and closeWatch() (DESIGN-AGENT part B, Rust and watch-port pass).
-export const WATCH_AGENT_PORTS_READY = false;
+// The watch port exists (DESIGN-AGENT section 11); the parameter stays for tests.
+export const WATCH_AGENT_PORTS_READY = true;
 
 /** The validator's record: AllowedInput plus the two drop-lists for relatedRuleIds. */
 export interface Allowed extends AllowedInput {
@@ -32,6 +32,8 @@ export interface AllowedSource {
   readonly doneStepIds: readonly string[];
   /** The live watch items' ids (watchState.items.map((i) => i.signalId) on the desktop); treated as empty when absent. */
   readonly watchItems?: readonly SignalId[];
+  /** watchState.everyMinutes on the desktop; close_watch leaves kinds at 15 (DESIGN-AGENT 2e). Absent reads as not 15. */
+  readonly watchEveryMinutes?: 15 | 60 | 240;
 }
 
 /** The allow-list each rule-taking kind is checked against. investigate is checked on its own (a signal id or a details id). */
@@ -66,7 +68,7 @@ function stepRuleIds(step: GuidedStep): readonly RuleId[] {
   }
 }
 
-/** Pure. DESIGN-CHAT "The allow-lists" plus DESIGN-AGENT's three lists; the watch kinds wait on portsReady. */
+/** Pure. DESIGN-CHAT "The allow-lists" plus DESIGN-AGENT's three lists; the watch kinds need portsReady and an active watch. */
 export function buildAllowed(source: AllowedSource, portsReady: boolean = WATCH_AGENT_PORTS_READY): Allowed {
   const { plan, report, scanReady, watchEnabled, memory } = source;
   const done = new Set(source.doneStepIds);
@@ -83,7 +85,8 @@ export function buildAllowed(source: AllowedSource, portsReady: boolean = WATCH_
   if (scanReady) kinds.push("fix_rule", "fix_batch", "show_where");
   kinds.push(...ALWAYS_KINDS);
   if (watchEnabled) kinds.push("open_watch");
-  if (watchAgent) kinds.push("investigate", "close_watch");
+  if (watchAgent) kinds.push("investigate");
+  if (watchAgent && source.watchEveryMinutes !== 15) kinds.push("close_watch");
   kinds.push(...AGENT_ALWAYS_KINDS);
   return {
     fix: scanReady ? idsOf("fix") : [],
@@ -138,11 +141,6 @@ export function cardsFromRelated(relatedRuleIds: readonly RuleId[], allowed: All
     }
   }
   return out;
-}
-
-/** The validated intents only: a turn the model pointed nowhere gets no card; relatedRuleIds become rows in the UI, never a live card. */
-export function intentsFor(result: { readonly intents: readonly ChatIntent[] }, _allowed?: Allowed): readonly ChatIntent[] {
-  return result.intents;
 }
 
 /**

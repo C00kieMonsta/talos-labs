@@ -6,6 +6,7 @@ import { DEV_MACHINE } from "@talos/core";
 import { AppContext } from "../../app/context";
 import { fakeAdapters, fakeBatchPlan, fakeContextValue, fakeFinding, fakeReport } from "../../app/testing";
 import type { ScanState } from "../../scan/machine";
+import { EMPTY_BRIEF } from "../../scan/machine";
 import { STATUS } from "../copy";
 import type { GuidedController, StepState } from "../state";
 import { BatchStep } from "./BatchStep";
@@ -44,7 +45,7 @@ describe("BatchStep activity rows", () => {
     });
     const fixing = { kind: "batch" as const, plan, phase: "waiting_for_password" as const, step: 1, of: 3, item: null, error: null, outcome: null, byRule: {} };
     const report = fakeReport(STEP.ruleIds.map((ruleId) => fakeFinding({ ruleId, status: "fail" })));
-    const scanState: ScanState = { kind: "ready", report, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing, watching: null };
+    const scanState: ScanState = { kind: "ready", report, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing, watching: null, brief: EMPTY_BRIEF };
     const value = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: GATE, scanState });
     const state: StepState = { kind: "working", label: STATUS.password };
     const { container } = render(createElement(AppContext.Provider, { value }, createElement(BatchStep, { step: STEP, state, controller: controller(state), notice: null })));

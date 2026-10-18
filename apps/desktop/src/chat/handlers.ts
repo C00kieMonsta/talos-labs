@@ -23,6 +23,8 @@ export interface ChatHandlers {
   draftConsumed(): void;
   /** The Explain disclosure's state line, spoken by the one status element rather than a live region inside the log. */
   explainState(text: string): void;
+  /** "Save as a file…" on the write-up card: the same authored text to the save panel (DESIGN-AGENT 2g). */
+  save(cardId: string): void;
 }
 
 /** Rows the chat adds beside the fix rows: the watcher and the watch check, keyed by card id. */

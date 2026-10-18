@@ -16,6 +16,7 @@ describe("NoExplainer", () => {
       reason: "not_configured",
     });
     await expect(port.chat(TEST_CHAT_CALL)).resolves.toEqual({ ok: false, reason: "not_configured" });
+    await expect(port.checkup({ moment: "plan", context: TEST_CONTEXT, stepRuleIds: [], fixedRuleIds: [], nextRuleId: null, previous: null })).resolves.toEqual({ ok: false, reason: "not_configured" });
   });
 });
 
@@ -33,5 +34,6 @@ describe("NoApiKeyExplainer", () => {
       reason: "no_api_key",
     });
     await expect(port.chat(TEST_CHAT_CALL)).resolves.toEqual({ ok: false, reason: "no_api_key" });
+    await expect(port.checkup({ moment: "end", context: TEST_CONTEXT, stepRuleIds: [], fixedRuleIds: [], nextRuleId: null, previous: null })).resolves.toEqual({ ok: false, reason: "no_api_key" });
   });
 });

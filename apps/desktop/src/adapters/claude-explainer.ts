@@ -2,10 +2,12 @@ import Anthropic from "@anthropic-ai/sdk";
 import {
   ANSWER_JSON_SCHEMA,
   CHAT_JSON_SCHEMA,
+  CHECKUP_JSON_SCHEMA,
   EXPLANATION_JSON_SCHEMA,
   MACOS_CATALOG,
   PRIORITISATION_JSON_SCHEMA,
   buildChatInstructions,
+  buildCheckupInstructions,
   buildExplainerSystemPrompt,
   validateAnswer,
   validateExplanation,
@@ -20,6 +22,8 @@ import {
   type ExplainerPort,
   type ChatCall,
   type ChatResult,
+  type Checkup,
+  type CheckupInput,
   type ExplainerResult,
   type Explanation,
   type PrioritiseInput,
@@ -32,6 +36,8 @@ import {
   askTurns,
   chatTurns,
   chatValidator,
+  checkupTurns,
+  checkupValidator,
   explainTurns,
   failure,
   parseJson,
@@ -93,6 +99,11 @@ export class ClaudeExplainerAdapter implements ExplainerPort {
   /** One answer, shown as one partial; the chat block and the plain names replace the explainer prompt for this task. */
   chat(call: ChatCall, options?: ExplainOptions<ChatResult>): Promise<ExplainerResult<ChatResult>> {
     return this.request(chatTurns(call.input), CHAT_JSON_SCHEMA, "medium", chatValidator(call), options, buildChatInstructions(MACOS_CATALOG));
+  }
+
+  /** The checkup under its schema; the checkup block and the plain names replace the explainer prompt for this task. */
+  checkup(input: CheckupInput, options?: ExplainOptions<Checkup>): Promise<ExplainerResult<Checkup>> {
+    return this.request(checkupTurns(input), CHECKUP_JSON_SCHEMA, "low", checkupValidator(input), options, buildCheckupInstructions(MACOS_CATALOG));
   }
 
   private async request<T>(

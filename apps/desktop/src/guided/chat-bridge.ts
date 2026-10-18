@@ -2,6 +2,7 @@ import type { ChatOutcome, GuidedPlan, GuidedStep, RemindWhen, RuleId } from "@t
 import { LATER_ASK_COUNT, acceptRules, planLocked, remindRules, reminderDate } from "@talos/core";
 import { lastReport, rulePasses } from "../scan/machine";
 import type { PermissionCardState } from "../scan/useCapabilityPoll";
+import { createChatStore } from "../chat/store";
 import { start } from "./actions";
 import type { Core } from "./core";
 import { appendSteps, finalPlan, markFixed, openStep, writeMemory } from "./core";
@@ -314,7 +315,9 @@ function after<T>(bump: () => void, value: T): T {
 /** The bridge's functions, built once over the core ref; the readonly fields are composed per render by useGuided. */
 export function buildChatBridge(core: Core, bump: () => void, openPermission: () => void, permission: () => PermissionCardState): Omit<ChatBridge, "plan" | "diff" | "resumed" | "active" | "walking" | "fixed" | "leftAlone" | "doneStepIds" | "permission" | "reminders"> {
   const undone = () => (chatPhase(core)?.plan.steps ?? []).filter((s) => !stepDone(core, s, permission()));
+  const transcript = createChatStore();
   return {
+    transcript,
     undone,
     nextUndone: () => undone()[0] ?? null,
     atEnd: () => undone().length === 0,
@@ -346,8 +349,15 @@ export function buildChatBridge(core: Core, bump: () => void, openPermission: ()
       if (phase !== null && phase.walking !== walking) core.setPhase({ ...phase, walking });
     },
     stepByStep: () => stepByStep(core, permission()),
-    leaveChat: () => leaveChat(core, permission()),
+    // AI off, Disconnect and a fresh check-up drop the transcript (DESIGN-CHAT section 2); Step by step and the router detours keep it.
+    leaveChat: () => {
+      transcript.clear();
+      leaveChat(core, permission());
+    },
     toChat: () => toChat(core),
-    rescan: () => start(core),
+    rescan: () => {
+      transcript.clear();
+      start(core);
+    },
   };
 }

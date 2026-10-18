@@ -7,6 +7,7 @@ import { DEV_MACHINE, MACOS_CATALOG, evaluate } from "@talos/core";
 import { AppContext } from "../app/context";
 import { fakeAdapters, fakeContextValue } from "../app/testing";
 import type { ExplainState, ReadyState } from "../scan/machine";
+import { EMPTY_BRIEF } from "../scan/machine";
 import { GuidedShell, useGuidedHero, useGuidedStrip } from "./GuidedShell";
 import type { GuidedStrip } from "./GuidedShell";
 
@@ -16,7 +17,7 @@ const REPORT: ScanReport = evaluate(DEV_MACHINE, MACOS_CATALOG, { now: "2026-10-
 const RUNNING: ExplainState = { kind: "running", target: "TL-MAC-001", partial: null, from: { byRule: {}, order: null, priority: null } };
 
 function ready(explain: ExplainState): ReadyState {
-  return { kind: "ready", report: REPORT, state: DEV_MACHINE, explain, lastRecheck: null, fixing: null, watching: null };
+  return { kind: "ready", report: REPORT, state: DEV_MACHINE, explain, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF };
 }
 
 function WantsSpiral({ writing = false }: { writing?: boolean }) {
@@ -72,6 +73,22 @@ describe("GuidedShell", () => {
     const value = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: { licensed: false, freeFixes: [], has: () => false, fixLocked: () => true, explainLocked: () => false, watchLocked: true }, scanState: ready({ kind: "off" }) });
     const { container: withProp } = render(createElement(AppContext.Provider, { value }, createElement(GuidedShell, { inactive: false, strip: { links: [{ label: "Chat", onClick: () => undefined }] }, children: createElement(WantsNothing) })));
     expect([...withProp.querySelectorAll(".guided-strip-link")].map((b) => b.textContent)).toEqual(["Chat", "Details", "Settings"]);
+  });
+
+  it("the writing flip is an attribute on the mounted band and its svg, never a new band", () => {
+    // The send must change no layer tree: the band and the svg that breathes are the same nodes before and after.
+    const { container, rerender } = render(tree({ kind: "off" }, createElement(WantsSpiral, { writing: false })));
+    const band = container.querySelector("[data-testid='hero-spiral']");
+    const svg = band?.querySelector("svg") ?? null;
+    expect(band).not.toBeNull();
+    expect(svg).not.toBeNull();
+    rerender(tree({ kind: "off" }, createElement(WantsSpiral, { writing: true })));
+    const after = container.querySelector("[data-testid='hero-spiral'][data-writing='true']");
+    expect(after).toBe(band);
+    expect(after?.querySelector("svg")).toBe(svg);
+    rerender(tree({ kind: "off" }, createElement(WantsSpiral, { writing: false })));
+    expect(container.querySelector("[data-testid='hero-spiral']")).toBe(band);
+    expect(band?.hasAttribute("data-writing")).toBe(false);
   });
 
   it("renders no band when the screen asks for none", () => {

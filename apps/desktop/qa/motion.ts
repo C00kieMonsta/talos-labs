@@ -21,9 +21,7 @@ interface Moment {
   run(page: Page, baseUrl: string, mode: Mode): Promise<void>;
 }
 
-const SKIPPED: readonly { name: string; reason: string }[] = [
-  { name: "motion-reading", reason: "needs the daily reading (DESIGN-DAILY), not built" },
-];
+const SKIPPED: readonly { name: string; reason: string }[] = [];
 
 function log(line: string): void {
   console.error(`[motion] ${line}`);
@@ -67,7 +65,7 @@ async function styleOf(page: Page, selector: string, prop: string, pseudo: strin
 }
 
 /** The same value, read inside the page on the first animation frame the element exists, so no round trip is lost. */
-async function firstSight(page: Page, selector: string, prop: string, pseudo: string | null = null): Promise<string> {
+async function firstSight(page: Page, selector: string, prop: string, pseudo: string | null = null, timeout = STEP_TIMEOUT): Promise<string> {
   const handle = await page.waitForFunction(
     ({ selector, prop, pseudo }) => {
       const el = document.querySelector(selector);
@@ -76,7 +74,7 @@ async function firstSight(page: Page, selector: string, prop: string, pseudo: st
       return { value: getComputedStyle(el, pseudo ?? undefined).getPropertyValue(prop) };
     },
     { selector, prop, pseudo },
-    { polling: "raf", timeout: STEP_TIMEOUT },
+    { polling: "raf", timeout },
   );
   const result = (await handle.jsonValue()) as { value: string } | null;
   return result === null ? "" : result.value;
@@ -94,6 +92,13 @@ function frozen(name: string, duration: string): boolean {
 /** A transform at rest: none, or the identity that scale(1) computes to. */
 function resting(transform: string): boolean {
   return transform === "none" || transform === "matrix(1, 0, 0, 1, 0, 0)";
+}
+
+/** The vertical scale of a computed transform; 1 at rest. */
+function scaleY(transform: string): number {
+  if (transform === "none") return 1;
+  const parts = transform.replace(/^matrix\(|\)$/g, "").split(",");
+  return parseFloat(parts[3] ?? "1");
 }
 
 async function animationOf(page: Page, selector: string, pseudo: string | null = null): Promise<{ name: string; duration: string; delay: string }> {
@@ -345,7 +350,7 @@ const caret: Moment = {
   name: "motion-caret",
   async run(page, baseUrl, mode) {
     await goto(page, baseUrl, `${DEV}&licensed=1&fix_delay=0`);
-    await guidedTitle(page, "I found 7 things to fix.");
+    await guidedTitle(page, "I found 8 things to fix.");
     await primary(page, "Let's go");
     await page.locator(".guided-explain summary").click({ timeout: STEP_TIMEOUT });
     await page.locator(".caret").waitFor({ timeout: 5000 });
@@ -414,7 +419,59 @@ const breathe: Moment = {
   },
 };
 
-const MOMENTS: readonly Moment[] = [welcomeDrift, hello, scanDot, ringFill, ringReplay, doneDisc, cueBar, cueBarAct, press, horizon, caret, fixedCount, watchStatus, breathe];
+/**
+ * The daily reading's arrival (DESIGN-PLAYFUL 3.10): on the plan screen the word fades in over --motion-base and the clause
+ * follows 100 ms later; on the Overview's card each bar grows once from the baseline over --motion-settle. The demo seeds a
+ * calm 30-day history by default, so the line and the card are there without a param.
+ */
+const reading: Moment = {
+  name: "motion-reading",
+  async run(page, baseUrl, mode) {
+    await goto(page, baseUrl, DEV);
+    // Polled from the load: a locator wait before it re-checks at 100 to 250 ms and would miss the 200 ms fade.
+    const line = ".guided-plan p.guided-daily";
+    const word = `${line} .daily-word`;
+    const clause = `${line} .daily-clause`;
+    const first = parseFloat(await firstSight(page, word, "opacity"));
+    const wordAnim = await animationOf(page, word);
+    const clauseAnim = await animationOf(page, clause);
+    await guidedTitle(page, PLAN_TITLE);
+    if (mode === "motion") {
+      check(first < 1, `the daily word is at opacity ${first} on its first frame, expected under 1`);
+      check(wordAnim.name === "fade-in" && wordAnim.duration === "0.2s", `the daily word runs ${wordAnim.name} over ${wordAnim.duration}, expected fade-in over 0.2s`);
+      check(clauseAnim.name === "fade-in" && clauseAnim.delay === "0.1s", `the daily clause runs ${clauseAnim.name} after ${clauseAnim.delay}, expected fade-in after 0.1s`);
+      await sleep(400);
+    } else {
+      check(frozen(wordAnim.name, wordAnim.duration), `the daily word fades under reduced motion (${wordAnim.name} ${wordAnim.duration})`);
+      check(frozen(clauseAnim.name, clauseAnim.duration) && parseFloat(clauseAnim.delay) === 0, `the daily clause fades under reduced motion (${clauseAnim.name} ${clauseAnim.duration} after ${clauseAnim.delay})`);
+      check(first === 1, `the daily word is at opacity ${first} under reduced motion, expected 1`);
+    }
+    check(parseFloat(await styleOf(page, word, "opacity")) === 1, "the daily word did not reach opacity 1 by 300 ms");
+    check(parseFloat(await styleOf(page, clause, "opacity")) === 1, "the daily clause did not reach opacity 1 by 300 ms");
+    check((await page.locator(`${line} button, ${line} a`).count()) === 0, "the daily line holds a control");
+    check((await styleOf(page, word, "text")) === "Calm.", `the daily word reads "${await styleOf(page, word, "text")}", expected Calm.`);
+    // The bars on the Overview's card: each rect is drawn at its final height and grows once; polled from the click for the same reason.
+    await goto(page, baseUrl, "reset=1&fixture=dev-machine&guided=0&delay=0");
+    await page.getByRole("button", { name: "Start check-up" }).click({ timeout: STEP_TIMEOUT });
+    const bar = ".expert-grid .daily-card svg.daily-bars rect.daily-bar";
+    const grow = await firstSight(page, bar, "transform", null, 40_000);
+    const barAnim = await animationOf(page, bar);
+    await page.locator("[role='meter']").waitFor({ timeout: STEP_TIMEOUT });
+    if (mode === "motion") {
+      check(barAnim.name === "bar-grow" && barAnim.duration === "0.6s", `the bars run ${barAnim.name} over ${barAnim.duration}, expected bar-grow over 0.6s`);
+      check(scaleY(grow) < 1, `the first bar is at ${grow} on its first frame, expected a scaleY under 1`);
+      await sleep(700);
+    } else {
+      check(barAnim.name === "none", `the bars grow under reduced motion (${barAnim.name})`);
+      check(resting(grow), `the first bar is at ${grow} under reduced motion, expected none`);
+    }
+    const after = await styleOf(page, bar, "transform");
+    check(resting(after), `the first bar rests at ${after}, expected none`);
+    check((await page.locator(bar).count()) === 7, `the Overview's card draws ${await page.locator(bar).count()} bars, expected 7`);
+  },
+};
+
+const MOMENTS: readonly Moment[] = [welcomeDrift, hello, scanDot, ringFill, ringReplay, doneDisc, cueBar, cueBarAct, press, horizon, caret, fixedCount, watchStatus, breathe, reading];
 
 /** After 5 s idle on the plan screen only the caret, the spinner and the shimmer may still run; finished `both` animations stay listed but are not running. */
 async function idle(page: Page, baseUrl: string): Promise<void> {

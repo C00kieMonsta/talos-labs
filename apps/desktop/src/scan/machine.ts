@@ -1,6 +1,9 @@
 import type {
   BatchOutcome,
   BatchPlan,
+  Checkup,
+  CheckupStepLine,
+  ExplainerId,
   Explanation,
   ExplainerFailure,
   FixError,
@@ -92,6 +95,33 @@ export interface WatchingState {
   readonly passedAt: string | null;
 }
 
+/** The checkup readings of this landed plan (docs/DESIGN-AI-PRESENCE.md section 3, "Its own slice of state"). */
+export type BriefMoment = "plan" | "end" | "daily";
+export type BriefProvider = Exclude<ExplainerId, "none">;
+
+export interface BriefSlot {
+  /** planKey, endKey (planKey plus the fixed ids) or the day key. */
+  readonly key: string;
+  readonly kind: "writing" | "ready" | "failed";
+  /** Non-null only in ready. */
+  readonly value: Checkup | null;
+  readonly provider: BriefProvider | null;
+  readonly reason: ExplainerFailure | null;
+  /** Served from last-brief.json, no call. */
+  readonly fromFile: boolean;
+}
+
+export interface BriefState {
+  readonly plan: BriefSlot | null;
+  readonly end: BriefSlot | null;
+  readonly daily: BriefSlot | null;
+  /** App-started calls this landed plan, by moment. */
+  readonly calls: Readonly<Record<BriefMoment, number>>;
+}
+
+export const EMPTY_BRIEF: BriefState = { plan: null, end: null, daily: null, calls: { plan: 0, end: 0, daily: 0 } };
+export const BRIEF_CAPS = { plan: 1, end: 2, daily: 1, total: 4 } as const;
+
 export interface ReadyState {
   readonly kind: "ready";
   readonly report: ScanReport;
@@ -100,6 +130,7 @@ export interface ReadyState {
   readonly lastRecheck: LastRecheck | null;
   readonly fixing: FixingState | null;
   readonly watching: WatchingState | null;
+  readonly brief: BriefState;
 }
 
 export interface PresentingState {
@@ -119,7 +150,7 @@ export type ScanState =
   | { kind: "evaluating"; state: SystemState; previous: ReadyState | null }
   | PresentingState
   | ReadyState
-  | { kind: "rechecking"; report: ScanReport; state: SystemState; key: SectionKey; explain: ExplainState; watching: WatchingState | null }
+  | { kind: "rechecking"; report: ScanReport; state: SystemState; key: SectionKey; explain: ExplainState; watching: WatchingState | null; brief: BriefState }
   | { kind: "failed"; error: ScanError; last: ScanReport | null };
 
 export type ScanAction =
@@ -173,7 +204,15 @@ export type ScanAction =
   | { type: "watch_started"; ruleId: RuleId; sections: readonly SectionKey[]; everyMs: number; startedAt: string }
   | { type: "watch_tick"; state: SystemState; report: ScanReport; at: string; byRule: Record<string, Explanation> }
   | { type: "watch_passed"; at: string }
-  | { type: "watch_stopped" };
+  | { type: "watch_stopped" }
+  /** Kind writing, calls[moment] + 1. */
+  | { type: "brief_started"; moment: BriefMoment; key: string; provider: BriefProvider }
+  /** Ignored when the slot is writing for another key. */
+  | { type: "brief_ready"; moment: BriefMoment; key: string; value: Checkup; provider: BriefProvider; fromFile: boolean }
+  /** Ignored on a stale key. */
+  | { type: "brief_failed"; moment: BriefMoment; key: string; reason: ExplainerFailure }
+  /** AI off, a provider change, Disconnect, Reset: the slots empty; the call counter keeps the landed plan's budget. */
+  | { type: "brief_cleared" };
 
 export const initialScanState: ScanState = { kind: "idle", last: null };
 
@@ -240,6 +279,27 @@ export function survivingExplanations(
   return kept;
 }
 
+/** Step lines still worth showing after `key` was re-read: the rule is still in the report and does not depend on that section. */
+export function survivingStepLines(lines: readonly CheckupStepLine[], report: ScanReport, key: SectionKey): readonly CheckupStepLine[] {
+  return lines.filter((line) => {
+    const finding = report.findings.find((f) => f.ruleId === line.ruleId);
+    return finding !== undefined && !finding.requires.includes(key);
+  });
+}
+
+/** True while the moment's cap and the total cap both leave room for one more app-started call. */
+export function briefCallAllowed(brief: BriefState, moment: BriefMoment): boolean {
+  const total = brief.calls.plan + brief.calls.end + brief.calls.daily;
+  return brief.calls[moment] < BRIEF_CAPS[moment] && total < BRIEF_CAPS.total;
+}
+
+/** The brief after a section recheck: the plan's step lines filtered by section, the rest unchanged. */
+function briefAfterRecheck(brief: BriefState, report: ScanReport, key: SectionKey): BriefState {
+  const plan = brief.plan;
+  if (plan === null || plan.value === null) return brief;
+  return { ...brief, plan: { ...plan, value: { ...plan.value, stepLines: survivingStepLines(plan.value.stepLines, report, key) } } };
+}
+
 /** A running explanation never lands once the scan moves on, so it is dropped before the state is kept. */
 function settled(explain: ExplainState): ExplainState {
   return explain.kind === "running" ? explainFrom(explain.from.byRule, explain.from.order, explain.from.priority) : explain;
@@ -266,7 +326,7 @@ export function emptyPlan(ruleId: RuleId): FixPlan {
 }
 
 function freshReady(report: ScanReport, state: SystemState): ReadyState {
-  return { kind: "ready", report, state, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null };
+  return { kind: "ready", report, state, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF };
 }
 
 function reduceScan(state: ScanState, action: ScanAction): ScanState | null {
@@ -281,7 +341,7 @@ function reduceScan(state: ScanState, action: ScanAction): ScanState | null {
         state.kind === "ready"
           ? { ...state, explain: settled(state.explain), fixing: null, watching: null }
           : state.kind === "rechecking"
-            ? { ...freshReady(state.report, state.state), explain: settled(state.explain) }
+            ? { ...freshReady(state.report, state.state), explain: settled(state.explain), brief: state.brief }
             : null;
       return { kind: "collecting", startedAt: action.startedAt, sections: pendingSections(), previous };
     }
@@ -322,7 +382,7 @@ function reduceScan(state: ScanState, action: ScanAction): ScanState | null {
 
     case "recheck_started":
       if (state.kind !== "ready") return state;
-      return { kind: "rechecking", report: state.report, state: state.state, key: action.key, explain: settled(state.explain), watching: state.watching };
+      return { kind: "rechecking", report: state.report, state: state.state, key: action.key, explain: settled(state.explain), watching: state.watching, brief: state.brief };
 
     case "recheck_done":
       if (state.kind !== "rechecking") return state;
@@ -331,11 +391,16 @@ function reduceScan(state: ScanState, action: ScanAction): ScanState | null {
         explain: explainFrom(action.byRule, null),
         lastRecheck: { key: state.key, at: action.report.scannedAt },
         watching: state.watching,
+        brief: briefAfterRecheck(state.brief, action.report, state.key),
       };
 
     case "recheck_failed":
       if (state.kind !== "rechecking") return state;
-      return { ...freshReady(state.report, state.state), explain: explainFrom(action.byRule, action.order, action.priority ?? null), watching: state.watching };
+      return { ...freshReady(state.report, state.state), explain: explainFrom(action.byRule, action.order, action.priority ?? null), watching: state.watching, brief: state.brief };
+
+    case "brief_cleared":
+      // A recheck in flight keeps its place; the brief it carries goes with the connection.
+      return state.kind === "rechecking" ? { ...state, brief: { ...EMPTY_BRIEF, calls: state.brief.calls } } : null;
 
     default:
       return null;
@@ -470,9 +535,36 @@ function reduceFix(state: ReadyState, action: ScanAction): ReadyState | null {
   }
 }
 
+function reduceBrief(state: ReadyState, action: ScanAction): ReadyState | null {
+  const brief = state.brief;
+  switch (action.type) {
+    case "brief_started": {
+      const slot: BriefSlot = { key: action.key, kind: "writing", value: null, provider: action.provider, reason: null, fromFile: false };
+      return { ...state, brief: { ...brief, [action.moment]: slot, calls: { ...brief.calls, [action.moment]: brief.calls[action.moment] + 1 } } };
+    }
+    case "brief_ready": {
+      const slot = brief[action.moment];
+      if (slot !== null && slot.kind === "writing" && slot.key !== action.key) return state;
+      const ready: BriefSlot = { key: action.key, kind: "ready", value: action.value, provider: action.provider, reason: null, fromFile: action.fromFile };
+      return { ...state, brief: { ...brief, [action.moment]: ready } };
+    }
+    case "brief_failed": {
+      const slot = brief[action.moment];
+      if (slot !== null && slot.key !== action.key) return state;
+      const failed: BriefSlot = { key: action.key, kind: "failed", value: null, provider: slot?.provider ?? null, reason: action.reason, fromFile: false };
+      return { ...state, brief: { ...brief, [action.moment]: failed } };
+    }
+    case "brief_cleared":
+      // The budget is the landed plan's: only a new landing resets calls.
+      return { ...state, brief: { ...EMPTY_BRIEF, calls: brief.calls } };
+    default:
+      return null;
+  }
+}
+
 export function reduce(state: ScanState, action: ScanAction): ScanState {
   const scanned = reduceScan(state, action);
   if (scanned !== null) return scanned;
   if (state.kind !== "ready") return state;
-  return reduceExplain(state, action) ?? reduceFix(state, action) ?? state;
+  return reduceExplain(state, action) ?? reduceFix(state, action) ?? reduceBrief(state, action) ?? state;
 }

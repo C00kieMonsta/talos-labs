@@ -59,3 +59,25 @@ describe("StepFrame activity rows", () => {
     expect(withheld.container.querySelector(".guided-activity-status")?.textContent).toBe("");
   });
 });
+
+/* AI presence region (DESIGN-AI-PRESENCE section 1, "Below the controls"): the model slot. */
+describe("StepFrame model slot", () => {
+  it("renders the model after the link and before the Explain disclosure, never above the primary or the link", () => {
+    const model = createElement("div", { className: "guided-model guided-plan-brief" }, "A reading.");
+    const { container } = renderStep({ progress: { done: 0, of: 5 }, title: "I found 3 things to fix.", body: createElement("p", null, "Body."), primary: { label: "Let's go", onClick: () => undefined }, link: { label: "Show me the list", onClick: () => undefined }, model, explainRuleId: "TL-MAC-001" });
+    const block = container.querySelector(".guided-model") as HTMLElement;
+    const primary = container.querySelector(".button-primary") as HTMLElement;
+    const link = container.querySelector(".guided-link") as HTMLElement;
+    expect(primary.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(link.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(link.nextElementSibling).toBe(block);
+    const explain = container.querySelector(".guided-explain");
+    if (explain !== null) expect(block.compareDocumentPosition(explain) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(block.querySelector("button")).toBeNull();
+  });
+
+  it("renders nothing for the slot when no model is given", () => {
+    const { container } = renderStep({ progress: { done: 0, of: 5 }, title: "I found 3 things to fix.", primary: { label: "Let's go", onClick: () => undefined } });
+    expect(container.querySelector(".guided-model")).toBeNull();
+  });
+});

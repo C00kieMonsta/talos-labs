@@ -5,8 +5,9 @@ import { createDemoAdapters, DEMO_BATCH_OUTCOMES, DEMO_CONNECT_OUTCOMES, DEMO_FI
 import type { DemoFixture, DemoOptions, ForcedFailure } from "../adapters/demo";
 import { DAILY_DEMO_STATES } from "../adapters/demo-daily";
 import type { DailyDemoFlags } from "../adapters/demo-daily";
-import { DEMO_CHAT_REPLIES } from "../adapters/demo-explainer";
-import type { DemoChatOptions } from "../adapters/demo-explainer";
+import { DEMO_BRIEF_MODES, DEMO_CHAT_REPLIES } from "../adapters/demo-explainer";
+import type { DemoBriefOptions, DemoChatOptions } from "../adapters/demo-explainer";
+import { WRITEUP_SAVE_OUTCOMES } from "../adapters/writeup";
 import { isDeveloperProvider, loadSettings, PROVIDERS, saveSettings } from "../settings";
 import type { AppSettings, ExplainerProvider } from "../settings";
 
@@ -147,7 +148,22 @@ export interface DemoFlags {
   readonly dailyDemo: DailyDemoFlags;
 }
 
-/** The daily seed and the pinned day; `daily_reading` and `daily_fail` wait for DESIGN-DAILY section 4 and are not parsed. */
+/* AI presence region: ?brief= scripts the checkup task (opt-in, default none, DESIGN-AI-PRESENCE "As built"); ?daily_reading=1 and ?daily_fail= are DESIGN-DAILY section 5's. */
+export interface BriefDemoFlags {
+  /** options.brief for the fakes; null when neither brief= nor daily_fail= was given. */
+  readonly brief: DemoBriefOptions | null;
+  /** ?daily_reading=1 seeds the daily slot with the canned paragraph keyed on today. */
+  readonly dailyReading: boolean;
+}
+
+export function parseBriefDemoQuery(params: URLSearchParams): BriefDemoFlags {
+  const mode = pickOne(params.get("brief"), DEMO_BRIEF_MODES);
+  const dailyFail = pickOne(params.get("daily_fail"), EXPLAINER_FAILURES);
+  const brief: DemoBriefOptions | null = mode === null && dailyFail === null ? null : { ...(mode === null ? {} : { mode }), ...(dailyFail === null ? {} : { dailyFail }) };
+  return { brief, dailyReading: flag(params, "daily_reading") };
+}
+
+/** The daily seed and the pinned day; `daily_reading` and `daily_fail` are read by parseBriefDemoQuery. */
 export function parseDailyDemoQuery(params: URLSearchParams): DailyDemoFlags {
   const today = params.get("today");
   return {
@@ -288,6 +304,9 @@ export function parseDemoQuery(search: string): DemoFlags {
     .map((id) => FORCED_FAILURES.get(id))
     .filter((id): id is ForcedFailure => id !== undefined);
   const chatDemo = parseChatDemoQuery(params);
+  // AGENT part B, chat side: writeup_save scripts the save panel; the key appears only when given.
+  const writeUpSave = pickOne(params.get("writeup_save"), WRITEUP_SAVE_OUTCOMES);
+  const briefDemo = parseBriefDemoQuery(params);
   return {
     options: {
       fixture,
@@ -310,6 +329,9 @@ export function parseDemoQuery(search: string): DemoFlags {
       ...(pollAfter !== null ? { pollAfter } : {}),
       ...(fail.length > 0 ? { fail } : {}),
       ...(chatDemo.options !== null ? { chat: chatDemo.options } : {}),
+      ...(writeUpSave !== null ? { writeUpSave } : {}),
+      ...(briefDemo.brief !== null ? { brief: briefDemo.brief } : {}),
+      ...(briefDemo.dailyReading ? { dailyReading: true } : {}),
     },
     reset: flag(params, "reset"),
     licensed: flag(params, "licensed"),

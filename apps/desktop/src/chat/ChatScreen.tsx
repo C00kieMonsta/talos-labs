@@ -9,6 +9,8 @@ import { ChatStreamContext } from "./ChatStreamContext";
 import { ChatTranscript } from "./ChatTranscript";
 import type { ChatHandlers } from "./handlers";
 import { useStickToBottom } from "./scroll";
+import { AI_BADGES_SHORT } from "../watch/copy";
+import { useWatchController } from "../watch/watch-controller";
 import type { ChatMessage, ChipId } from "./state";
 import { useChat } from "./useChat";
 
@@ -26,6 +28,10 @@ export function newestHeadlineId(messages: readonly ChatMessage[], live: string 
 export function ChatScreen({ bridge }: { bridge: ChatBridge }) {
   const { settings } = useApp();
   const chat = useChat(bridge);
+  // The judge's badge for a round's grey lines: the provider the watch asked, else the one it reported (DESIGN-AGENT 2b).
+  const watchState = useWatchController().state;
+  const provider = watchState?.ai.provider ?? watchState?.judge?.provider ?? null;
+  const badge = provider === null ? null : AI_BADGES_SHORT[provider];
   const { state, controller } = chat;
   const { stepByStep } = bridge;
   const strip = useMemo(() => ({ links: [{ label: CHAT.stepByStep, onClick: stepByStep }] }), [stepByStep]);
@@ -69,6 +75,16 @@ export function ChatScreen({ bridge }: { bridge: ChatBridge }) {
     if (chat.promoted > 0) focusNewest({ preventScroll: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chat.promoted]);
+  // A second "Look into this" goes to the round on screen, not to the end of the log.
+  const scrolledTo = chat.scrolledTo;
+  useEffect(() => {
+    if (scrolledTo === null) return;
+    const el = headlines.current.get(scrolledTo.id);
+    if (el === undefined) return;
+    el.scrollIntoView({ block: "nearest", behavior: chat.reducedMotion ? "auto" : "smooth" });
+    el.focus({ preventScroll: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrolledTo]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.metaKey && event.key.toLowerCase() === "l")) return;
@@ -114,7 +130,7 @@ export function ChatScreen({ bridge }: { bridge: ChatBridge }) {
     <ChatStreamContext.Provider value={chat.busy}>
       <div className="guided-chat">
         <h1 className="visually-hidden">{CHAT.chat}</h1>
-        <ChatTranscript messages={state.messages} handlers={handlers} extras={chat.extras} logRef={logRef} headlineRef={headlineRef} />
+        <ChatTranscript messages={state.messages} handlers={handlers} extras={chat.extras} logRef={logRef} headlineRef={headlineRef} restored={chat.restored} badge={badge} />
         <ChatFoot
           chips={chat.chips}
           onChip={handlers.chip}

@@ -10,6 +10,7 @@ import { fakeAdapters, fakeContextValue, fakeWatchController, fakeWatchState } f
 import { CHAT } from "../guided/copy";
 import { autoAdvanceMs } from "../guided/timing";
 import type { ScanState } from "../scan/machine";
+import { EMPTY_BRIEF } from "../scan/machine";
 import { DEFAULT_SETTINGS } from "../settings";
 import { WatchControllerContext } from "../watch/watch-controller";
 import { ChatScreen } from "./ChatScreen";
@@ -25,7 +26,7 @@ function mount() {
   const plan = planFor(true);
   const { bridge, control } = fakeBridge(plan);
   const explainer = scriptedExplainer({ hold: true });
-  const holder: { scan: ScanState; watch: WatchState | null } = { scan: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null }, watch: fakeWatchState() };
+  const holder: { scan: ScanState; watch: WatchState | null } = { scan: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF }, watch: fakeWatchState() };
   const adapters = fakeAdapters({ createExplainer: vi.fn(async () => explainer.port) });
   const watch = fakeWatchController();
   const Screen = () => {

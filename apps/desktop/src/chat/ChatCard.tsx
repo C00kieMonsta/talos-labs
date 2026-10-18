@@ -5,6 +5,7 @@ import type { IconComponent, LucideIcon } from "../app/icons";
 import { useApp } from "../app/context";
 import { formatTime } from "../app/labels";
 import { watchActive } from "../app/gate";
+import { GuidedModelBlock } from "../components/GuidedModelBlock";
 import { Icon } from "../components/Icon";
 import { LicenceField } from "../components/LicenceField";
 import { PassphraseForm } from "../components/PassphraseSheet";
@@ -12,6 +13,7 @@ import { ExplainPanel } from "../guided/ExplainPanel";
 import { GuidedList } from "../guided/GuidedList";
 import { FIX, SHOW, failureCopy } from "../guided/copy";
 import { findingFor, guidedFor, paneFor } from "../guided/plan";
+import { stepLineFor, useBrief } from "../scan/useBrief";
 import { ChatActivity } from "./ChatActivity";
 import { ChatWriteUp } from "./ChatWriteUp";
 import { cardContent } from "./cards";
@@ -71,6 +73,9 @@ export function ChatCard({ message, handlers, extraRows, headlineRef }: ChatCard
   const icon = state === "resolved" ? resultIcon(message) : null;
   // The disclosure's state is spoken by the chat's one status element, never by a live region inside the log.
   const onExplainState = useCallback((text: string | null) => text !== null && handlers.explainState(text), [handlers]);
+  // The cached step line (DESIGN-AI-PRESENCE moment 2): a batch reads its first rule's; under the link, never between the body and the primary.
+  const planBrief = useBrief("plan");
+  const stepLine = state === "idle" ? stepLineFor(planBrief, step?.kind === "batch" ? (step.ruleIds[0] ?? null) : card.ruleId) : null;
   return (
     <div className={`chat-card${cue}`} data-kind={card.kind} data-state={state} data-live={message.live ? "true" : undefined}>
       <h2 ref={headlineRef} className="chat-headline chat-card-headline" tabIndex={-1}>
@@ -104,7 +109,7 @@ export function ChatCard({ message, handlers, extraRows, headlineRef }: ChatCard
         </p>
       )}
       {state === "resolved" && doneRows.length > 0 && <GuidedList rows={doneRows} />}
-      {state === "idle" && card.kind === "write_up" && message.writeUpText !== null && <ChatWriteUp text={message.writeUpText} copiedAt={message.copiedAt} onCopy={() => handlers.primary(message.id)} />}
+      {state === "idle" && card.kind === "write_up" && message.writeUpText !== null && <ChatWriteUp text={message.writeUpText} copiedAt={message.copiedAt} savedAt={message.savedAt} onCopy={() => handlers.primary(message.id)} onSave={() => handlers.save(message.id)} />}
       {state === "idle" && content.passphrase && <PassphraseForm keyPath={content.keyPath} submitLabel={FIX.passphrase} autoFocus={false} onSubmit={(passphrase) => handlers.primary(message.id, passphrase)} />}
       {state === "idle" && content.primary !== null && !content.passphrase && card.kind !== "write_up" && (
         <button type="button" className="button button-primary chat-card-primary" onClick={() => handlers.primary(message.id)}>
@@ -127,6 +132,7 @@ export function ChatCard({ message, handlers, extraRows, headlineRef }: ChatCard
           {FIX.later}
         </button>
       )}
+      {stepLine !== null && planBrief.kind === "ready" && <GuidedModelBlock className="chat-step-line" text={stepLine.line} provider={planBrief.provider} />}
       {wantsExplain && (state === "idle" || state === "working") && content.explainRuleId !== null && <ExplainPanel ruleId={content.explainRuleId} announce={false} onState={onExplainState} />}
     </div>
   );

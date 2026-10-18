@@ -1,5 +1,5 @@
 /**
- * Plain JSON Schema documents for the five model outputs.
+ * Plain JSON Schema documents for the six model outputs.
  * Shared by the Claude and Ollama adapters; no zod here so core stays dependency-free.
  */
 
@@ -110,5 +110,25 @@ export const CHAT_JSON_SCHEMA: Record<string, unknown> = {
     relatedRuleIds: RULE_ID_LIST,
     outsideScope: { type: "boolean" },
     intents: { type: "array", maxItems: 3, items: INTENT },
+  },
+};
+
+/** The checkup task. Rust ai::schemas::CHECKUP is the one-line equivalent; fixtures/explainer-schemas.json pins it last. */
+export const CHECKUP_JSON_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  additionalProperties: false,
+  required: ["summary", "stepLines"],
+  properties: {
+    summary: { type: "string", maxLength: 600 },
+    stepLines: {
+      type: "array",
+      maxItems: 10,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["ruleId", "line"],
+        properties: { ruleId: RULE_ID, line: { type: "string", maxLength: 160 } },
+      },
+    },
   },
 };

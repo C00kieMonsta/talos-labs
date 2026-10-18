@@ -8,3 +8,4 @@ export { REMINDER_HOUR, reminderDate, remindRules, reminderDue, clearReminders, 
 export type { GuidedStep, GuidedPlan, GuidedGate } from "./plan";
 export { nextAction } from "./next";
 export type { NextAction, NextActionKind } from "./next";
+export { GUIDED_BANNED_WORDS, GUIDED_BANNED_PATTERN, hasBannedGuidedWord } from "./words";

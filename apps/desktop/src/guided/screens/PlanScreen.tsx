@@ -1,8 +1,10 @@
 import type { GuidedPlan } from "@talos/core";
 import { SEVERITY_ICONS } from "../../app/icons";
 import { Icon } from "../../components/Icon";
-import { DailyCard } from "../../daily/DailyCard";
+import { GuidedModelBlock } from "../../components/GuidedModelBlock";
+import { DailyLine, drawsDailyLine } from "../../daily/DailyCard";
 import { useDaily } from "../../daily/useDaily";
+import { useBrief } from "../../scan/useBrief";
 import { GuidedList } from "../GuidedList";
 import { StepFrame } from "../StepFrame";
 import { PLAN } from "../copy";
@@ -17,6 +19,9 @@ export function PlanScreen({ plan, listOpen, same, progress, onGo, onToggleList 
   );
   // The daily line (DESIGN-DAILY section 3): under the body, never a control, not on an act-now day (the fishy flow is the path) and not without a row today.
   const daily = useDaily();
+  // The plan reading (DESIGN-AI-PRESENCE moment 1): below the link, so it may land while the screen is on view.
+  const brief = useBrief("plan");
+  const model = brief.kind === "ready" && brief.value.summary !== null ? <GuidedModelBlock className="guided-plan-brief" text={brief.value.summary} provider={brief.provider} /> : undefined;
   return (
     <StepFrame
       progress={progress}
@@ -36,9 +41,10 @@ export function PlanScreen({ plan, listOpen, same, progress, onGo, onToggleList 
       }
       primary={{ label: PLAN.go, onClick: onGo }}
       link={rows.length > 0 ? { label: PLAN.list, onClick: onToggleList } : null}
+      model={model}
       className="guided-plan"
     >
-      {daily.reading !== null && daily.reading.kind !== "act" && daily.reading.kind !== "none" && <DailyCard size="line" reading={daily.reading} doc={daily.doc} plan={plan} report={daily.report} />}
+      {drawsDailyLine(daily.reading) && <DailyLine reading={daily.reading} />}
       {listOpen && <GuidedList rows={rows} label="The plan" />}
     </StepFrame>
   );

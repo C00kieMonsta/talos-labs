@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildWatchInstructions } from "../../src/explainer/remote";
-import { ACCEPTED_SENTENCE, buildExplainerSystemPrompt, buildSystemPrompt } from "../../src/explainer/system-prompt";
+import { CHECKUP_INSTRUCTIONS_BLOCK, buildCheckupInstructions, buildWatchInstructions, plainNamesBlock } from "../../src/explainer/remote";
+import { ACCEPTED_SENTENCE, CHECKUP_SENTENCES, buildExplainerSystemPrompt, buildSystemPrompt } from "../../src/explainer/system-prompt";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
 
 describe("buildSystemPrompt", () => {
@@ -49,5 +51,37 @@ describe("buildExplainerSystemPrompt", () => {
     expect(buildSystemPrompt(MACOS_CATALOG)).not.toContain("6. Accepted");
     expect(buildWatchInstructions()).not.toContain(ACCEPTED_SENTENCE);
     expect(prompt).not.toContain("\u2014");
+  });
+});
+
+describe("CHECKUP_SENTENCES", () => {
+  it("leaves buildSystemPrompt byte-identical to the head of the watch fixture", () => {
+    const pinned = readFileSync(join(__dirname, "..", "..", "fixtures", "watch-instructions.txt"), "utf8");
+    expect(pinned.startsWith(buildSystemPrompt(MACOS_CATALOG))).toBe(true);
+    for (const sentence of CHECKUP_SENTENCES) {
+      expect(buildSystemPrompt(MACOS_CATALOG)).not.toContain(sentence);
+      expect(pinned).not.toContain(sentence);
+    }
+  });
+
+  it("carries the order, the second-person, the plain-names and the no-numbers sentences, and the block joins them", () => {
+    expect(CHECKUP_SENTENCES).toHaveLength(5);
+    expect(CHECKUP_SENTENCES[0]).toBe("For the checkup task: the app has already chosen the order; comment on it, never propose a different one, and never write what to click.");
+    expect(CHECKUP_SENTENCES[1]).toContain("Write to the reader in the second person.");
+    expect(CHECKUP_SENTENCES[1]).toContain("never say that you or the app changed anything");
+    expect(CHECKUP_SENTENCES[2]).toContain("Use the plain names.");
+    expect(CHECKUP_SENTENCES[3]).toContain("stepLines is one reason sentence per id in stepRuleIds");
+    expect(CHECKUP_SENTENCES[4]).toContain("never repeat a number, a count or a day");
+    expect(CHECKUP_SENTENCES[4]).toContain("Never say the Mac is safe, protected, secure, clean or fine.");
+    expect(CHECKUP_INSTRUCTIONS_BLOCK).toBe(CHECKUP_SENTENCES.join(" "));
+    for (const sentence of CHECKUP_SENTENCES) expect(sentence).not.toContain("\u2014");
+  });
+
+  it("buildCheckupInstructions is the explainer prompt, the checkup block and the plain names", () => {
+    const text = buildCheckupInstructions(MACOS_CATALOG);
+    expect(text).toBe(`${buildExplainerSystemPrompt(MACOS_CATALOG)}\n\n${CHECKUP_INSTRUCTIONS_BLOCK}\n\n${plainNamesBlock(MACOS_CATALOG)}`);
+    expect(text).toContain(ACCEPTED_SENTENCE);
+    expect(buildCheckupInstructions()).toBe(text);
+    expect(buildWatchInstructions()).not.toContain(CHECKUP_INSTRUCTIONS_BLOCK);
   });
 });

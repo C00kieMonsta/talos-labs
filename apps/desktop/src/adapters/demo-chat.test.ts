@@ -14,7 +14,7 @@ const context = toExplainerContext(report, MACOS_CATALOG, DEFAULT_SETTINGS.profi
 function callFor(question = "Why does the disk matter?"): ChatCall {
   const gate = { freeFixes: freeFixRuleIds(report), licensed: true };
   const plan = buildGuidedPlan(report, gate, DEFAULT_SETTINGS.profile, EMPTY_GUIDED_MEMORY, NOW);
-  const allowed = buildAllowed({ plan, report, gate, scanReady: true, watchEnabled: true, memory: EMPTY_GUIDED_MEMORY, doneStepIds: [] });
+  const allowed = buildAllowed({ plan, report, gate, scanReady: true, watchEnabled: true, memory: EMPTY_GUIDED_MEMORY, doneStepIds: [], watchItems: ["sig.persistence_new"] });
   const stepRuleIds = plan.steps.flatMap((step) => (step.kind === "batch" ? [step.ruleIds[0] ?? "TL-MAC-002"] : step.kind === "fix" || step.kind === "show" ? [step.ruleId] : []));
   const input: ChatInput = {
     context,
@@ -151,7 +151,7 @@ describe("DemoAppleExplainer.chat and DemoExplainer.chat", () => {
 describe("CannedAnswers.chat: the agent replies", () => {
   const canned = new CannedAnswers(MACOS_CATALOG);
 
-  it("remind, writeup and whatif validate on the dev plan with their intent kept; investigate is dropped while the port is gated", () => {
+  it("remind, writeup, whatif and investigate validate on the dev plan with their intent kept", () => {
     const known = { results: CALL.allowed.details.map((ruleId) => ({ ruleId })) };
     const kept = (reply: "remind" | "writeup" | "whatif" | "investigate") => {
       const result = validateChat(canned.chat(CALL.input, reply), known, CALL.allowed, CALL.locked);

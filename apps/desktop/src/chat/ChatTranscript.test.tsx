@@ -12,28 +12,36 @@ import { ChatTranscript, exchangesOf } from "./ChatTranscript";
 import type { ChatHandlers } from "./handlers";
 import { reduce } from "./reduce";
 import type { ChatMessage, ChatState } from "./state";
-import { AT, REPLY, REPORT, openedAction, planFor, run } from "./testing";
+import { ACT_ITEM, AT, REPLY, REPORT, openedAction, planFor, run } from "./testing";
 import { DEV_MACHINE } from "@talos/core";
+import type { ActivityEvent } from "@talos/core";
+import { EMPTY_BRIEF } from "../scan/machine";
 
 afterEach(cleanup);
 
-const HANDLERS: ChatHandlers = { send: vi.fn(), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn() };
+const HANDLERS: ChatHandlers = { send: vi.fn(), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn() };
 
-function mount(state: ChatState) {
+function mount(state: ChatState, restored = false, extras: Record<string, ActivityEvent[]> = {}, badge: string | null = null) {
   const value = fakeContextValue({
     adapters: fakeAdapters(),
     license: { status: "none" },
     gate: { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false },
-    scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null },
+    scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF },
   });
   const logRef = createRef<HTMLDivElement>();
-  const tree = createElement(AppContext.Provider, { value }, createElement(ChatTranscript, { messages: state.messages, handlers: HANDLERS, extras: {}, logRef, headlineRef: () => undefined }));
+  const tree = createElement(AppContext.Provider, { value }, createElement(ChatTranscript, { messages: state.messages, handlers: HANDLERS, extras, logRef, headlineRef: () => undefined, restored, badge }));
   return render(tree);
 }
 
 const PLAN = planFor(true);
 
 describe("ChatTranscript", () => {
+  it("a restored transcript flags the log so its cards skip the arrival fade; a fresh one does not", () => {
+    const state = run([openedAction(PLAN)]);
+    expect(mount(state, true).container.querySelector(".chat")?.getAttribute("data-restored")).toBe("true");
+    expect(mount(state).container.querySelector(".chat")?.hasAttribute("data-restored")).toBe(false);
+  });
+
   it("is a region named Conversation with no log role and no live region inside it", () => {
     const state = run([openedAction(PLAN), { type: "person_sent", at: AT, text: "Why?", turnId: "t1" }, { type: "model_partial", at: AT, turnId: "t1", text: "Because" }]);
     const { container } = mount(state);
@@ -89,5 +97,23 @@ describe("ChatTranscript: the agent's app messages", () => {
     (container.querySelector("button.chat-walk-row") as HTMLButtonElement).click();
     expect(HANDLERS.promoteStep).toHaveBeenCalledWith("batch");
     expect(container.querySelector("[role='status'], [aria-live]:not([aria-live='off'])")).toBeNull();
+  });
+
+  /* AGENT part B, chat side: a round's rows are keyed by its roundId, and the round message starts no exchange. */
+  it("hands a round message extras[roundId] with the badge and a card extras[cardId]; the round stays inside the chip's exchange", () => {
+    const opened = run([openedAction(PLAN)]);
+    const echoed = reduce(opened, { type: "chip_pressed", at: AT, chipId: "look_into", text: "Look into this" });
+    const started = reduce(echoed, { type: "round_started", at: AT, roundId: "demo-round-1", signalId: ACT_ITEM.signalId, ruleId: null, waiting: false });
+    const row: ActivityEvent = { id: "demo-round-1:probe.persistence", cardId: "demo-round-1", kind: "probe", status: "done", at: AT, endedAt: AT, ruleId: null, count: null, step: null, of: null, probeId: "probe.persistence", sectionKey: null, outcome: "changed", modelLine: "A new start-up item is the pair worth checking." };
+    const { container } = mount(started, false, { "demo-round-1": [row], [opened.live as string]: [] }, "ChatGPT, not verified");
+    const round = container.querySelector('.chat-app[data-label="round"]') as HTMLElement;
+    expect(round.querySelectorAll('li.chat-activity-row[data-activity="probe"]')).toHaveLength(1);
+    expect(round.querySelector("p.guided-model-line .guided-model-badge")?.textContent).toBe("ChatGPT, not verified");
+    expect(container.querySelectorAll(".chat-card .chat-activity-row")).toHaveLength(0);
+    expect(container.querySelectorAll(".chat-card p.guided-model-line")).toHaveLength(0);
+    const exchanges = exchangesOf(started.messages);
+    expect(exchanges).toHaveLength(2);
+    expect(exchanges[1]?.person).toBe("Look into this");
+    expect(exchanges[1]?.messages.map((m) => m.kind)).toEqual(["person", "app"]);
   });
 });

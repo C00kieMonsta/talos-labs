@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { MACOS_CATALOG, PROBE_IDS } from "@talos/core";
+import { GUIDED_BANNED_WORDS, MACOS_CATALOG, PROBE_IDS } from "@talos/core";
 import * as copy from "./copy";
 import { ACCEPT, ACTIVITY, CHAT, CONNECT, CONNECTING, CONNECT_FAILED, COVERAGE, DAILY, END, EXPLAIN, FISHY, GUIDED_SECTION_LABELS, NOT_ANTIVIRUS, PAYWALL, WATCH, WATCH_ON, WATCH_SETTINGS, WELCOME, chosenLine, failureCopy } from "./copy";
 import { AI_BADGES, AI_OPEN_APPLE_SETTINGS, AI_UNAVAILABLE_COPY, DECIDED_BY_APP, GRADE_LABELS, UNKNOWN_REASON_LABELS, WATCH_PROBE_LABELS } from "../app/labels";
@@ -410,7 +410,7 @@ describe("agent copy", () => {
       ...Object.values(ACTIVITY.whatIf),
       ...Object.values(ACTIVITY.refuse),
     ];
-    expect(perString.length).toBe(6 + 1 + 2 + 3 + 3 + 3 + 11);
+    expect(perString.length).toBe(6 + 1 + 2 + 3 + 3 + 3 + 12);
     for (const text of perString) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
   });
 
@@ -441,8 +441,10 @@ describe("agent copy", () => {
     expect(ACTIVITY.writeUp.lead).toBe("Here is a plain summary you can send. It has no file names or settings paths in it.");
     expect(ACTIVITY.writeUp.copy).toBe("Copy it");
     expect(ACTIVITY.whatIf.critical).toBe("This is the one that would hurt most.");
-    expect(ACTIVITY.refuse.lookNotYet).toBe("I can't look closer from here yet. I'll keep checking on my usual timer.");
-    expect(ACTIVITY.refuse.closerNotYet).toBe("I can't change how often I check from here yet. You can set it in Settings.");
+    expect(ACTIVITY.refuse.no_item).toBe("I can't look closer at that one from here. I'll keep checking the usual way.");
+    // Section 11 point 11: the item is on screen, so the line must not read as a missing item.
+    expect(ACTIVITY.refuse.no_item).not.toMatch(/missing|gone|no such/);
+    expect(ACTIVITY.refuse.watch_off_closer).toBe("The menu bar watch is off. Turn it on in Settings and I can watch closer.");
     expect(ACTIVITY.refuse.full_version_closer).toBe("Watching from the menu bar is in the full version.");
     expect(ACTIVITY.chips.watchCloser).toBe("Watch closer for an hour");
     expect(ACTIVITY.chips.whatIf).toBe("What if I leave it?");
@@ -522,5 +524,12 @@ describe("daily copy", () => {
       expect(text, text).not.toContain("!");
       expect(text, text).not.toMatch(BANNED_PATTERN);
     }
+  });
+});
+
+/* AI presence region: the step-line validator's banned list is this file's list, word for word (DESIGN-AI-PRESENCE section 7). */
+describe("the guided banned words in core", () => {
+  it("GUIDED_BANNED_WORDS equals the local BANNED list", () => {
+    expect([...GUIDED_BANNED_WORDS]).toEqual(BANNED);
   });
 });

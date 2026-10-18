@@ -1,26 +1,33 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createElement } from "react";
+import { StrictMode, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import type { ReactNode } from "react";
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import type { AiAvailability, GuidedMemory, WatchState } from "@talos/core";
-import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, REMINDER_HOUR, WATCH_AGENT_PORTS_READY, askWhyQuestion, reminderDate, validateChat } from "@talos/core";
+import { act, cleanup, render, renderHook, waitFor } from "@testing-library/react";
+import type { AiAvailability, DailyPort, ExplainerPort, GuidedMemory, WatchActivityEvent, WatchPort, WatchState } from "@talos/core";
+import type { ChatBridge } from "../guided/state";
+import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, REMINDER_HOUR, WATCH_AGENT_PORTS_READY, askWhyQuestion, calmRow, localDayKey, reminderDate, validateChat } from "@talos/core";
 import { AppContext } from "../app/context";
 import type { AppContextValue } from "../app/context";
-import { fakeAdapters, fakeContextValue, fakeWatchController, fakeWatchState } from "../app/testing";
+import { fakeAdapters, fakeContextValue, fakeDailyPort, fakeWatchController, fakeWatchPort, fakeWatchState } from "../app/testing";
+import { formatTime } from "../app/labels";
+import { dailyNow } from "../daily/clock";
 import type { GuidedPlan } from "@talos/core";
 import { ACTIVITY, CHAT, END, EXPLAIN, FISHY, LATER_FLASH, WATCH } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
-import { CHAT_REDUCED_PARTIAL_MS } from "./useChat";
+import { CHAT_PARTIAL_MS, CHAT_REDUCED_PARTIAL_MS } from "./useChat";
+import type { UseChat } from "./useChat";
+import { ChatModel } from "./ChatModel";
 import { autoAdvanceMs } from "../guided/timing";
 import { DEFAULT_SETTINGS } from "../settings";
 import type { AppSettings } from "../settings";
-import type { ScanState } from "../scan/machine";
+import type { BriefState, ScanState } from "../scan/machine";
+import { EMPTY_BRIEF } from "../scan/machine";
 import { WatchControllerContext } from "../watch/watch-controller";
 import { ChatDraftContext } from "./draft";
 import type { ChatDraft } from "./draft";
 import type { ChatMessage } from "./state";
-import { ACT_ITEM, REPORT, allowedFor, fakeBridge, planFor, scriptedExplainer } from "./testing";
+import { ACT_ITEM, REPLY, REPORT, allowedFor, fakeBridge, planFor, scriptedExplainer } from "./testing";
 import { visibleWalkRows } from "./walk";
 import type { ScriptedChat } from "./testing";
 import { CHAT_STILL_WAITING_MS, CHAT_WATCH_CHECK_MS, useChat } from "./useChat";
@@ -33,29 +40,99 @@ afterEach(() => {
 
 interface Holder {
   scan: ScanState;
+  /** Stable across renders, so a test can assert the brief and the person-first wrapper were called. */
+  brief: ReturnType<typeof vi.fn>;
+  withPersonRequest: ReturnType<typeof vi.fn>;
   availability: AiAvailability | null;
   watch: WatchState | null;
   draft: ChatDraft | null;
   consume: (seq: number) => void;
   licensed: boolean;
+  provider: AppSettings["explainer"]["provider"];
+}
+
+/** What the tests read of a mounted hook, from renderHook or from the StrictMode mount. */
+interface HarnessMount {
+  readonly result: { readonly current: UseChat };
+  rerender(bridge?: ChatBridge): void;
+  unmount(): void;
+}
+
+interface HarnessOptions {
+  /** Mount through createRoot under React.StrictMode, which double-invokes effects as the dev build does. */
+  readonly strict?: boolean;
+  readonly provider?: AppSettings["explainer"]["provider"];
+  /** Present from the first render, as a watch draft that arrives with the plan. */
+  readonly draft?: ChatDraft;
+  readonly watch?: WatchState;
+  /** Merged over the scripted port: the resident process methods (warm, reset, off) under test. */
+  readonly port?: Partial<ExplainerPort>;
+  /** The daily history the reading is built from; absent, the empty one. */
+  readonly daily?: DailyPort;
+  /** Merged over the fake watch port: investigate, closeWatch and onActivity under test. */
+  readonly watchPort?: Partial<WatchPort>;
+  /** The brief slice the scan holds at mount (the plan reading as the opening's block). */
+  readonly brief?: BriefState;
 }
 
 /** `memory` is what the allow-lists read; `planMemory` is what the plan was built from, so a step can outlive an accept. */
-function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemory = EMPTY_GUIDED_MEMORY, planMemory: GuidedMemory = memory) {
+function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemory = EMPTY_GUIDED_MEMORY, planMemory: GuidedMemory = memory, options: HarnessOptions = {}) {
   const plan = planFor(licensed, planMemory);
   const { bridge, control } = fakeBridge(plan);
   const explainer = scriptedExplainer(script);
-  const holder: Holder = { scan: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null }, availability: "available", watch: fakeWatchState(), draft: null, consume: vi.fn(), licensed };
-  const adapters = fakeAdapters({ createExplainer: vi.fn(async () => explainer.port) });
+  const port: ExplainerPort = { ...explainer.port, ...options.port };
+  const holder: Holder = { scan: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: options.brief ?? EMPTY_BRIEF }, brief: vi.fn(async () => undefined), withPersonRequest: vi.fn((run: () => Promise<unknown>) => run()), availability: "available", watch: options.watch ?? fakeWatchState(), draft: options.draft ?? null, consume: vi.fn(), licensed, provider: options.provider ?? "chatgpt" };
+  const adapters = fakeAdapters({ createExplainer: vi.fn(async () => port), ...(options.daily === undefined ? {} : { daily: options.daily }), ...(options.watchPort === undefined ? {} : { watch: fakeWatchPort(options.watchPort) }) });
   const watch = fakeWatchController();
   const wrapper = ({ children }: { children: ReactNode }) => {
-    const settings: AppSettings = { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" }, watch: { ...DEFAULT_SETTINGS.watch, enabled: true } };
+    const settings: AppSettings = { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: holder.provider }, watch: { ...DEFAULT_SETTINGS.watch, enabled: true } };
     const base = fakeContextValue({ adapters, license: { status: "none" }, gate: { licensed: holder.licensed, freeFixes: plan.freeFixes, has: () => holder.licensed, fixLocked: () => !holder.licensed, explainLocked: () => false, watchLocked: !holder.licensed }, scanState: holder.scan, settings, guidedMemory: memory });
-    const value: AppContextValue = { ...base, ai: { ...base.ai, availability: holder.availability } };
+    const value: AppContextValue = { ...base, ai: { ...base.ai, availability: holder.availability }, scan: { ...base.scan, brief: holder.brief, withPersonRequest: holder.withPersonRequest } };
     return createElement(AppContext.Provider, { value }, createElement(WatchControllerContext.Provider, { value: { ...watch, state: holder.watch } }, createElement(ChatDraftContext.Provider, { value: { draft: holder.draft, consume: holder.consume } }, children)));
   };
-  const hook = renderHook(() => useChat(bridge), { wrapper });
-  return { hook, bridge, control, explainer, holder, plan, adapters, watch };
+  // `rerender(nextBridge)` hands the hook a new bridge object the way useGuided does; a bare `rerender()` keeps the last one.
+  const current = { bridge };
+  const mount = (): HarnessMount =>
+    renderHook(
+      (b: ChatBridge | undefined) => {
+        if (b !== undefined) current.bridge = b;
+        return useChat(current.bridge);
+      },
+      { wrapper, initialProps: bridge },
+    );
+  // renderHook does not double-invoke effects here, so the StrictMode mount goes through createRoot under act.
+  const mountStrict = (): HarnessMount => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const result = { current: undefined as unknown as UseChat };
+    const Probe = ({ b }: { b: ChatBridge }) => {
+      result.current = useChat(b);
+      return null;
+    };
+    const draw = (b: ChatBridge) => act(() => root.render(createElement(StrictMode, null, createElement(wrapper, null, createElement(Probe, { b })))));
+    draw(current.bridge);
+    return {
+      result,
+      rerender: (b) => {
+        if (b !== undefined) current.bridge = b;
+        draw(current.bridge);
+      },
+      unmount: () =>
+        act(() => {
+          root.unmount();
+          container.remove();
+        }),
+    };
+  };
+  const remount = options.strict === true ? mountStrict : mount;
+  const hook = remount();
+  // The unmount cleanup runs one microtask later (StrictMode guard), so the store is read after it.
+  const unmount = async () => {
+    hook.unmount();
+    await Promise.resolve();
+  };
+  return { hook, bridge, control, explainer, holder, plan, adapters, watch, unmount, remount };
 }
 
 const kinds = (messages: readonly ChatMessage[]) => messages.map((m) => m.kind);
@@ -432,13 +509,15 @@ describe("useChat: the fixes of the review", () => {
     h.explainer.settle();
   });
 
-  it("ten partials 100 ms apart render ten distinct lengths, each within the 80 ms floor; the block and caret are there from the send", async () => {
+  it("ten partials 100 ms apart render ten distinct lengths; the block and caret are there from the send, the badge from the first word", async () => {
     vi.useFakeTimers();
     const h = harness({ hold: true });
     act(() => h.hook.result.current.controller.send("Why?"));
     const model = () => h.hook.result.current.state.messages.find((m) => m.kind === "model") as Extract<ChatMessage, { kind: "model" }> | undefined;
-    // person_sent: the block exists with the caret and no text, and the spiral's writing flag is up.
+    const badges = () => render(createElement(ChatModel, { message: model()! })).container.querySelectorAll(".chat-badge").length;
+    // person_sent: the block exists with the caret and no text, no badge yet, and the spiral's writing flag is up.
     expect(model()).toMatchObject({ text: "", streaming: true });
+    expect(badges()).toBe(0);
     expect(h.hook.result.current.busy).toBe(true);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
@@ -457,8 +536,229 @@ describe("useChat: the fixes of the review", () => {
       lengths.push(model()?.text.length ?? 0);
     }
     expect(new Set(lengths).size).toBe(10);
+    expect(badges()).toBe(1);
     expect(model()?.streaming).toBe(true);
     expect(h.hook.result.current.busy).toBe(true);
+    h.explainer.settle();
+  });
+});
+
+describe("useChat: the seamless chat pass", () => {
+  it("partials inside one 80 ms window coalesce: the first at once, the rest together at the floor, a trailing one after it", async () => {
+    vi.useFakeTimers();
+    const h = harness({ hold: true });
+    act(() => h.hook.result.current.controller.send("Why?"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const text = () => (h.hook.result.current.state.messages.find((m) => m.kind === "model") as Extract<ChatMessage, { kind: "model" }> | undefined)?.text ?? "";
+    const seen = new Set<number>();
+    act(() => h.explainer.onPartial?.({ reply: "a" }));
+    expect(text()).toBe("a");
+    seen.add(text().length);
+    await act(async () => {
+      for (const reply of ["ab", "abc", "abcd"]) {
+        await vi.advanceTimersByTimeAsync(20);
+        h.explainer.onPartial?.({ reply });
+        seen.add(text().length);
+      }
+    });
+    expect(text()).toBe("a");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(CHAT_PARTIAL_MS - 60);
+    });
+    expect(text()).toBe("abcd");
+    seen.add(text().length);
+    expect([...seen]).toEqual([1, 4]);
+    act(() => h.explainer.onPartial?.({ reply: "abcde" }));
+    expect(text()).toBe("abcd");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(CHAT_PARTIAL_MS);
+    });
+    expect(text()).toBe("abcde");
+    h.explainer.settle();
+  });
+
+  it("a blank validated reply with a pending write-up intent shows the dropped-reply line and lands no card", async () => {
+    const h = harness({ result: { ok: true, value: { reply: "  ", intents: [{ kind: "write_up", ruleId: null, signalId: null, when: null }], relatedRuleIds: [], locked: [], outsideScope: false } } });
+    act(() => h.hook.result.current.controller.send("hi"));
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    const messages = h.hook.result.current.state.messages;
+    expect(messages.filter((m) => m.kind === "card" && m.card.kind === "write_up")).toHaveLength(0);
+    expect(messages.filter((m) => m.kind === "model")).toHaveLength(0);
+    expect(messages.at(-1)).toMatchObject({ kind: "notice", text: CHAT.couldNotUse });
+    expect(messages.find((m) => m.kind === "person")).toMatchObject({ resend: true, stopped: false });
+    expect(messages.filter((m) => m.kind === "model" && m.text.length === 0)).toHaveLength(0);
+    expect(h.hook.result.current.state.stream.kind).toBe("idle");
+    expect(h.hook.result.current.state.composer.kind).toBe("ready");
+  });
+});
+
+/* First-paint pass (docs/QA-REPORT.md "First paint"): the five invariants and the defects D1 to D4 pinned on the hook. */
+describe("useChat: the first-paint pass", () => {
+  type Model = Extract<ChatMessage, { kind: "model" }>;
+  const QUESTION = "Why does the disk matter?";
+  const modelOf = (messages: readonly ChatMessage[]) => messages.find((m) => m.kind === "model") as Model | undefined;
+  const personOf = (messages: readonly ChatMessage[]) => messages.find((m) => m.kind === "person") as Extract<ChatMessage, { kind: "person" }> | undefined;
+
+  it("invariant 1: the bubble and the empty streaming block land in the send's own commit, before any call", () => {
+    vi.useFakeTimers();
+    const h = harness({ hold: true });
+    act(() => h.hook.result.current.controller.send(QUESTION));
+    const { state, busy } = h.hook.result.current;
+    expect(kinds(state.messages).slice(-2)).toEqual(["person", "model"]);
+    expect(personOf(state.messages)).toMatchObject({ text: QUESTION, stopped: false, resend: false });
+    expect(modelOf(state.messages)).toMatchObject({ text: "", streaming: true, stillWaiting: false });
+    expect(busy).toBe(true);
+    expect(state.composer.kind).toBe("busy");
+    expect(state.messages[0]).toMatchObject({ kind: "app", label: "opening" });
+    expect(h.explainer.calls).toHaveLength(0);
+    h.explainer.settle();
+  });
+
+  it("D1: a bridge rebuilt after mount is read at call time, so the call carries the fixed ids set since", async () => {
+    const h = harness();
+    h.control.fixed = ["TL-MAC-022"];
+    h.hook.rerender(h.control.rebuild());
+    act(() => h.hook.result.current.controller.send(QUESTION));
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(1));
+    expect(h.explainer.calls[0]?.input.plan.fixed).toEqual(["TL-MAC-022"]);
+  });
+
+  it("D2: a turn in flight at unmount becomes the stopped person turn in the store, and the same bridge restores it with no second opening", async () => {
+    const h = harness({ hold: true });
+    const before = h.hook.result.current.state.messages;
+    act(() => h.hook.result.current.controller.send(QUESTION));
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(1));
+    await h.unmount();
+    const stored = h.bridge.transcript.read(h.plan.reportId);
+    expect(stored).not.toBeNull();
+    expect(stored?.messages.some((m) => m.kind === "model")).toBe(false);
+    expect(personOf(stored?.messages ?? [])).toMatchObject({ text: QUESTION, stopped: true, resend: true, detour: true });
+    expect(stored?.stream.kind).toBe("idle");
+    expect(stored?.composer.kind).toBe("ready");
+    expect(stored?.messages[0]).toMatchObject({ kind: "app", label: "opening" });
+    const again = h.remount();
+    expect(again.result.current.state.messages).toEqual(stored?.messages);
+    expect(again.result.current.state.messages.filter((m) => m.kind === "app" && m.label === "opening")).toHaveLength(1);
+    expect(cards(again.result.current.state.messages)).toHaveLength(cards(before).length);
+    expect(h.explainer.calls).toHaveLength(1);
+    expect(again.result.current.busy).toBe(false);
+    expect(again.result.current.chips.length).toBeGreaterThan(0);
+  });
+
+  it("D2: AI off or a fresh check-up drops the transcript, so the next mount opens again with no person turn", async () => {
+    const h = harness();
+    act(() => h.hook.result.current.controller.send(QUESTION));
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    await h.unmount();
+    expect(personOf(h.bridge.transcript.read(h.plan.reportId)?.messages ?? [])).toBeDefined();
+    h.bridge.leaveChat();
+    expect(h.bridge.transcript.read(h.plan.reportId)).toBeNull();
+    const again = h.remount();
+    expect(again.result.current.state.messages[0]).toMatchObject({ kind: "app", label: "opening" });
+    expect(again.result.current.state.messages.some((m) => m.kind === "person")).toBe(false);
+  });
+
+  it("D2: a walk in flight at unmount ends, so the restored transcript is not mid-walk", async () => {
+    const h = harness();
+    act(() => h.hook.result.current.controller.chip("do_them_all"));
+    expect(h.hook.result.current.state.walking).toBe(true);
+    await h.unmount();
+    expect(h.bridge.transcript.read(h.plan.reportId)?.walking).toBe(false);
+    expect(h.bridge.setWalking).toHaveBeenLastCalledWith(false);
+  });
+
+  it("invariant 3: a new bridge object with the same reportId mid-turn keeps the opening first, the person turn and the waiting stream", async () => {
+    const h = harness({ hold: true });
+    act(() => h.hook.result.current.controller.send(QUESTION));
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(1));
+    h.hook.rerender(h.control.rebuild());
+    const { state } = h.hook.result.current;
+    expect(state.messages[0]).toMatchObject({ kind: "app", label: "opening" });
+    expect(state.messages.filter((m) => m.kind === "app" && m.label === "opening")).toHaveLength(1);
+    expect(personOf(state.messages)).toMatchObject({ text: QUESTION, stopped: false });
+    expect(modelOf(state.messages)).toMatchObject({ text: "", streaming: true });
+    expect(state.stream.kind).toBe("waiting");
+    expect(h.explainer.calls).toHaveLength(1);
+    h.explainer.settle();
+  });
+
+  it("D4: with no report the send and the Why? chip are refused: no echo, no block, no call, the draft kept", () => {
+    const h = harness();
+    h.holder.scan = { kind: "idle", last: null };
+    h.hook.rerender();
+    let accepted = true;
+    act(() => {
+      accepted = h.hook.result.current.controller.send(QUESTION);
+    });
+    expect(accepted).toBe(false);
+    act(() => h.hook.result.current.controller.chip("why"));
+    const { state } = h.hook.result.current;
+    expect(state.messages.some((m) => m.kind === "person" || m.kind === "model")).toBe(false);
+    expect(state.stream.kind).toBe("idle");
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("invariant 5: the still-waiting timer re-arms after a partial", async () => {
+    vi.useFakeTimers();
+    const h = harness({ hold: true });
+    act(() => h.hook.result.current.controller.send(QUESTION));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    act(() => h.explainer.onPartial?.({ reply: "The" }));
+    const model = () => modelOf(h.hook.result.current.state.messages);
+    expect(model()?.text).toBe("The");
+    expect(model()?.stillWaiting).toBe(false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(CHAT_STILL_WAITING_MS - 1000);
+    });
+    // Eight seconds since the send, seven since the partial: not yet.
+    expect(model()?.stillWaiting).toBe(false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1001);
+    });
+    expect(model()?.stillWaiting).toBe(true);
+    expect(h.hook.result.current.state.announce.text).toBe(CHAT.stillWaiting.chatgpt);
+    act(() => h.explainer.onPartial?.({ reply: "The disk" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(CHAT_PARTIAL_MS);
+    });
+    expect(model()?.stillWaiting).toBe(false);
+    h.explainer.settle();
+  });
+
+  it("invariant 5: a provider that cannot be built lands the dropped-reply line, no block, and Send again on the turn", async () => {
+    const h = harness();
+    vi.mocked(h.adapters.createExplainer).mockRejectedValueOnce(new Error("no provider"));
+    act(() => h.hook.result.current.controller.send(QUESTION));
+    expect(modelOf(h.hook.result.current.state.messages)).toMatchObject({ text: "", streaming: true });
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    const { state } = h.hook.result.current;
+    expect(state.messages.some((m) => m.kind === "model")).toBe(false);
+    expect(state.messages.at(-1)).toMatchObject({ kind: "notice", text: CHAT.couldNotUse });
+    expect(personOf(state.messages)).toMatchObject({ text: QUESTION, resend: true, stopped: false });
+    expect(state.composer.kind).toBe("ready");
+    expect(state.announce.text).toBe(CHAT.couldNotUse);
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("invariant 2: the block renders the Writing line until the first word or the still-waiting line, then the badge", async () => {
+    vi.useFakeTimers();
+    const h = harness({ hold: true });
+    act(() => h.hook.result.current.controller.send(QUESTION));
+    const view = () => {
+      const { container } = render(createElement(ChatModel, { message: modelOf(h.hook.result.current.state.messages)! }));
+      return { caret: container.querySelectorAll(".caret").length, writing: container.querySelector(".chat-writing")?.textContent ?? null, waiting: container.querySelector("p.chat-meta:not(.chat-writing)")?.textContent ?? null, badges: container.querySelectorAll(".chat-badge").length };
+    };
+    expect(view()).toEqual({ caret: 1, writing: CHAT.writing, waiting: null, badges: 0 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(CHAT_STILL_WAITING_MS + 1);
+    });
+    expect(view()).toEqual({ caret: 1, writing: null, waiting: CHAT.stillWaiting.chatgpt, badges: 0 });
+    act(() => h.explainer.onPartial?.({ reply: "The" }));
+    expect(view()).toEqual({ caret: 1, writing: null, waiting: null, badges: 1 });
     h.explainer.settle();
   });
 });
@@ -504,7 +804,7 @@ describe("useChat: agent", () => {
     const explainer = scriptedExplainer();
     const adapters = fakeAdapters({ createExplainer: vi.fn(async () => explainer.port) });
     const wrapper = ({ children }: { children: ReactNode }) => {
-      const base = fakeContextValue({ adapters, license: { status: "none" }, gate: { licensed: true, freeFixes: plan.freeFixes, has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false }, scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null }, settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } } });
+      const base = fakeContextValue({ adapters, license: { status: "none" }, gate: { licensed: true, freeFixes: plan.freeFixes, has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false }, scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF }, settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } } });
       return createElement(AppContext.Provider, { value: base }, createElement(WatchControllerContext.Provider, { value: { ...fakeWatchController(), state: fakeWatchState() } }, children));
     };
     const hook = renderHook(() => useChat(bridge), { wrapper });
@@ -601,18 +901,22 @@ describe("useChat: agent", () => {
     expect(h.explainer.calls).toHaveLength(0);
   });
 
-  it("typed look-into on a check-up item runs the recheck; with no item it answers the gated line; closer offers Settings; no call", () => {
+  it("typed look-into on a check-up item runs the recheck; with no watch item it answers no_item; closer with no watch state offers Settings; no call", () => {
     const h = harness();
     const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
     act(() => h.hook.result.current.controller.send("look into this"));
     expect(h.bridge.checkAgain).toHaveBeenCalledWith(live.step);
     expect(h.hook.result.current.state.messages.some((m) => m.kind === "notice")).toBe(false);
-    // The write-up card names no rule, so the bare form has nothing on this Mac to recheck.
+    // The write-up card names no rule, so the bare form targets the watch; calm, it has no item to look into.
     act(() => h.hook.result.current.controller.chip("write_up"));
     act(() => h.hook.result.current.controller.send("look into this"));
-    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "notice", text: ACTIVITY.refuse.lookNotYet, wayOut: null });
+    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "notice", text: ACTIVITY.refuse.no_item, wayOut: null });
+    expect(h.adapters.watch.investigate).not.toHaveBeenCalled();
+    h.holder.watch = null;
+    h.hook.rerender();
     act(() => h.hook.result.current.controller.send("watch closer for an hour"));
-    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "notice", text: ACTIVITY.refuse.closerNotYet, wayOut: { kind: "link", label: ACTIVITY.links.settings } });
+    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "notice", text: ACTIVITY.refuse.watch_off_closer, wayOut: { kind: "link", label: ACTIVITY.links.settings } });
+    expect(h.adapters.watch.closeWatch).not.toHaveBeenCalled();
     expect(h.explainer.calls).toHaveLength(0);
     expect(h.hook.result.current.chips.length).toBeLessThanOrEqual(4);
     const free = harness({}, false);
@@ -732,7 +1036,7 @@ describe("useChat: agent", () => {
     expect(cards(messages).find((c) => c.live)?.step?.id).toBe(chosen.id);
   });
 
-  it("a model reply naming remind_rule collapses the item's idle card to the reminder line after the model block; one naming investigate is dropped by the validator", async () => {
+  it("a model reply naming remind_rule collapses the item's idle card to the reminder line after the model block; one naming investigate is kept by the validator now the port exists", async () => {
     const h = harness({ result: { ok: true, value: { reply: "Tomorrow it is.", relatedRuleIds: [], outsideScope: false, intents: [{ kind: "remind_rule", ruleId: "TL-MAC-001", signalId: null, when: "tomorrow" }], locked: [] } } });
     const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
     act(() => h.hook.result.current.controller.send("Can you ask me tomorrow instead?"));
@@ -746,6 +1050,834 @@ describe("useChat: agent", () => {
     const raw = { reply: "That one is worth a closer look.", relatedRuleIds: [], outsideScope: false, intents: [{ kind: "investigate", ruleId: null, signalId: "sig.persistence_new", when: null }] };
     const validated = validateChat(raw, { results: allowed.details.map((ruleId) => ({ ruleId })) }, allowed, []);
     expect(validated.ok && validated.value.intents).toEqual([]);
-    expect(allowed.kinds.includes("investigate")).toBe(WATCH_AGENT_PORTS_READY);
+    expect(WATCH_AGENT_PORTS_READY).toBe(true);
+    expect(allowed.kinds).toContain("investigate");
+    const withItem = allowedFor(h.plan, true, [], ["sig.persistence_new"]);
+    const kept = validateChat(raw, { results: withItem.details.map((ruleId) => ({ ruleId })) }, withItem, []);
+    expect(kept.ok && kept.value.intents).toEqual([{ kind: "investigate", ruleId: null, signalId: "sig.persistence_new", when: null }]);
+  });
+});
+
+/* AGENT part B, chat side (2026-10-18; docs/DESIGN-AGENT.md 2b, 2e, 2g, section 6 "Desktop"): the round, the closer watch, the save link. */
+describe("useChat: the investigation round, the closer watch and the save link", () => {
+  const ROUND = { roundId: "demo-round-1", queued: true, reason: null } as const;
+  const RUNNING: WatchActivityEvent = { roundId: "demo-round-1", probeId: "probe.persistence", status: "running", startedAt: "2026-10-16T13:40:00.000Z" };
+  const DONE: WatchActivityEvent = { ...RUNNING, status: "done", endedAt: "2026-10-16T13:40:02.000Z", outcome: "changed", reason: "A new start-up item is the pair worth checking." };
+  const roundOf = (messages: readonly ChatMessage[]) => messages.find((m): m is Extract<ChatMessage, { kind: "app" }> => m.kind === "app" && m.label === "round") ?? null;
+  const notices = (messages: readonly ChatMessage[]) => messages.filter((m): m is Extract<ChatMessage, { kind: "notice" }> => m.kind === "notice");
+
+  /** A licensed chat with the act item on screen, the watch port's listener captured so a test can play the rows. */
+  function watching(ack: Awaited<ReturnType<WatchPort["investigate"]>> = ROUND, licensed = true, state: Partial<WatchState> = {}) {
+    const port = { listener: null as ((e: WatchActivityEvent) => void) | null };
+    const h = harness({}, licensed, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, {
+      watch: fakeWatchState({ rating: "act_now", items: [ACT_ITEM], ...state }),
+      watchPort: {
+        investigate: vi.fn(async () => ack),
+        onActivity: vi.fn((listener: (e: WatchActivityEvent) => void) => {
+          port.listener = listener;
+          return () => undefined;
+        }),
+      },
+    });
+    const emit = (e: WatchActivityEvent) => act(() => port.listener?.(e));
+    const chips = () => h.hook.result.current.chips.map((c) => c.id);
+    return { ...h, emit, chips };
+  }
+
+  it("Look into this on the act card calls investigate once with the signal, no explainer call, and the round message carries the lead", async () => {
+    const h = watching();
+    expect(h.chips()).toEqual(["look_into", "watch_closer", "whats_next", "show_list"]);
+    act(() => h.hook.result.current.controller.chip("look_into"));
+    await waitFor(() => expect(roundOf(h.hook.result.current.state.messages)).not.toBeNull());
+    expect(h.adapters.watch.investigate).toHaveBeenCalledTimes(1);
+    expect(h.adapters.watch.investigate).toHaveBeenCalledWith("sig.persistence_new");
+    expect(h.explainer.calls).toHaveLength(0);
+    const round = roundOf(h.hook.result.current.state.messages)!;
+    expect(round.headline).toBe(ACTIVITY.chips.lookInto);
+    expect(round.round).toEqual({ roundId: "demo-round-1", signalId: "sig.persistence_new", ruleId: null, waiting: false, state: null, refusal: null });
+    expect(h.hook.result.current.state.announce.text).toBe(ACTIVITY.investigate.lead);
+    expect(h.chips()).toEqual(["watch_closer", "whats_next", "show_list", "check_again"]);
+    expect(h.hook.result.current.state.live).not.toBeNull();
+  });
+
+  it("a watch:activity payload makes one probe row under the round with reason as modelLine; the same id upserts; an unknown round is dropped", async () => {
+    const h = watching();
+    act(() => h.hook.result.current.controller.chip("look_into"));
+    await waitFor(() => expect(roundOf(h.hook.result.current.state.messages)).not.toBeNull());
+    h.emit(RUNNING);
+    const rows = () => h.hook.result.current.extras["demo-round-1"] ?? [];
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toMatchObject({ id: "demo-round-1:probe.persistence", cardId: "demo-round-1", kind: "probe", status: "running", probeId: "probe.persistence", outcome: null, modelLine: null, endedAt: null });
+    h.emit(DONE);
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toMatchObject({ status: "done", outcome: "changed", modelLine: DONE.reason });
+    h.emit({ ...RUNNING, roundId: "demo-round-9", probeId: "probe.listeners" });
+    expect(h.hook.result.current.extras["demo-round-9"]).toBeUndefined();
+    expect(rows()).toHaveLength(1);
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("a second tap while the round is on screen calls nothing and points the screen at the round; the next cycle rates the round act and lands one watch card live", async () => {
+    const h = watching();
+    act(() => h.hook.result.current.controller.chip("look_into"));
+    await waitFor(() => expect(roundOf(h.hook.result.current.state.messages)).not.toBeNull());
+    const forced = h.hook.result.current.forced;
+    expect(h.hook.result.current.scrolledTo).toBeNull();
+    // The typed form returns false, so the composer keeps the draft rather than clearing it for nothing.
+    let sent: boolean | null = null;
+    act(() => {
+      sent = h.hook.result.current.controller.send("look into this");
+    });
+    expect(sent).toBe(false);
+    expect(h.adapters.watch.investigate).toHaveBeenCalledTimes(1);
+    expect(h.hook.result.current.forced).toBe(forced);
+    expect(h.hook.result.current.scrolledTo).toEqual({ id: roundOf(h.hook.result.current.state.messages)?.id, seq: 1 });
+    h.emit(RUNNING);
+    h.emit(DONE);
+    // The cycle at the tap was 4; the rows settled, so the next published cycle rates the round.
+    h.holder.watch = fakeWatchState({ rating: "act_now", items: [ACT_ITEM], cycleIndex: 5 });
+    h.hook.rerender();
+    const messages = h.hook.result.current.state.messages;
+    expect(roundOf(messages)?.round?.state).toBe(ACTIVITY.investigate.act);
+    // The second ask was not echoed: the chip tap is the one person turn.
+    expect(messages.filter((m) => m.kind === "person")).toHaveLength(1);
+    expect(h.hook.result.current.state.announce.text).toBe(ACTIVITY.investigate.act);
+    const watchCards = cards(messages).filter((c) => c.card.kind === "watch");
+    expect(watchCards).toHaveLength(1);
+    expect(watchCards[0]?.live).toBe(true);
+    expect(watchCards[0]?.item).toBe(ACT_ITEM);
+    expect(messages.indexOf(watchCards[0]!)).toBeGreaterThan(messages.indexOf(roundOf(messages)!));
+    expect(h.chips()).toEqual(["watch_closer", "whats_next", "show_list", "check_again"]);
+    // The round is over: a third tap starts a new one.
+    act(() => h.hook.result.current.controller.chip("look_into"));
+    await waitFor(() => expect(h.adapters.watch.investigate).toHaveBeenCalledTimes(2));
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("calm writes the calm line and lookOne the look line with no card; the 20 s fallback rates from the state on hand", async () => {
+    vi.useFakeTimers();
+    // keep_an_eye lands no watch card; the typed label prefers the live item over the disk card newest.
+    const h = watching(ROUND, true, { rating: "keep_an_eye" });
+    act(() => h.hook.result.current.controller.send("look into this"));
+    expect(h.bridge.checkAgain).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    h.emit(RUNNING);
+    h.emit({ ...DONE, outcome: "same", reason: undefined });
+    h.holder.watch = fakeWatchState({ rating: "keep_an_eye", items: [ACT_ITEM], cycleIndex: 5 });
+    h.hook.rerender();
+    expect(roundOf(h.hook.result.current.state.messages)?.round?.state).toBe(ACTIVITY.investigate.lookOne);
+    expect(cards(h.hook.result.current.state.messages).filter((c) => c.card.kind === "watch")).toHaveLength(0);
+    cleanup();
+    const g = watching({ roundId: "demo-round-1", queued: true, reason: null }, true, { rating: "calm", items: [ACT_ITEM] });
+    act(() => g.hook.result.current.controller.chip("write_up"));
+    act(() => g.hook.result.current.controller.send("look closer"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    g.emit(RUNNING);
+    g.emit({ ...DONE, outcome: "same" });
+    expect(roundOf(g.hook.result.current.state.messages)?.round?.state).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(CHAT_WATCH_CHECK_MS + 1);
+    });
+    expect(roundOf(g.hook.result.current.state.messages)?.round?.state).toBe(ACTIVITY.investigate.calm);
+  });
+
+  it("the refusals: watch_off with the Settings link and no call, full_version and full_version_recheck unlicensed, busy and no_item from the ack", async () => {
+    const off = watching(ROUND, true, { enabled: false });
+    expect(off.chips()).not.toContain("look_into");
+    act(() => off.hook.result.current.controller.send("look into this"));
+    expect(off.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "notice", text: ACTIVITY.refuse.watch_off, wayOut: { kind: "link", label: ACTIVITY.links.settings, route: { name: "settings" } } });
+    expect(off.adapters.watch.investigate).not.toHaveBeenCalled();
+    cleanup();
+    const free = watching(ROUND, false);
+    expect(free.chips()).not.toContain("look_into");
+    act(() => free.hook.result.current.controller.chip("write_up"));
+    act(() => free.hook.result.current.controller.send("look into this"));
+    expect(free.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "notice", text: ACTIVITY.refuse.full_version, wayOut: null });
+    act(() => free.hook.result.current.controller.send("check that again"));
+    expect(free.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "notice", text: ACTIVITY.refuse.full_version, wayOut: null });
+    cleanup();
+    const recheck = harness({}, false);
+    act(() => recheck.hook.result.current.controller.send("check that again"));
+    expect(recheck.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "notice", text: ACTIVITY.refuse.full_version_recheck, wayOut: null });
+    expect(recheck.bridge.checkAgain).not.toHaveBeenCalled();
+    expect(recheck.bridge.rescan).not.toHaveBeenCalled();
+    cleanup();
+    for (const reason of ["busy", "no_item"] as const) {
+      const h = watching({ roundId: "demo-round-2", queued: false, reason });
+      act(() => h.hook.result.current.controller.chip("look_into"));
+      await waitFor(() => expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "notice", text: ACTIVITY.refuse[reason], wayOut: null }));
+      expect(roundOf(h.hook.result.current.state.messages)).toBeNull();
+      expect(h.explainer.calls).toHaveLength(0);
+      cleanup();
+    }
+  });
+
+  it("cap_reached and limit_reached from the round reason are said once with the rows still drawn; ai_off and no_provider draw rows and no line", async () => {
+    for (const roundReason of ["cap_reached", "limit_reached", "ai_off", "no_provider"] as const) {
+      const h = watching();
+      act(() => h.hook.result.current.controller.chip("look_into"));
+      await waitFor(() => expect(roundOf(h.hook.result.current.state.messages)).not.toBeNull());
+      h.emit(RUNNING);
+      h.emit({ ...DONE, reason: undefined, roundReason });
+      h.emit({ ...DONE, reason: undefined, roundReason });
+      const rows = h.hook.result.current.extras["demo-round-1"] ?? [];
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.modelLine).toBeNull();
+      // The line reads inside the round, above its state line, never as a notice between the state line and the act card.
+      expect(notices(h.hook.result.current.state.messages)).toHaveLength(0);
+      const refusal = roundOf(h.hook.result.current.state.messages)?.round?.refusal ?? null;
+      if (roundReason === "cap_reached" || roundReason === "limit_reached") expect(refusal).toBe(ACTIVITY.refuse[roundReason]);
+      else expect(refusal).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("Watch closer for an hour calls closeWatch(60) once and draws the until line with formatTime; paused reads the paused line; 15 minutes hides the chip and the typed form answers already", async () => {
+    const h = watching();
+    act(() => h.hook.result.current.controller.chip("watch_closer"));
+    await waitFor(() => expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "closer" }));
+    expect(h.adapters.watch.closeWatch).toHaveBeenCalledTimes(1);
+    expect(h.adapters.watch.closeWatch).toHaveBeenCalledWith(60);
+    const closer = h.hook.result.current.state.messages.at(-1) as Extract<ChatMessage, { kind: "app" }>;
+    expect(closer.headline).toBe(ACTIVITY.closer.headline);
+    expect(closer.rows).toHaveLength(1);
+    expect(closer.rows[0]?.icon).toBe("ok");
+    expect(closer.rows[0]?.text).toMatch(/^I'll check every 15 minutes until \d{2}:\d{2}\.$/);
+    const until = formatTime(new Date(Date.now() + 60 * 60_000).toISOString());
+    expect(closer.rows[0]?.text).toBe(ACTIVITY.closer.until.replace("{time}", until));
+    expect(h.chips()).toEqual(["whats_next", "show_list"]);
+    expect(h.explainer.calls).toHaveLength(0);
+    cleanup();
+    const paused = watching(ROUND, true, { pausedUntil: new Date(Date.now() + 30 * 60_000).toISOString() });
+    act(() => paused.hook.result.current.controller.send("watch closer for an hour"));
+    await waitFor(() => expect(paused.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "closer", rows: [{ key: "until", text: ACTIVITY.closer.paused, icon: "ok" }] }));
+    cleanup();
+    const already = watching(ROUND, true, { everyMinutes: 15 });
+    expect(already.chips()).toEqual(["look_into", "whats_next", "show_list"]);
+    act(() => already.hook.result.current.controller.send("watch closer for an hour"));
+    expect(already.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "notice", text: ACTIVITY.closer.already, wayOut: null });
+    expect(ACTIVITY.closer.already).toContain("15 minutes");
+    expect(already.adapters.watch.closeWatch).not.toHaveBeenCalled();
+    cleanup();
+    const free = watching(ROUND, false);
+    act(() => free.hook.result.current.controller.send("watch closer for an hour"));
+    expect(free.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "notice", text: ACTIVITY.refuse.full_version_closer, wayOut: null });
+    expect(free.adapters.watch.closeWatch).not.toHaveBeenCalled();
+  });
+
+  it("the model naming investigate with the live item's signal starts no round and keeps the item's watch card for the tap; one naming a rule lands the card and runs nothing; close_watch draws nothing", async () => {
+    const h = watching();
+    h.explainer.calls.length = 0;
+    const port = h.adapters.createExplainer as ReturnType<typeof vi.fn>;
+    port.mockImplementation(async () => scriptedExplainer({ result: { ok: true, value: { reply: "Worth a closer look.", relatedRuleIds: [], outsideScope: false, intents: [{ kind: "investigate", ruleId: null, signalId: "sig.persistence_new", when: null }, { kind: "close_watch", ruleId: null, signalId: null, when: null }], locked: [] } } }).port);
+    act(() => h.hook.result.current.controller.send("Could you take a closer look at that?"));
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(h.adapters.watch.investigate).not.toHaveBeenCalled();
+    expect(h.adapters.watch.closeWatch).not.toHaveBeenCalled();
+    expect(roundOf(h.hook.result.current.state.messages)).toBeNull();
+    const watchCards = cards(h.hook.result.current.state.messages).filter((c) => c.card.kind === "watch" && c.state === "idle" && c.item?.signalId === "sig.persistence_new");
+    expect(watchCards).toHaveLength(1);
+    expect(h.hook.result.current.chips.map((c) => c.id)).toContain("look_into");
+    // The person's tap is what starts the round.
+    act(() => h.hook.result.current.controller.chip("look_into"));
+    await waitFor(() => expect(roundOf(h.hook.result.current.state.messages)).not.toBeNull());
+    expect(h.adapters.watch.investigate).toHaveBeenCalledTimes(1);
+    cleanup();
+    const g = harness({ result: { ok: true, value: { reply: "Let me re-read that.", relatedRuleIds: [], outsideScope: false, intents: [{ kind: "investigate", ruleId: "TL-MAC-002", signalId: null, when: null }], locked: [] } } });
+    act(() => g.hook.result.current.controller.send("Can you look at the firewall again?"));
+    await waitFor(() => expect(g.hook.result.current.state.stream.kind).toBe("idle"));
+    expect(cards(g.hook.result.current.state.messages).find((c) => c.live)?.card.ruleIds).toContain("TL-MAC-002");
+    expect(g.bridge.checkAgain).not.toHaveBeenCalled();
+    expect(g.bridge.rescan).not.toHaveBeenCalled();
+    expect(g.adapters.watch.investigate).not.toHaveBeenCalled();
+  });
+
+  it("Save as a file… calls the port with the card's own text and sets savedAt; cancelled sets nothing; a rejection appends the failed line", async () => {
+    const h = harness();
+    act(() => h.hook.result.current.controller.chip("write_up"));
+    const card = cards(h.hook.result.current.state.messages).find((c) => c.card.kind === "write_up")!;
+    const save = h.adapters.writeUp.save as ReturnType<typeof vi.fn>;
+    act(() => h.hook.result.current.controller.save(card.id));
+    await waitFor(() => expect(cards(h.hook.result.current.state.messages).find((c) => c.id === card.id)?.savedAt).not.toBeNull());
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith(card.writeUpText);
+    expect(h.hook.result.current.state.announce.text).toBe(ACTIVITY.writeUp.saved);
+    expect(h.explainer.calls).toHaveLength(0);
+    cleanup();
+    const g = harness();
+    act(() => g.hook.result.current.controller.chip("write_up"));
+    const again = cards(g.hook.result.current.state.messages).find((c) => c.card.kind === "write_up")!;
+    (g.adapters.writeUp.save as ReturnType<typeof vi.fn>).mockResolvedValueOnce("cancelled");
+    act(() => g.hook.result.current.controller.save(again.id));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(cards(g.hook.result.current.state.messages).find((c) => c.id === again.id)?.savedAt).toBeNull();
+    expect(notices(g.hook.result.current.state.messages)).toHaveLength(0);
+    (g.adapters.writeUp.save as ReturnType<typeof vi.fn>).mockRejectedValueOnce("command_failed");
+    act(() => g.hook.result.current.controller.save(again.id));
+    await waitFor(() => expect(g.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "notice", text: ACTIVITY.writeUp.failed, wayOut: null }));
+    expect(cards(g.hook.result.current.state.messages).find((c) => c.id === again.id)?.savedAt).toBeNull();
+    // The save on a card that is not the write-up calls nothing.
+    act(() => g.hook.result.current.controller.save("m1"));
+    expect(g.adapters.writeUp.save).toHaveBeenCalledTimes(2);
+  });
+
+  it("two taps and a typed form before the ack resolves make one investigate call, one person turn and one round message", async () => {
+    let resolveAck: ((ack: typeof ROUND) => void) | null = null;
+    const h = watching();
+    (h.adapters.watch.investigate as ReturnType<typeof vi.fn>).mockImplementation(() => new Promise<typeof ROUND>((resolve) => (resolveAck = resolve)));
+    act(() => h.hook.result.current.controller.chip("look_into"));
+    act(() => h.hook.result.current.controller.chip("look_into"));
+    let sent: boolean | null = null;
+    act(() => {
+      sent = h.hook.result.current.controller.send("look into this");
+    });
+    expect(sent).toBe(false);
+    expect(h.adapters.watch.investigate).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      resolveAck?.(ROUND);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(roundOf(h.hook.result.current.state.messages)).not.toBeNull());
+    const messages = h.hook.result.current.state.messages;
+    expect(messages.filter((m) => m.kind === "person")).toHaveLength(1);
+    expect(messages.filter((m) => m.kind === "app" && m.label === "round")).toHaveLength(1);
+    expect(h.adapters.watch.investigate).toHaveBeenCalledTimes(1);
+  });
+
+  it("a cycle that concludes between the ack and the first row does not rate the round; the bump after its rows does", async () => {
+    const h = watching();
+    act(() => h.hook.result.current.controller.chip("look_into"));
+    await waitFor(() => expect(roundOf(h.hook.result.current.state.messages)).not.toBeNull());
+    // The timer cycle that was running concludes first and publishes its index before the round's rows start.
+    h.holder.watch = fakeWatchState({ rating: "act_now", items: [ACT_ITEM], cycleIndex: 5 });
+    h.hook.rerender();
+    h.emit(RUNNING);
+    h.emit(DONE);
+    expect(roundOf(h.hook.result.current.state.messages)?.round?.state).toBeNull();
+    h.emit({ ...RUNNING, probeId: "probe.listeners" });
+    h.emit({ ...DONE, probeId: "probe.listeners" });
+    expect((h.hook.result.current.extras["demo-round-1"] ?? []).length).toBe(2);
+    expect(roundOf(h.hook.result.current.state.messages)?.round?.state).toBeNull();
+    h.holder.watch = fakeWatchState({ rating: "act_now", items: [ACT_ITEM], cycleIndex: 6 });
+    h.hook.rerender();
+    expect(roundOf(h.hook.result.current.state.messages)?.round?.state).toBe(ACTIVITY.investigate.act);
+  });
+
+  it("an unrated round restored after a detour is registered again: its rows land, a second tap scrolls to it, and the fallback rates it", async () => {
+    vi.useFakeTimers();
+    const h = watching();
+    act(() => h.hook.result.current.controller.chip("look_into"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(roundOf(h.hook.result.current.state.messages)).not.toBeNull();
+    await h.unmount();
+    expect(h.bridge.transcript.read(h.plan.reportId)?.messages.some((m) => m.kind === "app" && m.round !== null && m.round.state === null)).toBe(true);
+    const again = h.remount();
+    expect(roundOf(again.result.current.state.messages)?.round?.state).toBeNull();
+    act(() => again.result.current.controller.chip("look_into"));
+    expect(h.adapters.watch.investigate).toHaveBeenCalledTimes(1);
+    expect(again.result.current.scrolledTo?.id).toBe(roundOf(again.result.current.state.messages)?.id);
+    h.emit(RUNNING);
+    expect((again.result.current.extras["demo-round-1"] ?? []).length).toBe(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(CHAT_WATCH_CHECK_MS + 1);
+    });
+    expect(roundOf(again.result.current.state.messages)?.round?.state).toBe(ACTIVITY.investigate.act);
+  });
+
+  it("a watch command that throws answers the could-not-start line, not busy, and nothing follows; a second save tap while the panel is up calls nothing", async () => {
+    const h = watching();
+    (h.adapters.watch.investigate as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("command_failed"));
+    act(() => h.hook.result.current.controller.chip("look_into"));
+    await waitFor(() => expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "notice", text: ACTIVITY.refuse.could_not_start, wayOut: null }));
+    expect(roundOf(h.hook.result.current.state.messages)).toBeNull();
+    expect(h.chips()).toContain("look_into");
+    (h.adapters.watch.closeWatch as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("invalid_input"));
+    act(() => h.hook.result.current.controller.chip("watch_closer"));
+    await waitFor(() => expect(notices(h.hook.result.current.state.messages).map((n) => n.text)).toEqual([ACTIVITY.refuse.could_not_start, ACTIVITY.refuse.could_not_start]));
+    expect(h.hook.result.current.state.messages.some((m) => m.kind === "app" && m.label === "closer")).toBe(false);
+    expect(notices(h.hook.result.current.state.messages).some((n) => n.text === ACTIVITY.refuse.busy)).toBe(false);
+    let resolveSave: ((word: "saved") => void) | null = null;
+    (h.adapters.writeUp.save as ReturnType<typeof vi.fn>).mockImplementation(() => new Promise<"saved">((resolve) => (resolveSave = resolve)));
+    act(() => h.hook.result.current.controller.chip("write_up"));
+    const card = cards(h.hook.result.current.state.messages).find((c) => c.card.kind === "write_up")!;
+    act(() => h.hook.result.current.controller.save(card.id));
+    act(() => h.hook.result.current.controller.save(card.id));
+    expect(h.adapters.writeUp.save).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      resolveSave?.("saved");
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(cards(h.hook.result.current.state.messages).find((c) => c.id === card.id)?.savedAt).not.toBeNull());
+    act(() => h.hook.result.current.controller.save(card.id));
+    expect(h.adapters.writeUp.save).toHaveBeenCalledTimes(2);
+  });
+
+  it("the chip row never exceeds four across the watch, round and closer states, and none of the chips makes an explainer call", async () => {
+    const h = watching();
+    const bound = () => expect(h.hook.result.current.chips.length).toBeLessThanOrEqual(4);
+    bound();
+    act(() => h.hook.result.current.controller.chip("look_into"));
+    await waitFor(() => expect(roundOf(h.hook.result.current.state.messages)).not.toBeNull());
+    bound();
+    h.emit(RUNNING);
+    h.emit(DONE);
+    h.holder.watch = fakeWatchState({ rating: "act_now", items: [ACT_ITEM], cycleIndex: 5 });
+    h.hook.rerender();
+    bound();
+    act(() => h.hook.result.current.controller.chip("watch_closer"));
+    await waitFor(() => expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "closer" }));
+    bound();
+    for (const chip of ["whats_next", "show_list"] as const) {
+      act(() => h.hook.result.current.controller.chip(chip));
+      bound();
+    }
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+});
+
+/* First-paint pass, code lane (2026-10-18): the live bridge, the transcript store, the opened abort, the no-report guard. */
+describe("useChat: the first-paint code lane", () => {
+  it("the controller reads the bridge live: a rebuilt bridge's fixed list reaches the next call and the end message", async () => {
+    const h = harness();
+    h.control.fixed.push("TL-MAC-002");
+    h.hook.rerender(h.control.rebuild());
+    act(() => h.hook.result.current.controller.send("hello there"));
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(1));
+    expect(h.explainer.calls[0]?.input.plan.fixed).toEqual(["TL-MAC-002"]);
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    h.control.done = h.plan.steps.map((s) => s.id);
+    h.hook.rerender(h.control.rebuild());
+    act(() => h.hook.result.current.controller.chip("whats_next"));
+    const end = h.hook.result.current.state.messages.at(-1);
+    expect(end?.kind === "app" && end.label === "end" && end.headline).toBe(END.allDone);
+  });
+
+  it("a turn in flight at unmount becomes the stopped person turn in the store, and the remount restores the transcript with one opening and no new call", async () => {
+    const h = harness({ hold: true });
+    act(() => h.hook.result.current.controller.send("Why does the disk matter?"));
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(1));
+    await h.unmount();
+    const stored = h.bridge.transcript.read(h.plan.reportId);
+    expect(stored?.stream.kind).toBe("idle");
+    expect(stored?.composer.kind).toBe("ready");
+    expect(stored?.messages.some((m) => m.kind === "model")).toBe(false);
+    expect(stored?.messages.find((m) => m.kind === "person")).toMatchObject({ stopped: true, resend: true, detour: true });
+    const again = h.remount();
+    const { state } = again.result.current;
+    expect(state.messages[0]).toMatchObject({ kind: "app", label: "opening" });
+    expect(state.messages.filter((m) => m.kind === "app" && m.label === "opening")).toHaveLength(1);
+    // "Send again" sits on the person's turn itself (ChatPerson), not among the chips.
+    expect(state.messages.find((m) => m.kind === "person")).toMatchObject({ text: "Why does the disk matter?", stopped: true, resend: true });
+    expect(h.explainer.calls).toHaveLength(1);
+    h.explainer.settle();
+  });
+
+  it("leaveChat drops the transcript, so the next mount opens fresh with no person turn", async () => {
+    const h = harness();
+    act(() => h.hook.result.current.controller.send("hello there"));
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    await h.unmount();
+    expect(h.bridge.transcript.read(h.plan.reportId)?.messages.some((m) => m.kind === "person")).toBe(true);
+    h.bridge.leaveChat();
+    expect(h.bridge.transcript.read(h.plan.reportId)).toBeNull();
+    const again = h.remount();
+    expect(kinds(again.result.current.state.messages)).toEqual(["app", "card"]);
+    expect(again.result.current.state.messages[0]).toMatchObject({ kind: "app", label: "opening" });
+  });
+
+  it("a new report mid-turn aborts the request, readies the composer and opens again at the top", async () => {
+    const h = harness({ hold: true });
+    act(() => h.hook.result.current.controller.send("Why does the disk matter?"));
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(1));
+    expect(h.hook.result.current.state.composer.kind).toBe("busy");
+    act(() => h.hook.rerender({ ...h.control.rebuild(), plan: { ...h.plan, reportId: "r2" } }));
+    const { state } = h.hook.result.current;
+    expect(state.stream.kind).toBe("idle");
+    expect(state.composer.kind).toBe("ready");
+    expect(state.messages[0]).toMatchObject({ kind: "app", label: "opening" });
+    expect(state.messages.some((m) => m.kind === "person" || m.kind === "model")).toBe(false);
+    h.explainer.settle();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(h.hook.result.current.state.messages.some((m) => m.kind === "model")).toBe(false);
+    expect(h.bridge.transcript.read("r2")?.messages[0]).toMatchObject({ kind: "app", label: "opening" });
+  });
+
+  it("with no report, send returns false so the draft stays, and Why? makes no call", () => {
+    const h = harness();
+    h.holder.scan = { kind: "idle", last: null };
+    h.hook.rerender();
+    let sent = true;
+    act(() => {
+      sent = h.hook.result.current.controller.send("hello there");
+    });
+    expect(sent).toBe(false);
+    act(() => h.hook.result.current.controller.chip("why"));
+    expect(h.hook.result.current.state.messages.some((m) => m.kind === "person")).toBe(false);
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("a restored working card nothing still runs collapses to the stale line, so the chips come back", async () => {
+    const h = harness();
+    const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
+    act(() => h.hook.result.current.controller.primary(live.id));
+    expect(h.hook.result.current.state.working).toBe(live.id);
+    expect(h.hook.result.current.chips).toEqual([]);
+    await h.unmount();
+    expect(h.bridge.transcript.read(h.plan.reportId)?.working).toBe(live.id);
+    const again = h.remount();
+    await waitFor(() => expect(again.result.current.state.working).toBeNull());
+    expect(cards(again.result.current.state.messages).find((c) => c.id === live.id)).toMatchObject({ state: "stale", result: CHAT.staleWaiting });
+    expect(again.result.current.chips.length).toBeGreaterThan(0);
+  });
+
+  it("a walk in progress ends at unmount, in the store and on the bridge", async () => {
+    const h = harness();
+    act(() => h.hook.result.current.controller.chip("do_them_all"));
+    expect(h.hook.result.current.state.walking).toBe(true);
+    await h.unmount();
+    expect(h.bridge.transcript.read(h.plan.reportId)?.walking).toBe(false);
+    expect(h.bridge.setWalking).toHaveBeenCalledWith(false);
+  });
+
+  it("ChatModel draws the Writing line under the caret while the block streams with no text, the still-waiting line instead at 8 s, neither once text lands", () => {
+    const base: Extract<ChatMessage, { kind: "model" }> = { id: "m1", kind: "model", at: 0, turnId: "t1", text: "", provider: "chatgpt", streaming: true, stillWaiting: false, outsideScope: false };
+    const waiting = render(createElement(ChatModel, { message: base })).container;
+    expect(waiting.querySelector(".guided-model .caret")).not.toBeNull();
+    expect(waiting.querySelector(".guided-model p.chat-meta.chat-writing")?.textContent).toBe(CHAT.writing);
+    expect(waiting.querySelector(".chat-badge")).toBeNull();
+    cleanup();
+    const still = render(createElement(ChatModel, { message: { ...base, stillWaiting: true } })).container;
+    expect(still.querySelector(".chat-writing")).toBeNull();
+    expect(still.querySelector(".guided-model p.chat-meta:not(.chat-writing)")?.textContent).toBe(CHAT.stillWaiting.chatgpt);
+    cleanup();
+    const text = render(createElement(ChatModel, { message: { ...base, text: "The disk" } })).container;
+    expect(text.querySelector(".chat-writing")).toBeNull();
+    expect(text.querySelector(".guided-model p.chat-meta")).toBeNull();
+    expect(text.querySelector(".chat-badge")).not.toBeNull();
+  });
+});
+
+/* First-paint review fixes (2026-10-18): turn ids across mounts, the provider guard, StrictMode, the cleared store, the restored flag. */
+describe("useChat: the first-paint review fixes", () => {
+  type Model = Extract<ChatMessage, { kind: "model" }>;
+  const models = (messages: readonly ChatMessage[]) => messages.filter((m): m is Model => m.kind === "model");
+
+  it("turn ids stay unique across a remount, so the second reply streams into its own block and the first keeps its text", async () => {
+    const h = harness({ hold: true });
+    act(() => h.hook.result.current.controller.send("first"));
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(1));
+    h.explainer.settle();
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    expect(models(h.hook.result.current.state.messages)[0]?.text).toBe(REPLY.reply);
+    await h.unmount();
+    const again = h.remount();
+    act(() => again.result.current.controller.send("second"));
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(2));
+    act(() => h.explainer.onPartial?.({ reply: "NEW" }));
+    const blocks = models(again.result.current.state.messages);
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0]?.turnId).not.toBe(blocks[1]?.turnId);
+    expect(blocks[0]).toMatchObject({ text: REPLY.reply, streaming: false });
+    expect(blocks[1]).toMatchObject({ text: "NEW", streaming: true });
+    h.explainer.settle();
+  });
+
+  it("a transcript written under another provider is not restored: the remount opens afresh with the new provider", async () => {
+    const h = harness();
+    act(() => h.hook.result.current.controller.send("Why does the disk matter?"));
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    await h.unmount();
+    expect(h.bridge.transcript.read(h.plan.reportId)?.provider).toBe("chatgpt");
+    h.holder.provider = "claude_plan";
+    const again = h.remount();
+    const { state } = again.result.current;
+    expect(state.provider).toBe("claude_plan");
+    expect(state.messages[0]).toMatchObject({ kind: "app", label: "opening" });
+    expect(state.messages.some((m) => m.kind === "person")).toBe(false);
+    expect(state.messages.filter((m) => m.kind === "app" && m.label === "opening")).toHaveLength(1);
+  });
+
+  it("StrictMode's simulated unmount does not abort an auto-sent watch draft: one call, and the turn settles", async () => {
+    const exact = askWhyQuestion(FISHY.noticed.headline.persistence);
+    const h = harness({ hold: true }, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { strict: true, draft: { text: exact, seq: 1 }, watch: fakeWatchState({ rating: "act_now", items: [ACT_ITEM] }) });
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(1));
+    expect(h.holder.consume).toHaveBeenCalledTimes(1);
+    expect(h.hook.result.current.state.stream.kind).toBe("waiting");
+    h.explainer.settle();
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    expect(models(h.hook.result.current.state.messages)[0]).toMatchObject({ text: REPLY.reply, streaming: false });
+    expect(h.explainer.calls).toHaveLength(1);
+    await h.unmount();
+  });
+
+  it("a real unmount under StrictMode still stops the turn in flight and writes the transcript", async () => {
+    const h = harness({ hold: true }, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { strict: true });
+    act(() => h.hook.result.current.controller.send("Why does the disk matter?"));
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(1));
+    await h.unmount();
+    const stored = h.bridge.transcript.read(h.plan.reportId);
+    expect(stored?.stream.kind).toBe("idle");
+    expect(stored?.messages.find((m) => m.kind === "person")).toMatchObject({ stopped: true, resend: true, detour: true });
+    h.explainer.settle();
+  });
+
+  it("leaveChat then the unmount writes nothing back: the cleared store stays empty with a turn in flight", async () => {
+    const h = harness({ hold: true });
+    act(() => h.hook.result.current.controller.send("Why does the disk matter?"));
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(1));
+    h.bridge.leaveChat();
+    await h.unmount();
+    expect(h.bridge.transcript.read(h.plan.reportId)).toBeNull();
+    h.explainer.settle();
+  });
+
+  it("leaveChat then the unmount writes nothing back with a walk on, and the walk still ends on the bridge", async () => {
+    const h = harness();
+    act(() => h.hook.result.current.controller.chip("do_them_all"));
+    expect(h.hook.result.current.state.walking).toBe(true);
+    h.bridge.leaveChat();
+    await h.unmount();
+    expect(h.bridge.transcript.read(h.plan.reportId)).toBeNull();
+    expect(h.bridge.setWalking).toHaveBeenLastCalledWith(false);
+  });
+
+  it("restored is false on a fresh mount, true on a remount until the first state change", async () => {
+    const h = harness();
+    expect(h.hook.result.current.restored).toBe(false);
+    await h.unmount();
+    const again = h.remount();
+    expect(again.result.current.restored).toBe(true);
+    act(() => again.result.current.controller.chip("show_list"));
+    expect(again.result.current.restored).toBe(false);
+  });
+});
+
+/* Chat follow-up (2026-10-18): the resident chat process over ExplainerPort.warm, reset and off, and the daily line on the opening. */
+describe("useChat: the resident chat process and the daily line", () => {
+  const process = () => ({ warm: vi.fn(async () => undefined), reset: vi.fn(async () => undefined), off: vi.fn(async () => undefined) });
+  const opening = (h: ReturnType<typeof harness>) => h.hook.result.current.state.messages[0] as Extract<ChatMessage, { kind: "app" }>;
+
+  it("warms the port once at mount, never resets or ends it, and a port without the methods is left alone", async () => {
+    const port = process();
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { port });
+    await waitFor(() => expect(port.warm).toHaveBeenCalledTimes(1));
+    h.hook.rerender();
+    await act(async () => undefined);
+    expect(port.warm).toHaveBeenCalledTimes(1);
+    expect(port.reset).not.toHaveBeenCalled();
+    expect(port.off).not.toHaveBeenCalled();
+    expect(h.explainer.calls).toHaveLength(0);
+    const plain = harness();
+    await act(async () => undefined);
+    expect(plain.adapters.createExplainer).toHaveBeenCalledTimes(1);
+    expect(kinds(plain.hook.result.current.state.messages)).toEqual(["app", "card"]);
+  });
+
+  it("warms once more when the provider becomes claude_plan while mounted", async () => {
+    const port = process();
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { port });
+    await waitFor(() => expect(port.warm).toHaveBeenCalledTimes(1));
+    h.holder.provider = "claude_plan";
+    h.hook.rerender();
+    await waitFor(() => expect(port.warm).toHaveBeenCalledTimes(2));
+    expect(h.adapters.createExplainer).toHaveBeenLastCalledWith(expect.objectContaining({ provider: "claude_plan" }));
+    h.hook.rerender();
+    await act(async () => undefined);
+    expect(port.warm).toHaveBeenCalledTimes(2);
+    expect(port.reset).not.toHaveBeenCalled();
+  });
+
+  it("resets the port once for a new reportId on the same mount, and once on Check again", async () => {
+    const port = process();
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { port });
+    await waitFor(() => expect(port.warm).toHaveBeenCalledTimes(1));
+    const next = fakeBridge({ ...h.plan, reportId: `${h.plan.reportId}-next` }).bridge;
+    h.hook.rerender(next);
+    await waitFor(() => expect(port.reset).toHaveBeenCalledTimes(1));
+    expect(opening(h).label).toBe("opening");
+    h.hook.rerender();
+    await act(async () => undefined);
+    expect(port.reset).toHaveBeenCalledTimes(1);
+    act(() => h.hook.result.current.controller.chip("check_again"));
+    expect(next.rescan).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(port.reset).toHaveBeenCalledTimes(2));
+    expect(port.warm).toHaveBeenCalledTimes(1);
+    expect(port.off).not.toHaveBeenCalled();
+  });
+
+  it("ends the port once when the AI switch goes off", async () => {
+    const port = process();
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { port });
+    await waitFor(() => expect(port.warm).toHaveBeenCalledTimes(1));
+    h.holder.availability = "off";
+    h.hook.rerender();
+    await waitFor(() => expect(port.off).toHaveBeenCalledTimes(1));
+    // The switch is off, so the port is asked for as if on: the provider's own port, not the no-explainer.
+    expect(h.adapters.createExplainer).toHaveBeenLastCalledWith(expect.objectContaining({ aiEnabled: true }));
+    h.hook.rerender();
+    await act(async () => undefined);
+    expect(port.off).toHaveBeenCalledTimes(1);
+    expect(port.reset).not.toHaveBeenCalled();
+  });
+
+  it("warms once under a StrictMode double mount", async () => {
+    const port = process();
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { port, strict: true });
+    await waitFor(() => expect(port.warm).toHaveBeenCalledTimes(1));
+    await act(async () => undefined);
+    expect(port.warm).toHaveBeenCalledTimes(1);
+    expect(port.reset).not.toHaveBeenCalled();
+    await h.unmount();
+    expect(port.off).not.toHaveBeenCalled();
+  });
+
+  it("the daily reading lands on the opening once the history loads, and an empty history leaves it null", async () => {
+    const history = { version: 1 as const, days: [calmRow(localDayKey(dailyNow()))] };
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { daily: fakeDailyPort({ load: vi.fn(async () => history) }) });
+    expect(opening(h).label).toBe("opening");
+    await waitFor(() => expect(opening(h).reading?.word).toBe("Calm."));
+    expect(opening(h).reading?.clause).toBe("First check-up.");
+    expect(kinds(h.hook.result.current.state.messages)).toEqual(["app", "card"]);
+    const before = h.hook.result.current.state;
+    h.hook.rerender();
+    await act(async () => undefined);
+    expect(h.hook.result.current.state).toBe(before);
+    const empty = harness();
+    await act(async () => undefined);
+    expect(opening(empty).reading).toBeNull();
+  });
+});
+
+/* AI presence region (DESIGN-AI-PRESENCE moments 1, 3 and 4): the readings in the chat and the person's turn winning. */
+describe("useChat: the readings", () => {
+  const PLAN_READY: BriefState = { ...EMPTY_BRIEF, plan: { key: "k", kind: "ready", value: { summary: "Your Mac goes out with you.", stepLines: [] }, provider: "chatgpt", reason: null, fromFile: true } };
+  const models = (messages: readonly ChatMessage[]) => messages.filter((m): m is Extract<ChatMessage, { kind: "model" }> => m.kind === "model");
+
+  it("the opening carries the plan reading as its model block when the slot is ready at mount; no call is made", () => {
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { brief: PLAN_READY });
+    const { messages } = h.hook.result.current.state;
+    expect(kinds(messages)).toEqual(["app", "model", "card"]);
+    expect(models(messages)[0]).toMatchObject({ turnId: "brief", text: "Your Mac goes out with you.", provider: "chatgpt", streaming: false });
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("a plan reading that lands after the opening is appended once under it, and not at all with the provider not available", () => {
+    const h = harness();
+    expect(kinds(h.hook.result.current.state.messages)).toEqual(["app", "card"]);
+    h.holder.scan = { ...(h.holder.scan as Extract<ScanState, { kind: "ready" }>), brief: PLAN_READY };
+    h.hook.rerender();
+    h.hook.rerender();
+    const { messages } = h.hook.result.current.state;
+    expect(kinds(messages)).toEqual(["app", "model", "card"]);
+    expect(models(messages)).toHaveLength(1);
+    const cold = harness();
+    cold.holder.availability = "limit_reached";
+    cold.holder.scan = { ...(cold.holder.scan as Extract<ScanState, { kind: "ready" }>), brief: PLAN_READY };
+    cold.hook.rerender();
+    expect(models(cold.hook.result.current.state.messages)).toHaveLength(0);
+  });
+
+  it("the end message asks for the end brief with the fixed ids and the next rule, and the end reading lands under it once", () => {
+    const h = harness();
+    // The bridge carries the fixed ids from its build, so it is rebuilt before the steps are marked done.
+    h.control.fixed.push("TL-MAC-002");
+    h.hook.rerender(h.control.rebuild());
+    const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
+    h.control.done = h.plan.steps.map((s) => s.id);
+    act(() => h.hook.result.current.controller.link(live.id));
+    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "end" });
+    expect(h.holder.brief).toHaveBeenCalledTimes(1);
+    const [moment, input, key] = h.holder.brief.mock.calls[0] as [string, { moment: string; fixedRuleIds: string[]; nextRuleId: string | null }, string];
+    expect(moment).toBe("end");
+    expect(input.moment).toBe("end");
+    expect(input.fixedRuleIds).toEqual(["TL-MAC-002"]);
+    expect(key).toBe(`${h.plan.reportId}|TL-MAC-002`);
+    const endSlot: BriefState = { ...EMPTY_BRIEF, end: { key, kind: "ready", value: { summary: "Today's fixes closed the doors.", stepLines: [] }, provider: "chatgpt", reason: null, fromFile: false } };
+    h.holder.scan = { ...(h.holder.scan as Extract<ScanState, { kind: "ready" }>), brief: endSlot };
+    h.hook.rerender();
+    h.hook.rerender();
+    const { messages } = h.hook.result.current.state;
+    const endIndex = messages.findIndex((m) => m.kind === "app" && m.label === "end");
+    expect(messages[endIndex + 1]).toMatchObject({ kind: "model", turnId: "end", text: "Today's fixes closed the doors." });
+    expect(models(messages).filter((m) => m.turnId === "end")).toHaveLength(1);
+  });
+
+  it("a second end after a later fix asks for a refreshed end brief, and its reading lands under the second end message while the first block stays", () => {
+    const h = harness();
+    h.control.fixed.push("TL-MAC-002");
+    h.hook.rerender(h.control.rebuild());
+    const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
+    h.control.done = h.plan.steps.map((s) => s.id);
+    act(() => h.hook.result.current.controller.link(live.id));
+    const keyA = h.holder.brief.mock.calls[0]![2] as string;
+    const slot = (key: string, summary: string): BriefState => ({ ...EMPTY_BRIEF, end: { key, kind: "ready", value: { summary, stepLines: [] }, provider: "chatgpt", reason: null, fromFile: false } });
+    h.holder.scan = { ...(h.holder.scan as Extract<ScanState, { kind: "ready" }>), brief: slot(keyA, "First close.") };
+    h.hook.rerender();
+    h.hook.rerender();
+    h.control.fixed.push("TL-MAC-003");
+    h.hook.rerender(h.control.rebuild());
+    act(() => h.hook.result.current.controller.chip("whats_next"));
+    expect(h.holder.brief).toHaveBeenCalledTimes(2);
+    const keyB = h.holder.brief.mock.calls[1]![2] as string;
+    expect(keyB).toBe(`${h.plan.reportId}|TL-MAC-002,TL-MAC-003`);
+    h.holder.scan = { ...(h.holder.scan as Extract<ScanState, { kind: "ready" }>), brief: slot(keyB, "Second close.") };
+    h.hook.rerender();
+    h.hook.rerender();
+    const { messages } = h.hook.result.current.state;
+    const ends = messages.map((m, i) => (m.kind === "app" && m.label === "end" ? i : -1)).filter((i) => i >= 0);
+    expect(ends).toHaveLength(2);
+    expect(messages[ends[0]! + 1]).toMatchObject({ kind: "model", turnId: "end", briefKey: keyA, text: "First close." });
+    expect(messages[ends[1]! + 1]).toMatchObject({ kind: "model", turnId: "end", briefKey: keyB, text: "Second close." });
+    expect(models(messages).filter((m) => m.turnId === "end")).toHaveLength(2);
+  });
+
+  it("a fix settling on the last step counts as fixed in the same tick: the end title says so and the end brief is asked", async () => {
+    const h = harness();
+    const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
+    const step = live.step!;
+    act(() => h.hook.result.current.controller.primary(live.id));
+    vi.mocked(h.bridge.settle).mockImplementationOnce(() => {
+      // The real bridge marks the rule fixed inside settle(), before the controller reads bridge.fixed.
+      h.control.fixed.push("ruleId" in step ? step.ruleId : "TL-MAC-002");
+      h.control.done = h.plan.steps.map((s) => s.id);
+      return { step, outcome: "fixed", state: { kind: "done", line: "Done.", rows: [] } };
+    });
+    h.holder.scan = { ...h.holder.scan };
+    h.hook.rerender();
+    await waitFor(() => expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "end", headline: END.allDone }));
+    expect(h.holder.brief).toHaveBeenCalledTimes(1);
+    expect((h.holder.brief.mock.calls[0] as [string, { fixedRuleIds: string[] }])[1].fixedRuleIds).toHaveLength(1);
+  });
+
+  it("no end brief is asked for when nothing was fixed", () => {
+    const h = harness();
+    const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
+    h.control.done = h.plan.steps.map((s) => s.id);
+    act(() => h.hook.result.current.controller.link(live.id));
+    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "end" });
+    expect(h.holder.brief).not.toHaveBeenCalled();
+  });
+
+  it("a chat turn runs through scan.withPersonRequest, so a running brief is stopped first", async () => {
+    const h = harness();
+    act(() => h.hook.result.current.controller.send("Why does the disk matter?"));
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    expect(h.holder.withPersonRequest).toHaveBeenCalledTimes(1);
+    expect(h.explainer.calls).toHaveLength(1);
   });
 });

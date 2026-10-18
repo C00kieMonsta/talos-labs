@@ -272,5 +272,42 @@
         }
       }
     }
+  },
+  "checkup": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "summary",
+      "stepLines"
+    ],
+    "properties": {
+      "summary": {
+        "type": "string",
+        "maxLength": 600
+      },
+      "stepLines": {
+        "type": "array",
+        "maxItems": 10,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ruleId",
+            "line"
+          ],
+          "properties": {
+            "ruleId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            },
+            "line": {
+              "type": "string",
+              "maxLength": 160
+            }
+          }
+        }
+      }
+    }
   }
 }

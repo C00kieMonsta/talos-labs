@@ -1,12 +1,13 @@
 import type { AllowedInput, ChatEventInput, ChatInput, ChatPlanInput, ChatWatchInput } from "../chat/input";
 import type { RuleCatalog } from "../domain/rule";
-import type { AskInput, ExplainInput, ExplainerContext, PrioritiseInput, Turn } from "../ports/explainer-port";
+import type { AskInput, CheckupInput, CheckupPrevious, ExplainInput, ExplainerContext, PrioritiseInput, Turn } from "../ports/explainer-port";
+import type { DayInput } from "../daily/types";
 import type { WatchContext } from "../ports/watch-port";
 import { WATCH_LIMITS } from "../ports/watch-port";
 import { MACOS_CATALOG } from "../rules/macos/index";
 import { clampChatHistory, clampChatQuestion, clampHistory, clampQuestion } from "./limits";
-import { ANSWER_JSON_SCHEMA, CHAT_JSON_SCHEMA, EXPLANATION_JSON_SCHEMA, PRIORITISATION_JSON_SCHEMA, WATCH_JSON_SCHEMA } from "./schemas";
-import { buildSystemPrompt } from "./system-prompt";
+import { ANSWER_JSON_SCHEMA, CHAT_JSON_SCHEMA, CHECKUP_JSON_SCHEMA, EXPLANATION_JSON_SCHEMA, PRIORITISATION_JSON_SCHEMA, WATCH_JSON_SCHEMA } from "./schemas";
+import { CHECKUP_SENTENCES, buildExplainerSystemPrompt, buildSystemPrompt } from "./system-prompt";
 
 /**
  * Request bodies for the remote providers (ChatGPT over the Responses API, Claude through
@@ -14,7 +15,7 @@ import { buildSystemPrompt } from "./system-prompt";
  * Dependency-free: the desktop adapters only add the transport.
  */
 
-export type RemoteTask = "explain" | "prioritise" | "ask" | "watch" | "chat";
+export type RemoteTask = "explain" | "prioritise" | "ask" | "watch" | "chat" | "checkup";
 
 export interface RemoteTurn {
   readonly role: "user" | "assistant";
@@ -30,6 +31,12 @@ interface TaskEnvelope {
   readonly allowed?: AllowedInput;
   readonly events?: readonly ChatEventInput[];
   readonly watch?: ChatWatchInput;
+  readonly moment?: CheckupInput["moment"];
+  readonly stepRuleIds?: readonly string[];
+  readonly fixedRuleIds?: readonly string[];
+  readonly nextRuleId?: string | null;
+  readonly previous?: CheckupPrevious | null;
+  readonly day?: DayInput;
 }
 
 function envelope(e: TaskEnvelope): string {
@@ -90,6 +97,21 @@ export function watchTurns(context: WatchContext): readonly RemoteTurn[] {
   return [{ role: "user", content: envelope({ task: "watch", context }) }];
 }
 
+/** One user turn: { task: "checkup", moment, context, stepRuleIds, fixedRuleIds, nextRuleId, previous, day? }; day only on the daily moment. */
+export function checkupTurns(input: CheckupInput): readonly RemoteTurn[] {
+  const e: TaskEnvelope = {
+    task: "checkup",
+    moment: input.moment,
+    context: input.context,
+    stepRuleIds: input.stepRuleIds,
+    fixedRuleIds: input.fixedRuleIds,
+    nextRuleId: input.nextRuleId,
+    previous: input.previous,
+    ...(input.moment === "daily" && input.day !== undefined ? { day: input.day } : {}),
+  };
+  return [{ role: "user", content: envelope(e) }];
+}
+
 /** The one block the watch task adds to the frozen system prompt. */
 export const WATCH_INSTRUCTIONS_BLOCK = "You rate, and choose probes and actions by id. You cannot run anything. The ids are the only vocabulary.";
 
@@ -124,6 +146,14 @@ export function plainNamesBlock(catalog: RuleCatalog = MACOS_CATALOG): string {
 /** The frozen system prompt plus the chat block and the plain names; the chat task's instructions only. */
 export function buildChatInstructions(catalog: RuleCatalog = MACOS_CATALOG): string {
   return `${buildSystemPrompt(catalog)}\n\n${CHAT_INSTRUCTIONS_BLOCK}\n\n${plainNamesBlock(catalog)}`;
+}
+
+/** The checkup task's block: CHECKUP_SENTENCES joined. */
+export const CHECKUP_INSTRUCTIONS_BLOCK = CHECKUP_SENTENCES.join(" ");
+
+/** The frozen prompt plus the accepted block, the checkup block and the plain names; buildSystemPrompt stays byte-identical. */
+export function buildCheckupInstructions(catalog: RuleCatalog = MACOS_CATALOG): string {
+  return `${buildExplainerSystemPrompt(catalog)}\n\n${CHECKUP_INSTRUCTIONS_BLOCK}\n\n${plainNamesBlock(catalog)}`;
 }
 
 /** The whole conversation as one JSON document, written to Claude Code's stdin. */
@@ -172,6 +202,7 @@ const SCHEMAS: Readonly<Record<RemoteTask, Record<string, unknown>>> = {
   ask: ANSWER_JSON_SCHEMA,
   watch: WATCH_JSON_SCHEMA,
   chat: CHAT_JSON_SCHEMA,
+  checkup: CHECKUP_JSON_SCHEMA,
 };
 
 export interface ResponsesRequest {

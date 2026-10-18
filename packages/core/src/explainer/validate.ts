@@ -2,9 +2,13 @@ import type { RuleId } from "../domain/finding";
 import type { ScanReport } from "../domain/report";
 import type { SignalId } from "../ports/watch-port";
 import {
+  CHECKUP_LIMITS,
   EXPLAINER_LIMITS,
   SAFE_STRING_PATTERN,
   type Answer,
+  type Checkup,
+  type CheckupInput,
+  type CheckupStepLine,
   type Explanation,
   type ExplainerResult,
   type Prioritisation,
@@ -13,7 +17,8 @@ import { ALLOWED_LIST_FOR, type Allowed } from "../chat/allowed";
 import type { ChatResult } from "../chat/input";
 import { INTENT_KINDS, INTENT_KINDS_WITHOUT_RULE, REMIND_WHENS, type ChatIntent, type IntentKind, type RemindWhen } from "../chat/intents";
 import { CHAT_LIMITS } from "./limits";
-import { claimsAction, claimsAppIdentity } from "./prose";
+import { claimsAction, claimsAppIdentity, containsDayNumbers, containsMachineText, containsReassurance } from "./prose";
+import { hasBannedGuidedWord } from "../guided/words";
 
 const REJECTED: ExplainerResult<never> = { ok: false, reason: "rejected_output" };
 
@@ -293,4 +298,62 @@ function readInvestigate(entry: Record<string, unknown>, known: ReadonlySet<stri
     return { kind: "investigate", ruleId: ruleId as RuleId, signalId: null, when: null };
   }
   return null;
+}
+
+/** What re-validation needs: the moment and the ids a line may name. A stored brief passes the same shape. */
+export type CheckupValidationInput = Pick<CheckupInput, "moment" | "stepRuleIds">;
+
+/** A second sentence: a terminal stop, a space, then a letter. */
+const SECOND_SENTENCE_IN_LINE = /[.!?]\s+[A-Za-z]/;
+const ENDS_WITH_STOP = /[.!?]$/;
+
+/** The prose rules every checkup string must pass: no commands, no machine text, never as the app, never a claimed change. */
+function checkupProseRejected(text: string): boolean {
+  return containsCommandText(text) || containsMachineText(text) || claimsAppIdentity(text) || claimsAction(text);
+}
+
+/** The summary, or null when dropped; it shares the guided banned-word list with the lines, and the daily moment also refuses numbers, days and reassurance. */
+function readCheckupSummary(value: unknown, moment: CheckupInput["moment"]): string | null {
+  if (typeof value !== "string") return null;
+  const summary = value.trim();
+  if (summary.length === 0 || summary.length > CHECKUP_LIMITS.maxSummaryChars || checkupProseRejected(summary) || hasBannedGuidedWord(summary)) return null;
+  if (moment === "daily" && (containsDayNumbers(summary) || containsReassurance(summary))) return null;
+  return summary;
+}
+
+/** One step line, or null when dropped: an id outside stepRuleIds, a duplicate, an empty, long, two-sentence, banned-word or prose-failing line. */
+function readCheckupStepLine(entry: unknown, allowed: ReadonlySet<string>, seen: Set<string>): CheckupStepLine | null {
+  if (!isRecord(entry)) return null;
+  const ruleId = entry["ruleId"];
+  if (typeof ruleId !== "string" || !allowed.has(ruleId) || seen.has(ruleId)) return null;
+  const raw = entry["line"];
+  if (typeof raw !== "string") return null;
+  const line = raw.trim();
+  if (line.length === 0 || line.length > CHECKUP_LIMITS.maxStepLineChars) return null;
+  if (!ENDS_WITH_STOP.test(line) || SECOND_SENTENCE_IN_LINE.test(line)) return null;
+  if (checkupProseRejected(line) || hasBannedGuidedWord(line)) return null;
+  seen.add(ruleId);
+  return { ruleId: ruleId as RuleId, line };
+}
+
+/**
+ * DESIGN-AI-PRESENCE section 6 and DESIGN-DAILY section 4. A field is dropped, never the whole, except when
+ * the raw value is not an object or nothing survived. The summary and every line go through the guided banned-word list. stepLines is read on the plan moment only (step is its
+ * reserved twin); a missing list is empty. The report is unused beyond its shape: lines name stepRuleIds.
+ */
+export function validateCheckup(raw: unknown, _report: KnownRules, input: CheckupValidationInput): ExplainerResult<Checkup> {
+  if (!isRecord(raw)) return REJECTED;
+  const summary = readCheckupSummary(raw["summary"], input.moment);
+  const stepLines: CheckupStepLine[] = [];
+  if ((input.moment === "plan" || input.moment === "step") && Array.isArray(raw["stepLines"])) {
+    const allowed = new Set<string>(input.stepRuleIds);
+    const seen = new Set<string>();
+    for (const entry of raw["stepLines"] as readonly unknown[]) {
+      if (stepLines.length >= CHECKUP_LIMITS.maxStepLines) break;
+      const line = readCheckupStepLine(entry, allowed, seen);
+      if (line !== null) stepLines.push(line);
+    }
+  }
+  if (summary === null && stepLines.length === 0) return REJECTED;
+  return { ok: true, value: { summary, stepLines } };
 }

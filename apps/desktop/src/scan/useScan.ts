@@ -1,7 +1,11 @@
 import { useCallback, useReducer, useRef, useState } from "react";
 import type { Dispatch, MutableRefObject } from "react";
 import type {
+  AiAvailability,
+  Checkup,
+  CheckupInput,
   ExplainerContext,
+  ExplainerFailure,
   ExplainerPort,
   ExplainerResult,
   Explanation,
@@ -12,9 +16,14 @@ import type {
   SectionKey,
   SystemState,
 } from "@talos/core";
+import { localDayKey, validateCheckup } from "@talos/core";
 import type { Adapters } from "../adapters";
-import { initialScanState, lastReport, reduce, replaceSection, survivingExplanations } from "./machine";
-import type { ExplainCache, ScanAction, ScanError, ScanState } from "./machine";
+import type { BriefStore, StoredBrief } from "../adapters/brief-store";
+import { dailyNow } from "../daily/clock";
+import { runCheckup } from "./checkup";
+import { briefCallAllowed, initialScanState, lastReport, reduce, replaceSection, survivingExplanations } from "./machine";
+import type { BriefMoment, BriefProvider, ExplainCache, ScanAction, ScanError, ScanState } from "./machine";
+import type { AiController } from "./useAiAvailability";
 import { useFixActions } from "./useFix";
 import type { WatchSpec } from "./useFix";
 
@@ -32,7 +41,18 @@ export interface ScanDeps {
   engine(state: SystemState): ScanReport;
   createExplainer(): Promise<ExplainerPort>;
   toContext(report: ScanReport): ExplainerContext;
+  /** last-brief.json: the plan reading and the day's paragraph (DESIGN-AI-PRESENCE section 3). */
+  readonly briefs: BriefStore;
+  /** The availability gate a brief waits on, and where a provider failure is reported. */
+  readonly ai: Pick<AiController, "report" | "probe" | "availability">;
+  /** The chosen provider while the AI switch is on; null with AI off. */
+  provider(): BriefProvider | null;
 }
+
+/** The failures that changed the provider's state; the AI controller hears them without a probe. */
+const STATE_FAILURES: readonly ExplainerFailure[] = ["needs_sign_in", "limit_reached", "provider_unavailable"];
+/** A daily failure for these reasons is the landing's, not the day's: the file keeps no null for it. */
+const DAILY_RETRY_REASONS: readonly ExplainerFailure[] = ["cancelled", "busy"];
 
 export interface FixActions {
   previewFix(ruleId: RuleId, choice: FixChoice): Promise<void>;
@@ -72,6 +92,21 @@ export interface ScanController extends FixActions {
   prioritise(): Promise<void>;
   /** Stops the in-flight explain or prioritise. Never lands in failed. */
   stopExplain(): void;
+  /**
+   * Reads last-brief.json once per landed plan: the plan slot is re-validated and served when its key and provider
+   * match, the daily slot when its day is today. landed() calls it before the plan brief, whatever the plan holds.
+   */
+  loadBriefs(planKey: string, stepRuleIds: readonly RuleId[]): Promise<void>;
+  /**
+   * One app-started checkup call (DESIGN-AI-PRESENCE section 3). Refused silently when the scan is not ready,
+   * the slot already holds this key, another brief writes, a person request runs, AI is off or not available,
+   * or the cap is reached. Never retried.
+   */
+  brief(moment: BriefMoment, input: CheckupInput, key: string): Promise<void>;
+  /** The person's request wins: a running brief is aborted and awaited, then `run` starts; no brief starts meanwhile. */
+  withPersonRequest<T>(run: () => Promise<T>): Promise<T>;
+  /** AI off, a provider change, Disconnect, Reset: the slots go and a running brief is stopped. */
+  clearBriefs(): void;
 }
 
 /** What the fix and watch actions share with the scan hook. */
@@ -144,6 +179,12 @@ export function useScan(deps: ScanDeps): ScanController {
   const cacheRef = useRef<ExplainCache>(EMPTY_CACHE);
   const generation = useRef(0);
   const [notice, setNotice] = useState<string | null>(null);
+  // The brief in flight, the file read for this landed plan, what the file holds, and the person requests running.
+  const briefRunRef = useRef<{ controller: AbortController; promise: Promise<void> } | null>(null);
+  const briefLoadRef = useRef<{ report: ScanReport; promise: Promise<void> } | null>(null);
+  const storedRef = useRef<StoredBrief | null>(null);
+  const personBusyRef = useRef(0);
+  const probeRef = useRef<Promise<AiAvailability> | null>(null);
 
   const dismissNotice = useCallback(() => setNotice(null), []);
   const dismissFailure = useCallback(() => dispatch({ type: "failure_dismissed" }), [dispatch]);
@@ -265,6 +306,20 @@ export function useScan(deps: ScanDeps): ScanController {
     explainAbortRef.current?.abort();
   }, []);
 
+  const withPersonRequest = useCallback(async <T,>(run: () => Promise<T>): Promise<T> => {
+    const running = briefRunRef.current;
+    if (running !== null) {
+      running.controller.abort();
+      await running.promise;
+    }
+    personBusyRef.current += 1;
+    try {
+      return await run();
+    } finally {
+      personBusyRef.current -= 1;
+    }
+  }, []);
+
   /** Runs one explainer call against the held report and settles the explain state. */
   const runExplain = useCallback(
     async <T,>(
@@ -279,7 +334,7 @@ export function useScan(deps: ScanDeps): ScanController {
         const controller = new AbortController();
         explainAbortRef.current = controller;
         try {
-          return await call(await deps.createExplainer(), controller.signal, () => undefined);
+          return await withPersonRequest(async () => call(await deps.createExplainer(), controller.signal, () => undefined));
         } catch {
           return { ok: false, reason: "unknown" };
         } finally {
@@ -296,7 +351,7 @@ export function useScan(deps: ScanDeps): ScanController {
       };
       let result: ExplainerResult<T>;
       try {
-        result = await call(await deps.createExplainer(), controller.signal, onPartial);
+        result = await withPersonRequest(async () => call(await deps.createExplainer(), controller.signal, onPartial));
       } catch {
         result = { ok: false, reason: "unknown" };
       } finally {
@@ -316,7 +371,7 @@ export function useScan(deps: ScanDeps): ScanController {
       }
       return result;
     },
-    [deps, dispatch],
+    [deps, dispatch, withPersonRequest],
   );
 
   const explain = useCallback(
@@ -353,6 +408,136 @@ export function useScan(deps: ScanDeps): ScanController {
     );
   }, [deps, runExplain]);
 
+  /** Writes the file with one slot replaced; the other slot is what the last load or save held. */
+  const saveStored = useCallback(
+    async (patch: Partial<Pick<StoredBrief, "plan" | "daily">>) => {
+      const next: StoredBrief = { version: 1, plan: storedRef.current?.plan ?? null, daily: storedRef.current?.daily ?? null, ...patch };
+      storedRef.current = next;
+      try {
+        await deps.briefs.save(next);
+      } catch {
+        // The file is a convenience; the slot on screen stands.
+      }
+    },
+    [deps],
+  );
+
+  const loadBriefs = useCallback(
+    async (planKey: string, stepRuleIds: readonly RuleId[]) => {
+      const current = scanRef.current;
+      if (current.kind !== "ready") return;
+      // StrictMode runs landed() once, but a rebuild on the same report must not read the file twice.
+      if (briefLoadRef.current !== null && briefLoadRef.current.report === current.report) return briefLoadRef.current.promise;
+      const promise = (async () => {
+        let stored: StoredBrief | null = null;
+        try {
+          stored = await deps.briefs.load();
+        } catch {
+          stored = null;
+        }
+        storedRef.current = stored;
+        const after = scanRef.current;
+        if (stored === null || after.kind !== "ready" || after.report !== current.report) return;
+        const provider = deps.provider();
+        const plan = stored.plan;
+        if (plan !== null && plan.planKey === planKey && plan.provider === provider && after.brief.plan === null) {
+          // Re-validated on load, so an edited file is dropped, not shown.
+          const checked = validateCheckup({ summary: plan.summary ?? "", stepLines: plan.stepLines }, after.report, { moment: "plan", stepRuleIds });
+          if (checked.ok) dispatch({ type: "brief_ready", moment: "plan", key: planKey, value: checked.value, provider: plan.provider, fromFile: true });
+        }
+        const daily = stored.daily;
+        const dayKey = localDayKey(dailyNow());
+        if (daily !== null && daily.dayKey === dayKey && daily.provider === provider && after.brief.daily === null) {
+          const checked = daily.summary === null ? null : validateCheckup({ summary: daily.summary, stepLines: [] }, after.report, { moment: "daily", stepRuleIds: [] });
+          // A null summary is the day's failed call: the slot reads failed and no call follows today.
+          if (checked !== null && checked.ok) dispatch({ type: "brief_ready", moment: "daily", key: dayKey, value: checked.value, provider: daily.provider, fromFile: true });
+          else dispatch({ type: "brief_failed", moment: "daily", key: dayKey, reason: "rejected_output" });
+        }
+      })();
+      briefLoadRef.current = { report: current.report, promise };
+      return promise;
+    },
+    [deps, dispatch],
+  );
+
+  /** The hard refusals, checked before and after every await: a new landing, a slot with this key, a person's request, an explanation running, the cap. */
+  const briefRefused = (moment: BriefMoment, key: string, report: ScanReport): boolean => {
+    const current = scanRef.current;
+    if (current.kind !== "ready" || current.report !== report) return true;
+    const slot = current.brief[moment];
+    if (slot !== null && slot.key === key) return true;
+    if (personBusyRef.current > 0 || current.explain.kind === "running") return true;
+    return !briefCallAllowed(current.brief, moment);
+  };
+
+  const briefWriting = (): boolean => {
+    const current = scanRef.current;
+    return current.kind === "ready" && (current.brief.plan?.kind === "writing" || current.brief.end?.kind === "writing" || current.brief.daily?.kind === "writing");
+  };
+
+
+  const brief = useCallback(
+    async (moment: BriefMoment, input: CheckupInput, key: string) => {
+      const current = scanRef.current;
+      if (current.kind !== "ready") return;
+      const report = current.report;
+      if (briefRefused(moment, key, report)) return;
+      const provider = deps.provider();
+      if (provider === null) return;
+      // The file first: a slot it serves makes no call.
+      const load = briefLoadRef.current;
+      if (load !== null && load.report === report) await load.promise;
+      // The load has settled, so a store that cannot keep the file is known: no daily call for a slot that would be lost.
+      if (moment === "daily" && deps.briefs.persists === false) return;
+      // An app brief in flight: this one queues behind it, one rule for the end and the daily call; no await when nothing runs.
+      for (let run = briefRunRef.current; run !== null; run = briefRunRef.current) await run.promise;
+      if (briefRefused(moment, key, report) || briefWriting()) return;
+      // The gate is asynchronous: on a cold launch nothing has probed yet, and two briefs share the one probe.
+      const state = deps.ai.availability ?? (await (probeRef.current ??= deps.ai.probe().finally(() => {
+        probeRef.current = null;
+      })));
+      for (let run = briefRunRef.current; run !== null; run = briefRunRef.current) await run.promise;
+      if (state !== "available" || briefRefused(moment, key, report) || briefWriting() || deps.provider() !== provider) return;
+      const controller = new AbortController();
+      dispatch({ type: "brief_started", moment, key, provider });
+      const call = (async (): Promise<ExplainerResult<Checkup>> => {
+        try {
+          return await runCheckup(await deps.createExplainer(), input, { signal: controller.signal, onPartial: () => undefined });
+        } catch {
+          return { ok: false, reason: "unknown" };
+        }
+      })();
+      const promise = call.then(() => undefined);
+      briefRunRef.current = { controller, promise };
+      let result = await call;
+      if (briefRunRef.current?.promise === promise) briefRunRef.current = null;
+      // A new landing or a stale key: the result is discarded.
+      const after = scanRef.current;
+      if (after.kind !== "ready") return;
+      const slot = after.brief[moment];
+      if (slot === null || slot.key !== key || slot.kind !== "writing") return;
+      if (controller.signal.aborted) result = { ok: false, reason: "cancelled" };
+      if (result.ok) {
+        dispatch({ type: "brief_ready", moment, key, value: result.value, provider, fromFile: false });
+        const writtenAt = new Date().toISOString();
+        if (moment === "plan") void saveStored({ plan: { planKey: key, provider, summary: result.value.summary, stepLines: result.value.stepLines, writtenAt } });
+        if (moment === "daily") void saveStored({ daily: { dayKey: key, provider, summary: result.value.summary, writtenAt } });
+        return;
+      }
+      dispatch({ type: "brief_failed", moment, key, reason: result.reason });
+      if (STATE_FAILURES.includes(result.reason)) deps.ai.report({ state: result.reason as AiAvailability, until: null });
+      // A failed day is written as null so a relaunch does not ask again; a cancelled or busy landing is not the day's.
+      if (moment === "daily" && !DAILY_RETRY_REASONS.includes(result.reason)) void saveStored({ daily: { dayKey: key, provider, summary: null, writtenAt: new Date().toISOString() } });
+    },
+    [deps, dispatch, saveStored],
+  );
+
+  const clearBriefs = useCallback(() => {
+    briefRunRef.current?.controller.abort();
+    storedRef.current = null;
+    dispatch({ type: "brief_cleared" });
+  }, [dispatch]);
+
   const fixActions = useFixActions({ deps, dispatch, scanRef, cacheRef, generation, setNotice, saveLast });
 
   return {
@@ -370,6 +555,10 @@ export function useScan(deps: ScanDeps): ScanController {
     explain,
     prioritise,
     stopExplain,
+    loadBriefs,
+    brief,
+    withPersonRequest,
+    clearBriefs,
     ...fixActions,
   };
 }

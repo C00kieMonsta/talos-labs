@@ -6,6 +6,7 @@ import { DEV_MACHINE } from "@talos/core";
 import { AppContext } from "../../app/context";
 import { fakeAdapters, fakeContextValue, fakeFinding, fakePlan, fakeReport } from "../../app/testing";
 import type { ScanState } from "../../scan/machine";
+import { EMPTY_BRIEF } from "../../scan/machine";
 import { STATUS } from "../copy";
 import type { GuidedController, StepState } from "../state";
 import { FixStep } from "./FixStep";
@@ -38,7 +39,7 @@ function controller(state: StepState): GuidedController {
 
 function renderWorking(fixing: Extract<ScanState, { kind: "ready" }>["fixing"], label: string) {
   const report = fakeReport([fakeFinding({ ruleId: "TL-MAC-002", status: "fail" })]);
-  const scanState: ScanState = { kind: "ready", report, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing, watching: null };
+  const scanState: ScanState = { kind: "ready", report, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing, watching: null, brief: EMPTY_BRIEF };
   const value = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: GATE, scanState });
   const state: StepState = { kind: "working", label };
   return render(createElement(AppContext.Provider, { value }, createElement(FixStep, { step: STEP, state, controller: controller(state), notice: null })));

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DEV_MACHINE, MACOS_CATALOG, evaluate } from "@talos/core";
 import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY, loadSettings } from "../settings";
 import { DEFAULT_DAILY_DEMO } from "../adapters/demo-daily";
-import { bootDemo, CHAT_DIVIDER_AGO_MS, DEFAULT_CHAT_DEMO, DEFAULT_WATCH_DEMO, DEMO_CONTINUE_KEY, DEMO_GUIDED_MEMORY_KEY, DEMO_REMIND_RULE, DEMO_WATCH_MEMORY_KEY, parseDailyDemoQuery, parseDemoQuery, parseWatchDemoQuery, previousReportFor, seedSettings, withDemoReminder } from "./demo-boot";
+import { bootDemo, parseBriefDemoQuery, CHAT_DIVIDER_AGO_MS, DEFAULT_CHAT_DEMO, DEFAULT_WATCH_DEMO, DEMO_CONTINUE_KEY, DEMO_GUIDED_MEMORY_KEY, DEMO_REMIND_RULE, DEMO_WATCH_MEMORY_KEY, parseDailyDemoQuery, parseDemoQuery, parseWatchDemoQuery, previousReportFor, seedSettings, withDemoReminder } from "./demo-boot";
 
 afterEach(() => {
   localStorage.clear();
@@ -329,6 +329,11 @@ describe("parseDemoQuery agent params", () => {
     expect(parseDemoQuery("?remind=due&writeup=1").chatDemo).toEqual({ ...DEFAULT_CHAT_DEMO, remindDue: true, writeUp: true });
     expect(parseDemoQuery("?remind=later").chatDemo.remindDue).toBe(false);
     for (const reply of ["remind", "writeup", "whatif", "investigate"]) expect(parseDemoQuery(`?chat_reply=${reply}`).options.chat).toEqual({ reply });
+    // Chat side: writeup_save scripts the save panel; absent leaves the key off.
+    expect(parseDemoQuery("?writeup_save=cancelled").options.writeUpSave).toBe("cancelled");
+    expect(parseDemoQuery("?writeup_save=saved").options.writeUpSave).toBe("saved");
+    expect("writeUpSave" in parseDemoQuery("?writeup_save=later").options).toBe(false);
+    expect("writeUpSave" in parseDemoQuery("").options).toBe(false);
   });
 
   it("remind=due patches the stored memory with the reminder and its snooze at yesterday 09:00, keeping the rest", () => {
@@ -368,5 +373,19 @@ describe("parseDailyDemoQuery", () => {
     delete window.__talosDemoToday;
     bootDemo("?reset=1", localStorage);
     expect(window.__talosDemoToday).toBeUndefined();
+  });
+});
+
+/* AI presence region: the checkup task's demo params (DESIGN-AI-PRESENCE "As built", DESIGN-DAILY section 5). */
+describe("parseBriefDemoQuery", () => {
+  it("reads brief= (default none, so nothing is given), daily_reading=1 and daily_fail=, and ignores unknown values", () => {
+    expect(parseBriefDemoQuery(new URLSearchParams(""))).toEqual({ brief: null, dailyReading: false });
+    expect(parseBriefDemoQuery(new URLSearchParams("brief=canned"))).toEqual({ brief: { mode: "canned" }, dailyReading: false });
+    expect(parseBriefDemoQuery(new URLSearchParams("brief=slow&daily_fail=limit_reached&daily_reading=1"))).toEqual({ brief: { mode: "slow", dailyFail: "limit_reached" }, dailyReading: true });
+    expect(parseBriefDemoQuery(new URLSearchParams("brief=fast&daily_fail=nope"))).toEqual({ brief: null, dailyReading: false });
+    expect(parseDemoQuery("?brief=rejected").options.brief).toEqual({ mode: "rejected" });
+    expect(parseDemoQuery("?daily_reading=1").options.dailyReading).toBe(true);
+    expect(parseDemoQuery("").options).not.toHaveProperty("brief");
+    expect(parseDemoQuery("").options).not.toHaveProperty("dailyReading");
   });
 });

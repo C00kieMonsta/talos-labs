@@ -10,6 +10,9 @@ import { DAILY } from "../guided/copy";
 import { FishyContext, INERT_FISHY } from "../guided/fishy/controller";
 import { INERT_WATCH, WatchControllerContext } from "../watch/watch-controller";
 import { WeekRoute, WeekScreen } from "./WeekScreen";
+import { AI_BADGES } from "../app/labels";
+import { EMPTY_BRIEF } from "../scan/machine";
+import type { BriefSlot } from "../scan/machine";
 
 afterEach(() => {
   cleanup();
@@ -99,5 +102,42 @@ describe("WeekScreen", () => {
     cleanup();
     const routed = renderWeek({ route: true });
     await waitFor(() => expect(routed.container.querySelector(".daily-card")).not.toBeNull());
+  });
+});
+
+/* AI presence region (DESIGN-DAILY section 4): the paragraph under everything authored, only for today's key. */
+describe("WeekScreen: the day's paragraph", () => {
+  const SUMMARY = "The thing you fixed this week closes the door most attacks on a home network try first, and the disk is the one thing still open.";
+  function renderWithBrief(key: string | null) {
+    window.__talosDemoToday = TODAY;
+    const daily = fakeDailyPort({ load: vi.fn(async () => week()) });
+    const slot: BriefSlot | null = key === null ? null : { key, kind: "ready", value: { summary: SUMMARY, stepLines: [] }, provider: "chatgpt", reason: null, fromFile: true };
+    const base = fakeContextValue({ adapters: fakeAdapters({ daily }), license: { status: "none" }, gate: GATE, scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: { ...EMPTY_BRIEF, daily: slot } } });
+    const value: AppContextValue = { ...base, ai: { ...base.ai, availability: "available" } };
+    const watch = { ...INERT_WATCH, state: fakeWatchState() };
+    return render(createElement(StatefulProvider, { value }, createElement(WatchControllerContext.Provider, { value: watch }, createElement(FishyContext.Provider, { value: INERT_FISHY }, createElement(WeekScreen, { returnTo: { name: "overview" } })))));
+  }
+
+  it("draws the paragraph after the month chart with the badge when the slot holds today, never on the word line, and no link or primary", async () => {
+    const { container } = renderWithBrief(TODAY);
+    await waitFor(() => expect(container.querySelector(".daily-card .daily-model div.guided-model.daily-brief")).not.toBeNull());
+    const block = container.querySelector(".daily-model .guided-model") as HTMLElement;
+    expect(block.querySelector(".model-text p")?.textContent).toBe(SUMMARY);
+    expect(block.querySelector("p.chat-badge")?.textContent).toBe(AI_BADGES.chatgpt);
+    const month = container.querySelector(".daily-month-label") as HTMLElement;
+    expect(month.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container.querySelector(".daily-word-line .guided-model")).toBeNull();
+    expect(container.querySelectorAll(".guided .button-primary").length).toBe(0);
+    expect(container.querySelectorAll(".guided .guided-link").length).toBe(0);
+  });
+
+  it("draws nothing for another day's key or with no slot", async () => {
+    const stale = renderWithBrief("2026-10-16");
+    await waitFor(() => expect(stale.container.querySelector(".daily-card")).not.toBeNull());
+    expect(stale.container.querySelector(".guided-model")).toBeNull();
+    cleanup();
+    const none = renderWithBrief(null);
+    await waitFor(() => expect(none.container.querySelector(".daily-card")).not.toBeNull());
+    expect(none.container.querySelector(".guided-model")).toBeNull();
   });
 });

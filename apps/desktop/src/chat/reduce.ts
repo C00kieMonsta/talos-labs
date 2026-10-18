@@ -1,11 +1,11 @@
-import type { AiAvailability, ExplainerFailure, GuidedStep, ReportDiff, RuleId } from "@talos/core";
+import type { AiAvailability, DailyReading, ExplainerFailure, GuidedStep, ReportDiff, RuleId } from "@talos/core";
 import { AI_UNAVAILABLE_COPY, formatTime } from "../app/labels";
 import { ACTIVITY, CHAT, END, EXPLAIN, FISHY, PLAN, SHOW, WATCH_ON } from "../guided/copy";
 import { guidedFor, planText, ruleIdsOf, severityFor } from "../guided/plan";
 import { cardHeadline, seedForStep, watchCard } from "./cards";
 import { remoteOf, waitingKey } from "./providers";
 import { CHAT_ROUTE } from "./routes";
-import type { AppAnswer, CardSeed, ChatAction, ChatAppRow, ChatMessage, ChatState, WayOut } from "./state";
+import type { AppAnswer, CardSeed, ChatAction, ChatAppRow, ChatMessage, ChatState, RoundRefusal, WayOut } from "./state";
 import { sameChecklist, syncWalk } from "./walk";
 
 /** The pure reducer of docs/DESIGN-CHAT-UI.md section 4. An event that does not apply is ignored, never thrown. */
@@ -48,7 +48,7 @@ function demoteIdle(state: ChatState): ChatState {
 }
 
 function cardMessage(id: string, at: number, seed: CardSeed, live: boolean): Card {
-  return { id, kind: "card", at, cardId: id, card: seed.card, step: seed.step, item: seed.item, noticedAt: seed.noticedAt ?? null, state: "idle", live, outcome: null, result: null, rows: [], failure: null, writeUpText: seed.text ?? null, copiedAt: null };
+  return { id, kind: "card", at, cardId: id, card: seed.card, step: seed.step, item: seed.item, noticedAt: seed.noticedAt ?? null, state: "idle", live, outcome: null, result: null, rows: [], failure: null, writeUpText: seed.text ?? null, copiedAt: null, savedAt: null };
 }
 
 function rowMessage(id: string, at: number, seed: CardSeed): ChatMessage {
@@ -85,19 +85,20 @@ function lastPersonIndex(state: ChatState): number {
   return -1;
 }
 
-/** True when an open card already names the seed's rule, or a row for it already sits in the current exchange. */
+/** True when an open or failed card already names the seed's rule, or a row for it already sits in the current exchange. */
 function rowCovered(state: ChatState, seed: CardSeed): boolean {
   const rule = singleRule(seed);
   if (rule === null) return false;
   const since = lastPersonIndex(state);
-  return state.messages.some((m, i) => (m.kind === "card" && (m.state === "idle" || m.state === "working") && m.card.ruleIds.includes(rule)) || (m.kind === "row" && i > since && singleRule(m.seed) === rule));
+  return state.messages.some((m, i) => (m.kind === "card" && (m.state === "idle" || m.state === "working" || m.state === "failed") && m.card.ruleIds.includes(rule)) || (m.kind === "row" && i > since && singleRule(m.seed) === rule));
 }
 
-/** The rows of the current exchange that name the rule go, so the card landing for it is not also listed. */
-function dropExchangeRows(state: ChatState, rule: RuleId | null): ChatState {
-  if (rule === null) return state;
-  const since = lastPersonIndex(state);
-  return { ...state, messages: state.messages.filter((m, i) => !(m.kind === "row" && i > since && singleRule(m.seed) === rule)) };
+/** Rows naming exactly the landing seed's rules go, wherever they sit: the card now holds them. */
+function dropRowsFor(state: ChatState, seed: CardSeed): ChatState {
+  const ids = seed.card.ruleIds;
+  if (ids.length === 0) return state;
+  const same = (m: ChatMessage) => m.kind === "row" && m.seed.card.ruleIds.length === ids.length && m.seed.card.ruleIds.every((id) => ids.includes(id));
+  return { ...state, messages: state.messages.filter((m) => !same(m)) };
 }
 
 /** The first seed lands as the live card, the rest as rows; a row for a rule already open or already listed is skipped. Nothing lands while a card works. */
@@ -107,13 +108,14 @@ function landCards(state: ChatState, at: number, seeds: readonly CardSeed[]): Ch
     const liveCard = index === 0 && next.working === null;
     if (!liveCard && rowCovered(next, seed)) continue;
     const [id, s] = alloc(next);
-    next = liveCard ? demoteIdle(dropExchangeRows(s, singleRule(seed))) : s;
+    // demoteIdle runs first so a card for the same rule becomes a row and then goes with the other rows for it.
+    next = liveCard ? dropRowsFor(demoteIdle(s), seed) : s;
     next = liveCard ? { ...push(next, cardMessage(id, at, seed, true)), live: id } : push(next, rowMessage(id, at, seed));
   }
   return next;
 }
 
-function appMessage(id: string, at: number, answer: AppAnswer, since: ReportDiff | null = null): ChatMessage {
+function appMessage(id: string, at: number, answer: AppAnswer, since: ReportDiff | null = null, reading: DailyReading | null = null): ChatMessage {
   return {
     id,
     kind: "app",
@@ -124,11 +126,12 @@ function appMessage(id: string, at: number, answer: AppAnswer, since: ReportDiff
     rows: answer.rows ?? [],
     groups: answer.groups ?? [],
     since,
-    reading: null,
+    reading,
     sourceLine: answer.source ?? null,
     label: answer.label,
     lead: answer.lead ?? null,
     checklist: answer.checklist ?? null,
+    round: answer.round ?? null,
   };
 }
 
@@ -151,7 +154,8 @@ export function openingStep(undone: readonly GuidedStep[], reminders: readonly R
 
 function opened(state: ChatState, action: Extract<ChatAction, { type: "opened" }>): ChatState {
   const { at, plan, undone, diff, same, brief, provider } = action;
-  const base = { ...state, messages: [], stream: { kind: "idle" as const }, draft: state.draft, live: null, working: null, walking: false, lockShown: false, provider };
+  // A turn in flight is over with the old transcript, so a busy composer is ready again; a limit or sign-out line stands.
+  const base = { ...state, messages: [], stream: { kind: "idle" as const }, composer: state.composer.kind === "busy" ? { kind: "ready" as const } : state.composer, draft: state.draft, live: null, working: null, walking: false, lockShown: false, provider };
   const urgent = undone.some((s) => ruleIdsOf(s).some((id) => severityFor(id) === "critical"));
   const text = planText(plan, same);
   const rows = sinceRows(diff);
@@ -167,7 +171,7 @@ function opened(state: ChatState, action: Extract<ChatAction, { type: "opened" }
     label: "opening",
     lead: reminders.length === 0 ? null : reminders.map((id) => ACTIVITY.remind.due.replace("{headline}", guidedFor(id).headline)).join(" "),
   };
-  let next = push(s1, appMessage(id, at, answer, diff));
+  let next = push(s1, appMessage(id, at, answer, diff, action.reading));
   if (brief !== null) {
     const [bid, s2] = alloc(next);
     next = push(s2, { id: bid, kind: "model", at, turnId: "brief", text: brief.text, provider: brief.provider, streaming: false, stillWaiting: false, outsideScope: false });
@@ -179,6 +183,18 @@ function opened(state: ChatState, action: Extract<ChatAction, { type: "opened" }
     next = push(s3, { id: nid, kind: "notice", at, text: action.licensedMeta, wayOut: null });
   }
   return announce(next, answer.headline ?? "");
+}
+
+/** The line draws the kind, the word and the clause; a reading equal on those leaves the opening untouched. */
+function sameLine(a: DailyReading | null, b: DailyReading): boolean {
+  return a !== null && a.kind === b.kind && a.word === b.word && a.clause === b.clause;
+}
+
+/** The reading arrived or changed after the opening (the history loads after the mount): the opening's line follows it. */
+function readingChanged(state: ChatState, reading: DailyReading): ChatState {
+  const opening = state.messages.find((m) => m.kind === "app" && m.label === "opening");
+  if (opening === undefined || opening.kind !== "app" || sameLine(opening.reading, reading)) return state;
+  return patch(state, opening.id, (m) => (m.kind === "app" ? { ...m, reading } : m));
 }
 
 function lastPerson(state: ChatState): Person | null {
@@ -318,18 +334,30 @@ export function reduce(state: ChatState, action: ChatAction): ChatState {
   return syncWalkMessage(reduceAction(state, action));
 }
 
+/** The last index matching, or -1; ES2020 has no findLastIndex. */
+function lastIndex(messages: readonly ChatMessage[], test: (m: ChatMessage) => boolean): number {
+  for (let i = messages.length - 1; i >= 0; i -= 1) if (test(messages[i]!)) return i;
+  return -1;
+}
+
 function reduceAction(state: ChatState, action: ChatAction): ChatState {
   switch (action.type) {
     case "opened":
       return opened(state, action);
+    case "reading_changed":
+      return readingChanged(state, action.reading);
     case "step_appended":
     case "card_appended":
-      return landCards(state, action.at, [action.seed]);
+      // One card stands for a watch item: an idle card or row for it goes before the new one lands.
+      return landCards(withoutWatchFor(state, action.seed), action.at, [action.seed]);
     case "brief_ready": {
-      const index = state.messages.findIndex((m) => m.kind === "app" && m.label === "opening");
+      // The plan reading lands once; the end reading lands under the last end message, once per slot key, so a refreshed end keeps the earlier block.
+      const seen = state.messages.some((m) => m.kind === "model" && m.turnId === action.turnId && (action.turnId === "brief" || m.briefKey === action.key));
+      if (seen) return state;
+      const index = action.turnId === "brief" ? state.messages.findIndex((m) => m.kind === "app" && m.label === "opening") : lastIndex(state.messages, (m) => m.kind === "app" && m.label === "end");
       if (index === -1) return state;
       const [id, s1] = alloc(state);
-      const block: ChatMessage = { id, kind: "model", at: action.at, turnId: "brief", text: action.text, provider: action.provider, streaming: false, stillWaiting: false, outsideScope: false };
+      const block: ChatMessage = { id, kind: "model", at: action.at, turnId: action.turnId, text: action.text, provider: action.provider, streaming: false, stillWaiting: false, outsideScope: false, briefKey: action.key };
       return { ...s1, messages: [...s1.messages.slice(0, index + 1), block, ...s1.messages.slice(index + 1)] };
     }
     case "guard_refused":
@@ -381,8 +409,6 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
     }
     case "model_ready": {
       if (state.stream.kind === "idle" || state.stream.turnId !== action.turnId) return state;
-      // A blank reply never renders as an empty block: it is the dropped-reply line instead.
-      if (action.result.reply.trim().length === 0) return modelFailed(state, { type: "model_failed", at: action.at, turnId: action.turnId, reason: "rejected_output", until: null });
       let next = patch(state, modelId(state, action.turnId), (m) => (m.kind === "model" ? { ...m, text: action.result.reply, streaming: false, stillWaiting: false, outsideScope: action.result.outsideScope } : m));
       if (action.result.outsideScope) {
         const [oid, s] = alloc(next);
@@ -406,6 +432,13 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
       return modelFailed(state, action);
     case "stopped":
       return stopped(state, action.turnId);
+    case "left_mid_turn": {
+      // The screen left mid-turn: the same end as Stop, with a meta that does not pin the stop on the person.
+      const person = lastPerson(state);
+      const next = stopped(state, action.turnId);
+      if (next === state || person === null) return next;
+      return patch(next, person.id, (m) => (m.kind === "person" ? { ...m, detour: true } : m));
+    }
     case "card_started": {
       const card = state.messages.find((m) => m.kind === "card" && m.id === action.cardId);
       if (card === undefined || card.kind !== "card" || state.working !== null || (card.state !== "idle" && card.state !== "failed")) return state;
@@ -455,7 +488,7 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
     case "watch_returned": {
       if (!action.ran) return state;
       const [id, s1] = alloc(state);
-      return announce(push(s1, appMessage(id, action.at, { headline: null, body: FISHY.recover.body, label: "result" })), FISHY.recover.body);
+      return announce(push(s1, appMessage(id, action.at, { headline: null, body: FISHY.recover.body, label: "recover" })), FISHY.recover.body);
     }
     case "availability_changed":
       return availabilityChanged(state, action.state, action.until);
@@ -467,10 +500,58 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
       return { ...state, walking: false };
     case "card_copied":
       return patch(state, action.cardId, (m) => (m.kind === "card" ? { ...m, copiedAt: action.at } : m));
-
-    case "cleared":
-      return { ...state, messages: [], stream: { kind: "idle" }, composer: state.composer.kind === "busy" ? { kind: "ready" } : state.composer, live: null, working: null, walking: false, lockShown: false, calls: 0 };
+    /* AGENT part B, chat side (DESIGN-AGENT 2b, 2e, 2g). */
+    case "round_started": {
+      // The same ack answered twice draws one round message.
+      if (roundMessage(state, action.roundId) !== undefined) return state;
+      const [id, s1] = alloc(state);
+      const round = { roundId: action.roundId, signalId: action.signalId, ruleId: action.ruleId, waiting: action.waiting, state: null, refusal: null };
+      const next = push(s1, appMessage(id, action.at, { headline: ACTIVITY.chips.lookInto, body: null, label: "round", round }));
+      return announce(next, action.waiting ? ACTIVITY.investigate.wait : ACTIVITY.investigate.lead);
+    }
+    case "round_rated": {
+      const message = roundMessage(state, action.roundId);
+      if (message === undefined) return state;
+      let next = patch(state, message.id, (m) => (m.kind === "app" && m.round !== null ? { ...m, round: { ...m.round, waiting: false, state: action.line } } : m));
+      if (action.card !== null) next = landCards(withoutWatchFor(next, action.card), action.at, [action.card]);
+      return announce(next, action.line);
+    }
+    case "round_refused": {
+      const text = ACTIVITY.refuse[action.reason];
+      // The cap and the limit of a round on screen read inside it, above the state line; the rest are notices.
+      const message = action.roundId === null || action.reason === "watch_off" ? undefined : roundMessage(state, action.roundId);
+      if (message !== undefined) return announce(patch(state, message.id, (m) => (m.kind === "app" && m.round !== null ? { ...m, round: { ...m.round, refusal: text } } : m)), text);
+      const [id, s1] = alloc(state);
+      return announce(push(s1, { id, kind: "notice", at: action.at, text, wayOut: refusalWayOut(action.reason) }), text);
+    }
+    case "closer_set": {
+      const [id, s1] = alloc(state);
+      const rows: ChatAppRow[] = [{ key: "until", text: action.line, icon: "ok" }];
+      return announce(push(s1, appMessage(id, action.at, { headline: ACTIVITY.closer.headline, body: null, label: "closer", rows })), action.line);
+    }
+    case "card_saved":
+      return patch(state, action.cardId, (m) => (m.kind === "card" ? { ...m, savedAt: action.at } : m));
   }
+}
+
+/** The app message of a round on screen, by its roundId. */
+function roundMessage(state: ChatState, roundId: string): ChatMessage | undefined {
+  return state.messages.find((m) => m.kind === "app" && m.round?.roundId === roundId);
+}
+
+/** The one way out of a refusal (section 3): Settings when the watch is off, nothing otherwise. */
+function refusalWayOut(reason: RoundRefusal): WayOut {
+  return reason === "watch_off" ? { kind: "link", label: ACTIVITY.links.settings, route: { name: "settings" } } : null;
+}
+
+/** An idle watch card or row for the same item goes before the re-rated card lands, so one card stands for the item. */
+function withoutWatchFor(state: ChatState, seed: CardSeed): ChatState {
+  const signalId = seed.item?.signalId ?? null;
+  if (signalId === null) return state;
+  const sameItem = (m: ChatMessage) => (m.kind === "card" && m.state === "idle" && m.card.kind === "watch" && m.item?.signalId === signalId) || (m.kind === "row" && m.seed.card.kind === "watch" && m.seed.item?.signalId === signalId);
+  const messages = state.messages.filter((m) => !sameItem(m));
+  const live = state.live !== null && messages.some((m) => m.id === state.live) ? state.live : null;
+  return { ...state, messages, live };
 }
 
 function modelId(state: ChatState, turnId: string): string {

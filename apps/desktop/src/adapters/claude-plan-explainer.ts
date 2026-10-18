@@ -3,6 +3,7 @@ import {
   MACOS_CATALOG,
   PROVIDER_STATES,
   buildChatInstructions,
+  buildCheckupInstructions,
   buildExplainerSystemPrompt,
   claudePromptFor,
   explainerEligibleRuleIds,
@@ -21,6 +22,8 @@ import type {
   ExplainerPort,
   ChatCall,
   ChatResult,
+  Checkup,
+  CheckupInput,
   ExplainerResult,
   Explanation,
   PrioritiseInput,
@@ -32,7 +35,7 @@ import type {
 } from "@talos/core";
 import type { InvokeFn, ListenFn, StreamEvent } from "./apple-explainer";
 import { defaultListen, nextId, snapshotHasCommandText } from "./apple-explainer";
-import { acceptedIds, askTurns, chatPartialRejected, chatTurns, chatValidator, explainTurns, failure, prioritiseTurns, type ReportSource } from "./explainer-shared";
+import { acceptedIds, askTurns, chatPartialRejected, chatTurns, chatValidator, checkupTurns, checkupValidator, explainTurns, failure, prioritiseTurns, type ReportSource } from "./explainer-shared";
 
 export interface ClaudePlanExplainerOptions {
   readonly reportSource: ReportSource;
@@ -107,6 +110,8 @@ export class ClaudePlanExplainerAdapter implements ExplainerPort {
   private readonly instructions: string;
   /** The chat task's instructions: the frozen prompt, the chat block and the plain names. */
   private readonly chatInstructions: string;
+  /** The checkup task's instructions: the explainer prompt, the checkup block and the plain names. */
+  private readonly checkupInstructions: string;
   private readonly invoke: InvokeFn;
   private readonly listen: ListenFn;
   private readonly now: () => string;
@@ -118,6 +123,7 @@ export class ClaudePlanExplainerAdapter implements ExplainerPort {
     this.reportSource = options.reportSource;
     this.instructions = buildExplainerSystemPrompt(options.catalog ?? MACOS_CATALOG);
     this.chatInstructions = buildChatInstructions(options.catalog ?? MACOS_CATALOG);
+    this.checkupInstructions = buildCheckupInstructions(options.catalog ?? MACOS_CATALOG);
     this.invoke = options.invoke ?? ((cmd, args) => tauriInvoke<unknown>(cmd, args));
     this.listen = options.listen ?? defaultListen();
     this.now = options.now ?? (() => new Date().toISOString());
@@ -185,6 +191,11 @@ export class ClaudePlanExplainerAdapter implements ExplainerPort {
     return this.generate("chat", chatTurns(call.input), chatValidator(call), options, this.chatInstructions, "claude_chat_turn").finally(() => {
       if (!this.stopped) void this.warmChat();
     });
+  }
+
+  /** The checkup over claude_generate; Rust picks schemas::CHECKUP from the task. */
+  checkup(input: CheckupInput, options?: ExplainOptions<Checkup>): Promise<ExplainerResult<Checkup>> {
+    return this.generate("checkup", checkupTurns(input), checkupValidator(input), options, this.checkupInstructions);
   }
 
   /** Starts the chat session when none is alive, so the first turn pays no spawn. Rust refuses cheaply otherwise. */

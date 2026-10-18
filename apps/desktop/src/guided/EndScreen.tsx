@@ -1,14 +1,16 @@
 import { useEffect } from "react";
-import type { FishyKind, GuidedPlan, NextAction, RuleId } from "@talos/core";
-import { MACOS_CATALOG, nextAction } from "@talos/core";
+import type { CheckupInput, FishyKind, GuidedPlan, NextAction, RuleId } from "@talos/core";
+import { MACOS_CATALOG, nextAction, toExplainerContext } from "@talos/core";
 import { useApp } from "../app/context";
 import { watchActive } from "../app/gate";
 import { ICONS } from "../app/icons";
 import type { IconComponent } from "../app/icons";
 import { CountUp } from "../components/CountUp";
+import { GuidedModelBlock } from "../components/GuidedModelBlock";
 import { Icon } from "../components/Icon";
 import { CONNECT_POLL_MS, notConnectedFor, useConnect } from "../scan/ai-connect";
 import { lastReport } from "../scan/machine";
+import { useBrief } from "../scan/useBrief";
 import { useWatchController } from "../watch/watch-controller";
 import { useGuidedHero } from "./GuidedShell";
 import { StepFrame } from "./StepFrame";
@@ -128,7 +130,7 @@ export interface EndScreenProps {
 
 /** All done, partial with the grouped rows, nothing to do, or nothing read. The "Do this next" button is the one primary; "Check again" stays the link. */
 export function EndScreen({ plan, fixed, onCheckAgain, onNext, onConnect }: EndScreenProps) {
-  const { router, scan, ai, settings, gate } = useApp();
+  const { router, scan, ai, settings, gate, guidedMemory } = useApp();
   const connect = useConnect();
   const { ensureOffered } = connect;
   const watch = useWatchController();
@@ -198,12 +200,28 @@ export function EndScreen({ plan, fixed, onCheckAgain, onNext, onConnect }: EndS
     { id: "technical", label: END.technical, icon: ICONS.developer, rows: ruleRows(plan.technical) },
     { id: "unreadable", label: END.unreadable, icon: ICONS.question, rows: unreadable === null ? [] : [{ key: "unreadable", text: unreadable, onOpen: findings }] },
   ].filter((group) => group.rows.length > 0);
-  const summary = actNow !== null || next !== null || groups.length > 0 || showConnect;
+  /* AI presence region (DESIGN-AI-PRESENCE moment 3): the close, requested once per fixed list and shown under the card. */
+  const closable = fixed.length > 0 && (title === END.allDone || title === END.partial);
+  const planSlotKey = scan.scan.kind === "ready" ? (scan.scan.brief.plan?.key ?? plan.reportId) : plan.reportId;
+  const endKey = `${planSlotKey}|${fixed.join(",")}`;
+  const nextRuleId = next !== null && next.kind !== "unlock" ? next.ruleId : null;
+  const { brief: requestBrief } = scan;
+  const fixedKey = fixed.join(",");
+  useEffect(() => {
+    if (!closable || !aiEnabled || report === null) return;
+    const context = toExplainerContext(report, MACOS_CATALOG, settings.profile, Object.keys(guidedMemory.accepted) as RuleId[]);
+    const input: CheckupInput = { moment: "end", context, stepRuleIds: [], fixedRuleIds: fixedKey.length === 0 ? [] : (fixedKey.split(",") as RuleId[]), nextRuleId, previous: null };
+    void requestBrief("end", input, endKey);
+  }, [closable, aiEnabled, report, settings.profile, guidedMemory, fixedKey, nextRuleId, endKey, requestBrief]);
+  const endBrief = useBrief("end");
+  const endBlock = closable && endBrief.kind === "ready" && endBrief.key === endKey && endBrief.value.summary !== null ? <GuidedModelBlock className="guided-end-brief" text={endBrief.value.summary} provider={endBrief.provider} /> : null;
+  const summary = actNow !== null || next !== null || groups.length > 0 || showConnect || endBlock !== null;
   return (
     <StepFrame progress={null} title={title} body={body} mark={!nothing && actNow === null} className="guided-end" link={{ label: END.checkAgain, onClick: onCheckAgain }}>
       {summary && (
         <div className="guided-summary">
           {actNow !== null ? <ActNowCard kind={actNow.kind} onClick={() => fishy.open({ name: "guided" }, "noticed")} /> : next !== null && <NextCard next={next} onClick={next.kind === "details" ? finding(next.ruleId) : () => onNext(next)} />}
+          {endBlock}
           {groups.map((group) => (
             <EndGroup key={group.id} id={group.id} label={group.label} icon={group.icon} rows={group.rows} />
           ))}

@@ -5,6 +5,7 @@ import type { GuidedController, StepState } from "../state";
 import { stepProgress } from "../state";
 import { GuidedList } from "../GuidedList";
 import { StepFrame } from "../StepFrame";
+import { StepLine } from "../StepLine";
 import { BATCH, FIX, LATER_FLASH, STATUS, failureCopy } from "../copy";
 import { guidedFor } from "../plan";
 import { WhatWillRun } from "./WhatWillRun";
@@ -70,6 +71,7 @@ export function BatchStep({ step, state, controller, notice }: { step: BatchStep
           link={{ label: BATCH.later, onClick: controller.later }}
           explainRuleId={explain}
           notice={notice}
+          model={<StepLine ruleId={explain} />}
         >
           <GuidedList rows={headlines} />
         </StepFrame>

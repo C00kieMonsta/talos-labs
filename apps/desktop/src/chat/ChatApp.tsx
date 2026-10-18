@@ -1,5 +1,8 @@
+import type { ActivityEvent } from "@talos/core";
 import { SEVERITY_ICONS } from "../app/icons";
+import { ActivityList } from "../activity/ActivityList";
 import { Icon } from "../components/Icon";
+import { DailyLine, drawsDailyLine } from "../daily/DailyCard";
 import { GuidedList, RowIcon } from "../guided/GuidedList";
 import { ACTIVITY, PLAN, SINCE } from "../guided/copy";
 import type { ChatMessage, WalkChecklist } from "./state";
@@ -41,11 +44,17 @@ function WalkList({ checklist, onPromoteStep }: { checklist: WalkChecklist; onPr
   );
 }
 
-/** The app's own voice: headline, the urgent line, sentences, the since rows and the end groups. Authored copy only. */
-export function ChatApp({ message, headlineRef, onPromoteStep }: { message: App; headlineRef?: (el: HTMLHeadingElement | null) => void; onPromoteStep?: (stepId: string) => void }) {
-  const { headline, body, urgent, rows, groups, since, lead, checklist } = message;
+/**
+ * The app's own voice: the daily line, headline, the urgent line, sentences, the since rows and the end groups. Authored copy only.
+ * A round message (DESIGN-AGENT 2b) draws the lead, its probe rows from `activity` with the judge's `badge` on a grey line, then the state line.
+ */
+export function ChatApp({ message, headlineRef, onPromoteStep, activity = [], badge = null }: { message: App; headlineRef?: (el: HTMLHeadingElement | null) => void; onPromoteStep?: (stepId: string) => void; activity?: readonly ActivityEvent[]; badge?: string | null }) {
+  const { headline, body, urgent, rows, groups, since, reading, lead, checklist, round } = message;
+  // The wait line stands until the first row; the lead once a row is on screen or the round was rated.
+  const roundLead = round === null ? null : round.waiting && activity.length === 0 && round.state === null ? ACTIVITY.investigate.wait : ACTIVITY.investigate.lead;
   return (
     <div className="chat-app" data-label={message.label}>
+      {drawsDailyLine(reading) && <DailyLine reading={reading} />}
       {since !== null && rows.length > 0 && <p className="chat-meta">{SINCE.title}</p>}
       {since !== null && rows.length > 0 && <GuidedList rows={rows} />}
       {lead !== null && <p className="chat-app-lead">{lead}</p>}
@@ -61,6 +70,10 @@ export function ChatApp({ message, headlineRef, onPromoteStep }: { message: App;
         </p>
       )}
       {body !== null && <p className="chat-app-body">{body}</p>}
+      {roundLead !== null && <p className="chat-app-body chat-round-lead">{roundLead}</p>}
+      {round !== null && activity.length > 0 && <ActivityList rows={activity} listClass="chat-activity" badge={badge} />}
+      {round !== null && round.refusal !== null && <p className="chat-app-body chat-round-refusal">{round.refusal}</p>}
+      {round !== null && round.state !== null && <p className="chat-app-body chat-round-state">{round.state}</p>}
       {checklist !== null && <WalkList checklist={checklist} onPromoteStep={onPromoteStep} />}
       {since === null && rows.length > 0 && <GuidedList rows={rows} />}
       {groups.map((group) => (

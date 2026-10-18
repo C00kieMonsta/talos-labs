@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, WATCH_REPORT_ID, buildGuidedPlan, evaluate, nextAction } from "@talos/core";
 import type { LicenseState, WatchItem, WatchOpenScreen, WatchState } from "@talos/core";
 import type { FixingPhase, ScanState } from "../scan/machine";
+import { EMPTY_BRIEF } from "../scan/machine";
 import { buildGate } from "./gate";
 import { fakeAdapters, fakePlan, fakeWatchPort, fakeWatchState } from "./testing";
 import { DEFAULT_SETTINGS } from "../settings";
@@ -477,7 +478,7 @@ describe("App", () => {
 });
 
 describe("fixInFlight", () => {
-  const ready = (over: Partial<Extract<ScanState, { kind: "ready" }>> = {}): ScanState => ({ kind: "ready", report, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, ...over });
+  const ready = (over: Partial<Extract<ScanState, { kind: "ready" }>> = {}): ScanState => ({ kind: "ready", report, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF, ...over });
   const fixing = (phase: FixingPhase): Extract<ScanState, { kind: "ready" }>["fixing"] => ({ kind: "single", plan: fakePlan({ ruleId: "TL-MAC-002" }), phase, step: 0, of: 0, error: null, result: null });
 
   it("is true while a fix waits for the password, runs or rechecks, while a watcher waits, and during a recheck; false otherwise", async () => {

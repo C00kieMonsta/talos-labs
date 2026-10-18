@@ -3,6 +3,7 @@ import type { Os } from "../domain/system-state";
 import type { AbortSignalLike } from "./system-state-port";
 import type { Allowed } from "../chat/allowed";
 import type { ChatInput, ChatResult } from "../chat/input";
+import type { DayInput } from "../daily/types";
 
 /** chatgpt and claude_plan are the person's own subscriptions; claude is the Developer-mode API key. */
 export type ExplainerId = "apple" | "chatgpt" | "claude_plan" | "claude" | "ollama" | "none";
@@ -146,6 +147,53 @@ export interface Answer {
   readonly outsideScope: boolean;
 }
 
+export type CheckupMoment = "plan" | "step" | "end" | "daily";
+
+/** The diff and the previous score the plan moment carries; null on a first launch. */
+export interface CheckupPrevious {
+  readonly score: number | null;
+  readonly fixed: readonly RuleId[];
+  readonly appeared: readonly RuleId[];
+  readonly unreadable: readonly RuleId[];
+}
+
+/** The checkup task's input (docs/DESIGN-AI-PRESENCE.md section 6, DESIGN-DAILY section 4). */
+export interface CheckupInput {
+  readonly moment: CheckupMoment;
+  readonly context: ExplainerContext;
+  /** One id per batch, fix or show step in step order, at most 10; empty for end and daily. "step" is reserved and never sent in this build. */
+  readonly stepRuleIds: readonly RuleId[];
+  /** EndScreenProps.fixed for the end moment; empty otherwise. */
+  readonly fixedRuleIds: readonly RuleId[];
+  /** nextAction(plan, report).ruleId for the end moment, else null. */
+  readonly nextRuleId: RuleId | null;
+  readonly previous: CheckupPrevious | null;
+  /** The daily moment only: dayInputFor(doc). */
+  readonly day?: DayInput;
+}
+
+export interface CheckupStepLine {
+  readonly ruleId: RuleId;
+  readonly line: string;
+}
+
+/** The validated output; summary null when dropped, stepLines empty on every moment but plan. */
+export interface Checkup {
+  readonly summary: string | null;
+  readonly stepLines: readonly CheckupStepLine[];
+}
+
+export const CHECKUP_LIMITS = {
+  maxSummaryChars: 600,
+  maxStepLineChars: 160,
+  maxStepLines: 10,
+  maxStepRuleIds: 10,
+  /** The Swift guide on summary; the TS validator keeps 600. */
+  onDeviceSummaryChars: 300,
+  /** Request maxTokens on the remote providers; Rust's MAX_TOKENS covers On this Mac. */
+  maxOutputTokens: 600,
+} as const;
+
 /**
  * unavailable: the model cannot answer right now; the UI re-probes availability.
  * too_long: the request did not fit the on-device window even without explanations.
@@ -192,6 +240,8 @@ export interface ExplainerPort {
   ask(input: AskInput, options?: ExplainOptions<Answer>): Promise<ExplainerResult<Answer>>;
   /** Streams the whole reply so far through options.onPartial as { reply }; intents are read from the final value only. */
   chat(call: ChatCall, options?: ExplainOptions<ChatResult>): Promise<ExplainerResult<ChatResult>>;
+  /** The plan, end and daily readings; onPartial carries the snapshot so far and the UI ignores it. */
+  checkup(input: CheckupInput, options?: ExplainOptions<Checkup>): Promise<ExplainerResult<Checkup>>;
   /** Starts the resident chat process when the provider keeps one (Claude): at mount and when the provider is chosen. Never throws. */
   warm?(): Promise<void>;
   /** A new chat: the resident process and its transcript go, and the next one starts. Never throws. */

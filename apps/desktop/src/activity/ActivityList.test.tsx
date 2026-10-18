@@ -62,4 +62,24 @@ describe("ActivityList", () => {
     expect(container.querySelector(".activity-word")?.textContent).toBe("changed");
     expect(container.querySelector("[role='status']")?.textContent).toBe("The firewall, changed");
   });
+
+  /* AGENT part B, chat side: the grey reason line under a probe row (DESIGN-AGENT 2b). */
+  it("draws a probe row's modelLine as p.guided-model-line with the badge only when a badge is given, never in the label, the word or the announcer", () => {
+    const probe = event({ id: "p", kind: "probe", status: "done", probeId: "probe.persistence", outcome: "changed", modelLine: "A new start-up item is the one worth checking." });
+    const plain = render(createElement(ActivityList, { rows: [probe], listClass: "chat-activity", announce: true }));
+    expect(plain.container.querySelector(".guided-model-line")).toBeNull();
+    expect(plain.container.querySelector(".activity-label")?.textContent).toBe("Background programs");
+    expect(plain.container.querySelector(".activity-word")?.textContent).toBe("changed");
+    expect(plain.container.querySelector(".guided-activity-status")?.textContent).not.toContain("worth checking");
+    cleanup();
+    const badged = render(createElement(ActivityList, { rows: [probe, event({ id: "q", kind: "probe", status: "done", probeId: "probe.listeners", outcome: "same" })], listClass: "chat-activity", announce: true, badge: "ChatGPT, not verified" }));
+    const lines = badged.container.querySelectorAll("li.chat-activity-row p.guided-model-line");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.textContent).toBe("A new start-up item is the one worth checking. ChatGPT, not verified");
+    expect(lines[0]?.querySelector("span.guided-model-badge")?.textContent).toBe("ChatGPT, not verified");
+    expect(badged.container.querySelector(".activity-label")?.textContent).toBe("Background programs");
+    expect(badged.container.querySelector(".activity-word")?.textContent).toBe("changed");
+    expect(badged.container.querySelector(".guided-activity-status")?.textContent).not.toContain("worth checking");
+    expect(badged.container.querySelector("[aria-live]")).toBeNull();
+  });
 });

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, renderHook } from "@testing-library/react";
+import type { ActivityEvent, WatchActivityEvent } from "@talos/core";
 import { fakePlan } from "../app/testing";
 import type { FixingState } from "../scan/machine";
-import { useFixActivity } from "./useActivity";
+import { probeEvent, useFixActivity, useWatchActivity } from "./useActivity";
 
 afterEach(cleanup);
 
@@ -76,5 +77,49 @@ describe("useFixActivity", () => {
     const first = hook.result.current;
     hook.rerender({ cardId: "s1", fixing: single("waiting_for_password"), preparing: false });
     expect(hook.result.current).toEqual(first);
+  });
+});
+
+/* AGENT part B, chat side: the probe rows of an investigation round. */
+describe("useWatchActivity", () => {
+  const running: WatchActivityEvent = { roundId: "r1", probeId: "probe.persistence", status: "running", startedAt: "2026-10-18T10:00:00.000Z" };
+  const done: WatchActivityEvent = { ...running, status: "done", endedAt: "2026-10-18T10:00:02.000Z", outcome: "changed", reason: "A new start-up item is the one worth checking." };
+
+  function port() {
+    const listeners = new Set<(e: WatchActivityEvent) => void>();
+    return {
+      listeners,
+      onActivity: vi.fn((listener: (e: WatchActivityEvent) => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      }),
+      emit: (e: WatchActivityEvent) => listeners.forEach((l) => l(e)),
+    };
+  }
+
+  it("probeEvent maps a payload to one probe row: the round as cardId, round plus probe as id, reason as modelLine, endedAt null while running", () => {
+    expect(probeEvent(running)).toEqual({ id: "r1:probe.persistence", cardId: "r1", kind: "probe", status: "running", at: Date.parse(running.startedAt), endedAt: null, ruleId: null, count: null, step: null, of: null, probeId: "probe.persistence", sectionKey: null, outcome: null, modelLine: null });
+    expect(probeEvent(done)).toMatchObject({ id: "r1:probe.persistence", status: "done", endedAt: Date.parse("2026-10-18T10:00:02.000Z"), outcome: "changed", modelLine: done.reason });
+    expect(probeEvent({ ...done, reason: undefined })).toMatchObject({ modelLine: null });
+  });
+
+  it("subscribes once per port, hands accepted rounds' rows to onEvent with the payload, drops the rest, and unsubscribes on unmount", () => {
+    const p = port();
+    const onEvent = vi.fn<(event: ActivityEvent, payload: WatchActivityEvent) => void>();
+    const accept = vi.fn((roundId: string) => roundId === "r1");
+    const hook = renderHook(() => useWatchActivity(p, accept, onEvent));
+    expect(p.onActivity).toHaveBeenCalledTimes(1);
+    p.emit(running);
+    p.emit(done);
+    p.emit({ ...running, roundId: "r2" });
+    expect(onEvent).toHaveBeenCalledTimes(2);
+    expect(onEvent.mock.calls[0]?.[0]).toMatchObject({ id: "r1:probe.persistence", status: "running" });
+    expect(onEvent.mock.calls[1]?.[0]).toMatchObject({ id: "r1:probe.persistence", status: "done", modelLine: done.reason });
+    expect(onEvent.mock.calls[1]?.[1]).toBe(done);
+    expect(accept).toHaveBeenCalledWith("r2");
+    hook.rerender();
+    expect(p.onActivity).toHaveBeenCalledTimes(1);
+    hook.unmount();
+    expect(p.listeners.size).toBe(0);
   });
 });

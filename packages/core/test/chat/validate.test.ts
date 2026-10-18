@@ -171,13 +171,18 @@ describe("validateChat agent intents (DESIGN-AGENT section 6)", () => {
     expect(intentsOf([{ kind: "investigate", ruleId: null, signalId: null, when: null }])).toEqual([]);
   });
 
-  it("investigate and close_watch are dropped while the constant is false, whatever the ids", () => {
-    expect(WATCH_AGENT_PORTS_READY).toBe(false);
-    expect(LICENSED.allowed.kinds).not.toContain("investigate");
-    expect(intentsOf([{ kind: "investigate", ruleId: null, signalId: "sig.persistence_new", when: null }], LICENSED.allowed)).toEqual([]);
-    expect(intentsOf([{ kind: "investigate", ruleId: "TL-MAC-004", signalId: null, when: null }], LICENSED.allowed)).toEqual([]);
-    expect(intentsOf([{ kind: "close_watch", ruleId: null, signalId: null, when: null }], LICENSED.allowed)).toEqual([]);
-    expect(intentsOf([{ kind: "close_watch", ruleId: null, signalId: null, when: null }])).toEqual([{ kind: "close_watch", ruleId: null, ...N }]);
+  it("investigate and close_watch are kept with the constant on, dropped under portsReady false", () => {
+    expect(WATCH_AGENT_PORTS_READY).toBe(true);
+    expect(LICENSED.allowed.kinds).toContain("investigate");
+    expect(LICENSED.allowed.kinds).toContain("close_watch");
+    expect(intentsOf([{ kind: "investigate", ruleId: null, signalId: "sig.persistence_new", when: null }], LICENSED.allowed)).toEqual([{ kind: "investigate", ruleId: null, signalId: "sig.persistence_new", when: null }]);
+    expect(intentsOf([{ kind: "investigate", ruleId: "TL-MAC-004", signalId: null, when: null }], LICENSED.allowed)).toEqual([{ kind: "investigate", ruleId: "TL-MAC-004", ...N }]);
+    expect(intentsOf([{ kind: "close_watch", ruleId: null, signalId: null, when: null }], LICENSED.allowed)).toEqual([{ kind: "close_watch", ruleId: null, ...N }]);
+    const closed = allowedFor(DEV, true, false).allowed;
+    expect(closed.kinds).not.toContain("investigate");
+    expect(closed.kinds).not.toContain("close_watch");
+    expect(intentsOf([{ kind: "investigate", ruleId: null, signalId: "sig.persistence_new", when: null }], closed)).toEqual([]);
+    expect(intentsOf([{ kind: "close_watch", ruleId: null, signalId: null, when: null }], closed)).toEqual([]);
   });
 
   it("remind_rule needs when in the enum and a rule in allowed.remind", () => {

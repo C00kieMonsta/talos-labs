@@ -31,12 +31,16 @@ export {
   ANSWER_JSON_SCHEMA,
   WATCH_JSON_SCHEMA,
   CHAT_JSON_SCHEMA,
+  CHECKUP_JSON_SCHEMA,
   validateChat,
   validateChatAnswer,
+  validateCheckup,
   claimsAppIdentity,
   claimsAction,
   replyRejected,
   containsMachineText,
+  containsDayNumbers,
+  containsReassurance,
   CHAT_LIMITS,
   clampChatHistory,
   clampChatQuestion,
@@ -53,14 +57,19 @@ export {
   ON_DEVICE_LIMITS,
   ON_DEVICE_CHAT_LIMITS,
   ON_DEVICE_CHAT_SENTENCE,
+  ON_DEVICE_CHECKUP_SENTENCE,
   buildOnDeviceInstructions,
   buildOnDeviceChatInstructions,
+  buildOnDeviceCheckupInstructions,
   buildOnDevicePrompt,
   explainTurns,
   prioritiseTurns,
   askTurns,
   watchTurns,
   chatTurns,
+  checkupTurns,
+  CHECKUP_INSTRUCTIONS_BLOCK,
+  buildCheckupInstructions,
   WATCH_INSTRUCTIONS_BLOCK,
   buildWatchInstructions,
   CHAT_INSTRUCTIONS_BLOCK,
@@ -78,7 +87,7 @@ export {
   parseResponsesEvent,
   parseResponsesError,
 } from "./explainer/index";
-export type { KnownRules, ChatHistoryTarget, OnDevicePrompt, OnDeviceTask, OnDeviceExtra, RemoteTask, RemoteTurn, ResponsesRequest, ResponsesOptions, ResponsesEvent, ResponsesError, WatchContextInput, WatchOnDevicePrompt } from "./explainer/index";
+export type { KnownRules, CheckupValidationInput, ChatHistoryTarget, OnDevicePrompt, OnDeviceTask, OnDeviceExtra, RemoteTask, RemoteTurn, ResponsesRequest, ResponsesOptions, ResponsesEvent, ResponsesError, WatchContextInput, WatchOnDevicePrompt } from "./explainer/index";
 
 export { parseLicense, entitled, freeFixRuleIds, FREE_FIX_COUNT, LICENSE_PREFIX, LICENSE_PRODUCT } from "./license/index";
 
@@ -95,7 +104,8 @@ export { DEV_MACHINE, HARDENED, ALL_UNAVAILABLE, FRESH_INSTALL, WINDOWS_MINIMAL,
 
 export { LATER_ASK_COUNT, KEEP_ACCEPTED_THROUGH_PASS, isAccepted, acceptedFailing, acceptRules, unacceptRule, clearAcceptedThatPass } from "./guided/index";
 export { REMINDER_HOUR, reminderDate, remindRules, reminderDue, clearReminders, dueFirst } from "./guided/index";
-export { ACCEPTED_SENTENCE, buildExplainerSystemPrompt, ON_DEVICE_BASE_INSTRUCTIONS } from "./explainer/index";
+export { ACCEPTED_SENTENCE, buildExplainerSystemPrompt, ON_DEVICE_BASE_INSTRUCTIONS, CHECKUP_SENTENCES } from "./explainer/index";
+export { GUIDED_BANNED_WORDS, GUIDED_BANNED_PATTERN, hasBannedGuidedWord } from "./guided/index";
 
 // The daily unit (docs/DESIGN-DAILY.md): the history, the day document, the reading and its port.
 export * from "./daily/index";

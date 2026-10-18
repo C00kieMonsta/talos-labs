@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clampHistory, clampQuestion, clampString } from "../../src/explainer/limits";
-import type { Turn } from "../../src/ports/explainer-port";
+import { CHECKUP_LIMITS, type Turn } from "../../src/ports/explainer-port";
 
 describe("limits", () => {
   it("cuts a 10 kB question at 2000 characters", () => {
@@ -22,5 +22,11 @@ describe("limits", () => {
     expect(clamped[0]?.text).toBe("t15");
     expect(clamped[9]?.text).toBe("t24");
     expect(clampHistory(history.slice(0, 3))).toHaveLength(3);
+  });
+});
+
+describe("CHECKUP_LIMITS", () => {
+  it("pins the checkup caps: 600 characters, 160 per line, 10 lines and ids, 300 on this Mac, 600 output tokens", () => {
+    expect(CHECKUP_LIMITS).toEqual({ maxSummaryChars: 600, maxStepLineChars: 160, maxStepLines: 10, maxStepRuleIds: 10, onDeviceSummaryChars: 300, maxOutputTokens: 600 });
   });
 });

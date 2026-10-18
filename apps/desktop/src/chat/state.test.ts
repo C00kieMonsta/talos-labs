@@ -8,7 +8,7 @@ import { walkChecklist } from "./walk";
 import { reduce } from "./reduce";
 import type { ChatAction, ChatMessage, ChatState } from "./state";
 import { initialChatState } from "./state";
-import { ACT_ITEM, AT, REPLY, openedAction, planFor, run, stepById, undoneOf } from "./testing";
+import { ACT_ITEM, AT, READING, REPLY, openedAction, planFor, run, stepById, undoneOf } from "./testing";
 
 const PLAN_L = planFor(true);
 const PLAN_F = planFor(false);
@@ -65,18 +65,51 @@ describe("reduce: the opening", () => {
   it("carries the brief as a model block when given, and brief_ready inserts it under the opening later", () => {
     const withBrief = run([openedAction(PLAN_L, { brief: { text: "Your Mac goes out with you.", provider: "chatgpt" } })]);
     expect(kinds(withBrief).slice(0, 2)).toEqual(["app", "model"]);
-    const later = run([openedAction(PLAN_L), { type: "brief_ready", at: AT, text: "Later.", provider: "chatgpt" }]);
+    const later = run([openedAction(PLAN_L), { type: "brief_ready", at: AT, turnId: "brief", key: "p", text: "Later.", provider: "chatgpt" }]);
     expect(kinds(later).slice(0, 3)).toEqual(["app", "model", "card"]);
     expect(later.messages[1]?.kind === "model" && later.messages[1].streaming).toBe(false);
   });
 
-  it("opened again replaces the transcript; cleared empties it and keeps the composer", () => {
+  it("opened again replaces the transcript, readies a busy composer and keeps a limit line", () => {
     const twice = run([openedAction(PLAN_L), sent, openedAction(PLAN_F)]);
     expect(kinds(twice)).toEqual(["app", "card"]);
     expect(twice.stream.kind).toBe("idle");
-    const cleared = run([openedAction(PLAN_L), { type: "availability_changed", state: "limit_reached", until: null }, { type: "cleared" }]);
-    expect(cleared.messages).toEqual([]);
-    expect(cleared.composer.kind).toBe("limit");
+    expect(twice.composer.kind).toBe("ready");
+    const limited = run([openedAction(PLAN_L), { type: "availability_changed", state: "limit_reached", until: null }, openedAction(PLAN_F)]);
+    expect(limited.composer.kind).toBe("limit");
+  });
+
+  it("opened carries the daily reading on the opening message, or null before the first row", () => {
+    const withReading = run([openedAction(PLAN_L, { reading: READING })]);
+    const opening = withReading.messages[0] as Extract<ChatMessage, { kind: "app" }>;
+    expect(opening.label).toBe("opening");
+    expect(opening.reading).toBe(READING);
+    expect(opening.headline).toMatch(/^I found \d+ things to fix\.$/);
+    const without = run([openedAction(PLAN_L)]);
+    expect((without.messages[0] as Extract<ChatMessage, { kind: "app" }>).reading).toBeNull();
+    // Only the opening carries it: a later app message does not.
+    const answered = reduce(withReading, { type: "app_answered", at: AT, answer: { headline: null, body: "Later.", label: "answer" } });
+    expect((answered.messages.at(-1) as Extract<ChatMessage, { kind: "app" }>).reading).toBeNull();
+  });
+
+  it("reading_changed lands the reading on the opening after the fact, leaves an equal line untouched and needs an opening", () => {
+    const opened = run([openedAction(PLAN_L)]);
+    const landed = reduce(opened, { type: "reading_changed", reading: READING });
+    expect((landed.messages[0] as Extract<ChatMessage, { kind: "app" }>).reading).toBe(READING);
+    expect(landed.messages.length).toBe(opened.messages.length);
+    // The same kind, word and clause: the state is the same object, so a restored transcript stays restored.
+    expect(reduce(landed, { type: "reading_changed", reading: { ...READING, streak: 4 } })).toBe(landed);
+    const changed = reduce(landed, { type: "reading_changed", reading: { ...READING, clause: "Day 4 of nothing changed." } });
+    expect((changed.messages[0] as Extract<ChatMessage, { kind: "app" }>).reading?.clause).toBe("Day 4 of nothing changed.");
+    expect(reduce(initialChatState("chatgpt"), { type: "reading_changed", reading: READING })).toEqual(initialChatState("chatgpt"));
+  });
+
+  it("opened while a turn waits readies the composer, idles the stream and puts the new opening first", () => {
+    const state = run([openedAction(PLAN_L), sent, openedAction(PLAN_F)]);
+    expect(state.composer.kind).toBe("ready");
+    expect(state.stream.kind).toBe("idle");
+    expect(state.messages[0]?.kind === "app" && state.messages[0].label).toBe("opening");
+    expect(state.messages.some((m) => m.kind === "person" || m.kind === "model")).toBe(false);
   });
 });
 
@@ -131,6 +164,19 @@ describe("reduce: model turns", () => {
     expect(state.announce.text).toBe(CHAT.stopped);
     // Stopped for a turn that is not running is ignored.
     expect(reduce(state, { type: "stopped", at: AT, turnId: "t9" })).toBe(state);
+  });
+
+  it("model_still_waiting after a partial is still honoured and the next partial clears it", () => {
+    const block = (s: ChatState) => s.messages.at(-1) as Extract<ChatMessage, { kind: "model" }>;
+    const partial = run([openedAction(PLAN_L), sent, { type: "model_partial", at: AT + 100, turnId: "t1", text: "The" }]);
+    const waiting = reduce(partial, { type: "model_still_waiting", turnId: "t1" });
+    expect(block(waiting).stillWaiting).toBe(true);
+    expect(block(waiting).text).toBe("The");
+    expect(waiting.stream.kind).toBe("streaming");
+    expect(waiting.announce.text).toBe(CHAT.stillWaiting.chatgpt);
+    const again = reduce(waiting, { type: "model_partial", at: AT + 9000, turnId: "t1", text: "The disk" });
+    expect(block(again).stillWaiting).toBe(false);
+    expect(block(again).text).toBe("The disk");
   });
 
   it("model_failed covers every ExplainerFailure, leaves the stream idle and never marks the turn stopped", () => {
@@ -314,9 +360,8 @@ describe("reduce: cards, rows, the lock and the watch", () => {
       { type: "row_promoted", at: AT, rowId: "x" },
       { type: "card_stale", at: AT, cardId: "x", line: "" },
       { type: "lock_dismissed" },
-      { type: "brief_ready", at: AT, text: "", provider: "chatgpt" },
+      { type: "brief_ready", at: AT, turnId: "brief", key: "p", text: "", provider: "chatgpt" },
       { type: "walk_ended" },
-      { type: "cleared" },
     ];
     for (const action of actions) expect(reduce(empty, action), action.type).toStrictEqual(empty);
   });
@@ -337,6 +382,13 @@ describe("reduce: promotion after a settled, failed or stale card", () => {
     expect(reduce(later, { type: "card_result", at: AT, cardId: liveId, outcome: "snoozed", line: "x", rows: [] })).toBe(later);
   });
 
+  it("a failed card covers its rule: a related row for it adds nothing and the card keeps its primary", () => {
+    const next = run([openedAction(PLAN_L), { type: "card_started", cardId: liveId }, { type: "card_result", at: AT, cardId: liveId, outcome: "did_not_change", line: "That did not work.", rows: [], failure: { error: "command_failed", batch: false } }, sent, { type: "model_ready", at: AT, turnId: "t1", result: REPLY, cards: [], related: [{ card: { kind: "details", ruleId: "TL-MAC-001", ruleIds: ["TL-MAC-001"], severity: "critical" }, step: null, item: null }], lockedMeta: null }]);
+    expect(kinds(next).filter((k) => k === "row")).toHaveLength(0);
+    expect(cards(next)[0]?.state).toBe("failed");
+    expect(next.live).toBe(liveId);
+  });
+
   it("a failed card demotes to a row when a new card lands, so one card holds the primary", () => {
     const next = reduce(failed, { type: "app_answered", at: AT, answer: { headline: null, body: null, label: "answer", cards: [batch] } });
     expect(next.messages.filter((m) => m.kind === "card" && m.live)).toHaveLength(1);
@@ -355,9 +407,9 @@ describe("reduce: promotion after a settled, failed or stale card", () => {
     expect(kinds(walking).filter((k) => k === "row")).toHaveLength(2);
   });
 
-  it("an accept card's result drops the row for the same rule instead of promoting it to a stale card", () => {
+  it("an accept card for the live card's rule replaces it: the demoted row goes at landing, and the result leaves no stale card", () => {
     const accept = reduce(opened, { type: "app_answered", at: AT, answer: { headline: null, body: null, label: "answer", cards: [{ card: { kind: "accept", ruleId: "TL-MAC-001", ruleIds: ["TL-MAC-001"], severity: "critical" }, step: null, item: null }] } });
-    expect(kinds(accept)).toEqual(["app", "row", "app", "card"]);
+    expect(kinds(accept)).toEqual(["app", "app", "card"]);
     const done = reduce(accept, { type: "card_result", at: AT, cardId: accept.live as string, outcome: "accepted", line: CHAT.accepted, rows: [] });
     expect(done.live).toBeNull();
     expect(kinds(done)).toEqual(["app", "app", "card"]);
@@ -447,16 +499,27 @@ describe("reduce: the seamless chat pass", () => {
     expect(rowsFor(later, "TL-MAC-026")).toHaveLength(1);
   });
 
-  it("an empty reply never renders as an empty block: the dropped-reply line, no badge, no card, Send again on the turn", () => {
-    const state = run([openedAction(PLAN_L), sent, { type: "model_ready", at: AT, turnId: "t1", result: { ...REPLY, reply: "  " }, cards: [details("TL-MAC-026")], related: [], lockedMeta: null }]);
+  it("a reply pointing at the live card's own rule draws that rule once: a live idle card, no row, in this turn and after a row tap", () => {
+    const named = (state: ChatState) => state.messages.filter((m) => (m.kind === "card" || m.kind === "row") && (m.kind === "card" ? m.card : m.seed.card).ruleIds.includes("TL-MAC-001"));
+    const again = run([openedAction(PLAN_L), sent, { type: "model_ready", at: AT, turnId: "t1", result: REPLY, cards: [seedForStep(stepById(PLAN_L, "show:TL-MAC-001"))], related: [], lockedMeta: null }]);
+    expect(named(again)).toHaveLength(1);
+    expect(named(again)[0]).toMatchObject({ kind: "card", state: "idle", live: true });
+    const list = undoneOf(PLAN_L).map((step) => seedForStep(step));
+    const listed = reduce(opened, { type: "app_answered", at: AT, answer: { headline: null, body: null, label: "answer", cards: list, rowsOnly: true } });
+    const row = listed.messages.find((m) => m.kind === "row" && m.seed.card.ruleIds.includes("TL-MAC-001")) as Extract<ChatMessage, { kind: "row" }>;
+    const tapped = reduce(listed, { type: "row_promoted", at: AT, rowId: row.id });
+    expect(named(tapped)).toHaveLength(1);
+    expect(named(tapped)[0]).toMatchObject({ kind: "card", live: true });
+  });
+
+  it("left_mid_turn ends the turn as stopped does, with the detour flag on the person's turn and nothing for a stale id", () => {
+    const state = run([openedAction(PLAN_L), sent, { type: "model_partial", at: AT, turnId: "t1", text: "The" }, { type: "left_mid_turn", at: AT, turnId: "t1" }]);
     expect(kinds(state).filter((k) => k === "model")).toHaveLength(0);
-    expect(kinds(state).slice(-2)).toEqual(["person", "notice"]);
-    expect(state.messages.at(-1)?.kind === "notice" && state.messages.at(-1)?.kind === "notice" && (state.messages.at(-1) as Extract<ChatMessage, { kind: "notice" }>).text).toBe(CHAT.couldNotUse);
     const person = state.messages.find((m) => m.kind === "person") as Extract<ChatMessage, { kind: "person" }>;
-    expect(person.resend).toBe(true);
-    expect(person.stopped).toBe(false);
+    expect(person).toMatchObject({ stopped: true, resend: true, detour: true });
     expect(state.stream.kind).toBe("idle");
     expect(state.composer.kind).toBe("ready");
+    expect(reduce(state, { type: "left_mid_turn", at: AT, turnId: "t9" })).toBe(state);
   });
 
   it("rejected_output, refused and unknown give the turn Send again; a provider failure keeps its own way out", () => {
@@ -482,5 +545,156 @@ describe("reduce: the seamless chat pass", () => {
     const withStep = reduce(working, { type: "card_appended", at: AT, seed: seedForStep(stepById(PLAN_L, "fix:TL-MAC-022:/Users/alice/Public")) });
     const settled = reduce(withStep, { type: "card_result", at: AT, cardId: opened.live as string, outcome: "fixed", line: "Done.", rows: [] });
     expect(cards(settled).find((c) => c.live)?.card.ruleId).toBe("TL-MAC-022");
+  });
+});
+
+/* AGENT part B, chat side (2026-10-18): the round events, the closer line, the saved word, the recover label. */
+describe("reduce: the investigation round", () => {
+  const WATCH_SEED = { card: { kind: "watch" as const, ruleId: null, ruleIds: [], severity: "critical" as const }, step: null, item: ACT_ITEM };
+  const round = (state: ChatState) => state.messages.find((m): m is Extract<ChatMessage, { kind: "app" }> => m.kind === "app" && m.label === "round");
+
+  it("round_started appends the round message with the chip's headline and announces the lead, or the wait line while queued", () => {
+    const started = reduce(run([openedAction(PLAN_L)]), { type: "round_started", at: AT, roundId: "r1", signalId: ACT_ITEM.signalId, ruleId: null, waiting: false });
+    const message = round(started);
+    expect(message?.headline).toBe(ACTIVITY.chips.lookInto);
+    expect(message?.body).toBeNull();
+    expect(message?.round).toEqual({ roundId: "r1", signalId: ACT_ITEM.signalId, ruleId: null, waiting: false, state: null, refusal: null });
+    // The same ack answered twice draws one round message.
+    expect(reduce(started, { type: "round_started", at: AT + 1, roundId: "r1", signalId: ACT_ITEM.signalId, ruleId: null, waiting: false })).toBe(started);
+    expect(started.announce.text).toBe(ACTIVITY.investigate.lead);
+    expect(started.live).toBe(run([openedAction(PLAN_L)]).live);
+    const waiting = reduce(run([openedAction(PLAN_L)]), { type: "round_started", at: AT, roundId: "r2", signalId: ACT_ITEM.signalId, ruleId: null, waiting: true });
+    expect(waiting.announce.text).toBe(ACTIVITY.investigate.wait);
+  });
+
+  it("round_rated writes the state line, lands the act card live and demotes the idle disk card to a row; an unknown round is ignored", () => {
+    const opened = run([openedAction(PLAN_L)]);
+    const started = reduce(opened, { type: "round_started", at: AT, roundId: "r1", signalId: ACT_ITEM.signalId, ruleId: null, waiting: true });
+    const rated = reduce(started, { type: "round_rated", at: AT + 1, roundId: "r1", line: ACTIVITY.investigate.act, card: WATCH_SEED });
+    expect(round(rated)?.round).toMatchObject({ waiting: false, state: ACTIVITY.investigate.act });
+    expect(rated.announce.text).toBe(ACTIVITY.investigate.act);
+    const live = cards(rated).find((c) => c.live);
+    expect(live?.card.kind).toBe("watch");
+    expect(live?.item).toBe(ACT_ITEM);
+    expect(rated.messages.some((m) => m.kind === "row" && m.seed.card.ruleId === "TL-MAC-001")).toBe(true);
+    expect(cards(rated).filter((c) => c.card.kind !== "watch" && c.state === "idle")).toHaveLength(0);
+    const calm = reduce(started, { type: "round_rated", at: AT + 1, roundId: "r1", line: ACTIVITY.investigate.calm, card: null });
+    expect(cards(calm).find((c) => c.live)?.id).toBe(opened.live);
+    expect(round(calm)?.round?.state).toBe(ACTIVITY.investigate.calm);
+    expect(reduce(started, { type: "round_rated", at: AT + 1, roundId: "r9", line: ACTIVITY.investigate.calm, card: null })).toBe(started);
+  });
+
+  it("a round rated act under an idle watch card for the same item replaces that card rather than doubling it", () => {
+    const noticed = reduce(run([openedAction(PLAN_L)]), { type: "watch_noticed", at: AT, item: ACT_ITEM, changedAt: null });
+    const started = reduce(noticed, { type: "round_started", at: AT, roundId: "r1", signalId: ACT_ITEM.signalId, ruleId: null, waiting: false });
+    const rated = reduce(started, { type: "round_rated", at: AT + 1, roundId: "r1", line: ACTIVITY.investigate.act, card: WATCH_SEED });
+    const watchCards = cards(rated).filter((c) => c.card.kind === "watch");
+    expect(watchCards).toHaveLength(1);
+    expect(watchCards[0]?.live).toBe(true);
+    expect(rated.messages.filter((m) => m.kind === "row" && m.seed.card.kind === "watch")).toHaveLength(0);
+    expect(rated.live).toBe(watchCards[0]?.id);
+  });
+
+  it("round_refused is a notice: Settings on watch_off, no way out otherwise; a second one for the same round is a second notice", () => {
+    const opened = run([openedAction(PLAN_L)]);
+    const off = reduce(opened, { type: "round_refused", at: AT, roundId: null, reason: "watch_off" });
+    expect(off.messages.at(-1)).toMatchObject({ kind: "notice", text: ACTIVITY.refuse.watch_off, wayOut: { kind: "link", label: ACTIVITY.links.settings, route: { name: "settings" } } });
+    expect(off.announce.text).toBe(ACTIVITY.refuse.watch_off);
+    for (const reason of ["full_version", "full_version_recheck", "cap_reached", "limit_reached", "busy", "no_item"] as const) {
+      const refused = reduce(opened, { type: "round_refused", at: AT, roundId: "r1", reason });
+      expect(refused.messages.at(-1)).toMatchObject({ kind: "notice", text: ACTIVITY.refuse[reason], wayOut: null });
+    }
+    const twice = reduce(reduce(opened, { type: "round_refused", at: AT, roundId: "r1", reason: "cap_reached" }), { type: "round_refused", at: AT, roundId: "r1", reason: "cap_reached" });
+    expect(twice.messages.filter((m) => m.kind === "notice")).toHaveLength(2);
+  });
+
+  it("a cap or limit refusal for a round on screen reads inside the round above its state line, said once; watch_off for it stays a notice", () => {
+    const started = reduce(run([openedAction(PLAN_L)]), { type: "round_started", at: AT, roundId: "r1", signalId: ACT_ITEM.signalId, ruleId: null, waiting: false });
+    const capped = reduce(started, { type: "round_refused", at: AT + 1, roundId: "r1", reason: "cap_reached" });
+    expect(round(capped)?.round?.refusal).toBe(ACTIVITY.refuse.cap_reached);
+    expect(capped.messages.filter((m) => m.kind === "notice")).toHaveLength(0);
+    expect(capped.announce.text).toBe(ACTIVITY.refuse.cap_reached);
+    const again = reduce(capped, { type: "round_refused", at: AT + 2, roundId: "r1", reason: "cap_reached" });
+    expect(again.messages).toHaveLength(capped.messages.length);
+    expect(round(again)?.round?.refusal).toBe(ACTIVITY.refuse.cap_reached);
+    const rated = reduce(capped, { type: "round_rated", at: AT + 3, roundId: "r1", line: ACTIVITY.investigate.calm, card: null });
+    expect(round(rated)?.round).toMatchObject({ refusal: ACTIVITY.refuse.cap_reached, state: ACTIVITY.investigate.calm });
+    const off = reduce(started, { type: "round_refused", at: AT + 1, roundId: "r1", reason: "watch_off" });
+    expect(off.messages.at(-1)).toMatchObject({ kind: "notice", text: ACTIVITY.refuse.watch_off });
+    expect(round(off)?.round?.refusal).toBeNull();
+    const other = reduce(started, { type: "round_refused", at: AT + 1, roundId: "r9", reason: "limit_reached" });
+    expect(other.messages.at(-1)).toMatchObject({ kind: "notice", text: ACTIVITY.refuse.limit_reached });
+  });
+
+  it("card_appended with a watch seed over an idle watch card for the same item leaves one card and no row for it", () => {
+    const noticed = reduce(run([openedAction(PLAN_L)]), { type: "watch_noticed", at: AT, item: ACT_ITEM, changedAt: null });
+    const again = reduce(noticed, { type: "card_appended", at: AT + 1, seed: WATCH_SEED });
+    const watchCards = cards(again).filter((c) => c.card.kind === "watch");
+    expect(watchCards).toHaveLength(1);
+    expect(watchCards[0]?.live).toBe(true);
+    expect(again.messages.filter((m) => m.kind === "row" && m.seed.card.kind === "watch")).toHaveLength(0);
+    expect(again.messages.at(-1)?.id).toBe(watchCards[0]?.id);
+  });
+
+  it("closer_set draws one ok row with the until line under the closer headline; card_saved sets savedAt on a card and ignores anything else", () => {
+    const opened = run([openedAction(PLAN_L)]);
+    const closer = reduce(opened, { type: "closer_set", at: AT, line: "I'll check every 15 minutes until 15:40." });
+    const message = closer.messages.at(-1);
+    expect(message).toMatchObject({ kind: "app", label: "closer", headline: ACTIVITY.closer.headline, body: null, rows: [{ key: "until", text: "I'll check every 15 minutes until 15:40.", icon: "ok" }] });
+    expect(closer.announce.text).toBe("I'll check every 15 minutes until 15:40.");
+    expect(closer.live).toBe(opened.live);
+    const saved = reduce(opened, { type: "card_saved", at: AT, cardId: opened.live as string });
+    expect(cards(saved).find((c) => c.id === opened.live)?.savedAt).toBe(AT);
+    expect(cards(opened).find((c) => c.id === opened.live)?.savedAt).toBeNull();
+    expect(reduce(opened, { type: "card_saved", at: AT, cardId: "m1" }).messages).toEqual(opened.messages);
+  });
+
+  it("the fishy flow's recover line is labelled recover", () => {
+    const returned = reduce(run([openedAction(PLAN_L)]), { type: "watch_returned", at: AT, ran: true });
+    expect(returned.messages.at(-1)).toMatchObject({ kind: "app", label: "recover", body: FISHY.recover.body });
+  });
+});
+
+/* AI presence region (DESIGN-AI-PRESENCE moments 1 and 3): the two readings as model blocks, once each. */
+describe("reduce: the readings", () => {
+  it("brief_ready with turnId brief lands once under the opening; a second is ignored; before the opening it is ignored", () => {
+    const once = run([openedAction(PLAN_L), { type: "brief_ready", at: AT, turnId: "brief", key: "p", text: "First.", provider: "chatgpt" }, { type: "brief_ready", at: AT, turnId: "brief", key: "p", text: "Second.", provider: "chatgpt" }]);
+    const models = once.messages.filter((m) => m.kind === "model");
+    expect(models).toHaveLength(1);
+    expect(models[0]?.kind === "model" && models[0].text).toBe("First.");
+    expect(models[0]?.kind === "model" && models[0].turnId).toBe("brief");
+    expect(run([{ type: "brief_ready", at: AT, turnId: "brief", key: "p", text: "Early.", provider: "chatgpt" }]).messages).toEqual([]);
+    const carried = run([openedAction(PLAN_L, { brief: { text: "Opened with it.", provider: "chatgpt" } }), { type: "brief_ready", at: AT, turnId: "brief", key: "p", text: "Again.", provider: "chatgpt" }]);
+    expect(carried.messages.filter((m) => m.kind === "model")).toHaveLength(1);
+  });
+
+  it("brief_ready with turnId end lands once after the end message, never before it, and the two turnIds are independent", () => {
+    const opened = run([openedAction(PLAN_L)]);
+    const early = reduce(opened, { type: "brief_ready", at: AT, turnId: "end", key: "e1", text: "Closed.", provider: "chatgpt" });
+    expect(early).toBe(opened);
+    const ended = reduce(opened, { type: "end_reached", at: AT, title: END.allDone, body: END.nextTime, groups: [], brief: null });
+    const once = reduce(reduce(ended, { type: "brief_ready", at: AT, turnId: "end", key: "e1", text: "Closed.", provider: "chatgpt" }), { type: "brief_ready", at: AT, turnId: "end", key: "e1", text: "Closed twice.", provider: "chatgpt" });
+    const endIndex = once.messages.findIndex((m) => m.kind === "app" && m.label === "end");
+    const block = once.messages[endIndex + 1];
+    expect(block?.kind === "model" && block.turnId).toBe("end");
+    expect(block?.kind === "model" && block.text).toBe("Closed.");
+    expect(once.messages.filter((m) => m.kind === "model" && m.turnId === "end")).toHaveLength(1);
+    const both = reduce(once, { type: "brief_ready", at: AT, turnId: "brief", key: "p", text: "Plan.", provider: "chatgpt" });
+    expect(both.messages.filter((m) => m.kind === "model")).toHaveLength(2);
+    expect(both.messages[1]?.kind === "model" && both.messages[1].turnId).toBe("brief");
+  });
+
+  it("a refreshed end reading lands under the last end message with its own key, and the earlier block stays", () => {
+    const ended = reduce(run([openedAction(PLAN_L)]), { type: "end_reached", at: AT, title: END.partial, body: END.nextTime, groups: [], brief: null });
+    const first = reduce(ended, { type: "brief_ready", at: AT, turnId: "end", key: "e1", text: "Closed.", provider: "chatgpt" });
+    const again = reduce(first, { type: "end_reached", at: AT, title: END.allDone, body: END.nextTime, groups: [], brief: null });
+    // The old slot key re-dispatched after the second end is not a second block.
+    expect(reduce(again, { type: "brief_ready", at: AT, turnId: "end", key: "e1", text: "Closed.", provider: "chatgpt" }).messages.filter((m) => m.kind === "model")).toHaveLength(1);
+    const second = reduce(again, { type: "brief_ready", at: AT, turnId: "end", key: "e2", text: "Closed again.", provider: "chatgpt" });
+    const ends = second.messages.map((m, i) => (m.kind === "app" && m.label === "end" ? i : -1)).filter((i) => i >= 0);
+    expect(ends).toHaveLength(2);
+    expect(second.messages[ends[0]! + 1]).toMatchObject({ kind: "model", turnId: "end", briefKey: "e1", text: "Closed." });
+    expect(second.messages[ends[1]! + 1]).toMatchObject({ kind: "model", turnId: "end", briefKey: "e2", text: "Closed again." });
+    expect(reduce(second, { type: "brief_ready", at: AT, turnId: "end", key: "e2", text: "Closed again.", provider: "chatgpt" })).toBe(second);
   });
 });

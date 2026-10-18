@@ -1,8 +1,10 @@
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import {
+  CHECKUP_LIMITS,
   MACOS_CATALOG,
   PROVIDER_STATES,
   buildChatInstructions,
+  buildCheckupInstructions,
   buildExplainerSystemPrompt,
   completeJsonPrefix,
   explainerEligibleRuleIds,
@@ -25,12 +27,15 @@ import type {
   ExplainerPort,
   ChatCall,
   ChatResult,
+  Checkup,
+  CheckupInput,
   ExplainerResult,
   Explanation,
   PrioritiseInput,
   Prioritisation,
   RemoteTask,
   RemoteTurn,
+  ResponsesOptions,
   RuleCatalog,
   ScanReport,
 } from "@talos/core";
@@ -43,6 +48,8 @@ import {
   chatPartialOptions,
   chatPartialRejected,
   chatTurns,
+  checkupTurns,
+  checkupValidator,
   explainTurns,
   failure,
   parseJson,
@@ -134,6 +141,8 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
   private readonly instructions: string;
   /** The chat task's instructions: the frozen prompt, the chat block and the plain names. */
   private readonly chatInstructions: string;
+  /** The checkup task's instructions: the explainer prompt, the checkup block and the plain names. */
+  private readonly checkupInstructions: string;
   private readonly invoke: InvokeFn;
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => string;
@@ -146,6 +155,7 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     this.model = options.model?.trim() ?? "";
     this.instructions = buildExplainerSystemPrompt(options.catalog ?? MACOS_CATALOG);
     this.chatInstructions = buildChatInstructions(options.catalog ?? MACOS_CATALOG);
+    this.checkupInstructions = buildCheckupInstructions(options.catalog ?? MACOS_CATALOG);
     this.invoke = options.invoke ?? ((cmd, args) => tauriInvoke<unknown>(cmd, args));
     this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
     this.now = options.now ?? (() => new Date().toISOString());
@@ -211,6 +221,11 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     return this.request("chat", turns, chatEitherValidator(call), chatPartialOptions(options) as ExplainOptions<ChatResult>, this.chatInstructions);
   }
 
+  /** The checkup under the checkup schema at 600 output tokens; in the plainOutput session the schema goes and the validator still runs. */
+  checkup(input: CheckupInput, options?: ExplainOptions<Checkup>): Promise<ExplainerResult<Checkup>> {
+    return this.request("checkup", checkupTurns(input), checkupValidator(input), options, this.checkupInstructions, { maxOutputTokens: CHECKUP_LIMITS.maxOutputTokens });
+  }
+
   private async token(forceRefresh: boolean): Promise<TokenResult> {
     let raw: unknown;
     try {
@@ -239,6 +254,7 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     validate: Validator<T>,
     options: ExplainOptions<T> | undefined,
     instructions: string = this.instructions,
+    responses: Pick<ResponsesOptions, "maxOutputTokens"> = {},
   ): Promise<ExplainerResult<T>> {
     const signal = options?.signal;
     if (signal?.aborted) return failure("cancelled");
@@ -263,7 +279,7 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
         const model = this.model.length > 0 ? this.model : tokenResult.token.model;
         // Rust returns "" when the account's model list did not parse at connect time; never send an empty id.
         if (model.length === 0) return failure("provider_unavailable");
-        const body = JSON.stringify(responsesRequestBody(task, model, instructions, turns, { plainOutput: this.plainOutput }));
+        const body = JSON.stringify(responsesRequestBody(task, model, instructions, turns, { ...responses, plainOutput: this.plainOutput }));
         let response: Response;
         try {
           response = await this.fetchImpl(CHATGPT_RESPONSES_URL, {

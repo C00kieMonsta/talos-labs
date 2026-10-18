@@ -2,6 +2,7 @@ import type { GuidedStep } from "@talos/core";
 import type { GuidedController, StepState } from "../state";
 import { stepProgress } from "../state";
 import { StepFrame } from "../StepFrame";
+import { StepLine } from "../StepLine";
 import { WatchStrip } from "../WatchStrip";
 import { FIX, LATER_FLASH, QUESTION, SHOW } from "../copy";
 import { guidedFor } from "../plan";
@@ -74,6 +75,7 @@ export function ShowStep({ step, state, controller, notice }: { step: ShowStepT;
           link={{ label: FIX.later, onClick: controller.later }}
           explainRuleId={step.ruleId}
           notice={notice}
+          model={<StepLine ruleId={step.ruleId} />}
         />
       );
   }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { evaluate } from "../../src/engine/evaluate";
 import { explainerEligibleRuleIds, toExplainerContext } from "../../src/explainer/context";
 import { buildOnDevicePrompt } from "../../src/explainer/on-device-prompt";
-import { containsCommandText, validateAnswer, validateExplanation, validatePrioritisation } from "../../src/explainer/validate";
+import { containsCommandText, validateAnswer, validateCheckup, validateExplanation, validatePrioritisation } from "../../src/explainer/validate";
 import { DEV_MACHINE } from "../../src/fixtures/dev-machine";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
 import { ctxFor } from "../helpers";
@@ -152,5 +152,87 @@ describe("validatePrioritisation against the on-device kept list", () => {
     const dropped = eligible.find((id) => !kept.includes(id)) as string;
     const raw = { ...good, reasons: [{ ruleId: dropped, reason: "Later." }], startWith: [dropped] };
     expect(validatePrioritisation(raw, report, kept)).toEqual({ ok: true, value: raw });
+  });
+});
+
+describe("validateCheckup", () => {
+  const PLAN = { moment: "plan" as const, stepRuleIds: ["TL-MAC-001", "TL-MAC-002", "TL-MAC-003"] as const };
+  const SUMMARY = "Your Mac goes out with you and its disk is not locked, so a lost bag means lost photos. The firewall is the quick one and the app puts it first.";
+  const LINE_1 = { ruleId: "TL-MAC-001", line: "You carry this Mac around, so this is the one that matters most for you this week." };
+  const LINE_2 = { ruleId: "TL-MAC-002", line: "You work from cafes, so this is the one strangers on the same Wi-Fi can reach." };
+
+  it("keeps a good summary and every good line in order", () => {
+    expect(validateCheckup({ summary: ` ${SUMMARY} `, stepLines: [LINE_1, LINE_2] }, report, PLAN)).toEqual({ ok: true, value: { summary: SUMMARY, stepLines: [LINE_1, LINE_2] } });
+  });
+
+  it("drops a bad line alone: an id outside stepRuleIds, a duplicate, two sentences, a banned word, an action claim, an empty or long line", () => {
+    const lines = [
+      LINE_1,
+      { ruleId: "TL-MAC-004", line: "An id the plan does not carry." },
+      { ruleId: "TL-MAC-001", line: "A duplicate of the first id." },
+      { ruleId: "TL-MAC-002", line: "Two sentences here. The second one is extra." },
+      { ruleId: "TL-MAC-002", line: "Someone could reach it over SSH from the cafe." },
+      { ruleId: "TL-MAC-002", line: "I'll lock the disk for you now." },
+      { ruleId: "TL-MAC-002", line: "   " },
+      { ruleId: "TL-MAC-002", line: `${"a".repeat(160)}.` },
+      { ruleId: "TL-MAC-002", line: "No stop at the end" },
+      { ruleId: "TL-MAC-003", line: "Check the folder at /Users/alice first." },
+      "not an object",
+      { ruleId: 3, line: "A number for an id." },
+    ];
+    const result = validateCheckup({ summary: SUMMARY, stepLines: lines }, report, PLAN);
+    expect(result).toEqual({ ok: true, value: { summary: SUMMARY, stepLines: [LINE_1] } });
+    expect(validateCheckup({ summary: "", stepLines: [LINE_2, { ruleId: "TL-MAC-002", line: "x" }] }, report, PLAN)).toEqual({ ok: true, value: { summary: null, stepLines: [LINE_2] } });
+  });
+
+  it("drops a 601-character summary, a command, machine text, an identity or action claim, and the lines stand", () => {
+    const summaries = [`${"a".repeat(601)}`, "Run this:\n```\nls\n```", "Open ~/Library/LaunchAgents and look.", "I'm Talos Labs and I can see your disk.", "The app has turned your firewall on.", 42, undefined];
+    for (const summary of summaries) {
+      expect(validateCheckup({ summary, stepLines: [LINE_1] }, report, PLAN), String(summary).slice(0, 20)).toEqual({ ok: true, value: { summary: null, stepLines: [LINE_1] } });
+    }
+    expect(validateCheckup({ summary: "a".repeat(600), stepLines: [] }, report, PLAN)).toEqual({ ok: true, value: { summary: "a".repeat(600), stepLines: [] } });
+  });
+
+  it("drops a summary with a guided banned word mid-sentence on every moment, as it does a line", () => {
+    const banned = ["Open Terminal and run sudo spctl --master-enable to turn it on.", "The one command that matters is the one that locks the disk."];
+    for (const moment of ["plan", "step", "end", "daily"] as const) {
+      for (const summary of banned) {
+        expect(validateCheckup({ summary, stepLines: [] }, report, { moment, stepRuleIds: [] }), `${moment}: ${summary}`).toEqual(REJECTED);
+      }
+    }
+    // The lines stand where they are read: on plan and step.
+    expect(validateCheckup({ summary: banned[0], stepLines: [LINE_1] }, report, PLAN)).toEqual({ ok: true, value: { summary: null, stepLines: [LINE_1] } });
+    expect(validateCheckup({ summary: banned[0], stepLines: [LINE_1] }, report, { moment: "step", stepRuleIds: ["TL-MAC-001"] })).toEqual({ ok: true, value: { summary: null, stepLines: [LINE_1] } });
+  });
+
+  it("a missing stepLines is an empty list; end and daily ignore the lines; at most ten are kept", () => {
+    expect(validateCheckup({ summary: SUMMARY }, report, PLAN)).toEqual({ ok: true, value: { summary: SUMMARY, stepLines: [] } });
+    expect(validateCheckup({ summary: SUMMARY, stepLines: "no" }, report, PLAN)).toEqual({ ok: true, value: { summary: SUMMARY, stepLines: [] } });
+    expect(validateCheckup({ summary: SUMMARY, stepLines: [LINE_1] }, report, { moment: "end", stepRuleIds: ["TL-MAC-001"] })).toEqual({ ok: true, value: { summary: SUMMARY, stepLines: [] } });
+    expect(validateCheckup({ summary: "Nothing new showed up today and the one thing still open is your disk.", stepLines: [LINE_1] }, report, { moment: "daily", stepRuleIds: ["TL-MAC-001"] }).ok).toBe(true);
+    const ids = report.results.slice(0, 12).map((r) => r.ruleId);
+    const many = ids.map((ruleId) => ({ ruleId, line: "One short reason for this step." }));
+    const result = validateCheckup({ summary: "", stepLines: many }, report, { moment: "plan", stepRuleIds: ids });
+    expect(result.ok && result.value.stepLines).toHaveLength(10);
+  });
+
+  it("is rejected_output when the raw value is not an object or when nothing is left", () => {
+    expect(validateCheckup("text", report, PLAN)).toEqual(REJECTED);
+    expect(validateCheckup(null, report, PLAN)).toEqual(REJECTED);
+    expect(validateCheckup([], report, PLAN)).toEqual(REJECTED);
+    expect(validateCheckup({ summary: "", stepLines: [] }, report, PLAN)).toEqual(REJECTED);
+    expect(validateCheckup({ summary: "sudo rm -rf /", stepLines: [{ ruleId: "TL-MAC-001", line: "Two. Sentences." }] }, report, PLAN)).toEqual(REJECTED);
+    expect(validateCheckup({ summary: "Done. The disk is sorted.", stepLines: [] }, report, { moment: "end", stepRuleIds: [] })).toEqual(REJECTED);
+  });
+
+  it("on the daily moment drops a digit, a weekday or a counted unit, a reassurance and a watching claim, and keeps two plain sentences", () => {
+    const DAILY = { moment: "daily" as const, stepRuleIds: [] as const };
+    for (const summary of ["Up 4 since yesterday, and your disk is still open.", "Thursday's two changes in one hour were the pattern.", "Your Mac is safe today.", "I'll keep watching.", "All clear, nothing moved."]) {
+      expect(validateCheckup({ summary, stepLines: [] }, report, DAILY), summary).toEqual(REJECTED);
+    }
+    const kept = "Nothing new showed up today and the one thing still open is your disk. A Mac that travels is worth locking before the week is out.";
+    expect(validateCheckup({ summary: kept, stepLines: [] }, report, DAILY)).toEqual({ ok: true, value: { summary: kept, stepLines: [] } });
+    // The same digit passes on the plan moment: the numbers rule is the daily moment's.
+    expect(validateCheckup({ summary: "Up 4 since last time.", stepLines: [] }, report, { moment: "plan", stepRuleIds: [] }).ok).toBe(true);
   });
 });

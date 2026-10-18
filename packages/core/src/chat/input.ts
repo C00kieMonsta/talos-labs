@@ -31,7 +31,7 @@ export interface AllowedInput {
   readonly details: readonly RuleId[];
   readonly snooze: readonly RuleId[];
   readonly accept: readonly RuleId[];
-  /** The live watch items' ids; empty until WATCH_AGENT_PORTS_READY and while the watch is not active. */
+  /** The live watch items' ids; empty while the watch is not active. */
   readonly investigate: readonly SignalId[];
   /** The undone and later step ids a reminder may name. */
   readonly remind: readonly RuleId[];

@@ -34,11 +34,12 @@
   scroll-behavior: smooth;
 }
 
-/* The content the stick-to-bottom hook measures: the log's own box never changes, its content does. */
+/* The content the stick-to-bottom hook measures: the log's own box never changes, its content does. Its own layer from mount, so the first message changes no layer tree. */
 .chat-inner {
   display: flex;
   flex-direction: column;
   gap: 20px;
+  will-change: transform;
 }
 
 .chat-exchange {
@@ -158,6 +159,11 @@
   border-radius: var(--radius-md);
   background: var(--bg-elevated);
   animation: chat-in var(--motion-base) var(--ease-out) both;
+}
+
+/* The fade is for arrival only: a transcript restored after a detour draws its cards as they were. */
+.chat[data-restored="true"] .chat-card {
+  animation: none;
 }
 
 .chat-card::before {
@@ -505,4 +511,53 @@
 
 .chat-walk-more {
   margin-top: var(--space-1);
+}
+
+/* AGENT part B, chat side (docs/DESIGN-AGENT.md 2b, 2e, 2g): the round's grey reason line, its state line, the write-up's save link. */
+.chat-app[data-label="round"] .chat-activity-row {
+  flex-wrap: wrap;
+}
+
+.chat-app[data-label="round"] .guided-model-line {
+  flex: 0 0 100%;
+  margin: 4px 0 6px 32px;
+  padding-left: 12px;
+  border-left: 2px solid var(--border);
+  color: var(--fg);
+  font: var(--text-guided-meta);
+  overflow-wrap: anywhere;
+}
+
+.chat-app[data-label="round"] .guided-model-badge {
+  display: inline-block;
+  max-width: 100%;
+  color: var(--fg-secondary);
+  font: var(--text-guided-meta);
+}
+
+.chat-round-state {
+  margin-top: var(--space-2);
+}
+
+.chat-writeup-actions + .chat-writeup-actions {
+  margin-top: var(--space-2);
+}
+
+/* The row's own margin spaces the link; the link's 13 px would lift "Saved." off its baseline. */
+.chat-writeup-actions .chat-writeup-save {
+  margin-top: 0;
+}
+
+.chat-round-refusal {
+  margin-top: var(--space-2);
+}
+
+.chat-writeup-saved {
+  font: var(--text-guided-meta);
+  color: var(--fg-secondary);
+}
+
+/* AI presence region (DESIGN-AI-PRESENCE moment 2, the chat's form): the cached step line under a card's link, before the disclosure. */
+.chat-card .chat-step-line {
+  margin-top: 12px;
 }
