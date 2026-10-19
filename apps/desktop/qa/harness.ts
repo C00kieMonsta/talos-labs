@@ -142,6 +142,14 @@ export interface Shot {
   readonly size?: { readonly width: number; readonly height: number };
   /** The colour schemes to capture; both when absent (the wide-window check runs light only). */
   readonly schemes?: readonly Scheme[];
+  /** The sizes to capture; SIZES when absent (the home's result and chat states add 1512x900). */
+  readonly sizes?: readonly { readonly width: number; readonly height: number }[];
+  /** Captured as the window shows it: no unroll and no viewport growth (the home: the panel scrolls alone, the 900 stack keeps its sticky feet). */
+  readonly viewport?: boolean;
+  /** A chat state: under 1100 px wide the shell is scrolled to the chat pane first, as the mock reads. */
+  readonly stacked?: boolean;
+  /** A selector scrolled into view before the capture under 1100 px wide (the walk card in the stacked panel). */
+  readonly reveal?: string;
 }
 
 /** Called once per screen. `reach` performs the steps that lead to it and may be called again when the shot is volatile. */
@@ -160,11 +168,11 @@ async function goHome(page: Page): Promise<void> {
   }
 }
 
-/** Home, then the opening's "Details" link, then the Overview with its score settled. */
+/** Home, then the panel foot's "Details" link (DESIGN-HOME-V2 section 2), then the Overview with its score settled. */
 async function openOverview(page: Page): Promise<void> {
   await goHome(page);
   await page.locator('.chat-app[data-label="opening"]').first().waitFor({ timeout: STEP_TIMEOUT });
-  await page.locator('.chat-app[data-label="opening"] button.guided-link', { hasText: "Details" }).click();
+  await page.locator(".panel-foot button.guided-link", { hasText: "Details" }).click();
   await heading(page, "Overview");
   await settleScore(page);
 }
@@ -396,7 +404,7 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await openFindings(page);
     await heading(page, "All checks");
     await openFixSheet(page, /The firewall is off/, /^Turn on/);
-    await page.getByText("macOS will ask for your administrator password", { exact: false }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.getByText("macOS may ask for your password", { exact: false }).waitFor({ timeout: STEP_TIMEOUT });
     await assertAboveFold(page.getByRole("dialog").locator(".sheet-actions .button-primary"), "the sheet's primary button");
     const calls = await demoCalls(page);
     if (!calls.some((c) => c.kind === "fixPreview" && c.arg === "TL-MAC-002")) throw new Error(`no fixPreview recorded: ${JSON.stringify(calls)}`);
@@ -657,6 +665,19 @@ export async function unrollPage(page: Page): Promise<void> {
   }, UNROLL_CSS);
 }
 
+/** A viewport shot keeps the layout as the window shows it and freezes motion only, so the entrance and the shimmer never blur a frame. */
+const FREEZE_CSS = "*, *::before, *::after { transition: none !important; animation: none !important; }";
+
+export async function freezePage(page: Page): Promise<void> {
+  await page.evaluate((css) => {
+    if (document.getElementById("qa-freeze") !== null) return;
+    const style = document.createElement("style");
+    style.id = "qa-freeze";
+    style.textContent = css;
+    document.head.appendChild(style);
+  }, FREEZE_CSS);
+}
+
 /** Two animation frames, so the compositor has painted after a resize or a colour-scheme change. */
 export async function settle(page: Page): Promise<void> {
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
@@ -667,12 +688,13 @@ export async function settle(page: Page): Promise<void> {
  * height first. Chromium's beyond-viewport capture (fullPage: true) sometimes paints a stale band
  * of the page top at the bottom of the image; this path never uses it.
  */
-export async function captureWholeScreen(page: Page, size: { width: number; height: number }, scheme: Scheme, file: string, options: { fixed?: boolean } = {}): Promise<void> {
+export async function captureWholeScreen(page: Page, size: { width: number; height: number }, scheme: Scheme, file: string, options: { fixed?: boolean; unroll?: boolean } = {}): Promise<void> {
   await page.setViewportSize(size);
   await page.emulateMedia({ colorScheme: scheme });
   // Park the pointer so the row under the last click is not captured in its hover state.
   await page.mouse.move(0, 0);
-  await unrollPage(page);
+  if (options.unroll === false) await freezePage(page);
+  else await unrollPage(page);
   await settle(page);
   // A fixed window (the watch) is captured at its own size, clipping and all. The app grows the viewport until the
   // document fits: the guided top padding steps up past 700 px tall, so one resize can leave the foot 30 px short.
@@ -756,82 +778,129 @@ async function link(page: Page, name: string | RegExp): Promise<void> {
   await page.locator(".guided .guided-link").filter({ hasText: name }).first().click();
 }
 
-/** The home (DESIGN-SIMPLE section 1): the first run, the progress line, the stopped and failed lines, then the one survivor of the walk-through's shots. */
+/* HOME region (DESIGN-HOME-V2 sections 1 and 2): the check-up panel beside the chat in every phase; the ready, diagnosing, stopped and failed states, then the wide window. */
+
+/** The home's result and chat shots are captured at the two app sizes and at 1512x900, always as the window shows them. */
+const HOME_SIZES: readonly { width: number; height: number }[] = [...SIZES, { width: 1512, height: 900 }];
+const FIRST_RUN_TITLE = "Let's check your Mac.";
+const FIRST_RUN_BODY = "I'll look at your Mac's safety settings and fix what I can. Nothing leaves your Mac.";
+const FIRST_RUN_META = "About a minute. You can stop at any time.";
+const DIAGNOSING_TITLE = "Checking your Mac.";
+const DIAGNOSING_PRIVACY = "Nothing leaves your Mac. I read settings, never your files.";
+const PROMPTING_LINE = "macOS is asking whether Talos Labs may read your login items";
+const READY_CHIPS = "What will you read? · Does this leave my Mac?";
+const DIAGNOSING_CHIPS = "What are you reading? · Does this leave my Mac?";
+const READY_LINE = "Hello. Tap Check my Mac and I'll look at your settings.";
+const DIAGNOSING_LINE = "I'm reading your Mac now. It takes about a minute.";
+
+/** The home's shell: one strip with the gear alone (none before onboarding), no Back, no sidebar, the panel and the chat pane inside `.home-split`. */
+async function assertHomeShell(page: Page, options: { gear?: boolean } = {}): Promise<void> {
+  if ((await page.locator("header.title-strip").count()) !== 1) throw new Error("the home draws more than one strip");
+  if ((await page.locator("button.toolbar-back").count()) !== 0) throw new Error("the home draws Back on a root");
+  if ((await page.locator("aside.sidebar").count()) !== 0) throw new Error("a sidebar is drawn");
+  if ((await page.locator(".shell-bare").count()) !== 1) throw new Error("the home shell is not the bare one");
+  if ((await page.locator(".home-split > .pane-panel > section.panel").count()) !== 1) throw new Error("the home draws no panel in its left pane");
+  if ((await page.locator(".home-split > .pane-chat .guided-chat").count()) !== 1) throw new Error("the home draws no chat in its right pane");
+  if ((await page.locator(".guided-strip .guided-strip-link").count()) !== 0) throw new Error("the strip holds a link");
+  const gear = options.gear ?? true;
+  const gears = await page.locator("button.strip-gear[aria-label='Settings'][title='Settings']").count();
+  if (gears !== (gear ? 1 : 0)) throw new Error(gear ? "the strip draws no gear named Settings" : "the strip draws a gear before onboarding");
+  if ((await page.locator(".guided-strip .icon-button").count()) !== (gear ? 1 : 0)) throw new Error("the strip holds more than the gear");
+}
+
+/** The home (DESIGN-HOME-V2 sections 1 and 2): the panel's ready, diagnosing, stopped and failed states beside the chat, then the wide window. */
 export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Promise<void> {
   const goto = async (query: string, options: { paced?: boolean; reducedMotion?: boolean } = {}) => {
     await page.emulateMedia({ reducedMotion: options.reducedMotion === true ? "reduce" : "no-preference" });
+    // Every state is reached at the design size unless the shot set its own; the other sizes are captures of it.
+    if ((page.viewportSize()?.width ?? 0) < 1100) await page.setViewportSize(SIZES[0] ?? { width: 1100, height: 760 });
     await page.goto(`${baseUrl}/?${query}${options.paced === true ? "" : "&pace=0"}`);
   };
   const FIRST_RUN = "reset=1&fixture=dev-machine&delay=0";
-  const start = page.locator(".guided button.chat-start");
-  const progress = page.locator("p.chat-progress");
-  const cancel = page.locator(".guided-strip-actions button[title='Cancel']");
-  /** The home before the first press: one sentence, one primary, no strip control, no Back, no composer, no chips, one status element. */
-  const assertFirstRun = async () => {
-    await start.filter({ hasText: "Check my Mac" }).waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".guided .chat-app-body").filter({ hasText: /^I'll look at your Mac's safety settings and fix what I can\. Nothing leaves your Mac\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".guided-content > .hero-spiral").waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator("header.title-strip").count()) !== 1) throw new Error("the first run draws more than one strip");
-    if ((await page.locator("button.toolbar-back").count()) !== 0) throw new Error("the first run draws Back");
-    if ((await page.locator("button.strip-gear, .guided-strip .icon-button").count()) !== 0) throw new Error("the first run draws a strip control");
-    if ((await page.locator("aside.sidebar").count()) !== 0) throw new Error("a sidebar is drawn");
-    if ((await page.locator(".chat-composer, button.chat-chip, .chat-foot").count()) !== 0) throw new Error("the first run draws the composer or chips");
-    if ((await page.locator("[role='status']").count()) !== 1) throw new Error("the first run draws more than one status element");
-    if ((await page.locator(".shell-bare").count()) !== 1) throw new Error("the home shell is not the bare one");
-    await assertGuidedScreen(page);
+  const start = page.locator(".panel-foot button.chat-start");
+  const stop = page.locator(".guided-strip-actions button[title='Stop']");
+  const bandTitle = page.locator(".panel-head h1.panel-title");
+  const status = page.locator("[role='status']");
+  /** The ready panel (first run, stopped, failed): the band's title, one `button.chat-start` in the foot, no body, the chat mounted with its composer and two chips, one status element. */
+  const assertReady = async (title: string, button: string, options: { gear: boolean }) => {
+    await bandTitle.filter({ hasText: title }).waitFor({ timeout: STEP_TIMEOUT });
+    await start.filter({ hasText: button }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel[data-view='ready']").count()) !== 1) throw new Error("the panel is not in its ready view");
+    if ((await page.locator(".panel-head .hero-spiral").count()) !== 1) throw new Error("the band draws no spiral");
+    if ((await page.locator(".panel-body, .panel .rows").count()) !== 0) throw new Error("the ready panel draws a body");
+    if ((await composer(page).count()) !== 1) throw new Error("the chat is not mounted beside the ready panel");
+    const chips = (await page.locator("button.chip").allTextContents()).join(" · ");
+    if (chips !== READY_CHIPS) throw new Error(`the ready chips are ${chips}`);
+    if ((await status.count()) !== 1) throw new Error("the ready home draws more than one status element");
+    await page.locator(".msg-app .chat-app-body").filter({ hasText: READY_LINE }).first().waitFor({ timeout: STEP_TIMEOUT });
+    await assertHomeShell(page, { gear: options.gear });
+    await assertHome(page, { calls: 0 });
   };
-  /** The progress line while the check runs: the spinner, the count, Cancel as the strip's one control, no gear, no primary, no composer. */
-  const assertProgress = async (line: RegExp | string) => {
-    await progress.filter({ hasText: line }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertAboveFold(cancel, "the Cancel button");
+  /** The diagnosing panel: Stop as the strip's one control, no primary anywhere, the 17 area rows and the bar, one status element reading the progress, the chat's two chips. */
+  const assertDiagnosing = async (line: RegExp | string) => {
+    await status.filter({ hasText: line }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel[data-view='diagnosing']").count()) !== 1) throw new Error("the panel is not in its diagnosing view");
+    await assertAboveFold(stop, "the Stop button");
     if ((await page.locator("button.strip-gear").count()) !== 0) throw new Error("the gear is drawn while the check runs");
-    if ((await page.locator(".guided-strip .icon-button").count()) !== 1) throw new Error("the strip holds more than Cancel while the check runs");
-    if ((await page.locator("[role='status']").count()) !== 1) throw new Error("the progress line is not the one status element");
-    if ((await page.locator(".guided .button-primary, .chat-composer, button.chat-chip").count()) !== 0) throw new Error("a primary, the composer or a chip is drawn while the check runs");
+    if ((await page.locator(".guided-strip .icon-button").count()) !== 1) throw new Error("the strip holds more than Stop while the check runs");
+    if ((await status.count()) !== 1) throw new Error("the progress line is not the one status element");
+    if ((await page.locator(".button-primary").count()) !== 0) throw new Error("a primary is drawn while the check runs");
+    const areas = await page.locator(".panel-body ul.areas > li.area").count();
+    if (areas !== 17) throw new Error(`expected 17 area rows, found ${areas}`);
+    if ((await page.locator(".panel-head .bar").count()) !== 1) throw new Error("the diagnosing band draws no bar");
+    await page.locator(".panel-body .meta-line").filter({ hasText: DIAGNOSING_PRIVACY }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await composer(page).count()) !== 1) throw new Error("the composer is missing while the check runs");
+    const chips = (await page.locator("button.chip").allTextContents()).join(" · ");
+    if (chips !== DIAGNOSING_CHIPS) throw new Error(`the diagnosing chips are ${chips}`);
+    await page.locator(".msg-app .chat-app-body").filter({ hasText: DIAGNOSING_LINE }).first().waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator("button.toolbar-back").count()) !== 0) throw new Error("the check draws Back");
   };
 
-  await visit({ name: "home-first-run" }, async () => {
+  await visit({ name: "home-ready", viewport: true }, async () => {
     await goto(FIRST_RUN);
-    await assertFirstRun();
+    await assertReady(FIRST_RUN_TITLE, "Check my Mac", { gear: false });
+    await page.locator(".panel-head .panel-lead").filter({ hasText: FIRST_RUN_BODY }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".panel-foot .meta").filter({ hasText: FIRST_RUN_META }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await composer(page).getAttribute("placeholder")) !== CHAT_PLACEHOLDER) throw new Error("the composer placeholder is wrong");
   });
-  await visit({ name: "home-progress", volatile: true }, async () => {
+  await visit({ name: "home-diagnosing", volatile: true, viewport: true }, async () => {
     await goto(FIRST_RUN, { paced: true });
     await start.click();
-    await assertProgress(/^Checking your Mac\. \d+ of 17 areas\.$/);
-    if ((await progress.locator("svg.spin").count()) !== 1) throw new Error("the progress line's spinner does not spin");
+    await assertDiagnosing(/^Checking your Mac\. \d+ of 17 areas\.$/);
+    await bandTitle.filter({ hasText: DIAGNOSING_TITLE }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".panel-head .panel-lead").filter({ hasText: /^Reading 17 areas\. \d+ of 17 done\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".areas li[data-s='active'] svg.spin").count()) !== 1) throw new Error("the area being read draws no spinner");
+    if ((await page.locator(".panel-head .bar.bar-shimmer").count()) !== 1) throw new Error("the bar does not shimmer while the check runs");
     // The press saved the onboarded flag before the check started.
     const settings = await page.evaluate(() => localStorage.getItem("talos.settings"));
     if (!/"onboarded":true/.test(settings ?? "")) throw new Error(`onboarded was not saved by the press: ${settings}`);
   });
-  await visit({ name: "home-stopped" }, async () => {
+  await visit({ name: "home-stopped", viewport: true }, async () => {
     await goto(FIRST_RUN, { paced: true });
     await start.click();
-    await progress.filter({ hasText: /of 17 areas\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
-    await cancel.click();
-    await page.locator(".guided .chat-app-body").filter({ hasText: "I stopped before the end." }).waitFor({ timeout: STEP_TIMEOUT });
-    await start.filter({ hasText: "Check again" }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator("button.strip-gear").count()) !== 1) throw new Error("the gear is missing on the stopped line");
-    if ((await page.locator(".chat-composer, button.chat-chip").count()) !== 0) throw new Error("the stopped line draws the composer or chips");
-    await assertGuidedScreen(page);
+    await status.filter({ hasText: /of 17 areas\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await stop.click();
+    await assertReady("I stopped before the end.", "Check again", { gear: true });
   });
-  await visit({ name: "home-progress-prompting", volatile: true }, async () => {
+  await visit({ name: "home-diagnosing-prompting", volatile: true, viewport: true }, async () => {
     await goto("reset=1&fixture=dev-machine&onboarded=1&delay=0&automation=not_determined", { paced: true });
-    await assertProgress("macOS is asking whether Talos Labs may read your login items");
+    await assertDiagnosing(PROMPTING_LINE);
+    await page.locator(".panel-head .panel-lead").filter({ hasText: PROMPTING_LINE }).waitFor({ timeout: STEP_TIMEOUT });
   });
-  await visit({ name: "home-progress-reduced", volatile: true }, async () => {
+  await visit({ name: "home-diagnosing-reduced", volatile: true, viewport: true }, async () => {
     await goto(DEV, { paced: true, reducedMotion: true });
-    await assertProgress(/^Checking your Mac\. [1-9]\d? of 17 areas\.$/);
-    const name = await progress.locator("svg").evaluate((el) => getComputedStyle(el).animationName);
+    await assertDiagnosing(/^Checking your Mac\. [1-9]\d? of 17 areas\.$/);
+    if ((await page.locator(".areas svg.spin").count()) !== 0) throw new Error("an area spinner spins under reduced motion");
+    if ((await page.locator(".panel-head .bar.bar-shimmer").count()) !== 0) throw new Error("the bar shimmers under reduced motion");
+    const name = await page.locator(".areas li[data-s='active'] svg").first().evaluate((el) => getComputedStyle(el).animationName);
     if (name !== "none") throw new Error(`the spinner animates under reduced motion (${name})`);
   });
-  await visit({ name: "home-failed" }, async () => {
+  await visit({ name: "home-failed", viewport: true }, async () => {
     await goto(`${DEV}&scan_error=timeout&dev=1`);
-    await page.locator(".guided .chat-app-body").filter({ hasText: "I couldn't finish checking." }).waitFor({ timeout: STEP_TIMEOUT });
-    await start.filter({ hasText: "Try again" }).waitFor({ timeout: STEP_TIMEOUT });
-    // Developer mode adds the error's own line under the sentence.
-    await page.locator(".guided .chat-meta").filter({ hasText: /\S/ }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator("button.strip-gear").count()) !== 1) throw new Error("the gear is missing on the failed line");
-    await assertGuidedScreen(page);
+    await assertReady("I couldn't finish checking.", "Try again", { gear: true });
+    await page.locator(".panel-head .panel-lead").filter({ hasText: "Something went wrong on my side, not yours. Nothing was changed." }).waitFor({ timeout: STEP_TIMEOUT });
+    // Developer mode adds the error's own line under the button.
+    await page.locator(".panel-foot .meta").filter({ hasText: /\S/ }).waitFor({ timeout: STEP_TIMEOUT });
   });
   await visit({ name: "finding-back-from-overview" }, async () => {
     // A finding opened from the Overview: the strip's Back names the Overview and returns focus to the card it came from.
@@ -846,17 +915,29 @@ export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Pro
     const focused = await page.evaluate(() => ({ cls: document.activeElement?.className ?? "", tag: document.activeElement?.tagName ?? "" }));
     if (focused.tag !== "A" || !focused.cls.includes("finding-card-title")) throw new Error(`focus after Back is on ${focused.tag}.${focused.cls}, not the card's title`);
   });
-  /* Wide window: the column centred and no sideways scroll on the first run and on the opening (DESIGN-SIMPLE section 1: (width - 560) / 2). */
-  await visit({ name: "home-wide", size: WIDE, schemes: ["light"] }, async () => {
+  /* Wide window (DESIGN-HOME-V2 section 1, 1512x900): the split, the panel about 800 px wide and the chat 650, the foot on one row; then 1800x1000. */
+  await visit({ name: "home-wide", size: WIDE, schemes: ["light"], viewport: true }, async () => {
     await page.setViewportSize(WIDE);
     await goto(FIRST_RUN);
-    await assertFirstRun();
-    await assertWide(page, WIDE.width, "guided");
-    await goto(`${DEV}&provider=chatgpt&ai=available`);
+    await assertReady(FIRST_RUN_TITLE, "Check my Mac", { gear: false });
+    await assertWide(page, WIDE.width, "home");
+    await goto(`${DEV}&provider=chatgpt&ai=available&licensed=1`);
+    await page.locator(".panel[data-view='result']").waitFor({ timeout: STEP_TIMEOUT });
     await page.locator('.chat-app[data-label="opening"]').first().waitFor({ timeout: STEP_TIMEOUT });
-    await assertWide(page, WIDE.width, "chat");
+    await assertWide(page, WIDE.width, "home");
+    const panel = await page.locator(".pane-panel > .panel").boundingBox();
+    const chat = await page.locator(".pane-chat").boundingBox();
+    if (panel === null || chat === null) throw new Error("no panel or chat pane at 1512");
+    if (panel.width < 740 || panel.width > 840) throw new Error(`the panel is ${panel.width} px wide at 1512, expected about 800`);
+    if (chat.width < 600 || chat.width > 700) throw new Error(`the chat pane is ${chat.width} px wide at 1512, expected about 650`);
+    // The foot is one row at 1400 and wider: the password line and the primary share a baseline.
+    const line = await page.locator(".panel-foot .password").boundingBox();
+    const primary = await page.locator(".panel-foot .button-primary").boundingBox();
+    if (line === null || primary === null || Math.abs(line.y + line.height / 2 - (primary.y + primary.height / 2)) > 6) throw new Error(`the foot is not one row at 1512: ${JSON.stringify(line)} against ${JSON.stringify(primary)}`);
+    await assertHome(page, { calls: 0 });
     await page.setViewportSize(WIDE_END);
-    await assertWide(page, WIDE_END.width, "chat");
+    await assertWide(page, WIDE_END.width, "home");
+    await page.setViewportSize(WIDE);
   });
   await page.setViewportSize(SIZES[0] ?? WIDE);
   await walkDaily(page, baseUrl, visit);
@@ -1790,7 +1871,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await coverageScreen().waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".guided .coverage-intro").filter({ hasText: COVERAGE_INTRO_UNLICENSED }).waitFor({ timeout: STEP_TIMEOUT });
     // Opened over the guided home by the replayed event, so Back names the check-up.
-    await assertCoverage({ gaps: 4, link: null, bracket: false, back: "Back to Check-up" });
+    await assertCoverage({ gaps: 4, link: null, bracket: false, back: "Back to Home" });
     if ((await page.getByText(/full version/).count()) !== 0) throw new Error("What I watch never points at the full version");
     await assertRecorded(page, "watch_set_profile", false);
   });
@@ -2033,7 +2114,7 @@ export async function walkAccept(page: Page, baseUrl: string, visit: Visit): Pro
 
 /** The chat's class names (docs/DESIGN-CHAT-UI.md section 2); the walk reads nothing the model wrote. */
 /* Wide windows (iteration 5): the guided column is centred, the expert content fills the width and nothing scrolls sideways. */
-type WideKind = "guided" | "chat" | "expert";
+type WideKind = "guided" | "chat" | "expert" | "home";
 const WIDE = { width: 1512, height: 900 } as const;
 const WIDE_END = { width: 1800, height: 1000 } as const;
 
@@ -2054,6 +2135,17 @@ async function assertWide(page: Page, width: number, kind: WideKind): Promise<vo
   };
   if (kind === "expert") {
     await assertWideExpert(page, width, box);
+    return;
+  }
+  if (kind === "home") {
+    // The split (DESIGN-HOME-V2 section 1): the panel pane 55 percent of the window and the chat pane the rest, the composer inside the chat pane.
+    if ((await page.locator("aside.sidebar").count()) !== 0) throw new Error("a sidebar is drawn");
+    const panel = await box(".home-split > .pane-panel");
+    const chat = await box(".home-split > .pane-chat");
+    if (Math.abs(panel.width - width * 0.55) > width * 0.03) throw new Error(`the panel pane is ${panel.width} px wide at ${width}, expected 55 percent`);
+    if (Math.abs(panel.width + chat.width - width) > 4) throw new Error(`the two panes span ${panel.width + chat.width} px at ${width} px wide`);
+    const field = await box(".chat-composer");
+    if (field.x < chat.x - 1 || field.x + field.width > chat.x + chat.width + 1) throw new Error(`the composer sits at ${field.x}+${field.width} px, outside the chat pane at ${chat.x}+${chat.width} px`);
     return;
   }
   // The column centres in the window (DESIGN-SIMPLE section 1: no sidebar).
@@ -2111,21 +2203,50 @@ async function assertWideExpert(page: Page, width: number, box: (selector: strin
   if (Math.abs(inner.x - innerX) > 2 || Math.abs(inner.width - innerWidth) > 2) throw new Error(`the content box sits at ${inner.x}+${inner.width} px, the screen's content at ${innerX}+${innerWidth} px at ${width} px wide`);
 }
 
+/* CHAT region (DESIGN-HOME-V2 sections 2 and 3): the result panel's states and the chat beside it. */
 const CHAT_PLACEHOLDER = "Ask me, or tell me what to do.";
+const CHAT_PLACEHOLDER_NO_AI = "Ask what is urgent, or what I checked.";
 const CHAT_GUARD = "I can't read file paths or instructions. Say it in words.";
 const CHAT_COULD_NOT_USE = "I couldn't use that answer. Try asking another way.";
 const CHAT_TOO_LONG = "Too much for this Mac in one go. Ask a shorter question.";
 const CHAT_OUTSIDE = "That's outside what the check-up covers.";
 const CHAT_STILL_WAITING = "Still waiting for ChatGPT.";
 const CHAT_WATCH_PRIMARY = "See what to do";
+const CHAT_LOOK_PRIMARY = "Show me";
+/** CHAT.lookLink on the look card; the act card and the fishy screen keep FISHY.noticed.link until session A renames it. */
+const CHAT_LOOK_LINK = "I know, leave it";
 const CHAT_WATCH_LINK = "This is fine, I know it";
+const CHAT_LOOK_LEAD = /^Something to look at\. I saw this at \d{2}:\d{2}\. I have not deleted anything\.$/;
 /** CHAT.busyExplain as reworded for the busy pass; the regex covers the brief's and the counter's wording ("One moment, ..." or "One moment. ..."). */
 const CHAT_BUSY_EXPLAIN = /^One moment[.,]/;
-const LATER_FLASH = "OK, I'll remind you another day.";
+const CHAT_NO_AI = "I can answer that once your AI is connected.";
+const CHAT_CONNECT_LINK = "Connect my AI";
+const CHAT_CONNECT_LINE = "Connect your AI to ask me things from here.";
+const CHAT_LIST_EMPTY = "Nothing to fix right now. Ask me again after the next check.";
+const CHAT_SHOW_IN_LIST = "Show me in the list";
+const CHAT_TICK_LINE = "Tick what you want done in the list, then tap Fix these for me.";
+const CHAT_WORKING_LINE = "On it. I'll say when each one is done.";
+const CHAT_DONE_LINE = /^\d+ fixed\. The rest need a tap from you, one at a time, in your check-up\.$/;
+const RESULT_TITLE = /^8 things to fix\. Your Mac: (Poor|At risk)\.$/;
+const RESULT_URGENT = "One of these is urgent.";
+const RESULT_PASSWORD = "macOS asks for your password once. I never see it.";
+const RESULT_NOTHING = /^Nothing to fix\. Your Mac: (Good|Fair)\.$/;
+const RESULT_UNLOCK_LINE = "5 more in the full version.";
+const BATCH_BUTTON = "Fix these for me";
+const SHOW_BUTTON = "Show me where";
+const LEAVE_ALONE = "Leave it alone";
+const KEEP_ASKING = "No, keep asking";
+const DO_LATER = "Do this later";
+const CHECK_AGAIN = "Check again";
+const DETAILS = "Details";
+const THEN_LABEL = "Then, one at a time";
+const RESULT_CHIPS = "What is urgent? · What did you check? · Your week";
+const DONE_CHIPS = "What's next? · Check again · What did you check?";
+const LICENSED_BATCH_IDS = ["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"];
 
-/** The chat's composer field: the textarea labelled Message. */
+/** The chat's composer field: the textarea labelled Message inside the rounded box. */
 function composer(page: Page) {
-  return page.locator(".chat-composer textarea");
+  return page.locator(".composer textarea");
 }
 
 async function sendText(page: Page, text: string): Promise<void> {
@@ -2134,7 +2255,12 @@ async function sendText(page: Page, text: string): Promise<void> {
 }
 
 async function chip(page: Page, label: string): Promise<void> {
-  await page.locator("button.chat-chip").filter({ hasText: new RegExp(`^${label.replace(/[?]/g, "\\?")}$`) }).click();
+  await page.locator("button.chip").filter({ hasText: new RegExp(`^${label.replace(/[?]/g, "\\?")}$`) }).click();
+}
+
+/** The chips on screen, joined with " · ". */
+async function chipRow(page: Page): Promise<string> {
+  return (await page.locator("button.chip").allTextContents()).map((c) => c.trim()).join(" · ");
 }
 
 /** A card of the given kind in the transcript; the newest when several exist. */
@@ -2142,54 +2268,79 @@ function card(page: Page, kind?: string) {
   return page.locator(kind === undefined ? ".chat-card" : `.chat-card[data-kind="${kind}"]`).last();
 }
 
-/** No empty block inside a card: the gap after its list, before the primary or the card's bottom edge, is at most the primary's 16 px margin plus the card's 20 px padding. */
-async function assertCardGaps(page: Page, selector: string): Promise<void> {
-  const gaps = await page.locator(selector).last().evaluate((el) => {
-    const list = el.querySelector(":scope > ul.guided-list");
-    if (list === null) return null;
-    const next = list.nextElementSibling;
-    const listBottom = list.getBoundingClientRect().bottom;
-    return { after: Math.round((next === null ? el.getBoundingClientRect().bottom : next.getBoundingClientRect().top) - listBottom), toEdge: next === null };
-  });
-  if (gaps === null) throw new Error(`${selector} draws no list to measure`);
-  if (gaps.after > (gaps.toEdge ? 24 : 20)) throw new Error(`an empty block of ${gaps.after}px sits after the list in ${selector}`);
+/** The result panel's rows (DESIGN-SIMPLE section 3), ticked, unticked and locked. */
+function resultRows(page: Page) {
+  return page.locator(".panel .rows[data-result] > li.row");
 }
 
+async function tickedCount(page: Page): Promise<number> {
+  return page.locator(".panel .rows[data-result] input.cb:checked").count();
+}
+
+async function untick(page: Page, ruleId: string): Promise<void> {
+  await page.locator(`.panel .rows li[data-rule-id="${ruleId}"] input.cb`).click();
+}
+
+/** The panel's one slot under the list: the accept card or the walk's live card. */
+function walkCard(page: Page) {
+  return page.locator(".panel .walk").last();
+}
+
+const footPrimary = (page: Page) => page.locator(".panel-foot .button-primary");
+const bandTitleOf = (page: Page) => page.locator(".panel-head h1.panel-title");
+
+async function assertNoFixCalls(page: Page): Promise<void> {
+  for (const kind of FIX_CALLS) await assertNotRecorded(page, kind);
+}
+
+/** The band's title, the panel's view and the opening in the chat, so a shot never reads a panel mid-transition. */
+async function assertPanelView(page: Page, view: string, title: string | RegExp): Promise<void> {
+  await page.locator(`.panel[data-view="${view}"]`).waitFor({ timeout: STEP_TIMEOUT });
+  await bandTitleOf(page).filter({ hasText: title }).waitFor({ timeout: STEP_TIMEOUT });
+}
 /**
- * Every chat shot: at most one primary and one link per card; exactly `primaries` primaries inside the transcript (one while a
- * card is idle, none while it works); none in the composer; every model block carries its hidden provider mark and no badge; one live region on the page, the
- * status element outside the transcript; the newest primary above the 600 px fold; activity rows each with a state word and at most
- * one running, and no spinner beside the word "your password"; a model line only inside the investigation message and with its
- * badge; a signal id only as a watch command's argument and a write-up save as a length; `calls` chat calls recorded; never a URL or a path.
+ * Every home shot (DESIGN-HOME-V2 sections 1 to 3): exactly `primaries` `.button-primary:not(.quiet)` in the whole window (the panel foot, a walk card, a chat
+ * card or the folded bar; one by default), the panel foot's primary inside the window, one live region (the chat's status, outside the log), every model turn
+ * with its hidden mark and no badge, at most one primary and one link per chat card and no primary on a card the panel lists, none in the composer, the activity
+ * rows each with a state word and at most one running, never a spinner beside "your password", `calls` chat calls recorded, never a URL or a path.
  */
-async function assertChatScreen(page: Page, options: { primaries?: number; calls?: number; fold?: boolean } = {}): Promise<void> {
+async function assertHome(page: Page, options: { primaries?: number; calls?: number } = {}): Promise<void> {
+  const want = options.primaries ?? 1;
+  const live = page.locator(".button-primary:not(.quiet)");
+  if ((await live.count()) !== want) throw new Error(`expected ${want} live primary button(s) in the window, found ${await live.count()}: ${(await live.allTextContents()).join(" · ")}`);
+  const size = page.viewportSize();
+  const foot = footPrimary(page);
+  if ((await foot.count()) === 1 && size !== null) {
+    const box = await foot.boundingBox();
+    if (box === null || box.y + box.height > size.height + 1) throw new Error(`the panel foot's primary ends at ${box === null ? "nowhere" : box.y + box.height}, under the ${size.height} px window`);
+  }
+  if (want > 0 && size !== null && size.height <= MIN_HEIGHT) {
+    await live.first().scrollIntoViewIfNeeded();
+    await assertAboveFold(live.first(), "the window's one primary");
+  }
   const cards = page.locator(".chat-card");
   for (let i = 0; i < (await cards.count()); i += 1) {
     const c = cards.nth(i);
     if ((await c.locator(".button-primary").count()) > 1) throw new Error(`card ${i} draws more than one primary`);
     if ((await c.locator(".guided-link").count()) > 1) throw new Error(`card ${i} draws more than one link`);
   }
-  const want = options.primaries ?? 1;
-  const primaries = await page.locator(".chat .button-primary").count();
-  if (primaries !== want) throw new Error(`expected ${want} primary button(s) in the transcript, found ${primaries}`);
+  if ((await page.locator(".chat-card[data-listed] .button-primary").count()) !== 0) throw new Error("a card the panel lists draws a primary");
   if ((await page.locator(".chat-composer .button-primary").count()) !== 0) throw new Error("the composer draws a primary");
-  // No model block carries a badge; each holds the hidden provider mark from its first frame (owner decision, 2026-10-18).
+  if ((await page.locator(".chat-card[data-live='true']").count()) > 1) throw new Error("more than one live card in the log");
   await assertModelMark(page);
-  // The licence key and passphrase form errors inside a card are the two assertive exceptions (DESIGN-CHAT-UI "Anatomy").
-  const live = page.locator('[aria-live]:not([aria-live="off"]), [role="status"], [role="log"], [role="alert"]:not(.chat-card .notice)');
-  if ((await live.count()) !== 1) throw new Error(`expected one live region, found ${await live.count()}`);
-  if ((await live.first().getAttribute("class"))?.includes("chat-status") !== true) throw new Error("the one live region is not the chat status element");
+  const regions = page.locator('[aria-live]:not([aria-live="off"]), [role="status"], [role="log"], [role="alert"]:not(.chat-card .notice)');
+  if ((await regions.count()) !== 1) throw new Error(`expected one live region, found ${await regions.count()}`);
+  if ((await regions.first().getAttribute("class"))?.includes("chat-status") !== true) throw new Error("the one live region is not the chat status element");
   if ((await page.locator(".chat .chat-status").count()) !== 0) throw new Error("the status element sits inside the transcript");
-  const size = page.viewportSize();
-  if (options.fold !== false && primaries > 0 && size !== null && size.height <= MIN_HEIGHT) await assertAboveFold(page.locator(".chat .button-primary").last(), "the newest card's primary");
+  if ((await page.locator(".chat-activity-row[data-state='running'], .panel .activity > li[data-s='working']").count()) > 1) throw new Error("more than one activity row is running");
   const rows = page.locator(".chat-activity-row");
-  if ((await rows.locator('[data-state="running"]').count()) > 1 || (await page.locator('.chat-activity-row[data-state="running"]').count()) > 1) throw new Error("more than one activity row is running");
   for (let i = 0; i < (await rows.count()); i += 1) {
     const row = rows.nth(i);
     const word = (await row.locator(".activity-word").textContent())?.trim() ?? "";
     if (word.length === 0) throw new Error(`activity row ${i} has no state word`);
     if (word === "your password" && (await row.locator(".spin").count()) !== 0) throw new Error("a spinner turns beside the word your password");
   }
+  if ((await page.locator(".panel .activity > li[data-s='working'] .spin").count()) !== 0 && (await page.locator(".panel .activity > li[data-s='working'] .word").filter({ hasText: "your password" }).count()) !== 0) throw new Error("a spinner turns beside the panel's password row");
   // DESIGN-AGENT 2b: the judge's grey line draws only inside the investigation message, with no badge, never inside a card.
   if ((await page.locator(".chat-card p.guided-model-line").count()) !== 0) throw new Error("a model line sits inside a card");
   const modelLines = page.locator("p.guided-model-line");
@@ -2209,22 +2360,76 @@ async function assertChatScreen(page: Page, options: { primaries?: number; calls
   await assertNoUrlRecorded(page);
 }
 
-/** The newest model block from `provider` has text and finished: no caret, no badge. */
+/**
+ * The 900 stack (DESIGN-HOME-V2 section 1), read at 900x600 and restored: scrolled past the band, the folded bar sits at the top of the chat pane and holds the
+ * window's one primary while the panel foot's is quiet, the composer's bottom is inside the window, and never two live primaries.
+ */
+async function assertStacked(page: Page, options: { primary?: boolean } = {}): Promise<void> {
+  const before = page.viewportSize();
+  await page.setViewportSize(SIZES[1] ?? { width: 900, height: 600 });
+  await settle(page);
+  await scrollToChat(page);
+  await page.locator(".panel-bar").waitFor({ timeout: STEP_TIMEOUT });
+  const height = 600;
+  const box = await page.locator(".chat-composer").boundingBox();
+  if (box === null || box.y < 0 || box.y + box.height > height + 1) throw new Error(`at 900 the composer sits at ${JSON.stringify(box)}, outside the 600 px window`);
+  const bar = await page.locator(".panel-bar").boundingBox();
+  if (bar === null || bar.y < 40 || bar.y > 220) throw new Error(`the folded bar sits at ${bar?.y}, not at the top of the chat pane`);
+  if (options.primary !== false) {
+    if ((await page.locator(".panel-bar .button-primary").count()) !== 1) throw new Error("the folded bar draws no primary");
+    if ((await page.locator(".panel-foot .button-primary.quiet").count()) !== 1) throw new Error("the panel foot's primary is not quiet while the bar is shown");
+  }
+  if ((await page.locator(".button-primary:not(.quiet)").count()) > 1) throw new Error("more than one live primary at 900 with the bar shown");
+  await page.setViewportSize(before ?? SIZES[0] ?? { width: 1100, height: 760 });
+  await page.evaluate(() => document.querySelector(".content")?.scrollTo({ top: 0 }));
+  await settle(page);
+}
+
+/** The newest model block from `provider` has text and finished: no caret, no dots, no badge. */
 async function modelReady(page: Page, provider: string = "chatgpt"): Promise<void> {
   await page.locator(`.guided-model[data-provider="${provider}"] .model-text`).filter({ hasText: /\S/ }).last().waitFor({ timeout: STEP_TIMEOUT });
   await page.locator(".guided-model .caret").waitFor({ state: "detached", timeout: STEP_TIMEOUT });
+  if ((await page.locator(".guided-model .dots").count()) !== 0) throw new Error("the dots survived the reply");
   await assertModelMark(page);
 }
+/** Scrolls the stacked shell to the chat pane's top, so the 900 shots read as the mock does: past the panel, the folded bar and the composer in view. */
+export async function scrollToChat(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const pane = document.querySelector(".pane-chat");
+    if (pane !== null && typeof pane.scrollIntoView === "function") pane.scrollIntoView({ block: "start", behavior: "instant" as ScrollBehavior });
+  });
+  await settle(page);
+}
 
-/** What one evaluate reads right after Enter, with no waitFor (the first-paint invariants 1 and 2). */
+/** Before a capture: a stacked chat shot scrolls to the chat pane under 1100 px wide; every other shot starts at the top. */
+export async function prepareShot(page: Page, shot: Shot, size: { width: number; height: number }): Promise<void> {
+  if (shot.stacked === true && size.width < 1100) {
+    await scrollToChat(page);
+    return;
+  }
+  if (shot.reveal !== undefined && size.width < 1100) {
+    await page.evaluate((selector) => {
+      const el = document.querySelector(selector);
+      if (el !== null && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "end", behavior: "instant" as ScrollBehavior });
+    }, shot.reveal);
+    await settle(page);
+    return;
+  }
+  await page.evaluate(() => {
+    document.querySelector(".content")?.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+    window.scrollTo(0, 0);
+  });
+}
+
+/** What one evaluate reads right after Enter, with no waitFor (the first-paint invariants 1 and 2 as DESIGN-HOME-V2 section 3 draws them). */
 interface FirstFrame {
   readonly persons: number;
+  readonly dots: number;
   readonly carets: number;
-  readonly writing: string | null;
   readonly stop: boolean;
+  readonly chips: number;
   readonly dataWriting: string | null;
   readonly breathe: string;
-  readonly opening: boolean;
 }
 
 async function firstFrame(page: Page): Promise<FirstFrame> {
@@ -2232,183 +2437,564 @@ async function firstFrame(page: Page): Promise<FirstFrame> {
   return page.evaluate(() => {
     const band = document.querySelector('[data-testid="hero-spiral"]');
     const svg = band?.querySelector("svg") ?? null;
-    const exchange = document.querySelector(".chat .chat-exchange");
     return {
-      persons: document.querySelectorAll(".chat-person").length,
+      persons: document.querySelectorAll(".msg-person").length,
+      dots: document.querySelectorAll(".guided-model .dots i").length,
       carets: document.querySelectorAll(".guided-model .caret").length,
-      writing: document.querySelector(".guided-model p.chat-meta.chat-writing")?.textContent ?? null,
-      stop: [...document.querySelectorAll(".chat-composer button")].some((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === "Stop"),
+      stop: [...document.querySelectorAll(".chat-composer button")].some((b) => (b.getAttribute("aria-label") ?? "").trim() === "Stop"),
+      chips: document.querySelectorAll("button.chip").length,
       dataWriting: band?.getAttribute("data-writing") ?? null,
       breathe: svg === null ? "none" : getComputedStyle(svg).animationName,
-      opening: exchange?.firstElementChild?.matches('.chat-app[data-label="opening"]') === true,
     };
   });
 }
 
-/** The bubble, the block with its caret, the visible Writing line, Stop, the breath and the opening at the top, all in the same frame. */
+/** The bubble, the three dots in the app slot, no caret yet, Stop in place of Send, the chips hidden and the spiral breathing, all in the same frame. */
 function assertFirstFrame(frame: FirstFrame): void {
   if (frame.persons !== 1) throw new Error(`expected the person's bubble in the first frame, found ${frame.persons}`);
-  if (frame.carets !== 1) throw new Error(`expected one caret in the first frame, found ${frame.carets}`);
-  if (frame.writing !== "Writing") throw new Error(`the Writing line is missing in the first frame (${String(frame.writing)})`);
+  if (frame.dots !== 3) throw new Error(`expected the three dots in the first frame, found ${frame.dots}`);
+  if (frame.carets !== 0) throw new Error("a caret is drawn before the first word");
   if (!frame.stop) throw new Error("Stop is missing in the first frame");
+  if (frame.chips !== 0) throw new Error(`the chips stay while a turn runs (${frame.chips})`);
   if (frame.dataWriting !== "true") throw new Error("the spiral's writing flag is not up in the first frame");
   if (frame.breathe !== "spiral-breathe") throw new Error(`the spiral does not breathe in the first frame (${frame.breathe})`);
-  if (!frame.opening) throw new Error("the opening is not the first exchange");
 }
 
-/** After a detour and back mid-turn (D2): the opening first; the person turn kept, read "Stopped when you left." with "Send again"; no block, no Stop. */
+/** After a detour and back mid-turn (D2): the opening kept, the person turn kept, read "Stopped when you left." with "Send again"; no block, no Stop. */
 async function assertRoundTrip(page: Page, question: string): Promise<void> {
-  if (!(await firstFrame(page)).opening) throw new Error("the opening is not the first exchange after the round trip");
-  const persons = page.locator(".chat-person");
+  if ((await page.locator('.chat-app[data-label="opening"]').count()) !== 1) throw new Error("the opening did not survive the round trip");
+  const persons = page.locator(".msg-person .bubble");
   if ((await persons.count()) !== 1) throw new Error(`expected the one person turn after the round trip, found ${await persons.count()}`);
   if ((await persons.first().textContent())?.trim() !== question) throw new Error("the person turn lost its words over the round trip");
-  if ((await page.locator(".chat-person-turn p.chat-meta.chat-person-meta").filter({ hasText: /^Stopped when you left\.$/ }).count()) !== 1) throw new Error("the turn left mid-flight does not read the detour line");
-  if ((await page.locator(".chat-person-turn p.chat-meta.chat-person-meta").filter({ hasText: /^Stopped\.$/ }).count()) !== 0) throw new Error("the detour was pinned on the person as Stopped.");
-  await page.locator(".chat-person-turn button.chat-chip").filter({ hasText: /^Send again$/ }).waitFor({ timeout: STEP_TIMEOUT });
+  if ((await page.locator(".chat-person-turn p.chat-person-meta").filter({ hasText: /^Stopped when you left\.$/ }).count()) !== 1) throw new Error("the turn left mid-flight does not read the detour line");
+  if ((await page.locator(".chat-person-turn p.chat-person-meta").filter({ hasText: /^Stopped\.$/ }).count()) !== 0) throw new Error("the detour was pinned on the person as Stopped.");
+  await page.locator(".chat-person-turn button.chip").filter({ hasText: /^Send again$/ }).waitFor({ timeout: STEP_TIMEOUT });
   if ((await page.locator(".guided-model").count()) !== 0) throw new Error("a model block survived the round trip");
   if ((await page.locator(".chat-composer").getByRole("button", { name: "Stop" }).count()) !== 0) throw new Error("Stop survived the round trip");
 }
-
-/** The chat home (docs/DESIGN-CHAT.md section 8, docs/DESIGN-CHAT-UI.md section 7), light and dark, both sizes, axe on all. */
+/** The home's result and chat states (DESIGN-HOME-V2 sections 2 and 3), light and dark, the two app sizes and 1512x900, axe on all. */
 export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promise<void> {
-  // Base C: ChatGPT connected; the chat is the home for everyone (DESIGN-SIMPLE section 1) and lands as the paced scan does; pace=0 collapses every timer.
+  // Base C: ChatGPT connected, the free version; C_LICENSED every fix. The launch check-up lands the result panel; pace=0 collapses every timer.
   const C = "reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=chatgpt&ai=available";
   const C_LICENSED = `${C}&licensed=1`;
+  const HARDENED = "reset=1&fixture=hardened&onboarded=1&delay=0&provider=chatgpt&ai=available";
   const goto = async (query: string, options: { reducedMotion?: boolean; paced?: boolean } = {}) => {
     await page.emulateMedia({ reducedMotion: options.reducedMotion === true ? "reduce" : "no-preference" });
     await page.goto(`${baseUrl}/?${query}${options.paced === true ? "" : "&pace=0"}`);
   };
-  const opening = async (query: string, options: { reducedMotion?: boolean; paced?: boolean } = {}) => {
+  /** The home with the result landed: the panel in its result (or closing) view and the opening in the chat. */
+  const result = async (query: string, options: { reducedMotion?: boolean; paced?: boolean } = {}) => {
+    // Every state is reached at the design size; the other sizes are captures of it.
+    await page.setViewportSize(SIZES[0] ?? { width: 1100, height: 760 });
     await goto(query, options);
-    await page.locator(".guided-shell .chat").waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".chat-headline").first().waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator('.panel[data-view="result"], .panel[data-view="closing"]').first().waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator('.chat-app[data-label="opening"]').first().waitFor({ timeout: STEP_TIMEOUT });
   };
+  /** The licensed result with the batch started at once; `fix_delay=0` settles it on the next tick. */
+  const batchDone = async (query: string = `${C_LICENSED}&fix_delay=0`) => {
+    await result(query);
+    await footPrimary(page).filter({ hasText: BATCH_BUTTON }).click();
+    await page.locator('.panel[data-view="done"], .panel[data-view="closing"]').first().waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator('.panel[data-view="done"]').count()) === 1) await walkCard(page).waitFor({ timeout: STEP_TIMEOUT });
+  };
+  /** The walk card's one link ("Do this later" on a fix, "I'll do it later" on a pane, the question's "No"); the next card lands in the slot, or the closing. */
+  const later = async () => {
+    // A card that goes stale on landing (a row the batch's recheck found passing) leaves the slot before the next one lands.
+    await page.locator('.panel .walk, .panel[data-view="closing"]').first().waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator('.panel[data-view="closing"]').count()) === 1) return;
+    const id = await walkCard(page).getAttribute("data-card-id");
+    const links = walkCard(page).locator(".guided-link");
+    if ((await links.count()) !== 1) throw new Error(`the walk card draws ${await links.count()} links, expected one`);
+    await links.first().click();
+    await page.waitForFunction((old) => document.querySelector(".panel[data-view='closing']") !== null || (document.querySelector(".panel .walk")?.getAttribute("data-card-id") ?? null) !== old, id, { timeout: STEP_TIMEOUT });
+  };
+  const HOME: Pick<Shot, "sizes" | "viewport"> = { sizes: HOME_SIZES, viewport: true };
+  /** A reach that continues the previous shot's state runs at the design size, never at the last capture's. */
+  const designSize = async () => {
+    await page.setViewportSize(SIZES[0] ?? { width: 1100, height: 760 });
+    await settle(page);
+  };
+  const WALK = ".panel .walk";
 
-  await visit({ name: "chat-opening" }, async () => {
-    await opening(C);
-    // The dev machine has a critical step, so the opening is the urgent variant: the line, the urgent card live, three chips (iteration 5 section 2: Do it for me, the list, Write this up).
-    await page.locator(".chat-headline").filter({ hasText: /I found \d+ things to fix\./ }).waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".chat .guided-urgent").filter({ hasText: "One of these is urgent." }).waitFor({ timeout: STEP_TIMEOUT });
+  await visit({ name: "home-result", ...HOME }, async () => {
+    // The licensed dev machine: eight rows ticked, the urgent line and the ring in the band, the password line and "Fix these for me" in the foot, three chips, no call and nothing previewed.
+    await result(C_LICENSED);
+    await assertPanelView(page, "result", RESULT_TITLE);
+    await page.locator(".panel-head .panel-urgent").filter({ hasText: RESULT_URGENT }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel-head .ring .ring-value").count()) !== 1) throw new Error("the band draws no grade ring");
+    if ((await page.locator(".panel-head .eyebrow").filter({ hasText: /^Your check-up/ }).count()) !== 1) throw new Error("the eyebrow is missing");
+    if ((await resultRows(page).count()) !== 8) throw new Error(`expected eight rows, found ${await resultRows(page).count()}`);
+    if ((await tickedCount(page)) !== 8) throw new Error(`expected every row ticked, found ${await tickedCount(page)}`);
+    if ((await page.locator(".panel .row-locked, .panel .unlock").count()) !== 0) throw new Error("the licensed result draws a lock");
+    if ((await page.locator(".panel .row[data-sev='critical'] svg.sev").count()) !== 1) throw new Error("the critical row draws no octagon");
+    if ((await page.locator(".panel .row[data-rule-id='TL-MAC-001'] .row-note").filter({ hasText: "I'll show you where" }).count()) !== 1) throw new Error("the disk row has no pane note");
+    if ((await page.locator(".panel .row[data-rule-id='TL-MAC-022'] .row-note").filter({ hasText: "needs a choice" }).count()) !== 1) throw new Error("the shared folder row has no choice note");
+    await page.locator(".panel-foot .password").filter({ hasText: RESULT_PASSWORD }).waitFor({ timeout: STEP_TIMEOUT });
+    await footPrimary(page).filter({ hasText: BATCH_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".panel-foot .guided-link").filter({ hasText: DETAILS }).waitFor({ timeout: STEP_TIMEOUT });
+    const text = (await page.locator(".panel").textContent()) ?? "";
+    if (/\b(policy|command)\b/i.test(text) || text.includes("TL-MAC-")) throw new Error("the panel says policy, command or a rule id");
+    if ((await chipRow(page)) !== RESULT_CHIPS) throw new Error(`the result chips are ${await chipRow(page)}`);
+    await page.locator('.chat-app[data-label="opening"] .chat-app-body').filter({ hasText: /^I found 8 things\. One is urgent: your disk is not locked\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator('.chat-app[data-label="opening"] .chat-app-body').filter({ hasText: CHAT_TICK_LINE }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".chat-day").filter({ hasText: /^Today$/ }).count()) !== 1) throw new Error("the day divider is missing before the opening");
+    if ((await page.locator(".chat .chat-card, .chat .button-primary").count()) !== 0) throw new Error("the opening lands a card in the log");
     if ((await page.locator(".guided-model").count()) !== 0) throw new Error("the opening draws a model block with no brief on disk");
-    if ((await page.locator("button.chat-chip").count()) !== 3) throw new Error(`expected three chips on the urgent opening, found ${await page.locator("button.chat-chip").count()}`);
-    if ((await page.locator("button.chat-chip").filter({ hasText: /^Do it for me$/ }).count()) !== 1) throw new Error("the opening does not offer Do it for me");
-    if ((await page.locator("button.chat-chip").filter({ hasText: "What is urgent?" }).count()) !== 0) throw new Error("the urgent opening still offers the urgent chip");
     if ((await composer(page).getAttribute("placeholder")) !== CHAT_PLACEHOLDER) throw new Error("the composer placeholder is wrong");
-    // The strip holds no link and one icon control, the gear named Settings; the chat home is a root, so no Back.
-    if ((await page.locator(".guided-strip .guided-strip-link").count()) !== 0) throw new Error("the strip holds a link");
-    if ((await page.locator(".guided-strip .icon-button").count()) !== 1) throw new Error("the strip holds more than the gear");
-    if ((await page.locator(".guided-strip button.strip-gear[aria-label='Settings'][title='Settings']").count()) !== 1) throw new Error("the strip draws no gear named Settings");
-    if ((await page.locator("aside.sidebar").count()) !== 0) throw new Error("a sidebar is drawn");
-    if ((await page.locator("button.toolbar-back").count()) !== 0) throw new Error("the chat home draws Back on a root");
-    // The opening is read from its headline: on the short window the log parks at the top, so the first headline sits fully inside it.
-    const log = await page.locator(".chat").boundingBox();
-    const headline = await page.locator(".chat-headline").first().boundingBox();
-    if (log === null || headline === null || headline.y < log.y || headline.y + headline.height > log.y + log.height) throw new Error(`the opening's headline is clipped by the log: ${JSON.stringify(headline)} in ${JSON.stringify(log)}`);
-    await assertChatScreen(page, { calls: 0 });
-  });
-  await visit({ name: "chat-opening-since" }, async () => {
-    await opening(`${C}&since=1`);
-    await page.locator(".chat").getByText("Since last time.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertChatScreen(page, { calls: 0 });
-  });
-  /* AI presence region (DESIGN-AI-PRESENCE moment 4 as the chat carries it): the plan reading under the opening and the step line under a card's link. */
-  await visit({ name: "chat-opening-brief" }, async () => {
-    await opening(`${C}&brief=canned`);
-    const block = page.locator('.chat-app[data-label="opening"] + .guided-model');
-    await block.waitFor({ timeout: STEP_TIMEOUT });
-    if ((await block.getAttribute("data-provider")) !== "chatgpt") throw new Error("the opening's reading is not from ChatGPT");
-    if ((await page.locator(".guided-model").count()) !== 2) throw new Error(`expected the reading and the live card's line, found ${await page.locator(".guided-model").count()} model blocks`);
+    await assertNoFixCalls(page);
+    // The app-started readings: the plan's step lines (and the day's paragraph); no end reading (SECURITY-MODEL Boundary 3, at most two).
     await assertCheckupCalls(page, ["plan"]);
-    await assertChatScreen(page, { calls: 0 });
+    await assertHomeShell(page);
+    await assertHome(page, { calls: 0 });
+    await assertStacked(page);
   });
-  await visit({ name: "chat-card-step-line" }, async () => {
-    const line = card(page).locator(".chat-step-line");
-    await line.waitFor({ timeout: STEP_TIMEOUT });
-    if ((await line.getAttribute("data-provider")) !== "chatgpt") throw new Error("the step line is not from ChatGPT");
-    const placed = await page.evaluate(() => {
-      const c = document.querySelector('.chat-card[data-live="true"]');
-      const model = c?.querySelector(".chat-step-line") ?? null;
-      const primary = c?.querySelector(".chat-card-primary") ?? null;
-      const link = c?.querySelector(".guided-link") ?? null;
-      const explain = c?.querySelector(".guided-explain") ?? null;
-      if (model === null || primary === null) return "missing";
-      const afterPrimary = (primary.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-      const afterLink = link === null || (link.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-      const beforeExplain = explain === null || (model.compareDocumentPosition(explain) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-      return afterPrimary && afterLink && beforeExplain ? "ok" : "misplaced";
-    });
-    if (placed !== "ok") throw new Error(`the step line is ${placed}: it belongs under the link and before the disclosure`);
-    await assertChatScreen(page, { calls: 0 });
+  await visit({ name: "home-result-since", viewport: true }, async () => {
+    await result(`${C_LICENSED}&since=1`);
+    await page.locator(".panel-head .eyebrow").filter({ hasText: /^Your check-up · Since last time: 2 fixed, 1 new\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-opening-nothing" }, async () => {
-    await opening("reset=1&fixture=hardened&onboarded=1&delay=0&provider=chatgpt&ai=available");
-    await page.locator(".chat-headline").filter({ hasText: "Nothing needs fixing." }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator("button.chat-chip").count()) !== 3) throw new Error("the empty opening offers three chips (DESIGN-JOURNAL section 5 adds \"What did you check?\")");
-    await assertChatScreen(page, { primaries: 0, calls: 0 });
-  });
-  await visit({ name: "chat-opening-free" }, async () => {
-    // No licence: the composer is present and enabled; the lock concerns fixes only (owner decision 2026-10-17).
-    await opening(C);
+  await visit({ name: "home-result-free", ...HOME }, async () => {
+    // No licence: three ticked rows, five locked rows without a checkbox, the unlock row; the composer stays enabled and no licence field is open.
+    await result(C);
+    await assertPanelView(page, "result", RESULT_TITLE);
+    if ((await resultRows(page).count()) !== 8) throw new Error(`expected eight rows, found ${await resultRows(page).count()}`);
+    if ((await tickedCount(page)) !== 3) throw new Error(`expected three ticked rows, found ${await tickedCount(page)}`);
+    if ((await page.locator(".panel .row-locked").count()) !== 5) throw new Error(`expected five locked rows, found ${await page.locator(".panel .row-locked").count()}`);
+    if ((await page.locator(".panel .row-locked input, .panel .row-locked .row-note").count()) !== 0) throw new Error("a locked row draws a checkbox or a note");
+    await page.locator(".panel .unlock").filter({ hasText: RESULT_UNLOCK_LINE }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".panel .unlock button.row-link").filter({ hasText: /^Unlock$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.getByPlaceholder("Paste your licence key").count()) !== 0) throw new Error("the licence field is open before Unlock");
     if (await composer(page).isDisabled()) throw new Error("the free version's composer is disabled");
-    if ((await page.getByPlaceholder("Paste your licence key").count()) !== 0) throw new Error("the opening draws a licence field");
-    await assertChatScreen(page, { calls: 0 });
+    await page.locator('.chat-app[data-label="opening"] .chat-app-body').filter({ hasText: /^I found 3 things\. One is urgent: your disk is not locked\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertNoFixCalls(page);
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-reduced-motion", volatile: true }, async () => {
-    // A held turn under reduced motion: the caret does not blink and the spiral does not breathe.
-    await opening(`${C}&chat_first_partial=60000`, { reducedMotion: true });
+  await visit({ name: "home-result-unlock", viewport: true }, async () => {
+    await designSize();
+    await page.locator(".panel .unlock button.row-link").filter({ hasText: /^Unlock$/ }).click();
+    await page.locator(".panel .unlock div.licence").getByPlaceholder("Paste your licence key").waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel .unlock button.row-link").count()) !== 0) throw new Error("the Unlock link stays while the field is open");
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-result-unlocked", volatile: true, viewport: true }, async () => {
+    // The pasted demo key verifies on its own: the locks go, every row is ticked, the unlock row is gone, no fix call.
+    await result(C);
+    await page.locator(".panel .unlock button.row-link").filter({ hasText: /^Unlock$/ }).click();
+    await page.locator(".panel .unlock div.licence").getByPlaceholder("Paste your licence key").fill(DEMO_LICENSE_KEY_PASTED);
+    await page.waitForFunction(() => document.querySelectorAll(".panel .row-locked").length === 0, undefined, { timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel .unlock").count()) !== 0) throw new Error("the unlock row stays after the key");
+    if ((await tickedCount(page)) !== 8) throw new Error(`expected every row ticked after the key, found ${await tickedCount(page)}`);
+    await footPrimary(page).filter({ hasText: BATCH_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertNoFixCalls(page);
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-result-untick", viewport: true }, async () => {
+    // Unticking the firewall draws "Leave it alone" on its row; only pane rows stay ticked, so the primary reads "Show me where"; no call.
+    await result(C);
+    await untick(page, "TL-MAC-002");
+    const row = page.locator(".panel .row[data-rule-id='TL-MAC-002']");
+    if (!(await row.evaluate((el) => el.classList.contains("row-unticked")))) throw new Error("the unticked row is not marked");
+    await row.locator("button.row-link").filter({ hasText: LEAVE_ALONE }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await row.locator(".row-note").count()) !== 0) throw new Error("the unticked row keeps its note");
+    if ((await tickedCount(page)) !== 2) throw new Error(`expected two ticked rows, found ${await tickedCount(page)}`);
+    await footPrimary(page).filter({ hasText: SHOW_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel-foot .password").count()) !== 0) throw new Error("the password line is drawn with only pane rows ticked");
+    await assertNoFixCalls(page);
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-result-accept", viewport: true, reveal: WALK }, async () => {
+    // "Leave it alone" lands the accept card in the panel slot with its own primary; the foot's goes quiet; the row stays unticked; no call.
+    await designSize();
+    await page.locator(".panel .row[data-rule-id='TL-MAC-002'] button.row-link").click();
+    const accept = walkCard(page);
+    await accept.waitFor({ timeout: STEP_TIMEOUT });
+    if ((await accept.getAttribute("data-kind")) !== "accept") throw new Error(`the slot holds a ${await accept.getAttribute("data-kind")} card, not the accept card`);
+    if (((await accept.locator(".meta").textContent()) ?? "").trim() !== "The firewall is off") throw new Error("the accept card's meta is not the row's headline");
+    if (((await accept.locator("h2.walk-headline").textContent()) ?? "").trim() !== "Leave it alone?") throw new Error("the accept card's headline is wrong");
+    await accept.locator(".button-primary").filter({ hasText: LEAVE_ALONE }).waitFor({ timeout: STEP_TIMEOUT });
+    await accept.locator(".guided-link").filter({ hasText: KEEP_ASKING }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel-foot .button-primary.quiet").count()) !== 1) throw new Error("the foot's primary is not quiet while the accept card is live");
+    if ((await page.locator(".chat .chat-card").count()) !== 0) throw new Error("the accept card landed in the log");
+    await assertNoFixCalls(page);
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-result-left-alone", viewport: true }, async () => {
+    // The accept card's primary removes the row, which is not counted (DESIGN-SIMPLE section 3): seven rows, "7 things to fix"; talos.guided gains the entry; the foot's primary is live again.
+    await designSize();
+    await walkCard(page).locator(".button-primary").filter({ hasText: LEAVE_ALONE }).click();
+    await page.waitForFunction(() => document.querySelector(".panel .row[data-rule-id='TL-MAC-002']") === null, undefined, { timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel .walk").count()) !== 0) throw new Error("the accept card stays after its primary");
+    if ((await resultRows(page).count()) !== 7) throw new Error(`expected seven rows after the row left, found ${await resultRows(page).count()}`);
+    await bandTitleOf(page).filter({ hasText: /^7 things to fix\. Your Mac: (Poor|At risk)\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    const memory = await guidedMemory(page);
+    if (((memory?.["accepted"] ?? {}) as Record<string, string>)["TL-MAC-002"] === undefined) throw new Error("leave it alone did not write the memory");
+    await assertNoFixCalls(page);
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-result-do-it-typed", viewport: true }, async () => {
+    // A typed "do it for me" ticks every row and starts nothing: the person's bubble, three ticked rows, the batch label back, no call.
+    await result(C);
+    await untick(page, "TL-MAC-002");
+    await untick(page, "TL-MAC-001");
+    if ((await tickedCount(page)) !== 1) throw new Error(`expected one ticked row before the sentence, found ${await tickedCount(page)}`);
+    await sendText(page, "do it for me");
+    await page.waitForFunction(() => document.querySelectorAll(".panel .rows[data-result] input.cb:checked").length === 3, undefined, { timeout: STEP_TIMEOUT });
+    if ((await page.locator(".msg-person .bubble").count()) !== 1) throw new Error("the typed sentence drew no bubble");
+    if ((await page.locator(".guided-model").count()) !== 0) throw new Error("the typed form went to the model");
+    await footPrimary(page).filter({ hasText: BATCH_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel[data-view='result']").count()) !== 1) throw new Error("the typed sentence started a fix");
+    await assertNoFixCalls(page);
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-result-only-panes", viewport: true }, async () => {
+    // The firewall left alone before the check: the two free rows are panes, so the primary reads "Show me where".
+    await result(`${C}&memory=${encodeURIComponent(JSON.stringify({ version: 1, accepted: { "TL-MAC-002": "2026-10-10T09:00:00.000Z" } }))}`);
+    await footPrimary(page).filter({ hasText: SHOW_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel .row[data-rule-id='TL-MAC-002']").count()) !== 0) throw new Error("the accepted firewall is a row");
+    if ((await tickedCount(page)) !== 2) throw new Error(`expected the two pane rows ticked, found ${await tickedCount(page)}`);
+    await assertNoFixCalls(page);
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-result-nothing", viewport: true }, async () => {
+    // Nothing to fix: the band's title, no rows, Details alone in the foot, two chips, the one-line opening.
+    await result(HARDENED);
+    await bandTitleOf(page).filter({ hasText: RESULT_NOTHING }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel .row, .panel .unlock").count()) !== 0) throw new Error("a row is drawn with nothing to fix");
+    await page.locator(".panel-foot.plain .guided-link").filter({ hasText: DETAILS }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await chipRow(page)) !== "What did you check? · Your week") throw new Error(`the nothing chips are ${await chipRow(page)}`);
+    await page.locator('.chat-app[data-label="opening"] .chat-app-body').filter({ hasText: /^Nothing to fix right now\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertHome(page, { primaries: 0, calls: 0 });
+  });
+  await visit({ name: "home-result-stale", viewport: true }, async () => {
+    // A row whose id leaves allowed.batch leaves the list: the typed accept form on the firewall, its card's primary, then seven rows and no firewall. No call.
+    await result(C_LICENSED);
+    await sendText(page, "leave the firewall alone");
+    const accept = card(page, "accept");
+    await accept.waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel-foot .button-primary.quiet").count()) !== 1) throw new Error("the foot's primary is not quiet behind the accept card");
+    await assertHome(page, { calls: 0 });
+    await accept.locator(".button-primary").click();
+    await page.locator('.chat-card[data-kind="accept"][data-state="resolved"]').waitFor({ timeout: STEP_TIMEOUT });
+    await page.waitForFunction(() => document.querySelector(".panel .row[data-rule-id='TL-MAC-002']") === null, undefined, { timeout: STEP_TIMEOUT });
+    if ((await resultRows(page).count()) !== 7) throw new Error(`expected seven rows after the accept, found ${await resultRows(page).count()}`);
+    await footPrimary(page).filter({ hasText: BATCH_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertNoFixCalls(page);
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "chat-dev-calls", viewport: true }, async () => {
+    await result(`${C}&dev=1`);
+    await page.locator(".chat-foot .chat-calls").filter({ hasText: /^Calls this check-up: 0$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertHome(page, { calls: 0 });
+  });
+  /* The batch and the walk (DESIGN-HOME-V2 section 2, WORKING, DONE and CLOSING; DESIGN-SIMPLE section 3). */
+  await visit({ name: "home-working", volatile: true, viewport: true }, async () => {
+    // AirDrop unticked, then the primary: the working band with the password line, the three ticked batch rows with their words, the activity rows, the noted rows under their label, no primary anywhere; one preview with the ticked ids only.
+    await result(`${C_LICENSED}&fix_delay=60000`);
+    await untick(page, "TL-MAC-032");
+    await footPrimary(page).filter({ hasText: BATCH_BUTTON }).click();
+    await assertPanelView(page, "working", /^Fixing 3 things\.$/);
+    await page.locator(".panel-head .password").filter({ hasText: RESULT_PASSWORD }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel .rows[data-record] > li.row").count()) < 3) throw new Error("the working body draws fewer than three batch rows");
+    if ((await page.locator(".panel .rows[data-record] li[data-rule-id='TL-MAC-032']").count()) !== 0) throw new Error("the unticked AirDrop row is in the batch");
+    await page.locator(".panel .activity > li").first().waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel .activity > li").count()) !== 3) throw new Error(`expected three activity rows, found ${await page.locator(".panel .activity > li").count()}`);
+    await page.locator(".panel .label").filter({ hasText: THEN_LABEL }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel .rows li.row.dim").count()) !== 4) throw new Error(`expected the four noted rows waiting, found ${await page.locator(".panel .rows li.row.dim").count()}`);
+    if ((await page.locator(".panel input.cb, .panel-foot").count()) !== 0) throw new Error("the working panel keeps its checkboxes or its foot");
+    await page.locator('.chat-app[data-label="phase"] .chat-app-body').filter({ hasText: CHAT_WORKING_LINE }).waitFor({ timeout: STEP_TIMEOUT });
+    const previews = (await demoCalls(page)).filter((c) => c.kind === "fixPreviewBatch");
+    if (previews.length !== 1) throw new Error(`expected one batch preview, recorded ${previews.length}`);
+    const wanted = ["TL-MAC-002", "TL-MAC-003", "TL-MAC-011"];
+    if (JSON.stringify(previews[0]?.arg) !== JSON.stringify(wanted)) throw new Error(`the batch preview did not carry the ticked ids ${JSON.stringify(wanted)}: ${JSON.stringify(previews[0]?.arg)}`);
+    if ((await demoCalls(page)).some((c) => c.kind === "fixPreview")) throw new Error("a single fix was previewed by the batch");
+    await assertHome(page, { primaries: 0, calls: 0 });
+  });
+  await visit({ name: "home-done-walk", viewport: true, reveal: WALK }, async () => {
+    // The settled batch: the done band and lead, the four rows reading done, the walk's first card (the shared folder, a choice) with its own primary and "Do this later", no foot; one preview with the four ids, one apply.
+    await batchDone();
+    await assertPanelView(page, "done", /^Done\. 4 things fixed\.$/);
+    await page.locator(".panel-head .panel-lead").filter({ hasText: /^Now the 4 that need you, one at a time\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel .rows[data-record] li[data-s='done']").count()) !== 4) throw new Error(`expected four done rows, found ${await page.locator(".panel .rows[data-record] li[data-s='done']").count()}`);
+    const walk = walkCard(page);
+    if ((await walk.getAttribute("data-kind")) !== "fix" || (await walk.getAttribute("data-cue")) !== "high") throw new Error("the walk's first card is not the shared folder's fix with the high cue");
+    await walk.locator(".meta").filter({ hasText: /^1 of 4 · needs a choice$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await walk.locator("h2.walk-headline").filter({ hasText: /^A shared folder has no password/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await walk.locator(".button-primary").count()) !== 1) throw new Error("the walk card draws no primary of its own");
+    await walk.locator(".guided-link").filter({ hasText: DO_LATER }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel-foot").count()) !== 0) throw new Error("the done panel draws a foot");
+    await page.locator('.chat-app[data-label="phase"] .chat-app-body').filter({ hasText: CHAT_DONE_LINE }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await chipRow(page)) !== DONE_CHIPS) throw new Error(`the done chips are ${await chipRow(page)}`);
+    const calls = await demoCalls(page);
+    const previews = calls.filter((c) => c.kind === "fixPreviewBatch");
+    if (previews.length !== 1 || JSON.stringify(previews[0]?.arg) !== JSON.stringify(LICENSED_BATCH_IDS)) throw new Error(`the batch preview carried ${JSON.stringify(previews.map((p) => p.arg))}`);
+    if (calls.filter((c) => c.kind === "fixApplyBatch").length !== 1) throw new Error("expected one batch apply");
+    if (calls.some((c) => c.kind === "fixPreview")) throw new Error("a single fix was previewed before its own primary");
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-done-partial", viewport: true, reveal: WALK }, async () => {
+    // A batch row that did not change (batch=partial fails AirDrop) is routed to its pane: the row reads did not change and the walk's first card is that show step.
+    await batchDone(`${C_LICENSED}&fix_delay=0&batch=partial`);
+    await assertPanelView(page, "done", /^Done\. \d things fixed\.$/);
+    if ((await page.locator(".panel .rows[data-record] li[data-rule-id='TL-MAC-032'][data-s='did_not_change']").count()) !== 1) throw new Error("the failed AirDrop row does not read did not change");
+    const walk = walkCard(page);
+    if ((await walk.getAttribute("data-kind")) !== "show") throw new Error("the routed pane is not the walk's first card");
+    await walk.locator("h2.walk-headline").filter({ hasText: /^Anyone nearby can send you files/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-walk-show", viewport: true, reveal: WALK }, async () => {
+    // "Do this later" on the choice: the backup's pane step takes the slot, "2 of 4", the deferred row stays in the record.
+    await batchDone();
+    await later();
+    const walk = walkCard(page);
+    if ((await walk.getAttribute("data-kind")) !== "show") throw new Error("the second walk card is not a pane step");
+    await walk.locator(".meta").filter({ hasText: /^2 of 4 · I'll show you where$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await walk.locator(".button-primary").count()) !== 1) throw new Error("the pane step draws no primary");
+    if ((await page.locator(".panel .rows[data-record] li[data-rule-id='TL-MAC-022'][data-s='still_open']").count()) !== 1) throw new Error("the deferred folder row is not in the record as still open");
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-walk-later", viewport: true, reveal: WALK }, async () => {
+    // "Do this later" again: the disk's pane step with the critical cue, "3 of 4".
+    await designSize();
+    await later();
+    const walk = walkCard(page);
+    await walk.locator(".meta").filter({ hasText: /^3 of 4 · I'll show you where$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await walk.getAttribute("data-cue")) !== "critical") throw new Error("the disk's card has no critical cue");
+    await walk.locator(".button-primary").filter({ hasText: SHOW_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-walk-watching", volatile: true, viewport: true, reveal: WALK }, async () => {
+    // "Show me where" on the disk's pane step opens the pane: the card works with the watching row and keeps a "Check again" link; no primary in the window. Volatile, so the walk is reached again before every capture.
+    await batchDone();
+    await later();
+    await later();
+    await walkCard(page).locator(".button-primary").filter({ hasText: SHOW_BUTTON }).click();
+    await page.locator(".panel .walk[data-state='working']").waitFor({ timeout: STEP_TIMEOUT });
+    if (!(await demoCalls(page)).some((c) => c.kind === "openSettingsPane")) throw new Error("no pane was opened");
+    await walkCard(page).locator(".activity > li").filter({ hasText: "Watching for the change" }).waitFor({ timeout: STEP_TIMEOUT });
+    await walkCard(page).locator(".guided-link").filter({ hasText: CHECK_AGAIN }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertHome(page, { primaries: 0, calls: 0 });
+  });
+  await visit({ name: "home-later-typed", viewport: true }, async () => {
+    // The owner's case on the panel: the disk's pane step watching after "Show me where"; a typed "i will do this later" defers it at once, no call, the snooze in talos.guided.
+    await result(C);
+    await untick(page, "TL-MAC-002");
+    await footPrimary(page).filter({ hasText: SHOW_BUTTON }).click();
+    await walkCard(page).locator(".button-primary").filter({ hasText: SHOW_BUTTON }).click();
+    await page.locator(".panel .walk[data-state='working']").waitFor({ timeout: STEP_TIMEOUT });
+    await sendText(page, "i will do this later");
+    await page.waitForFunction(() => document.querySelector(".panel .walk[data-state='working']") === null, undefined, { timeout: STEP_TIMEOUT });
+    // The card leaves the slot (its line, LATER_FLASH, is announced, then the notice); the turn gets the app's short line under it, so a typed message never ends on nothing.
+    await page.locator(".chat-notice").last().filter({ hasText: /^OK\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    // The walk goes on: the slot holds the next ticked row's card (the update's pane step), never the deferred disk again.
+    if ((await page.locator(".panel .walk h2.walk-headline").filter({ hasText: "Your disk is not locked" }).count()) !== 0) throw new Error("the deferred card stays in the slot");
+    if ((await page.locator(".guided-model").count()) !== 0) throw new Error("the typed later form drew a model block");
+    const memory = await guidedMemory(page);
+    if (((memory?.["snoozed"] ?? {}) as Record<string, string>)["TL-MAC-001"] === undefined) throw new Error("the typed later form wrote no snooze");
+    await assertNoFixCalls(page);
+    const after = await page.locator(".button-primary:not(.quiet)").count();
+    await assertHome(page, { primaries: Math.min(after, 1), calls: 0 });
+  });
+  await visit({ name: "home-closing", viewport: true }, async () => {
+    // Two rows unticked before the batch stay undone: after the walk the closing band counts them, the still-open rows are drawn, "Check again" and Details in the foot, the end line in the chat.
+    await result(`${C_LICENSED}&fix_delay=0`);
+    await untick(page, "TL-MAC-022");
+    await untick(page, "TL-MAC-026");
+    await footPrimary(page).filter({ hasText: BATCH_BUTTON }).click();
+    await page.locator('.panel[data-view="done"]').waitFor({ timeout: STEP_TIMEOUT });
+    await walkCard(page).waitFor({ timeout: STEP_TIMEOUT });
+    while ((await page.locator('.panel[data-view="closing"]').count()) === 0) await later();
+    await assertPanelView(page, "closing", /^4 fixed, \d still open\.$/);
+    await page.locator(".panel-head .panel-lead").filter({ hasText: /^I'll (keep checking from the menu bar|check again next time you open me)\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel-head .ring").count()) !== 1) throw new Error("the closing band draws no ring");
+    const open = page.locator(".panel .rows[data-record] li[data-s='still_open']");
+    if ((await open.count()) < 2) throw new Error(`expected the two unticked rows still open, found ${await open.count()}`);
+    if ((await page.locator(".panel .rows li[data-rule-id='TL-MAC-022'][data-s='still_open'], .panel .rows li[data-rule-id='TL-MAC-026'][data-s='still_open']").count()) !== 2) throw new Error("the unticked rows are not the still-open ones");
+    if ((await page.locator(".panel .walk, .panel input.cb").count()) !== 0) throw new Error("the closing panel keeps a card or a checkbox");
+    await footPrimary(page).filter({ hasText: CHECK_AGAIN }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".panel-foot .guided-link").filter({ hasText: DETAILS }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator('.chat-app[data-label="end"] .chat-headline').filter({ hasText: /^4 fixed, \d still open\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await chipRow(page)) !== "Write this up · Check again · What did you check?") throw new Error(`the closing chips are ${await chipRow(page)}`);
+    await assertCheckupCalls(page, ["plan"]);
+    await assertHome(page, { calls: 0 });
+    await assertStacked(page);
+  });
+  await visit({ name: "home-check-again", viewport: true }, async () => {
+    // "Check again" rescans: the panel runs the check and lands a fresh result; the transcript starts over with one opening, no person turn, no call.
+    await designSize();
+    await page.locator('.chat-app[data-label="opening"]').first().evaluate((el) => el.setAttribute("data-qa-old", "1"));
+    await footPrimary(page).filter({ hasText: CHECK_AGAIN }).click();
+    await page.waitForFunction(() => document.querySelector('.chat-app[data-label="opening"]') !== null && !document.querySelector('.chat-app[data-label="opening"]')!.hasAttribute("data-qa-old"), undefined, { timeout: STEP_TIMEOUT });
+    // The batch fixed four things, so the fresh result counts fewer.
+    await assertPanelView(page, "result", /^\d things? to fix\. Your Mac: (Poor|At risk|Fair|Good)\.$/);
+    if ((await page.locator('.chat-app[data-label="opening"]').count()) !== 1) throw new Error("the transcript holds two openings after Check again");
+    if ((await page.locator('.chat-app[data-label="end"], .msg-person').count()) !== 0) throw new Error("the old transcript survived Check again");
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-closing-nothing", viewport: true }, async () => {
+    // Nothing to fix, licensed: the band's title, no rows, no Check again, Details alone.
+    await result(`${HARDENED}&licensed=1`);
+    await bandTitleOf(page).filter({ hasText: RESULT_NOTHING }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel .row").count()) !== 0) throw new Error("a row is drawn with nothing to fix");
+    await page.locator(".panel-foot.plain .guided-link").filter({ hasText: DETAILS }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertHome(page, { primaries: 0, calls: 0 });
+  });
+
+  /* The chat beside it (DESIGN-HOME-V2 section 3): the bubble, the model turn, the link form, the dots, the caret, grouping, no AI, the watch cards. */
+  await visit({ name: "home-chat", ...HOME, stacked: true }, async () => {
+    // A typed question: the bubble on the right, the model's turn with its hidden mark and two paragraphs, the disk's card under it with "Show me in the list" and no primary; the link scrolls the panel row and flashes it.
+    await result(`${C_LICENSED}&chat_reply=disk`);
     await sendText(page, "Why does the disk matter?");
-    await page.locator(".guided-model .caret").waitFor({ timeout: STEP_TIMEOUT });
-    const caret = await page.locator(".guided-model .caret").evaluate((el) => getComputedStyle(el).animationName);
-    if (caret !== "none") throw new Error(`the caret animates under reduced motion (${caret})`);
-    const spiral = await page.locator("[data-testid=hero-spiral] svg").evaluate((el) => ({ name: getComputedStyle(el).animationName, duration: getComputedStyle(el).animationDuration }));
-    if (!(spiral.name === "none" || parseFloat(spiral.duration) < 0.01)) throw new Error(`the spiral breathes under reduced motion (${spiral.name} ${spiral.duration})`);
-    await assertChatScreen(page, { calls: 1 });
-    await page.locator(".chat-composer").getByRole("button", { name: "Stop" }).click();
+    await modelReady(page);
+    if ((await page.locator(".msg-person .bubble").count()) !== 1) throw new Error("the typed turn drew no bubble");
+    if ((await page.locator(".guided-model .model-text p").count()) !== 2) throw new Error("the two-paragraph reply did not render as two paragraphs");
+    if ((await page.locator(".msg-app .avatar").count()) === 0) throw new Error("the app turns draw no avatar");
+    const listed = page.locator(".chat-card[data-listed='true']").last();
+    await listed.waitFor({ timeout: STEP_TIMEOUT });
+    await listed.locator("button.guided-link.chat-show-in-list").filter({ hasText: CHAT_SHOW_IN_LIST }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await listed.locator(".button-primary").count()) !== 0) throw new Error("the listed card draws a primary");
+    if ((await chipRow(page)) !== "Why? · What's next? · What if I leave it?") throw new Error(`the chips after a model turn are ${await chipRow(page)}`);
+    await listed.locator("button.chat-show-in-list").click();
+    await page.locator(".panel .row[data-rule-id='TL-MAC-001'][data-flash='true']").waitFor({ timeout: STEP_TIMEOUT });
+    await assertHome(page, { calls: 1 });
+    await assertStacked(page);
   });
-  await visit({ name: "chat-explain-open", volatile: true }, async () => {
-    // The Explain disclosure open on the live card adds no live region inside the log.
-    await opening(C);
-    await card(page).locator(".guided-explain summary").click();
-    await page.locator(".chat-card .guided-explain-body").waitFor({ timeout: STEP_TIMEOUT });
-    await assertChatScreen(page, { calls: 0 });
-  });
-  await visit({ name: "chat-failed-then-next" }, async () => {
-    // Unlicensed, so the firewall is a single free fix: a failed card loses its primary when the next card lands, one primary in the transcript.
-    await opening(`${C}&fix=command_failed&fix_delay=0`);
-    await chip(page, "Show me the list");
-    await page.locator(".chat .guided-end-row").filter({ hasText: "The firewall is off" }).click();
-    await card(page, "fix").getByRole("button", { name: "Turn it on" }).click();
-    await page.locator('.chat-card[data-state="failed"]').waitFor({ timeout: STEP_TIMEOUT });
+  await visit({ name: "home-chat-pill", volatile: true, viewport: true }, async () => {
+    // Scrolled to the top, then something lands: the pill straddles the foot's top edge (the hook may not count a programmatic scroll, so a warning).
+    await result(`${C_LICENSED}&chat_reply=long`);
+    await sendText(page, "Tell me everything.");
+    await modelReady(page);
+    // The person's own scroll: a wheel over the log, never a programmatic scrollTo, which the hook may read as its own.
+    const box = await page.locator(".chat").boundingBox();
+    if (box !== null) {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, -3000);
+    }
+    await page.waitForTimeout(400);
     await chip(page, "What's next?");
-    await page.locator('.chat-card[data-live="true"]').waitFor({ timeout: STEP_TIMEOUT });
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
+    await page.waitForTimeout(800);
+    if ((await page.locator("button.chat-pill").count()) === 0) warn("home-chat-pill: no .chat-pill after a wheel scroll to the top and a new message (the hook follows the append; the chat stage's useStickToBottom)");
+    await assertHome(page, { calls: 1 });
   });
-  await visit({ name: "chat-dev-calls" }, async () => {
-    await opening(`${C}&dev=1`);
-    await page.locator(".chat-foot").getByText("Calls this check-up: 0", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertChatScreen(page, { calls: 0 });
+  await visit({ name: "home-chat-thinking", volatile: true, viewport: true, stacked: true }, async () => {
+    // Invariants 1 and 2 at the real pace: one evaluate right after Enter reads the bubble, the three dots, Stop, no chips and the breathing spiral; no badge, no card, one call.
+    await result(`${C_LICENSED}&chat_first_partial=60000`, { paced: true });
+    await sendText(page, "Why does the disk matter?");
+    assertFirstFrame(await firstFrame(page));
+    if ((await page.locator(".guided-model .chat-badge").count()) !== 0) throw new Error("a badge was drawn under the block");
+    if ((await page.locator(".chat .chat-card").count()) !== 0) throw new Error("a card appeared before the stream completed");
+    const dots = await page.locator(".guided-model .dots i").first().evaluate((el) => getComputedStyle(el).animationName);
+    if (dots !== "bounce") throw new Error(`the dots run ${dots}, expected bounce`);
+    await assertHome(page, { calls: 1 });
+    await assertStacked(page);
   });
-  await visit({ name: "home-gear" }, async () => {
-    // The strip's one control on the home: the gear, named Settings; it opens Settings, where no gear is drawn, and Back returns to the opening.
-    await opening(C);
+  await visit({ name: "chat-stopped", viewport: true }, async () => {
+    await designSize();
+    await page.locator(".chat-composer").getByRole("button", { name: "Stop" }).click();
+    await page.locator(".chat-person-turn .chat-person-meta").filter({ hasText: /^Stopped\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".chat-person-turn button.chip").filter({ hasText: /^Send again$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".guided-model").count()) !== 0) throw new Error("the partial text survived Stop");
+    await assertHome(page, { calls: 1 });
+  });
+  await visit({ name: "home-chat-writing", volatile: true, ...HOME, stacked: true }, async () => {
+    // The caret after the last written character while the reply streams at the real pace; the dots are gone.
+    await result(`${C_LICENSED}&chat_reply=long`, { paced: true });
+    await sendText(page, "Tell me everything.");
+    await page.locator(".guided-model .caret").waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".guided-model .dots").count()) !== 0) throw new Error("the dots survived the first word");
+    const caret = await page.locator(".guided-model .caret").evaluate((el) => getComputedStyle(el).animationName);
+    if (caret !== "caret-blink") throw new Error(`the caret runs ${caret}, expected caret-blink`);
+    if ((await page.locator("button.chip").count()) !== 0) throw new Error("the chips stay while the reply streams");
+    await assertHome(page, { calls: 1 });
+    await assertStacked(page);
+  });
+  await visit({ name: "home-chat-grouped", viewport: true }, async () => {
+    // Two typed zero-call forms in a row: the second bubble is grouped 4 px under the first and no avatar sits between them.
+    await result(C);
+    await sendText(page, "do it for me");
+    await sendText(page, "do it for me");
+    await page.locator(".msg.msg-person.grouped").waitFor({ timeout: STEP_TIMEOUT });
+    const boxes = await page.locator(".msg-person .bubble").evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((b) => ({ top: b.top, bottom: b.bottom })));
+    if (boxes.length !== 2) throw new Error(`expected two bubbles, found ${boxes.length}`);
+    // Each person turn starts its own exchange, so the grouped bubbles sit the exchange gap apart (6 px), never the 12 px of a new side.
+    const gap = boxes[1]!.top - boxes[0]!.bottom;
+    if (gap < 0 || gap > 8) throw new Error(`the grouped bubbles are ${gap} px apart, expected at most 8`);
+    if ((await page.locator(".msg.msg-person .avatar").count()) !== 0) throw new Error("a person turn draws an avatar");
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-no-ai", viewport: true }, async () => {
+    // No AI connected: the composer stays with its own placeholder, the connect line under it once, the chips stay, the panel is unchanged.
+    await result("reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=chatgpt&ai=not_connected");
+    if ((await composer(page).getAttribute("placeholder")) !== CHAT_PLACEHOLDER_NO_AI) throw new Error("the no-AI placeholder is wrong");
+    const line = page.locator(".chat-foot .connect-line");
+    if ((await line.count()) !== 1) throw new Error(`expected the connect line once, found ${await line.count()}`);
+    await line.filter({ hasText: CHAT_CONNECT_LINE }).locator("button.guided-link").filter({ hasText: CHAT_CONNECT_LINK }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await chipRow(page)) !== RESULT_CHIPS) throw new Error(`the no-AI chips are ${await chipRow(page)}`);
+    await footPrimary(page).filter({ hasText: BATCH_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-no-ai-refusal", viewport: true }, async () => {
+    // A typed sentence outside the grammar: the one refusal line with its one link, no call, no model block.
+    await designSize();
+    await sendText(page, "Why does the disk matter?");
+    const answer = page.locator(".msg-app").filter({ hasText: CHAT_NO_AI }).last();
+    await answer.waitFor({ timeout: STEP_TIMEOUT });
+    if ((await answer.locator("button.guided-link").filter({ hasText: CHAT_CONNECT_LINK }).count()) !== 1) throw new Error("the refusal lacks its Connect link");
+    if ((await page.locator(".guided-model").count()) !== 0) throw new Error("a model block was drawn with no AI");
+    if ((await page.locator(".msg-person .bubble").count()) !== 1) throw new Error("the typed sentence drew no bubble");
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-watch-look", viewport: true }, async () => {
+    // A notification tap (watch_open=watch): the time divider, the lead, the look card with "Show me" and "I know, leave it" as the window's one primary; the panel's primary quiet; the watch chips.
+    await result(`${C_LICENSED}&watch=look&watch_open=watch`);
+    const look = page.locator('.chat-card[data-kind="watch"][data-live="true"]');
+    await look.waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".chat-day").filter({ hasText: /^Today, \d{2}:\d{2}$/ }).count()) !== 1) throw new Error("the time divider is missing before the watch exchange");
+    await page.locator('.chat-app[data-label="watch"] .chat-app-body').filter({ hasText: CHAT_LOOK_LEAD }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await look.getAttribute("data-cue")) !== "high") throw new Error("the look card has no high cue");
+    await look.locator(".button-primary").filter({ hasText: new RegExp(`^${CHAT_LOOK_PRIMARY}$`) }).waitFor({ timeout: STEP_TIMEOUT });
+    await look.locator(".guided-link").filter({ hasText: CHAT_LOOK_LINK }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel-foot .button-primary.quiet").count()) !== 1) throw new Error("the panel's primary is not quiet behind the look card");
+    if ((await chipRow(page)) !== "Look into this · Watch closer · What's next?") throw new Error(`the watch chips are ${await chipRow(page)}`);
+    // The card lands after the opening: the day divider, the opening, then the watch exchange.
+    const order = await page.evaluate(() => {
+      const opening = document.querySelector('.chat-app[data-label="opening"]');
+      const card = document.querySelector('.chat-card[data-kind="watch"]');
+      return opening !== null && card !== null && (opening.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    });
+    if (!order) throw new Error("the look card does not follow the opening");
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-watch-act", viewport: true }, async () => {
+    // The watch's act-now item: the "Act now:" headline, the critical cue, "See what to do" the one primary, the link acknowledges; the panel's primary quiet.
+    await result(`${C_LICENSED}&watch=act`);
+    const act = page.locator('.chat-card[data-kind="watch"][data-live="true"]');
+    await act.waitFor({ timeout: STEP_TIMEOUT });
+    await act.locator(".chat-headline").filter({ hasText: /^Act now:/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await act.locator(".button-primary").filter({ hasText: CHAT_WATCH_PRIMARY }).waitFor({ timeout: STEP_TIMEOUT });
+    await act.locator(".guided-link").filter({ hasText: CHAT_WATCH_LINK }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel-foot .button-primary.quiet").count()) !== 1) throw new Error("the panel's primary is not quiet behind the act card");
+    await assertRecorded(page, "watch:notified", "sig.persistence_new");
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-gear", viewport: true }, async () => {
+    // The strip's one control on the home: the gear, named Settings; it opens Settings, where no gear is drawn, and Back returns to the result.
+    await result(C_LICENSED);
+    await assertHomeShell(page);
     const gear = page.locator("button.strip-gear[aria-label='Settings'][title='Settings']");
-    if ((await gear.count()) !== 1) throw new Error("the home draws no gear named Settings");
-    if ((await page.locator(".guided-strip .icon-button").count()) !== 1) throw new Error("the strip holds more than the gear");
-    if ((await page.locator("aside.sidebar").count()) !== 0) throw new Error("a sidebar is drawn");
-    if ((await page.locator("button.toolbar-back").count()) !== 0) throw new Error("the home draws Back on a root");
     await gear.click();
     await heading(page, "Settings");
     if ((await page.locator("button.strip-gear").count()) !== 0) throw new Error("Settings draws the gear");
     const label = await page.locator("header.title-strip button.toolbar-back").getAttribute("aria-label");
     if (label !== "Back to Home") throw new Error(`Settings' Back reads "${label}"`);
     await back(page);
+    await assertPanelView(page, "result", RESULT_TITLE);
     await page.locator('.chat-app[data-label="opening"]').first().waitFor({ timeout: STEP_TIMEOUT });
     if ((await gear.count()) !== 1) throw new Error("the gear is missing after Back");
-    await assertChatScreen(page, { calls: 0 });
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "finding-back-from-chat", volatile: true }, async () => {
-    // A finding opened from a chat card's Details: the strip's Back names the chat, and the transcript is there on return.
-    await opening(`${C}&chat_reply=cannot`);
+  await visit({ name: "finding-back-from-chat", volatile: true, viewport: true }, async () => {
+    // A finding opened from a chat card's Details (a rule the panel does not list): the strip's Back names the home, and the transcript is there on return.
+    await result(`${C}&chat_reply=cannot`);
     await sendText(page, "Why can't you switch the guard back on?");
     await modelReady(page);
     await card(page, "details").getByRole("button", { name: "Details" }).click();
@@ -2417,347 +3003,63 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     if (label !== "Back to Home") throw new Error(`the finding's Back reads "${label}"`);
     if ((await page.locator("main .toolbar-back").count()) !== 0) throw new Error("the finding draws a Back of its own in the page head");
     await back(page);
-    await page.locator(".guided-shell .chat").waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".home-split .guided-chat").waitFor({ timeout: STEP_TIMEOUT });
     // Back lands focus on the chat's heading, never on body.
     const focusedTag = await page.evaluate(() => `${document.activeElement?.tagName ?? ""}.${document.activeElement?.className ?? ""}`);
     if (!/^H1\./.test(focusedTag)) throw new Error(`focus after Back is on ${focusedTag}, not the chat's heading`);
-    if ((await page.locator(".chat-person").count()) !== 1) throw new Error("the person turn did not survive the detour");
-    if ((await page.locator("button.toolbar-back").count()) !== 0) throw new Error("the chat home draws Back after the return");
-    await assertChatScreen(page, { calls: 1 });
+    if ((await page.locator(".msg-person .bubble").count()) !== 1) throw new Error("the person turn did not survive the detour");
+    if ((await page.locator("button.toolbar-back").count()) !== 0) throw new Error("the home draws Back after the return");
+    await assertHome(page, { calls: 1 });
   });
-  await visit({ name: "chat-batch-card" }, async () => {
-    await opening(C_LICENSED);
-    await chip(page, "Do it for me");
-    await card(page, "batch").waitFor({ timeout: STEP_TIMEOUT });
-    await card(page, "batch").getByRole("button", { name: "Fix these for me" }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertChatScreen(page, { calls: 0 });
-  });
-  await visit({ name: "chat-activity-batch", volatile: true }, async () => {
-    // The admin block is one row that holds "your password" with the key icon, no spinner, until macOS answers.
-    await opening(`${C_LICENSED}&fix_delay=60000`);
-    await chip(page, "Do it for me");
-    await card(page, "batch").getByRole("button", { name: "Fix these for me" }).click();
-    // The preparing row runs for a moment first, so the wait is on the fixing row.
-    const running = page.locator('.chat-activity-row[data-state="running"][data-activity="fixing"]');
-    await running.waitFor({ timeout: STEP_TIMEOUT });
-    const word = (await running.locator(".activity-word").textContent())?.trim();
-    if (word !== "your password") throw new Error(`the running row reads "${word}"`);
-    await assertChatScreen(page, { primaries: 0, calls: 0 });
-  });
-  await visit({ name: "chat-activity-done" }, async () => {
-    await opening(`${C_LICENSED}&fix_delay=0`);
-    await chip(page, "Do it for me");
-    await card(page, "batch").getByRole("button", { name: "Fix these for me" }).click();
-    await page.locator(".chat").getByText(/Done\. \d+ things fixed\./).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator('.chat-activity-row[data-state="running"]').count()) !== 0) throw new Error("a row still runs after the batch settled");
-    await assertCardGaps(page, '.chat-card[data-kind="batch"]');
-    await assertChatScreen(page, { calls: 0 });
-  });
-  await visit({ name: "chat-activity-failed" }, async () => {
-    await opening(`${C_LICENSED}&fix_delay=0&batch=partial`);
-    await chip(page, "Do it for me");
-    await card(page, "batch").getByRole("button", { name: "Fix these for me" }).click();
-    await page.locator(".chat").getByText(/\d+ of \d+ fixed\./).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator('.chat-activity-row[data-state="running"]').count()) !== 0) throw new Error("a row still runs after the partial batch settled");
-    await assertChatScreen(page, { calls: 0 });
-  });
-  await visit({ name: "chat-whats-next-after-batch" }, async () => {
-    // Owner report (2026-10-18): after a partial batch, "What's next?" brought the same batch card back. It offers the failed item's show step, the one the card promised, first.
-    await opening(`${C_LICENSED}&fix_delay=0&batch=partial`);
-    await chip(page, "Do it for me");
-    const batch = card(page, "batch");
-    await batch.getByRole("button", { name: "Fix these for me" }).click();
-    await page.locator(".chat").getByText(/\d+ of \d+ fixed\./).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator('.chat-activity-row[data-state="running"]').count()) !== 0) throw new Error("a row still runs after the partial batch settled");
-    const rowsBefore = await batch.locator(".guided-row").count();
-    if (rowsBefore === 0) throw new Error("the settled batch card draws no rows");
-    await chip(page, "What's next?");
-    const newest = card(page);
-    await newest.waitFor({ timeout: STEP_TIMEOUT });
-    if ((await newest.getAttribute("data-kind")) === "batch") throw new Error("What's next? offered the batch again");
-    if ((await newest.getAttribute("data-kind")) !== "show") throw new Error("What's next? did not offer the failed item's show step first");
-    const headline = ((await newest.locator(".chat-headline").textContent()) ?? "").trim();
-    if (headline.startsWith("I can fix")) throw new Error(`What's next? offered the batch's headline again: "${headline}"`);
-    if (!headline.startsWith("Anyone nearby can send you files")) throw new Error(`the show step offered is not the failed item's: "${headline}"`);
-    if ((await page.locator('.chat-card[data-kind="batch"]').count()) !== 1) throw new Error("a second batch card landed");
-    if ((await page.locator('.chat-card[data-kind="batch"] .guided-row').count()) !== rowsBefore) throw new Error("the settled batch card lost its rows");
-    if ((await page.locator('.chat-app[data-label="end"]').count()) !== 0) throw new Error("the chat ended with steps still open");
-    await assertChatScreen(page, { calls: 0 });
-  });
-  /* Iteration 5 section 8 (P8): the recipe card. Selectors per the P8 plan: data-recipe on the batch card, ul.guided-list.recipe-list, .chat-recipe-rest. */
-  const RECIPE_CARD = '.chat-card[data-kind="batch"][data-recipe="true"]';
-  const RECIPE_TITLE = "I can fix these now.";
-  const RECIPE_REST = "The rest come one at a time.";
-  const recipeBoxes = () => page.locator(`${RECIPE_CARD} ul.recipe-list input[type="checkbox"]`);
-  const checkedCount = async () => {
-    const boxes = recipeBoxes();
-    let checked = 0;
-    for (let i = 0; i < (await boxes.count()); i += 1) if (await boxes.nth(i).isChecked()) checked += 1;
-    return checked;
-  };
-  await visit({ name: "chat-recipe-card" }, async () => {
-    // The chip: the walk message with its progress line, then the recipe card live with every batchable row ticked; no model call and nothing previewed before the tap.
-    await opening(C_LICENSED);
-    if ((await page.locator("button.chat-chip").count()) !== 3) throw new Error(`expected three chips before the tap, found ${await page.locator("button.chat-chip").count()}`);
-    await chip(page, "Do it for me");
-    const recipe = page.locator(RECIPE_CARD).last();
-    await recipe.waitFor({ timeout: STEP_TIMEOUT });
-    if ((await recipe.getAttribute("data-live")) !== "true") throw new Error("the recipe card is not the live card");
-    const headline = ((await recipe.locator(".chat-headline").textContent()) ?? "").trim();
-    if (headline !== RECIPE_TITLE) throw new Error(`the recipe card's headline reads "${headline}"`);
-    const rows = await recipe.locator("ul.recipe-list > li").count();
-    if (rows === 0 || (await recipeBoxes().count()) !== rows) throw new Error(`expected one checkbox per row, found ${await recipeBoxes().count()} for ${rows} rows`);
-    if ((await checkedCount()) !== rows) throw new Error("the chip's recipe does not tick every row");
-    const text = (await recipe.textContent()) ?? "";
-    if (/\b(policy|command)\b/i.test(text)) throw new Error("the recipe card says policy or command");
-    if (text.includes("TL-MAC-")) throw new Error("the recipe card shows a rule id");
-    await recipe.getByRole("button", { name: "Fix these for me" }).waitFor({ timeout: STEP_TIMEOUT });
-    if (((await recipe.locator(".guided-link").textContent()) ?? "").trim() !== "Do these later") throw new Error("the recipe card's link is not Do these later");
-    // 022 (a share) is undone on the licensed dev machine, so the foot line is drawn.
-    if (((await recipe.locator(".chat-recipe-rest").textContent()) ?? "").trim() !== RECIPE_REST) throw new Error("the recipe card's foot line is missing or reads differently");
-    await page.locator(".chat-walk-progress").filter({ hasText: /^0 of \d+ done$/ }).waitFor({ timeout: STEP_TIMEOUT });
-    const fixCalls = (await demoCalls(page)).filter((c) => c.kind.startsWith("fix"));
-    if (fixCalls.length !== 0) throw new Error(`a fix call was recorded before the tap: ${JSON.stringify(fixCalls)}`);
-    if ((await page.locator("button.chat-chip").count()) > 4) throw new Error("more than four chips under the recipe card");
-    await assertCardGaps(page, RECIPE_CARD);
-    await assertChatScreen(page, { calls: 0 });
-  });
-  await visit({ name: "chat-recipe-partial" }, async () => {
-    // Integrator: needs the `recipe` canned reply (demo-explainer.ts): a fix_recipe naming two of the four batch ids plus 022. Typed, so one call; the card follows the model block.
-    await opening(`${C_LICENSED}&chat_reply=recipe`);
-    await sendText(page, "fix everything");
-    await modelReady(page);
-    const recipe = page.locator(RECIPE_CARD).last();
-    await recipe.waitFor({ timeout: STEP_TIMEOUT });
-    const follows = await page.evaluate(() => {
-      const block = document.querySelector(".guided-model");
-      const c = document.querySelector('.chat-card[data-recipe="true"]');
-      return block !== null && c !== null && (block.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    });
-    if (!follows) throw new Error("the recipe card does not follow the model block");
-    if (((await recipe.locator(".chat-headline").textContent()) ?? "").trim() !== RECIPE_TITLE) throw new Error("the model's recipe card does not carry the authored headline");
-    const boxes = await recipeBoxes().count();
-    const checked = await checkedCount();
-    if (boxes !== 4 || checked !== 2) throw new Error(`expected two of four rows ticked, found ${checked} of ${boxes}`);
-    if ((await recipe.locator(".chat-recipe-rest").count()) !== 1) throw new Error("the foot line is missing with 022 named as a later item");
-    await assertChatScreen(page, { calls: 1 });
-  });
-  await visit({ name: "chat-recipe-later" }, async () => {
-    // The tap runs the ticked ids as one batch: one preview with exactly those ids, one apply; the walk then lands the shared folder's own card idle, with no second batch card and no single preview until its primary.
-    await opening(`${C_LICENSED}&fix_delay=0`);
-    await chip(page, "Do it for me");
-    const recipe = page.locator(RECIPE_CARD).last();
-    await recipe.waitFor({ timeout: STEP_TIMEOUT });
-    const boxes = await recipeBoxes().count();
-    // The second row (AirDrop) unticked: the preview carries exactly the three ticked ids, in the card's row order.
-    await recipeBoxes().nth(1).click();
-    if ((await checkedCount()) !== boxes - 1) throw new Error(`expected ${boxes - 1} ticked rows after one untick, found ${await checkedCount()}`);
-    await recipe.getByRole("button", { name: "Fix these for me" }).click();
-    await page.locator(".chat").getByText(/^Done\. 3 things fixed\.$/).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator('.chat-activity-row[data-state="running"]').count()) !== 0) throw new Error("a row still runs after the recipe settled");
-    const calls = await demoCalls(page);
-    const previews = calls.filter((c) => c.kind === "fixPreviewBatch");
-    if (previews.length !== 1) throw new Error(`expected one batch preview, recorded ${previews.length}`);
-    const arg = previews[0]?.arg;
-    const wanted = ["TL-MAC-002", "TL-MAC-003", "TL-MAC-011"];
-    if (JSON.stringify(arg) !== JSON.stringify(wanted)) throw new Error(`the batch preview did not carry the ticked ids ${JSON.stringify(wanted)}: ${JSON.stringify(arg)}`);
-    if (calls.filter((c) => c.kind === "fixApplyBatch").length !== 1) throw new Error("expected one batch apply");
-    if (calls.some((c) => c.kind === "fixPreview")) throw new Error("a single fix was previewed before its own primary");
-    const next = page.locator('.chat-card[data-live="true"]');
-    await next.waitFor({ timeout: STEP_TIMEOUT });
-    if ((await next.getAttribute("data-kind")) !== "fix") throw new Error(`the card after the recipe is ${await next.getAttribute("data-kind")}, not the shared folder's fix`);
-    const headline = ((await next.locator(".chat-headline").textContent()) ?? "").trim();
-    if (!headline.startsWith("A shared folder has no password")) throw new Error(`the card after the recipe is not the shared folder: "${headline}"`);
-    await next.locator(".chat-card-folder").waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator('.chat-card[data-kind="batch"]').count()) !== 1) throw new Error("a second batch card landed after the recipe");
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
-  });
-  await visit({ name: "chat-recipe-stale" }, async () => {
-    // A row whose id left allowed.batch leaves the recipe: the accept grammar on the firewall, its card's primary, then the recipe without that row. No call.
-    await opening(C_LICENSED);
-    await chip(page, "Do it for me");
-    await page.locator(RECIPE_CARD).last().waitFor({ timeout: STEP_TIMEOUT });
-    const before = await recipeBoxes().count();
-    if (before < 2) throw new Error(`expected at least two recipe rows, found ${before}`);
-    await sendText(page, "leave the firewall alone");
-    const accept = card(page, "accept");
-    await accept.waitFor({ timeout: STEP_TIMEOUT });
-    await accept.locator(".button-primary").click();
-    await page.locator('.chat-card[data-kind="accept"][data-state="resolved"]').waitFor({ timeout: STEP_TIMEOUT });
-    // The accept answer demoted the idle recipe card to a row; the walk's tick promotes it back, else the row is tapped. Integrator: the narrowing must reach the promoted card.
-    const recipe = page.locator(`${RECIPE_CARD}[data-live="true"]`).last();
-    const promoted = await recipe.waitFor({ timeout: 3000 }).then(() => true, () => false);
-    if (!promoted) await page.locator("button.chat-row").filter({ hasText: /^I can fix/ }).last().click();
-    await recipe.waitFor({ timeout: STEP_TIMEOUT });
-    const after = await recipeBoxes().count();
-    if (after !== before - 1) throw new Error(`expected ${before - 1} recipe rows after the accept, found ${after}`);
-    if ((await recipe.locator("ul.recipe-list > li").filter({ hasText: "The firewall is off" }).count()) !== 0) throw new Error("the accepted firewall is still a recipe row");
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
-  });
-  await visit({ name: "chat-recipe-unlicensed" }, async () => {
-    // No licence: allowed.batch is empty and the free firewall fix is choice-free, so run is empty and the walk's own fix card lands; no recipe card, no checkbox.
-    await opening(C);
-    await chip(page, "Do it for me");
-    await page.locator(".chat-walk-progress").waitFor({ timeout: STEP_TIMEOUT });
-    const newest = page.locator('.chat-card[data-live="true"]');
-    await newest.waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator("ul.recipe-list").count()) !== 0 || (await page.locator(RECIPE_CARD).count()) !== 0) throw new Error("the free version drew a recipe card");
-    if ((await newest.getAttribute("data-kind")) !== "fix") throw new Error(`the free walk's first card is ${await newest.getAttribute("data-kind")}, not the firewall fix`);
-    const headline = ((await newest.locator(".chat-headline").textContent()) ?? "").trim();
-    if (!headline.startsWith("The firewall is off")) throw new Error(`the free walk's first card is not the firewall: "${headline}"`);
-    if ((await newest.locator(".button-primary").count()) !== 1) throw new Error("the firewall card does not draw one primary");
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
-  });
-  await visit({ name: "chat-activity-single-admin", volatile: true }, async () => {
-    // Unlicensed: the firewall card from the list; one admin row with "your password" and no spinner.
-    await opening(`${C}&fix_delay=60000`);
-    await chip(page, "Show me the list");
-    await page.locator(".chat .guided-end-row").filter({ hasText: "The firewall is off" }).click();
-    await card(page, "fix").getByRole("button", { name: "Turn it on" }).click();
-    await page.locator('.chat-activity-row[data-state="running"]').waitFor({ timeout: STEP_TIMEOUT });
-    await assertChatScreen(page, { primaries: 0, calls: 0 });
-  });
-  await visit({ name: "chat-lock-card" }, async () => {
-    // Unlicensed, the free firewall fix done and the free disk step deferred: the lock card once, with its field and "Not now".
-    await opening(`${C}&fix_delay=0`);
-    await chip(page, "Show me the list");
-    await page.locator(".chat .guided-end-row").filter({ hasText: "The firewall is off" }).click();
-    await card(page, "fix").getByRole("button", { name: "Turn it on" }).click();
-    await page.locator(".chat").getByText("Done.", { exact: false }).first().waitFor({ timeout: STEP_TIMEOUT });
-    // The urgent disk card keeps its primary until it is resolved; only then may the lock card take it.
-    if ((await page.locator('.chat-card[data-kind="lock"]').count()) !== 0) throw new Error("the lock card landed while the free disk step was still undone");
-    // The two free show steps (the disk, then 010) are deferred in turn; the lock card follows the last one.
-    for (let left = 2; left > 0 && (await page.locator('.chat-card[data-kind="lock"]').count()) === 0; left -= 1) {
-      await card(page, "show").getByRole("button", { name: "Show me where" }).waitFor({ timeout: STEP_TIMEOUT });
-      await card(page, "show").locator(".guided-link").filter({ hasText: "I'll do it later" }).click();
-    }
-    await card(page, "lock").waitFor({ timeout: STEP_TIMEOUT });
-    await card(page, "lock").getByPlaceholder("Paste your licence key").waitFor({ timeout: STEP_TIMEOUT });
-    await card(page, "lock").locator(".guided-link").filter({ hasText: "Not now" }).waitFor({ timeout: STEP_TIMEOUT });
-    // The locked rows carry no circle (they are not choices) and no empty block sits between them and the primary.
-    if ((await card(page, "lock").locator(".guided-list .guided-bullet").count()) !== 0) throw new Error("the lock card's rows draw bullets");
-    await assertCardGaps(page, '.chat-card[data-kind="lock"]');
-    // The transcript scrolls under the strip: at the top, the first exchange starts inside the chat box, never above a blank band.
-    const cut = await page.evaluate(() => {
-      const chat = document.querySelector(".chat") as HTMLElement;
-      chat.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
-      const first = document.querySelector(".chat-exchange") as HTMLElement;
-      return { chat: Math.round(chat.getBoundingClientRect().top), first: Math.round(first.getBoundingClientRect().top), strip: Math.round((document.querySelector(".guided-strip") as HTMLElement | null)?.getBoundingClientRect().bottom ?? -1) };
-    });
-    if (cut.first < cut.chat) throw new Error(`the transcript is cut above the chat box: ${JSON.stringify(cut)}`);
-    if (cut.strip !== -1 && cut.chat > cut.strip + 1) throw new Error(`a blank band sits between the strip and the chat box: ${JSON.stringify(cut)}`);
-    // Back to the foot, where the lock card landed: the fold check and the shot read the newest card.
-    await page.evaluate(() => {
-      const chat = document.querySelector(".chat") as HTMLElement;
-      chat.scrollTo({ top: chat.scrollHeight, behavior: "instant" as ScrollBehavior });
-    });
-    await assertChatScreen(page, { calls: 0 });
-  });
-  await visit({ name: "chat-show-card" }, async () => {
-    await opening(C);
-    await chip(page, "Show me the list");
-    // The locked count is said once (the opening's notice); the list repeats nothing and its own chip is gone while it is open.
-    if ((await page.locator(".chat").getByText(/^\d+ more in the full version\.$/).count()) !== 1) throw new Error("the locked count is not said exactly once");
-    if ((await page.locator("button.chat-chip").filter({ hasText: /^Show me the list$/ }).count()) !== 0) throw new Error("the list chip is offered while the list is open");
-    await page.locator(".chat .guided-end-row").filter({ hasText: "Your disk is not locked" }).click();
-    await card(page, "show").getByRole("button", { name: "Show me where" }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertChatScreen(page, { calls: 0 });
-  });
-  await visit({ name: "chat-activity-show-watching" }, async () => {
-    // "Show me where" opens the pane and the card keeps a "Check again" link while one row watches.
-    await card(page, "show").getByRole("button", { name: "Show me where" }).click();
-    await page.locator(".chat-activity-row").filter({ hasText: "Watching for the change" }).waitFor({ timeout: STEP_TIMEOUT });
-    const calls = await demoCalls(page);
-    if (!calls.some((c) => c.kind === "openSettingsPane")) throw new Error("no pane was opened");
-    await card(page, "show").locator(".guided-link").filter({ hasText: "Check again" }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertChatScreen(page, { primaries: 0, calls: 0 });
-  });
-  await visit({ name: "chat-end" }, async () => {
-    // One step, snoozed: the end message with its two chips.
-    await opening(`reset=1&fixture=hardened&fail=001&onboarded=1&delay=0&provider=chatgpt&ai=available`);
-    await card(page).locator(".guided-link").first().click();
-    await page.locator(".chat-headline").filter({ hasText: /Your Mac is safer than it was\.|Your Mac is in good shape\.|Nothing left for me to do\.|No change today\./ }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator("button.chat-chip").count()) !== 4) throw new Error("the end message offers four chips (DESIGN-AGENT 2j adds \"Write this up\", DESIGN-JOURNAL section 5 \"What did you check?\")");
-    await assertChatScreen(page, { primaries: 0, calls: 0 });
-  });
-  await visit({ name: "chat-end-brief" }, async () => {
-    // One user-level fix, applied: the end message with the close under it, and the end checkup call after the plan's.
-    await opening(`reset=1&fixture=hardened&fail=013&onboarded=1&delay=0&provider=chatgpt&ai=available&brief=canned&fix=ok&fix_delay=0`);
-    await card(page).locator(".chat-card-primary").click();
-    await page.locator(".chat-headline").filter({ hasText: /Your Mac is safer than it was\.|Your Mac is in good shape\./ }).waitFor({ timeout: STEP_TIMEOUT });
-    const block = page.locator('.chat-app[data-label="end"] + .guided-model');
-    await block.waitFor({ timeout: STEP_TIMEOUT });
-    if ((await block.getAttribute("data-provider")) !== "chatgpt") throw new Error("the end reading is not from ChatGPT");
-    await assertCheckupCalls(page, ["plan", "end"]);
-    await assertChatScreen(page, { primaries: 0, calls: 0 });
-  });
-  await visit({ name: "chat-model-waiting", volatile: true }, async () => {
-    // Invariants 1 and 2, read in one evaluate right after Enter with no waitFor; no badge at all; no new card; one call.
-    // Real pace: at pace=0 the still-waiting timer is 0 ms and its line would replace the Writing line before the read.
-    await opening(`${C}&chat_first_partial=60000`, { paced: true });
+  await visit({ name: "chat-reduced-motion", volatile: true, viewport: true }, async () => {
+    // A held turn under reduced motion: the dots stand still and the spiral does not breathe.
+    await result(`${C_LICENSED}&chat_first_partial=60000`, { reducedMotion: true });
     await sendText(page, "Why does the disk matter?");
-    assertFirstFrame(await firstFrame(page));
-    if ((await page.locator(".guided-model .chat-badge").count()) !== 0) throw new Error("a badge was drawn under the block");
-    if ((await page.locator(".chat-card").count()) !== 1) throw new Error("a card appeared before the stream completed");
-    await assertChatScreen(page, { calls: 1 });
-  });
-  await visit({ name: "chat-stopped" }, async () => {
+    await page.locator(".guided-model .dots i").first().waitFor({ timeout: STEP_TIMEOUT });
+    const dots = await page.locator(".guided-model .dots i").first().evaluate((el) => ({ name: getComputedStyle(el).animationName, duration: getComputedStyle(el).animationDuration }));
+    if (!(dots.name === "none" || parseFloat(dots.duration) < 0.01)) throw new Error(`the dots bounce under reduced motion (${dots.name} ${dots.duration})`);
+    const spiral = await page.locator("[data-testid=hero-spiral] svg").first().evaluate((el) => ({ name: getComputedStyle(el).animationName, duration: getComputedStyle(el).animationDuration }));
+    if (!(spiral.name === "none" || parseFloat(spiral.duration) < 0.01)) throw new Error(`the spiral breathes under reduced motion (${spiral.name} ${spiral.duration})`);
+    await assertHome(page, { calls: 1 });
     await page.locator(".chat-composer").getByRole("button", { name: "Stop" }).click();
-    await page.locator(".chat").getByText("Stopped.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator("button.chat-chip").filter({ hasText: /^Send again$/ }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".guided-model").count()) !== 0) throw new Error("the partial text survived Stop");
-    await assertChatScreen(page);
   });
-  await visit({ name: "chat-still-waiting", volatile: true }, async () => {
-    await opening(`${C}&chat_first_partial=9000`);
+  await visit({ name: "chat-still-waiting", volatile: true, viewport: true }, async () => {
+    await result(`${C_LICENSED}&chat_first_partial=9000`);
     await sendText(page, "Why does the disk matter?");
-    await page.locator(".chat").getByText(CHAT_STILL_WAITING, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertChatScreen(page, { calls: 1 });
+    await page.locator(".guided-model .msg-meta").filter({ hasText: CHAT_STILL_WAITING }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertHome(page, { calls: 1 });
   });
-  await visit({ name: "chat-still-waiting-paced", volatile: true }, async () => {
-    // Invariant 5 at the real pace: the Writing line and no still-waiting line at 7 s, the line in place of it at 8.5 s, gone once the first word lands at 9 s.
-    await opening(`${C}&chat_first_partial=9000`, { paced: true });
+  await visit({ name: "chat-still-waiting-paced", volatile: true, viewport: true }, async () => {
+    // Invariant 5 at the real pace: the dots and no still-waiting line at 7 s, the line under the dots at 8.5 s, both gone once the first word lands at 9 s.
+    await result(`${C_LICENSED}&chat_first_partial=9000`, { paced: true });
     await sendText(page, "Why does the disk matter?");
     const sentAt = Date.now();
-    const line = page.locator(".chat").getByText(CHAT_STILL_WAITING, { exact: true });
-    const writing = page.locator(".guided-model p.chat-meta.chat-writing");
+    const line = page.locator(".guided-model .msg-meta").filter({ hasText: CHAT_STILL_WAITING });
+    const dots = page.locator(".guided-model .dots");
     await page.waitForTimeout(Math.max(0, 7000 - (Date.now() - sentAt)));
     if ((await line.count()) !== 0) throw new Error("the still-waiting line appeared before eight seconds");
-    if ((await writing.count()) !== 1) throw new Error("the Writing line is missing while the first word is awaited");
+    if ((await dots.count()) !== 1) throw new Error("the dots are missing while the first word is awaited");
     await page.waitForTimeout(Math.max(0, 8500 - (Date.now() - sentAt)));
     if ((await line.count()) !== 1) throw new Error("the still-waiting line is missing at 8.5 s");
-    if ((await writing.count()) !== 0) throw new Error("the Writing line survived the still-waiting line");
     await page.waitForFunction(() => (document.querySelector(".guided-model .model-text")?.textContent ?? "").length > 0, undefined, { timeout: STEP_TIMEOUT });
     if ((await line.count()) !== 0) throw new Error("the still-waiting line survived the first partial");
-    if ((await writing.count()) !== 0) throw new Error("the Writing line survived the first partial");
-    await assertChatScreen(page, { calls: 1 });
+    if ((await dots.count()) !== 0) throw new Error("the dots survived the first partial");
+    await assertHome(page, { calls: 1 });
   });
-  await visit({ name: "chat-check-again-opening" }, async () => {
-    // Invariant 3: "Check again" rescans; the new chat opens with the opening first, no person turn and no call.
-    await opening("reset=1&fixture=hardened&onboarded=1&delay=0&provider=chatgpt&ai=available");
-    await page.locator(".guided-shell .chat").evaluate((el) => el.setAttribute("data-qa-old", "1"));
-    await chip(page, "Check again");
-    await page.waitForFunction(() => document.querySelector(".guided-shell .chat") !== null && !document.querySelector(".guided-shell .chat")!.hasAttribute("data-qa-old"), undefined, { timeout: STEP_TIMEOUT });
-    await page.locator(".chat-headline").filter({ hasText: "Nothing needs fixing." }).waitFor({ timeout: STEP_TIMEOUT });
-    if (!(await firstFrame(page)).opening) throw new Error("the opening is not the first exchange after Check again");
-    if ((await page.locator(".chat-person").count()) !== 0) throw new Error("a person turn survived Check again");
-    await assertChatScreen(page, { primaries: 0, calls: 0 });
-  });
-  await visit({ name: "chat-details-round-trip", volatile: true }, async () => {
-    // D2: Details mid-turn and Back: the transcript survives, the turn reads the detour line, the one call stays recorded.
-    await opening(`${C}&chat_first_partial=60000`);
+  await visit({ name: "chat-details-round-trip", volatile: true, viewport: true }, async () => {
+    // D2: the panel's Details mid-turn and Back: the transcript survives, the turn reads the detour line, the one call stays recorded.
+    await result(`${C_LICENSED}&chat_first_partial=60000`);
     await sendText(page, "Why does the disk matter?");
-    await page.locator(".guided-model .caret").waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".guided-model .dots").waitFor({ timeout: STEP_TIMEOUT });
     await openOverview(page);
     await back(page);
-    await page.locator(".guided-shell .chat").waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".chat-headline").first().waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".home-split .guided-chat").waitFor({ timeout: STEP_TIMEOUT });
     await assertRoundTrip(page, "Why does the disk matter?");
-    await assertChatScreen(page, { calls: 1 });
+    await assertHome(page, { calls: 1 });
   });
-  await visit({ name: "chat-model-cards" }, async () => {
-    // The demo streams one word every 40 ms at the real pace (pace=0 turns motion off, which coalesces partials at 400 ms): at least twelve lengths, the badge on every sample with text.
-    await opening(`${C}&chat_reply=disk`, { paced: true });
+  await visit({ name: "chat-model-cards", viewport: true }, async () => {
+    // The demo streams one word every 40 ms at the real pace (pace=0 turns motion off, which coalesces partials at 400 ms): at least twelve lengths, no badge at any sample, then the listed card.
+    await result(`${C_LICENSED}&chat_reply=disk`, { paced: true });
     await sendText(page, "Why does the disk matter?");
     await page.locator(".guided-model .caret").waitFor({ timeout: STEP_TIMEOUT });
     // Inline arrows only: tsx names a const function and the page has no __name helper.
@@ -2771,8 +3073,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
             const blocks = document.querySelectorAll(".guided-model");
             const block = blocks[blocks.length - 1];
             if (block === undefined) return;
-            const length = block.querySelector(".model-text")?.textContent?.length ?? 0;
-            lengths.push(length);
+            lengths.push(block.querySelector(".model-text")?.textContent?.length ?? 0);
             if (block.querySelector(".chat-badge") !== null) badges += 1;
             if (block.querySelector(".caret") === null || Date.now() - started > limit) {
               clearInterval(timer);
@@ -2786,53 +3087,46 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     if (distinct < 12) throw new Error(`the reply streamed through ${distinct} distinct lengths, expected at least twelve`);
     if (stream.badges !== 0) throw new Error("a badge was drawn while the reply streamed");
     await modelReady(page);
-    await page.locator(".guided-model + .chat-card, .guided-model ~ .chat-card").first().waitFor({ timeout: STEP_TIMEOUT });
-    // The disk reply is two paragraphs; each is its own p of text nodes.
+    await page.locator(".chat-card[data-listed='true']").first().waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".guided-model .model-text p").count()) !== 2) throw new Error("the two-paragraph reply did not render as two paragraphs");
-    await assertChatScreen(page, { calls: 1 });
+    await assertHome(page, { calls: 1 });
   });
-  await visit({ name: "chat-greeting" }, async () => {
+  await visit({ name: "chat-greeting", viewport: true }, async () => {
     // "hi": two paragraphs in the model's own voice, no card, no row, no notice, one call.
-    await opening(`${C}&chat_reply=greeting`);
-    // The free opening ends with its "more in the full version" line; the greeting must add no notice to it.
-    const notices = await page.locator(".chat-notice").count();
+    await result(`${C}&chat_reply=greeting`);
     await sendText(page, "hi");
     await modelReady(page);
     if ((await page.locator(".guided-model .model-text p").count()) !== 2) throw new Error("the greeting did not render as two paragraphs");
-    if ((await page.locator(".chat-card").count()) !== 1) throw new Error("a card landed on a greeting");
-    if ((await page.locator(".chat-row").count()) !== 0) throw new Error("a row landed on a greeting");
-    if ((await page.locator(".chat-notice").count()) !== notices) throw new Error("a notice landed on a greeting");
-    await assertChatScreen(page, { calls: 1 });
+    if ((await page.locator(".chat .chat-card, .chat-row, .chat-notice").count()) !== 0) throw new Error("a card, a row or a notice landed on a greeting");
+    await assertHome(page, { calls: 1 });
   });
-  await visit({ name: "chat-dropped-reply" }, async () => {
+  await visit({ name: "chat-dropped-reply", viewport: true }, async () => {
     // A reply the validator dropped: the authored line, no block, no badge, no card, Send again on the person's turn.
-    await opening(`${C}&chat_fail=rejected_output`);
+    await result(`${C}&chat_fail=rejected_output`);
     await sendText(page, "hi");
     await page.locator(".chat").getByText(CHAT_COULD_NOT_USE, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".guided-model").count()) !== 0) throw new Error("a dropped reply left a model block");
-    if ((await page.locator(".chat-badge").count()) !== 0) throw new Error("a dropped reply left a badge");
-    if ((await page.locator(".chat-card").count()) !== 1) throw new Error("a card landed under a dropped reply");
-    await page.locator(".chat-person-turn button.chat-chip").filter({ hasText: /^Send again$/ }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertChatScreen(page, { calls: 1 });
+    if ((await page.locator(".guided-model, .chat-badge, .chat .chat-card").count()) !== 0) throw new Error("a dropped reply left a block, a badge or a card");
+    await page.locator(".chat-person-turn button.chip").filter({ hasText: /^Send again$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertHome(page, { calls: 1 });
   });
-  await visit({ name: "chat-comma" }, async () => {
+  await visit({ name: "chat-comma", viewport: true }, async () => {
     // A lone comma is not a turn: Send stays disabled and Enter sends nothing.
-    await opening(C);
+    await result(C);
     await composer(page).fill(",");
     if (!(await page.locator(".chat-composer button[aria-label='Send']").isDisabled())) throw new Error("Send is enabled for a lone comma");
     await composer(page).press("Enter");
-    if ((await page.locator(".chat-person").count()) !== 0) throw new Error("a lone comma was sent as a turn");
-    await assertChatScreen(page, { calls: 0 });
+    if ((await page.locator(".msg-person").count()) !== 0) throw new Error("a lone comma was sent as a turn");
+    await assertHome(page, { calls: 0 });
   });
   for (const [name, reply, line] of [
     ["chat-outside", "outside", CHAT_OUTSIDE],
     ["chat-app-voice", "app_voice", CHAT_COULD_NOT_USE],
   ] as const) {
-    await visit({ name }, async () => {
-      await opening(`${C}&chat_reply=${reply}`);
+    await visit({ name, viewport: true }, async () => {
+      await result(`${C}&chat_reply=${reply}`);
       await sendText(page, "What is the weather?");
       await page.locator(".chat").getByText(line, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
-      await assertChatScreen(page, { calls: 1 });
+      await assertHome(page, { calls: 1 });
     });
   }
   for (const [name, fail, line] of [
@@ -2841,210 +3135,110 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     ["chat-did-not-answer", "provider_unavailable", "ChatGPT didn't answer."],
     ["chat-too-long", "too_long", CHAT_TOO_LONG],
   ] as const) {
-    await visit({ name }, async () => {
-      await opening(`${C}&chat_fail=${fail}`);
+    await visit({ name, viewport: true }, async () => {
+      await result(`${C}&chat_fail=${fail}`);
       await sendText(page, "Why does the backup matter?");
       await page.locator(".chat").getByText(line, { exact: false }).first().waitFor({ timeout: STEP_TIMEOUT });
       if ((await page.locator(".guided-model").count()) !== 0) throw new Error("a failed turn left a model block");
-      await assertChatScreen(page, { calls: 1 });
+      await assertHome(page, { calls: 1 });
     });
   }
-  /* Busy slots and "later" (2026-10-18, the owner's report): busy never reads as "didn't answer", the later forms defer at zero calls, Explain taps queue, the show card keeps its line while watching. */
-  await visit({ name: "chat-busy-explain", volatile: true }, async () => {
-    // The turn goes out and comes back busy once (chat_fail_once): the app line with no chip, the turn kept, Writing and Stop, then the re-send lands the reply under the same turn. Two chat calls (meeting point 7).
-    await opening(`${C}&chat_fail=busy&chat_fail_once=1`, { paced: true });
+  /* Busy slots and "later" (2026-10-18, the owner's report): busy never reads as "didn't answer", the later forms defer at zero calls. */
+  await visit({ name: "chat-busy-explain", volatile: true, viewport: true }, async () => {
+    // The turn goes out and comes back busy once (chat_fail_once): the app line with no chip, the turn kept, the dots and Stop, then the re-send lands the reply under the same turn. Two chat calls.
+    await result(`${C}&chat_fail=busy&chat_fail_once=1`, { paced: true });
     await sendText(page, "why does the disk matter?");
     const busyBlock = page.locator(".chat-notice-block").filter({ hasText: CHAT_BUSY_EXPLAIN });
     await busyBlock.waitFor({ timeout: STEP_TIMEOUT });
-    if ((await busyBlock.locator(".chat-chip").count()) !== 0) throw new Error("the busy line offers a chip");
-    if ((await page.locator("p.chat-meta.chat-writing").count()) !== 1) throw new Error("the Writing line is missing while the turn waits");
+    if ((await busyBlock.locator(".chip").count()) !== 0) throw new Error("the busy line offers a chip");
+    if ((await page.locator(".guided-model .dots").count()) !== 1) throw new Error("the dots are missing while the turn waits");
     if ((await page.locator(".chat-composer").getByRole("button", { name: "Stop" }).count()) !== 1) throw new Error("Stop is missing while the turn waits");
-    if ((await page.locator(".chat-person").count()) !== 1) throw new Error("the person turn was not kept");
+    if ((await page.locator(".msg-person").count()) !== 1) throw new Error("the person turn was not kept");
     await modelReady(page);
-    if ((await page.locator(".chat-person").count()) !== 1) throw new Error("the re-send drew a second person turn");
+    if ((await page.locator(".msg-person").count()) !== 1) throw new Error("the re-send drew a second person turn");
     if ((await page.locator(".chat").getByText("didn't answer", { exact: false }).count()) !== 0) throw new Error("a busy slot read as didn't answer");
-    if ((await page.locator("button.chat-chip").filter({ hasText: /^Try again$/ }).count()) !== 0) throw new Error("Try again was offered for a busy slot");
-    await assertChatScreen(page, { calls: 2 });
+    if ((await page.locator("button.chip").filter({ hasText: /^Try again$/ }).count()) !== 0) throw new Error("Try again was offered for a busy slot");
+    await assertHome(page, { calls: 2 });
   });
-  await visit({ name: "chat-busy-queued", volatile: true }, async () => {
-    // Explain open and still being written (explain_delay): the typed turn queues at zero calls behind the same line, then goes out once the explanation lands. One chat call.
-    await opening(`${C}&explain_delay=4000`, { paced: true });
-    await card(page).locator(".guided-explain summary").click();
-    await page.locator(".chat-card .guided-explain-body").waitFor({ timeout: STEP_TIMEOUT });
-    await sendText(page, "why does the disk matter?");
-    const busyBlock = page.locator(".chat-notice-block").filter({ hasText: CHAT_BUSY_EXPLAIN });
-    await busyBlock.waitFor({ timeout: STEP_TIMEOUT });
-    if ((await busyBlock.locator(".chat-chip").count()) !== 0) throw new Error("the busy line offers a chip");
-    if ((await page.locator(".guided-model p.chat-meta.chat-writing").count()) !== 1) throw new Error("the Writing line is missing under the queued turn");
-    if ((await page.locator(".chat-composer").getByRole("button", { name: "Stop" }).count()) !== 1) throw new Error("Stop is missing while the turn is queued");
-    if ((await demoCalls(page)).filter((c) => c.kind === "chat").length !== 0) throw new Error("the queued turn went out while the explanation was still being written");
-    // The explanation lands first; the turn then goes out and its reply re-lands the disk card (the canned reply names it), which closes the disclosure.
-    const explainBody = page.locator(".chat-card .guided-explain-body");
-    await explainBody.locator(".model-text").filter({ hasText: /\S/ }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await explainBody.textContent())?.includes("Another explanation") === true) throw new Error("the disclosure read the busy sentence");
-    await modelReady(page);
-    if ((await page.locator(".chat-person").count()) !== 1) throw new Error("the queued turn drew a second person turn");
-    if ((await page.locator(".chat").getByText("didn't answer", { exact: false }).count()) !== 0) throw new Error("a busy slot read as didn't answer");
-    await assertChatScreen(page, { calls: 1 });
-  });
-  await visit({ name: "chat-later-typed" }, async () => {
-    // The owner's case: the disk show card watching after "Show me where"; a typed "i will do this later" defers that card at once, no call, the snooze in talos.guided.
-    await opening(C);
-    await card(page, "show").getByRole("button", { name: "Show me where" }).click();
-    await page.locator(".chat-activity-row").filter({ hasText: "Watching for the change" }).waitFor({ timeout: STEP_TIMEOUT });
-    await sendText(page, "i will do this later");
-    await card(page, "show").locator(".chat-result[data-outcome='resolved']").filter({ hasText: LATER_FLASH }).waitFor({ timeout: STEP_TIMEOUT });
-    // The turn gets the app's short line under it, so a typed message never ends on nothing.
-    await page.locator(".chat-notice").last().filter({ hasText: /^OK\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".chat-person").count()) !== 1) throw new Error("the typed later form drew no person turn");
-    if ((await page.locator(".guided-model").count()) !== 0) throw new Error("the typed later form drew a model block");
-    if ((await page.locator(".chat").getByText("didn't answer", { exact: false }).count()) !== 0) throw new Error("the typed later form read as didn't answer");
-    const memory = await guidedMemory(page);
-    if (((memory?.["snoozed"] ?? {}) as Record<string, string>)["TL-MAC-001"] === undefined) throw new Error("the typed later form wrote no snooze");
-    await page.waitForTimeout(800);
-    const after = await page.locator(".chat .button-primary").count();
-    await assertChatScreen(page, { primaries: Math.min(after, 1), calls: 0 });
-  });
-  await visit({ name: "chat-later-no-card" }, async () => {
+  await visit({ name: "chat-later-no-card", viewport: true }, async () => {
     // Nothing open to put off: the typed form answers the app's own line, no call.
-    await opening(`reset=1&fixture=hardened&onboarded=1&delay=0&provider=chatgpt&ai=available`);
-    await page.locator(".chat-headline").filter({ hasText: "Nothing needs fixing." }).waitFor({ timeout: STEP_TIMEOUT });
+    await result(HARDENED);
     await sendText(page, "later");
     await page.locator(".chat-notice").last().waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".guided-model").count()) !== 0) throw new Error("the typed later form with no card drew a model block");
-    await assertChatScreen(page, { primaries: 0, calls: 0 });
+    await assertHome(page, { primaries: 0, calls: 0 });
   });
-  await visit({ name: "chat-explain-queued", volatile: true }, async () => {
-    // Two Explain targets on the recipe card: the second queues behind the first, reads its authored why with Writing, never the busy sentence, then its own text; a tap back on a written one is served from the cache.
-    await opening(`${C_LICENSED}&explain_delay=2500`, { paced: true });
-    await chip(page, "Do it for me");
-    const batch = card(page, "batch");
-    await batch.locator(".guided-explain summary").click();
-    const explainBody = batch.locator(".guided-explain-body");
-    await explainBody.waitFor({ timeout: STEP_TIMEOUT });
-    const others = batch.locator(".guided-explain-others button");
-    if ((await others.count()) < 2) throw new Error("the recipe card's disclosure lists fewer than two other rows");
-    await others.nth(0).click();
-    const why = explainBody.locator("p.guided-explain-why");
-    await why.waitFor({ timeout: STEP_TIMEOUT });
-    if (((await why.textContent())?.trim().length ?? 0) === 0) throw new Error("the queued target's authored why is empty");
-    if ((await explainBody.textContent())?.includes("Another explanation") === true) throw new Error("the queued target read the busy sentence");
-    await explainBody.locator("p.guided-meta").filter({ hasText: "Writing" }).waitFor({ timeout: STEP_TIMEOUT });
-    await explainBody.locator(".model-text").filter({ hasText: /\S/ }).waitFor({ timeout: STEP_TIMEOUT });
-    await explainBody.locator(".caret").waitFor({ state: "detached", timeout: STEP_TIMEOUT });
-    if ((await explainBody.locator("p.guided-explain-why").count()) !== 0) throw new Error("the authored why stayed after the model's text landed");
-    await others.nth(1).click();
-    await explainBody.locator("p.guided-meta").filter({ hasText: "Writing" }).waitFor({ timeout: STEP_TIMEOUT });
-    await explainBody.locator(".model-text").filter({ hasText: /\S/ }).waitFor({ timeout: STEP_TIMEOUT });
-    await explainBody.locator(".caret").waitFor({ state: "detached", timeout: STEP_TIMEOUT });
-    await others.nth(0).click();
-    // Cached: the text at once, no Writing line.
-    await explainBody.locator(".model-text").filter({ hasText: /\S/ }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await explainBody.locator("p.guided-meta").filter({ hasText: "Writing" }).count()) !== 0) throw new Error("a written explanation was asked for again");
-    if ((await explainBody.textContent())?.includes("Another explanation") === true) throw new Error("the disclosure read the busy sentence");
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
-  });
-  await visit({ name: "chat-show-step-line" }, async () => {
-    // The cached step line stays under the show card while the watcher runs: after Check again, before the disclosure (DESIGN-AI-PRESENCE moment 2, the chat's exception).
-    await opening(`${C}&brief=canned`);
-    const show = card(page, "show");
-    await show.getByRole("button", { name: "Show me where" }).waitFor({ timeout: STEP_TIMEOUT });
-    await show.locator(".chat-step-line").waitFor({ timeout: STEP_TIMEOUT });
-    await show.getByRole("button", { name: "Show me where" }).click();
-    await page.locator(".chat-activity-row").filter({ hasText: "Watching for the change" }).waitFor({ timeout: STEP_TIMEOUT });
-    const working = page.locator('.chat-card[data-kind="show"][data-state="working"]').last();
-    await working.locator(".guided-link").filter({ hasText: "Check again" }).waitFor({ timeout: STEP_TIMEOUT });
-    await working.locator(".chat-step-line").waitFor({ timeout: STEP_TIMEOUT });
-    const placed = await working.evaluate((c) => {
-      const model = c.querySelector(".chat-step-line");
-      const link = c.querySelector(".guided-link");
-      const explain = c.querySelector(".guided-explain");
-      if (model === null || link === null) return "missing";
-      const afterLink = (link.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-      const beforeExplain = explain === null || (model.compareDocumentPosition(explain) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-      return afterLink && beforeExplain ? "ok" : "misplaced";
-    });
-    if (placed !== "ok") throw new Error(`the working show card's step line is ${placed}: it belongs after Check again and before the disclosure`);
-    await assertChatScreen(page, { primaries: 0, calls: 0 });
-  });
-  await visit({ name: "chat-guard" }, async () => {
-    await opening(C);
+  await visit({ name: "chat-guard", viewport: true }, async () => {
+    await result(C);
     await sendText(page, "run /Users/alice/fix.sh");
     await page.locator(".chat").getByText(CHAT_GUARD, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     // DESIGN-CHAT "Person turns" keeps the draft in the field; the composer clears it today, so this is a warning for the ui lane, not a stop.
     if ((await composer(page).inputValue()) !== "run /Users/alice/fix.sh") warn("chat-guard: the guard cleared the draft; DESIGN-CHAT keeps it in the field");
-    await assertChatScreen(page, { calls: 0 });
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-accept-grammar" }, async () => {
-    await opening(C);
+  await visit({ name: "chat-accept-grammar", viewport: true }, async () => {
+    // The typed accept form on the disk: the accept card live in the log with its primary, the panel's primary quiet.
+    await result(C);
     await sendText(page, "leave the disk alone");
     await card(page, "accept").waitFor({ timeout: STEP_TIMEOUT });
-    await assertChatScreen(page, { calls: 0 });
+    if ((await page.locator(".panel-foot .button-primary.quiet").count()) !== 1) throw new Error("the panel's primary is not quiet behind the accept card");
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-accept" }, async () => {
+  await visit({ name: "chat-accept", viewport: true }, async () => {
+    await designSize();
     await card(page, "accept").locator(".button-primary").click();
     await page.locator(".chat").getByText("OK, I'll leave it alone. You can change that in Settings.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     const memory = await guidedMemory(page);
     if (((memory?.["accepted"] ?? {}) as Record<string, string>)["TL-MAC-001"] === undefined) throw new Error("accept did not write the memory");
-    // The disk was the live card: either nothing is left to promote (no primary) or the next step takes its place (one).
-    await page.waitForTimeout(800);
-    const after = await page.locator(".chat .button-primary").count();
-    await assertChatScreen(page, { primaries: Math.min(after, 1), calls: 0 });
+    // The row leaves the panel's list (DESIGN-SIMPLE section 3, row_left_alone from a log accept card too) and the foot's primary is live again.
+    await page.waitForFunction(() => document.querySelector(".panel .row[data-rule-id='TL-MAC-001']") === null, undefined, { timeout: STEP_TIMEOUT });
+    await assertNoFixCalls(page);
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-watch-act-now" }, async () => {
-    // The watch's act-now item: the "Act now:" headline, "See what to do" the one primary, the link acknowledges.
-    await opening(`${C_LICENSED}&watch=act`);
-    await page.locator(".chat-headline").filter({ hasText: /^Act now:/ }).waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".chat").getByRole("button", { name: CHAT_WATCH_PRIMARY }).waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".chat").getByRole("button", { name: CHAT_WATCH_LINK }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertChatScreen(page, { calls: 0 });
+  await visit({ name: "chat-show-list-typed", viewport: true }, async () => {
+    // The typed list form (never a chip): "The plan" with one row per undone step and the locked count once; the list repeats no primary.
+    await result(C);
+    await sendText(page, "show me the list");
+    await page.locator('.chat-app[data-label="list"] .chat-headline').filter({ hasText: /^The plan$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".chat-row").count()) < 3) throw new Error(`expected the three free steps as rows, found ${await page.locator(".chat-row").count()}`);
+    if ((await page.locator(".chat").getByText(/^\d+ more in the full version\.$/).count()) !== 1) throw new Error("the locked count is not said exactly once");
+    if ((await page.locator("button.chip").filter({ hasText: /^Show me the list$/ }).count()) !== 0) throw new Error("the list is offered as a chip");
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-watch-draft" }, async () => {
+  await visit({ name: "chat-list-empty", viewport: true }, async () => {
+    // The owner's empty "The plan" heading: with nothing undone the typed form answers one line, no heading, no card.
+    await result(`${HARDENED}&licensed=1`);
+    await sendText(page, "show me the list");
+    await page.locator(".chat").getByText(CHAT_LIST_EMPTY, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator('.chat-app[data-label="list"] .chat-headline, .chat-row, .chat .chat-card').count()) !== 0) throw new Error("the empty list drew a heading, a row or a card");
+    await assertHome(page, { primaries: 0, calls: 0 });
+  });
+  await visit({ name: "chat-watch-draft", viewport: true }, async () => {
     // watch:open { screen: "chat", question } lands as a draft in the field, never a send.
-    await opening(`${C}&watch_open=chat&question=why`);
-    await page.waitForFunction(() => (document.querySelector(".chat-composer textarea") as HTMLTextAreaElement | null)?.value === "why", undefined, { timeout: STEP_TIMEOUT });
-    await assertChatScreen(page, { calls: 0 });
+    await result(`${C}&watch_open=chat&question=why`);
+    await page.waitForFunction(() => (document.querySelector(".composer textarea") as HTMLTextAreaElement | null)?.value === "why", undefined, { timeout: STEP_TIMEOUT });
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-divider" }, async () => {
-    await opening(`${C}&chat_divider=1`);
-    await chip(page, "Show me the list");
-    // The ui's opening reads window.__talosDemoChat.openingAgoMs for its `at`; until it does, the divider is a warning, not a stop.
-    if ((await page.locator(".chat-divider").count()) === 0) warn("chat-divider: no .chat-divider; the opening does not read window.__talosDemoChat.openingAgoMs yet");
-    // The list is rows; the opening's live card stays idle above them.
-    await assertChatScreen(page, { calls: 0 });
-  });
-  await visit({ name: "chat-apple-derived-row" }, async () => {
-    // On this Mac answers in the ask shape: relatedRuleIds draw a "Details:" row under the block, never a live card (seamless chat pass).
+  await visit({ name: "chat-apple-derived-row", viewport: true }, async () => {
+    // On this Mac answers in the ask shape: relatedRuleIds draw "Details:" rows under the block, never a card.
     const apple = encodeURIComponent(JSON.stringify({ version: 1, aiLastAvailable: { provider: "apple", at: new Date().toISOString() } }));
-    // too_many names three failing ids: the live disk card covers one, the other two land as rows; a passing id would draw nothing.
-    await opening(`reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=apple&ai=available&chat_reply=too_many&memory=${apple}`);
+    await result(`reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=apple&ai=available&chat_reply=too_many&memory=${apple}`);
     await sendText(page, "What else is worth doing?");
     await modelReady(page, "apple");
-    await page.locator(".guided-model ~ .chat-row").filter({ hasText: /^Details: / }).first().waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".chat-row").filter({ hasText: "Your disk is not locked" }).count()) !== 0) throw new Error("a row repeated the live disk card");
-    if ((await page.locator(".chat-card").count()) !== 1) throw new Error("the on-device reply landed a live card from relatedRuleIds");
-    await assertChatScreen(page, { calls: 1 });
+    await page.locator(".chat-row").filter({ hasText: /^Details: / }).first().waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".chat .chat-card").count()) !== 0) throw new Error("the on-device reply landed a card from relatedRuleIds");
+    await assertHome(page, { calls: 1 });
   });
-  await visit({ name: "chat-composer-near-limit" }, async () => {
-    await opening(C);
+  await visit({ name: "chat-composer-near-limit", viewport: true }, async () => {
+    await result(C);
     await composer(page).fill("a".repeat(445));
     await page.locator(".chat-count").filter({ hasText: "55 left" }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertChatScreen(page, { calls: 0 });
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-new-pill" }, async () => {
-    await opening(`${C}&chat_reply=long`);
-    await sendText(page, "Tell me everything.");
-    await modelReady(page);
-    await page.locator(".chat").evaluate((log) => log.scrollTo({ top: 0 }));
-    await chip(page, "Show me the list");
-    await page.waitForTimeout(800);
-    // The pill is the ui's useStickToBottom; a programmatic scroll may not count as the person's, so this is a warning.
-    if ((await page.locator("button.chat-new-pill").count()) === 0) warn("chat-new-pill: no .chat-new-pill after a scroll to the top and a new message");
-  });
-  await visit({ name: "chat-watch-act-now-mid-chat" }, async () => {
+  await visit({ name: "chat-watch-act-now-mid-chat", viewport: true }, async () => {
     // The watch flips to act now while the chat is on screen: the exchange lands last, the log at the bottom, no pill, no call.
-    await opening(`${C_LICENSED}&watch=calm&watch_flip=act_now&watch_flip_after=1500`);
-    await chip(page, "Show me the list");
+    await result(`${C_LICENSED}&watch=calm&watch_flip=act_now&watch_flip_after=1500`);
+    await chip(page, "What did you check?");
     await page.locator(".chat-headline").filter({ hasText: /^Act now:/ }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".chat").getByRole("button", { name: CHAT_WATCH_PRIMARY }).waitFor({ timeout: STEP_TIMEOUT });
     // The forced scroll is smooth: wait for the log to reach the bottom before the shot.
@@ -3056,81 +3250,68 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
       undefined,
       { timeout: STEP_TIMEOUT },
     );
-    if ((await page.locator("button.chat-new-pill").count()) !== 0) throw new Error("the pill shows on the act-now exchange");
-    await assertChatScreen(page, { calls: 0 });
+    if ((await page.locator("button.chat-pill").count()) !== 0) throw new Error("the pill shows on the act-now exchange");
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-activity-watch-check", volatile: true }, async () => {
+  await visit({ name: "chat-activity-watch-check", volatile: true, viewport: true }, async () => {
     // "Check now" on the open_watch card: one running row "Checking your Mac" while the demo holds checking true; real pace, so the 20 s fallback stays away.
-    await opening(`${C_LICENSED}&watch=calm&check_delay=60000&chat_reply=watch`, { paced: true });
+    await result(`${C_LICENSED}&watch=calm&check_delay=60000&chat_reply=watch`, { paced: true });
     await sendText(page, "Is the watch on?");
     await modelReady(page);
     await card(page, "watch").getByRole("button", { name: "Check now" }).click();
     await page.locator('.chat-activity-row[data-state="running"]').filter({ hasText: "Checking your Mac" }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertChatScreen(page, { primaries: 0, calls: 1 });
+    const after = await page.locator(".button-primary:not(.quiet)").count();
+    await assertHome(page, { primaries: Math.min(after, 1), calls: 1 });
   });
 
-  /* AGENT part B region (docs/DESIGN-AGENT.md section 6): reminders, the write-up, the what-if, the walk's checklist. */
+  /* AGENT part B region (docs/DESIGN-AGENT.md section 6): reminders, the write-up, the what-if; the walk's checklist is the panel's now. */
   const DISK_HEADLINE = "Your disk is not locked";
-  const FIREWALL_HEADLINE = "The firewall is off";
   const reminders = async (): Promise<Record<string, string>> => {
     const stored = await page.evaluate(() => localStorage.getItem("talos.guided"));
     return (JSON.parse(stored ?? "{}") as { reminders?: Record<string, string> }).reminders ?? {};
   };
-  await visit({ name: "chat-opening-reminder" }, async () => {
-    // A due reminder: one lead line before the plan sentence and the reminded step's card live, ahead of the critical disk.
-    await opening(`${C}&remind=due`);
-    await page.locator(".chat-app-lead").filter({ hasText: `You asked me to bring this up today: ${FIREWALL_HEADLINE}.` }).waitFor({ timeout: STEP_TIMEOUT });
+  await visit({ name: "chat-opening-reminder", viewport: true }, async () => {
+    // A due reminder: one lead line before the opening's sentence; the panel lists the step, so no card lands in the log.
+    await result(`${C}&remind=due`);
+    await page.locator('.chat-app[data-label="opening"] .chat-app-lead').filter({ hasText: "You asked me to bring this up today: The firewall is off." }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".chat-app-lead").count()) !== 1) throw new Error("the reminder lead is drawn more than once");
-    const live = page.locator('.chat-card[data-live="true"] .chat-headline');
-    if ((await live.textContent())?.trim() !== FIREWALL_HEADLINE) throw new Error(`the reminded card is not live: ${await live.textContent()}`);
     if (Object.keys(await reminders()).length !== 0) throw new Error("the due reminder was not cleared at landing");
-    await assertChatScreen(page, { calls: 0 });
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-remind-tomorrow" }, async () => {
-    // Do this later, then the chip: the reminder line, talos.guided gains the date, no call.
-    await opening(C);
-    await card(page).locator(".guided-link").first().click();
-    await chip(page, "Ask again tomorrow");
-    await page.locator('.chat-app[data-label="remind"]').filter({ hasText: `OK. I'll bring it up tomorrow: ${DISK_HEADLINE}.` }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await reminders())["TL-MAC-001"] === undefined) throw new Error("talos.guided has no reminder for the disk");
-    // The only card was declined and nothing else is live, so no primary is on screen.
-    await assertChatScreen(page, { primaries: 0, calls: 0 });
-  });
-  await visit({ name: "chat-remind-sunday" }, async () => {
-    // The live card is idle, so it collapses to the reminder line itself (2f); no second app message.
-    await opening(C);
-    await sendText(page, "remind me on Sunday");
-    await page.locator(".chat-card").filter({ hasText: `OK. I'll bring it up on Sunday: ${DISK_HEADLINE}.` }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator('.chat-app[data-label="remind"]').count()) !== 0) throw new Error("the collapsed card and a reminder message both say OK");
+  await visit({ name: "chat-remind-sunday", viewport: true }, async () => {
+    // The typed reminder names the rule: the reminder line, talos.guided gains the date, no call.
+    await result(C);
+    await sendText(page, "remind me about the disk on Sunday");
+    await page.locator('.chat-app[data-label="remind"]').filter({ hasText: `OK. I'll bring it up on Sunday: ${DISK_HEADLINE}.` }).waitFor({ timeout: STEP_TIMEOUT });
     const until = (await reminders())["TL-MAC-001"];
     if (until === undefined || new Date(until).getDay() !== 0) throw new Error(`the Sunday reminder is not on a Sunday: ${until}`);
-    await assertChatScreen(page, { primaries: 0, calls: 0 });
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-whatif" }, async () => {
-    // Zero calls: the cost line only (the why is the card's), the step's card and "Leave it alone" in the chips; no third line on a high rule.
-    await opening(C);
+  await visit({ name: "chat-whatif", viewport: true }, async () => {
+    // Zero calls: the cost line only (the why is the card's), the step's card listed, "Leave it alone" in the chips; no third line on a high rule.
+    await result(C);
     await sendText(page, "what if I leave the firewall alone?");
-    const body = page.locator('.chat-app[data-label="what_if"] .chat-app-body');
-    await body.waitFor({ timeout: STEP_TIMEOUT });
-    const lines = ((await body.textContent()) ?? "").split("\n");
+    const body = page.locator('.chat-app[data-label="what_if"] p.chat-app-body');
+    await body.first().waitFor({ timeout: STEP_TIMEOUT });
+    const lines = await body.allTextContents();
     if (lines.length !== 1 || !lines[0]!.startsWith("Leaving it keeps ") || !lines[0]!.endsWith(" off your score.")) throw new Error(`the what-if answer is not the cost line alone: ${JSON.stringify(lines)}`);
-    await page.locator("button.chat-chip").filter({ hasText: /^Leave it alone$/ }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertChatScreen(page, { calls: 0 });
+    await page.locator("button.chip").filter({ hasText: /^Leave it alone$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-whatif-critical" }, async () => {
-    await opening(C);
+  await visit({ name: "chat-whatif-critical", viewport: true }, async () => {
+    await result(C);
     await sendText(page, "what if I leave the disk alone?");
-    const body = page.locator('.chat-app[data-label="what_if"] .chat-app-body');
-    await body.waitFor({ timeout: STEP_TIMEOUT });
-    const lines = ((await body.textContent()) ?? "").split("\n");
+    const body = page.locator('.chat-app[data-label="what_if"] p.chat-app-body');
+    await body.first().waitFor({ timeout: STEP_TIMEOUT });
+    const lines = await body.allTextContents();
     if (lines.length !== 2 || lines[1] !== "This is the one that would hurt most.") throw new Error(`the critical what-if is not the cost line then its own: ${JSON.stringify(lines)}`);
-    if ((await page.locator('.chat-card[data-live="true"] .chat-headline').textContent())?.trim() !== DISK_HEADLINE) throw new Error("the disk's card is not live under the what-if");
-    await assertChatScreen(page, { calls: 0 });
+    if ((await page.locator(".chat-card[data-listed='true'] .chat-headline").filter({ hasText: DISK_HEADLINE }).count()) !== 1) throw new Error("the disk's card is not listed under the what-if");
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-writeup" }, async () => {
-    // Authored text: no path, no "Where:", one primary ("Copy it"), one link ("Save as a file…").
-    await opening(C);
-    await chip(page, "Write this up");
+  await visit({ name: "chat-writeup", viewport: true }, async () => {
+    // Typed (the result's third chip is the week's): authored text, no path, no "Where:", one primary ("Copy it") with the panel's quiet, one link ("Save as a file…").
+    await result(C);
+    await sendText(page, "write this up");
     const pre = page.locator("pre.chat-writeup");
     await pre.waitFor({ timeout: STEP_TIMEOUT });
     const text = (await pre.textContent()) ?? "";
@@ -3138,47 +3319,8 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     if (!text.startsWith("Talos Labs check-up, ")) throw new Error(`the write-up does not start with its title: ${text.slice(0, 40)}`);
     const links = card(page, "write_up").locator(".guided-link");
     if ((await links.count()) !== 1 || ((await links.first().textContent()) ?? "").trim() !== "Save as a file…") throw new Error("the write-up card does not draw its one save link");
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
-  });
-  await visit({ name: "chat-do-them-all-list", volatile: true }, async () => {
-    // The checklist: the progress line, the live row and the next two, "and N more"; the batch runs under it with no primary.
-    await opening(`${C_LICENSED}&fix_delay=60000`, { paced: true });
-    await chip(page, "Do it for me");
-    await page.locator(".chat-walk-progress").filter({ hasText: /^0 of \d+ done$/ }).waitFor({ timeout: STEP_TIMEOUT });
-    // The live batch's rows run, then the next two steps; the rest is a count.
-    if ((await page.locator("button.chat-walk-row").count()) !== 2) throw new Error(`expected two pending checklist rows, found ${await page.locator("button.chat-walk-row").count()}`);
-    if ((await page.locator(".chat-walk > li.guided-row-running").count()) === 0) throw new Error("no running checklist row");
-    await page.locator(".chat-walk-more").filter({ hasText: /^and \d+ more$/ }).waitFor({ timeout: STEP_TIMEOUT });
-    await card(page, "batch").locator(".button-primary").click();
-    await page.locator('.chat-activity-row[data-state="running"]').first().waitFor({ timeout: STEP_TIMEOUT });
-    // Once started, the live row's word is "working".
-    await page.locator(".chat-walk > li.guided-row-running .guided-tag").filter({ hasText: /^working$/ }).first().waitFor({ timeout: STEP_TIMEOUT });
-    await assertChatScreen(page, { primaries: 0, calls: 0 });
-  });
-  await visit({ name: "chat-do-them-all-promoted" }, async () => {
-    // A tapped pending row steps up as the live card out of order.
-    await opening(C_LICENSED);
-    await chip(page, "Do it for me");
-    const row = page.locator("button.chat-walk-row").last();
-    await row.waitFor({ timeout: STEP_TIMEOUT });
-    const text = ((await row.textContent()) ?? "").trim();
-    await row.click();
-    await page.locator('.chat-card[data-live="true"] .chat-headline').filter({ hasText: text }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".chat-walk > li.guided-row-running").count()) !== 1) throw new Error("the promoted row is not the one running row");
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
-  });
-  await visit({ name: "chat-do-them-all-reduced" }, async () => {
-    await opening(C_LICENSED, { reducedMotion: true });
-    await chip(page, "Do it for me");
-    await page.locator(".chat-walk > li.guided-row-running .guided-row-spinner").first().waitFor({ timeout: STEP_TIMEOUT });
-    const animation = await page.locator(".chat-walk .guided-row-spinner").first().evaluate((el) => getComputedStyle(el).animationName);
-    if (animation !== "none") throw new Error(`the checklist spinner animates under reduced motion: ${animation}`);
-    // Every checklist row shows a word with its icon, or a chevron with none: the live row waits for the person's tap, so its tag says so; the pending rows' chevron.
-    if ((await page.locator(".chat-walk > li.guided-row-running .guided-tag").filter({ hasText: /^Waiting for you$/ }).count()) === 0) throw new Error("the idle checklist row does not say Waiting for you");
-    if ((await page.locator(".chat-walk .scan-dot, .chat-walk .guided-bullet").count()) !== 0) throw new Error("a checklist row draws a dot or a circle");
-    if ((await page.locator("button.chat-walk-row .guided-end-row-chevron").count()) !== (await page.locator("button.chat-walk-row").count())) throw new Error("a pending checklist row lacks its chevron");
-    await assertCardGaps(page, '.chat-card[data-kind="batch"]');
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
+    if ((await page.locator(".panel-foot .button-primary.quiet").count()) !== 1) throw new Error("the panel's primary is not quiet behind the write-up card");
+    await assertHome(page, { calls: 0 });
   });
   /* DESIGN-AGENT part B, chat side (section 6 "Harness"): the investigation round, the closer watch, the saved write-up. */
   const CHAT_LOOK_CHIP = "Look into this";
@@ -3189,7 +3331,6 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   const ROUND_ACT = "This needs doing now.";
   const REFUSE_WATCH_OFF = "The menu bar watch is off, so I can't look closer from here.";
   const REFUSE_FULL_VERSION = "Looking closer from the menu bar is in the full version.";
-  const REFUSE_FULL_VERSION_RECHECK = "Checking again is in the full version.";
   const REFUSE_CAP = "No more close looks today. I'll check the usual way until tomorrow.";
   const REFUSE_LIMIT = "Your AI has hit its limit for now. I'll keep checking the usual way.";
   const CLOSER_HEADLINE = "Watch this closer for an hour";
@@ -3234,7 +3375,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await round().locator(".chat-app-body").filter({ hasText: ROUND_LEAD }).first().waitFor({ timeout: STEP_TIMEOUT });
     await assertRoundRows(count, word);
     await assertModelLine(hasLine);
-    if ((await round().locator(".button-primary, .guided-link, button.chat-chip").count()) !== 0) throw new Error("the investigation message carries a primary, a link or a chip");
+    if ((await round().locator(".button-primary, .guided-link, button.chip").count()) !== 0) throw new Error("the investigation message carries a primary, a link or a chip");
     if ((await callsOf(page, "watch_investigate")).length !== 1) throw new Error(`expected one watch_investigate, recorded ${(await callsOf(page, "watch_investigate")).length}`);
     return state;
   };
@@ -3242,7 +3383,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   const assertRefusal = async (text: string, link: string | null): Promise<void> => {
     const block = page.locator(".chat-notice-block").filter({ has: page.locator(".chat-notice", { hasText: text }) }).last();
     await block.waitFor({ timeout: STEP_TIMEOUT });
-    if ((await block.locator("button.chat-chip").count()) !== 0) throw new Error("the refusal carries a chip");
+    if ((await block.locator("button.chip").count()) !== 0) throw new Error("the refusal carries a chip");
     const links = block.locator(".guided-link");
     if (link === null && (await links.count()) !== 0) throw new Error(`the refusal "${text}" carries a link`);
     if (link !== null && (await links.filter({ hasText: new RegExp(`^${link}$`) }).count()) !== 1) throw new Error(`the refusal "${text}" lacks its "${link}" link`);
@@ -3256,7 +3397,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     const state = await round().locator("p.chat-round-state").boundingBox();
     if (refusal === null || state === null || refusal.y >= state.y) throw new Error("the round's refusal does not sit above its state line");
   };
-  /** The round's first grey line near the top of the log, so the shot shows the badge. */
+  /** The round's first grey line near the top of the log, so the shot shows it. */
   const showModelLine = async (): Promise<void> => {
     await page.locator(".chat").evaluate((log) => {
       const line = log.querySelector("p.guided-model-line");
@@ -3266,14 +3407,14 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   };
   /** The typed form with the write-up card newest (it names no rule), so the bare phrase takes the signal path and never a recheck. */
   const typedOnWriteUp = async (query: string, text: string): Promise<void> => {
-    await opening(query);
-    await chip(page, "Write this up");
+    await result(query);
+    await sendText(page, "write this up");
     await page.locator("pre.chat-writeup").waitFor({ timeout: STEP_TIMEOUT });
     await sendText(page, text);
   };
-  await visit({ name: "chat-investigate", volatile: true }, async () => {
+  await visit({ name: "chat-investigate", volatile: true, viewport: true }, async () => {
     // The chip on the act card: the round's lead at the tap, one running row, no second round from a second ask while it runs.
-    await opening(`${C_LICENSED}&watch=act&watchAi=chatgpt&investigate=changed&fix_delay=60000`);
+    await result(`${C_LICENSED}&watch=act&watchAi=chatgpt&investigate=changed&fix_delay=60000`);
     await chip(page, CHAT_LOOK_CHIP);
     await round().locator(".chat-app-body").filter({ hasText: ROUND_LEAD }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(`${ROUND} li.chat-activity-row[data-state="running"]`).first().waitFor({ timeout: STEP_TIMEOUT });
@@ -3281,88 +3422,78 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     if ((await round().locator("p.chat-round-state").count()) !== 0) throw new Error("the state line is drawn before the rows settle");
     await sendText(page, "look into this");
     await settle(page);
-    if ((await page.locator(".chat-person").count()) !== 1) throw new Error("a second ask while the round runs was echoed; it does nothing but scroll");
+    if ((await page.locator(".msg-person").count()) !== 1) throw new Error("a second ask while the round runs was echoed; it does nothing but scroll");
     if ((await composer(page).inputValue()) !== "look into this") throw new Error("a second ask while the round runs cleared the draft for nothing");
     await composer(page).fill("");
     if ((await page.locator(ROUND).count()) !== 1) throw new Error("a second ask while the round runs started a second round");
     if ((await callsOf(page, "watch_investigate")).length !== 1) throw new Error("a second ask while the round runs called watch_investigate again");
     await assertRecorded(page, "watch_investigate", "sig.persistence_new");
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-investigate-done" }, async () => {
+  await visit({ name: "chat-investigate-done", viewport: true }, async () => {
     // Typed on a look state with the write-up card newest: three rows reading changed, one grey line, the state line, the closer chip after it.
     await typedOnWriteUp(`${C_LICENSED}&watch=look&watchAi=chatgpt&investigate=changed&fix_delay=0`, "look into this");
     await assertRoundDone(3, "changed", true);
-    await page.locator("button.chat-chip").filter({ hasText: new RegExp(`^${CHAT_CLOSER_CHIP}$`) }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator("button.chat-chip").filter({ hasText: new RegExp(`^${CHAT_LOOK_CHIP}$`) }).count()) !== 0) throw new Error("the look chip is offered again right after its own round");
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
+    await page.locator("button.chip").filter({ hasText: new RegExp(`^${CHAT_CLOSER_CHIP}$`) }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator("button.chip").filter({ hasText: new RegExp(`^${CHAT_LOOK_CHIP}$`) }).count()) !== 0) throw new Error("the look chip is offered again right after its own round");
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-investigate-apple" }, async () => {
+  await visit({ name: "chat-investigate-apple", viewport: true }, async () => {
     // The demo's apple judge does give a reason (adapters/demo-watch.ts providerFor), so the line draws and never the app's own label.
-    await opening(`${C_LICENSED}&watch=act&watchAi=apple&investigate=changed&fix_delay=0`);
+    await result(`${C_LICENSED}&watch=act&watchAi=apple&investigate=changed&fix_delay=0`);
     await chip(page, CHAT_LOOK_CHIP);
     await assertRoundDone(3, "changed", true);
     if (((await page.locator(".chat").textContent()) ?? "").includes(DECIDED_BY_APP)) throw new Error("the round draws the app's own decided-by label");
-    // The screen is asserted where the card landed (its primary above the fold); the shot then scrolls up to the grey line.
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
+    await assertHome(page, { calls: 0 });
     await showModelLine();
   });
-  await visit({ name: "chat-investigate-off" }, async () => {
+  await visit({ name: "chat-investigate-off", viewport: true }, async () => {
     // AI off: the rows run on the rules, no grey line, no notice, DECIDED_BY_APP nowhere.
-    await opening(`${C_LICENSED}&watch=act&watchAi=off&investigate=off&fix_delay=0`);
+    await result(`${C_LICENSED}&watch=act&watchAi=off&investigate=off&fix_delay=0`);
     await chip(page, CHAT_LOOK_CHIP);
     await assertRoundDone(3, "same", false);
     if ((await page.locator(".chat-notice").count()) !== 0) throw new Error("ai_off drew a notice");
     if (((await page.locator(".chat").textContent()) ?? "").includes(DECIDED_BY_APP)) throw new Error("the round draws the app's own decided-by label");
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-investigate-cap" }, async () => {
-    await opening(`${C_LICENSED}&watch=act&watchAi=chatgpt&investigate=cap&fix_delay=0`);
+  await visit({ name: "chat-investigate-cap", viewport: true }, async () => {
+    await result(`${C_LICENSED}&watch=act&watchAi=chatgpt&investigate=cap&fix_delay=0`);
     await chip(page, CHAT_LOOK_CHIP);
     await assertRoundDone(3, "same", false);
     await assertRoundRefusal(REFUSE_CAP);
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-investigate-limit" }, async () => {
-    await opening(`${C_LICENSED}&watch=act&watchAi=chatgpt&investigate=limit&fix_delay=0`);
+  await visit({ name: "chat-investigate-limit", viewport: true }, async () => {
+    await result(`${C_LICENSED}&watch=act&watchAi=chatgpt&investigate=limit&fix_delay=0`);
     await chip(page, CHAT_LOOK_CHIP);
     await assertRoundDone(3, "same", false);
     await assertRoundRefusal(REFUSE_LIMIT);
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-investigate-noprovider" }, async () => {
-    await opening(`${C_LICENSED}&watch=act&watchAi=chatgpt&investigate=noprovider&fix_delay=0`);
+  await visit({ name: "chat-investigate-noprovider", viewport: true }, async () => {
+    await result(`${C_LICENSED}&watch=act&watchAi=chatgpt&investigate=noprovider&fix_delay=0`);
     await chip(page, CHAT_LOOK_CHIP);
     await assertRoundDone(3, "same", false);
     if ((await page.locator(".chat-notice").count()) !== 0) throw new Error("no_provider drew a notice");
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-investigate-watch-off" }, async () => {
+  await visit({ name: "chat-investigate-watch-off", viewport: true }, async () => {
     // The watch switch off while licensed: the refusal with its one way out, and the port is never asked.
     await typedOnWriteUp(`${C_LICENSED}&coverage=off`, "look into this");
     await assertRefusal(REFUSE_WATCH_OFF, "Open Settings");
     await assertNotRecorded(page, "watch_investigate");
     if ((await page.locator(ROUND).count()) !== 0) throw new Error("a round message landed with the watch off");
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-investigate-free" }, async () => {
+  await visit({ name: "chat-investigate-free", viewport: true }, async () => {
     await typedOnWriteUp(`${C}&watch=look`, "look into this");
     await assertRefusal(REFUSE_FULL_VERSION, null);
     await assertNotRecorded(page, "watch_investigate");
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-check-again-free" }, async () => {
-    // The bare form with a check-up card newest is a recheck of that card; unlicensed it is the honest line and no recheck runs.
-    await opening(C);
-    await sendText(page, "check that again");
-    await assertRefusal(REFUSE_FULL_VERSION_RECHECK, null);
-    for (const kind of FIX_CALLS) await assertNotRecorded(page, kind);
-    if ((await page.locator(".chat-activity-row").count()) !== 0) throw new Error("a recheck drew rows on the free version");
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
-  });
-  await visit({ name: "chat-investigate-act" }, async () => {
+  await visit({ name: "chat-investigate-act", viewport: true }, async () => {
     // The chip on the act card; when the demo re-rates to act the watch card is appended live after the round, one primary in all.
-    await opening(`${C_LICENSED}&watch=act&watchAi=chatgpt&investigate=changed&fix_delay=0`);
+    await result(`${C_LICENSED}&watch=act&watchAi=chatgpt&investigate=changed&fix_delay=0`);
     await chip(page, CHAT_LOOK_CHIP);
     const state = await assertRoundDone(3, "changed", true);
     if (state === ROUND_ACT) {
@@ -3370,11 +3501,11 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
       const top = await round().boundingBox();
       if (live === null || top === null || live.y <= top.y) warn("chat-investigate-act: the act-rated round appended no live watch card after it");
     }
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-closer-watch" }, async () => {
-    // The chip after the act card: the closer message with its one ok row and the until time, watch_close_watch with 60, two chips after it.
-    await opening(`${C_LICENSED}&watch=act`);
+  await visit({ name: "chat-closer-watch", viewport: true }, async () => {
+    // The chip after the act card: the closer message with its one ok row and the until time, watch_close_watch with 60, the chips after it.
+    await result(`${C_LICENSED}&watch=act`);
     await chip(page, CHAT_CLOSER_CHIP);
     const closer = page.locator('.chat-app[data-label="closer"]').last();
     await closer.locator(".chat-headline").filter({ hasText: new RegExp(`^${CLOSER_HEADLINE}$`) }).waitFor({ timeout: STEP_TIMEOUT });
@@ -3382,35 +3513,34 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await row.waitFor({ timeout: STEP_TIMEOUT });
     const line = ((await row.textContent()) ?? "").trim();
     if (!CLOSER_UNTIL.test(line)) throw new Error(`the closer line does not read the until time: ${line}`);
-    if ((await closer.locator(".button-primary, .guided-link, button.chat-chip").count()) !== 0) throw new Error("the closer message carries a primary, a link or a chip");
+    if ((await closer.locator(".button-primary, .guided-link, button.chip").count()) !== 0) throw new Error("the closer message carries a primary, a link or a chip");
     await assertRecorded(page, "watch_close_watch", 60);
     if ((await callsOf(page, "watch_close_watch")).length !== 1) throw new Error("watch_close_watch was recorded more than once");
-    const chips = await page.locator("button.chat-chip").allTextContents();
-    if (chips.map((c) => c.trim()).join(" · ") !== "What's next? · Show me the list") throw new Error(`the chips after the closer message are ${chips.join(" · ")}`);
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
+    if ((await chipRow(page)) !== "What's next?") throw new Error(`the chips after the closer message are ${await chipRow(page)}`);
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-closer-paused" }, async () => {
+  await visit({ name: "chat-closer-paused", viewport: true }, async () => {
     // A paused watch: the hour is set and the line says it starts when the pause ends.
-    await opening(`${C_LICENSED}&watch=paused`);
+    await result(`${C_LICENSED}&watch=paused`);
     await sendText(page, "watch closer for an hour");
     await page.locator('.chat-app[data-label="closer"] li.guided-row-ok .guided-row-text').filter({ hasText: CLOSER_PAUSED }).waitFor({ timeout: STEP_TIMEOUT });
     await assertRecorded(page, "watch_close_watch", 60);
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-closer-already" }, async () => {
+  await visit({ name: "chat-closer-already", viewport: true }, async () => {
     // Already every 15 minutes: the chip is left out of the row after the act card and the typed form answers the already line with no call.
-    await opening(`${C_LICENSED}&watch=act&closeWatch=60`);
-    await page.locator("button.chat-chip").filter({ hasText: new RegExp(`^${CHAT_LOOK_CHIP}$`) }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator("button.chat-chip").filter({ hasText: new RegExp(`^${CHAT_CLOSER_CHIP}$`) }).count()) !== 0) throw new Error("the closer chip is offered while the watch already checks every 15 minutes");
+    await result(`${C_LICENSED}&watch=act&closeWatch=60`);
+    await page.locator("button.chip").filter({ hasText: new RegExp(`^${CHAT_LOOK_CHIP}$`) }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator("button.chip").filter({ hasText: new RegExp(`^${CHAT_CLOSER_CHIP}$`) }).count()) !== 0) throw new Error("the closer chip is offered while the watch already checks every 15 minutes");
     await sendText(page, "watch closer for an hour");
     await page.locator(".chat-notice, .chat-app-body").filter({ hasText: CLOSER_ALREADY }).first().waitFor({ timeout: STEP_TIMEOUT });
     await assertNotRecorded(page, "watch_close_watch");
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-writeup-saved" }, async () => {
+  await visit({ name: "chat-writeup-saved", viewport: true }, async () => {
     // "Save as a file…" hands the card's own text to writeup_save; the demo records its length only and the card reads Saved.
-    await opening(`${C}&writeup_save=saved`);
-    await chip(page, "Write this up");
+    await result(`${C}&writeup_save=saved`);
+    await sendText(page, "write this up");
     await page.locator("pre.chat-writeup").waitFor({ timeout: STEP_TIMEOUT });
     const text = (await page.locator("pre.chat-writeup").textContent()) ?? "";
     const noticesBefore = await page.locator(".chat-notice").count();
@@ -3422,42 +3552,42 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     if (typeof save.arg !== "number" || save.arg !== text.length || save.prompt !== undefined) throw new Error(`writeup_save recorded ${JSON.stringify(save)}, expected the text's length alone`);
     if (JSON.stringify(await demoCalls(page)).includes("Talos Labs check-up")) throw new Error("the write-up's text was recorded");
     if ((await page.locator(".chat-notice").count()) !== noticesBefore) throw new Error("a saved write-up drew a notice");
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-writeup-cancelled" }, async () => {
-    await opening(`${C}&writeup_save=cancelled`);
-    await chip(page, "Write this up");
+  await visit({ name: "chat-writeup-cancelled", viewport: true }, async () => {
+    await result(`${C}&writeup_save=cancelled`);
+    await sendText(page, "write this up");
+    await page.locator("pre.chat-writeup").waitFor({ timeout: STEP_TIMEOUT });
     const noticesBefore = await page.locator(".chat-notice").count();
     await card(page, "write_up").locator("button.guided-link.chat-writeup-save").click();
     await page.waitForFunction(() => ((window as unknown as { __talosDemoCalls?: { kind: string }[] }).__talosDemoCalls ?? []).some((c) => c.kind === "writeup_save"), undefined, { timeout: STEP_TIMEOUT });
     await settle(page);
     if ((await page.locator(".chat-writeup-saved").count()) !== 0) throw new Error("a cancelled save reads Saved.");
     if ((await page.locator(".chat-notice").count()) !== noticesBefore) throw new Error("a cancelled save drew a notice");
-    await assertChatScreen(page, { primaries: 1, calls: 0 });
+    await assertHome(page, { calls: 0 });
   });
-  await visit({ name: "chat-model-remind" }, async () => {
+  await visit({ name: "chat-model-remind", viewport: true }, async () => {
     // The model names remind_rule: the reminder answer lands after the block, one call.
-    await opening(`${C}&chat_reply=remind`);
+    await result(`${C}&chat_reply=remind`);
     await sendText(page, "Could you bring this up another time?");
     await modelReady(page);
-    // The reminder line sits in the collapsed idle card when the model named the live item, else in its own message.
     await page.locator(".chat-card, .chat-app").filter({ hasText: "OK. I'll bring it up tomorrow:" }).first().waitFor({ timeout: STEP_TIMEOUT });
     if (Object.keys(await reminders()).length === 0) throw new Error("the model's reminder wrote nothing");
-    await assertChatScreen(page, { calls: 1 });
+    await assertHome(page, { calls: 1 });
   });
-  await visit({ name: "chat-model-investigate-dropped" }, async () => {
-    // The model names investigate while its port is gated: the reply lands, the validator drops the intent, no card, one call.
-    await opening(`${C_LICENSED}&chat_reply=investigate`);
+  await visit({ name: "chat-model-investigate-dropped", viewport: true }, async () => {
+    // The model names investigate while its port is gated: the reply lands, the validator drops the intent, no card, no notice, one call.
+    await result(`${C_LICENSED}&chat_reply=investigate`);
     await sendText(page, "Could you take a closer look at that area?");
     await modelReady(page);
-    if ((await page.locator(".chat-card").count()) !== 1) throw new Error("a card landed from a dropped investigate intent");
+    if ((await page.locator(".chat .chat-card").count()) !== 0) throw new Error("a card landed from a dropped investigate intent");
     if ((await page.locator(".chat-notice").count()) !== 0) throw new Error("a notice landed from a dropped investigate intent");
-    await assertChatScreen(page, { calls: 1 });
+    await assertHome(page, { calls: 1 });
   });
   /* JOURNAL region (DESIGN-JOURNAL sections 5 and 8): the "What did you check?" answer, authored from the scope document at zero calls. */
   const SCOPE = '.chat-app[data-label="scope"]';
-  const SCOPE_ROW = ["What's next?", "Show me the list", "Check again"];
-  /** The scope message holds no machine text, at most four chips, and the demo recorded no chat call and no URL. */
+  const SCOPE_ROW = ["What's next?", "Check again"];
+  /** The scope message holds no machine text, at most three chips, and the demo recorded no chat call and no URL. */
   const assertScope = async (options: { gaps: number; link: boolean; row: readonly string[]; primaries?: number }): Promise<void> => {
     const message = page.locator(SCOPE).last();
     await message.waitFor({ timeout: STEP_TIMEOUT });
@@ -3466,17 +3596,17 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     if ((await message.locator("ul.chat-scope-gaps li").count()) !== options.gaps) throw new Error(`expected ${options.gaps} gap rows, found ${await message.locator("ul.chat-scope-gaps li").count()}`);
     if ((await message.locator("button.guided-link").filter({ hasText: /^Open Settings$/ }).count()) !== (options.link ? 1 : 0)) throw new Error(`the Settings link is ${options.link ? "missing" : "drawn on the empty line"}`);
     if ((await message.locator(".button-primary, .chat-card").count()) !== 0) throw new Error("the scope message draws a card or a primary");
-    const chips = await page.locator("button.chat-chip").allTextContents();
-    if (chips.length > 4) throw new Error(`the chip row holds ${chips.length}`);
+    const chips = (await page.locator("button.chip").allTextContents()).map((c) => c.trim());
+    if (chips.length > 3) throw new Error(`the chip row holds ${chips.length}`);
     if (JSON.stringify(chips) !== JSON.stringify(options.row)) throw new Error(`expected the row ${JSON.stringify(options.row)}, found ${JSON.stringify(chips)}`);
     await assertNotRecorded(page, "chat");
-    await assertChatScreen(page, { calls: 0, primaries: options.primaries ?? 0 });
+    await assertHome(page, { calls: 0, primaries: options.primaries ?? 1 });
   };
-  await visit({ name: "chat-scope" }, async () => {
-    // The dev machine's opening has undone steps, so the chip is reached by typing its label, which routes as the chip.
-    await opening(`${C_LICENSED}&journal=week`);
+  await visit({ name: "chat-scope", viewport: true }, async () => {
+    // Typed on the result, which routes as the chip: the headline, the check-up lines, the watch line, the fixes lines, the calls line, five gap rows, the hint and the Settings link.
+    await result(`${C_LICENSED}&journal=week`);
     await sendText(page, "What did you check?");
-    await assertScope({ gaps: 5, link: true, row: SCOPE_ROW, primaries: 1 });
+    await assertScope({ gaps: 5, link: true, row: SCOPE_ROW });
     await page.locator(`${SCOPE} h2.chat-headline`).filter({ hasText: "Here is what I checked." }).waitFor({ timeout: STEP_TIMEOUT });
     for (const line of [/^Last full check: /, /I read 15 of 17 areas\./, /^I couldn't read: /, /^The menu bar watch ran 168 times in 7 days and saw 2 changes\.$/, /^Fixed in Talos in the last 30 days: 1\.$/, /^Fix attempts that did not hold: 2\.$/, /^What I can't see:$/, /^You can save the whole log from Settings\.$/]) {
       await page.locator(`${SCOPE} .chat-scope > p`).filter({ hasText: line }).waitFor({ timeout: STEP_TIMEOUT });
@@ -3485,71 +3615,81 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     const calls = /^Your AI was asked (\d+) times: 24 by the watch, 7 in the chat, (\d+) about the check-up\.$/.exec((await page.locator(`${SCOPE} .chat-scope > p`).filter({ hasText: /^Your AI was asked/ }).textContent()) ?? "");
     if (calls === null || Number(calls[1]) !== 31 + Number(calls[2])) throw new Error(`the calls line does not add up: ${calls?.[0] ?? "missing"}`);
   });
-  await visit({ name: "chat-scope-empty" }, async () => {
-    // The hardened fixture has nothing to fix, so the chip sits third in the nothing row and is tapped; daily_reading=1 spares the demo's own reading call, so the empty seed stays empty.
-    await opening(`reset=1&fixture=hardened&onboarded=1&delay=0&provider=chatgpt&ai=available&licensed=1&journal=empty&daily_reading=1`);
-    const row = await page.locator("button.chat-chip").allTextContents();
-    if (JSON.stringify(row) !== JSON.stringify(["Show me the list", "Check again", "What did you check?"])) throw new Error(`the nothing row is ${JSON.stringify(row)}`);
+  await visit({ name: "chat-scope-empty", viewport: true }, async () => {
+    // Nothing to fix and no log: the chip is tapped from the result's row; daily_reading=1 spares the demo's own reading call, so the empty seed stays empty.
+    await result(`${HARDENED}&licensed=1&journal=empty&daily_reading=1`);
+    if ((await chipRow(page)) !== "What did you check? · Your week") throw new Error(`the nothing row is ${await chipRow(page)}`);
     await chip(page, "What did you check?");
-    await assertScope({ gaps: 0, link: false, row: ["Show me the list", "Check again"] });
+    await assertScope({ gaps: 0, link: false, row: ["Check again"], primaries: 0 });
     const lines = await page.locator(`${SCOPE} .chat-scope > p`).allTextContents();
     if (JSON.stringify(lines) !== JSON.stringify(["I haven't kept a log yet. Run a check-up and I'll have one."])) throw new Error(`the empty journal reads ${JSON.stringify(lines)}`);
     if ((await page.locator(`${SCOPE} h2`).count()) !== 0) throw new Error("the empty line carries a headline");
   });
-  await visit({ name: "chat-scope-typed" }, async () => {
+  await visit({ name: "chat-scope-typed", viewport: true }, async () => {
     // A typed coverage form, then the Settings link, which navigates and leaves the transcript intact on the way back.
-    await opening(`${C_LICENSED}&journal=week`);
+    await result(`${C_LICENSED}&journal=week`);
     await sendText(page, "what can't you see?");
-    await assertScope({ gaps: 5, link: true, row: SCOPE_ROW, primaries: 1 });
+    await assertScope({ gaps: 5, link: true, row: SCOPE_ROW });
     await page.locator(`${SCOPE} button.guided-link`).filter({ hasText: /^Open Settings$/ }).click();
     await heading(page, "Settings");
     await page.locator("button.toolbar-back").click();
     await page.locator(SCOPE).waitFor({ timeout: STEP_TIMEOUT });
-    await assertScope({ gaps: 5, link: true, row: SCOPE_ROW, primaries: 1 });
+    await assertScope({ gaps: 5, link: true, row: SCOPE_ROW });
   });
-  await visit({ name: "chat-scope-watch-off" }, async () => {
+  await visit({ name: "chat-scope-watch-off", viewport: true }, async () => {
     // coverage=off flips the published watch state, so the watch line reads off now and keeps the week seed's cycles.
-    await opening(`${C_LICENSED}&coverage=off&journal=week`);
+    await result(`${C_LICENSED}&coverage=off&journal=week`);
     await sendText(page, "What did you check?");
-    await assertScope({ gaps: 5, link: true, row: SCOPE_ROW, primaries: 1 });
+    await assertScope({ gaps: 5, link: true, row: SCOPE_ROW });
     await page.locator(`${SCOPE} .chat-scope > p`).filter({ hasText: /^The menu bar watch is off now\. It ran 168 times in 7 days and saw 2 changes\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(`${SCOPE} .chat-scope > p`).filter({ hasText: /^The menu bar watch ran/ }).count()) !== 0) throw new Error("the count line is drawn with the watch off");
-  });
-  /* Wide window (iteration 5, was the seamless chat pass): the column centred, the composer and foot on it, no sideways scroll, on the chat and on the plan. */
-  await visit({ name: "chat-wide", size: WIDE, schemes: ["light"] }, async () => {
-    await page.setViewportSize(WIDE);
-    await opening(C);
-    await assertWide(page, WIDE.width, "chat");
-    await assertChatScreen(page, { calls: 0 });
   });
   await page.setViewportSize(SIZES[0] ?? { width: 1100, height: 760 });
 }
 
-/** The WebKit pass (qa/webkit.ts): the chat opening and the first frame after Enter, read the way walkChat reads them. */
+/** The WebKit pass (qa/webkit.ts): the result home, its two masks and the first frame after Enter, read the way walkChat reads them. */
 export async function walkChatWebKit(page: Page, baseUrl: string, visit: Visit): Promise<void> {
-  const C = "reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=chatgpt&ai=available";
-  const opening = async (query: string, options: { paced?: boolean } = {}) => {
+  const C = "reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=chatgpt&ai=available&licensed=1";
+  const result = async (query: string, options: { paced?: boolean } = {}) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto(`${baseUrl}/?${query}${options.paced === true ? "" : "&pace=0"}`);
-    await page.locator(".guided-shell .chat").waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".chat-headline").first().waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator('.panel[data-view="result"]').waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator('.chat-app[data-label="opening"]').first().waitFor({ timeout: STEP_TIMEOUT });
   };
-  await visit({ name: "chat-opening-webkit" }, async () => {
-    await opening(C);
-    await page.locator(".chat-headline").filter({ hasText: /I found \d+ things to fix\./ }).waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".chat .guided-urgent").filter({ hasText: "One of these is urgent." }).waitFor({ timeout: STEP_TIMEOUT });
+  await visit({ name: "home-result-webkit" }, async () => {
+    await result(C);
+    await bandTitleOf(page).filter({ hasText: RESULT_TITLE }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await resultRows(page).count()) !== 8) throw new Error(`expected eight rows, found ${await resultRows(page).count()}`);
+    if ((await page.locator("button.chip").count()) !== 3) throw new Error(`expected three chips on the result, found ${await page.locator("button.chip").count()}`);
     if ((await page.locator(".guided-model").count()) !== 0) throw new Error("the opening draws a model block with no brief on disk");
-    if ((await page.locator("button.chat-chip").count()) !== 3) throw new Error(`expected three chips on the urgent opening, found ${await page.locator("button.chat-chip").count()}`);
-    if (!(await firstFrame(page)).opening) throw new Error("the opening is not the first exchange");
-    await assertChatScreen(page, { calls: 0 });
+    // The two masks (DESIGN-HOME-V2 section 1): the log's 16 px top mask, and the panel body's once it has scrolled.
+    const logMask = await page.locator(".chat").evaluate((el) => getComputedStyle(el).maskImage || (getComputedStyle(el) as unknown as { webkitMaskImage?: string }).webkitMaskImage || "none");
+    if (logMask === "none" || logMask === "") throw new Error(`the log has no mask in WebKit (${logMask})`);
+    // Every row fits at 760 tall, so the body is read at a shorter window where it scrolls, then the window is restored for the shot.
+    await page.setViewportSize({ width: 1100, height: 600 });
+    await settle(page);
+    const bodyMask = await page.locator(".panel-body").evaluate((el) => {
+      el.scrollTop = 40;
+      el.dispatchEvent(new Event("scroll"));
+      return new Promise<string>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(el.classList.contains("scrolled") ? getComputedStyle(el).maskImage || (getComputedStyle(el) as unknown as { webkitMaskImage?: string }).webkitMaskImage || "none" : "not-scrolled"))));
+    });
+    if (bodyMask === "not-scrolled") warn("home-result-webkit: the panel body did not scroll 40 px at 1100x760 (every row fits), so its mask was not read");
+    else if (bodyMask === "none" || bodyMask === "") throw new Error(`the scrolled panel body has no mask in WebKit (${bodyMask})`);
+    await page.locator(".panel-body").evaluate((el) => {
+      el.scrollTop = 0;
+      el.dispatchEvent(new Event("scroll"));
+    });
+    await page.setViewportSize(SIZES[0] ?? { width: 1100, height: 760 });
+    await settle(page);
+    await assertHome(page, { calls: 0 });
   });
   await visit({ name: "chat-model-waiting-webkit", volatile: true }, async () => {
-    // Real pace, as chat-model-waiting: at pace=0 the still-waiting line would replace the Writing line before the read.
-    await opening(`${C}&chat_first_partial=60000`, { paced: true });
+    // Real pace, as home-chat-thinking: at pace=0 the still-waiting line would replace the dots before the read.
+    await result(`${C}&chat_first_partial=60000`, { paced: true });
     await sendText(page, "Why does the disk matter?");
     assertFirstFrame(await firstFrame(page));
     if ((await page.locator(".guided-model .chat-badge").count()) !== 0) throw new Error("a badge was drawn under the block");
-    await assertChatScreen(page, { calls: 1 });
+    await assertHome(page, { calls: 1 });
   });
 }
 
@@ -3624,16 +3764,17 @@ export async function walkDaily(page: Page, baseUrl: string, visit: Visit): Prom
     for (const [key, value] of new URLSearchParams(query)) params.set(key, value);
     await page.goto(`${baseUrl}/?${params.toString()}`);
   };
+  /** The home with the result landed on the hardened fixture: the eyebrow draws the word (an urgent band drops it, DESIGN-HOME-V2 section 2). */
   const plan = async (query: string) => {
-    await goto(query);
-    // P0: the word line sits on the chat's opening; licensed, it counts every fix: "I found 8 things to fix." on the dev machine.
+    await goto(`fixture=hardened&${query}`);
+    await page.locator('.panel[data-view="result"], .panel[data-view="closing"]').first().waitFor({ timeout: STEP_TIMEOUT });
     await page.locator('.chat-app[data-label="opening"]').first().waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".chat-headline").filter({ hasText: /^I found \d+ things to fix\.$/ }).first().waitFor({ timeout: STEP_TIMEOUT });
   };
+  const EYEBROW = ".panel-head p.eyebrow";
 
   await visit({ name: "daily-plan-calm" }, async () => {
     await plan("");
-    await assertDailyWord(page, '.chat-app[data-label="opening"] p.guided-daily', "Calm.", "Day 30 of nothing changed.");
+    await assertDailyWord(page, EYEBROW, "Calm.", "Day 30 of nothing changed.");
     const calls = await demoCalls(page);
     const landings = calls.filter((c) => c.kind === "dailyRecordLanding").length;
     const scores = calls.filter((c) => c.kind === "dailyRecordScore").length;
@@ -3642,19 +3783,19 @@ export async function walkDaily(page: Page, baseUrl: string, visit: Visit): Prom
   });
   await visit({ name: "daily-plan-look" }, async () => {
     await plan("watch=look");
-    await assertDailyWord(page, '.chat-app[data-label="opening"] p.guided-daily', "Worth a look.", "One thing to look at.");
+    await assertDailyWord(page, EYEBROW, "Worth a look.", "One thing to look at.");
   });
   await visit({ name: "daily-plan-act" }, async () => {
     await plan("watch=act");
-    if ((await page.locator(".guided-daily").count()) !== 0) throw new Error("the plan line is drawn on an act-now day");
+    if ((await page.locator(`${EYEBROW} .daily-word, ${EYEBROW} .daily-clause`).count()) !== 0) throw new Error("the daily line is drawn on an act-now day");
   });
   await visit({ name: "daily-plan-checked" }, async () => {
     await plan("daily=checked");
-    await assertDailyWord(page, '.chat-app[data-label="opening"] p.guided-daily', "Checked.", "The watch didn't run.");
+    await assertDailyWord(page, EYEBROW, "Checked.", "The watch didn't run.");
   });
   await visit({ name: "daily-plan-none" }, async () => {
     await plan("daily=none");
-    if ((await page.locator(".guided-daily").count()) !== 0) throw new Error("the plan line is drawn with no daily row");
+    if ((await page.locator(`${EYEBROW} .daily-word, ${EYEBROW} .daily-clause`).count()) !== 0) throw new Error("the daily line is drawn with no daily row");
   });
   await visit({ name: "daily-overview-calm" }, async () => {
     await goto("");
