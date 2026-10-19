@@ -149,8 +149,8 @@ describe("Findings", () => {
     expect(screen.getByText("AI #2")).toBeTruthy();
     expect(screen.getByText("Start with")).toBeTruthy();
     const cardTitles = () => Array.from(document.querySelectorAll(".finding-card .finding-card-title")).map((n) => n.textContent);
-    // To fix in the plan's order: the in-app fix, then the one done in System Settings.
-    expect(cardTitles()).toEqual(["The firewall is off", "Your disk is not encrypted", "Stealth mode is off"]);
+    // To fix in the panel's order: most severe first, catalogue order inside a severity.
+    expect(cardTitles()).toEqual(["Your disk is not encrypted", "The firewall is off", "Stealth mode is off"]);
     fireEvent.change(screen.getByLabelText("Severity"), { target: { value: "critical" } });
     expect(cardTitles()).toEqual(["Your disk is not encrypted"]);
     expect(value.router.replace).toHaveBeenCalledWith({ name: "findings", severity: "critical", category: "all" });
