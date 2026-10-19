@@ -1,6 +1,6 @@
 # Signing and notarisation (macOS)
 
-Status, 2026-10-19: the release configuration is in the repo (`Entitlements.plist`, hardened runtime, the DMG layout, one version source). No build has been signed yet: the owner adds the Developer ID certificate and the variables below. CI builds the web assets and the `talos-ai` helper, runs the tests, and never signs. Until a signed build exists every build is unsigned and must not be distributed.
+Status, 2026-10-19: the release configuration is in the repo (`Entitlements.plist`, hardened runtime, the DMG layout, one version source). No build has been signed yet: the owner adds the Developer ID certificate and the variables below. `ci.yml` builds the web assets and the `talos-ai` helper, runs the tests, and never signs; `release.yml` signs, notarises and drafts a release once the secrets exist (section "CI"). Until a signed build exists every build is unsigned and must not be distributed.
 
 ## Why an unsigned security tool will not be trusted
 
@@ -200,6 +200,40 @@ Then, on the first signed build, open the app and confirm by hand:
 
 ## CI
 
-Not in v0.2. `.github/workflows/ci.yml` builds the helper (`pnpm --filter @talos/desktop sidecar:build`), checks that the universal file carries both architectures, runs the tests and clippy, and never signs or bundles. CI runners have no Apple Intelligence, so no job talks to the real helper.
+Two workflows. Neither publishes anything.
 
-When a release workflow is added: a separate workflow on tags, a macOS runner with an Xcode that ships the macOS 26 SDK, both Rust targets, the certificate and passwords as repository secrets mapped to the variables above, `pnpm desktop:build --target universal-apple-darwin --bundles app,dmg`, the checks above, then upload the DMG as a release asset.
+`.github/workflows/ci.yml` runs on every push and pull request and never signs or bundles:
+
+- `check` (macOS): typecheck and tests for every package, the web build, the `talos-ai` helper (`pnpm --filter @talos/desktop sidecar:build`) with the check that the universal file carries both architectures, `cargo test` and `cargo clippy`. CI runners have no Apple Intelligence, so no job talks to the real helper.
+- `versions` (Linux): `node scripts/check-versions.mjs`. The root `package.json`, `apps/desktop/package.json` and `apps/desktop/src-tauri/Cargo.toml` must carry the same version, and `tauri.conf.json` must read `"../package.json"` or the same string. On a tag build the tag must be `v<version>`.
+- `killswitch` (macOS, one job per flag): with `TALOS_CHATGPT_OFF=1` and then `TALOS_CLAUDE_PLAN_OFF=1`, `cargo check --all-targets` and the kill-switch tests (`cargo test kill_switch`). The helper files are one-line placeholders, so these jobs need no Swift.
+
+`.github/workflows/release.yml` builds the release. It runs on a pushed `v*` tag, or by hand (Run workflow) from a tag:
+
+1. It resolves the ChatGPT choice for this build. On a manual run the `chatgpt` input is required and starts on `choose`, which fails the job, so the owner has to pick `on` or `off`. On a tag push it reads the repository variable `TALOS_RELEASE_CHATGPT_<version with dots as underscores>` (for 1.0.0, `TALOS_RELEASE_CHATGPT_1_0_0`) and fails unless it is `on` or `off`. A variable named per version cannot carry one release's choice over to the next. `off` sets `TALOS_CHATGPT_OFF=1` for the build; `on` leaves it unset, never empty, because `option_env!` reads any value as off.
+2. It refuses the placeholder licence public key, runs the typecheck and the tests, runs `scripts/check-versions.mjs` (the tag must equal `v<version>`), builds the helper and checks both slices.
+3. It counts the ids in `apps/desktop/src/license/revoked.ts` and prints "Revoked licence ids in this build: N" in the run summary and in the draft notes, so the owner can compare it with the admin panel's Revoked page before publishing (Flow step 1).
+4. It runs `pnpm desktop:build --target universal-apple-darwin --bundles app,dmg` with the secrets below. Tauri signs the helper and the app, notarises and staples the app, and signs the DMG. The job stops before building if the certificate, the identity or a full set of notarisation credentials is missing.
+5. It notarises the DMG with `xcrun notarytool submit --wait --timeout 4h` and staples it. If the submission does not come back as Accepted, the run summary carries the submission id so the owner can follow it with `xcrun notarytool info <id>` and staple the DMG by hand.
+6. It runs the checks from "Flow" above: `codesign` on the app and on `Contents/MacOS/talos-ai`, the entitlements (no `get-task-allow`), `lipo` on both executables, `spctl` on the app and on the DMG (both must say `source=Notarized Developer ID`) and `stapler validate`.
+7. It creates a draft GitHub release for the tag with the DMG attached. The notes carry the version, the ChatGPT choice, the revoked count, the CHANGELOG section for the version and the check output. There is no auto-publish: the owner reviews the draft and publishes it by hand (docs/RELEASE.md).
+
+The job may run for up to 360 minutes, the hosted-runner limit, because the first notarisation of a new bundle id can take hours.
+
+Repository secrets (Settings > Secrets and variables > Actions):
+
+| Secret | Maps to | Needed |
+|---|---|---|
+| `APPLE_CERTIFICATE` | `APPLE_CERTIFICATE` | always: base64 of the Developer ID Application `.p12` |
+| `APPLE_CERTIFICATE_PASSWORD` | `APPLE_CERTIFICATE_PASSWORD` | always |
+| `KEYCHAIN_PASSWORD` | `KEYCHAIN_PASSWORD` | always: any random string for the temporary keychain |
+| `APPLE_SIGNING_IDENTITY` | `APPLE_SIGNING_IDENTITY` | always: `Developer ID Application: Name (TEAMID)` |
+| `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | the same names | the Apple ID route |
+| `APPLE_API_ISSUER`, `APPLE_API_KEY` | the same names | the API key route |
+| `APPLE_API_PRIVATE_KEY` | written to `$RUNNER_TEMP/private_keys/AuthKey_<APPLE_API_KEY>.p8`, exported as `APPLE_API_KEY_PATH` | the API key route: base64 of the `.p8` |
+
+Set one notarisation route. If `APPLE_ID` is set, both Tauri and the DMG step use the Apple ID route.
+
+Repository variable, for tag pushes only: `TALOS_RELEASE_CHATGPT_<version>` set to `on` or `off`.
+
+The workflow file was checked with a YAML parser; `actionlint` was not run (not installed on the machine that wrote it). The first real run is the first test of the signing secrets.

@@ -116,7 +116,7 @@ impl Arg {
     }
 }
 
-/// What a step writes to its program's stdin. Argv never carries it.
+/// What a step writes to its program's stdin, never to argv.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stdin {
     /// 025: `tell application "System Events" to delete login item "<name>"`, from `login_item`.
@@ -217,12 +217,12 @@ pub struct FixSpec {
     pub previous: Option<Read>,
     /// Documentation and test oracle, e.g. "firewall.enabled == true".
     pub expect: &'static str,
-    /// 024: the rows the bound plist's folder picks between. A row has steps or variants, never both.
+    /// 024: the rows the bound plist's folder picks between; a row has steps or variants, never both.
     pub variants: &'static [FixSpec],
 }
 
 impl FixSpec {
-    /// True when macOS will ask. A row with variants asks when any of them does, so it says "may".
+    /// True when macOS will ask; a row with variants says so when any variant would.
     pub fn needs_password(&self) -> bool {
         self.steps.iter().any(|s| s.privilege == Privilege::Admin)
             || self.variants.iter().any(FixSpec::needs_password)
@@ -594,7 +594,7 @@ pub static FIX_CATALOG: &[FixSpec] = &[
             "fileSharing.shares[path].guestAccess == false",
         )
     },
-    // One card per orphan plist. The row holds no steps: the bound plist's folder picks a variant.
+    // One card per orphan plist; the bound plist's folder picks the variant.
     FixSpec {
         choice: Choice::OrphanPlist,
         variants: &ORPHAN_VARIANTS,
@@ -734,7 +734,7 @@ const ORPHAN_SYSTEM_DAEMON: FixSpec = FixSpec {
     )
 };
 
-/// 024's rows in `LaunchFolder::ALL` order. A plan always holds one of these, never the dispatcher row.
+/// 024's rows in `LaunchFolder::ALL` order; a plan holds one of these, never the dispatcher row.
 pub static ORPHAN_VARIANTS: [FixSpec; 3] =
     [ORPHAN_USER_AGENT, ORPHAN_SYSTEM_AGENT, ORPHAN_SYSTEM_DAEMON];
 
@@ -751,15 +751,14 @@ const fn put_back(steps: &'static [Step]) -> FixSpec {
     }
 }
 
-/// 024's way back, one move per folder in `LaunchFolder::ALL` order. Reached only from Developer
-/// mode through `quarantine_restore_preview`; `fix_preview` and `fix_apply` never serve these rows.
+/// 024's way back, one move per folder in `LaunchFolder::ALL` order, served only by `quarantine_restore_*`.
 pub static RESTORE_CATALOG: [FixSpec; 3] = [
     put_back(&[user(FixBin::Mv, MOVE_BACK)]),
     put_back(&[admin(FixBin::Mv, MOVE_BACK)]),
     put_back(&[admin(FixBin::Mv, MOVE_BACK)]),
 ];
 
-/// 024: the three folders an orphan plist can sit in. Each picks its own row and its own way back.
+/// 024: the three folders an orphan plist can sit in, each with its own row and way back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LaunchFolder {

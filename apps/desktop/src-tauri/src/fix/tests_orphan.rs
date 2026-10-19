@@ -351,10 +351,22 @@ fn a_failed_move_keeps_its_step_and_a_cancel_before_the_dialog_makes_no_folder()
         },
         None,
     );
+    let failed_dir = plan.bound.quarantine_dir.clone().unwrap();
     let outcome = apply_with(&plan, &Arc::new(Running::default()), None, &|_| {}, &fake).unwrap();
     assert_eq!(
         outcome.failure().map(|(e, s, _)| (e, s)),
         Some((FixError::CommandFailed, Some(1)))
+    );
+    assert!(
+        !failed_dir.exists(),
+        "a plan that moved nothing leaves no empty folder"
+    );
+    quarantine::create(&failed_dir).unwrap();
+    std::fs::write(failed_dir.join("com.gone.plist"), b"<plist/>").unwrap();
+    quarantine::discard_if_empty(&failed_dir);
+    assert!(
+        failed_dir.join("com.gone.plist").exists(),
+        "a folder that holds a plist stays"
     );
 
     let plan = admin_plan(

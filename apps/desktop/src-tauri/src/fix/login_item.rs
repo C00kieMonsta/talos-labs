@@ -1,7 +1,5 @@
-//! 025: the one AppleScript statement the fix engine writes. It removes one login item through
-//! System Events, at user level, sent to osascript over stdin, never with `-e`. The name comes
-//! from Rust's own listing and is quoted by `quote`; tests/fix_no_shell.rs keeps this the only
-//! module that names System Events.
+//! 025: the one AppleScript statement the fix engine writes, sent to osascript over stdin at user level.
+//! tests/fix_no_shell.rs keeps this the only module that names it.
 
 use super::FixError;
 use super::inputs::{check_slot, valid_share_name};
@@ -78,8 +76,13 @@ mod tests {
         !script.contains(['\n', '\r']) && literal_end(body) == Some(body.len() - 1)
     }
 
-    /// osascript's answer to `return "<quoted>"`, read from stdin in the step's clean environment.
-    fn round_trip(quoted: &str) -> String {
+    /// osascript's answer, one line per literal, to `return "<q1>" & linefeed & ...` read from stdin.
+    fn round_trip(quoted: &[String]) -> Vec<String> {
+        let source = quoted
+            .iter()
+            .map(|q| format!("\"{q}\""))
+            .collect::<Vec<_>>()
+            .join(" & linefeed & ");
         let mut child = crate::fix::privileged::clean_command("/usr/bin/osascript", &[])
             .stdin(Stdio::piped())
             .spawn()
@@ -88,7 +91,7 @@ mod tests {
             .stdin
             .take()
             .unwrap()
-            .write_all(format!("return \"{quoted}\"").as_bytes())
+            .write_all(format!("return {source}").as_bytes())
             .unwrap();
         let out = child.wait_with_output().unwrap();
         assert!(
@@ -97,7 +100,8 @@ mod tests {
             String::from_utf8_lossy(&out.stderr)
         );
         let text = String::from_utf8_lossy(&out.stdout).into_owned();
-        text.strip_suffix('\n').unwrap_or(&text).to_owned()
+        let text = text.strip_suffix('\n').unwrap_or(&text);
+        text.split(['\n', '\r']).map(str::to_owned).collect()
     }
 
     const ESCAPED: [&str; 8] = [
@@ -125,9 +129,10 @@ mod tests {
 
     #[test]
     fn quoting_round_trips_through_osascript_and_keeps_one_statement() {
+        // One spawn for every literal, so this test barely widens other tests' child-process windows.
+        let quoted: Vec<String> = ESCAPED.iter().map(|t| quote(t).unwrap()).collect();
+        assert_eq!(round_trip(&quoted), ESCAPED);
         for text in ESCAPED {
-            let quoted = quote(text).unwrap();
-            assert_eq!(round_trip(&quoted), text, "{text:?}");
             let script = delete_script(text).unwrap();
             assert!(one_statement(&script), "{script}");
         }

@@ -29,11 +29,7 @@ export function newestPerPath(items: readonly QuarantinedItem[]): readonly Quara
 
 type Status = "idle" | "previewing" | "running" | "done" | "failed" | "refused";
 
-/**
- * Developer mode only: the plists the 024 fix moved into the app's quarantine folder, and Put it
- * back. File names are machine text: drawn here for the person, never sent to a model or journaled.
- * The first tap shows the plan; nothing moves until the second.
- */
+/** Developer mode only: what the 024 fix moved aside, and Put it back, which moves nothing until the second tap. */
 export function MovedAside() {
   const { adapters } = useApp();
   const fixes = adapters.fixes;

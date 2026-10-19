@@ -160,8 +160,7 @@ pub(crate) fn bind_plist(
     Err(FixError::InvalidChoice)
 }
 
-/// 024: the plist against each folder in turn; the folder it sits in picks the row and the
-/// quarantine folder's name. The listing holds only plists whose program is missing.
+/// 024: the plist against each folder in turn; its folder picks the row and names the quarantine folder.
 pub(crate) fn bind_orphan(
     chosen: &str,
     listing: &[String],
@@ -383,7 +382,7 @@ pub fn apply_with(
             },
             running,
         );
-        return Ok(match report.items.first() {
+        let outcome = match report.items.first() {
             Some(AdminItemResult::Done) => FixOutcome::ok(),
             Some(AdminItemResult::Failed(step, exit)) => {
                 FixOutcome::failed_with_exit(FixError::CommandFailed, *step, (*exit).into())
@@ -391,7 +390,13 @@ pub fn apply_with(
             Some(AdminItemResult::NotRun) | None => {
                 FixOutcome::failed(report.error.unwrap_or(FixError::CommandFailed), None)
             }
-        });
+        };
+        if outcome.failure().is_some()
+            && let Some(dir) = &plan.bound.quarantine_dir
+        {
+            quarantine::discard_if_empty(dir);
+        }
+        return Ok(outcome);
     }
     if let Some(dir) = &plan.bound.quarantine_dir
         && !running.cancelled()
@@ -409,6 +414,9 @@ pub fn apply_with(
             (None, None) => exit_ok(privileged::run_user(&run.tokens, running), run.tolerate),
         };
         if let Err(err) = result {
+            if let Some(dir) = &plan.bound.quarantine_dir {
+                quarantine::discard_if_empty(dir);
+            }
             return Ok(FixOutcome::failed(err, Some(run.step)));
         }
     }

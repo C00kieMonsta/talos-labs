@@ -116,7 +116,7 @@ pub fn run_user(tokens: &[String], running: &Running) -> Result<Finished, FixErr
     finish(child, USER_TIMEOUT, running)
 }
 
-/// `run_user` with a script on stdin instead of null. The script never reaches argv. No shell.
+/// `run_user` with a script on stdin instead of null; no shell, nothing added to argv.
 pub fn run_user_with_stdin(
     tokens: &[String],
     input: &str,

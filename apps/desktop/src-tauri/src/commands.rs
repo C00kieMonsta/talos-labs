@@ -720,8 +720,7 @@ pub async fn quarantine_list(window: Window) -> Result<Vec<QuarantinedRow>, Stri
         .map_err(|e| e.to_string())
 }
 
-/// Developer mode's "Put it back": a plan for the newest quarantined copy of the plist that sat at
-/// the chosen path, bound against Rust's own listing of the quarantine. Rejects with the `FixError` string.
+/// Developer mode's "Put it back": a plan for the newest quarantined copy of the plist that sat at the chosen path.
 #[tauri::command]
 pub async fn quarantine_restore_preview(
     window: Window,

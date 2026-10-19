@@ -1,7 +1,5 @@
 //! 024's quarantine: `<app data>/quarantine/<timestamp>-<folder word>/`, 0700 and the person's own.
-//! A moved plist stays there until the person puts it back from Developer mode; the app deletes
-//! nothing in it. A plist that root moved keeps root as its owner inside the person's folder.
-//! File names here are machine text: Developer mode draws them, no journal line or model sees them.
+//! The app deletes nothing here; the file names are machine text, drawn only in Developer mode.
 
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
@@ -67,9 +65,7 @@ fn private_dir(path: &Path) -> bool {
         .is_ok_and(|m| m.is_dir() && m.uid() == uid() && m.mode() & 0o077 == 0)
 }
 
-/// Makes the plan's folder right before the run: the quarantine root 0700 when it is missing, then
-/// this folder, new and 0700. A folder that exists already, a link anywhere on the way, or a path
-/// that is not the shape `dir_for` builds is refused, and nothing runs.
+/// Makes the plan's folder right before the run, new and 0700, or refuses so that nothing runs.
 pub fn create(dir: &Path) -> Result<(), FixError> {
     let refused = |_| FixError::PreconditionChanged;
     let name = dir
@@ -107,7 +103,12 @@ pub fn create(dir: &Path) -> Result<(), FixError> {
     Ok(())
 }
 
-/// Every plist in the quarantine, newest first. Anything without the shape is skipped, never touched.
+/// Drops a plan's folder when the plan moved nothing into it; `remove_dir` refuses one that holds anything.
+pub fn discard_if_empty(dir: &Path) {
+    let _ = std::fs::remove_dir(dir);
+}
+
+/// Every plist in the quarantine, newest first; anything without the shape is skipped.
 pub fn list(data: &Path) -> Vec<Quarantined> {
     let root = data.join(ROOT);
     if !private_dir(&root) {
@@ -152,9 +153,7 @@ pub fn list(data: &Path) -> Vec<Quarantined> {
     out
 }
 
-/// The newest quarantined copy of `chosen`, a plist path as it was before the move. The copy must
-/// be a regular file with one link and no link on its path, owned by the person when it came from
-/// their own folder and by root when it came from a system folder.
+/// The newest copy of the plist that sat at `chosen`: one link, no link on its path, owned as its folder requires.
 pub fn bind_restore(
     chosen: &str,
     entries: &[Quarantined],

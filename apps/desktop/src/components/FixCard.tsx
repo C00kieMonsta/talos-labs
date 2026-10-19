@@ -55,11 +55,7 @@ function fileName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1) || path;
 }
 
-/**
- * What the person picks between. 024 lists its orphan plists by file name (the full path when two
- * share a name); 025 lists the login items Rust can bind; every other fix lists each evidence path.
- * Machine text, drawn for the person and never sent to a model.
- */
+/** The rows of the select: 024's orphan plists by file name, 025's bindable login items, else every evidence path. */
 export function choiceOptions(finding: Finding): readonly ChoiceOption[] {
   const apply = finding.fix.apply;
   if (apply.kind === "in_app" && apply.choice === "plist") {
