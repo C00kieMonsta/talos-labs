@@ -435,7 +435,6 @@ export const WATCH = {
   openApp: "Open Talos Labs",
   checkNow: "Check now",
   firstRun: "I'll check your settings on a timer and tell you when something changed.",
-  startAtLogin: "Start me when you log in",
   sourceAct: "Experts would cut it off first. CISA's ransomware checklist, step 1.",
   /** One line of why under the top item's headline, by kind. */
   why: {

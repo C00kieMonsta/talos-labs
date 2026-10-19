@@ -335,7 +335,8 @@ describe("WatchWindow, first run, paused and checking", () => {
     expect(text(".watch-first-run-text")).toBe(WATCH.firstRun);
     expect(document.querySelector(".watch-status")).toBeNull();
     expect(document.querySelector(".watch-meta")).toBeNull();
-    expect(document.body.textContent).not.toContain(WATCH.startAtLogin);
+    // The old first-run login link is gone with its string.
+    expect(document.body.textContent).not.toContain("log in");
     expect(primaries()).toEqual([WATCH.checkNow]);
     expect(rows()).toEqual(["watch-first-run-text", "button", "watch-footer"]);
     assertFourRows(FIRST_RUN);

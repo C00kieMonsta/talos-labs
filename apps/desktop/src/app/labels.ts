@@ -477,15 +477,6 @@ export const PRIVACY_NEVER_READS = [
   "What you type into macOS's own password dialog",
 ] as const;
 
-export const CHECKUP_SETTINGS = {
-  title: "Check-up",
-  autoScan: "Check my Mac when I open Talos Labs",
-  home: "Start on the guided check-up",
-  sentence: "With these off, Talos Labs opens on the Overview and waits for you.",
-  chatHome: "Start with the chat when my AI is connected",
-  chatHomeSentence: "Off shows the step-by-step check-up first. The chat stays one tap away.",
-} as const;
-
 /** The badge under a watch suggestion that came from the fixed rules, not a model. */
 export const DECIDED_BY_APP = "Decided by the app itself";
 
