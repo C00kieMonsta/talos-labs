@@ -1415,7 +1415,7 @@ describe("Settings and the checks the person chose to leave", () => {
     localStorage.setItem("talos.guided", JSON.stringify(leftAlone("TL-MAC-001")));
     const plan = { reportId: "r", freeFixes: [], steps: [{ id: "show:TL-MAC-010", kind: "show", ruleId: "TL-MAC-010", pane: "software_update", watch: ["updates"], watchEvery: 3000, restart: false, question: null }], leftAlone: [], worthALook: [], technical: [], later: [], locked: [], accepted: ["TL-MAC-001"], unreadable: 0 } as const;
     const controller: GuidedController = {
-      phase: { kind: "chat", plan, diff: null, active: null, walking: false, resumed: false, reminders: [] },
+      phase: { kind: "chat", plan, diff: null, active: null, walking: false, reminders: [] },
       start: vi.fn(),
       chat: INERT_CHAT_BRIDGE,
     };
