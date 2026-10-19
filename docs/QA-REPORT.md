@@ -1646,3 +1646,81 @@ The settled tree after the three stages, with a static demo build on port 1610.
 The last two `landmark-unique` findings are fixed: when the same words are typed twice, the second exchange is named with its count ("You asked do it for me (2)"). `ChatTranscript.tsx` counts the names, `ChatExchange.tsx` exports `exchangeName` and takes the label, and `ChatTranscript.test.tsx` pins the case. Nothing drawn changed.
 
 Docs and qa notes brought in line: `qa/README.md` drops the shots and motion rows of the walk-through, the old chat opening and the watch window rows section 7 retired; `docs/LICENSING.md` describes the result card's lock rows in place of the paywall step; `docs/DEVELOPMENT.md` no longer names the welcome and end screens. `lock-licence-pasted` and `explain-free` are still in the expert walk: section 7 lists them, but they show the finding page's lock and the free explanation, which this pass did not remove.
+
+### The deletions: review fixes (2026-10-19)
+
+Fixes after the review of the deletions pass, on the working tree.
+
+- A free check-up no longer counts the paywall step as one more open item. `buildChatBridge` leaves the paywall step out of `undone()`, because the locked rows count through `plan.locked`; `controller.ts` drops its own paywall filter. The panel's closing title, the folded bar and the chat's closing line all add `undone().length` and `plan.locked.length`, so they agree with the closing rows again, and "What's next?" is no longer offered with nothing free left. Pinned in `useGuided.chat.test.ts` (unlicensed dev machine after the free fix: the open count equals the still-open rows).
+- The dead lock card path went: the `lock_shown` and `lock_dismissed` actions, `ChatState.lockShown`, the reducer cases and resets, `lockCard()` and their test lines. The `lock` kind and its switch arms stay for one version, as section 7 says.
+- `guided/core.ts` lost `ofFloor`, `currentStep` and `stillFailing`; `releaseAskedAgain` in `landing.ts` returns the kept steps only.
+- `lock-licence-pasted` and `explain-free` stay in the expert walk against section 7, as decided: they cover the finding page's licence field and the free explanation on a locked finding, both still live. `qa/README.md` drops them from the "Removed with the course correction" list (the list in "The deletions" above names them by mistake) and gets back `chat-limit-notice`, `chat-signed-out-notice`, `chat-did-not-answer` and `chat-too-long` in the Model turns row.
+- Docs: TASKS row 40, the DESIGN-HOME-V2 As built note, DEVELOPMENT.md "The guided plan", LICENSING.md (the Settings licence line, the free AI list) and the readme's "Your AI" chips.
+- Deferred to session A: `CHECKUP_SETTINGS` (`apps/desktop/src/app/labels.ts`, A's settings region, DESIGN-SIMPLE section 7 Settings row) has no reader and goes in A's next labels.ts edit. The mention in docs/DESIGN-CHAT.md can go with it.
+
+| check | result |
+|---|---|
+| `pnpm -r typecheck` | pass |
+| desktop `vitest run` | 130 files, 1 627 tests, none skipped (one added) |
+| `qa/snap.ts --port 1620 --only guided` | 90 shots, exit 0 |
+| `qa/snap.ts --port 1620 --only chat` | 356 shots, exit 0 |
+
+Not run: the expert, ai, watch, accept and daily walks, axe, motion and webkit (no markup changed).
+
+### The deletions: final check (2026-10-19)
+
+The closing pass over the deletions tree after the review fixes (TASKS row 40): the whole tree typechecked and tested, the Rust side checked as it stands (no Rust file changed in this pass), the desktop bundle built, and the whole harness walk on one static demo build (port 1611) with the accessibility, motion, WebKit and contrast scripts after it. No source file changed in this check.
+
+| check | result |
+|---|---|
+| `pnpm -r typecheck` | pass (core; desktop src and qa) |
+| `pnpm -r test` | core 93 files, 1 058 tests; desktop 130 files, 1 627 tests, none skipped |
+| `cargo test` (`CARGO_TARGET_DIR=target-check`) | lib 584 passed, 0 failed, 11 ignored; every integration target ok (38 passed, 2 ignored) |
+| `cargo clippy --all-targets -- -D warnings` | clean |
+| `cargo fmt --check` | clean |
+| `pnpm --filter @talos/desktop build` | pass (the chunk-size notice on `main` and `components`, as before) |
+| `qa/snap.ts --port 1611 --out qa/screenshots/deletions-final` (the whole walk, one run) | 996 shots, exit 0, no warnings |
+| `qa/axe.ts --port 1611` | 20 violations, 0 serious or critical, all `page-has-heading-one` on the 320 px watch window (the baseline); `landmark-unique` 0 |
+| `qa/motion.ts --port 1611` | 17 ok (eight moments in both modes and the idle home); four skipped with their reasons (`motion-done-disc`, `motion-cue-bar`, `motion-cue-bar-act`, `motion-fixed-count`) |
+| `qa/webkit.ts --port 1611 --out qa/screenshots/deletions-final-webkit` | `home-result-webkit` and `chat-model-waiting-webkit` written, exit 0 |
+| `scripts/contrast.ts` | all pairs pass; `src/styles/CONTRAST.md` rewritten with no change |
+
+Before and after the deletions pass (before is "The home, version 2: final check"):
+
+| | before | after |
+|---|---|---|
+| core vitest | 93 files, 1 063 tests | 93 files, 1 058 tests |
+| desktop vitest | 142 files, 1 709 tests, 16 skipped | 130 files, 1 627 tests, none skipped |
+| cargo test (lib) | 584 passed, 11 ignored | 584 passed, 11 ignored |
+| harness shots (whole walk) | 996 | 996 (the walk-through shots had already left the harness) |
+| axe | 206 (186 `landmark-unique`, 20 baseline) | 20 (the baseline) |
+| motion | 17 ok, six skipped | 17 ok, four skipped |
+
+Seen on the shots: `home-result-free` at 1100 light reads as in the sections above, the three free rows ticked, the five lock rows, "5 more in the full version. Unlock", the browser permission line, the password line, "Fix these for me" and Details, and the three chips in the chat beside it.
+
+Shots: `apps/desktop/qa/screenshots/deletions-final` (996) and `apps/desktop/qa/screenshots/deletions-final-webkit` (2).
+
+Only a real Mac can verify: one administrator dialog for a full tick list and the walk after it; the password asked once per app session across a check-up and Settings; the Full Disk Access line through the pane (the grant settling the step, the relaunch); a Claude turn beside the panel (the dots, the caret, Stop, the rows still while it streams); VoiceOver on the two regions, now named "Your check-up" and "Ask Talos", and on the named chat exchanges; an unlicensed check-up on the live app, where no lock card lands after the last free step and the closing count matches the still-open rows plus the locked ones; the two masks in WKWebView; the sticky feet and the folded bar at 900x600 on a trackpad; the notification tap landing on the look card.
+
+Left: `CHECKUP_SETTINGS` in `apps/desktop/src/app/labels.ts` for session A's next labels.ts edit; the owner's confirmation of the dropped lock card on the unlicensed path.
+
+## State of the tree after the deletions (2026-10-19, morning)
+
+Run by the watch side on the settled tree after the chat side's "deletions landed" and the two dead strings removed (HEAD e73382a plus 2 uncommitted paths of the chat side; the owner commits from the editor). Static demo build on port 1441; cargo under target-check.
+
+| check | result |
+|---|---|
+| `pnpm -r typecheck` | clean |
+| core vitest | 93 files, 1058 passed |
+| desktop vitest | 130 files, 1627 passed, none skipped, no flake |
+| `cargo fmt -- --check`, `cargo clippy --all-targets -- -D warnings` | clean |
+| `cargo test` | lib 584 passed, 0 failed, 11 ignored; all 18 integration targets ok |
+| `qa/snap.ts` (the whole walk) | 996 shots, exit 0, no layout warning |
+| `qa/axe.ts` | 20 moderate, 0 serious or critical: all `page-has-heading-one` on the 320 px watch window, the baseline; `landmark-unique` 186 to 0 (the panel is "Your check-up", the chat "Ask Talos") |
+| `qa/motion.ts` | 17 moments ok in both modes; `motion-fixed-count` skipped (the panel's counts are frozen CountUp figures under pace=0; the ring moments cover the count-up) |
+| `qa/webkit.ts` | 2 shots, exit 0 |
+
+Seen on the shots: `home-result-dark-1100` is the same card in the dark scheme, every row readable, the primary in the light clay of dark mode; `home-result-free-light-900` is the unlicensed card at the minimum window: the three free rows ticked, five plain rows with a lock glyph, "5 more in the full version. Unlock", the Full Disk Access line, "macOS asks for your password once. I never see it.", "Fix these for me" and "Details" on one row.
+
+Nothing is left open in either lane. What only the owner can check on a real Mac: the one password ask per session (and the second ask after five minutes); the quiet notification on worth a look and its tap opening the watch card; the login item written by the watch switch; the journal export; the new home on the live app.
+
