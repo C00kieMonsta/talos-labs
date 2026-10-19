@@ -8,6 +8,8 @@ import type { AiAvailability, ChatResult, DailyPort, ExplainerPort, ExplainerRes
 import type { ChatBridge } from "../guided/state";
 import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, REMINDER_HOUR, WATCH_AGENT_PORTS_READY, askWhyQuestion, calmRow, convertedShowStep, localDayKey, reminderDate, validateChat } from "@talos/core";
 import { AppContext } from "../app/context";
+import { HOME } from "../app/router";
+import type { Route } from "../app/router";
 import type { AppContextValue } from "../app/context";
 import { fakeAdapters, fakeContextValue, fakeDailyPort, fakeJournalPort, fakeWatchController, fakeWatchPort, fakeWatchState } from "../app/testing";
 import { formatTime } from "../app/labels";
@@ -23,6 +25,7 @@ import { openingStep } from "./reduce";
 import { CHAT_PARTIAL_MS, CHAT_REDUCED_PARTIAL_MS } from "./useChat";
 import type { UseChat } from "./useChat";
 import { ChatModel } from "./ChatModel";
+import { cardContent } from "./cards";
 import { autoAdvanceMs } from "../guided/timing";
 import { DEFAULT_SETTINGS } from "../settings";
 import type { AppSettings } from "../settings";
@@ -35,7 +38,7 @@ import type { ChatMessage } from "./state";
 import { ACT_ITEM, REPLY, REPORT, allowedFor, fakeBridge, planFor, scriptedExplainer } from "./testing";
 import { visibleWalkRows } from "./walk";
 import type { ScriptedChat } from "./testing";
-import { CHAT_BUSY_RETRY_MS, CHAT_STILL_WAITING_MS, CHAT_WATCH_CHECK_MS, useChat } from "./useChat";
+import { CHAT_BUSY_RETRY_MS, CHAT_STILL_WAITING_MS, CHAT_WATCH_CHECK_MS, roundRating, useChat } from "./useChat";
 
 afterEach(() => {
   cleanup();
@@ -54,6 +57,8 @@ interface Holder {
   consume: (seq: number) => void;
   licensed: boolean;
   provider: AppSettings["explainer"]["provider"];
+  /** The route the chat lives under; the act-now card and the walk wait for the home. */
+  route: Route;
 }
 
 /** What the tests read of a mounted hook, from renderHook or from the StrictMode mount. */
@@ -88,13 +93,13 @@ function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemor
   const { bridge, control } = fakeBridge(plan);
   const explainer = scriptedExplainer(script);
   const port: ExplainerPort = { ...explainer.port, ...options.port };
-  const holder: Holder = { scan: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: options.brief ?? EMPTY_BRIEF }, brief: vi.fn(async () => undefined), withPersonRequest: vi.fn((run: () => Promise<unknown>) => run()), availability: "available", watch: options.watch ?? fakeWatchState(), draft: options.draft ?? null, consume: vi.fn(), licensed, provider: options.provider ?? "chatgpt" };
+  const holder: Holder = { scan: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: options.brief ?? EMPTY_BRIEF }, brief: vi.fn(async () => undefined), withPersonRequest: vi.fn((run: () => Promise<unknown>) => run()), availability: "available", watch: options.watch ?? fakeWatchState(), draft: options.draft ?? null, consume: vi.fn(), licensed, provider: options.provider ?? "chatgpt", route: HOME };
   const adapters = fakeAdapters({ createExplainer: vi.fn(async () => port), ...(options.daily === undefined ? {} : { daily: options.daily }), ...(options.watchPort === undefined ? {} : { watch: fakeWatchPort(options.watchPort) }) });
   const watch = fakeWatchController();
   const wrapper = ({ children }: { children: ReactNode }) => {
     const settings: AppSettings = { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: holder.provider }, watch: { ...DEFAULT_SETTINGS.watch, enabled: true } };
     const base = fakeContextValue({ adapters, license: { status: "none" }, gate: { licensed: holder.licensed, freeFixes: plan.freeFixes, has: () => holder.licensed, fixLocked: () => !holder.licensed, explainLocked: () => false, watchLocked: !holder.licensed }, scanState: holder.scan, settings, guidedMemory: memory });
-    const value: AppContextValue = { ...base, ai: { ...base.ai, availability: holder.availability }, scan: { ...base.scan, brief: holder.brief, withPersonRequest: holder.withPersonRequest } };
+    const value: AppContextValue = { ...base, router: { ...base.router, route: holder.route }, ai: { ...base.ai, availability: holder.availability }, scan: { ...base.scan, brief: holder.brief, withPersonRequest: holder.withPersonRequest } };
     return createElement(AppContext.Provider, { value }, createElement(WatchControllerContext.Provider, { value: { ...watch, state: holder.watch } }, createElement(ChatDraftContext.Provider, { value: { draft: holder.draft, consume: holder.consume } }, children)));
   };
   // `rerender(nextBridge)` hands the hook a new bridge object the way useGuided does; a bare `rerender()` keeps the last one.
@@ -152,6 +157,16 @@ function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemor
 const kinds = (messages: readonly ChatMessage[]) => messages.filter((m) => !(m.kind === "card" && m.slot === "panel")).map((m) => m.kind);
 const cards = (messages: readonly ChatMessage[]) => messages.filter((m): m is Extract<ChatMessage, { kind: "card" }> => m.kind === "card" && m.slot !== "panel");
 
+describe("roundRating", () => {
+  it("act_now gives the act card, keep_an_eye the look card over the top item, calm no card", () => {
+    expect(roundRating(fakeWatchState({ rating: "act_now", items: [ACT_ITEM] }))).toEqual({ line: ACTIVITY.investigate.act, item: ACT_ITEM, rating: "act" });
+    expect(roundRating(fakeWatchState({ rating: "keep_an_eye", items: [ACT_ITEM] }))).toEqual({ line: ACTIVITY.investigate.lookOne, item: ACT_ITEM, rating: "look" });
+    expect(roundRating(fakeWatchState({ rating: "keep_an_eye", items: [] }))).toMatchObject({ item: null, rating: "look" });
+    expect(roundRating(fakeWatchState({ rating: "calm", items: [ACT_ITEM] }))).toEqual({ line: ACTIVITY.investigate.calm, item: null, rating: null });
+    expect(roundRating(null)).toEqual({ line: ACTIVITY.investigate.calm, item: null, rating: null });
+  });
+});
+
 describe("useChat", () => {
   it("opens with the two lines, the result card in the panel, no call, and the result row's chips", () => {
     const h = harness({}, true, undefined, undefined, { openingStep: false });
@@ -188,6 +203,30 @@ describe("useChat", () => {
     expect(input.history).toEqual([]);
     expect(input.plan.stepRuleIds.length).toBeGreaterThan(0);
     expect(JSON.stringify(input)).not.toContain("/Users");
+  });
+
+  it("a reply naming a passing rule for Details or Explain draws no card: the reply stands alone", async () => {
+    const passing = REPORT.results.find((r) => r.status === "pass")!.ruleId;
+    const h = harness({ result: { ok: true, value: { reply: "That one is fine.", relatedRuleIds: [], outsideScope: false, intents: [{ kind: "open_details", ruleId: passing }, { kind: "explain_rule", ruleId: passing }], locked: [] } } });
+    const before = cards(h.hook.result.current.state.messages).length;
+    act(() => void h.hook.result.current.controller.send("Is my firewall fine?"));
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    expect(cards(h.hook.result.current.state.messages)).toHaveLength(before);
+    expect(h.hook.result.current.state.messages.filter((m) => m.kind === "row")).toHaveLength(0);
+  });
+
+  it("a bare typed reminder with no card in the log asks which one at zero calls, in the chip's words and the grammar's", () => {
+    for (const text of ["remind me on Sunday", "ask me tomorrow"]) {
+      const h = harness({}, true, undefined, undefined, { openingStep: false });
+      const before = h.hook.result.current.state.messages.length;
+      act(() => void h.hook.result.current.controller.send(text));
+      const added = h.hook.result.current.state.messages.slice(before);
+      expect(added.filter((m) => m.kind === "app").map((m) => (m.kind === "app" ? m.body : null)), text).toEqual([CHAT.remindWhich]);
+      expect(h.bridge.remind).not.toHaveBeenCalled();
+      expect(h.bridge.remindRules).not.toHaveBeenCalled();
+      expect(h.explainer.calls).toHaveLength(0);
+      cleanup();
+    }
   });
 
   it("the still-waiting line fires after eight seconds with no partial and Stop keeps the turn with Send again", async () => {
@@ -282,6 +321,36 @@ describe("useChat", () => {
     expect(state.draft).toBe("keep");
     h.hook.rerender();
     expect(kinds(h.hook.result.current.state.messages)).toHaveLength(3);
+  });
+
+  it("the act-now while Settings is open lands nothing; back on the home the exchange lands once", () => {
+    const h = harness();
+    h.holder.route = { name: "settings" };
+    h.hook.rerender();
+    h.holder.watch = fakeWatchState({ rating: "act_now", items: [ACT_ITEM] });
+    h.hook.rerender();
+    expect(cards(h.hook.result.current.state.messages).filter((c) => c.card.kind === "watch")).toHaveLength(0);
+    expect(h.hook.result.current.forced).toBe(0);
+    h.holder.route = HOME;
+    h.hook.rerender();
+    expect(cards(h.hook.result.current.state.messages).filter((c) => c.card.kind === "watch")).toHaveLength(1);
+    expect(h.hook.result.current.forced).toBe(1);
+    h.hook.rerender();
+    expect(cards(h.hook.result.current.state.messages).filter((c) => c.card.kind === "watch")).toHaveLength(1);
+  });
+
+  it("another provider chosen while the chat lives on: a turn in flight stops, the transcript starts over and the opening lands again", async () => {
+    const h = harness({ hold: true });
+    act(() => h.hook.result.current.controller.send("Why does the disk matter?"));
+    expect(h.hook.result.current.busy).toBe(true);
+    h.holder.provider = "claude_plan";
+    h.hook.rerender();
+    const { state, busy } = h.hook.result.current;
+    expect(busy).toBe(false);
+    expect(state.provider).toBe("claude_plan");
+    expect(state.messages.some((m) => m.kind === "person")).toBe(false);
+    expect(state.messages.filter((m) => m.kind === "app" && m.label === "opening")).toHaveLength(1);
+    expect(h.hook.result.current.extras).toEqual({});
   });
 
   it("a notification tap before the home mounts (the tap from Settings) still lands the look card once the opening has landed; a later mount never replays it", () => {
@@ -1197,9 +1266,9 @@ describe("useChat: the investigation round, the closer watch and the save link",
     expect(h.explainer.calls).toHaveLength(0);
   });
 
-  it("calm writes the calm line and lookOne the look line with no card; the 20 s fallback rates from the state on hand", async () => {
+  it("calm writes the calm line with no card and lookOne the look line with the look card; the 20 s fallback rates from the state on hand", async () => {
     vi.useFakeTimers();
-    // keep_an_eye lands no watch card; the typed label prefers the live item over the disk card newest.
+    // keep_an_eye lands the look card, as the notification tap does; the typed label prefers the live item over the disk card newest.
     const h = watching(ROUND, true, { rating: "keep_an_eye" });
     act(() => h.hook.result.current.controller.send("look into this"));
     expect(h.bridge.checkAgain).not.toHaveBeenCalled();
@@ -1211,7 +1280,11 @@ describe("useChat: the investigation round, the closer watch and the save link",
     h.holder.watch = fakeWatchState({ rating: "keep_an_eye", items: [ACT_ITEM], cycleIndex: 5 });
     h.hook.rerender();
     expect(roundOf(h.hook.result.current.state.messages)?.round?.state).toBe(ACTIVITY.investigate.lookOne);
-    expect(cards(h.hook.result.current.state.messages).filter((c) => c.card.kind === "watch")).toHaveLength(0);
+    const look = cards(h.hook.result.current.state.messages).filter((c) => c.card.kind === "watch");
+    expect(look).toHaveLength(1);
+    expect(look[0]).toMatchObject({ rating: "look", item: { signalId: ACT_ITEM.signalId } });
+    const drawn = cardContent({ card: look[0]!.card, step: null, item: look[0]!.item, rating: "look" }, { needsPassword: false, noticedTime: null });
+    expect(drawn).toMatchObject({ headline: FISHY.noticed.headline[ACT_ITEM.kind], primary: WATCH.showMe, link: CHAT.lookLink, urgent: false });
     cleanup();
     const g = watching({ roundId: "demo-round-1", queued: true, reason: null }, true, { rating: "calm", items: [ACT_ITEM] });
     act(() => g.hook.result.current.controller.chip("write_up"));
@@ -1226,6 +1299,26 @@ describe("useChat: the investigation round, the closer watch and the save link",
       await vi.advanceTimersByTimeAsync(CHAT_WATCH_CHECK_MS + 1);
     });
     expect(roundOf(g.hook.result.current.state.messages)?.round?.state).toBe(ACTIVITY.investigate.calm);
+  });
+
+  it("a round rates while Settings is open: its rows, its line and the look card are there back on the home", async () => {
+    vi.useFakeTimers();
+    const h = watching(ROUND, true, { rating: "keep_an_eye" });
+    act(() => h.hook.result.current.controller.send("look into this"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    h.holder.route = { name: "settings" };
+    h.hook.rerender();
+    h.emit(RUNNING);
+    h.emit({ ...DONE, outcome: "same", reason: undefined });
+    h.holder.watch = fakeWatchState({ rating: "keep_an_eye", items: [ACT_ITEM], cycleIndex: 5 });
+    h.hook.rerender();
+    h.holder.route = HOME;
+    h.hook.rerender();
+    expect(roundOf(h.hook.result.current.state.messages)?.round?.state).toBe(ACTIVITY.investigate.lookOne);
+    expect(cards(h.hook.result.current.state.messages).filter((c) => c.card.kind === "watch" && c.rating === "look")).toHaveLength(1);
+    expect(h.hook.result.current.extras["demo-round-1"]?.map((r) => r.status)).toEqual(["done"]);
   });
 
   it("the refusals: watch_off with the Settings link and no call, full_version and full_version_recheck unlicensed, busy and no_item from the ack", async () => {

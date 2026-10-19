@@ -6,6 +6,8 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { GuidedMemory, GuidedPlan, RuleId } from "@talos/core";
 import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, convertedShowStep } from "@talos/core";
 import { AppContext } from "../app/context";
+import { HOME } from "../app/router";
+import type { Route } from "../app/router";
 import type { AppContextValue } from "../app/context";
 import { fakeAdapters, fakeContextValue, fakeWatchController, fakeWatchState } from "../app/testing";
 import { ACTIVITY, CHAT } from "../guided/copy";
@@ -38,13 +40,13 @@ function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemor
   const plan = planFor(licensed, planMemory);
   const { bridge, control } = fakeBridge(plan);
   const explainer = scriptedExplainer(script);
-  const holder = { scan: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF } as ScanState };
+  const holder = { scan: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF } as ScanState, route: HOME as Route };
   const adapters = fakeAdapters({ createExplainer: vi.fn(async () => explainer.port) });
   const watch = fakeWatchController();
   const wrapper = ({ children }: { children: ReactNode }) => {
     const settings: AppSettings = { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" }, watch: { ...DEFAULT_SETTINGS.watch, enabled: true } };
     const base = fakeContextValue({ adapters, license: { status: "none" }, gate: { licensed, freeFixes: plan.freeFixes, has: () => licensed, fixLocked: () => !licensed, explainLocked: () => false, watchLocked: !licensed }, scanState: holder.scan, settings, guidedMemory: memory });
-    const value: AppContextValue = { ...base, ai: { ...base.ai, availability: "available" }, scan: { ...base.scan, brief: vi.fn(async () => undefined), withPersonRequest: <T,>(run: () => Promise<T>) => run() } };
+    const value: AppContextValue = { ...base, router: { ...base.router, route: holder.route }, ai: { ...base.ai, availability: "available" }, scan: { ...base.scan, brief: vi.fn(async () => undefined), withPersonRequest: <T,>(run: () => Promise<T>) => run() } };
     return createElement(AppContext.Provider, { value }, createElement(WatchControllerContext.Provider, { value: { ...watch, state: fakeWatchState() } }, createElement(ChatDraftContext.Provider, { value: { draft: null, consume: vi.fn() } }, children)));
   };
   const current = { bridge };
@@ -623,6 +625,36 @@ describe("the walk on the panel", () => {
     expect(h.hook.result.current.state.walking).toBe(false);
     expect(h.hook.result.current.state.walkFilter).toBeNull();
     expect(h.bridge.run).toHaveBeenCalledTimes(1);
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("a walk tick while Settings is open lands nothing; back on the home the next card lands at once", async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    const later = result(h).recipe!.tickedLater;
+    const first = h.plan.steps.flatMap((s) => ((s.kind === "fix" || s.kind === "show") && later.includes(s.ruleId) ? [s.ruleId] : []))[0];
+    await runBatch(h);
+    h.holder.route = { name: "settings" };
+    h.hook.rerender();
+    await tick();
+    expect(panelCards(h)).toHaveLength(0);
+    expect(h.hook.result.current.state.walking).toBe(true);
+    h.holder.route = HOME;
+    h.hook.rerender();
+    expect(panelCards(h).at(-1)?.card.ruleId).toBe(first);
+    expect(h.hook.result.current.promoted).toBe(1);
+  });
+
+  it("a bare typed reminder with the walk's card the one open card, under a write-up that names nothing, reminds the walk's item at zero calls", async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    await runBatch(h);
+    await tick();
+    const open = panelCards(h).at(-1)!;
+    act(() => h.hook.result.current.controller.chip("write_up"));
+    act(() => void h.hook.result.current.controller.send("ask me on Sunday"));
+    expect(h.bridge.remind).toHaveBeenCalledWith(open.step, "sunday");
+    expect(cards(h.hook.result.current.state.messages).find((c) => c.id === open.id)?.outcome).toBe("snoozed");
     expect(h.explainer.calls).toHaveLength(0);
   });
 

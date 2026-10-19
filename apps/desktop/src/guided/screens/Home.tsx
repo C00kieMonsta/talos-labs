@@ -4,7 +4,7 @@ import { useApp } from "../../app/context";
 import { watchActive } from "../../app/gate";
 import { motionOff } from "../../app/motion";
 import { ChatScreen } from "../../chat/ChatScreen";
-import { useChat } from "../../chat/useChat";
+import { useChatLive } from "../../chat/ChatLive";
 import { CheckUpPanel } from "../../checkup/CheckUpPanel";
 import type { CheckUpPanelHandle } from "../../checkup/CheckUpPanel";
 import { panelViewOf } from "../../checkup/derive";
@@ -54,7 +54,12 @@ export function Home({ controller, onStart }: { controller: GuidedController; on
   const bridge = controller.chat;
   const panel = useRef<CheckUpPanelHandle | null>(null);
   const scrollToRow = useCallback((ruleId: RuleId) => panel.current?.scrollToRow(ruleId), []);
-  const chat = useChat(bridge, phase.kind, { scrollToRow });
+  // The chat lives above the routes, so a turn in flight and the round's rows outlive a visit to Settings.
+  const { chat, setScrollToRow } = useChatLive();
+  useEffect(() => {
+    setScrollToRow(scrollToRow);
+    return () => setScrollToRow(null);
+  }, [scrollToRow, setScrollToRow]);
   const [band, setBand] = useState<HTMLDivElement | null>(null);
   const folded = useFolded(band);
   const scrollPanelBack = useCallback(() => {

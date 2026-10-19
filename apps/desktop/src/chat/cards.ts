@@ -154,6 +154,8 @@ export interface CardFacts {
   readonly needsPassword: boolean;
   /** Pre-formatted time for the watch card, or null. */
   readonly noticedTime: string | null;
+  /** A details card whose rule passes now: the why gives way to the done line. */
+  readonly passing?: boolean;
 }
 
 export interface CardContent {
@@ -270,7 +272,7 @@ export function cardContent(seed: CardSeed, facts: CardFacts): CardContent {
     case "snooze":
       return { ...EMPTY, headline, body: why, primary: FIX.later };
     case "details":
-      return { ...EMPTY, headline, body: why, primary: END.details };
+      return { ...EMPTY, headline, body: facts.passing === true ? CHAT.staleDone : why, primary: END.details };
     case "write_up":
       return { ...EMPTY, headline, body: ACTIVITY.writeUp.lead, primary: ACTIVITY.writeUp.copy };
     case "explain":

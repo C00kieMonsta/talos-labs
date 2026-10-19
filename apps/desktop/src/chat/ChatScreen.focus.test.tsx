@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import type { WatchState } from "@talos/core";
 import { DEV_MACHINE } from "@talos/core";
 import { AppContext } from "../app/context";
+import { HOME } from "../app/router";
 import type { AppContextValue } from "../app/context";
 import { fakeAdapters, fakeContextValue, fakeWatchController, fakeWatchState } from "../app/testing";
 import { CHAT } from "../guided/copy";
@@ -13,8 +14,7 @@ import type { ScanState } from "../scan/machine";
 import { EMPTY_BRIEF } from "../scan/machine";
 import { DEFAULT_SETTINGS } from "../settings";
 import { WatchControllerContext } from "../watch/watch-controller";
-import { HomeChat } from "./ChatScreen";
-import { ACT_ITEM, REPORT, fakeBridge, planFor, scriptedExplainer } from "./testing";
+import { ACT_ITEM, REPORT, fakeBridge, planFor, renderChat, scriptedExplainer } from "./testing";
 
 afterEach(() => {
   cleanup();
@@ -37,8 +37,8 @@ function mount() {
       scanState: holder.scan,
       settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } },
     });
-    const value: AppContextValue = { ...base, ai: { ...base.ai, availability: "available" } };
-    return createElement(AppContext.Provider, { value }, createElement(WatchControllerContext.Provider, { value: { ...watch, state: holder.watch } }, createElement(HomeChat, { bridge, phase: { kind: "chat", plan, diff: null, active: null, walking: false, reminders: [] } })));
+    const value: AppContextValue = { ...base, router: { ...base.router, route: HOME }, ai: { ...base.ai, availability: "available" } };
+    return createElement(AppContext.Provider, { value }, createElement(WatchControllerContext.Provider, { value: { ...watch, state: holder.watch } }, renderChat(bridge, { kind: "chat", plan, diff: null, active: null, walking: false, reminders: [] })));
   };
   const view = render(createElement(Screen));
   return { container: view.container, rerender: () => view.rerender(createElement(Screen)), bridge, control, explainer, holder, plan };

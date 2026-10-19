@@ -88,3 +88,95 @@ describe("tallyOf: the owner's state", () => {
     }
   });
 });
+
+function reportOf(name: string): ScanReport {
+  const report = REPORTS.find(([n]) => n === name)?.[1];
+  if (report === undefined) throw new Error(`fixture ${name} missing`);
+  return report;
+}
+
+/** The rule ids of the plan's batch, fix and show steps, in step order, each once. */
+function stepRuleIds(plan: ReturnType<typeof buildGuidedPlan>): RuleId[] {
+  const ids: RuleId[] = [];
+  for (const step of plan.steps) {
+    const own = step.kind === "batch" ? step.ruleIds : step.kind === "fix" || step.kind === "show" ? [step.ruleId] : [];
+    for (const id of own) if (!ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+describe("tallyOf: memory, locks and order", () => {
+  it("puts a rule the watcher is still waiting on under later", () => {
+    const report = reportOf("fresh-install");
+    const plan1 = buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed: true }, LOW, EMPTY_GUIDED_MEMORY, NOW);
+    const [waited] = tallyOf(plan1, report).toFix;
+    if (waited === undefined) throw new Error("no rule to wait on");
+    const memory: GuidedMemory = { ...EMPTY_GUIDED_MEMORY, waiting: { [waited]: LATER } };
+    const tally = tallyOf(buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed: true }, LOW, memory, NOW), report);
+    expect(tally.setAside.later).toContain(waited);
+    expect(tally.toFix).not.toContain(waited);
+    expect(tally.toFix.length + setAsideCount(tally)).toBe(report.score.counts.fail);
+  });
+
+  it("puts the locked rules last, after the step rules in plan order, when unlicensed", () => {
+    for (const name of ["dev-machine", "fresh-install"]) {
+      const report = reportOf(name);
+      const plan = buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed: false }, LOW, EMPTY_GUIDED_MEMORY, NOW);
+      expect(plan.locked.length).toBeGreaterThan(0);
+      const tally = tallyOf(plan, report);
+      expect(tally.toFix).toEqual([...stepRuleIds(plan), ...plan.locked]);
+      expect(tally.toFix.slice(-plan.locked.length)).toEqual(plan.locked);
+    }
+  });
+
+  it("follows the step order then the locked rules for every fixture, licence and profile", () => {
+    for (const [, report] of REPORTS) {
+      for (const licensed of [true, false]) {
+        for (const profile of [LOW, HIGH]) {
+          const plan = buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed }, profile, memoryWith(report), NOW);
+          expect(tallyOf(plan, report).toFix).toEqual([...stepRuleIds(plan), ...plan.locked]);
+        }
+      }
+    }
+  });
+
+  it("counts no rule for the permission or paywall steps", () => {
+    const report = reportOf("dev-machine");
+    const plan = buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed: false }, LOW, EMPTY_GUIDED_MEMORY, NOW);
+    const permission = plan.steps.find((step) => step.kind === "permission");
+    expect(permission).toBeDefined();
+    const tally = tallyOf(plan, report);
+    if (permission?.kind === "permission") for (const id of permission.unlocks) expect(tally.toFix).not.toContain(id);
+    expect(new Set(tally.toFix).size).toBe(tally.toFix.length);
+    expect(tally.toFix.length + setAsideCount(tally)).toBe(report.score.counts.fail);
+  });
+
+  it("moves the landing plan's locked rules into the steps once licensed, with no lock left", () => {
+    const report = reportOf("dev-machine");
+    const landing = buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed: false }, LOW, EMPTY_GUIDED_MEMORY, NOW);
+    const licensed = buildGuidedPlan(report, { freeFixes: landing.freeFixes, licensed: true }, LOW, EMPTY_GUIDED_MEMORY, NOW);
+    expect(licensed.locked).toEqual([]);
+    const tally = tallyOf(licensed, report);
+    expect([...tally.toFix].sort()).toEqual([...tallyOf(landing, report).toFix].sort());
+    expect(tally.toFix).toEqual(stepRuleIds(licensed));
+  });
+
+  it("keeps the frozen free fixes when a free rule passes on a recheck, and promotes no fourth rule", () => {
+    const report1 = reportOf("dev-machine");
+    const plan1 = buildGuidedPlan(report1, { freeFixes: freeFixRuleIds(report1), licensed: false }, LOW, EMPTY_GUIDED_MEMORY, NOW);
+    const [fixedId] = stepRuleIds(plan1);
+    if (fixedId === undefined) throw new Error("no free step");
+    const report2: ScanReport = {
+      ...report1,
+      results: report1.results.map((result) => (result.ruleId === fixedId ? { ...result, status: "pass" as const } : result)),
+    };
+    const plan2 = buildGuidedPlan(report2, { freeFixes: plan1.freeFixes, licensed: false }, LOW, EMPTY_GUIDED_MEMORY, NOW);
+    const tally = tallyOf(plan2, report2);
+    const aside = Object.values(tally.setAside).flat();
+    expect([...tally.toFix, ...aside].sort()).toEqual([...failingIds(report2)].sort());
+    expect(tally.toFix).not.toContain(fixedId);
+    // The steps only shrink: no rule outside the landing steps joins them.
+    for (const id of stepRuleIds(plan2)) expect(stepRuleIds(plan1)).toContain(id);
+    expect(plan2.locked).toEqual(plan1.locked);
+  });
+});

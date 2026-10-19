@@ -1,6 +1,8 @@
 # Talos Labs chat design: talk to Talos once an AI is connected
 
-v0.3 made the app drive. DESIGN-AI connected the AI the person already pays for. DESIGN-AI-PRESENCE let that AI be felt on the screens the app already had. This document changes the home. Once ChatGPT, Claude or Apple Intelligence is connected, the first thing the person sees after the check-up is a conversation with Talos. They type or tap what they want ("fix what you can", "what is urgent", "why does the disk matter", "leave the disk alone") and Talos answers and offers the actions in the chat, as cards, instead of the person walking screens. Without an AI connected the guided flow of v0.3 stays the home and there is no chat. With an AI connected the guided walk-through is still one tap away, and every expert screen stays reachable as "Details".
+Status (2026-10-19): the home this document designed is superseded by `docs/DESIGN-SIMPLE.md` and `docs/DESIGN-HOME-V2.md`. The chat now sits beside the check-up panel for everyone, with or without an AI. The walk-through and its step screens, the sidebar, the strip's links and the chat-home switch are deleted (c7764f9, 7797ff1). What stands here: the intent set and the chat task (section 4), the validator and the allow-lists, the cards and their confirm, the chips, Stop, the composer's guard and the budget per provider. Dated "As built" bullets in section 7 record the tree of their day.
+
+v0.3 made the app drive. DESIGN-AI connected the AI the person already pays for. DESIGN-AI-PRESENCE let that AI be felt on the screens the app already had. This document changes the home. Once ChatGPT, Claude or Apple Intelligence is connected, the first thing the person sees after the check-up is a conversation with Talos. They type or tap what they want ("fix what you can", "what is urgent", "why does the disk matter", "leave the disk alone") and Talos answers and offers the actions in the chat, as cards, instead of the person walking screens. Since the v2 home the chat is there without an AI too, answering its typed forms and offering "Connect my AI" for the rest, and the expert screens are reached from the panel's link (`docs/DESIGN-HOME-V2.md`).
 
 This document extends `docs/DESIGN-V03.md`, `docs/DESIGN-AI.md`, `docs/DESIGN-AI-PRESENCE.md`, `docs/DESIGN-WATCH.md`, `docs/DESIGN-MINERAL.md` and `docs/DESIGN-WARMTH.md`. `docs/SECURITY-MODEL.md` changes in two places (section 7, "Docs touched"): Boundary 3 lists the `chat` envelope field by field, and "Injection defences" gains two sentences about intents and the prose check. Everything else holds. The model receives only the derived document from `packages/core/src/explainer/context.ts` (rule ids, statuses, severities, categories, points, counts, enum values, the profile) plus the catalogue text in the frozen system prompt and a per-task block. It never runs anything. It never writes a fix step or a command. The plan stays `buildGuidedPlan`, a pure function. Every fix is a catalogue entry that Rust binds. Anything that changes the Mac runs only after the same confirmation as today: the card in the chat is the guided step, drawn by the app from the catalogue, and admin changes still go through macOS's own password dialog. The model may only propose actions as ids from a closed set, checked against allow-lists the app put in the request, before anything is rendered. Nothing runs at validation time; every intent becomes a card and the card's primary is the one tap. Every model text carries the provider's name and "Not verified" and is rendered as text nodes. The app is complete with AI off. Nobody is nagged. British English, plain words, the banned-word list in `apps/desktop/src/guided/copy.ts`. Facts about the tree were checked on 2026-10-17.
 
@@ -10,10 +12,10 @@ Three earlier decisions are re-opened in writing, as DESIGN-AI-PRESENCE re-opene
 
 Decisions taken where the brief left room:
 
-- **The chat is the home when an AI could answer last time.** The home is decided from the last settled availability, stored in `GuidedMemory`, not from a probe racing the paced scan. When `explainer.aiEnabled` is on and the stored state is `available` for the chosen provider, the chat opens as the paced scan lands, and the live probe's answer arrives inline (the sign-in line, the limit line, the "didn't answer" line) if it disagrees. When the stored state is anything else, or there is none, the v0.3 plan screen opens as today, and the sidebar's "Chat" row appears only when the probe answers `available`. On a Mac where On this Mac is chosen but cannot run, there is no chat, which is what the brief says.
+- **The chat is the home when an AI could answer last time.** Superseded: the panel and the chat are the home for everyone (status line above); kept as the decision of its day. The home is decided from the last settled availability, stored in `GuidedMemory`, not from a probe racing the paced scan. When `explainer.aiEnabled` is on and the stored state is `available` for the chosen provider, the chat opens as the paced scan lands, and the live probe's answer arrives inline (the sign-in line, the limit line, the "didn't answer" line) if it disagrees. When the stored state is anything else, or there is none, the v0.3 plan screen opens as today, and the sidebar's "Chat" row appears only when the probe answers `available`. On a Mac where On this Mac is chosen but cannot run, there is no chat, which is what the brief says.
 - **Typed turns are free once an AI is connected, like Ask; the free version is never pitched by the home.** The free version sees the chat home with the opening message, the chips, the composer and every card the plan already allows (the free three fixes, the show-me-where steps, the list, rescan, snooze, accept), each fix, batch and show card carrying the Explain disclosure, which is free for every rule. The lock card concerns fixes only: it appears at most once per check-up, only when `paywallSnoozedUntil` is absent or past, and only after the free cards have resolved; otherwise one meta line, "3 more in the full version.", with no button. Owner decision 2026-10-17: AI is free once connected; the licence buys fixes beyond the free three, Check again and the menu bar watch (DESIGN-AI, LICENSING). Open question 1 is closed by it.
 - **The first message costs nothing and is the app's.** The opening is an app message built from `planText(plan)`, the "since last time" rows when there is a diff, and the chips. When the plan reading of DESIGN-AI-PRESENCE exists in `last-brief.json` for this plan, it follows as the first model block, from disk, with no call. The chat never calls the model until the person types. Nothing in this document depends on the `checkup` task being built; without it, the opening is the authored sentence alone.
-- **The chat lives in the guided shell, not the expert shell.** One 560 px column, the title strip, and since iteration 5 the same sidebar as the expert shell: its "Check-up" row is the walk-through and "Chat" is this screen (DESIGN-ITERATION-5 section 7); the strip holds no link. The sidebar entry "Ask" became "Chat"; with the expert home chosen in Settings the Overview stays the home.
+- **The chat lives in the guided shell, not the expert shell.** Since the v2 home it is the right-hand column beside the check-up panel, under the title strip with the gear and no sidebar (`docs/DESIGN-HOME-V2.md` section 1). Ask is retired.
 - **DESIGN-AI-PRESENCE's moments fold into the chat.** Moment 1 (the plan reading) is the opening's model block. Moment 2 (the step lines) are the one-line model text under a card's link, from the cached `stepLines`, never requested on their own. Moment 3 (the end reading) is the model block under the end message after fixes. Moment 4 (Ask's briefing and three chips) is absorbed by the chat. Moment 5 onwards (the Overview and the Findings badges) is unchanged.
 - **DESIGN-AI-PRESENCE's placement rule is amended for the chat's prose, and kept for cards.** A model turn's prose sits above the cards it points at; the card's own authored headline and sentence sit between that prose and the primary, which is the defence. On a card, the cached step line sits under the link, never between the authored sentence and the primary. The rule "a model block never sits above a control" holds inside every card.
 - **Ask is retired.** The `ask` route becomes `chat`. `apps/desktop/src/screens/Ask.tsx` goes. The `ask` task stays in the protocol: it is the shape the chat uses on this Mac and on a ChatGPT session that has fallen back to plain output (section 6), and the ChatGPT and Claude adapters keep it for one release so a `chat` failure on an old binary degrades to text.
@@ -31,7 +33,7 @@ Decisions taken where the brief left room:
 
 ## 1. Principles
 
-- **The chat is a way to say what you want, not a place to be lost.** Every action the chat offers is one the app already has, with the same button, the same sentence and the same confirmation. "Show me the list" and "Step by step" are always one tap away, because a text box says nothing about what it can do.
+- **The chat is a way to say what you want, not a place to be lost.** Every action the chat offers is one the app already has, with the same button, the same sentence and the same confirmation. The panel's tick list is always beside it and the chips name what the chat can do, because a text box says nothing about what it can do.
 - **The app speaks as "I"; the model speaks to "you".** App messages carry no badge and are authored. Model turns carry the provider's badge and are told to write in the second person. "I'll fix that for you" is only ever the app's line on a card. The model never claims to have done anything, because it cannot do anything, and a reply that claims it is thrown away.
 - **The model points, the app draws, the person taps.** An intent is an id from a list the app put in the request. The app looks the id up in the catalogue and renders its own card. The model's text is never a button label, never a headline, never a list row.
 - **Every intent becomes a card and nothing runs at validation time.** The card's primary is the one tap. "No confirmation" means no second sheet after that tap, not no tap. This holds for `explain_rule` (a tap, one call, counted), `rescan` (a tap, the report is replaced), `open_details` (a tap, the person leaves the chat on purpose) and `show_where` (a tap, a pane opens and a watcher starts) exactly as it holds for a fix.
@@ -52,37 +54,15 @@ Decisions taken where the brief left room:
 
 ### The home decision at boot
 
-`App.tsx` keeps picking `guided` or `overview` from `settings.guided.home`. Inside the guided flow, `landed()` in `apps/desktop/src/guided/landing.ts` builds the plan as today and then chooses the phase:
-
-```
-stored   = memory.aiLastAvailable                           // { provider, at } | null, written on every settled probe
-chatHome = settings.explainer.aiEnabled
-        && settings.guided.chatHome                         // new, default true (section 7)
-        && stored !== null
-        && stored.provider === settings.explainer.provider
-        && now - stored.at < AI_LAST_AVAILABLE_TTL_MS       // 7 days
-phase    = chatHome ? "chat" : (diff non-empty ? "since" : "plan")
-```
-
-`memory.aiLastAvailable` is written by `useAiAvailability` whenever a probe settles: set on `available`, cleared on `not_connected`, `needs_sign_in`, `plan_not_eligible`, `not_offered` and on Disconnect, provider change and AI off; left alone on `provider_unavailable` and `limit_reached`, which are passing states. The chat opens optimistically from the stored state. The live probe starts with the scan (a Keychain read for ChatGPT, which may refresh a token over the network; `codesign --verify` and an `auth status` child for Claude; neither touches the scan) and its answer lands in the composer's state line when it disagrees. Nothing shifts under the person: the chat was the home, and stays the home, and the composer says what the provider said.
-
-The licence is not an availability: an unlicensed person with ChatGPT connected lands in the chat with the composer, and only the fix lock card is the gate's answer. The `since` rows fold into the chat's opening when the phase is `chat`. `talos.continue = { kind: "guided" }` after a relaunch for Full Disk Access lands in the chat with the opening message, and the first undone step's card appended under it at once, zero calls, with focus on its headline: the person was mid-plan and should not have to ask for the next step.
-
-First launch is unchanged: Welcome, Start, the paced scan, and nothing is connected, so the plan screen. The chat appears on the first launch after a connection whose probe settled `available`.
-
-The `failed` and `stopped` screens are unchanged: there is no report, so there is no chat.
+Superseded. The home is the check-up panel with the chat beside it for everyone (`docs/DESIGN-SIMPLE.md` section 1, `docs/DESIGN-HOME-V2.md`); `memory.aiLastAvailable` and the phase rule that read it were deleted in c7764f9. The licence is still not an availability: an unlicensed person with an AI connected gets the chat and the composer, and only the result card's lock rows are the gate's answer.
 
 ### Turning the AI off while the chat is on screen
 
-`explainer.aiEnabled` off removes every AI surface, the chat included. When it goes false while the phase is `chat`, the controller moves to `plan` (or `end` when no undone step remains) on the same plan object, the transcript is dropped, and a card in flight completes through `Core` and shows as that step's done or failed state in the walk-through. The same happens on Disconnect and when the stored availability is cleared by a probe (`not_connected`, `needs_sign_in` keep the chat with the inline line; `not_offered` and `plan_not_eligible` move to the plan).
+`explainer.aiEnabled` off removes every model surface. The chat stays, as it does with no AI: the typed forms still answer, anything else answers `CHAT.noAi` with "Connect my AI" (`docs/DESIGN-HOME-V2.md` section 3). The same holds after Disconnect.
 
-### Reaching the walk-through and the expert screens, and coming back
+### Reaching the expert screens, and coming back
 
-The sidebar's "Check-up" row enters the v0.3 flow at the first undone step of the same plan (`stepByStep`; the plan object is shared, so a fix done in the chat is done in the walk-through) and the "Chat" row comes back; the strip's "Step by step" and "Chat" links are gone (iteration 5). The end screen's "Check again" rescans and lands back where the home rule says. The "Overview" row opens the Overview; a row is a root, so Back is drawn only over a pushed route (a finding, Connect, a detour). A card of kind `open_details` navigates to `{ name: "finding", ruleId }` on its tap and Back returns to the chat with the transcript intact.
-
-The expert sidebar lists "Chat" where "Ask" was, under the same condition as today (`aiUsable` or a remote provider chosen with AI on). With the expert home, "Chat" opens the chat screen in the guided shell with the same transcript; no plan brief exists in that home (DESIGN-AI-PRESENCE moment 4), so the opening is authored.
-
-Connect from the chat: the `change_ai` card and the composer's "Sign in again" link open the Connect screen with `returnTo: { name: "chat" }`. Connect's "Not now" writes `aiAskedAt` as today and returns.
+The panel's link opens the Overview; a card of kind `open_details` navigates to `{ name: "finding", ruleId }` on its tap. Back in the title strip returns to the home, and the transcript store (`apps/desktop/src/chat/store.ts`) keeps the messages. The walk-through it once linked to is deleted.
 
 ### The watch entering the chat
 
@@ -327,7 +307,7 @@ export const CHAT_JSON_SCHEMA = {
 };
 ```
 
-`fix_batch` carries `ruleId: null`; the batch set is the app's (the plan's batch step, or the batchable unlocked failing items when the plan has none). The model cannot pick a subset. "Leave the disk alone, fix the rest" is caught by the accept grammar for the first half, and the model's `fix_batch` for the second; the disk was never batchable anyway.
+`fix_batch` carries `ruleId: null`; the batch set is the app's (the plan's batch step, or the batchable unlocked failing items when the plan has none). Since iteration 5 the model can name a subset through `fix_recipe`, ids from the allow-lists only, drawn as ticked rows the person can untick (`docs/DESIGN-ITERATION-5.md` section 8). "Leave the disk alone, fix the rest" is caught by the accept grammar for the first half, and the model's `fix_batch` for the second; the disk was never batchable anyway.
 
 ### Validator
 
@@ -641,6 +621,8 @@ Measured baseline (DESIGN-AI-PRESENCE section 3, dev fixture): frozen system pro
 
 ### Desktop state (`apps/desktop/src/chat`)
 
+The walk-through files this section names (`guided/screens/Guided.tsx`, `EndScreen.tsx`, `components/Sidebar.tsx`, the strip items in `GuidedShell.tsx`) are deleted; the v2 home's files are listed in `docs/DESIGN-HOME-V2.md` "As built".
+
 - `useChat(core, scan, ai, gate, watch, connect, router, settings, explainer)`: the transcript as `useReducer` state outside the scan machine; its own `AbortController` ref and `busy` flag; actions `opened(plan, diff, brief)`, `person(text)`, `model_partial`, `model_ready(result)`, `model_failed(reason)`, `stopped`, `card_started(cardId)`, `card_result(cardId, outcome, ruleIds)`, `row_promoted(rowId)`, `end_reached`, `watch_noticed(item)`, `limit(state, until)`, `cleared`.
 - `controller.ts`: `send(text)`, `chip(id)`, `runCard(cardId, passphrase?)`, `later(cardId)`, `accept(ruleId)`, `promote(rowId)`, `doThemAll()`, `stop()`.
 - **How cards enter the step machinery.** The guided phase gains `{ kind: "chat"; plan: GuidedPlan; active: GuidedStep | null; walking: boolean }`. `currentStep(core)` in `apps/desktop/src/guided/core.ts` returns `phase.active` when the phase is `chat`, so `startFix`, `startBatch`, `startShow`, `settleFix`, `settleBatch`, `observeWatch`, `markStale` and `routeFailed` in `runFix.ts`, `runBatch.ts` and `runShow.ts` work unchanged on the chat's live card. `runCard` sets `active` to the card's step (appending it to `plan.steps` through `appendSteps` when it is not already there, as `doNext` does for the end screen), calls the same run helper the guided primary calls, and clears `active` on settle. `appendSteps` and `doNext` accept the `chat` phase. `rebuilt()` in `landing.ts` gains the chat case: the plan is rebuilt on the same memory and the transcript is kept, with `cardFor`'s live check collapsing any card whose item left `allowed`. `landed()` gains the chat branch of section 2. `fixed`, `leftAlone` and the end screen stay correct and the walk-through sees the same plan.
@@ -673,7 +655,7 @@ Measured baseline (DESIGN-AI-PRESENCE section 3, dev fixture): frozen system pro
 
 ### Settings
 
-`guided.chatHome: boolean`, default `true`, row "Start with the chat when my AI is connected" under Check-up, with the sentence "Off shows the step-by-step check-up first. The chat stays one tap away." No other new setting. `explainer.aiEnabled` stays the one switch that removes every AI surface, the chat included.
+No chat setting. The `guided.chatHome` switch was built and then removed with the simplification (DESIGN-SIMPLE P0); the home is the same for everyone. `explainer.aiEnabled` stays the one switch that removes every AI surface, the chat included.
 
 ### Demo params (`app/demo-boot.ts`, `adapters/demo-explainer.ts`)
 

@@ -291,6 +291,8 @@ export type ChatAction =
   | { readonly type: "counter_near_limit"; readonly left: number }
   | { readonly type: "explain_state"; readonly text: string }
   | { readonly type: "walk_ended" }
+  /** Another provider chosen while the chat lives on: the transcript starts over for it, as a fresh mount would. */
+  | { readonly type: "provider_changed"; readonly provider: ExplainerProvider }
   /* CHECKUP region (DESIGN-SIMPLE section 3, re-targeted on the panel): the result card's actions. */
   /** A tapped later row on the result card flips its tick; nothing runs. */
   | { readonly type: "recipe_toggled_later"; readonly cardId: string; readonly ruleId: RuleId }

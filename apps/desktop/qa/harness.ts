@@ -2477,16 +2477,16 @@ function assertFirstFrame(frame: FirstFrame): void {
   if (frame.breathe !== "spiral-breathe") throw new Error(`the spiral does not breathe in the first frame (${frame.breathe})`);
 }
 
-/** After a detour and back mid-turn (D2): the opening kept, the person turn kept, read "Stopped when you left." with "Send again"; no block, no Stop. */
+/** After a detour and back mid-turn (C1, the chat lives above the routes): the opening and the one person turn kept, no stopped line, the reply whole, Send back in the slot. */
 async function assertRoundTrip(page: Page, question: string): Promise<void> {
   if ((await page.locator('.chat-app[data-label="opening"]').count()) !== 1) throw new Error("the opening did not survive the round trip");
   const persons = page.locator(".msg-person .bubble");
   if ((await persons.count()) !== 1) throw new Error(`expected the one person turn after the round trip, found ${await persons.count()}`);
   if ((await persons.first().textContent())?.trim() !== question) throw new Error("the person turn lost its words over the round trip");
-  if ((await page.locator(".chat-person-turn p.chat-person-meta").filter({ hasText: /^Stopped when you left\.$/ }).count()) !== 1) throw new Error("the turn left mid-flight does not read the detour line");
-  if ((await page.locator(".chat-person-turn p.chat-person-meta").filter({ hasText: /^Stopped\.$/ }).count()) !== 0) throw new Error("the detour was pinned on the person as Stopped.");
-  await page.locator(".chat-person-turn button.chip").filter({ hasText: /^Send again$/ }).waitFor({ timeout: STEP_TIMEOUT });
-  if ((await page.locator(".guided-model").count()) !== 0) throw new Error("a model block survived the round trip");
+  if ((await page.locator(".chat-person-turn p.chat-person-meta").count()) !== 0) throw new Error("the turn reads a stopped line after the round trip; it should have streamed on");
+  if ((await page.locator(".chat-person-turn button.chip").filter({ hasText: /^Send again$/ }).count()) !== 0) throw new Error("Send again is offered for a turn that finished");
+  await modelReady(page);
+  if ((await page.locator(".guided-model").count()) !== 1) throw new Error(`expected the one reply block after the round trip, found ${await page.locator(".guided-model").count()}`);
   if ((await page.locator(".chat-composer").getByRole("button", { name: "Stop" }).count()) !== 0) throw new Error("Stop survived the round trip");
 }
 /** The home's result and chat states (DESIGN-HOME-V2 sections 2 and 3), light and dark, the two app sizes and 1512x900, axe on all. */
@@ -2564,6 +2564,18 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertHomeShell(page);
     await assertHome(page, { calls: 0 });
     await assertStacked(page);
+    // C6: the headline the batch disclosure explains reads as the current one; a probe row reads the built stylesheet, then goes.
+    const pressed = await page.evaluate(() => {
+      const host = document.createElement("p");
+      host.className = "guided-explain-others";
+      host.innerHTML = '<button type="button" class="link-button" aria-pressed="true">a</button><button type="button" class="link-button" aria-pressed="false">b</button>';
+      document.querySelector(".pane-chat")?.appendChild(host);
+      const [on, off] = [...host.querySelectorAll("button")].map((b) => getComputedStyle(b));
+      const read = { weight: on?.fontWeight ?? "", line: on?.textDecorationLine ?? "", offWeight: off?.fontWeight ?? "" };
+      host.remove();
+      return read;
+    });
+    if (pressed.weight !== "600" || pressed.line !== "none" || pressed.offWeight === "600") throw new Error(`the pressed explain headline reads ${JSON.stringify(pressed)}`);
   });
   await visit({ name: "home-result-since", viewport: true }, async () => {
     await result(`${C_LICENSED}&since=1`);
@@ -3019,15 +3031,15 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertHome(page, { calls: 0 });
   });
   await visit({ name: "finding-back-from-chat", volatile: true, viewport: true }, async () => {
-    // A finding opened from a chat card's Details (a rule the panel does not list): the strip's Back names the home, and the transcript is there on return.
+    // C2: the canned reply names the system guard, which passes on the dev machine, so no Details card and no row land; the reply stands alone.
     await result(`${C}&chat_reply=cannot`);
     await sendText(page, "Why can't you switch the guard back on?");
     await modelReady(page);
-    await card(page, "details").getByRole("button", { name: "Details" }).click();
-    await page.locator("main.screen-host .detail").waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".chat .chat-card, .chat .chat-row").count()) !== 0) throw new Error("a card or a row landed for a rule that passes");
+    // A detour through Settings: the strip's Back names the home, and the transcript is there on return.
+    await openSettings(page);
     const label = await page.locator("header.title-strip button.toolbar-back").getAttribute("aria-label");
-    if (label !== "Back to Home") throw new Error(`the finding's Back reads "${label}"`);
-    if ((await page.locator("main .toolbar-back").count()) !== 0) throw new Error("the finding draws a Back of its own in the page head");
+    if (label !== "Back to Home") throw new Error(`Settings' Back reads "${label}"`);
     await back(page);
     await page.locator(".home-split .guided-chat").waitFor({ timeout: STEP_TIMEOUT });
     // Back lands focus on the chat's heading, never on body.
@@ -3074,10 +3086,15 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertHome(page, { calls: 1 });
   });
   await visit({ name: "chat-details-round-trip", volatile: true, viewport: true }, async () => {
-    // D2: the panel's Details mid-turn and Back: the transcript survives, the turn reads the detour line, the one call stays recorded.
-    await result(`${C_LICENSED}&chat_first_partial=60000`);
+    // C1: the turn streams on while Settings, then the Overview, are open; back on the home the whole reply is there with no stopped line, one call.
+    await result(`${C_LICENSED}&chat_first_partial=2500`);
     await sendText(page, "Why does the disk matter?");
     await page.locator(".guided-model .dots").waitFor({ timeout: STEP_TIMEOUT });
+    await openSettings(page);
+    await page.waitForTimeout(3500);
+    await back(page);
+    await page.locator(".home-split .guided-chat").waitFor({ timeout: STEP_TIMEOUT });
+    await assertRoundTrip(page, "Why does the disk matter?");
     await openOverview(page);
     await back(page);
     await page.locator(".home-split .guided-chat").waitFor({ timeout: STEP_TIMEOUT });
@@ -3459,7 +3476,15 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   await visit({ name: "chat-investigate-done", viewport: true }, async () => {
     // Typed on a look state with the write-up card newest: three rows reading changed, one grey line, the state line, the closer chip after it.
     await typedOnWriteUp(`${C_LICENSED}&watch=look&watchAi=chatgpt&investigate=changed&fix_delay=0`, "look into this");
-    await assertRoundDone(3, "changed", true);
+    const rated = await assertRoundDone(3, "changed", true);
+    // C5: a round rated look lands the look card, as the notification tap does: Show me and I know, leave it, no act-now prefix.
+    if (/^Still (one thing|\d+ things) to look at\.$/.test(rated)) {
+      const look = page.locator('.chat .chat-card[data-kind="watch"]').last();
+      await look.waitFor({ timeout: STEP_TIMEOUT });
+      if ((await look.locator(".button-primary").filter({ hasText: /^Show me$/ }).count()) !== 1) throw new Error("the look card after a look round has no Show me");
+      if ((await look.locator(".guided-link").filter({ hasText: /^I know, leave it$/ }).count()) !== 1) throw new Error("the look card after a look round has no I know, leave it");
+      if (((await look.locator(".chat-headline").textContent()) ?? "").includes("Act now")) throw new Error("the look round landed the act card");
+    } else throw new Error(`the look state's round rated ${rated}, expected the look line`);
     await page.locator("button.chip").filter({ hasText: new RegExp(`^${CHAT_CLOSER_CHIP}$`) }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator("button.chip").filter({ hasText: new RegExp(`^${CHAT_LOOK_CHIP}$`) }).count()) !== 0) throw new Error("the look chip is offered again right after its own round");
     await assertHome(page, { calls: 0 });

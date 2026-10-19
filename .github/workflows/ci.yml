@@ -69,3 +69,62 @@ jobs:
 
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: apps/desktop/src-tauri
+
+  # Every version field agrees with apps/desktop/package.json; on a tag, the tag is v<version>.
+  versions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: node scripts/check-versions.mjs
+
+  # A build with a provider switched off must still compile and pass its kill-switch tests.
+  killswitch:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        flag: [TALOS_CHATGPT_OFF, TALOS_CLAUDE_PLAN_OFF]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+          key: ${{ matrix.flag }}
+
+      - run: pnpm install --frozen-lockfile
+
+      # The Rust crate embeds frontendDist at compile time.
+      - run: pnpm --filter @talos/desktop build
+
+      # Placeholder helper files so tauri-build finds externalBin without building the Swift helper.
+      - run: |
+          mkdir -p binaries
+          for t in aarch64-apple-darwin x86_64-apple-darwin universal-apple-darwin; do
+            printf '#!/bin/sh\n' > "binaries/talos-ai-$t"
+            chmod +x "binaries/talos-ai-$t"
+          done
+        working-directory: apps/desktop/src-tauri
+
+      - run: env ${{ matrix.flag }}=1 cargo check --all-targets
+        working-directory: apps/desktop/src-tauri
+
+      # The kill-switch tests read the same variable at run time to know which build they are in.
+      - run: env ${{ matrix.flag }}=1 cargo test kill_switch
+        working-directory: apps/desktop/src-tauri

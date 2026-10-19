@@ -308,6 +308,23 @@ describe("ExplainPanel, explaining", () => {
     expect(other.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(other);
     expect(value.scan.explain).toHaveBeenLastCalledWith("TL-MAC-002");
+    // The pressed state sits on the headline being explained.
+    expect(other.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("a rule already explained mounts open with its text, so a card landed again keeps what the person read", () => {
+    renderPanel({ explain: { kind: "ready", byRule: { [RULE]: EXPLANATION }, order: null, priority: null } });
+    expect((document.querySelector("details") as HTMLDetailsElement).open).toBe(true);
+    expect(body()).toContain(EXPLANATION.whyItMattersForYou);
+  });
+
+  it("a rule not yet explained mounts closed and asks nothing until it is opened", () => {
+    const { value } = renderPanel({ explain: { kind: "ready", byRule: { ["TL-MAC-002" as typeof RULE]: { ...EXPLANATION, ruleId: "TL-MAC-002" as typeof RULE } }, order: null, priority: null } });
+    expect((document.querySelector("details") as HTMLDetailsElement).open).toBe(false);
+    expect(document.querySelector(".guided-explain-body")).toBeNull();
+    expect(value.scan.explain).not.toHaveBeenCalled();
+    open();
+    expect(value.scan.explain).toHaveBeenCalledWith(RULE);
   });
 });
 

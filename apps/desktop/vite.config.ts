@@ -2,12 +2,16 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import process from "node:process";
+import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
 const host = process.env.TAURI_DEV_HOST;
+
+// The one version source; tauri.conf.json reads the same file.
+const pkg = JSON.parse(readFileSync(resolve(here, "package.json"), "utf8")) as { version: string };
 
 // Compile-time date compared against a licence's updatesUntil.
 const buildDate = new Date().toISOString().slice(0, 10);
@@ -23,6 +27,7 @@ export default defineConfig(() => ({
 
   define: {
     __BUILD_DATE__: JSON.stringify(buildDate),
+    __APP_VERSION__: JSON.stringify(pkg.version),
   },
 
   // Two pages: the main window and the 320 px watch window.

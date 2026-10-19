@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildRecipe } from "@talos/core";
-import { ACTIVITY, BATCH, CHAT, FISHY, FIX, PERMISSION, QUESTION, RECIPE, SHOW, WATCH } from "../guided/copy";
+import { ACTIVITY, BATCH, CHAT, END, FISHY, FIX, PERMISSION, QUESTION, RECIPE, SHOW, WATCH } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
 import { cardContent, cardFor, cardHeadline, narrowedBatch, recipeSeed, seedForStep, severityOf, stepForIntent, watchCard, writeUpCard } from "./cards";
 import { ACT_ITEM, allowedFor, planFor, stepById } from "./testing";
@@ -32,7 +32,7 @@ describe("cards", () => {
   it("the chooser cards: one 022 card per shared folder with its name, the 029 passphrase form, the 026 question", () => {
     const share = cardContent(seedForStep(stepById(PLAN, "fix:TL-MAC-022:/Users/alice/Public")), FACTS);
     expect(share.folder).toBe("Public");
-    expect(share.primary).toBe("Stop sharing it");
+    expect(share.primary).toBe(guidedFor("TL-MAC-022").verb);
     expect(share.link).toBe(FIX.later);
     expect(share.meta).toBe(FIX.password);
     const key = cardContent({ card: { kind: "fix", ruleId: "TL-MAC-029", ruleIds: ["TL-MAC-029"], severity: "high" }, step: { id: "fix:TL-MAC-029:/k", kind: "fix", ruleId: "TL-MAC-029", choice: { kind: "ssh_key", path: "/Users/alice/.ssh/id_ed25519" }, passphrase: true }, item: null }, FACTS);
@@ -147,5 +147,11 @@ describe("cards: the recipe", () => {
     expect(plain.checklist).toEqual([]);
     expect(plain.body).toBe(BATCH.password);
     expect(cardContent(seedForStep(BATCH_STEP), { ...FACTS, needsPassword: false }).body).toBeNull();
+  });
+
+  it("a details card for a rule that passes now reads the done line, never the why; the primary is still Details", () => {
+    const seed = { card: { kind: "details" as const, ruleId: "TL-MAC-001" as const, ruleIds: ["TL-MAC-001" as const], severity: "critical" as const }, step: null, item: null };
+    expect(cardContent(seed, FACTS)).toMatchObject({ headline: guidedFor("TL-MAC-001").headline, body: guidedFor("TL-MAC-001").why, primary: END.details });
+    expect(cardContent(seed, { ...FACTS, passing: true })).toMatchObject({ headline: guidedFor("TL-MAC-001").headline, body: CHAT.staleDone, primary: END.details });
   });
 });

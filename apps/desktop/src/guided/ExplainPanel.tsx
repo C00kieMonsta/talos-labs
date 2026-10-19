@@ -41,10 +41,14 @@ export function ExplainPanel({ ruleId, others = [], announce = true, onState, au
   const chatBusy = useContext(ChatStreamContext);
   const connect = useConnect();
   const { ensureOffered, consumeResume } = connect;
-  const [open, setOpen] = useState(false);
+  // A rule already explained opens with its text, so a card landed again keeps what the person read; the cache serves it with no call.
+  const cachedFor = (id: RuleId) => explainCache(scan.scan.kind === "ready" || scan.scan.kind === "rechecking" ? scan.scan.explain : { kind: "off" }).byRule[id] !== undefined;
+  const [open, setOpen] = useState(() => cachedFor(ruleId));
   const [target, setTarget] = useState<RuleId>(ruleId);
+  const cachedRef = useRef(cachedFor);
+  cachedRef.current = cachedFor;
   useEffect(() => {
-    setOpen(false);
+    setOpen(cachedRef.current(ruleId));
     setTarget(ruleId);
   }, [ruleId]);
   // After the reset: a step whose disclosure asked to connect opens again once the sign-in is done.

@@ -1,0 +1,263 @@
+name: release
+
+# Builds, signs and notarises the universal macOS app and attaches the DMG to a DRAFT release.
+# Nothing here publishes a release; the owner reviews the draft and publishes it by hand (docs/RELEASE.md).
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      chatgpt:
+        description: "Offer ChatGPT in this build? Run from the release tag (Use workflow from: the tag)."
+        type: choice
+        required: true
+        default: choose
+        options: [choose, "on", "off"]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    # The sidecar needs an Xcode with the macOS 26 SDK (FoundationModels), as in ci.yml.
+    runs-on: macos-latest
+    # The first notarisation of a new bundle id can take hours; 360 is the hosted-runner limit.
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      # The ChatGPT choice is made for every release: a dispatch input, or a variable named for this version.
+      - name: Resolve tag, version and the ChatGPT choice
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_CHATGPT: ${{ inputs.chatgpt }}
+          ALL_VARS: ${{ toJSON(vars) }}
+        run: |
+          set -euo pipefail
+          case "$GITHUB_REF" in
+            refs/tags/v*) ;;
+            *) echo "::error::Run this workflow from a release tag (v<version>), not $GITHUB_REF."; exit 1 ;;
+          esac
+          tag="${GITHUB_REF#refs/tags/}"
+          version="$(node -p 'require("./apps/desktop/package.json").version')"
+          if [ "$EVENT" = workflow_dispatch ]; then
+            choice="$INPUT_CHATGPT"
+            source="the workflow_dispatch input"
+          else
+            name="TALOS_RELEASE_CHATGPT_$(printf '%s' "$version" | tr '.-' '__')"
+            choice="$(printf '%s' "$ALL_VARS" | jq -r --arg k "$name" '.[$k] // ""')"
+            source="the repository variable $name"
+          fi
+          case "$choice" in
+            on|off) ;;
+            *) echo "::error::ChatGPT must be chosen as on or off for this release ($source is '${choice}')."; exit 1 ;;
+          esac
+          {
+            echo "TAG=$tag"
+            echo "VERSION=$version"
+            echo "CHATGPT=$choice"
+          } >> "$GITHUB_ENV"
+          echo "Tag $tag, version $version, ChatGPT $choice (from $source)." >> "$GITHUB_STEP_SUMMARY"
+
+      # A release must not ship the all-zero licence public key placeholder.
+      - run: |
+          if grep -qE '0{64}' apps/desktop/src/license/public-key.ts; then
+            echo "apps/desktop/src/license/public-key.ts still holds the placeholder public key"
+            exit 1
+          fi
+
+      # pnpm version comes from the packageManager field in package.json.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+          key: release
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm -r typecheck
+
+      - run: pnpm -r test
+
+      # Every version field agrees, and the tag is v<version>.
+      - run: node scripts/check-versions.mjs
+
+      - run: xcrun swiftc --version
+      - run: pnpm --filter @talos/desktop sidecar:build
+
+      # The universal file must carry both slices; the release build picks this file.
+      - run: |
+          archs="$(lipo -archs apps/desktop/src-tauri/binaries/talos-ai-universal-apple-darwin)"
+          echo "talos-ai-universal-apple-darwin: $archs"
+          case "$archs" in
+            *x86_64*arm64*|*arm64*x86_64*) ;;
+            *) echo "expected x86_64 and arm64, got: $archs"; exit 1 ;;
+          esac
+
+      # The owner compares this number with the admin panel's Revoked page before publishing (docs/SIGNING.md, Flow step 1).
+      - name: Count revoked licence ids
+        run: |
+          set -euo pipefail
+          count="$(grep -cE '^[[:space:]]*"[^"]+",?[[:space:]]*$' apps/desktop/src/license/revoked.ts || true)"
+          echo "REVOKED_COUNT=$count" >> "$GITHUB_ENV"
+          echo "Revoked licence ids in this build: $count" >> "$GITHUB_STEP_SUMMARY"
+
+      # The API key route: Tauri and notarytool read the .p8 from this path.
+      - name: Write the App Store Connect API key
+        env:
+          APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "$APPLE_API_PRIVATE_KEY" ] && [ -n "$APPLE_API_KEY" ]; then
+            mkdir -p "$RUNNER_TEMP/private_keys"
+            path="$RUNNER_TEMP/private_keys/AuthKey_$APPLE_API_KEY.p8"
+            printf '%s' "$APPLE_API_PRIVATE_KEY" | base64 --decode > "$path"
+            chmod 600 "$path"
+            echo "APPLE_API_KEY_PATH=$path" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build, sign and notarise the app
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          set -euo pipefail
+          # An empty secret is unset, so Tauri does not take it for a value.
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD KEYCHAIN_PASSWORD APPLE_SIGNING_IDENTITY \
+                   APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_PATH; do
+            if [ -z "${!v:-}" ]; then unset "$v"; fi
+          done
+          if [ -z "${APPLE_CERTIFICATE:-}" ] || [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
+            echo "::error::APPLE_CERTIFICATE and APPLE_SIGNING_IDENTITY are required; a release is never unsigned."
+            exit 1
+          fi
+          if [ -z "${APPLE_ID:-}" ] && [ -z "${APPLE_API_KEY_PATH:-}" ]; then
+            echo "::error::Set APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID, or APPLE_API_ISSUER, APPLE_API_KEY and APPLE_API_PRIVATE_KEY."
+            exit 1
+          fi
+          # option_env! treats any value, the empty string included, as off, so the switch is set only for off.
+          unset TALOS_CHATGPT_OFF TALOS_CLAUDE_PLAN_OFF
+          if [ "$CHATGPT" = off ]; then export TALOS_CHATGPT_OFF=1; fi
+          pnpm desktop:build --target universal-apple-darwin --bundles app,dmg
+
+      - name: Notarise and staple the DMG
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          set -euo pipefail
+          bundle="apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle"
+          dmg="$bundle/dmg/Talos Labs_${VERSION}_universal.dmg"
+          test -f "$dmg"
+          echo "DMG=$dmg" >> "$GITHUB_ENV"
+          # The Apple ID set first, as Tauri does.
+          if [ -n "$APPLE_ID" ]; then
+            creds=(--apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_PASSWORD")
+          else
+            creds=(--key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER")
+          fi
+          set +e
+          xcrun notarytool submit "$dmg" "${creds[@]}" --wait --timeout 4h --output-format json > "$RUNNER_TEMP/notary.json"
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/notary.json"
+          id="$(jq -r '.id // ""' "$RUNNER_TEMP/notary.json" 2>/dev/null || true)"
+          status="$(jq -r '.status // ""' "$RUNNER_TEMP/notary.json" 2>/dev/null || true)"
+          if [ "$rc" -ne 0 ] || [ "$status" != "Accepted" ]; then
+            {
+              echo "DMG notarisation did not finish as Accepted (status '${status}', exit $rc)."
+              echo "Submission id: ${id:-unknown}. Check it with \`xcrun notarytool info <id>\`, then staple the DMG by hand (docs/RELEASE.md)."
+            } >> "$GITHUB_STEP_SUMMARY"
+            if [ -n "$id" ]; then xcrun notarytool log "$id" "${creds[@]}" || true; fi
+            exit 1
+          fi
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate "$dmg"
+
+      # The checks from docs/SIGNING.md, on the app, its helper and the DMG.
+      - name: Check signatures, notarisation and architectures
+        run: |
+          set -euo pipefail
+          app="apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/Talos Labs.app"
+          out="$RUNNER_TEMP/checks.txt"
+          exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+          {
+            echo "codesign app:"; codesign -dv --verbose=2 "$app" 2>&1
+            echo; echo "entitlements:"; codesign -d --entitlements - "$app" 2>&1
+            echo; echo "codesign talos-ai:"; codesign -dv --verbose=2 "$app/Contents/MacOS/talos-ai" 2>&1
+            echo; echo "lipo app:"; lipo -archs "$app/Contents/MacOS/$exe" 2>&1
+            echo; echo "lipo talos-ai:"; lipo -archs "$app/Contents/MacOS/talos-ai" 2>&1
+            echo; echo "spctl app:"; spctl -a -vv -t install "$app" 2>&1
+            echo; echo "spctl dmg:"; spctl -a -vv -t open --context context:primary-signature "$DMG" 2>&1
+            echo; echo "stapler app:"; xcrun stapler validate "$app" 2>&1
+          } | tee "$out"
+          grep -q 'Authority=Developer ID Application' "$out"
+          grep -q 'flags=.*runtime' "$out"
+          if codesign -d --entitlements - "$app" 2>&1 | grep -q 'get-task-allow'; then
+            echo "::error::The app carries get-task-allow."; exit 1
+          fi
+          for bin in "$exe" talos-ai; do
+            case "$(lipo -archs "$app/Contents/MacOS/$bin")" in
+              *x86_64*arm64*|*arm64*x86_64*) ;;
+              *) echo "::error::$bin in the bundle is not universal."; exit 1 ;;
+            esac
+          done
+          test "$(grep -c 'source=Notarized Developer ID' "$out")" -ge 2
+          {
+            echo '```'
+            cat "$out"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/notes.md"
+          {
+            echo "Draft. Review before publishing (docs/RELEASE.md)."
+            echo
+            echo "- Version: $VERSION"
+            echo "- ChatGPT offered in this build: $CHATGPT"
+            echo "- Revoked licence ids in this build: $REVOKED_COUNT"
+            echo
+            # The CHANGELOG section for this version, when there is one.
+            awk -v v="$VERSION" '
+              /^## / { if (found) exit; if (index($0, "## " v) == 1) { found = 1; next } }
+              found { print }
+            ' CHANGELOG.md
+            echo
+            echo "Signature checks:"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/checks.txt"
+            echo '```'
+          } > "$notes"
+          gh release create "$TAG" --draft --verify-tag --title "Talos Labs $VERSION" --notes-file "$notes" "$DMG"

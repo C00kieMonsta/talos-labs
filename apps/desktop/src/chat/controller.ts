@@ -221,8 +221,12 @@ export function createChatController(deps: ControllerDeps): ChatController {
     if (plan === null) return { cards: [], related: [], pending: [] };
     const cards: CardSeed[] = [];
     const pending: ChatIntent[] = [];
+    const report = deps.report();
+    const passes = (id: RuleId) => report !== null && rulePasses(report, id);
     // Only the validated intents draw cards: a turn the model pointed nowhere attaches nothing (seamless chat pass).
     for (const intent of result.intents) {
+      // A details or explain card would name a passing rule by its problem, so none is drawn; the reply stands alone.
+      if ((intent.kind === "open_details" || intent.kind === "explain_rule") && intent.ruleId !== null && passes(intent.ruleId)) continue;
       if (PENDING_KINDS.includes(intent.kind)) {
         if (stillAllowed(intent, allowed)) pending.push(intent);
         continue;
@@ -234,8 +238,6 @@ export function createChatController(deps: ControllerDeps): ChatController {
     cards.sort((a, b) => Number(b.recipe !== undefined) - Number(a.recipe !== undefined) || Number(MAC_CHANGING.includes(b.card.kind)) - Number(MAC_CHANGING.includes(a.card.kind)));
     // A pending answer lands its own card for the rule, so a related row for it would repeat.
     const named = new Set([...cards.flatMap((c) => c.card.ruleIds), ...pending.flatMap((p) => (p.ruleId === null ? [] : [p.ruleId]))]);
-    const report = deps.report();
-    const passes = (id: RuleId) => report !== null && rulePasses(report, id);
     const related: CardSeed[] = [];
     for (const intent of cardsFromRelated(result.relatedRuleIds, allowed)) {
       if (intent.ruleId === null || named.has(intent.ruleId) || passes(intent.ruleId)) continue;
@@ -497,6 +499,14 @@ export function createChatController(deps: ControllerDeps): ChatController {
     else if (bridge.plan?.later.includes(ruleId) === true) reminded(null, [ruleId], when);
   };
 
+  /** A typed reminder that named nothing: the one open card's rule when exactly one idle card can take it, else one line asking which. */
+  const remindOpen = (when: RemindWhen) => {
+    const open = getState().messages.filter((m): m is Card => m.kind === "card" && m.state === "idle" && m.card.kind !== "result" && m.card.ruleIds.some(remindable));
+    const first = open.length === 1 ? open[0]!.card.ruleIds.find(remindable) : undefined;
+    if (first !== undefined) remindRule(first, when);
+    else lines(CHAT.remindWhich);
+  };
+
   /** Answered from the plan's points, zero calls: what leaving it costs, and the third line for a critical rule (2h); the why is the card's. */
   const whatIf = (ruleId: RuleId) => {
     const report = deps.report();
@@ -655,7 +665,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
         whatChecked();
         return;
       case "remind":
-        remindRule(match.ruleId, match.when);
+        if (match.ruleId !== null) remindRule(match.ruleId, match.when);
+        else remindOpen(match.when);
         return;
       case "what_if":
         whatIf(match.ruleId);
@@ -899,7 +910,10 @@ export function createChatController(deps: ControllerDeps): ChatController {
         const target = newestCard(state, declined) ?? newestCard(state, (c) => c.card.ruleIds.some(remindable));
         echo(id);
         const first = target?.card.ruleIds[0];
-        if (first !== undefined) remindRule(first, id === "remind_tomorrow" ? "tomorrow" : "sunday");
+        const when = id === "remind_tomorrow" ? "tomorrow" : "sunday";
+        // No card to stand for: the same zero-call answer as the typed form.
+        if (first !== undefined) remindRule(first, when);
+        else remindOpen(when);
         return true;
       }
       case "what_if": {

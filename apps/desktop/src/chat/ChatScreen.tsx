@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RuleId } from "@talos/core";
 import { useApp } from "../app/context";
 import { CHAT } from "../guided/copy";
-import type { ChatBridge, GuidedPhase } from "../guided/state";
 import { ChatFoot } from "./ChatFoot";
 import { ChatMark } from "./ChatMark";
 import { ChatStatus } from "./ChatStatus";
@@ -12,7 +11,6 @@ import type { ChatHandlers } from "./handlers";
 import { useStickToBottom } from "./scroll";
 import { useWatchController } from "../watch/watch-controller";
 import type { ChatMessage, ChipId } from "./state";
-import { useChat } from "./useChat";
 import type { UseChat } from "./useChat";
 
 /** The newest headline the person can be sent to: the live card first, else the newest card or app headline. */
@@ -43,6 +41,8 @@ export function ChatScreen({ chat, onScrollToRow }: ChatScreenProps) {
   const provider = watchState?.ai.provider ?? watchState?.judge?.provider ?? null;
   const modelLines = provider !== null;
   const { state, controller } = chat;
+  // The chat outlives the home, so the cards already there when the person comes back skip the arrival fade.
+  const [mountedState] = useState(chat.state);
   const logRef = useRef<HTMLDivElement | null>(null);
   const { pill, scrollToBottom } = useStickToBottom(logRef, state.messages.length, chat.forced, { reducedMotion: chat.reducedMotion, streaming: state.stream.kind === "streaming" });
   const headlines = useRef(new Map<string, HTMLHeadingElement>());
@@ -151,7 +151,7 @@ export function ChatScreen({ chat, onScrollToRow }: ChatScreenProps) {
           <ChatMark size={16} />
           {CHAT.askTalos}
         </div>
-        <ChatTranscript messages={state.messages} handlers={handlers} extras={chat.extras} logRef={logRef} headlineRef={headlineRef} restored={chat.restored} modelLines={modelLines} />
+        <ChatTranscript messages={state.messages} handlers={handlers} extras={chat.extras} logRef={logRef} headlineRef={headlineRef} restored={chat.restored || state === mountedState} modelLines={modelLines} />
         <ChatFoot
           chips={chat.chips}
           onChip={handlers.chip}
@@ -176,10 +176,4 @@ export function ChatScreen({ chat, onScrollToRow }: ChatScreenProps) {
       <ChatStatus text={state.announce.text} seq={state.announce.seq} />
     </ChatStreamContext.Provider>
   );
-}
-
-/** The home's chat until the layout stage calls useChat itself: the hook over the bridge and the phase, then the pane. */
-export function HomeChat({ bridge, phase, onScrollToRow }: { bridge: ChatBridge; phase: GuidedPhase; onScrollToRow?: (ruleId: RuleId) => void }) {
-  const chat = useChat(bridge, phase.kind);
-  return <ChatScreen chat={chat} onScrollToRow={onScrollToRow} />;
 }

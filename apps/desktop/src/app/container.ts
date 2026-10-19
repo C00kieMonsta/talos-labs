@@ -5,7 +5,7 @@ import type { Adapters } from "../adapters";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "../settings";
 import { bootDemo } from "./demo-boot";
 
-export const APP_VERSION = "0.1.0";
+export { APP_VERSION } from "./version";
 
 function storage(): Storage | null {
   try {

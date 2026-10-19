@@ -495,8 +495,8 @@ describe("chat lines copy", () => {
   const NEVER = /\b(safe|secure|protected|clean|fine)\b/i;
 
   it("every new sentence reads under 1.6 syllables per word, with no banned word, no never-word, no em-dash and no exclamation mark", () => {
-    const perString = [...CHAT.lines.ready, ...CHAT.lines.diagnosing, CHAT.lines.result.replace("{n}", "8").replace("{headline}", "your disk is not locked"), CHAT.lines.resultCalm.replace("{n}", "8"), CHAT.lines.resultNone, CHAT.lines.tick, CHAT.lines.working, CHAT.lines.done.replace("{n}", "3"), CHAT.lines.ticked, CHAT.lines.tickedAlready, CHAT.lines.nextInPanel, CHAT.listEmpty, CHAT.showInList, CHAT.lookLead.replace("{time}", "13:58"), CHAT.lookLink, CHAT.waitForResult, CHAT.placeholderNoAi, CHAT.noAi, CHAT.connectLine, CHAT.connectLink, CHAT.leavesMac];
-    expect(perString.length).toBe(23);
+    const perString = [...CHAT.lines.ready, ...CHAT.lines.diagnosing, CHAT.lines.result.replace("{n}", "8").replace("{headline}", "your disk is not locked"), CHAT.lines.resultCalm.replace("{n}", "8"), CHAT.lines.resultNone, CHAT.lines.tick, CHAT.lines.working, CHAT.lines.done.replace("{n}", "3"), CHAT.lines.ticked, CHAT.lines.tickedAlready, CHAT.lines.nextInPanel, CHAT.listEmpty, CHAT.showInList, CHAT.lookLead.replace("{time}", "13:58"), CHAT.lookLink, CHAT.waitForResult, CHAT.placeholderNoAi, CHAT.noAi, CHAT.connectLine, CHAT.connectLink, CHAT.leavesMac, CHAT.remindWhich];
+    expect(perString.length).toBe(24);
     for (const text of perString) {
       expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
       expect(text, text).not.toMatch(BANNED_PATTERN);

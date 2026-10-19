@@ -698,6 +698,8 @@ export const CHAT = {
   guard: "I can't read file paths or instructions. Say it in words.",
   /** A typed turn or "Why?" while an explanation is being written: the turn waits, no way out but Stop. */
   busyExplain: "One moment. I'm still writing something else.",
+  /** A typed "remind me on Sunday" that names nothing, with no single open card to take it. */
+  remindWhich: "Which one? Say its name and when, and I'll bring it back.",
   /** A typed "later" with no card on screen to put off. */
   laterNoCard: "Nothing is open to put off.",
   couldNotUse: "I couldn't use that answer. Try asking another way.",

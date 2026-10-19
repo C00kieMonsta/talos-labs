@@ -6,7 +6,7 @@ import type { ActivityEvent } from "@talos/core";
 import { DEV_MACHINE } from "@talos/core";
 import { AppContext } from "../app/context";
 import { fakeAdapters, fakeBatchPlan, fakeContextValue } from "../app/testing";
-import { ACTIVITY, BATCH, CHAT, EXPLAIN, FISHY, FIX, PERMISSION, QUESTION, RECIPE, SHOW, WATCH } from "../guided/copy";
+import { ACTIVITY, BATCH, CHAT, END, EXPLAIN, FISHY, FIX, PERMISSION, QUESTION, RECIPE, SHOW, WATCH } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
 import type { BriefState, FixingState } from "../scan/machine";
 import { EMPTY_BRIEF } from "../scan/machine";
@@ -314,5 +314,17 @@ describe("ChatCard: the link form and the look card", () => {
     expect(a.container.querySelector(".chat-headline")?.textContent).toContain("Act now:");
     expect(a.container.querySelector(".button-primary")?.textContent).toBe(WATCH.seeWhatToDo);
     expect(a.container.querySelector(".guided-link")?.textContent).toBe(FISHY.noticed.link);
+  });
+
+  it("a details card for a rule that passes now draws the done line instead of the problem's why", () => {
+    const passing = REPORT.results.find((r) => r.status === "pass")!.ruleId;
+    const failing = REPORT.findings[0]!.ruleId;
+    const details = (ruleId: typeof passing) => card({ card: { kind: "details", ruleId, ruleIds: [ruleId], severity: null }, step: null, item: null }, false);
+    const fine = mount(details(passing));
+    expect(fine.container.querySelector(".chat-card-body")?.textContent).toBe(CHAT.staleDone);
+    expect(fine.container.querySelector(".button-primary")?.textContent).toBe(END.details);
+    cleanup();
+    const open = mount(details(failing));
+    expect(open.container.querySelector(".chat-card-body")?.textContent).toBe(guidedFor(failing).why);
   });
 });

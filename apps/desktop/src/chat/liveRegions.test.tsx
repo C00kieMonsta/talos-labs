@@ -4,12 +4,12 @@ import { createElement } from "react";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { DEV_MACHINE } from "@talos/core";
 import { AppContext } from "../app/context";
+import { HOME } from "../app/router";
 import type { AppContextValue } from "../app/context";
 import { fakeAdapters, fakeContextValue } from "../app/testing";
 import { CHAT } from "../guided/copy";
 import { DEFAULT_SETTINGS } from "../settings";
-import { HomeChat } from "./ChatScreen";
-import { REPORT, fakeBridge, planFor, scriptedExplainer } from "./testing";
+import { REPORT, fakeBridge, planFor, renderChat, scriptedExplainer } from "./testing";
 import type { ScriptedChat } from "./testing";
 import { EMPTY_BRIEF } from "../scan/machine";
 
@@ -29,8 +29,8 @@ function mount(script: ScriptedChat) {
     scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF },
     settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } },
   });
-  const value: AppContextValue = { ...base, ai: { ...base.ai, availability: "available" } };
-  const view = render(createElement(AppContext.Provider, { value }, createElement(HomeChat, { bridge, phase: { kind: "chat", plan, diff: null, active: null, walking: false, reminders: [] } })));
+  const value: AppContextValue = { ...base, router: { ...base.router, route: HOME }, ai: { ...base.ai, availability: "available" } };
+  const view = render(createElement(AppContext.Provider, { value }, renderChat(bridge, { kind: "chat", plan, diff: null, active: null, walking: false, reminders: [] })));
   return { ...view, explainer };
 }
 

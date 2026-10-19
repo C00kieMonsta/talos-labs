@@ -1,8 +1,12 @@
 import type { Allowed, ChatCall, ChatResult, DailyReading, ExplainOptions, ExplainerFailure, ExplainerPort, ExplainerProfile, ExplainerResult, GuidedMemory, GuidedPlan, GuidedStep, RuleId, ScanReport, SignalId, WatchItem } from "@talos/core";
 import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, buildAllowed, buildGuidedPlan, evaluate, freeFixRuleIds } from "@talos/core";
+import { createElement } from "react";
+import type { ReactElement } from "react";
 import { vi } from "vitest";
 import { noExplainer } from "../app/testing";
-import type { ChatBridge, ChatSettled } from "../guided/state";
+import type { ChatBridge, ChatSettled, GuidedPhase } from "../guided/state";
+import { ChatScreen } from "./ChatScreen";
+import { useChat } from "./useChat";
 import type { ChatAction, ChatState } from "./state";
 import { initialChatState, reduce } from "./state";
 import { createChatStore } from "./store";
@@ -173,4 +177,15 @@ export function fakeBridge(plan: GuidedPlan, overrides: Partial<ChatBridge> = {}
   const bridge = make();
   control.rebuild = make;
   return { bridge, control };
+}
+
+/** The hook over the bridge and the phase, then the pane: the chat as the home draws it, without the panel. */
+function ChatOnly({ bridge, phase }: { bridge: ChatBridge; phase: GuidedPhase }): ReactElement {
+  const chat = useChat(bridge, phase.kind);
+  return createElement(ChatScreen, { chat });
+}
+
+/** The element a test renders under its own providers. */
+export function renderChat(bridge: ChatBridge, phase: GuidedPhase): ReactElement {
+  return createElement(ChatOnly, { bridge, phase });
 }

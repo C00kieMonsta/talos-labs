@@ -34,7 +34,7 @@ import { severityOf, watchCard } from "./cards";
 import { resultSeed } from "../checkup/rows";
 import { paneFor, ruleIdsOf } from "../guided/plan";
 import type { ExplainerProvider, ExplainerSettings } from "../settings";
-import type { ChatMessage, ChatState } from "./state";
+import type { ChatMessage, ChatState, WatchCardRating } from "./state";
 import { initialChatState, reduce } from "./state";
 
 /** The still-waiting line after this long with no partial. */
@@ -57,13 +57,13 @@ interface OpenRound {
   timer: ReturnType<typeof setTimeout> | null;
 }
 
-/** The state line of a rated round and the watch card for an act (DESIGN-AGENT 2b); null card otherwise. */
-export function roundRating(watch: WatchState | null): { line: string; item: WatchState["items"][number] | null } {
+/** The state line of a rated round and the watch card it lands (DESIGN-AGENT 2b): the act card, the look card, or none when calm. */
+export function roundRating(watch: WatchState | null): { line: string; item: WatchState["items"][number] | null; rating: WatchCardRating | null } {
   const rating = watch?.rating ?? "calm";
   const items = watch?.items ?? [];
-  if (rating === "act_now") return { line: ACTIVITY.investigate.act, item: items[0] ?? null };
-  if (rating === "keep_an_eye") return { line: items.length <= 1 ? ACTIVITY.investigate.lookOne : ACTIVITY.investigate.look.replace("{n}", String(items.length)), item: null };
-  return { line: ACTIVITY.investigate.calm, item: null };
+  if (rating === "act_now") return { line: ACTIVITY.investigate.act, item: items[0] ?? null, rating: "act" };
+  if (rating === "keep_an_eye") return { line: items.length <= 1 ? ACTIVITY.investigate.lookOne : ACTIVITY.investigate.look.replace("{n}", String(items.length)), item: items[0] ?? null, rating: "look" };
+  return { line: ACTIVITY.investigate.calm, item: null, rating: null };
 }
 
 const STATE_FAILURES: readonly ExplainerFailure[] = ["needs_sign_in", "limit_reached", "provider_unavailable"];
@@ -173,12 +173,24 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
   stateRef.current = state;
   const live = useRef({ bridge, settings, scan, ai, gate, router, guidedMemory, watch, fishy, connect, adapters });
   live.current = { bridge, settings, scan, ai, gate, router, guidedMemory, watch, fishy, connect, adapters };
+  // The chat lives across routes (ChatLive.tsx); what lands a card or moves the walk waits for the home.
+  const onHome = router.route.name === "home";
   // The bridge object is rebuilt per phase, so the controller reads the live one on every call.
   const liveBridge = useMemo(() => new Proxy({} as ChatBridge, { get: (_, key) => Reflect.get(live.current.bridge, key) }), []);
   const abort = useRef<AbortController | null>(null);
   const partial = useRef<{ turnId: string; text: string; timer: ReturnType<typeof setTimeout> | null; lastAt: number }>({ turnId: "", text: "", timer: null, lastAt: 0 });
   const pendingCheck = useRef<{ cardId: string; timer: ReturnType<typeof setTimeout>; sawChecking: boolean } | null>(null);
   const walkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A walk tick that fell while the person was away runs once they are back on the home.
+  const walkPending = useRef(false);
+  const walkTick = useCallback(() => {
+    walkTimer.current = null;
+    if (live.current.router.route.name !== "home") {
+      walkPending.current = true;
+      return;
+    }
+    if (controllerRef.current?.walkNext() === true) setPromoted((n) => n + 1);
+  }, []);
   // The rounds on screen and unrated, by id; a watch:activity payload for any other round is dropped (DESIGN-AGENT section 5).
   const rounds = useRef(new Map<string, OpenRound>());
   const noticed = useRef<string | null>(null);
@@ -230,9 +242,10 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
       if (round.timer !== null) clearTimeout(round.timer);
       rounds.current.delete(roundId);
       const w = live.current.watch.state;
-      const { line, item } = roundRating(w);
+      const { line, item, rating } = roundRating(w);
       if (item !== null) noticed.current = `${item.signalId}:${item.changedAt ?? ""}`;
-      const card = item === null ? null : { ...watchCard(item), noticedAt: item.changedAt ?? w?.lastCheckAt ?? null };
+      // A look round lands the look card, as the notification tap does.
+      const card = item === null ? null : { ...watchCard(item), noticedAt: item.changedAt ?? w?.lastCheckAt ?? null, ...(rating === "look" ? { rating: "look" as const } : {}) };
       dispatch({ type: "round_rated", at: Date.now(), roundId, line, card });
     },
     [],
@@ -277,10 +290,7 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
     dispatch({ type: "walk_filter_set", filter: ids });
     bridge.setWalking(true);
     // The state lags the dispatch; the tick reads the filter once it has landed.
-    walkTimer.current = setTimeout(() => {
-      walkTimer.current = null;
-      if (controllerRef.current?.walkNext() === true) setPromoted((n) => n + 1);
-    }, autoAdvanceMs(motionOff()));
+    walkTimer.current = setTimeout(walkTick, autoAdvanceMs(motionOff()));
     // Read once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -359,10 +369,7 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
       },
       scheduleWalk: () => {
         if (walkTimer.current !== null) clearTimeout(walkTimer.current);
-        walkTimer.current = setTimeout(() => {
-          walkTimer.current = null;
-          if (controllerRef.current?.walkNext() === true) setPromoted((n) => n + 1);
-        }, autoAdvanceMs(motionOff()));
+        walkTimer.current = setTimeout(walkTick, autoAdvanceMs(motionOff()));
       },
       pacer: () => {
         const view = pacerRef.current;
@@ -419,13 +426,40 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
       },
       scrollToRow: (ruleId) => hooksRef.current.scrollToRow?.(ruleId),
     });
-  }, [allowed, setRow, liveBridge, watchActiveNow, loadScope]);
+  }, [allowed, setRow, liveBridge, watchActiveNow, loadScope, walkTick]);
   const controllerRef = useRef<ChatController | null>(null);
   controllerRef.current = controller;
+  // Back on the home: a walk tick that fell meanwhile runs now.
+  useEffect(() => {
+    if (!onHome || !walkPending.current) return;
+    walkPending.current = false;
+    if (controllerRef.current?.walkNext() === true) setPromoted((n) => n + 1);
+  }, [onHome]);
 
   // The opening, once per report; a restored transcript was opened before the detour; a relaunch for Full Disk Access appends the first undone step's card.
   const openedFor = useRef<string | null>(restored === null ? null : (bridge.plan?.reportId ?? null));
   const plan = bridge.plan;
+  // Another provider chosen while the chat lives on (Settings, Connect): the turn stops, the transcript starts over and the opening lands again.
+  const providerNow = settings.explainer.provider;
+  const providerSeen = useRef(providerNow);
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  useEffect(() => {
+    if (providerSeen.current === providerNow) return;
+    providerSeen.current = providerNow;
+    abort.current?.abort();
+    clearRounds();
+    setExtras({});
+    // A walk belongs to the old transcript: its timer and the bridge's flag go with it.
+    if (walkTimer.current !== null) clearTimeout(walkTimer.current);
+    walkTimer.current = null;
+    walkPending.current = false;
+    if (stateRef.current.walking) live.current.bridge.setWalking(false);
+    openedFor.current = null;
+    dispatch({ type: "provider_changed", provider: providerNow });
+    const linePhase = chipPhaseOf(phaseRef.current);
+    if (linePhase !== null) dispatch({ type: "phase_opened", at: Date.now(), phase: linePhase });
+  }, [providerNow, clearRounds]);
   useEffect(() => {
     if (plan === null || openedFor.current === plan.reportId) return;
     // A later report on the same mount: the resident chat process starts over with the transcript.
@@ -627,7 +661,8 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
       clearRounds();
     }
     rateSettled();
-    if (!openingLanded || watchState === null || watchState.rating !== "act_now" || !watchState.licensed || live.current.router.route.name === "fishy") return;
+    // The act-now exchange lands on the home only; the effect runs again on the way back.
+    if (!onHome || !openingLanded || watchState === null || watchState.rating !== "act_now" || !watchState.licensed) return;
     const item = watchState.items[0];
     if (item === undefined) return;
     const key = `${item.signalId}:${item.changedAt ?? ""}`;
@@ -635,20 +670,20 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
     noticed.current = key;
     dispatch({ type: "watch_noticed", at: Date.now(), item, changedAt: item.changedAt ?? watchState.lastCheckAt, rating: "act" });
     setForced((f) => f + 1);
-  }, [watchState, openingLanded, setRow, rateSettled, clearRounds]);
+  }, [watchState, openingLanded, onHome, setRow, rateSettled, clearRounds]);
 
   // CHAT LINES region: a notification tap (watch:open { screen: "watch" }) lands the top item's look card once per tap; an act item keeps the act form.
   // The bump may precede the mount (the tap from Settings), so the consumed count lives beside the counter, not in a ref.
   const watchCardSeq = useWatchCardSeq();
   useEffect(() => {
-    if (!openingLanded || !consumeWatchCard(watchCardSeq)) return;
+    if (!onHome || !openingLanded || !consumeWatchCard(watchCardSeq)) return;
     const w = live.current.watch.state;
     const item = w?.items[0];
     if (w === null || w === undefined || item === undefined || !w.licensed) return;
     noticed.current = `${item.signalId}:${item.changedAt ?? ""}`;
     dispatch({ type: "watch_noticed", at: Date.now(), item, changedAt: item.changedAt ?? w.lastCheckAt, rating: w.rating === "act_now" ? "act" : "look" });
     setForced((f) => f + 1);
-  }, [watchCardSeq, openingLanded]);
+  }, [watchCardSeq, openingLanded, onHome]);
 
   // Back from the fishy flow: the recover line when the flow ran.
   const ranAt = watch.memory.fishyRanAt;
@@ -662,14 +697,14 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
   const seenDraft = useRef<number | null>(null);
   const hasPlan = plan !== null;
   useEffect(() => {
-    if (draft === null || !hasPlan || seenDraft.current === draft.seq) return;
+    if (draft === null || !hasPlan || !onHome || seenDraft.current === draft.seq) return;
     seenDraft.current = draft.seq;
     consume(draft.seq);
     const top = live.current.watch.state?.items[0] ?? null;
     const autoSend = top !== null && draft.text === askWhyQuestion(FISHY.noticed.headline[top.kind]);
     // A refused send (a disclosure or a turn running) falls back to the field so the question is not lost.
     if (!autoSend || !controller.send(draft.text)) dispatch({ type: "draft_received", text: draft.text, autoSend });
-  }, [draft, hasPlan, controller, consume]);
+  }, [draft, hasPlan, onHome, controller, consume]);
 
   // The provider's state lands in the composer's line; the chat itself stays.
   const availability = ai.availability;
@@ -689,7 +724,7 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
     return () => clearTimeout(timer);
   }, [limited, ai.until, probe]);
 
-  // Leaving the screen: a turn in flight becomes the stopped person turn and a walk ends, so the restored transcript waits on nothing.
+  // The App unmounts (or an error boundary drops the chat): a turn in flight becomes the stopped person turn and a walk ends, so the restored transcript waits on nothing.
   // StrictMode's simulated unmount re-runs the effect in the same tick, so the work waits one microtask and skips when the hook is still mounted.
   const mounted = useRef(false);
   useEffect(() => {

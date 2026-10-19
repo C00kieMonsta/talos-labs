@@ -305,6 +305,65 @@ describe("App", () => {
     expect(document.activeElement?.textContent).toBe("Ask Talos");
   });
 
+  /* CHAT region (C1): the chat lives above the routes, so a turn in flight outlives a visit to Settings. */
+  it("a chat turn streams on while Settings is open, and the whole reply is there on return with no stopped line", async () => {
+    const scripted = scriptedExplainer({ hold: true, result: { ok: true, value: { reply: "The disk matters while you are away.", relatedRuleIds: [], outsideScope: false, intents: [], locked: [] } } });
+    vi.mocked(adapters.createExplainer).mockResolvedValue(scripted.port);
+    await boot();
+    await waitFor(() => expect(document.querySelector(".guided-shell .guided-chat")).toBeTruthy(), { timeout: 4000 });
+    await waitFor(() => expect(document.querySelector(".panel[data-view='result']")).toBeTruthy(), { timeout: 5000 });
+    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Why does the disk matter?" } });
+    fireEvent.submit(document.querySelector(".chat-composer form, form.chat-composer") as HTMLFormElement);
+    await waitFor(() => expect(scripted.calls).toHaveLength(1));
+    await openSettings();
+    await act(async () => {
+      scripted.settle();
+      await Promise.resolve();
+    });
+    fireEvent.click(document.querySelector("header.title-strip button.toolbar-back") as HTMLButtonElement);
+    await waitFor(() => expect(document.querySelector(".guided-shell .guided-chat")).toBeTruthy());
+    await waitFor(() => expect(document.querySelector(".guided-chat")?.textContent).toContain("The disk matters while you are away."));
+    expect(document.querySelector(".chat-person-meta")).toBeNull();
+    expect(scripted.calls).toHaveLength(1);
+  });
+
+  /* AI presence region (C7): the readings and the resident chat process go with the connection. */
+  it("Settings Disconnect clears the readings once and ends the provider's chat process", async () => {
+    providerFlags.provider = "chatgpt";
+    const off = vi.fn(async () => undefined);
+    const scripted = scriptedExplainer();
+    vi.mocked(adapters.createExplainer).mockResolvedValue({ ...scripted.port, off });
+    vi.mocked(adapters.briefs.clear).mockClear();
+    await boot();
+    await openSettings();
+    const disconnect = await waitFor(() => screen.getByRole("button", { name: "Disconnect" }));
+    off.mockClear();
+    fireEvent.click(disconnect);
+    await waitFor(() => expect(adapters.briefs.clear).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(off).toHaveBeenCalledTimes(1));
+  });
+
+  it("turning the AI switch off clears the readings once and ends the chat process; so does choosing another provider", async () => {
+    const off = vi.fn(async () => undefined);
+    const scripted = scriptedExplainer();
+    vi.mocked(adapters.createExplainer).mockResolvedValue({ ...scripted.port, off });
+    vi.mocked(adapters.briefs.clear).mockClear();
+    await boot();
+    await openSettings();
+    off.mockClear();
+    fireEvent.click(screen.getByRole("radio", { name: "ChatGPT" }));
+    await waitFor(() => expect(adapters.briefs.clear).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(off).toHaveBeenCalledTimes(1));
+    vi.mocked(adapters.briefs.clear).mockClear();
+    off.mockClear();
+    fireEvent.click(screen.getByRole("switch", { name: "Explain things with my AI" }));
+    await waitFor(() => expect(adapters.briefs.clear).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(off).toHaveBeenCalledTimes(1));
+    await act(async () => undefined);
+    expect(adapters.briefs.clear).toHaveBeenCalledTimes(1);
+    expect(off).toHaveBeenCalledTimes(1);
+  });
+
   it("focuses the card on Back, but the heading when the list is reached afresh from the Overview", async () => {
     await boot();
     await openOverview();

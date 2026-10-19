@@ -13,6 +13,7 @@ import { ExplainPanel } from "../guided/ExplainPanel";
 import { GuidedList } from "../guided/GuidedList";
 import { CHAT, FIX, RECIPE, SHOW, failureCopy } from "../guided/copy";
 import { findingFor, guidedFor, paneFor } from "../guided/plan";
+import { rulePasses } from "../scan/machine";
 import { stepLineFor, useBrief } from "../scan/useBrief";
 import { ChatActivity } from "./ChatActivity";
 import { ChatWriteUp } from "./ChatWriteUp";
@@ -71,7 +72,9 @@ export function ChatCard({ message, handlers, extraRows, headlineRef, panelRows 
   const batchPassword = report === null || batchIds.some((id) => findingFor(report, id)?.fix.apply.kind !== "in_app") || batchIds.some((id) => { const f = findingFor(report, id); return f?.fix.apply.kind === "in_app" && f.fix.apply.needsPassword; });
   const needsPassword = card.kind === "batch" ? batchPassword : finding?.fix.apply.kind === "in_app" ? finding.fix.apply.needsPassword : true;
   const noticedTime = message.noticedAt === null ? null : formatTime(message.noticedAt);
-  const content = cardContent({ card, step, item: message.item, noticedAt: message.noticedAt, ...(message.recipe === null ? {} : { recipe: message.recipe }), ...(message.rating === undefined ? {} : { rating: message.rating }) }, { needsPassword, noticedTime });
+  // A details card for a rule that passes now never says a problem exists.
+  const passing = card.kind === "details" && card.ruleId !== null && report !== null && rulePasses(report, card.ruleId);
+  const content = cardContent({ card, step, item: message.item, noticedAt: message.noticedAt, ...(message.recipe === null ? {} : { recipe: message.recipe }), ...(message.rating === undefined ? {} : { rating: message.rating }) }, { needsPassword, noticedTime, passing });
   const fixing = scan.scan.kind === "ready" ? scan.scan.fixing : null;
   const runs = card.kind === "fix" || card.kind === "batch";
   const working = state === "working";

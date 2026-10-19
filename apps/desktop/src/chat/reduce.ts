@@ -634,6 +634,9 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
       return announce(state, CHAT.left.replace("{n}", String(action.left)));
     case "explain_state":
       return announce(state, action.text);
+    case "provider_changed":
+      // The old provider's turns go; the counters and the composer's line stay, a busy composer is ready again.
+      return { ...state, messages: [], stream: { kind: "idle" }, composer: state.composer.kind === "busy" ? { kind: "ready" } : state.composer, live: null, working: null, walking: false, provider: action.provider, walkFilter: null, unlockOpen: false };
     case "walk_ended":
       return { ...state, walking: false, walkFilter: null };
     case "card_copied":

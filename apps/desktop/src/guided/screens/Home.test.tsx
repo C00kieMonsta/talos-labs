@@ -27,6 +27,8 @@ vi.mock("../../chat/ChatScreen", () => ({
     createElement("div", { className: "guided-chat" }, createElement("button", { type: "button", className: "fake-show", onClick: () => onScrollToRow?.("TL-MAC-001") }, "Show me in the list"), createElement("div", { role: "status" })),
 }));
 vi.mock("../../chat/useChat", () => ({ useChat: () => flags.chat }));
+// The home reads the chat that lives above the routes (chat/ChatLive.tsx).
+vi.mock("../../chat/ChatLive", () => ({ useChatLive: () => ({ chat: flags.chat, setScrollToRow: () => undefined }) }));
 vi.mock("../../scan/useScanPacer", () => ({ useScanPacer: () => flags.pacer }));
 
 /** jsdom has no IntersectionObserver: a stub the test drives by hand. */

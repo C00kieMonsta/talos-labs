@@ -17,10 +17,15 @@ describe("grammarMatch", () => {
     expect(grammarMatch("tomorrow, ask me about the disk", CONTEXT)).toEqual({ kind: "remind", ruleId: "TL-MAC-001", when: "tomorrow" });
     expect(grammarMatch("bring this up on Sunday", CONTEXT)).toEqual({ kind: "remind", ruleId: "TL-MAC-002", when: "sunday" });
     expect(grammarMatch("ask me again tomorrow.", CONTEXT)).toEqual({ kind: "remind", ruleId: "TL-MAC-002", when: "tomorrow" });
-    expect(grammarMatch("ask me tomorrow", { ...CONTEXT, newestRuleId: null })).toBeNull();
+    // A bare form with no card to stand for stays here with no rule: the controller asks which (C4).
+    expect(grammarMatch("ask me tomorrow", { ...CONTEXT, newestRuleId: null })).toEqual({ kind: "remind", ruleId: null, when: "tomorrow" });
+    expect(grammarMatch("remind me on Sunday", { ...CONTEXT, newestRuleId: null })).toEqual({ kind: "remind", ruleId: null, when: "sunday" });
+    expect(grammarMatch("remind me about it on Sunday", { ...CONTEXT, newestRuleId: null })).toEqual({ kind: "remind", ruleId: null, when: "sunday" });
+    // A phrase that names something no reminder can take still goes to the model.
+    expect(grammarMatch("remind me about my cat on sunday", CONTEXT)).toBeNull();
     expect(grammarMatch("remind me about the firewall tomorrow", { ...CONTEXT, undone: ids(["TL-MAC-001"]) })).toBeNull();
     // The newest card's rule is only a target while a reminder may still name it.
-    expect(grammarMatch("ask me tomorrow", { ...CONTEXT, newestRuleId: "TL-MAC-026" })).toBeNull();
+    expect(grammarMatch("ask me tomorrow", { ...CONTEXT, newestRuleId: "TL-MAC-026" })).toEqual({ kind: "remind", ruleId: null, when: "tomorrow" });
     expect(grammarMatch("remind me tomorrow about it", CONTEXT)).toEqual({ kind: "remind", ruleId: "TL-MAC-002", when: "tomorrow" });
     expect(grammarMatch("ask me tomorrow about this", CONTEXT)).toEqual({ kind: "remind", ruleId: "TL-MAC-002", when: "tomorrow" });
   });

@@ -206,6 +206,8 @@ The first draft put the plan reading under the grade line on the score card. Dro
 
 **As built (2026-10-19), expert half.** `SuggestedOrderBody` (`Overview.tsx`) draws the reason from `priority.reasons` under every ranked row: Start with, Then, and a row in points order if a reason names it. A row with no reason draws no line. The Start with group (at most three, after the left-alone filter) and the filtering are unchanged. The Findings aside uses the same body, so its rows carry the reasons too; the rank badges in `FindingCard.tsx` needed no change. `survivingPriority` in `useScan.ts` belongs to the other session and is not in this pass, so the order is still dropped on every recheck. Under the new home the Overview is reached through the panel's Details link, and the order card stays behind its button.
 
+**Guided half (2026-10-19): designed, pending the chat pass.** The V1 pass (docs/TASKS.md row 46, item C10) puts `survivingPriority` in `scan/machine.ts`, wired through `useScan.recheck` and `useFix`: a recheck keeps the order and the reasons for every rule it did not touch, and drops a rule that left the report or whose `requires` holds the re-read section. Today `useScan.ts` still sets `order` and `priority` to null on every recheck. `screens/Overview.tsx` is not touched by this half; the watch side draws the surviving order there. Not in the tree when this note was written, so it is recorded as designed, not as built.
+
 ### Moment 6. The Explain disclosure shows what it already receives
 
 **Where.** `apps/desktop/src/guided/ExplainPanel.tsx` (guided), `apps/desktop/src/screens/FindingDetail.tsx` (expert), `BatchStep.tsx`.
@@ -230,6 +232,8 @@ On the expert finding screen, when `byRule[ruleId]` is already cached (the rule 
 
 **As built (2026-10-19), expert half.** `FindingAiCard` (`FindingDetail.tsx`) reads `byRule[ruleId]` through `explainCache`, whatever the slot's kind. With the text cached, the card's `available_idle` becomes `ready`: the text, no "Explain this for me". Without it the button stays, and no call starts on mount. Before this pass the card did this only while the slot was settled (`ready` or `failed`); while any other explanation was written or queued it showed the button and no text. The availability states (probing, the Apple and provider lines) still come first, as the v0.2 card has them, so a cached text is not shown under "model not ready" or a limit. Under the new home the cache is filled by the Explain panel on the chat's cards, and the finding is reached from the Overview's rows after Details, or from a chat card. The guided half (`whatCouldHappen` in `ExplainPanel.tsx`, the batch's others) belongs to the other session.
 
+**Guided half (2026-10-19): designed, pending the chat pass.** The V1 pass (row 46, item C11) draws `whatCouldHappen` as a second short paragraph under the why in `guided/ExplainPanel.tsx`, from the cached explanation only, so it costs no call; one short paragraph, never a wall (ledger row 30). The `urgency` enum stays off the guided panel. The batch's "others" links were already built. Not in the tree when this note was written, so it is recorded as designed, not as built.
+
 ### Moment 7. About you, partly out of Developer mode
 
 **Where.** `apps/desktop/src/screens/Settings.tsx` (today the form renders only under Developer mode, `Settings.tsx:173`) and `YourAiSection.tsx`.
@@ -247,6 +251,8 @@ Not a question on the path: the Welcome screen stays three taps to a report (DES
 **Task, schema, validator, cache, state machine.** None. This is a settings change. The plan reading's `planKey` includes the profile, so changing an answer re-asks on the next check-up and never serves a reading written for the old profile.
 
 **Fallback.** The Settings screen as built: the group is not rendered until a provider is connected or On this Mac is ready, and the defaults (`individual`, `false`, `true`) stand.
+
+**As built (before 2026-10-19).** About you is a closed disclosure inside Settings > Your AI (`AboutYouDisclosure` in `screens/Settings.tsx`, label `YOUR_AI.aboutYou`, 95bb2ce, Settings in six sections), with the profile summary on its row. It holds the whole `ProfileForm` (`components/ProfileForm.tsx`), the technical question included, which this section had kept in Developer mode, and it is drawn whatever the provider state. The Developer counter "4 requests this check-up." was retired with the simplification (section 11).
 
 ### Moment 8. The watch window's reason line (design only, waits for DESIGN-WATCH)
 
@@ -275,6 +281,8 @@ The line is `WatchVerdict.ratingReason` from the cycle's one-shot judge (DESIGN-
 **Fallback.** Row 3 as designed: the authored headline and why.
 
 **State machine.** `hidden` in calm and act now, or when the badge reads "Decided by the app itself"; `ready` in the look state when the cycle's verdict kept its `ratingReason`. No `writing` (the cycle runs in Rust; the window shows the last cycle's result).
+
+**As built (before 2026-10-19).** The window reads the judge's sentence (a9067b8; kept as the second of the four rows in 4fc3e19, DESIGN-SIMPLE P4). `currentJudge` in `watch/WatchWindow.tsx` draws it when the verdict is about the rating on screen, never while paused or checking, and never On this Mac's sentence on calm; otherwise the line is when it last checked or the top item's headline. Two differences from the design above: the sentence also shows on calm (from ChatGPT or Claude) and on act now, where the window's one button is "See what to do", which opens the fishy flow and runs no catalogue entry; and the provider badge is gone (6039050, ledger row 32). `height.ts` `judgeRow` sizes the window for it.
 
 ### Candidates evaluated and dropped
 

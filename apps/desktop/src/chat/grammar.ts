@@ -7,7 +7,8 @@ import { matchRules, namesNothing } from "./accept-grammar";
  */
 
 export type GrammarMatch =
-  | { readonly kind: "remind"; readonly ruleId: RuleId; readonly when: RemindWhen }
+  /** A null rule: the form named nothing and no card stands for one; the controller asks which, or takes the one open card. */
+  | { readonly kind: "remind"; readonly ruleId: RuleId | null; readonly when: RemindWhen }
   | { readonly kind: "what_if"; readonly ruleId: RuleId }
   | { readonly kind: "write_up" }
   | { readonly kind: "investigate"; readonly ruleId: RuleId | null }
@@ -94,7 +95,9 @@ export function grammarMatch(text: string, context: GrammarContext): GrammarMatc
     const phrase = a !== null ? (a[1] ?? a[3]) : b?.[2];
     const when = whenOf((a !== null ? a[2] : b?.[1]) ?? "");
     const ruleId = resolve(phrase, context.undone, context.newestRuleId);
-    return ruleId === null ? null : { kind: "remind", ruleId, when };
+    // A phrase that names something no reminder can take goes to the model; a bare form stays here.
+    if (ruleId === null && phrase !== undefined && !namesNothing(phrase)) return null;
+    return { kind: "remind", ruleId, when };
   }
   const whatIf = WHAT_IF.exec(trimmed);
   if (whatIf !== null) {

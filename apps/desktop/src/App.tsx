@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import type { AiAvailability, Capabilities, GuidedMemory, LicenseState, RuleId, ScanReport, WatchAi, WatchMemory, WatchNext, WatchOpenScreen } from "@talos/core";
 import { EMPTY_GUIDED_MEMORY, acceptRules, nextAction, unacceptRule } from "@talos/core";
 import { AppContext, useApp } from "./app/context";
@@ -18,6 +19,7 @@ import { useDailyBrief } from "./daily/useDailyBrief";
 import { ChatDraftContext, bumpWatchCard } from "./chat/draft";
 import type { ChatDraft, ChatDraftSlot } from "./chat/draft";
 import { chatProcessOff } from "./chat/useChat";
+import { ChatLiveProvider } from "./chat/ChatLive";
 import { AiConnectContext, CONNECT_POLL_MS, useConnect } from "./scan/ai-connect";
 import { useAiConnect } from "./scan/useAiConnect";
 import type { PermissionKind } from "./scan/useCapabilityPoll";
@@ -454,126 +456,91 @@ export default function App() {
   // The gear: once onboarded, outside a scan, never on Settings (DESIGN-SIMPLE section 1).
   const gear = settings.onboarded && !scanning && router.route.name !== "settings";
 
+  // CHAT region: one provider stack for every route, down to the live chat, so React keeps the chat mounted across route changes.
+  // The outer boundary catches the chat itself; a route change resets it after a failure.
+  const stack = (body: ReactNode) => (
+    <AiConnectContext.Provider value={connect}>
+    <AppContext.Provider value={value}>
+    <WatchControllerContext.Provider value={watch}>
+    <FishyContext.Provider value={fishy}>
+    <ChatDraftContext.Provider value={draftSlot}>
+    <ScreenErrorBoundary resetKey={`chat-live:${routeKey(router.route)}`} onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
+    <ChatLiveProvider guided={guided}>
+      <GradientDefs />
+      {body}
+    </ChatLiveProvider>
+    </ScreenErrorBoundary>
+    </ChatDraftContext.Provider>
+    </FishyContext.Provider>
+    </WatchControllerContext.Provider>
+    </AppContext.Provider>
+    </AiConnectContext.Provider>
+  );
+
   // The one home (DESIGN-SIMPLE section 1): the guided shell, bare of sidebar, with Cancel while the check runs and the gear otherwise.
   if (router.route.name === "home") {
-    return (
-      <AiConnectContext.Provider value={connect}>
-      <AppContext.Provider value={value}>
-      <WatchControllerContext.Provider value={watch}>
-      <FishyContext.Provider value={fishy}>
-      <ChatDraftContext.Provider value={draftSlot}>
-        <GradientDefs />
-        <GuidedShell home inactive={inactive} actions={scanning ? cancelActions : []} gear={gear}>
-          <ScreenErrorBoundary resetKey={`home:${guided.phase.kind}`} onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
-            <Home controller={guided} onStart={onStart} />
-          </ScreenErrorBoundary>
-        </GuidedShell>
-      </ChatDraftContext.Provider>
-      </FishyContext.Provider>
-      </WatchControllerContext.Provider>
-      </AppContext.Provider>
-      </AiConnectContext.Provider>
+    return stack(
+      <GuidedShell home inactive={inactive} actions={scanning ? cancelActions : []} gear={gear}>
+        <ScreenErrorBoundary resetKey={`home:${guided.phase.kind}`} onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
+          <Home controller={guided} onStart={onStart} />
+        </ScreenErrorBoundary>
+      </GuidedShell>,
     );
   }
 
   if (router.route.name === "connect") {
-    return (
-      <AiConnectContext.Provider value={connect}>
-      <AppContext.Provider value={value}>
-      <WatchControllerContext.Provider value={watch}>
-      <FishyContext.Provider value={fishy}>
-        <GradientDefs />
-        <GuidedShell inactive={inactive} gear={gear}>
-          <ScreenErrorBoundary resetKey="connect" onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
-            <ConnectScreen />
-          </ScreenErrorBoundary>
-        </GuidedShell>
-      </FishyContext.Provider>
-      </WatchControllerContext.Provider>
-      </AppContext.Provider>
-      </AiConnectContext.Provider>
+    return stack(
+      <GuidedShell inactive={inactive} gear={gear}>
+        <ScreenErrorBoundary resetKey="connect" onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
+          <ConnectScreen />
+        </ScreenErrorBoundary>
+      </GuidedShell>,
     );
   }
 
   if (router.route.name === "fishy") {
-    return (
-      <AiConnectContext.Provider value={connect}>
-      <AppContext.Provider value={value}>
-      <WatchControllerContext.Provider value={watch}>
-      <FishyContext.Provider value={fishy}>
-        <GradientDefs />
-        <GuidedShell inactive={inactive} gear={gear}>
-          <ScreenErrorBoundary resetKey="fishy" onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
-            <FishyFlow />
-          </ScreenErrorBoundary>
-        </GuidedShell>
-      </FishyContext.Provider>
-      </WatchControllerContext.Provider>
-      </AppContext.Provider>
-      </AiConnectContext.Provider>
+    return stack(
+      <GuidedShell inactive={inactive} gear={gear}>
+        <ScreenErrorBoundary resetKey="fishy" onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
+          <FishyFlow />
+        </ScreenErrorBoundary>
+      </GuidedShell>,
     );
   }
 
   // "What I watch": CoverageRoute draws its own shell and strip (DESIGN-THREATS-V2 section 4).
   if (router.route.name === "coverage") {
-    return (
-      <AiConnectContext.Provider value={connect}>
-      <AppContext.Provider value={value}>
-      <WatchControllerContext.Provider value={watch}>
-      <FishyContext.Provider value={fishy}>
-        <GradientDefs />
-        <ScreenErrorBoundary resetKey="coverage" onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
-          <CoverageRoute />
-        </ScreenErrorBoundary>
-      </FishyContext.Provider>
-      </WatchControllerContext.Provider>
-      </AppContext.Provider>
-      </AiConnectContext.Provider>
+    return stack(
+      <ScreenErrorBoundary resetKey="coverage" onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
+        <CoverageRoute />
+      </ScreenErrorBoundary>,
     );
   }
 
   // DAILY region: "Your week" draws its own shell and strip, as the coverage screen does (DESIGN-DAILY section 3).
   if (router.route.name === "week") {
-    return (
-      <AiConnectContext.Provider value={connect}>
-      <AppContext.Provider value={value}>
-      <WatchControllerContext.Provider value={watch}>
-      <FishyContext.Provider value={fishy}>
-        <GradientDefs />
-        <ScreenErrorBoundary resetKey="week" onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
-          <WeekRoute />
-        </ScreenErrorBoundary>
-      </FishyContext.Provider>
-      </WatchControllerContext.Provider>
-      </AppContext.Provider>
-      </AiConnectContext.Provider>
+    return stack(
+      <ScreenErrorBoundary resetKey="week" onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
+        <WeekRoute />
+      </ScreenErrorBoundary>,
     );
   }
 
-  return (
-    <AiConnectContext.Provider value={connect}>
-    <AppContext.Provider value={value}>
-    <WatchControllerContext.Provider value={watch}>
-    <FishyContext.Provider value={fishy}>
-      <GradientDefs />
-      <div className={inactive ? "shell shell-expert window-inactive" : "shell shell-expert"}>
-        <ExpertTitlebar gear={gear} />
-        <div className="shell-body">
-          <div className="content">
-            <ScreenErrorBoundary
-              resetKey={routeKey(router.route)}
-              onRescan={() => void scan.start()}
-              onSettings={() => router.navigate({ name: "settings" })}
-            >
-              <Screen launchKey={launchKey} guided={guided} onResetMemory={() => { saveMemory(EMPTY_GUIDED_MEMORY); void adapters.daily.clear().catch(() => undefined); scan.clearBriefs(); void adapters.briefs.clear().catch(() => undefined); void adapters.journal.clear().then(invalidateScope).catch(() => undefined); }} />
-            </ScreenErrorBoundary>
-          </div>
+  return stack(
+    <div className={inactive ? "shell shell-expert window-inactive" : "shell shell-expert"}>
+      <ExpertTitlebar gear={gear} />
+      <div className="shell-body">
+        <div className="content">
+          <ScreenErrorBoundary
+            resetKey={routeKey(router.route)}
+            onRescan={() => void scan.start()}
+            onSettings={() => router.navigate({ name: "settings" })}
+          >
+            <Screen launchKey={launchKey} guided={guided} onResetMemory={() => { saveMemory(EMPTY_GUIDED_MEMORY); void adapters.daily.clear().catch(() => undefined); scan.clearBriefs(); void adapters.briefs.clear().catch(() => undefined); void adapters.journal.clear().then(invalidateScope).catch(() => undefined); }} />
+          </ScreenErrorBoundary>
         </div>
       </div>
-    </FishyContext.Provider>
-    </WatchControllerContext.Provider>
-    </AppContext.Provider>
-    </AiConnectContext.Provider>
+    </div>,
   );
 }
 

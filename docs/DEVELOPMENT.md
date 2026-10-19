@@ -131,8 +131,11 @@ apps/desktop/src/
   settings/      non-secret settings in localStorage
   license/       public-key.ts, revoked.ts
   scan/          the scan state machine
-  guided/        useGuided (phases and timers), memory.ts (talos.guided), continue.ts (talos.continue), copy.ts, the step components (v0.3)
-  screens/       Guided (v0.3 home), Welcome, Scanning, Overview, Findings, Finding detail, Ask, Settings (About is its last section)
+  guided/        useGuided (phases), memory.ts (talos.guided), continue.ts (talos.continue), copy.ts, the Explain panel, Connect,
+                 screens/Home.tsx (the home: the panel and the chat) and the fishy flow
+  checkup/       the check-up panel: ready, diagnosing, result, working, done and closing (docs/DESIGN-HOME-V2.md)
+  chat/          the chat beside the panel: controller, reducer, cards, chips, grammars, composer
+  screens/       Overview, Findings (All checks), FindingDetail, Settings (About is its last section), MovedAside
 apps/desktop/qa/    snap.ts, axe.ts and motion.ts, browser QA against the demo build (see above)
 apps/desktop/brand/mineral/   icons, logos, app icon and DMG background copied from the Mineral kit
 apps/desktop/scripts/         gen-icons.ts (kit SVG to React), contrast.ts (CONTRAST.md)
@@ -146,7 +149,9 @@ apps/desktop/src-tauri/src/
   exec.rs        enum Bin and run(bin, args, timeout, cancel); collectors only, no fix binary
   state.rs       serde mirror of SystemState
   collect/       collect_all, collect_section, macos/<section>.rs
-  fix/           catalog.rs (FIX_CATALOG, FixBin, batchable), inputs.rs, plan.rs, privileged.rs (osascript), batch.rs (v0.3), pty.rs (ssh-keygen -p), reveal.rs
+  fix/           catalog.rs (FIX_CATALOG, FixBin, batchable), inputs.rs, plan.rs, admin.rs (the AdminBackend switch), admin_authorization.rs
+                 (Authorization Services, Route C), admin_osascript.rs (the admin-osascript fallback build only), privileged.rs
+                 (the user-level runner and the timeouts), batch.rs (v0.3), pty.rs (ssh-keygen -p), reveal.rs
   ai/            sidecar.rs (spawn, idle kill, cancel), protocol.rs (JSON lines)
   automation.rs  AEDeterminePermissionToAutomateTarget probe
   menu.rs        app menu
@@ -192,7 +197,7 @@ An in-app fix is a row in two tables that must agree, and a contract test that p
 4. `docs/RULES.md`. Update the rule's row: fix kind, the commands as `talos-fixes` prints them, and the reversing line.
 5. Tests for the commands: a stub program for the pty path, a stderr fixture for the privileged path if the command can fail in a new way. Never apply the fix on your own Mac from a test; the real-machine check is on the "Only on a real Mac" list.
 
-Admin steps go through one `osascript` `do shell script ... with administrator privileges` per plan, built only from the plan and quoted by `sh_quote` and `as_quote`. The passphrase for 029 goes through a pty, never an argument. Both are in DESIGN-V02.md section 5, "Privilege path".
+Admin steps go through Authorization Services from the app itself (Route C, `fix/admin_authorization.rs`): one `AuthorizationRef` per app session, created at the first admin action, which is when macOS shows its dialog, and one `AuthorizationExecuteWithPrivileges` per catalogue step with the absolute program path and its literal argv, no shell. `check_step` refuses any program that is not a `FixBin` path and any argument holding a NUL. The reference is freed on quit, when macOS refuses it, and on the credential clock (`CREDENTIAL_TTL`, 290 s from the ask), so a fix after that asks again. The osascript path (`do shell script ... with administrator privileges`, `sh_quote`, `as_quote`) is compiled only under the `admin-osascript` feature (`fix/admin_osascript.rs`), the fallback build: `pnpm --filter @talos/desktop tauri dev --features admin-osascript`. The passphrase for 029 goes through a pty, never an argument. The design, the trade-offs and the real-Mac probes are in docs/DESIGN-ADMIN-DIALOG.md section 11.
 
 ## The guided plan
 
@@ -211,7 +216,7 @@ A section is a change to the contract on both sides. Do it in this order.
 5. Register the module in `collect/mod.rs` so `collect_all` and `collect_section` know it, and emit the `scan:progress` event for it.
 6. Capture real output into `apps/desktop/src-tauri/tests/fixtures/<name>.txt`, verbatim, and write parser tests for every output variant including the failures.
 7. Run `pnpm --filter @talos/core fixtures:emit` then `cargo test`. The round-trip test now covers the new section.
-8. UI: add the progress label for the Scanning screen and, if the section can be `needs_full_disk_access` or `needs_automation_permission`, the permission mapping for the "Couldn't check" group.
+8. UI: add the progress label (`SECTION_LABELS` in `app/labels.ts`, `GUIDED_SECTION_LABELS` in `guided/copy.ts`; the diagnosing panel, `checkup/DiagnosingBody.tsx`, reads them) and, if the section can be `needs_full_disk_access` or `needs_automation_permission`, the permission mapping for the "Couldn't check" group.
 9. Then write the rules that read it.
 
 ## The contract between Rust and core
@@ -237,7 +242,7 @@ fix_preview({ rule, choice }) -> FixPlan     builds and stores a plan for 5 min;
 fix_apply({ plan, passphrase? }) -> FixOutcome   emits "fix:status" { planId, phase, step, of }; see below for the two error channels
 fix_preview_batch({ rules }) -> BatchPlanWire   v0.3: one plan for several batchable rules; rejects with invalid_choice or not_in_catalog; stored for 5 min
 fix_apply_batch({ plan }) -> BatchOutcome    v0.3: one dialog for the admin items, then the user-level items; rejects plan_expired or busy; "fix:status" carries item for the user-level phase
-fix_cancel({ plan }) -> void                 kills the running child; the osascript dialog closes with it; works on a batch id
+fix_cancel({ plan }) -> void                 sets the cancel flag: a user-level child is killed, an admin launch already running finishes and the next is skipped, macOS's dialog stays until answered; works on a batch id
 fix_reveal({ rule, choice }) -> void         Finder reveal for 023, 024 and 031 after the same validation
 open_buy_page() -> void                      fixed URL chosen in Rust
 app_restart() -> void                        AppHandle::restart, for the Full Disk Access continuation
@@ -287,8 +292,8 @@ On macOS 27.0.1, `netstat -anv -p tcp` run from an ad-hoc signed binary (a `carg
 
 These cannot be covered by `pnpm test`, `cargo test` or the demo build. Check them by hand on a Mac before a release, and never from a test that runs on your own machine without meaning to. The full list is DESIGN-V02.md section 9, "Only on a real Mac".
 
-- Window chrome: the vibrancy sidebar, traffic-light placement, drag region and inactive state; the Cmd+, menu item.
-- The native administrator dialog: its prompt text, the cancel code, and the error number after three wrong passwords (recorded into the `privileged.rs` fixtures). `fix_cancel` closing the dialog.
+- Window chrome: the vibrancy, traffic-light placement, drag region and inactive state; the Cmd+, menu item.
+- The native administrator dialog under Authorization Services: its wording from the dev binary, the unsigned bundle and a signed build, a second admin fix within the 290 s clock showing no dialog and one after it showing one (`probe_real_dialog` and `probe_root_environment`, docs/DESIGN-ADMIN-DIALOG.md section 11). A cancel while the dialog is open runs nothing.
 - Each admin command in `FIX_CATALOG` applied and rechecked, including `launchctl bootout` exit 3 as root, and `sharing -e` on a real share.
 - The pty path with real `ssh-keygen -p` on OpenSSH, PEM and PKCS#8 keys.
 - The Full Disk Access grant, the Quit & Reopen prompt from System Settings, and the relaunch continuation. `AEDeterminePermissionToAutomateTarget` before and after granting Automation.
@@ -297,7 +302,7 @@ These cannot be covered by `pnpm test`, `cargo test` or the demo build. Check th
 
 Added by v0.3 (DESIGN-V03.md section 8, "Only on a real Mac"):
 
-- The batch script under `do shell script with administrator privileges`: whether `without altering line endings` is honoured, whether the `R` marker lines come back in order when every command is silenced, and the exact stderr for cancel and wrong password on a multi-line script (expected unchanged from v0.2, not proven).
+- The admin-osascript fallback build only: the batch script under `do shell script with administrator privileges`: whether `without altering line endings` is honoured, whether the `R` marker lines come back in order when every command is silenced, and the exact stderr for cancel and wrong password on a multi-line script (expected unchanged from v0.2, not proven).
 - Each admin fix inside a batch, including `launchctl bootout` exit 3 as root. `fix_cancel` during the dialog on a batch, confirming nothing ran.
 - The FileVault watcher: whether `fdesetup status` reads On before encryption finishes, and whether turning FileVault on from Settings asks for a logout on macOS 27 (unknown; the step copy says "may restart").
 - The pending-update restart and `pendingRestart` clearing on the next launch. The 10 min watcher cap with System Settings still open.
