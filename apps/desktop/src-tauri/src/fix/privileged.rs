@@ -1,5 +1,6 @@
 //! User-level runner and the shared timeouts; the admin backends are `admin_*`.
 
+use std::io::Write;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
@@ -14,6 +15,8 @@ pub const ADMIN_TIMEOUT: Duration = Duration::from_secs(120);
 pub const USER_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long one admin launch may hold its pipe open after the dialog.
 pub const STEP_TIMEOUT: Duration = Duration::from_secs(15);
+/// 025: the first System Events call can wait on the Automation prompt, as the collector's does.
+pub const AUTOMATION_TIMEOUT: Duration = Duration::from_secs(45);
 const POLL: Duration = Duration::from_millis(200);
 
 /// `ADMIN_TIMEOUT` plus 15 s per admin item: 17 items give 375 s. The osascript fallback's child timeout.
@@ -111,6 +114,34 @@ pub fn run_user(tokens: &[String], running: &Running) -> Result<Finished, FixErr
         .spawn()
         .map_err(|_| FixError::CommandFailed)?;
     finish(child, USER_TIMEOUT, running)
+}
+
+/// `run_user` with a script on stdin instead of null. The script never reaches argv. No shell.
+pub fn run_user_with_stdin(
+    tokens: &[String],
+    input: &str,
+    timeout: Duration,
+    running: &Running,
+) -> Result<Finished, FixError> {
+    let (program, args) = tokens.split_first().ok_or(FixError::CommandFailed)?;
+    if running.cancelled() {
+        return Err(FixError::Cancelled);
+    }
+    let mut child = clean_command(program, args)
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|_| FixError::CommandFailed)?;
+    // One short line fits the pipe buffer, so the write cannot block on a child that reads nothing.
+    let wrote = child
+        .stdin
+        .take()
+        .is_some_and(|mut stdin| stdin.write_all(input.as_bytes()).is_ok());
+    if !wrote {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(FixError::CommandFailed);
+    }
+    finish(child, timeout, running)
 }
 
 /// A read-only user-level command at preview time, with a throwaway cancel handle.

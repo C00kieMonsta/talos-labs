@@ -50,7 +50,7 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
       "where": "Click "Turn On" next to FileVault and write down the recovery key. Your Mac may restart.",
       "why": "If your Mac is lost or stolen, anyone can read your files.",
     },
-    "headline": "Your disk is not encrypted",
+    "headline": "Your disk is not locked",
     "points": 20,
     "requires": [
       "diskEncryption",
@@ -197,7 +197,7 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
       "where": null,
       "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
     },
-    "headline": "Your Mac answers network probes",
+    "headline": "Your Mac answers strangers on the network",
     "points": 2,
     "requires": [
       "firewall",
@@ -267,7 +267,7 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
       "where": "Click "Update Now" and let your Mac restart. Open me again afterwards.",
       "why": "Until it is installed, your Mac is missing fixes Apple has sent.",
     },
-    "headline": "An update is waiting to be installed",
+    "headline": "An update is waiting",
     "points": 8,
     "requires": [
       "updates",
@@ -344,7 +344,7 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
       "where": null,
       "why": "Old apps have holes that new versions close.",
     },
-    "headline": "App Store apps do not update automatically",
+    "headline": "App Store apps do not update on their own",
     "points": 2,
     "requires": [
       "updates",
@@ -411,7 +411,7 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
       "where": "Add a second admin account, log in as it, then untick the admin box on your own account.",
       "why": "A second account for daily use limits what a mistake or a bad program can do.",
     },
-    "headline": "Your everyday account is an administrator",
+    "headline": "Your main account can change anything",
     "points": 2,
     "requires": [
       "accounts",
@@ -471,7 +471,7 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
       "where": null,
       "why": "A longer password is much harder to guess.",
     },
-    "headline": "Short passwords are allowed",
+    "headline": "Your Mac allows short passwords",
     "points": 0,
     "requires": [
       "passwordPolicy",
@@ -561,7 +561,7 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
       "where": null,
       "why": "Anyone on your network can open it without a password.",
     },
-    "headline": "A shared folder is open to Everyone",
+    "headline": "A shared folder has no password",
     "points": 8,
     "requires": [
       "fileSharing",
@@ -677,7 +677,7 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
       "where": "Under "Allow in the Background", switch off anything you do not recognise.",
       "why": "Most are harmless, but it is worth a look in case one is unwanted.",
     },
-    "headline": "Some programs start in the background on their own",
+    "headline": "Some programs start on their own",
     "points": 0,
     "requires": [
       "persistence",
@@ -721,13 +721,17 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
     "explanation": "These apps open by themselves every time you log in. An app you forgot about, or one that added itself, keeps running and keeps its access to your files and network.",
     "fix": {
       "apply": {
-        "kind": "deep_link",
-        "pane": "login_items",
-        "reveal": null,
-        "watch": [
+        "choice": "login_item",
+        "confirmNote": "The app stays on your Mac.",
+        "confirmTitle": "Stop this app opening at login?",
+        "confirmVerb": "Remove it",
+        "kind": "in_app",
+        "needsPassword": false,
+        "passphrase": false,
+        "recheck": [
           "loginItems",
         ],
-        "watchEvery": 5,
+        "reversible": "You can add it again under General > Login Items & Extensions.",
       },
       "commands": [],
       "effort": "two_minutes",
@@ -747,13 +751,13 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
       "verify": "Open at Login lists only the apps you want.",
     },
     "guided": {
-      "done": "Done. You have had a look.",
+      "done": "Done. That app no longer opens at login.",
       "headline": "Some apps open when you log in",
-      "verb": "Show me where",
-      "where": "Under "Open at Login", select an app you do not need and click the minus.",
+      "verb": "Remove it",
+      "where": null,
       "why": "Fewer apps at login means a faster, tidier start.",
     },
-    "headline": "Some apps open at login",
+    "headline": "Some apps open when you log in",
     "points": 0,
     "requires": [
       "loginItems",
@@ -829,7 +833,7 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
       "where": "Click "Add Backup Disk" and choose a disk.",
       "why": "If it breaks or is lost, your photos and files go with it.",
     },
-    "headline": "No backup is set up",
+    "headline": "Your Mac has no backup",
     "points": 4,
     "requires": [
       "backup",
@@ -1069,7 +1073,7 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
       "where": null,
       "why": "Anyone who copies the key file can log in as you.",
     },
-    "headline": "An SSH key has no passphrase",
+    "headline": "A login key for other computers has no password",
     "points": 8,
     "requires": [
       "ssh",
@@ -1131,7 +1135,7 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
       "where": null,
       "why": "Strangers can push files and pictures to your Mac.",
     },
-    "headline": "AirDrop is open to everyone",
+    "headline": "Anyone nearby can send you files",
     "points": 4,
     "requires": [
       "remoteAccess",

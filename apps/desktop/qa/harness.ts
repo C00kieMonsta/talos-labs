@@ -302,7 +302,7 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await heading(page, "All checks");
   });
   await visit({ name: "findings-cost-words" }, async () => {
-    for (const word of ["Fix in app", "Open Settings", "Steps"]) await page.locator(".finding-card-cost").filter({ hasText: word }).first().waitFor({ timeout: STEP_TIMEOUT });
+    for (const word of ["Fix in app", "Open System Settings", "Steps"]) await page.locator(".finding-card-cost").filter({ hasText: word }).first().waitFor({ timeout: STEP_TIMEOUT });
   });
   await visit({ name: "finding-free-dev-machine" }, async () => {
     await openCard(page, /The firewall is off/);
@@ -311,7 +311,7 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   await visit({ name: "finding-locked-dev-machine" }, async () => {
     await back(page);
     await heading(page, "All checks");
-    await openCard(page, /A shared folder is open to Everyone/);
+    await openCard(page, /A shared folder has no password/);
     await page.getByRole("region", { name: "This fix is part of the full version" }).waitFor({ timeout: STEP_TIMEOUT });
   });
   // The valid line shows for 800 ms before the lock gives way, so every capture pastes afresh.
@@ -320,7 +320,7 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await openOverview(page);
     await openFindings(page);
     await heading(page, "All checks");
-    await openCard(page, /A shared folder is open to Everyone/);
+    await openCard(page, /A shared folder has no password/);
     const lock = page.getByRole("region", { name: "This fix is part of the full version" });
     await lock.getByPlaceholder("Paste your licence key").fill(DEMO_LICENSE_KEY_PASTED);
     await lock.locator(".licence-valid").waitFor({ timeout: STEP_TIMEOUT });
@@ -347,7 +347,7 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await openOverview(page);
     await openFindings(page);
     await heading(page, "All checks");
-    await openCard(page, /Your Mac answers network probes/);
+    await openCard(page, /Your Mac answers strangers on the network/);
     const card = page.locator(".ai-card[data-ai-state='available_idle']");
     await card.waitFor({ timeout: STEP_TIMEOUT });
     await card.getByRole("button", { name: "Explain this for me" }).waitFor({ timeout: STEP_TIMEOUT });
@@ -365,7 +365,7 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await openOverview(page);
     await openFindings(page);
     await heading(page, "All checks");
-    await openCard(page, /Your disk is not encrypted/);
+    await openCard(page, /Your disk is not locked/);
     await page.getByRole("button", { name: "Explain this for me" }).click();
     await page.locator(".ai-card").getByRole("button", { name: "Stop" }).waitFor({ timeout: STEP_TIMEOUT });
   });
@@ -415,7 +415,7 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await openOverview(page);
     await openFindings(page);
     await heading(page, "All checks");
-    await openFixSheet(page, /The screen does not lock itself/, /./);
+    await openFixSheet(page, /Your screen stays on too long/, /./);
     await page.getByRole("dialog").getByText("No password is needed.").waitFor({ timeout: STEP_TIMEOUT });
     await page.getByRole("dialog").getByText(/^Currently /).waitFor({ timeout: STEP_TIMEOUT });
   });
@@ -463,7 +463,7 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await openOverview(page);
     await openFindings(page);
     await heading(page, "All checks");
-    await openFixSheet(page, /An SSH key has no passphrase/, /./);
+    await openFixSheet(page, /A login key for other computers has no password/, /./);
     await page.getByLabel("New passphrase").waitFor({ timeout: STEP_TIMEOUT });
   });
   await visit({ name: "fix-watching" }, async () => {
@@ -471,7 +471,7 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await openOverview(page);
     await openFindings(page);
     await heading(page, "All checks");
-    await openCard(page, /Your disk is not encrypted/);
+    await openCard(page, /Your disk is not locked/);
     await page.locator(".fix-action-row").getByRole("button", { name: "Open System Settings" }).click();
     await page.getByText(/Watching for the change/).waitFor({ timeout: STEP_TIMEOUT });
     await assertNoUrlRecorded(page);
@@ -481,7 +481,7 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await openOverview(page);
     await openFindings(page);
     await heading(page, "All checks");
-    await openCard(page, /Your disk is not encrypted/);
+    await openCard(page, /Your disk is not locked/);
     await page.locator(".fix-action-row").getByRole("button", { name: "Open System Settings" }).click();
     await page.locator(".status-strip-passed").waitFor({ timeout: STEP_TIMEOUT });
   });
@@ -492,7 +492,7 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await openOverview(page);
     await openFindings(page);
     await heading(page, "All checks");
-    await openCard(page, /AirDrop is open to everyone/);
+    await openCard(page, /Anyone nearby can send you files/);
     await heading(page, "How to fix it", 2);
     await page.locator(".fix-action-row").getByRole("button", { name: "Turn it off", exact: true }).waitFor({ timeout: STEP_TIMEOUT });
   });
@@ -501,7 +501,7 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await openOverview(page);
     await openFindings(page);
     await heading(page, "All checks");
-    await openCard(page, /Internet Sharing is on/);
+    await openCard(page, /Your Mac is passing its internet on to others/);
     await heading(page, "How to fix it", 2);
     // The admin row's primary carries the password ellipsis.
     await page.locator(".fix-action-row").getByRole("button", { name: /^Turn it off…$/ }).waitFor({ timeout: STEP_TIMEOUT });
@@ -511,7 +511,7 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await openOverview(page);
     await openFindings(page);
     await heading(page, "All checks");
-    await openCard(page, /An SSH key has no passphrase/);
+    await openCard(page, /A login key for other computers has no password/);
     const fold = page.locator("details.fix-manual");
     await fold.locator("summary").click();
     await fold.locator("figure.code-block").first().waitFor({ timeout: STEP_TIMEOUT });
@@ -524,7 +524,7 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await openOverview(page);
     await openFindings(page);
     await heading(page, "All checks");
-    await openCard(page, /System protection \(SIP\) is off/);
+    await openCard(page, /A built-in safety guard is off/);
     const card = page.locator("section.fix-card");
     await card.locator("figure.code-block").first().waitFor({ timeout: STEP_TIMEOUT });
     await assertCodeBlocks(card, 1, true);
@@ -1390,6 +1390,8 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await assertRecorded(page, "watch_action_apply", actionId);
     await assertNoUrlRecorded(page);
   };
+  /** The demo's login item, which follows the switch and the licence as Rust's watch::sync_login_item does; null with no demo watch. */
+  const loginItem = () => page.evaluate(async () => (await (window as unknown as { __talosDemoWatch?: { autostartIsEnabled(): Promise<boolean> } }).__talosDemoWatch?.autostartIsEnabled()) ?? null);
 
   // The 320 px window, one shot per state, at the height the sum rule gives that state: the state word, one line, one button, one link.
   for (const row of WATCH_WINDOW_SHOTS) {
@@ -1423,18 +1425,26 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
       for (const gone of WATCH_GONE_SELECTORS) {
         if ((await page.locator(`main.watch ${gone}`).count()) !== 0) throw new Error(`${row.name} draws ${gone}, which the four-row window has no row for`);
       }
-      const rowCount = await page.locator("main.watch > *").count();
+      // The rows, less the visually hidden h1 that names the window and adds no height.
+      const rowCount = await page.locator("main.watch > :not(h1.visually-hidden)").count();
       if (rowCount !== (row.status === null ? 3 : 4)) throw new Error(`${row.name} draws ${rowCount} rows`);
-      // The judge's sentence is the line on the -reason shots only, as text with no badge.
+      if ((await page.locator("h1, h2, h3, [role='heading']").count()) !== 1) throw new Error(`${row.name} draws ${await page.locator("h1, h2, h3, [role='heading']").count()} headings, expected the one h1`);
+      if (((await page.locator("main.watch > h1.visually-hidden").textContent()) ?? "") !== "Talos Labs") throw new Error(`${row.name}: the hidden h1 is not "Talos Labs"`);
+      // The judge's sentence is the line on the -reason shots only, as text with no badge and the model's name in a hidden span.
       const modelLines = page.locator(".watch .guided-model-line");
       const wantReason = WATCH_REASON_SHOTS.includes(row.name);
       if ((await modelLines.count()) !== (wantReason ? 1 : 0)) throw new Error(`${row.name} draws ${await modelLines.count()} model line(s), expected ${wantReason ? 1 : 0}`);
       if (wantReason) {
         const reason = row.name.startsWith("watch-window-calm") ? WATCH_DEMO_REASONS.calm : row.name.startsWith("watch-window-look") ? WATCH_DEMO_REASONS.look : WATCH_DEMO_REASONS.act;
-        const text = ((await modelLines.first().textContent()) ?? "").trim();
+        const line = modelLines.first();
+        const text = (await line.evaluate((p) => Array.from(p.childNodes).filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent ?? "").join(""))).trim();
         if (text !== reason) throw new Error(`${row.name}: the line reads "${text}"`);
-        if ((await modelLines.first().locator("*").count()) !== 0) throw new Error(`${row.name}: the judge's line holds a child element`);
+        if ((await line.locator("*").count()) !== 1) throw new Error(`${row.name}: the judge's line holds a child beside its hidden mark`);
+        const mark = ((await line.locator(":scope > span.visually-hidden").textContent()) ?? "").trim();
+        if (mark !== "ChatGPT") throw new Error(`${row.name}: the hidden mark reads "${mark}", expected ChatGPT (watchAi=chatgpt)`);
+        if (!MODEL_MARK_NAMES.includes(mark)) throw new Error(`${row.name}: "${mark}" is not a model mark`);
       }
+      if (/Not verified|Written by/.test((await main.textContent()) ?? "")) throw new Error(`${row.name} carries a badge sentence`);
       // The status word and its icon, or the first-run sentence.
       if (row.status === null) {
         if ((await page.locator(".watch-status").count()) !== 0) throw new Error("the first-run window has no status line");
@@ -1454,7 +1464,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
         if ((await page.getByText("Bad software often starts this way.").count()) !== 0) throw new Error(`${row.name} draws the why line`);
       }
       if (row.name === "watch-window-look-empty") {
-        await page.locator(".watch-look-empty").filter({ hasText: "At your last check-up, 1 new thing to fix." }).waitFor({ timeout: STEP_TIMEOUT });
+        await page.locator(".watch-look-empty").filter({ hasText: "Your last check-up found 1 new thing." }).waitFor({ timeout: STEP_TIMEOUT });
       }
       if (row.name === "watch-window-paused") {
         await page.locator(".watch-status-word").filter({ hasText: /^Paused until \d\d:\d\d$/ }).waitFor({ timeout: STEP_TIMEOUT });
@@ -1697,14 +1707,15 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await assertFishyScreen(page, { primary: "Done", link: null, sources: 0, fold: false });
   });
   await visit({ name: "guided-fishy-experts-model" }, async () => {
-    // With ChatGPT connected the chosen Advise row carries the model's sentence under its badge; the sentence is never above a fix button.
+    // With ChatGPT connected the chosen Advise row carries the model's sentence, then the model's name alone; the sentence is never above a fix button.
     await openFishy("watch=act&fishy=dns&watchAi=chatgpt");
     await primary(page, "See what to do");
     await runPrimary("Turn Wi-Fi off", "watch.wifi_off", "What experts do next");
     await expertRows().first().click();
     const details = page.locator(".guided-fishy-experts .fishy-details[open]");
     await details.locator(".fishy-model").waitFor({ timeout: STEP_TIMEOUT });
-    await details.locator(".guided-explain-badge").filter({ hasText: "Written by ChatGPT. Not verified." }).waitFor({ timeout: STEP_TIMEOUT });
+    await details.locator(".guided-explain-badge").filter({ hasText: /^ChatGPT$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if (/Not verified|Written by/.test((await details.textContent()) ?? "")) throw new Error("the fishy Details line still carries the badge sentence");
     await assertFishyScreen(page, { primary: "Done", link: null, sources: 0, detailsOpen: true, fold: false });
   });
   // Settings without a licence: no Watch section, no lock card; the Licence section names the watch in one line.
@@ -1746,7 +1757,9 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await assertRecorded(page, "watch_set_profile", true);
     await page.waitForFunction(() => ((window as unknown as { __talosDemoCalls?: { kind: string }[] }).__talosDemoCalls ?? []).filter((c) => c.kind === "watch_request_notify_permission").length === 1, undefined, { timeout: STEP_TIMEOUT });
     if ((await callsOf(page, "watch_request_notify_permission")).length !== 1) throw new Error("the paste that activates the watch asks for the permission exactly once");
+    // Rust writes the login item inside the licensed push; the webview never calls autostart_enable.
     await assertNotRecorded(page, "autostart_enable");
+    if ((await loginItem()) !== true) throw new Error("the paste that activates the watch writes the login item");
     const memory = await watchMemory(page);
     if (typeof memory?.["notifyAskedAt"] !== "string") throw new Error("the paste records notifyAskedAt in talos.watch");
     await assertNoUrlRecorded(page);
@@ -1779,16 +1792,16 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     if (!(await section.getByRole("radio", { name: "Every hour" }).isChecked())) throw new Error("every hour is the default interval");
     await section.getByText(NOT_ANTIVIRUS, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator("input[type='password']").count()) !== 0) throw new Error("a password field is drawn in Settings");
-    // The switches reach the port: the watch off records watch_set_enabled false alone, on records it then autostart_enable; notify off and on again (the on asks for the permission once).
+    // The switches reach the port: the watch records watch_set_enabled alone either way, and the login item follows it inside that call; notify off and on again (the on asks for the permission once).
+    if ((await loginItem()) !== true) throw new Error("a licensed launch with the watch on has the login item");
     await enabled.uncheck();
     await assertRecorded(page, "watch_set_enabled", false);
-    await assertNotRecorded(page, "autostart_disable");
-    await assertNotRecorded(page, "autostart_enable");
+    if ((await loginItem()) !== false) throw new Error("the watch off removes the login item");
     await enabled.check();
     await assertRecorded(page, "watch_set_enabled", true);
-    await assertRecorded(page, "autostart_enable");
-    const order = (await demoCalls(page)).map((c) => c.kind);
-    if (order.indexOf("autostart_enable") < order.lastIndexOf("watch_set_enabled")) throw new Error(`autostart_enable follows watch_set_enabled true, found ${JSON.stringify(order)}`);
+    if ((await loginItem()) !== true) throw new Error("the watch on writes the login item");
+    await assertNotRecorded(page, "autostart_disable");
+    await assertNotRecorded(page, "autostart_enable");
     await notify.uncheck();
     await assertRecorded(page, "watch_set_notify", false);
     await assertNotRecorded(page, "watch_request_notify_permission");

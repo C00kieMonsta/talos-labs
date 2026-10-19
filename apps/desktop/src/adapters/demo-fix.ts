@@ -16,6 +16,7 @@ import type {
   RuleId,
   SectionKey,
 } from "@talos/core";
+import type { DemoApplied } from "./demo-fix-effects";
 import { recordDemoCall, wait } from "./demo-shared";
 
 /** What every demo Apply ends with. The FixError values stand in for both failure channels. */
@@ -52,8 +53,8 @@ export interface DemoFixOptions {
   readonly batch?: DemoBatchOutcome;
   /** Pause between phases so each sheet state can be seen. */
   readonly delayMs: number;
-  /** Called on ok so the fixture's sections turn passing before the recheck. */
-  readonly onApplied: (recheck: readonly SectionKey[]) => void;
+  /** Called on ok with each fix that ran, so the fixture changes before the recheck. */
+  readonly onApplied: (applied: readonly DemoApplied[]) => void;
 }
 
 function choiceMatches(rule: Rule, choice: FixChoice): boolean {
@@ -66,7 +67,17 @@ function choiceMatches(rule: Rule, choice: FixChoice): boolean {
       return choice.kind === "share";
     case "ssh_key":
       return choice.kind === "ssh_key";
+    case "plist":
+      return choice.kind === "plist";
+    case "login_item":
+      return choice.kind === "login_item";
   }
+}
+
+/** The path or the login item name a choice carries; empty for none. */
+function chosenValue(choice: FixChoice): string {
+  if (choice.kind === "none") return "";
+  return choice.kind === "login_item" ? choice.name : choice.path;
 }
 
 /** Mirrors Rust's batchable(): in-app, no path, no passphrase. */
@@ -75,7 +86,7 @@ function batchable(rule: Rule): boolean {
 }
 
 function lines(rule: Rule, choice: FixChoice): FixPlanLine[] {
-  const path = choice.kind === "none" ? "" : choice.path;
+  const path = chosenValue(choice);
   const rendered = rule.fix.commands.map(
     (command): FixPlanLine => ({
       text: [command.program, ...command.args.map((arg) => arg.split("{path}").join(path))].join(" "),
@@ -85,10 +96,16 @@ function lines(rule: Rule, choice: FixChoice): FixPlanLine[] {
   return rendered.length > 0 ? rendered : [{ text: `# ${rule.fix.summary}`, privilege: "user" }];
 }
 
+/** Batch items take no path, so each ran with the none choice. */
+function applied(items: readonly BatchPlanItem[]): DemoApplied[] {
+  return items.map((item) => ({ ruleId: item.ruleId, choice: { kind: "none" }, recheck: item.recheck }));
+}
+
 /** Plans from the catalog, applies nothing, and records every call. */
 export class DemoFixPort implements FixPort {
   private readonly rules: ReadonlyMap<RuleId, Rule>;
   private readonly plans = new Map<string, FixPlan>();
+  private readonly choices = new Map<string, FixChoice>();
   private readonly batches = new Map<string, BatchPlan>();
   private counter = 0;
 
@@ -114,6 +131,7 @@ export class DemoFixPort implements FixPort {
       expiresAt: new Date(Date.now() + DEMO_PLAN_TTL_MS).toISOString(),
     };
     this.plans.set(plan.planId, plan);
+    this.choices.set(plan.planId, choice);
     return plan;
   }
 
@@ -142,7 +160,7 @@ export class DemoFixPort implements FixPort {
       return { ok: false, error: "cancelled", step: 1 };
     }
     if (outcome === "cancelled") return { ok: false, error: "cancelled", step: 1 };
-    if (outcome === "ok") this.options.onApplied(plan.recheck);
+    if (outcome === "ok") this.options.onApplied([{ ruleId: plan.ruleId, choice: this.choices.get(planId) ?? { kind: "none" }, recheck: plan.recheck }]);
     return { ok: true };
   }
 
@@ -196,7 +214,7 @@ export class DemoFixPort implements FixPort {
           options?.onProgress?.({ planId, phase: "running", step: line + 1, of: item.lines.length, item: index });
           await wait(delayMs, signal);
           if (batch === "partial" && index === 1 && line === 0) {
-            this.options.onApplied(done.flatMap((d) => plan.items.find((i) => i.ruleId === d.ruleId)?.recheck ?? []));
+            this.options.onApplied(applied(plan.items.slice(0, index)));
             return {
               ok: false,
               items: [...done, { ruleId: item.ruleId, status: "failed", error: "command_failed", step: 0 }, ...notRun(index + 1)],
@@ -214,12 +232,12 @@ export class DemoFixPort implements FixPort {
       recordDemoCall({ kind: "fixCancel", arg: planId });
       return { ok: false, items: notRun(0), error: "cancelled" };
     }
-    this.options.onApplied(plan.recheck);
+    this.options.onApplied(applied(plan.items));
     return { ok: true, items: done, error: null };
   }
 
   async reveal(ruleId: RuleId, choice: FixChoice): Promise<void> {
-    recordDemoCall({ kind: "fixReveal", arg: ruleId, prompt: choice.kind === "none" ? undefined : choice.path });
+    recordDemoCall({ kind: "fixReveal", arg: ruleId, prompt: choice.kind === "none" ? undefined : chosenValue(choice) });
   }
 
   async openBuyPage(): Promise<void> {

@@ -22,8 +22,9 @@ const COPY: DailyCopy = {
     actHandled: "An act now, handled.",
     checked: "The watch didn't run.",
     first: "First check-up.",
-    lookOne: "One thing to look at.",
-    look: "{n} things to look at.",
+    lookOne: "The watch flagged one thing.",
+    look: "The watch flagged {n} things.",
+    lookNone: "The watch saw a change.",
     fog: "Nothing I could read today.",
   },
   held: "{n} of {m} checks held.",
@@ -124,19 +125,19 @@ describe("readingFor", () => {
     expect(r.clause).toBe("An act now, handled.");
   });
 
-  it("look counts the live items, at least one", () => {
+  it("look counts the live items: zero reads lookNone, one lookOne, many look", () => {
     const h = history(calmRow(YESTERDAY), calmRow(TODAY));
-    expect(must(readingFor(doc(h), live({ rating: "keep_an_eye", items: [item("persistence")] }), REPORT, COPY)).clause).toBe("One thing to look at.");
-    expect(must(readingFor(doc(h), live({ rating: "keep_an_eye", items: [item("persistence"), item("listener"), item("dns")] }), REPORT, COPY)).clause).toBe("3 things to look at.");
+    expect(must(readingFor(doc(h), live({ rating: "keep_an_eye", items: [item("persistence")] }), REPORT, COPY)).clause).toBe("The watch flagged one thing.");
+    expect(must(readingFor(doc(h), live({ rating: "keep_an_eye", items: [item("persistence"), item("listener"), item("dns")] }), REPORT, COPY)).clause).toBe("The watch flagged 3 things.");
     const none = must(readingFor(doc(h), live({ rating: "keep_an_eye", items: [] }), REPORT, COPY));
-    expect(none.clause).toBe("One thing to look at.");
+    expect(none.clause).toBe("The watch saw a change.");
     expect(none.showMe).toBe("look");
   });
 
   it("a stale look row with the watch off reads look with no items and no link", () => {
     const r = must(readingFor(doc(history(calmRow(TODAY, { worst: "keep_an_eye" }))), live({ enabled: false, rating: "keep_an_eye", items: [item("listener")] }), REPORT, COPY));
     expect(r.kind).toBe("look");
-    expect(r.clause).toBe("One thing to look at.");
+    expect(r.clause).toBe("The watch saw a change.");
     expect(r.showMe).toBeNull();
   });
 
@@ -151,7 +152,7 @@ describe("readingFor", () => {
   it("act with no item falls back to the look clause", () => {
     const r = must(readingFor(doc(history(calmRow(TODAY))), live({ rating: "act_now", items: [] }), REPORT, COPY));
     expect(r.kind).toBe("act");
-    expect(r.clause).toBe("One thing to look at.");
+    expect(r.clause).toBe("The watch saw a change.");
   });
 
   it("the act word never appears without a live watch", () => {

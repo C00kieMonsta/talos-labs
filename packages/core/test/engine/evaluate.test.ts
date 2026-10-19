@@ -71,18 +71,28 @@ describe("evaluate on dev-machine", () => {
     }
   });
 
-  it("headline is the failTitle on fail and review, and a Couldn't-check sentence on unknown", () => {
+  it("headline is the guided headline on fail and review, and a Couldn't-check sentence on unknown", () => {
     const headline = (id: string) => report.findings.find((f) => f.ruleId === `TL-MAC-${id}`)?.headline;
-    expect(headline("001")).toBe("Your disk is not encrypted");
-    expect(headline("022")).toBe("A shared folder is open to Everyone");
-    expect(headline("017")).toBe("Short passwords are allowed");
-    expect(headline("023")).toBe("Some programs start in the background on their own");
-    expect(headline("025")).toBe("Some apps open at login");
+    expect(headline("001")).toBe("Your disk is not locked");
+    expect(headline("022")).toBe("A shared folder has no password");
+    expect(headline("017")).toBe("Your Mac allows short passwords");
+    expect(headline("023")).toBe("Some programs start on their own");
+    expect(headline("025")).toBe("Some apps open when you log in");
     expect(headline("028")).toBe("Couldn't check whether browser extensions are limited to the sites they need");
-    expect(headline("032")).toBe("AirDrop is open to everyone");
+    expect(headline("032")).toBe("Anyone nearby can send you files");
     for (const finding of report.findings) {
       expect(finding.headline, finding.ruleId).not.toBe(finding.title);
+      if (finding.status !== "unknown") expect(finding.headline, finding.ruleId).toBe(finding.guided.headline);
     }
+  });
+
+  it("headlineFor falls back to the failTitle when the guided headline is missing or empty", () => {
+    const rule = { title: "Your disk is encrypted", failTitle: "Your disk is not encrypted", guided: { headline: "Your disk is not locked" } };
+    expect(headlineFor(rule, "fail")).toBe("Your disk is not locked");
+    expect(headlineFor(rule, "review")).toBe("Your disk is not locked");
+    expect(headlineFor(rule, "unknown")).toBe("Couldn't check whether your disk is encrypted");
+    expect(headlineFor({ title: rule.title, failTitle: rule.failTitle }, "fail")).toBe("Your disk is not encrypted");
+    expect(headlineFor({ ...rule, guided: { headline: "" } }, "review")).toBe("Your disk is not encrypted");
   });
 
   it("points equal the severity weight on fail and 0 otherwise", () => {

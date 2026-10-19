@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS } from "../../settings";
 import type { WatchController } from "../../watch/watch-controller";
 import { INERT_WATCH } from "../../watch/watch-controller";
 import { EMPTY_WATCH_MEMORY } from "@talos/core";
-import { NO_DISCONNECT_KINDS, choiceFor, detailsItemFor, isGatedKind, stagesFor, stopActionFor, useFishy } from "./useFishy";
+import { NO_DISCONNECT_KINDS, choiceFor, detailsItemFor, isGatedKind, stagesFor, stagesFrom, stopActionFor, useFishy } from "./useFishy";
 
 afterEach(cleanup);
 
@@ -150,6 +150,15 @@ describe("stagesFor and the choice helpers", () => {
     expect(isGatedKind("exposure")).toBe(true);
     expect(isGatedKind("app")).toBe(false);
     expect(isGatedKind("shell")).toBe(false);
+  });
+
+  it("stagesFrom leaves out noticed for start disconnect only, keeping the gate", () => {
+    const exposure: WatchItem = { ...ITEM, kind: "exposure", signalId: "sig.internet_sharing_on", hasStartupEntry: false, gated: true };
+    expect(stagesFrom(stagesFor(ITEM), "disconnect")).toEqual(["disconnect", "stop", "eradicate", "experts", "recover"]);
+    expect(stagesFrom(stagesFor(exposure), "disconnect")).toEqual(["gate", "experts", "recover"]);
+    expect(stagesFrom(stagesFor(ITEM), "noticed")).toEqual(stagesFor(ITEM));
+    expect(stagesFrom(stagesFor(ITEM), "gate")).toEqual(stagesFor(ITEM));
+    expect(stagesFrom(stagesFor(ITEM), undefined)).toEqual(stagesFor(ITEM));
   });
 
   it("leaves out a screen whose row was declined with Not now in the last 14 days, and brings it back after", () => {
@@ -449,5 +458,112 @@ describe("useFishy", () => {
     act(() => hook.result.current.open(GUIDED, "noticed"));
     expect(hook.result.current.ransomNote).toBe(false);
     expect(hook.result.current.details).toBeNull();
+  });
+
+  it("resolved gains the item's signal once on Done: the experts' Done adds it, the recover screen's action keeps the same set", async () => {
+    const dns: WatchItem = { ...ITEM, kind: "dns", signalId: "sig.dns_manual", hasStartupEntry: false };
+    const { hook, router } = setup({ items: [dns] });
+    const empty = hook.result.current.resolved;
+    expect(empty.size).toBe(0);
+    act(() => hook.result.current.open(GUIDED));
+    await waitFor(() => expect(hook.result.current.details).not.toBeNull());
+    act(() => hook.result.current.next());
+    act(() => hook.result.current.next());
+    expect(hook.result.current.stage).toBe("experts");
+    expect(hook.result.current.resolved).toBe(empty);
+    act(() => hook.result.current.next());
+    expect(hook.result.current.stage).toBe("recover");
+    const after = hook.result.current.resolved;
+    expect([...after]).toEqual(["sig.dns_manual"]);
+    await act(async () => hook.result.current.runAction("watch.wifi_on"));
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.resolved).toBe(after);
+    // A second flow for the same signal leaves the set as it was.
+    act(() => hook.result.current.open(GUIDED));
+    act(() => hook.result.current.done());
+    expect(hook.result.current.resolved).toBe(after);
+  });
+
+  it("resolved gains the signal when Done is the last screen, and nothing for a flow opened with no item", async () => {
+    const dns: WatchItem = { ...ITEM, kind: "dns", signalId: "sig.dns_manual", hasStartupEntry: false };
+    const memory = { ...EMPTY_WATCH_MEMORY, actionNotNow: { "act.reconnect_and_watch": "2026-10-16T12:00:00.000Z" } };
+    const port = fakeWatchPort();
+    const watch = fakeWatch([dns], { memory });
+    const router = fakeRouter(GUIDED);
+    const hook = renderHook(() => useFishy({ watch, adapters: fakeAdapters({ watch: port }), router, settings: DEFAULT_SETTINGS, now: () => "2026-10-17T12:00:00.000Z" }));
+    act(() => hook.result.current.open(GUIDED));
+    await waitFor(() => expect(hook.result.current.details).not.toBeNull());
+    act(() => hook.result.current.next());
+    act(() => hook.result.current.next());
+    expect(hook.result.current.stage).toBe("experts");
+    act(() => hook.result.current.next());
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect([...hook.result.current.resolved]).toEqual(["sig.dns_manual"]);
+    const none = setup({ items: [] });
+    act(() => none.hook.result.current.open(GUIDED));
+    act(() => none.hook.result.current.done());
+    expect(none.hook.result.current.resolved.size).toBe(0);
+  });
+
+  it("Not now and Back leave resolved as it was, even from the experts' screen", async () => {
+    const dns: WatchItem = { ...ITEM, kind: "dns", signalId: "sig.dns_manual", hasStartupEntry: false };
+    const { hook, router } = setup({ items: [dns] });
+    const empty = hook.result.current.resolved;
+    act(() => hook.result.current.open(GUIDED));
+    await waitFor(() => expect(hook.result.current.details).not.toBeNull());
+    act(() => hook.result.current.next());
+    expect(hook.result.current.stage).toBe("disconnect");
+    act(() => hook.result.current.notNow("act.disconnect_network"));
+    expect(router.route).toEqual(GUIDED);
+    expect(hook.result.current.resolved).toBe(empty);
+    // The strip's Back is router.back(); the controller is not called.
+    act(() => hook.result.current.open(GUIDED));
+    act(() => hook.result.current.next());
+    act(() => hook.result.current.next());
+    expect(hook.result.current.stage).toBe("experts");
+    act(() => router.back());
+    hook.rerender();
+    expect(router.route).toEqual(GUIDED);
+    expect(hook.result.current.resolved).toBe(empty);
+    expect(hook.result.current.resolved.size).toBe(0);
+  });
+
+  it("open with start disconnect lands on the disconnect screen, reads details there, never shows noticed, and Back returns to the caller", async () => {
+    const { hook, router, port } = setup();
+    act(() => hook.result.current.open(GUIDED, "disconnect"));
+    expect(router.navigate).toHaveBeenCalledWith({ name: "fishy", returnTo: GUIDED });
+    expect(router.stack).toEqual([GUIDED, { name: "fishy", returnTo: GUIDED }]);
+    expect(hook.result.current.stage).toBe("disconnect");
+    await waitFor(() => expect(hook.result.current.details).toEqual(DETAILS));
+    expect(port.details).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.stage).toBe("disconnect");
+    act(() => router.back());
+    hook.rerender();
+    expect(router.stack).toEqual([GUIDED]);
+    expect(hook.result.current.stage).toBe("disconnect");
+    // The rest of the flow runs as before, with no noticed screen.
+    act(() => hook.result.current.open(GUIDED, "disconnect"));
+    const seen = [hook.result.current.stage];
+    for (let i = 0; i < 4; i += 1) {
+      act(() => hook.result.current.next());
+      seen.push(hook.result.current.stage);
+    }
+    expect(seen).toEqual(["disconnect", "stop", "eradicate", "experts", "recover"]);
+    // The next opening without the start shows noticed again.
+    act(() => hook.result.current.open(GUIDED, "noticed"));
+    expect(hook.result.current.stage).toBe("noticed");
+  });
+
+  it("start disconnect keeps the gate for a gated item, then goes to disconnect, and keeps noticed out once a wired Mac's details land", async () => {
+    const gated: WatchItem = { ...ITEM, kind: "remote", signalId: "sig.remote_access_on", gated: true, hasStartupEntry: false };
+    const { hook } = setup({ items: [gated], port: { details: vi.fn(async () => ({ ...DETAILS, wifiAvailable: false })) } });
+    act(() => hook.result.current.open(GUIDED, "disconnect"));
+    expect(hook.result.current.stage).toBe("gate");
+    act(() => hook.result.current.answerGate(false));
+    expect(hook.result.current.stage).toBe("disconnect");
+    await waitFor(() => expect(hook.result.current.wired).toBe(true));
+    expect(hook.result.current.stage).toBe("disconnect");
+    act(() => hook.result.current.next());
+    expect(hook.result.current.stage).toBe("experts");
   });
 });

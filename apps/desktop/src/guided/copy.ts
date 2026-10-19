@@ -575,6 +575,8 @@ export const ACTIVITY = {
     "Make it private": "Making it private",
     "Show me where": "Showing you where",
     Details: "Showing the details",
+    "Move it aside": "Moving it aside",
+    "Remove it": "Removing it",
   },
   /** The state words on a row, always lower-case. */
   words: {
@@ -850,8 +852,9 @@ export const DAILY = {
     actHandled: "An act now, handled.",
     checked: "The watch didn't run.",
     first: "First check-up.",
-    lookOne: "One thing to look at.",
-    look: "{n} things to look at.",
+    lookOne: "The watch flagged one thing.",
+    look: "The watch flagged {n} things.",
+    lookNone: "The watch saw a change.",
     fog: "Nothing I could read today.",
   },
   held: "{n} of {m} checks held.",

@@ -179,7 +179,7 @@ describe("App", () => {
     expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Home");
     const titles = Array.from(document.querySelectorAll(".finding-card-title")).map((n) => n.textContent);
     expect(titles.length).toBe(3);
-    expect(titles[0]).toBe("Your disk is not encrypted");
+    expect(titles[0]).toBe("Your disk is not locked");
   });
 
   /* DESIGN-HOME-V2 section 1: the first run, the diagnosing and the stopped panels are the home's own phases; the chat sits beside them from the start. */
@@ -244,7 +244,7 @@ describe("App", () => {
     expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Overview");
     expect(document.querySelector("main .toolbar-back")).toBeNull();
     expect(document.activeElement?.tagName).toBe("H1");
-    expect(document.activeElement?.textContent).toBe("Your disk is not encrypted");
+    expect(document.activeElement?.textContent).toBe("Your disk is not locked");
     fireEvent.click(document.querySelector("button.toolbar-back") as HTMLButtonElement);
     await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
     expect(document.activeElement?.classList.contains("finding-card-title")).toBe(true);

@@ -32,6 +32,7 @@ import { DEFAULT_DAILY_DEMO, DemoDaily, type DailyDemoFlags } from "./demo-daily
 import { DemoAppleExplainer, DemoExplainer } from "./demo-explainer";
 import type { DemoBriefOptions, DemoChatOptions } from "./demo-explainer";
 import { DemoFixPort, type DemoBatchOutcome, type DemoFixOutcome } from "./demo-fix";
+import { applyDemoFix, type DemoApplied } from "./demo-fix-effects";
 import { DemoProviderExplainer } from "./demo-provider-explainer";
 import { DemoWatch } from "./demo-watch";
 import { DemoJournal, type JournalDemoSeed, type JournalExportOutcome } from "./journal";
@@ -174,7 +175,7 @@ export function withForcedFailures(state: SystemState, fail: readonly RuleId[]):
   return sections === state.sections ? state : { ...state, sections };
 }
 
-/** The fixture with every section swapped in from HARDENED as fixes land or watched sections pass. */
+/** The fixture, changed field by field as demo fixes land and swapped in from HARDENED as watched sections pass. */
 export class DemoSystemState implements SystemStatePort {
   private sections: SystemStateSections;
   private polls = 0;
@@ -192,6 +193,11 @@ export class DemoSystemState implements SystemStatePort {
   }
 
   private readonly state: SystemState;
+
+  /** Changes only the fields each fix's catalogue row changes (demo-fix-effects.ts). */
+  applyFixes(applied: readonly DemoApplied[]): void {
+    for (const fix of applied) this.sections = applyDemoFix(this.sections, fix);
+  }
 
   /** Replaces `keys` with their passing variants, so the next read turns green. */
   pass(keys: readonly SectionKey[]): void {
@@ -357,7 +363,7 @@ export function createDemoAdapters(options: DemoOptions): Adapters {
       outcome: options.fix ?? "ok",
       batch: options.batch ?? "ok",
       delayMs: options.fixDelayMs ?? DEFAULT_FIX_DELAY_MS,
-      onApplied: (keys) => systemState.pass(keys),
+      onApplied: (applied) => systemState.applyFixes(applied),
     }),
     openSettingsPane: demoOpenSettingsPane,
     restart: demoRestart,

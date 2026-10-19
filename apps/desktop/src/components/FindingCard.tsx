@@ -8,12 +8,12 @@ import { SeverityBadge } from "./SeverityBadge";
 
 export const FIX_COST_LABELS: Readonly<Record<FixCostKey, string>> = {
   in_app: "Fix in app",
-  deep_link: "Open Settings",
+  deep_link: "Open System Settings",
   manual: "Steps",
 };
 
 /**
- * A finding row: the 27 px severity mark, the headline over its points or reason line and the fix-cost
+ * A finding row: the 27 px severity mark, the headline over its reason line and the fix-cost
  * word, the severity tag at the right, a chevron at the end. The headline link stretches over the row,
  * so the whole row opens the finding; the action lives on the finding, where the fix card leads with it.
  */
@@ -47,9 +47,6 @@ export function FindingCard({
           {finding.headline}
         </a>
         <div className="finding-row-meta">
-          {finding.status === "fail" && finding.points > 0 && (
-            <p className="finding-card-points">+{finding.points} points when fixed</p>
-          )}
           {finding.status === "unknown" && finding.unknownReason !== null && (
             <p className="finding-card-reason">{reasonLabel ?? UNKNOWN_REASON_LABELS[finding.unknownReason]}</p>
           )}

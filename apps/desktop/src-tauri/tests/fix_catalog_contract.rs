@@ -33,8 +33,10 @@ fn choice_name(choice: Choice) -> &'static str {
         Choice::Share => "share",
         Choice::SshKey => "ssh_key",
         Choice::AllSshKeys => "all_ssh_keys",
-        Choice::Plist => "plist",
+        Choice::Plist | Choice::OrphanPlist => "plist",
         Choice::WifiDevice => "wifi_device",
+        Choice::LoginItem => "login_item",
+        Choice::Quarantined => "quarantined",
     }
 }
 

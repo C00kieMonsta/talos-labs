@@ -1,6 +1,6 @@
 # Signing and notarisation (macOS)
 
-Status: not wired up in v0.2. CI builds the web assets and the `talos-ai` helper, runs the tests, and never signs. Nothing here runs until the owner has an Apple Developer Program membership and a certificate. Until then every build is unsigned and must not be distributed.
+Status, 2026-10-19: the release configuration is in the repo (`Entitlements.plist`, hardened runtime, the DMG layout, one version source). No build has been signed yet: the owner adds the Developer ID certificate and the variables below. CI builds the web assets and the `talos-ai` helper, runs the tests, and never signs. Until a signed build exists every build is unsigned and must not be distributed.
 
 ## Why an unsigned security tool will not be trusted
 
@@ -31,35 +31,37 @@ For CI, export the certificate with its private key as a `.p12` with a password,
 
 ## Environment variables
 
-Tauri 2 reads these during `tauri build`. Names verified on 2026-10-15 against https://tauri.app/distribute/sign/macos/ and the installed `@tauri-apps/cli` 2.12.3.
+Tauri 2 reads these during `tauri build`. Names verified on 2026-10-15 against https://tauri.app/distribute/sign/macos/ and the installed `@tauri-apps/cli` 2.12.3, and again on 2026-10-19 against the source of the crates that CLI bundles: `tauri-cli` 2.12.3 (`src/interface/rust.rs`), `tauri-bundler` 2.10.3 (`src/bundle/macos/sign.rs`, `app.rs`) and `tauri-macos-sign` 2.4.2. The bundler is not in `src-tauri/Cargo.lock`; it ships inside the CLI.
 
 Signing:
 
 | Variable | Meaning |
 |---|---|
-| `APPLE_SIGNING_IDENTITY` | The identity name, for example `Developer ID Application: Your Name (TEAMID)`. Alternative to `bundle.macOS.signingIdentity`. |
-| `APPLE_CERTIFICATE` | Base64 of the `.p12`. CI only. Tauri imports it into a temporary keychain and infers the identity from it. |
-| `APPLE_CERTIFICATE_PASSWORD` | Password of the `.p12`. |
+| `APPLE_SIGNING_IDENTITY` | The identity name, for example `Developer ID Application: Your Name (TEAMID)`. Read by the CLI; it wins over `bundle.macOS.signingIdentity`. `-` signs ad-hoc with the hardened runtime and the entitlements. |
+| `APPLE_CERTIFICATE` | Base64 of the `.p12`. CI only. Tauri imports it into a temporary keychain and infers the identity from it. When `APPLE_SIGNING_IDENTITY` is also set, the certificate's name must contain it or the build stops. |
+| `APPLE_CERTIFICATE_PASSWORD` | Password of the `.p12`. Read only together with `APPLE_CERTIFICATE`. |
 | `KEYCHAIN_PASSWORD` | Password for the temporary keychain Tauri creates on CI. |
+| `APPLE_PROVIDER_SHORT_NAME` | Only when the Apple ID belongs to more than one team. Wins over `bundle.macOS.providerShortName`. |
 
-Notarisation, with either an Apple ID or an App Store Connect API key:
+Notarisation, with either an Apple ID or an App Store Connect API key. The Apple ID set is tried first:
 
 | Variable | Meaning |
 |---|---|
 | `APPLE_ID` | Apple account email. |
-| `APPLE_PASSWORD` | An app-specific password generated at appleid.apple.com, not the account password. |
-| `APPLE_TEAM_ID` | The team id. Required together with `APPLE_ID`. |
+| `APPLE_PASSWORD` | An app-specific password generated at account.apple.com, not the account password. |
+| `APPLE_TEAM_ID` | The team id. `APPLE_ID` and `APPLE_PASSWORD` without it stop the build with an error. |
 | `APPLE_API_ISSUER` | Issuer id from App Store Connect > Integrations > API keys. |
 | `APPLE_API_KEY` | Key id from the same table. |
-| `APPLE_API_KEY_PATH` | Path to the downloaded `.p8` private key. |
+| `APPLE_API_KEY_PATH` | Path to the downloaded `.p8` private key. Optional: without it Tauri looks for `AuthKey_<APPLE_API_KEY>.p8` in `./private_keys`, `~/private_keys`, `~/.private_keys` and `~/.appstoreconnect/private_keys`. |
 
-With no signing variable and no `signingIdentity` in the config, Tauri skips signing. With a signing identity but no notarisation variables, Tauri signs and skips notarisation.
+With no `APPLE_SIGNING_IDENTITY`, no `APPLE_CERTIFICATE` and `signingIdentity` null, Tauri does not call `codesign` at all. The binaries keep the ad-hoc signature the linker gives them on Apple silicon, the hardened runtime and the entitlements are not applied, and the bundle is not sealed. That is the build the owner runs today, and `pnpm desktop` (tauri dev) never bundles. With a signing identity but no notarisation variables, Tauri signs and skips notarisation with a warning.
 
 ## tauri.conf.json
 
-The `bundle` keys that matter. Defaults are from the config schema shipped with the installed CLI.
+The keys that matter, as committed in `apps/desktop/src-tauri/tauri.conf.json`. Defaults are from the config schema shipped with the installed CLI.
 
 ```json
+"version": "../package.json",
 "build": {
   "beforeBuildCommand": "pnpm build && sh sidecar/build.sh"
 },
@@ -67,23 +69,45 @@ The `bundle` keys that matter. Defaults are from the config schema shipped with 
   "externalBin": ["binaries/talos-ai"],
   "macOS": {
     "minimumSystemVersion": "26.0",
-    "dmg": { "background": "assets/dmg-background.png" },
     "hardenedRuntime": true,
-    "entitlements": null,
+    "entitlements": "Entitlements.plist",
     "signingIdentity": null,
-    "providerShortName": null
+    "dmg": {
+      "background": "assets/dmg-background.png",
+      "windowSize": { "width": 660, "height": 400 },
+      "appPosition": { "x": 180, "y": 236 },
+      "applicationFolderPosition": { "x": 480, "y": 236 }
+    }
   }
 }
 ```
 
-- `externalBin`: the `talos-ai` helper (DESIGN-V02.md section 4, "Build and bundling"). Tauri looks for `src-tauri/binaries/talos-ai-<target triple>`, copies it into `Contents/MacOS/talos-ai` and signs it with the same identity and hardened runtime as the app. FoundationModels needs no entitlement. `beforeBuildCommand` runs the sidecar build so the files exist; `pnpm --filter @talos/desktop sidecar:build` is the same script for CI and for a fresh clone.
+- `version`: a path to `apps/desktop/package.json`, which is the one version source. Tauri 2 accepts a semver string or a path to a `package.json` with a `version` field (`tauri-utils` 2.10.2, `PackageVersion`); the CLI and the codegen both resolve the path from the folder of `tauri.conf.json`. `apps/desktop/src-tauri/Cargo.toml` must carry the same version, because the collectors and the journal export read `CARGO_PKG_VERSION`. Bump both together.
+- `externalBin`: the `talos-ai` helper (DESIGN-V02.md section 4, "Build and bundling"). Tauri looks for `src-tauri/binaries/talos-ai-<target triple>`, copies it into `Contents/MacOS/talos-ai` and signs it with the same identity, hardened runtime and entitlements file as the app (the bundler hands every sign target the one file). FoundationModels needs no entitlement. `beforeBuildCommand` runs the sidecar build so the files exist; `pnpm --filter @talos/desktop sidecar:build` is the same script for CI and for a fresh clone.
 - `minimumSystemVersion`: `26.0`. FoundationModels and the catalog's Settings paths need macOS 26; the collector commands and fix commands were verified on macOS 26 and 27 (`docs/RULES.md`). Tauri writes it into `LSMinimumSystemVersion`, so an older Mac refuses to open the app rather than failing inside it.
-- `dmg.background`: `apps/desktop/src-tauri/assets/dmg-background.png`, the Mineral installer background (1320 x 800 PNG, copied from `apps/desktop/brand/mineral/installer/`). The path is relative to `src-tauri/`.
-- `hardenedRuntime`: default `true`. Notarisation requires it. Leave it on.
-- `entitlements`: default none. The app runs no JIT and loads no unsigned code, so no entitlements file is expected. One open point: under the hardened runtime an app that sends Apple Events may need `com.apple.security.automation.apple-events`. The login-items collector sends them through a child `osascript` process, and the fix engine's administrator dialog goes through `osascript` too. If a signed build is denied without a prompt, add an entitlements plist with that key set to true and point `entitlements` at it. Not yet verified on a signed build.
-- `signingIdentity`: same as `APPLE_SIGNING_IDENTITY`. Keep it `null` in the committed config and use the variable, so the repo carries no team-specific value.
-- `providerShortName`: only needed when the Apple ID belongs to more than one team.
+- `hardenedRuntime`: `true`, also the default. Notarisation requires it. Leave it on. It only takes effect when Tauri signs.
+- `entitlements`: `Entitlements.plist`, relative to `src-tauri/` (the CLI runs the bundler from there). One key; see the table below.
+- `signingIdentity`: `null`. The identity comes from `APPLE_SIGNING_IDENTITY` or `APPLE_CERTIFICATE`, so the repo carries no team-specific value. Absent both, nothing is signed, as today.
+- `providerShortName`: not set; `APPLE_PROVIDER_SHORT_NAME` covers the case of an Apple ID in more than one team.
+- `dmg.background`: `apps/desktop/src-tauri/assets/dmg-background.png`, the Mineral installer background, copied from `apps/desktop/brand/mineral/installer/` and rendered from the 660 x 400 `dmg-background.svg` there. The PNG is 1320 x 800 pixels, a 2x asset. Its `pHYs` chunk says 144 DPI so Finder draws it at 660 x 400 points; the brand copy says 72 DPI and would draw at 1320 x 800 points, a quarter of it visible. If the PNG is copied again, set the DPI again (`sips -s dpiWidth 144 -s dpiHeight 144`, then check the pixels did not change). Tauri accepts only PNG, JPG or GIF here, so a two-resolution TIFF is not an option.
+- `dmg.windowSize`: 660 x 400 points, the background's point size. These are the Finder window's bounds; if Finder counts its title bar inside them, the bottom strip of the wave is cut, not the arrow or the icons. Check on the first DMG.
+- `dmg.appPosition` and `dmg.applicationFolderPosition`: icon centres in points from the top-left of the window. The background marks one spot: the arrow, drawn from x 272 to 388 at y 236 in the SVG (544 to 776 at y 472 in the PNG). The two icons sit either side of it at y 236, 150 points from the centre line x 330 (the title and the subtitle are centred on it): the app at x 180, Applications at x 480. At the bundle script's default icon size of 128 points that leaves 28 points between each icon and the arrow's ends. The bundler passes no `--icon-size`.
 - `Info.plist`: a file at `apps/desktop/src-tauri/Info.plist` is merged into the bundle. It must carry `NSAppleEventsUsageDescription`, otherwise macOS denies the login-items collector without prompting.
+
+`apps/desktop/src-tauri/Entitlements.plist`, every key and why:
+
+| Key | Value | Why |
+|---|---|---|
+| `com.apple.security.automation.apple-events` | `true` | The login-items collector runs `/usr/bin/osascript` with `tell application "System Events" to get the name of every login item` (`src/collect/macos/login_items.rs`). TCC treats the app as the responsible process for that child, and under the hardened runtime macOS refuses the Apple event without showing the Automation prompt unless the app carries this key. The default build's admin dialog goes through Authorization Services and does not use it; whether the `admin-osascript` fallback build needs it was not checked. |
+
+Not added, and why:
+
+- No JIT, unsigned-executable-memory or library-validation exception. The app binary links only `/System/Library` and `/usr/lib` (checked with `otool -L` on the debug binary and on `talos-ai`). The WebView's JavaScript JIT runs in WebKit's own `WebContent` process under Apple's signature, not in the app.
+- Nothing for the Claude Code child. `claude` is a separate executable that runs under its own signature and entitlements; the app's hardened runtime does not reach a child's code. The app checks that signature before it runs it (`src/ai/claude_code.rs`).
+- Nothing for `talos-ai`. FoundationModels needs no entitlement. The helper receives the apple-events key too, because the bundler signs every target with the one file; it sends no Apple events, so the key is unused there.
+- No sandbox keys (`com.apple.security.network.client` and the like). The app is not sandboxed, so outbound HTTPS, the login keychain (the `keyring` crate's legacy keychain store), notifications, the save panel and the LaunchAgent for start at login need none.
+- Nothing for the admin dialog. Authorization Services (`fix/admin_authorization.rs`) needs no entitlement.
+- No `com.apple.security.get-task-allow`. Tauri does not add it, and notarisation refuses it.
 
 `bundle.targets` is `all` in the scaffold. For macOS distribution `app` and `dmg` are enough: `pnpm desktop:build --bundles app,dmg`. Do not put `--` before the flag: Tauri treats everything after `--` as arguments for `cargo build`, which rejects `--bundles`.
 
@@ -99,25 +123,58 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
 ## Flow
 
-Before the build: open the admin panel's Licences > Revoked page, press "Copy revoked.ts" and paste it over `apps/desktop/src/license/revoked.ts`, so refunded and leaked keys stop validating in this release (docs/LICENSING.md, "Revocation").
+Release checklist, from the repository root on the build Mac:
 
-```sh
-export APPLE_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAMID)"
-export APPLE_ID="you@example.com"
-export APPLE_PASSWORD="xxxx-xxxx-xxxx-xxxx"
-export APPLE_TEAM_ID="TEAMID"
-pnpm desktop:build --target universal-apple-darwin --bundles app,dmg
-```
+1. Open the admin panel's Licences > Revoked page, press "Copy revoked.ts" and paste it over `apps/desktop/src/license/revoked.ts`, so refunded and leaked keys stop validating in this release (docs/LICENSING.md, "Revocation").
+2. Set the version once, in `apps/desktop/package.json`, and the same value in `apps/desktop/src-tauri/Cargo.toml`. `tauri.conf.json` reads the first.
+3. Install both Rust targets: `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
+4. Export the identity and one set of notarisation credentials. With an Apple ID:
+
+   ```sh
+   export APPLE_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAMID)"
+   export APPLE_ID="you@example.com"
+   export APPLE_PASSWORD="xxxx-xxxx-xxxx-xxxx"
+   export APPLE_TEAM_ID="TEAMID"
+   ```
+
+   Or with an App Store Connect API key (leave `APPLE_ID` unset: the Apple ID set is tried first):
+
+   ```sh
+   export APPLE_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAMID)"
+   export APPLE_API_ISSUER="00000000-0000-0000-0000-000000000000"
+   export APPLE_API_KEY="ABCDE12345"
+   export APPLE_API_KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_ABCDE12345.p8"
+   ```
+
+   On CI, `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD` and `KEYCHAIN_PASSWORD` replace the keychain identity.
+
+5. Build:
+
+   ```sh
+   pnpm desktop:build --target universal-apple-darwin --bundles app,dmg
+   ```
+
+   That is `pnpm --filter @talos/desktop tauri build --target universal-apple-darwin --bundles app,dmg`. No `--` before the flags.
+
+6. Run the checks below, then the by-hand list.
 
 What Tauri does, in order:
 
 1. Runs `beforeBuildCommand` (`pnpm build && sh sidecar/build.sh`) to produce the web assets and the three helper files.
 2. Compiles the release binary for both targets and merges them.
 3. Assembles `Talos Labs.app` under `apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/`, with the helper at `Contents/MacOS/talos-ai`.
-4. Signs the helper and the app with `codesign`, hardened runtime on, secure timestamp.
-5. Builds the DMG and signs it.
-6. Submits to Apple with `xcrun notarytool submit --wait`, using the Apple ID or API key variables.
-7. Staples the ticket onto the app and the DMG with `xcrun stapler staple`.
+4. Signs the helper, then the app, with `codesign --force -s <identity> --options runtime --entitlements Entitlements.plist`. Tauri 2.10.3 passes no `--timestamp` and relies on codesign's default; if notarisation rejects a signature for a missing secure timestamp, that is the cause.
+5. Zips the app with `ditto`, submits it with `xcrun notarytool submit --wait` using the Apple ID or API key variables, and staples the ticket onto the app with `xcrun stapler staple`.
+6. Builds `bundle/dmg/Talos Labs_<version>_universal.dmg` from the stapled app and signs the DMG with the same identity. The bundle script lays the window out by driving Finder through AppleScript, so the first DMG build asks to let the terminal control Finder; allow it.
+7. Does not notarise or staple the DMG. Do it by hand, with the same credentials:
+
+   ```sh
+   cd apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg
+   xcrun notarytool submit "Talos Labs_0.1.0_universal.dmg" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_PASSWORD" --wait
+   xcrun stapler staple "Talos Labs_0.1.0_universal.dmg"
+   ```
+
+   With the API key: `--key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER"` in place of the three Apple ID flags.
 
 The first notarisation of a new bundle id can take hours. `tauri build --skip-stapling` submits without waiting; later builds should staple again. `tauri build --no-sign` skips signing for a local test build.
 
@@ -125,7 +182,8 @@ Check the result:
 
 ```sh
 cd apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos
-codesign -dv --verbose=2 "Talos Labs.app"
+codesign -dv --verbose=2 "Talos Labs.app"                              # Authority=Developer ID Application, flags include runtime, a Timestamp= line
+codesign -d --entitlements - "Talos Labs.app"                           # the apple-events key only, no get-task-allow
 codesign -dv --verbose=2 "Talos Labs.app/Contents/MacOS/talos-ai"   # same identity and runtime flags as the app
 lipo -archs "Talos Labs.app/Contents/MacOS/talos-ai"                  # expect: x86_64 arm64
 spctl -a -vv -t install "Talos Labs.app"                               # expect source=Notarized Developer ID
@@ -136,7 +194,8 @@ Then, on the first signed build, open the app and confirm by hand:
 
 - The AI card reaches `available` with the helper running from inside the bundle (Apple Intelligence on, model downloaded). A signed helper that fails here points at a signing or runtime flag problem, not at the model.
 - The listeners, remote access and file sharing sections are checked, not "Couldn't check": the signed process gets the full socket table.
-- The Automation prompt appears for login items, and the administrator dialog appears for an admin fix. If either is denied without a prompt, see the `entitlements` note above.
+- The Automation prompt appears for login items, and the administrator dialog appears for an admin fix. If the login-items read is denied without a prompt, check the entitlements output above first.
+- Open the DMG from `bundle/dmg/`: the background fills the window at its own size, the app icon sits left of the arrow and the Applications link right of it, both on the arrow's line.
 - The guided check-up's batch (v0.3) runs its admin items behind one dialog and the rechecks of rules 019 to 022 come back as pass or fail rather than "could not check it". The marker lines and line-ending behaviour of the batch script are on the real-Mac list in DESIGN-V03.md section 8.
 
 ## CI

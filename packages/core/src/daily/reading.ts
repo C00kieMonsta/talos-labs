@@ -18,7 +18,10 @@ function fill(template: string, values: Readonly<Record<string, string | number>
 }
 
 function lookClause(copy: DailyCopy, items: readonly WatchItem[]): string {
-  const n = Math.max(1, items.length);
+  const n = items.length;
+  if (n === 0) {
+    return copy.clause.lookNone;
+  }
   return n === 1 ? copy.clause.lookOne : fill(copy.clause.look, { n });
 }
 

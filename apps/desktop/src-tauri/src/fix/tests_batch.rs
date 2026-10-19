@@ -422,6 +422,7 @@ static CHMOD_DIR: FixSpec = FixSpec {
         privilege: Privilege::User,
         tolerate_exit: None,
         per_key: false,
+        stdin: None,
     }],
     choice: Choice::AllSshKeys,
     secret: Secret::None,
@@ -430,6 +431,7 @@ static CHMOD_DIR: FixSpec = FixSpec {
     recheck: &[SectionKey::Ssh],
     previous: None,
     expect: "",
+    variants: &[],
 };
 
 fn dir_item(dir: &std::path::Path) -> Plan {

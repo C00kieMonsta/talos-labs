@@ -270,13 +270,13 @@ describe("WatchWindow, look", () => {
     const fake = await renderWindow(LOOK_EMPTY);
     expect(text(".watch-status-word")).toBe(WATCH.look);
     expect(WATCH.look).not.toMatch(/\b(one|\d+)\b/i);
-    expect(text(".watch-look-empty")).toBe("At your last check-up, 1 new thing to fix.");
+    expect(text(".watch-look-empty")).toBe("Your last check-up found 1 new thing.");
     expect(primaries()).toEqual([WATCH.showMe]);
     expect(rows()).toEqual(["watch-status", "watch-look-empty", "button", "watch-footer"]);
     assertFourRows(LOOK_EMPTY);
     fireEvent.click(screen.getByRole("button", { name: WATCH.showMe }));
     expect(fake.openMain).toHaveBeenCalledWith("home");
-    expect(lookEmptyLine({ ...LOOK_EMPTY, rulesSince: { reportId: "r-1", appeared: 3 } })).toBe("At your last check-up, 3 new things to fix.");
+    expect(lookEmptyLine({ ...LOOK_EMPTY, rulesSince: { reportId: "r-1", appeared: 3 } })).toBe("Your last check-up found 3 new things.");
     expect(lookEmptyLine({ ...LOOK_EMPTY, rulesSince: { reportId: "r-1", appeared: 0 } })).toBe("1 change in the last day.");
     expect(lookEmptyLine({ ...LOOK_EMPTY, rulesSince: null, recentCount: 4 })).toBe("4 changes in the last day.");
     expect(lookEmptyTarget({ ...LOOK_EMPTY, rulesSince: { reportId: "r-1", appeared: 2 } })).toBe("home");

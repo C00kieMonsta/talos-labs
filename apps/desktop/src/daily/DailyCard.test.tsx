@@ -129,7 +129,7 @@ describe("DailyCard", () => {
     expect(links[0]?.textContent).toBe(DAILY.showMe);
     fireEvent.click(links[0] as HTMLButtonElement);
     expect(onShowMe).toHaveBeenCalledWith("look");
-    expect(container.querySelector(".daily-word-line span.daily-clause")?.textContent).toBe("One thing to look at.");
+    expect(container.querySelector(".daily-word-line span.daily-clause")?.textContent).toBe(DAILY.clause.lookOne);
     cleanup();
     const act = fakeWatchState({ rating: "act_now", items: look.items });
     const acted = renderCard({ size: "full", watch: act, onShowMe });

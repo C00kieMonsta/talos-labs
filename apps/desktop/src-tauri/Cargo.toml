@@ -55,7 +55,9 @@ sha2 = "0.10"
 tokio = { version = "1", features = ["time", "sync", "rt"] }
 objc2 = "0.6"
 objc2-foundation = "0.3"
-objc2-app-kit = { version = "0.3", features = ["NSWorkspace", "NSApplication"] }
+objc2-app-kit = { version = "0.3", features = ["NSWorkspace", "NSApplication", "NSWindow", "NSView", "NSResponder", "NSColor", "objc2-quartz-core"] }
+# The watch window's rounded corners: the content layer's radius and continuous curve.
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer"] }
 block2 = "0.6"
 tauri-plugin-autostart = "2.7"
 tauri-plugin-single-instance = "2.5"

@@ -71,7 +71,7 @@ describe("CannedAnswers.checkup", () => {
     const disk = canned.explanation({ context, ruleId: "TL-MAC-001" });
     expect(disk.whatCouldHappen).toMatch(/^Without it, anyone who takes the Mac/);
     expect(disk.whyItMattersForYou).toMatch(/^Because /);
-    expect(disk.whyItMattersForYou).not.toContain("Your disk is not encrypted");
+    expect(disk.whyItMattersForYou).not.toContain("Your disk is not locked");
     for (const moment of ["plan", "end", "daily"] as const) {
       const text = canned.checkup({ moment, context, stepRuleIds: moment === "plan" ? ["TL-MAC-001", "TL-MAC-002"] : [], fixedRuleIds: moment === "end" ? ["TL-MAC-002", "TL-MAC-003", "TL-MAC-004", "TL-MAC-005"] : [], nextRuleId: moment === "end" ? "TL-MAC-001" : null, previous: null, day: moment === "daily" ? { score: 72, previousScore: 70, fixed: 1, appeared: 0, unreadable: 0, cycles: 3, changes: 1, worst: "calm", calmStreak: 2, trend7: [null, 70, 70, 70, 71, 71, 72] } : undefined }).summary;
       expect(text.length, moment).toBeLessThanOrEqual(240);

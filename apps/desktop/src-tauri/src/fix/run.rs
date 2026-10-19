@@ -1,6 +1,6 @@
 //! Preview builds and binds a plan; apply runs one by id. Pre-run errors are `Err`, run-time errors are `FixOutcome`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -9,11 +9,13 @@ use zeroize::Zeroizing;
 
 use super::admin::{AdminBackend, AdminItem, AdminItemResult, AdminJob};
 use super::catalog::{
-    Arg, Choice, FixSpec, Precondition, Privilege, Secret, spec_for, watch_spec_for,
+    Arg, Choice, FixSpec, LaunchFolder, Precondition, Secret, spec_for, watch_spec_for,
 };
 use super::plan::{Bound, Plan, Running, gui_domain};
-use super::privileged::{ADMIN_TIMEOUT, STEP_TIMEOUT};
-use super::{FixChoice, FixError, FixOutcome, admin, inputs, privileged, pty};
+use super::privileged::{ADMIN_TIMEOUT, AUTOMATION_TIMEOUT, STEP_TIMEOUT};
+use super::{
+    FixChoice, FixError, FixOutcome, admin, inputs, login_item, privileged, pty, quarantine,
+};
 use crate::state::SshKey;
 
 pub const STATUS_EVENT: &str = "fix:status";
@@ -103,6 +105,20 @@ fn precondition_holds_real(_pre: Precondition) -> bool {
     false
 }
 
+/// 025: the names of a fresh System Events listing, the same read the collector makes.
+#[cfg(target_os = "macos")]
+fn fresh_login_items() -> Result<Vec<String>, FixError> {
+    crate::collect::macos::login_items::collect(&AtomicBool::new(false))
+        .as_ok()
+        .map(|items| items.names.clone())
+        .ok_or(FixError::InvalidChoice)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn fresh_login_items() -> Result<Vec<String>, FixError> {
+    Err(FixError::InvalidChoice)
+}
+
 fn fresh_hardware_ports() -> Result<String, FixError> {
     let tokens: Vec<String> = ["/usr/sbin/networksetup", "-listallhardwareports"]
         .iter()
@@ -144,6 +160,38 @@ pub(crate) fn bind_plist(
     Err(FixError::InvalidChoice)
 }
 
+/// 024: the plist against each folder in turn; the folder it sits in picks the row and the
+/// quarantine folder's name. The listing holds only plists whose program is missing.
+pub(crate) fn bind_orphan(
+    chosen: &str,
+    listing: &[String],
+    folders: &[(LaunchFolder, PathBuf)],
+    data: &Path,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<(&'static FixSpec, Bound), FixError> {
+    for (folder, dir) in folders {
+        if let Ok(path) = inputs::check_plist_path(chosen, listing, dir, folder.is_user()) {
+            let spec = folder.orphan_spec();
+            let bound = Bound {
+                plist_path: Some(path),
+                gui_domain: Some(gui_domain()),
+                quarantine_dir: Some(quarantine::dir_for(data, *folder, now)?),
+                ..Bound::default()
+            };
+            return Ok((spec, bound));
+        }
+    }
+    Err(FixError::InvalidChoice)
+}
+
+/// The three folders on this Mac, in `LaunchFolder::ALL` order.
+fn launch_folders() -> Result<Vec<(LaunchFolder, PathBuf)>, FixError> {
+    LaunchFolder::ALL
+        .into_iter()
+        .map(|f| f.path().map(|p| (f, p)).ok_or(FixError::InvalidChoice))
+        .collect()
+}
+
 fn bind(spec: &FixSpec, choice: &FixChoice) -> Result<Bound, FixError> {
     let mut bound = Bound::default();
     match (spec.choice, choice) {
@@ -165,6 +213,9 @@ fn bind(spec: &FixSpec, choice: &FixChoice) -> Result<Bound, FixError> {
         }
         (Choice::Share, FixChoice::Share { path }) => {
             bound.share_name = Some(inputs::bind_share(path, &fresh_shares()?)?);
+        }
+        (Choice::LoginItem, FixChoice::LoginItem { name }) => {
+            bound.login_item = Some(login_item::bind_name(name, &fresh_login_items()?)?);
         }
         (Choice::SshKey, FixChoice::SshKey { path }) => {
             let dir = ssh_dir()?;
@@ -198,7 +249,23 @@ fn read_previous(spec: &FixSpec) -> Option<String> {
 
 /// Builds a plan: binds every slot from fresh listings and checks the precondition.
 pub fn preview(rule: &str, choice: &FixChoice) -> Result<Plan, FixError> {
+    preview_in(rule, choice, None)
+}
+
+/// `preview` with the app data folder, which 024's quarantine needs; without it 024 is `invalid_choice`.
+pub fn preview_in(rule: &str, choice: &FixChoice, data: Option<&Path>) -> Result<Plan, FixError> {
     let spec = spec_for(rule).ok_or(FixError::NotInCatalog)?;
+    if let (Choice::OrphanPlist, FixChoice::Plist { path }) = (spec.choice, choice) {
+        let data = data.ok_or(FixError::InvalidChoice)?;
+        let (variant, bound) = bind_orphan(
+            path,
+            &super::reveal::fresh_orphan_plists(),
+            &launch_folders()?,
+            data,
+            chrono::Utc::now(),
+        )?;
+        return Ok(Plan::new(variant, bound, None));
+    }
     preview_spec(spec, choice)
 }
 
@@ -206,6 +273,20 @@ pub fn preview(rule: &str, choice: &FixChoice) -> Result<Plan, FixError> {
 pub fn preview_watch(action: &str, choice: &FixChoice) -> Result<Plan, FixError> {
     let spec = watch_spec_for(action).ok_or(FixError::NotInCatalog)?;
     preview_spec(spec, choice)
+}
+
+/// 024 put back: the newest quarantined copy of a plist, by the path it had before the move.
+pub fn preview_restore(choice: &FixChoice, data: &Path) -> Result<Plan, FixError> {
+    let FixChoice::Plist { path } = choice else {
+        return Err(FixError::InvalidChoice);
+    };
+    let (folder, file) = quarantine::bind_restore(path, &quarantine::list(data))?;
+    let bound = Bound {
+        quarantined_plist: Some(file),
+        launch_folder: Some(folder.path().ok_or(FixError::InvalidChoice)?),
+        ..Bound::default()
+    };
+    Ok(Plan::new(folder.restore_spec(), bound, None))
 }
 
 fn preview_spec(spec: &'static FixSpec, choice: &FixChoice) -> Result<Plan, FixError> {
@@ -237,6 +318,10 @@ pub fn apply_with(
     backend: &dyn AdminBackend,
 ) -> Result<FixOutcome, FixError> {
     let spec = plan.spec;
+    // A plan always holds a row with steps; the 024 dispatcher row is never one.
+    if spec.steps.is_empty() || !spec.variants.is_empty() {
+        return Err(FixError::NotInCatalog);
+    }
     let passphrase = match spec.secret {
         Secret::None => None,
         Secret::NewPassphrase => {
@@ -259,21 +344,32 @@ pub fn apply_with(
             item: None,
         })
     };
-    let steps: Vec<(usize, Vec<String>, Option<i32>, Privilege)> = spec
-        .steps
-        .iter()
-        .enumerate()
-        .flat_map(|(i, step)| {
-            plan.bound
-                .commands(step)
-                .into_iter()
-                .map(move |tokens| (i, tokens, step.tolerate_exit, step.privilege))
-        })
-        .collect();
+    let mut steps: Vec<Invocation> = Vec::new();
+    for (i, step) in spec.steps.iter().enumerate() {
+        let stdin = match step.stdin {
+            Some(_) => Some(plan.bound.stdin(step).ok_or(FixError::InvalidChoice)?),
+            None => None,
+        };
+        for tokens in plan.bound.commands(step) {
+            steps.push(Invocation {
+                step: i,
+                tokens,
+                tolerate: step.tolerate_exit,
+                stdin: stdin.clone(),
+            });
+        }
+    }
     let of = spec.steps.len();
     if spec.needs_password() {
         if running.cancelled() {
             return Ok(FixOutcome::failed(FixError::Cancelled, None));
+        }
+        // A stdin step is user level by the catalogue's own test; the admin path never carries one.
+        if spec.steps.iter().any(|s| s.stdin.is_some()) {
+            return Err(FixError::NotInCatalog);
+        }
+        if let Some(dir) = &plan.bound.quarantine_dir {
+            quarantine::create(dir)?;
         }
         let item = AdminItem::from_plan(plan);
         let prompt = prompt_for(spec);
@@ -297,23 +393,47 @@ pub fn apply_with(
             }
         });
     }
-    for (i, tokens, tolerate, _) in &steps {
-        status(FixPhase::Running, i + 1, of);
-        let result = match &passphrase {
-            Some(secret) => run_pty(plan, tokens, secret, running),
-            None => privileged::run_user(tokens, running).and_then(|done| {
-                if done.status == Some(0) || (done.status.is_some() && done.status == *tolerate) {
-                    Ok(())
-                } else {
-                    Err(FixError::CommandFailed)
-                }
-            }),
+    if let Some(dir) = &plan.bound.quarantine_dir
+        && !running.cancelled()
+    {
+        quarantine::create(dir)?;
+    }
+    for run in &steps {
+        status(FixPhase::Running, run.step + 1, of);
+        let result = match (&passphrase, &run.stdin) {
+            (Some(secret), _) => run_pty(plan, &run.tokens, secret, running),
+            (None, Some(script)) => exit_ok(
+                privileged::run_user_with_stdin(&run.tokens, script, AUTOMATION_TIMEOUT, running),
+                run.tolerate,
+            ),
+            (None, None) => exit_ok(privileged::run_user(&run.tokens, running), run.tolerate),
         };
         if let Err(err) = result {
-            return Ok(FixOutcome::failed(err, Some(*i)));
+            return Ok(FixOutcome::failed(err, Some(run.step)));
         }
     }
     Ok(FixOutcome::ok())
+}
+
+/// One concrete user-level command of a plan: its step, argv, tolerated exit and stdin script.
+struct Invocation {
+    step: usize,
+    tokens: Vec<String>,
+    tolerate: Option<i32>,
+    stdin: Option<String>,
+}
+
+/// A finished user-level run as a step result: exit 0, or the step's tolerated code.
+fn exit_ok(
+    finished: Result<privileged::Finished, FixError>,
+    tolerate: Option<i32>,
+) -> Result<(), FixError> {
+    let done = finished?;
+    if done.status == Some(0) || (done.status.is_some() && done.status == tolerate) {
+        Ok(())
+    } else {
+        Err(FixError::CommandFailed)
+    }
 }
 
 fn run_pty(
@@ -344,6 +464,9 @@ fn run_pty(
 
 /// The sentence in macOS's password dialog.
 pub fn prompt_for(spec: &FixSpec) -> String {
+    if spec.choice == Choice::Quarantined {
+        return "Talos Labs wants to put a start-up item back.".to_owned();
+    }
     let what = match spec.rule {
         "TL-MAC-002" => "turn the firewall on",
         "TL-MAC-003" => "turn stealth mode on",
@@ -355,6 +478,7 @@ pub fn prompt_for(spec: &FixSpec) -> String {
         "TL-MAC-020" => "turn Screen Sharing off",
         "TL-MAC-021" => "turn Remote Management off",
         "TL-MAC-022" => "stop sharing a folder with everyone",
+        "TL-MAC-024" => "move a start-up item aside",
         "TL-MAC-034" => "turn Internet Sharing off",
         "watch.wifi_off" => "turn Wi-Fi off",
         "watch.wifi_on" => "turn Wi-Fi on",

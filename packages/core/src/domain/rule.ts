@@ -44,8 +44,8 @@ export interface Rule {
   /** Reader-facing statement of what is checked, e.g. "Your disk is encrypted". */
   readonly title: string;
   /**
-   * The problem stated plainly, used as the headline when the rule fails or needs review,
-   * e.g. "Your disk is not encrypted". Same length class as title; no trailing full stop.
+   * The problem in catalog wording, e.g. "Your disk is not encrypted"; the headline only when guided.headline is empty.
+   * Same length class as title; no trailing full stop.
    */
   readonly failTitle: string;
   readonly severity: Severity;

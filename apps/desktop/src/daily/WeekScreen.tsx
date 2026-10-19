@@ -11,12 +11,12 @@ import { DailyCard } from "./DailyCard";
 import { useDaily } from "./useDaily";
 
 /**
- * "Your week" (docs/DESIGN-DAILY.md section 3): the full card in the guided shell with one strip
- * link, Back. No primary; at most one link ("Show me", on a live look or act day), which goes where
+ * "Your week" (docs/DESIGN-DAILY.md section 3): the full card in the guided shell with Back and the
+ * gear in the strip. No primary; at most one link ("Show me", on a live look or act day), which goes where
  * the window's primary goes. Nothing is drawn before the first row.
  */
 export function WeekScreen({ returnTo }: { returnTo: Route }) {
-  const { router, gate, settings, guidedMemory } = useApp();
+  const { router, gate, settings, guidedMemory, scan } = useApp();
   const fishy = useFishyController();
   const { doc, reading, report } = useDaily();
   const plan = report === null ? null : buildGuidedPlan(report, { freeFixes: gate.freeFixes, licensed: gate.licensed }, settings.profile, guidedMemory, new Date().toISOString());
@@ -27,8 +27,11 @@ export function WeekScreen({ returnTo }: { returnTo: Route }) {
     if (kind === "act") fishy.open({ name: "week", returnTo }, "noticed");
     else router.navigate(HOME);
   };
+  // The gear as App draws it on the other shells: once onboarded, outside a scan.
+  const scanning = scan.scan.kind === "collecting" || scan.scan.kind === "evaluating" || scan.scan.kind === "presenting";
+  const gear = settings.onboarded && !scanning;
   return (
-    <GuidedShell inactive={false} title={DAILY.week}>
+    <GuidedShell inactive={false} title={DAILY.week} gear={gear}>
       {reading !== null && <DailyCard size="full" reading={reading} doc={doc} plan={plan} report={report} onShowMe={onShowMe} model={model} />}
     </GuidedShell>
   );

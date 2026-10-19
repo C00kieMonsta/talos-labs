@@ -404,13 +404,13 @@ describe("Overview", () => {
   it("lists the next fixes by their problem headline, each row opening its finding with no inline action", () => {
     const value = readyContext({ state: DEV_MACHINE, license: NONE });
     render(createElement(AppContext.Provider, { value }, createElement(Overview)));
-    expect(screen.getByRole("link", { name: "Your disk is not encrypted" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Your disk is not locked" })).toBeTruthy();
     expect(screen.queryByText("Your disk is encrypted")).toBeNull();
     const card = document.querySelector('.finding-card[data-rule-id="TL-MAC-001"]') as HTMLElement;
     expect(card.querySelector(".finding-card-action")).toBeNull();
     expect(card.querySelectorAll("a, button").length).toBe(1);
     expect(card.querySelector(".finding-card-cost")?.textContent).toBeTruthy();
-    fireEvent.click(screen.getByRole("link", { name: "Your disk is not encrypted" }));
+    fireEvent.click(screen.getByRole("link", { name: "Your disk is not locked" }));
     expect(value.router.navigate).toHaveBeenCalledWith({ name: "finding", ruleId: "TL-MAC-001" });
     expect(value.scan.previewFix).not.toHaveBeenCalled();
   });
@@ -1383,7 +1383,8 @@ describe("Findings and the checks the person chose to leave", () => {
     const last = cards[1] as HTMLElement;
     expect(last.querySelector(".badge-left-alone")?.textContent).toBe(ACCEPT.pill);
     expect(last.querySelector(".badge-rank")).toBeNull();
-    expect(last.querySelector(".finding-card-points")?.textContent).toBe("+20 points when fixed");
+    expect(last.querySelector(".finding-card-cost")?.textContent).toBe("Fix in app");
+    expect(last.textContent).not.toMatch(/points/);
     expect((cards[0] as HTMLElement).querySelector(".badge-rank")?.textContent).toContain("AI #1");
     expect((cards[0] as HTMLElement).querySelector(".badge-left-alone")).toBeNull();
     // The suggested order beside the groups has no row for it either.
@@ -1466,9 +1467,9 @@ describe("Settings and the checks the person chose to leave", () => {
     expect(list.closest("section")).toBe(heading.closest("section"));
     expect(list.getAttribute("aria-labelledby")).toBe("chosen-heading");
     expect(list.querySelectorAll("li").length).toBe(1);
-    expect(list.textContent).toContain("Your disk is not encrypted");
+    expect(list.textContent).toContain("Your disk is not locked");
     // Each row's button is named by its headline, as the end screen's rows are, so two rows never read alike.
-    expect(screen.getByRole("button", { name: `Your disk is not encrypted ${END.details}` })).toBe(list.querySelector("button"));
+    expect(screen.getByRole("button", { name: `Your disk is not locked ${END.details}` })).toBe(list.querySelector("button"));
     expect(screen.queryByRole("button", { name: ACCEPT.undo })).toBeNull();
     // The profile form's "laptop leaves home" switch now sits in Your AI, so the no-undo check names the accept strings.
     expect(screen.queryByRole("switch", { name: /leave it alone|ask me again/i })).toBeNull();

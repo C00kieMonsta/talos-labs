@@ -372,4 +372,55 @@ mod tests {
         );
         assert_eq!(non_loopback_port(Some(&listeners), &[AE_SERVER_PORT]), None);
     }
+
+    /// docs/DESIGN.md, `remoteAccess`: the real override read on this Mac against port 22, with no
+    /// `systemsetup` and no root. Toggle Remote Login in System Settings, then run
+    /// `TALOS_EXPECT_REMOTE_LOGIN=on cargo test -p talos-desktop remote_login_override -- --ignored --nocapture`
+    /// (and `=off` after switching it back). Without the variable it checks the two sources agree.
+    #[test]
+    #[ignore = "reads this Mac's launchd overrides and connects to 127.0.0.1:22; run by hand"]
+    fn remote_login_override_matches_port_22_on_this_mac() {
+        use std::net::{SocketAddr, TcpStream};
+        use std::sync::atomic::AtomicBool;
+        use std::time::Duration;
+
+        let out = run(
+            Bin::Launchctl,
+            &["print-disabled", "system"],
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        let row = out
+            .stdout
+            .lines()
+            .map(str::trim)
+            .find(|l| l.starts_with(&format!("\"{SSHD_LABEL}\"")));
+        let loaded = service_loaded(parse_print_disabled(&out.stdout).as_ref(), SSHD_LABEL);
+        // launchd holds sshd's socket while Remote Login is on, so a refused connect means off.
+        let accepts = TcpStream::connect_timeout(
+            &SocketAddr::from(([127, 0, 0, 1], 22)),
+            Duration::from_secs(2),
+        )
+        .is_ok();
+        eprintln!(
+            "launchctl exit {:?}; {SSHD_LABEL} row: {row:?}; service_loaded: {loaded:?}; 127.0.0.1:22 accepts: {accepts}",
+            out.exit_code
+        );
+        assert!(
+            loaded.is_some(),
+            "no `disabled services` block in the output"
+        );
+        assert_eq!(
+            loaded,
+            Some(accepts),
+            "the override and port 22 disagree (another sshd on 22 also does this)"
+        );
+        if let Ok(expect) = std::env::var("TALOS_EXPECT_REMOTE_LOGIN") {
+            assert_eq!(
+                loaded,
+                Some(expect == "on"),
+                "System Settings says Remote Login is {expect}"
+            );
+        }
+    }
 }

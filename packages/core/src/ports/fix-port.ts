@@ -11,7 +11,22 @@ export type FixChoice =
   | { readonly kind: "share"; readonly path: string }
   | { readonly kind: "ssh_key"; readonly path: string }
   | { readonly kind: "plist"; readonly path: string }
-  | { readonly kind: "file"; readonly path: string };
+  | { readonly kind: "file"; readonly path: string }
+  /** 025: a login item name; bound only when Rust's own listing has it exactly once. */
+  | { readonly kind: "login_item"; readonly name: string };
+
+/**
+ * One plist 024 moved into the app's quarantine folder, for Developer mode only. The path and the
+ * name are machine text: drawn in the expert Developer section, never sent to a model or journaled.
+ */
+export interface QuarantinedItem {
+  /** Where the plist sat before the move; the put-back choice sends it back. */
+  readonly path: string;
+  readonly name: string;
+  readonly scope: "user_agent" | "system_agent" | "system_daemon";
+  /** ISO 8601. */
+  readonly movedAt: string;
+}
 
 export interface FixPlanLine {
   readonly text: string;
@@ -122,4 +137,10 @@ export interface FixPort {
   previewBatch(ruleIds: readonly RuleId[]): Promise<BatchPlan>;
   /** Runs a batch plan under one administrator dialog. */
   applyBatch(planId: string, options?: FixApplyOptions): Promise<BatchOutcome>;
+  /** Developer mode: the plists 024 moved aside, newest first. Absent on ports with no quarantine. */
+  listQuarantined?(): Promise<readonly QuarantinedItem[]>;
+  /** Developer mode: a plan that moves the newest copy of the plist at `path` back. */
+  previewPutBack?(path: string): Promise<FixPlan>;
+  /** Runs a put-back plan; the system folders go through macOS's own dialog. */
+  applyPutBack?(planId: string, options?: FixApplyOptions): Promise<FixOutcome>;
 }

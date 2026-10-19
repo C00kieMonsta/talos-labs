@@ -24,10 +24,14 @@ pub enum FixBin {
     SshKeygen,
     /// The watch's two `-setairportpower` lines only.
     Networksetup,
+    /// 024: `-n` with a plist and the quarantine folder, or the move back.
+    Mv,
+    /// 025: the one System Events statement, on stdin, at user level only.
+    Osascript,
 }
 
 impl FixBin {
-    pub const ALL: [FixBin; 9] = [
+    pub const ALL: [FixBin; 11] = [
         FixBin::Socketfilterfw,
         FixBin::Defaults,
         FixBin::Sysadminctl,
@@ -37,7 +41,14 @@ impl FixBin {
         FixBin::Chmod,
         FixBin::SshKeygen,
         FixBin::Networksetup,
+        FixBin::Mv,
+        FixBin::Osascript,
     ];
+
+    /// What the admin engine may launch: every fix binary but osascript.
+    pub fn admin_allowed(self) -> bool {
+        !matches!(self, FixBin::Osascript)
+    }
 
     pub fn path(self) -> &'static str {
         match self {
@@ -52,6 +63,8 @@ impl FixBin {
             FixBin::Chmod => "/bin/chmod",
             FixBin::SshKeygen => "/usr/bin/ssh-keygen",
             FixBin::Networksetup => "/usr/sbin/networksetup",
+            FixBin::Mv => "/bin/mv",
+            FixBin::Osascript => "/usr/bin/osascript",
         }
     }
 }
@@ -73,8 +86,14 @@ pub enum Arg {
     GuiDomain,
     /// 032: `gui/<uid>/<label>` from `getuid()` and a fixed label.
     GuiService(&'static str),
-    /// watch.stop_*: a plist from Rust's own fresh persistence listing.
+    /// watch.stop_* and 024: a plist from Rust's own fresh persistence listing.
     PlistPath,
+    /// 024: `<app data>/quarantine/<timestamp>-<origin>`, made 0700 by Rust right before the run.
+    QuarantineDir,
+    /// 024 put back: a file from Rust's own listing of the quarantine folder.
+    QuarantinedPlist,
+    /// 024 put back: the folder that file came from, from `LaunchFolder`.
+    LaunchFolder,
 }
 
 impl Arg {
@@ -90,8 +109,18 @@ impl Arg {
             Arg::GuiDomain => "gui/<uid>".to_owned(),
             Arg::GuiService(label) => format!("gui/<uid>/{label}"),
             Arg::PlistPath => "<plist>".to_owned(),
+            Arg::QuarantineDir => "<quarantine>".to_owned(),
+            Arg::QuarantinedPlist => "<moved plist>".to_owned(),
+            Arg::LaunchFolder => "<folder>".to_owned(),
         }
     }
+}
+
+/// What a step writes to its program's stdin. Argv never carries it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stdin {
+    /// 025: `tell application "System Events" to delete login item "<name>"`, from `login_item`.
+    DeleteLoginItem,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,6 +132,8 @@ pub struct Step {
     pub tolerate_exit: Option<i32>,
     /// Run once per bound path (chmod 600 per key) rather than once.
     pub per_key: bool,
+    /// 025: a script on stdin; every other step's stdin is null.
+    pub stdin: Option<Stdin>,
 }
 
 const fn admin(bin: FixBin, args: &'static [Arg]) -> Step {
@@ -112,6 +143,7 @@ const fn admin(bin: FixBin, args: &'static [Arg]) -> Step {
         privilege: Privilege::Admin,
         tolerate_exit: None,
         per_key: false,
+        stdin: None,
     }
 }
 
@@ -122,6 +154,7 @@ const fn user(bin: FixBin, args: &'static [Arg]) -> Step {
         privilege: Privilege::User,
         tolerate_exit: None,
         per_key: false,
+        stdin: None,
     }
 }
 
@@ -137,6 +170,13 @@ pub enum Choice {
     Plist,
     /// No webview choice: Rust binds the Wi-Fi device itself (watch.wifi_*).
     WifiDevice,
+    /// 024: a plist from the fresh listing of plists whose program is missing; its folder picks the variant.
+    #[serde(rename = "plist")]
+    OrphanPlist,
+    /// 025: a login item name from the fresh System Events listing.
+    LoginItem,
+    /// 024 put back: a plist path as it was before the move, matched against the quarantine listing.
+    Quarantined,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,11 +217,15 @@ pub struct FixSpec {
     pub previous: Option<Read>,
     /// Documentation and test oracle, e.g. "firewall.enabled == true".
     pub expect: &'static str,
+    /// 024: the rows the bound plist's folder picks between. A row has steps or variants, never both.
+    pub variants: &'static [FixSpec],
 }
 
 impl FixSpec {
+    /// True when macOS will ask. A row with variants asks when any of them does, so it says "may".
     pub fn needs_password(&self) -> bool {
         self.steps.iter().any(|s| s.privilege == Privilege::Admin)
+            || self.variants.iter().any(FixSpec::needs_password)
     }
 
     pub fn needs_passphrase(&self) -> bool {
@@ -223,6 +267,7 @@ const fn plain(
         recheck,
         previous: None,
         expect,
+        variants: &[],
     }
 }
 
@@ -365,6 +410,7 @@ pub static FIX_CATALOG: &[FixSpec] = &[
             ],
         }),
         expect: "screenLock.idleTimeSeconds <= 1200",
+        variants: &[],
     },
     plain(
         "TL-MAC-015",
@@ -548,6 +594,34 @@ pub static FIX_CATALOG: &[FixSpec] = &[
             "fileSharing.shares[path].guestAccess == false",
         )
     },
+    // One card per orphan plist. The row holds no steps: the bound plist's folder picks a variant.
+    FixSpec {
+        choice: Choice::OrphanPlist,
+        variants: &ORPHAN_VARIANTS,
+        ..plain(
+            "TL-MAC-024",
+            &[],
+            Reversible::InApp(PUT_BACK),
+            PERSISTENCE,
+            ORPHAN_EXPECT,
+        )
+    },
+    // One login item per card, at user level, through the Automation permission the read already needs.
+    FixSpec {
+        choice: Choice::LoginItem,
+        ..plain(
+            "TL-MAC-025",
+            &[Step {
+                stdin: Some(Stdin::DeleteLoginItem),
+                ..user(FixBin::Osascript, &[])
+            }],
+            Reversible::InSettings(
+                "System Settings > General > Login Items & Extensions > Open at Login",
+            ),
+            &[SectionKey::LoginItems],
+            "loginItems.names no longer holds the bound name",
+        )
+    },
     FixSpec {
         choice: Choice::SshKey,
         secret: Secret::NewPassphrase,
@@ -590,6 +664,167 @@ pub fn spec_for(rule: &str) -> Option<&'static FixSpec> {
 }
 
 const PERSISTENCE: &[SectionKey] = &[SectionKey::Persistence];
+const ORPHAN_EXPECT: &str =
+    "the plist sits in the quarantine folder and persistence lists no orphan at its path";
+const PUT_BACK: &str =
+    "/bin/mv -n <moved plist> <folder>, from Settings > Developer mode > Put it back";
+/// Every 024 move takes exactly these: never `rm`, never the Bin, never a path the listing did not give.
+const MOVE_ASIDE: &[Arg] = &[Arg::Lit("-n"), Arg::PlistPath, Arg::QuarantineDir];
+/// Every put-back move takes exactly these.
+const MOVE_BACK: &[Arg] = &[Arg::Lit("-n"), Arg::QuarantinedPlist, Arg::LaunchFolder];
+
+const ORPHAN_USER_AGENT: FixSpec = FixSpec {
+    choice: Choice::OrphanPlist,
+    ..plain(
+        "TL-MAC-024",
+        &[
+            Step {
+                tolerate_exit: Some(3),
+                ..user(
+                    FixBin::Launchctl,
+                    &[Arg::Lit("bootout"), Arg::GuiDomain, Arg::PlistPath],
+                )
+            },
+            user(FixBin::Mv, MOVE_ASIDE),
+        ],
+        Reversible::InApp(PUT_BACK),
+        PERSISTENCE,
+        ORPHAN_EXPECT,
+    )
+};
+
+// Root may boot an agent out of the person's gui domain; the move needs root because the folder is root's.
+const ORPHAN_SYSTEM_AGENT: FixSpec = FixSpec {
+    choice: Choice::OrphanPlist,
+    ..plain(
+        "TL-MAC-024",
+        &[
+            Step {
+                tolerate_exit: Some(3),
+                ..admin(
+                    FixBin::Launchctl,
+                    &[Arg::Lit("bootout"), Arg::GuiDomain, Arg::PlistPath],
+                )
+            },
+            admin(FixBin::Mv, MOVE_ASIDE),
+        ],
+        Reversible::InApp(PUT_BACK),
+        PERSISTENCE,
+        ORPHAN_EXPECT,
+    )
+};
+
+const ORPHAN_SYSTEM_DAEMON: FixSpec = FixSpec {
+    choice: Choice::OrphanPlist,
+    ..plain(
+        "TL-MAC-024",
+        &[
+            Step {
+                tolerate_exit: Some(3),
+                ..admin(
+                    FixBin::Launchctl,
+                    &[Arg::Lit("bootout"), Arg::Lit("system"), Arg::PlistPath],
+                )
+            },
+            admin(FixBin::Mv, MOVE_ASIDE),
+        ],
+        Reversible::InApp(PUT_BACK),
+        PERSISTENCE,
+        ORPHAN_EXPECT,
+    )
+};
+
+/// 024's rows in `LaunchFolder::ALL` order. A plan always holds one of these, never the dispatcher row.
+pub static ORPHAN_VARIANTS: [FixSpec; 3] =
+    [ORPHAN_USER_AGENT, ORPHAN_SYSTEM_AGENT, ORPHAN_SYSTEM_DAEMON];
+
+const fn put_back(steps: &'static [Step]) -> FixSpec {
+    FixSpec {
+        choice: Choice::Quarantined,
+        ..plain(
+            "TL-MAC-024",
+            steps,
+            Reversible::No,
+            PERSISTENCE,
+            "the plist is back in its folder",
+        )
+    }
+}
+
+/// 024's way back, one move per folder in `LaunchFolder::ALL` order. Reached only from Developer
+/// mode through `quarantine_restore_preview`; `fix_preview` and `fix_apply` never serve these rows.
+pub static RESTORE_CATALOG: [FixSpec; 3] = [
+    put_back(&[user(FixBin::Mv, MOVE_BACK)]),
+    put_back(&[admin(FixBin::Mv, MOVE_BACK)]),
+    put_back(&[admin(FixBin::Mv, MOVE_BACK)]),
+];
+
+/// 024: the three folders an orphan plist can sit in. Each picks its own row and its own way back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LaunchFolder {
+    /// `~/Library/LaunchAgents`: user level, and the plist must be the person's own.
+    UserAgent,
+    /// `/Library/LaunchAgents`: admin, booted out of the person's gui domain.
+    SystemAgent,
+    /// `/Library/LaunchDaemons`: admin, booted out of the system domain.
+    SystemDaemon,
+}
+
+impl LaunchFolder {
+    pub const ALL: [LaunchFolder; 3] = [
+        LaunchFolder::UserAgent,
+        LaunchFolder::SystemAgent,
+        LaunchFolder::SystemDaemon,
+    ];
+
+    /// The word in a quarantine folder's name, spelt as `LaunchItemScope` spells it on the wire.
+    pub fn word(self) -> &'static str {
+        match self {
+            LaunchFolder::UserAgent => "user_agent",
+            LaunchFolder::SystemAgent => "system_agent",
+            LaunchFolder::SystemDaemon => "system_daemon",
+        }
+    }
+
+    pub fn parse(word: &str) -> Option<LaunchFolder> {
+        LaunchFolder::ALL.into_iter().find(|f| f.word() == word)
+    }
+
+    /// The folder on this Mac; the person's own comes from the home directory.
+    pub fn path(self) -> Option<std::path::PathBuf> {
+        match self {
+            LaunchFolder::UserAgent => dirs::home_dir().map(|h| h.join("Library/LaunchAgents")),
+            LaunchFolder::SystemAgent => Some("/Library/LaunchAgents".into()),
+            LaunchFolder::SystemDaemon => Some("/Library/LaunchDaemons".into()),
+        }
+    }
+
+    /// The person's own folder: user level, and every file in it must be theirs.
+    pub fn is_user(self) -> bool {
+        self == LaunchFolder::UserAgent
+    }
+
+    /// The 024 row that moves a plist out of this folder.
+    pub fn orphan_spec(self) -> &'static FixSpec {
+        let [user, agent, daemon] = &ORPHAN_VARIANTS;
+        match self {
+            LaunchFolder::UserAgent => user,
+            LaunchFolder::SystemAgent => agent,
+            LaunchFolder::SystemDaemon => daemon,
+        }
+    }
+
+    /// The put-back row that moves a plist into this folder again.
+    pub fn restore_spec(self) -> &'static FixSpec {
+        let [user, agent, daemon] = &RESTORE_CATALOG;
+        match self {
+            LaunchFolder::UserAgent => user,
+            LaunchFolder::SystemAgent => agent,
+            LaunchFolder::SystemDaemon => daemon,
+        }
+    }
+}
 
 /// The watch's six rows (docs/DESIGN-WATCH.md section 4), keyed by action-scoped ids that do
 /// not read as rules. Each is one fixed line, never batched; admin ones go through the dialog.
@@ -688,7 +923,7 @@ pub fn watch_spec_for(id: &str) -> Option<&'static FixSpec> {
 
 /// Which catalog rows may join a batch: a FIX_CATALOG rule with no choice to make, no secret,
 /// no pty. 002, 003, 007, 008, 009, 011, 013, 015, 016, 019, 020, 021, 032, 033, 034, 030. A test
-/// pins the set; no WATCH_CATALOG row ever qualifies.
+/// pins the set; no WATCH_CATALOG or RESTORE_CATALOG row ever qualifies, nor 022, 024, 025 or 029.
 pub fn batchable(spec: &FixSpec) -> bool {
     FIX_CATALOG.iter().any(|s| s.rule == spec.rule)
         && matches!(spec.choice, Choice::None | Choice::AllSshKeys)
@@ -712,21 +947,42 @@ pub fn dump_watch_json() -> String {
     dump_specs(WATCH_CATALOG)
 }
 
+/// One step as a plan line with placeholders; a stdin step names its script after the program.
+pub fn placeholder_line(step: &Step) -> String {
+    let argv = std::iter::once(step.bin.path().to_owned())
+        .chain(step.args.iter().map(|a| a.placeholder()))
+        .collect::<Vec<_>>()
+        .join(" ");
+    match step.stdin {
+        Some(Stdin::DeleteLoginItem) => {
+            super::login_item::with_stdin(&argv, &super::login_item::placeholder_script())
+        }
+        None => argv,
+    }
+}
+
+fn dump_lines(spec: &FixSpec) -> Vec<serde_json::Value> {
+    spec.steps
+        .iter()
+        .map(|step| {
+            serde_json::json!({ "text": placeholder_line(step), "privilege": step.privilege, "tolerateExit": step.tolerate_exit, "perKey": step.per_key })
+        })
+        .collect()
+}
+
 fn dump_specs(specs: &[FixSpec]) -> String {
     let entries: Vec<serde_json::Value> = specs
         .iter()
         .map(|spec| {
-            let lines: Vec<serde_json::Value> = spec
-                .steps
+            let variants: Vec<serde_json::Value> = spec
+                .variants
                 .iter()
-                .map(|step| {
-                    let text = std::iter::once(step.bin.path().to_owned()).chain(step.args.iter().map(|a| a.placeholder())).collect::<Vec<_>>().join(" ");
-                    serde_json::json!({ "text": text, "privilege": step.privilege, "tolerateExit": step.tolerate_exit, "perKey": step.per_key })
-                })
+                .map(|v| serde_json::json!({ "lines": dump_lines(v), "needsPassword": v.needs_password() }))
                 .collect();
             serde_json::json!({
                 "rule": spec.rule,
-                "lines": lines,
+                "lines": dump_lines(spec),
+                "variants": variants,
                 "choice": spec.choice,
                 "needsPassword": spec.needs_password(),
                 "needsPassphrase": spec.needs_passphrase(),
@@ -746,10 +1002,20 @@ mod tests {
 
     const LITERAL: &str = r"^[A-Za-z0-9._/:=+-]+$";
 
+    /// Every row any table can hand to a plan: the catalogue, its variants, the watch rows and the way back.
+    fn every_row() -> Vec<&'static FixSpec> {
+        FIX_CATALOG
+            .iter()
+            .chain(ORPHAN_VARIANTS.iter())
+            .chain(WATCH_CATALOG)
+            .chain(RESTORE_CATALOG.iter())
+            .collect()
+    }
+
     #[test]
     fn every_literal_matches_the_pattern_and_every_binary_exists() {
         let lit = regex::Regex::new(LITERAL).unwrap();
-        for spec in FIX_CATALOG.iter().chain(WATCH_CATALOG) {
+        for spec in every_row() {
             for step in spec.steps {
                 for arg in step.args {
                     if let Arg::Lit(text) = arg {
@@ -803,10 +1069,43 @@ mod tests {
                 Choice::AllSshKeys => {
                     assert!(has(Arg::KeyPath) && has(Arg::SshDir), "{}", spec.rule)
                 }
+                Choice::OrphanPlist => {
+                    assert!(
+                        spec.steps.is_empty(),
+                        "{}: the folder picks the steps",
+                        spec.rule
+                    );
+                    assert_eq!(spec.variants.len(), 3, "{}", spec.rule);
+                    for variant in spec.variants {
+                        let args: Vec<Arg> = variant
+                            .steps
+                            .iter()
+                            .flat_map(|s| s.args.iter().copied())
+                            .collect();
+                        assert!(
+                            args.contains(&Arg::PlistPath) && args.contains(&Arg::QuarantineDir)
+                        );
+                        assert!(
+                            variant.variants.is_empty() && variant.choice == Choice::OrphanPlist
+                        );
+                    }
+                }
+                Choice::LoginItem => {
+                    assert_eq!(spec.steps.len(), 1, "{}", spec.rule);
+                    assert_eq!(spec.steps[0].stdin, Some(Stdin::DeleteLoginItem));
+                }
                 Choice::Plist | Choice::WifiDevice => {
                     panic!("{}: the watch choices live in WATCH_CATALOG", spec.rule)
                 }
+                Choice::Quarantined => {
+                    panic!("{}: the way back lives in RESTORE_CATALOG", spec.rule)
+                }
             }
+            assert!(
+                spec.steps.is_empty() != spec.variants.is_empty(),
+                "{}: steps or variants, never both and never neither",
+                spec.rule
+            );
             for step in spec.steps {
                 assert!(
                     !step.per_key || step.args.contains(&Arg::KeyPath),
@@ -887,6 +1186,14 @@ mod tests {
         );
         assert!(!batchable(spec_for("TL-MAC-022").unwrap()));
         assert!(!batchable(spec_for("TL-MAC-029").unwrap()));
+        assert!(!batchable(spec_for("TL-MAC-024").unwrap()));
+        assert!(!batchable(spec_for("TL-MAC-025").unwrap()));
+        for spec in ORPHAN_VARIANTS.iter().chain(RESTORE_CATALOG.iter()) {
+            assert!(
+                !batchable(spec),
+                "a variant or a put-back row never batches"
+            );
+        }
         let dump: serde_json::Value = serde_json::from_str(&dump_json()).unwrap();
         assert_eq!(dump[0]["batchable"], true);
     }
@@ -948,6 +1255,161 @@ mod tests {
             "/bin/launchctl bootout gui/<uid> <plist>"
         );
         assert_eq!(dump[4]["batchable"], false);
-        assert_eq!(FixBin::ALL.len(), 9);
+        assert_eq!(FixBin::ALL.len(), 11);
+    }
+
+    #[test]
+    fn every_mv_step_takes_exactly_the_plist_and_the_quarantine_dir_or_the_way_back() {
+        let mut aside = 0;
+        let mut back = 0;
+        for spec in every_row() {
+            for step in spec.steps.iter().filter(|s| s.bin == FixBin::Mv) {
+                assert_eq!(spec.rule, "TL-MAC-024", "only 024 moves files");
+                assert!(!step.per_key && step.stdin.is_none() && step.tolerate_exit.is_none());
+                match spec.choice {
+                    Choice::OrphanPlist => {
+                        assert_eq!(
+                            step.args,
+                            [Arg::Lit("-n"), Arg::PlistPath, Arg::QuarantineDir]
+                        );
+                        aside += 1;
+                    }
+                    Choice::Quarantined => {
+                        assert_eq!(
+                            step.args,
+                            [Arg::Lit("-n"), Arg::QuarantinedPlist, Arg::LaunchFolder]
+                        );
+                        back += 1;
+                    }
+                    other => panic!("{}: mv under {other:?}", spec.rule),
+                }
+            }
+            let slots: Vec<Arg> = spec
+                .steps
+                .iter()
+                .flat_map(|s| s.args.iter().copied())
+                .collect();
+            for slot in [Arg::QuarantineDir, Arg::QuarantinedPlist, Arg::LaunchFolder] {
+                if slots.contains(&slot) {
+                    assert!(
+                        spec.steps
+                            .iter()
+                            .all(|s| !s.args.contains(&slot) || s.bin == FixBin::Mv),
+                        "{}: {slot:?} only ever follows mv -n",
+                        spec.rule
+                    );
+                }
+            }
+        }
+        assert_eq!((aside, back), (3, 3));
+        assert_eq!(FixBin::Mv.path(), "/bin/mv");
+    }
+
+    #[test]
+    fn osascript_runs_only_the_025_statement_at_user_level_and_never_as_admin() {
+        let mut found = Vec::new();
+        for spec in every_row() {
+            for step in spec.steps {
+                if step.bin == FixBin::Osascript || step.stdin.is_some() {
+                    assert_eq!(step.bin, FixBin::Osascript, "{}", spec.rule);
+                    assert_eq!(step.stdin, Some(Stdin::DeleteLoginItem), "{}", spec.rule);
+                    assert_eq!(step.privilege, Privilege::User, "{}", spec.rule);
+                    assert!(
+                        step.args.is_empty(),
+                        "{}: never -e, never a file",
+                        spec.rule
+                    );
+                    found.push(spec.rule);
+                }
+            }
+        }
+        assert_eq!(found, ["TL-MAC-025"]);
+        assert!(!FixBin::Osascript.admin_allowed());
+        assert!(
+            FixBin::ALL
+                .iter()
+                .filter(|b| !b.admin_allowed())
+                .eq([FixBin::Osascript].iter())
+        );
+        let login = spec_for("TL-MAC-025").unwrap();
+        assert!(!login.needs_password());
+        assert_eq!(login.choice, Choice::LoginItem);
+        assert_eq!(login.recheck, [SectionKey::LoginItems]);
+        assert_eq!(
+            placeholder_line(&login.steps[0]),
+            "/usr/bin/osascript, stdin: tell application \"System Events\" to delete login item \"<name>\""
+        );
+    }
+
+    #[test]
+    fn the_024_variants_follow_their_folder_and_the_admin_ones_say_so_in_the_dialog() {
+        let row = spec_for("TL-MAC-024").unwrap();
+        assert!(row.steps.is_empty());
+        assert!(
+            row.needs_password(),
+            "the row may ask: two of its three folders are root's"
+        );
+        assert_eq!(row.recheck, [SectionKey::Persistence]);
+        assert!(std::ptr::eq(row.variants, &ORPHAN_VARIANTS[..]));
+        let [user, agent, daemon] = &ORPHAN_VARIANTS;
+        assert!(std::ptr::eq(LaunchFolder::UserAgent.orphan_spec(), user));
+        assert!(std::ptr::eq(LaunchFolder::SystemAgent.orphan_spec(), agent));
+        assert!(std::ptr::eq(
+            LaunchFolder::SystemDaemon.orphan_spec(),
+            daemon
+        ));
+        assert!(!user.needs_password());
+        assert!(agent.needs_password() && daemon.needs_password());
+        for spec in [user, agent, daemon] {
+            assert_eq!(spec.steps.len(), 2);
+            assert_eq!(spec.steps[0].bin, FixBin::Launchctl);
+            assert_eq!(spec.steps[0].args[0], Arg::Lit("bootout"));
+            assert_eq!(spec.steps[0].tolerate_exit, Some(3));
+            assert_eq!(spec.steps[0].privilege, spec.steps[1].privilege);
+        }
+        assert_eq!(user.steps[0].args[1], Arg::GuiDomain);
+        assert_eq!(agent.steps[0].args[1], Arg::GuiDomain);
+        assert_eq!(daemon.steps[0].args[1], Arg::Lit("system"));
+        for spec in [agent, daemon] {
+            assert_eq!(
+                crate::fix::run::prompt_for(spec),
+                "Talos Labs wants to move a start-up item aside."
+            );
+        }
+        let [back_user, back_agent, back_daemon] = &RESTORE_CATALOG;
+        assert!(!back_user.needs_password());
+        assert!(back_agent.needs_password() && back_daemon.needs_password());
+        for spec in RESTORE_CATALOG.iter() {
+            assert_eq!(spec.choice, Choice::Quarantined);
+            assert!(spec_for(spec.rule).is_some_and(|row| !std::ptr::eq(row, spec)));
+            assert_eq!(
+                crate::fix::run::prompt_for(spec),
+                "Talos Labs wants to put a start-up item back."
+            );
+        }
+        assert_eq!(
+            LaunchFolder::ALL.map(LaunchFolder::word),
+            ["user_agent", "system_agent", "system_daemon"]
+        );
+        for (folder, spec) in LaunchFolder::ALL.into_iter().zip(RESTORE_CATALOG.iter()) {
+            assert_eq!(LaunchFolder::parse(folder.word()), Some(folder));
+            assert!(std::ptr::eq(folder.restore_spec(), spec));
+            assert_eq!(spec.needs_password(), !folder.is_user());
+            assert_eq!(folder.orphan_spec().needs_password(), !folder.is_user());
+        }
+        assert_eq!(LaunchFolder::parse("daemons"), None);
+        let dump: serde_json::Value = serde_json::from_str(&dump_json()).unwrap();
+        let row = dump
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["rule"] == "TL-MAC-024")
+            .unwrap();
+        assert_eq!(row["choice"], "plist");
+        assert_eq!(row["variants"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            row["variants"][2]["lines"][1]["text"],
+            "/bin/mv -n <plist> <quarantine>"
+        );
     }
 }

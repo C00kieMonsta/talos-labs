@@ -1,5 +1,5 @@
 import type { Finding } from "../domain/finding";
-import type { Rule } from "../domain/rule";
+import type { GuidedStrings, Rule } from "../domain/rule";
 
 /** Opening words that are lower-cased even when a capitalised name follows ("The Guest account"). */
 const DETERMINERS: ReadonlySet<string> = new Set(["the", "a", "an", "your", "no"]);
@@ -21,7 +21,11 @@ export function unknownHeadline(title: string): string {
   return `Couldn't check whether ${lowerFirst(title)}`;
 }
 
-/** The status-aware headline the engine writes on every Finding. */
-export function headlineFor(rule: Pick<Rule, "title" | "failTitle">, status: Finding["status"]): string {
-  return status === "unknown" ? unknownHeadline(rule.title) : rule.failTitle;
+/** The headline on every Finding: the guided headline for fail and review, the failTitle without one. */
+export function headlineFor(rule: Pick<Rule, "title" | "failTitle"> & { readonly guided?: Pick<GuidedStrings, "headline"> }, status: Finding["status"]): string {
+  if (status === "unknown") {
+    return unknownHeadline(rule.title);
+  }
+  const guided = rule.guided?.headline ?? "";
+  return guided !== "" ? guided : rule.failTitle;
 }

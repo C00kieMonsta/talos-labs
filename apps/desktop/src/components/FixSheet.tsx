@@ -7,7 +7,7 @@ import type { DeveloperSettings } from "../settings";
 import type { SingleFixingState } from "../scan/machine";
 import { useApp } from "../app/context";
 import { CodeBlock } from "./CodeBlock";
-import { choiceFor, pathChoices } from "./FixCard";
+import { choiceFor, choiceOptions } from "./FixCard";
 import { Icon } from "./Icon";
 import { PassphraseForm } from "./PassphraseSheet";
 import { Sheet } from "./Sheet";
@@ -231,7 +231,7 @@ export function FixFlow() {
   if (finding === null) return null;
   const retry = () => {
     scan.dismissFix();
-    void scan.previewFix(finding.ruleId, choiceFor(finding, pathChoices(finding.evidence)[0]?.path ?? null) ?? { kind: "none" });
+    void scan.previewFix(finding.ruleId, choiceFor(finding, choiceOptions(finding)[0]?.value ?? null) ?? { kind: "none" });
   };
   return (
     <FixSheet

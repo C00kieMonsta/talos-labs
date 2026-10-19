@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use super::FixError;
 use super::batch::{BatchPlan, BatchPlanWire};
-use super::catalog::{Arg, FixSpec, Privilege, Step};
+use super::catalog::{Arg, FixSpec, Privilege, Stdin, Step};
 
 pub const PLAN_TTL: Duration = Duration::from_secs(5 * 60);
 
@@ -29,6 +29,18 @@ pub struct Bound {
     pub wifi_device: Option<String>,
     /// watch.stop_user_agent and 032: `gui/<uid>`.
     pub gui_domain: Option<String>,
+    /// 024: the quarantine folder this plan moves the plist into, made at apply.
+    pub quarantine_dir: Option<PathBuf>,
+    /// 024 put back: the quarantined file and the folder it goes back to.
+    pub quarantined_plist: Option<PathBuf>,
+    pub launch_folder: Option<PathBuf>,
+    /// 025: the login item name bound from the fresh System Events listing.
+    pub login_item: Option<String>,
+}
+
+fn path_text(path: Option<&PathBuf>) -> String {
+    path.map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// `gui/<uid>` for the current user; `Arg::GuiService` appends its fixed label to it.
@@ -67,15 +79,20 @@ impl Bound {
                     "{}/{label}",
                     self.gui_domain.clone().unwrap_or_else(gui_domain)
                 )),
-                Arg::PlistPath => out.push(
-                    self.plist_path
-                        .as_ref()
-                        .map(|p| p.to_string_lossy().into_owned())
-                        .unwrap_or_default(),
-                ),
+                Arg::PlistPath => out.push(path_text(self.plist_path.as_ref())),
+                Arg::QuarantineDir => out.push(path_text(self.quarantine_dir.as_ref())),
+                Arg::QuarantinedPlist => out.push(path_text(self.quarantined_plist.as_ref())),
+                Arg::LaunchFolder => out.push(path_text(self.launch_folder.as_ref())),
             }
         }
         out
+    }
+
+    /// What a step writes to stdin, with its slot filled; `None` when the step reads nothing.
+    pub fn stdin(&self, step: &Step) -> Option<String> {
+        match step.stdin? {
+            Stdin::DeleteLoginItem => super::login_item::delete_script(self.login_item.as_ref()?),
+        }
     }
 
     /// Program path followed by the arguments, one entry per concrete invocation of the step.
@@ -149,13 +166,17 @@ impl Plan {
             .steps
             .iter()
             .flat_map(|step| {
-                self.bound
-                    .commands(step)
-                    .into_iter()
-                    .map(|tokens| PlanLine {
-                        text: tokens.join(" "),
+                let stdin = self.bound.stdin(step);
+                self.bound.commands(step).into_iter().map(move |tokens| {
+                    let argv = tokens.join(" ");
+                    PlanLine {
+                        text: match &stdin {
+                            Some(script) => super::login_item::with_stdin(&argv, script),
+                            None => argv,
+                        },
                         privilege: step.privilege,
-                    })
+                    }
+                })
             })
             .collect()
     }
@@ -211,7 +232,7 @@ impl Running {
 
 /// A single plan or a batch, in the one map. The two apply commands each reject the other kind.
 pub enum Stored {
-    Single(Plan),
+    Single(Box<Plan>),
     Batch(BatchPlan),
 }
 
@@ -233,7 +254,7 @@ impl Stored {
     /// For `fix_apply`: a batch id is `plan_expired` on the single path.
     pub fn into_single(self) -> Result<Plan, FixError> {
         match self {
-            Stored::Single(p) => Ok(p),
+            Stored::Single(p) => Ok(*p),
             Stored::Batch(_) => Err(FixError::PlanExpired),
         }
     }
@@ -257,7 +278,7 @@ pub struct PlanStore {
 impl PlanStore {
     pub fn insert(&self, plan: Plan) -> FixPlan {
         let wire = plan.wire();
-        self.store(Stored::Single(plan));
+        self.store(Stored::Single(Box::new(plan)));
         wire
     }
 

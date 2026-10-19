@@ -42,15 +42,64 @@ export function pathChoices(evidence: readonly Evidence[]): readonly { key: stri
   return out;
 }
 
-export function choiceFor(finding: Finding, path: string | null): FixChoice | null {
+/** One row of the "Which one" select: the value Rust binds again, and the words the person reads. */
+export interface ChoiceOption {
+  readonly value: string;
+  readonly label: string;
+}
+
+/** Rust binds a login item only under this rule, and only when the name is listed once. */
+const LOGIN_ITEM_NAME = /^[A-Za-z0-9 ._-]{1,64}$/;
+
+function fileName(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1) || path;
+}
+
+/**
+ * What the person picks between. 024 lists its orphan plists by file name (the full path when two
+ * share a name); 025 lists the login items Rust can bind; every other fix lists each evidence path.
+ * Machine text, drawn for the person and never sent to a model.
+ */
+export function choiceOptions(finding: Finding): readonly ChoiceOption[] {
+  const apply = finding.fix.apply;
+  if (apply.kind === "in_app" && apply.choice === "plist") {
+    const paths = finding.evidence.flatMap((e) => (e.key === "orphanPlist" && e.value.kind === "path" ? [e.value.value] : []));
+    const unique = [...new Set(paths)];
+    const names = unique.map(fileName);
+    return unique.map((path, i) => ({ value: path, label: names.filter((n) => n === names[i]).length > 1 ? path : (names[i] ?? path) }));
+  }
+  if (apply.kind === "in_app" && apply.choice === "login_item") {
+    const names = finding.evidence.flatMap((e) => (e.key === "loginItemName" && e.value.kind === "text" ? [e.value.value] : []));
+    return names.filter((name) => LOGIN_ITEM_NAME.test(name) && names.indexOf(name) === names.lastIndexOf(name)).map((name) => ({ value: name, label: name }));
+  }
+  return pathChoices(finding.evidence).map((p) => ({ value: p.path, label: p.path }));
+}
+
+export function choiceFor(finding: Finding, value: string | null): FixChoice | null {
   const apply = finding.fix.apply;
   if (apply.kind === "in_app") {
     if (apply.choice === "none" || apply.choice === "all_ssh_keys") return { kind: "none" };
-    if (path === null) return null;
-    return { kind: apply.choice, path };
+    if (value === null) return null;
+    switch (apply.choice) {
+      case "login_item":
+        return { kind: "login_item", name: value };
+      case "plist":
+        return { kind: "plist", path: value };
+      case "share":
+        return { kind: "share", path: value };
+      case "ssh_key":
+        return { kind: "ssh_key", path: value };
+    }
   }
-  if (apply.reveal === null || path === null) return null;
-  return { kind: apply.reveal, path };
+  if (apply.reveal === null || value === null) return null;
+  return { kind: apply.reveal, path: value };
+}
+
+/** True when the fix needs the person to pick one item before it can be planned. */
+function needsPick(finding: Finding): boolean {
+  const apply = finding.fix.apply;
+  if (apply.kind !== "in_app") return apply.reveal !== null;
+  return apply.choice !== "none" && apply.choice !== "all_ssh_keys";
 }
 
 export interface FixCardProps {
@@ -67,13 +116,15 @@ export interface FixCardProps {
 }
 
 export function FixCard({ finding, fixing, watching, busy = false, onApply, onOpenPane, onReveal, onWatch }: FixCardProps) {
-  const { fix, evidence, points } = finding;
+  const { fix, points } = finding;
   const apply = fix.apply;
   const { byStep, rest } = codeLinesByStep(finding);
-  const paths = pathChoices(evidence);
-  const [picked, setPicked] = useState<string | null>(paths[0]?.path ?? null);
-  const needsPath = apply.kind === "in_app" ? apply.choice === "share" || apply.choice === "ssh_key" : apply.reveal !== null;
+  const options = choiceOptions(finding);
+  const [picked, setPicked] = useState<string | null>(options[0]?.value ?? null);
+  const needsPath = needsPick(finding);
   const choice = choiceFor(finding, picked);
+  // 025 with no name Rust could bind keeps the pane instead of a button that cannot work.
+  const noBindable = apply.kind === "in_app" && needsPath && options.length === 0 && fix.settingsPane !== null;
   const verb = apply.kind === "in_app" ? apply.confirmVerb : null;
   const passedAt = watching?.ruleId === finding.ruleId && watching.passedAt !== null ? watching.passedAt : null;
   const strip = useRef<HTMLParagraphElement>(null);
@@ -160,13 +211,13 @@ export function FixCard({ finding, fixing, watching, busy = false, onApply, onOp
       </div>
       <p className="fix-summary">{fix.summary}</p>
 
-      {needsPath && paths.length > 1 && (
+      {needsPath && options.length > 1 && (
         <label className="field-row">
           <span>Which one</span>
           <select value={picked ?? ""} onChange={(e) => setPicked(e.target.value)}>
-            {paths.map((p) => (
-              <option key={p.path} value={p.path}>
-                {p.path}
+            {options.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
               </option>
             ))}
           </select>
@@ -174,7 +225,12 @@ export function FixCard({ finding, fixing, watching, busy = false, onApply, onOp
       )}
 
       <div className="fix-action-row">
-        {apply.kind === "in_app" && (
+        {noBindable && fix.settingsPane !== null && (
+          <button type="button" className="button button-primary" onClick={() => onOpenPane(fix.settingsPane as SettingsPane)}>
+            <Icon icon={ICONS.external} /> {OPEN_SETTINGS_LABEL}
+          </button>
+        )}
+        {apply.kind === "in_app" && !noBindable && (
           <button
             type="button"
             className="button button-primary"
@@ -202,7 +258,7 @@ export function FixCard({ finding, fixing, watching, busy = false, onApply, onOp
             <Icon icon={ICONS.clock} /> {WATCH_LABEL}
           </button>
         )}
-        {apply.kind === "in_app" && (
+        {apply.kind === "in_app" && !noBindable && (
           <span className="fix-action-caption muted small">
             {apply.needsPassword ? "macOS may ask for your password." : "No password is needed."}
           </span>

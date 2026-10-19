@@ -100,6 +100,8 @@ export interface DailyCopy {
     readonly actHandled: string;
     readonly checked: string;
     readonly first: string;
+    /** A look day with no live item. */
+    readonly lookNone: string;
     readonly lookOne: string;
     readonly look: string;
     readonly fog: string;

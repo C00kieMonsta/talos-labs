@@ -16,6 +16,7 @@ import type {
   FixPlanLine,
   FixPort,
   FixProgress,
+  QuarantinedItem,
   RuleId,
   SectionKey,
 } from "@talos/core";
@@ -33,7 +34,10 @@ export const FIX_ERRORS: readonly FixError[] = [
   "busy",
 ];
 
-const CHOICE_KINDS = ["none", "share", "ssh_key", "plist", "file"] as const;
+const CHOICE_KINDS = ["none", "share", "ssh_key", "plist", "file", "login_item"] as const;
+/** Rust binds a login item only under this rule; anything else is refused here first. */
+const LOGIN_ITEM_NAME = /^[A-Za-z0-9 ._-]{1,64}$/;
+const QUARANTINE_SCOPES = ["user_agent", "system_agent", "system_daemon"] as const;
 const PHASES = ["waiting_for_password", "running"] as const;
 const BATCH_STATUSES: readonly BatchItemStatus[] = ["done", "failed", "not_run"];
 /** Longest list of rule ids sent in one batch; the catalog has 16 batchable rules. */
@@ -193,7 +197,44 @@ export function rejectionToOutcome(error: unknown): FixOutcome {
 function validChoice(choice: FixChoice): boolean {
   if (!(CHOICE_KINDS as readonly string[]).includes(choice.kind)) return false;
   if (choice.kind === "none") return true;
+  if (choice.kind === "login_item") return typeof choice.name === "string" && LOGIN_ITEM_NAME.test(choice.name);
   return typeof choice.path === "string" && choice.path.length > 0 && choice.path.length <= 1024;
+}
+
+/** One quarantine row, every field checked; a malformed row is dropped, not the list. */
+export function toQuarantinedItem(value: unknown): QuarantinedItem | null {
+  if (!isRecord(value)) return null;
+  const { path, name, scope, movedAt } = value;
+  if (typeof path !== "string" || !path.startsWith("/") || path.length > 1024) return null;
+  if (typeof name !== "string" || name.length === 0 || name.length > 255 || !path.endsWith(`/${name}`)) return null;
+  if (typeof scope !== "string" || !(QUARANTINE_SCOPES as readonly string[]).includes(scope)) return null;
+  if (typeof movedAt !== "string" || Number.isNaN(Date.parse(movedAt))) return null;
+  return { path, name, scope: scope as QuarantinedItem["scope"], movedAt };
+}
+
+/** Runs a stored single plan through `command`, with the fix:status events and fix_cancel on abort. */
+async function applyPlan(command: "fix_apply" | "quarantine_restore_apply", planId: string, input: FixApplyInput, options?: FixApplyOptions): Promise<FixOutcome> {
+  const signal = options?.signal;
+  if (signal?.aborted) return { ok: false, error: "cancelled", step: null };
+  let unlisten: UnlistenFn | null = null;
+  const onAbort = () => {
+    void invoke("fix_cancel", { plan: planId }).catch(() => undefined);
+  };
+  signal?.addEventListener("abort", onAbort);
+  try {
+    unlisten = await listen<unknown>("fix:status", (event) => {
+      const progress = toFixProgress(event.payload);
+      if (progress !== null && progress.planId === planId) options?.onProgress?.(progress);
+    });
+    const payload: { plan: string; passphrase?: string } = { plan: planId };
+    if (input.passphrase !== undefined) payload.passphrase = input.passphrase;
+    return toFixOutcome(await invoke<unknown>(command, payload));
+  } catch (error) {
+    return rejectionToOutcome(error);
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+    unlisten?.();
+  }
 }
 
 function requireChoice(ruleId: RuleId, choice: FixChoice): void {
@@ -214,27 +255,7 @@ export class TauriFixAdapter implements FixPort {
   }
 
   async apply(planId: string, input: FixApplyInput, options?: FixApplyOptions): Promise<FixOutcome> {
-    const signal = options?.signal;
-    if (signal?.aborted) return { ok: false, error: "cancelled", step: null };
-    let unlisten: UnlistenFn | null = null;
-    const onAbort = () => {
-      void invoke("fix_cancel", { plan: planId }).catch(() => undefined);
-    };
-    signal?.addEventListener("abort", onAbort);
-    try {
-      unlisten = await listen<unknown>("fix:status", (event) => {
-        const progress = toFixProgress(event.payload);
-        if (progress !== null && progress.planId === planId) options?.onProgress?.(progress);
-      });
-      const payload: { plan: string; passphrase?: string } = { plan: planId };
-      if (input.passphrase !== undefined) payload.passphrase = input.passphrase;
-      return toFixOutcome(await invoke<unknown>("fix_apply", payload));
-    } catch (error) {
-      return rejectionToOutcome(error);
-    } finally {
-      signal?.removeEventListener("abort", onAbort);
-      unlisten?.();
-    }
+    return applyPlan("fix_apply", planId, input, options);
   }
 
   async previewBatch(ruleIds: readonly RuleId[]): Promise<BatchPlan> {
@@ -279,6 +300,26 @@ export class TauriFixAdapter implements FixPort {
 
   async openBuyPage(): Promise<void> {
     await invoke("open_buy_page");
+  }
+
+  /** Developer mode only. The rows are machine text: drawn there, never sent to a model. */
+  async listQuarantined(): Promise<readonly QuarantinedItem[]> {
+    const rows = await invoke<unknown>("quarantine_list");
+    if (!Array.isArray(rows)) return [];
+    return rows.map(toQuarantinedItem).filter((row): row is QuarantinedItem => row !== null);
+  }
+
+  /** The path is the plist's old one; Rust binds the quarantined copy from its own listing. */
+  async previewPutBack(path: string): Promise<FixPlan> {
+    const choice: FixChoice = { kind: "plist", path };
+    if (!validChoice(choice)) throw "invalid_choice";
+    const plan = toFixPlan(await invoke<unknown>("quarantine_restore_preview", { choice }));
+    if (plan === null) throw "command_failed";
+    return plan;
+  }
+
+  async applyPutBack(planId: string, options?: FixApplyOptions): Promise<FixOutcome> {
+    return applyPlan("quarantine_restore_apply", planId, {}, options);
   }
 }
 

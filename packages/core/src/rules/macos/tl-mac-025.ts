@@ -18,9 +18,9 @@ export const TL_MAC_025: Rule = {
   guided: {
     headline: "Some apps open when you log in",
     why: "Fewer apps at login means a faster, tidier start.",
-    verb: "Show me where",
-    done: "Done. You have had a look.",
-    where: "Under \"Open at Login\", select an app you do not need and click the minus.",
+    verb: "Remove it",
+    done: "Done. That app no longer opens at login.",
+    where: null,
   },
   fix: {
     summary: "Remove the login items you do not need.",
@@ -35,11 +35,15 @@ export const TL_MAC_025: Rule = {
     effort: "two_minutes",
     sideEffects: "none",
     apply: {
-      kind: "deep_link",
-      pane: "login_items",
-      watch: ["loginItems"],
-      watchEvery: 5,
-      reveal: null,
+      kind: "in_app",
+      choice: "login_item",
+      passphrase: false,
+      needsPassword: false,
+      recheck: ["loginItems"],
+      confirmTitle: "Stop this app opening at login?",
+      confirmVerb: "Remove it",
+      confirmNote: "The app stays on your Mac.",
+      reversible: "You can add it again under General > Login Items & Extensions.",
     },
   },
   evaluate(state) {

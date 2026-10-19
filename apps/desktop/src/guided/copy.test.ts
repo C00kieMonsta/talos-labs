@@ -629,7 +629,7 @@ describe("daily copy", () => {
       first: "First check-up.",
       lookOne: "The watch flagged one thing.",
       look: "The watch flagged {n} things.",
-      lookNone: "The watch flagged something.",
+      lookNone: "The watch saw a change.",
       fog: "Nothing I could read today.",
     });
     expect(DAILY.held).toBe("{n} of {m} checks held.");

@@ -73,6 +73,7 @@ pub fn run() {
         .setup(move |app| {
             tray::build(app.handle())?;
             tray::observe_wake(app.handle());
+            tray::round_watch_window(app.handle());
             let settings = app.state::<watch::WatchStore>().settings(app.handle());
             let hidden = start_hidden(watch_only, watch::active(&settings));
             tray::note_opened(
@@ -170,6 +171,9 @@ pub fn run() {
             commands::journal_read,
             commands::journal_export,
             commands::journal_clear,
+            commands::quarantine_list,
+            commands::quarantine_restore_preview,
+            commands::quarantine_restore_apply,
         ])
         .build(tauri::generate_context!());
     let app = match built {

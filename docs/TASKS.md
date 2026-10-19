@@ -65,6 +65,8 @@ Every request from the owner, in the order it was made, with its state. Updated 
 
 ## Not yet verified by anyone on a real Mac
 
+- The rounded menu bar window (2026-10-19): 16 pt corners, shadow, fade, 6 pt gap under the menu bar, footer row hover.
+
 - A full fishy flow on a real change (only the demo).
 - Notifications in a signed build.
 - The watch's first real model call through Claude or ChatGPT.

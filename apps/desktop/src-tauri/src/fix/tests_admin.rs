@@ -974,8 +974,14 @@ fn only_catalogue_programs_with_clean_argv_may_launch() {
         Ok(())
     );
     for bin in super::catalog::FixBin::ALL {
-        assert_eq!(ok(bin.path(), &[]), Ok(()), "{}", bin.path());
+        let expected = if bin.admin_allowed() {
+            Ok(())
+        } else {
+            Err(-60031)
+        };
+        assert_eq!(ok(bin.path(), &[]), expected, "{}", bin.path());
     }
+    assert_eq!(ok("/bin/mv", &["-n", "/a.plist", "/q"]), Ok(()));
     assert_eq!(ok("/bin/sh", &["-c", "true"]), Err(-60031));
     assert_eq!(ok("/usr/bin/osascript", &[]), Err(-60031));
     assert_eq!(ok("/usr/bin/true", &[]), Err(-60031));

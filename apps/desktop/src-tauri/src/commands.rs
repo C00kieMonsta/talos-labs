@@ -18,7 +18,7 @@ use crate::capabilities::{self, Capabilities};
 use crate::collect::{self, AnySection, CollectError, ProgressStatus};
 use crate::fix::admin;
 use crate::fix::batch::{self, BatchItemOutcome, BatchOutcome, BatchPlan, BatchPlanWire};
-use crate::fix::catalog::{FixSpec, spec_for, watch_spec_for};
+use crate::fix::catalog::{Choice, FixSpec, LaunchFolder, spec_for, watch_spec_for};
 use crate::fix::plan::{FixPlan, PlanStore};
 use crate::fix::run::{self as fix_run, FixStatus, STATUS_EVENT};
 use crate::fix::{FixChoice, FixError, FixOutcome};
@@ -238,13 +238,14 @@ pub(crate) fn preview_event(
     result: Result<&FixSpec, FixError>,
 ) -> Option<JournalEvent> {
     let id = fix_id(rule)?;
+    let table_word = table.journal()?;
     let spec = match result {
         Ok(spec) => Some(spec),
         Err(_) => table.spec_for(rule),
     };
     Some(JournalEvent::FixPreviewed(FixPreviewed {
         id,
-        table: table.into(),
+        table: table_word,
         result: match result {
             Ok(_) => FixResult::Ok(OkWord::Ok),
             Err(err) => FixResult::Failed(err),
@@ -294,6 +295,7 @@ pub(crate) fn applied_event(
     duration_ms: u64,
 ) -> Option<JournalEvent> {
     let id = fix_id(spec.rule)?;
+    let table_word = table.journal()?;
     let admin = spec.needs_password();
     let (word, error, step, exit) = match outcome {
         Ok(outcome) => match outcome.failure() {
@@ -304,7 +306,7 @@ pub(crate) fn applied_event(
     };
     Some(JournalEvent::FixApplied(FixApplied {
         id,
-        table: table.into(),
+        table: table_word,
         admin,
         backend: admin::backend_word(admin),
         outcome: word,
@@ -493,9 +495,13 @@ pub async fn fix_preview(
 ) -> Result<FixPlan, String> {
     main_only(&window)?;
     let id = rule.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || fix_run::preview(&rule, &choice))
-        .await
-        .map_err(|e| e.to_string())?;
+    // 024 names its quarantine folder under app data; every other row ignores it.
+    let data = app_data_dir(window.app_handle()).ok();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        fix_run::preview_in(&rule, &choice, data.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     if let Some(event) = preview_event(
         &id,
         Table::Fix,
@@ -513,13 +519,17 @@ pub enum Table {
     Fix,
     /// `WATCH_CATALOG`, keyed by `watch.*` id.
     Watch,
+    /// `RESTORE_CATALOG`, 024's way back from Developer mode; never journaled.
+    Restore,
 }
 
 impl Table {
-    fn holds(self, rule: &str) -> bool {
+    fn holds(self, spec: &FixSpec) -> bool {
+        let restore = spec.choice == Choice::Quarantined;
         match self {
-            Table::Fix => spec_for(rule).is_some(),
-            Table::Watch => WatchActionId::parse(rule).is_some(),
+            Table::Fix => spec_for(spec.rule).is_some() && !restore,
+            Table::Watch => WatchActionId::parse(spec.rule).is_some(),
+            Table::Restore => restore,
         }
     }
 
@@ -528,15 +538,16 @@ impl Table {
         match self {
             Table::Fix => spec_for(rule),
             Table::Watch => watch_spec_for(rule),
+            Table::Restore => None,
         }
     }
-}
 
-impl From<Table> for FixTable {
-    fn from(table: Table) -> Self {
-        match table {
-            Table::Fix => FixTable::Fix,
-            Table::Watch => FixTable::Watch,
+    /// The journal's table word; the way back writes no line.
+    fn journal(self) -> Option<FixTable> {
+        match self {
+            Table::Fix => Some(FixTable::Fix),
+            Table::Watch => Some(FixTable::Watch),
+            Table::Restore => None,
         }
     }
 }
@@ -556,7 +567,7 @@ fn take_single(
             return Err(err.into());
         }
     };
-    if !table.holds(single.spec.rule) {
+    if !table.holds(single.spec) {
         state.finish(plan);
         return Err("not_in_catalog".to_owned());
     }
@@ -669,6 +680,76 @@ pub fn fix_cancel(window: Window, state: State<'_, PlanStore>, plan: String) -> 
     main_only(&window)?;
     state.cancel(&plan);
     Ok(())
+}
+
+/// One row of Developer mode's moved-aside list. Machine text: never journaled, never sent to a model.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuarantinedRow {
+    /// The plist path before the move; `quarantine_restore_preview` takes it back as the choice.
+    pub path: String,
+    pub name: String,
+    pub scope: LaunchFolder,
+    pub moved_at: String,
+}
+
+/// The quarantine as rows, newest first.
+pub(crate) fn quarantine_rows(data: &Path) -> Vec<QuarantinedRow> {
+    crate::fix::quarantine::list(data)
+        .into_iter()
+        .filter_map(|entry| {
+            Some(QuarantinedRow {
+                path: entry.original()?.to_str()?.to_owned(),
+                moved_at: entry
+                    .moved_at
+                    .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                name: entry.name,
+                scope: entry.folder,
+            })
+        })
+        .collect()
+}
+
+/// Developer mode: the plists 024 moved aside. Nothing is written to the journal.
+#[tauri::command]
+pub async fn quarantine_list(window: Window) -> Result<Vec<QuarantinedRow>, String> {
+    main_only(&window)?;
+    let data = app_data_dir(window.app_handle())?;
+    tauri::async_runtime::spawn_blocking(move || quarantine_rows(&data))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Developer mode's "Put it back": a plan for the newest quarantined copy of the plist that sat at
+/// the chosen path, bound against Rust's own listing of the quarantine. Rejects with the `FixError` string.
+#[tauri::command]
+pub async fn quarantine_restore_preview(
+    window: Window,
+    state: State<'_, PlanStore>,
+    choice: FixChoice,
+) -> Result<FixPlan, String> {
+    main_only(&window)?;
+    let data = app_data_dir(window.app_handle())?;
+    let plan =
+        tauri::async_runtime::spawn_blocking(move || fix_run::preview_restore(&choice, &data))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(String::from)?;
+    Ok(state.insert(plan))
+}
+
+/// Runs a put-back plan; `fix:status` and `fix_cancel` work as for a fix. Refuses any other plan.
+#[tauri::command]
+pub async fn quarantine_restore_apply(
+    window: Window,
+    app: AppHandle,
+    state: State<'_, PlanStore>,
+    plan: String,
+) -> Result<FixOutcome, String> {
+    main_only(&window)?;
+    apply_single(&app, &state, &plan, None, Table::Restore)
+        .await
+        .map(|(outcome, _)| outcome)
 }
 
 /// Finder reveal for 023, 024 and 031 after the same validation as a preview.
@@ -1385,8 +1466,78 @@ mod tests {
         assert!(state.is_running());
         state.finish(&again);
         assert!(!state.is_running());
-        assert!(Table::Fix.holds("TL-MAC-002") && !Table::Fix.holds("watch.wifi_on"));
-        assert!(Table::Watch.holds("watch.wifi_on") && !Table::Watch.holds("TL-MAC-002"));
+        let wifi = crate::fix::catalog::watch_spec_for("watch.wifi_on").unwrap();
+        assert!(Table::Fix.holds(fix_spec) && !Table::Fix.holds(wifi));
+        assert!(Table::Watch.holds(wifi) && !Table::Watch.holds(fix_spec));
+    }
+
+    #[test]
+    fn the_way_back_is_served_only_by_its_own_apply_command_and_writes_no_journal_line() {
+        use crate::fix::catalog::{LaunchFolder, RESTORE_CATALOG};
+        use crate::fix::plan::{Bound, Plan};
+        let state = PlanStore::default();
+        let [back, ..] = &RESTORE_CATALOG;
+        let orphan = LaunchFolder::SystemDaemon.orphan_spec();
+        assert!(Table::Restore.holds(back));
+        assert!(!Table::Fix.holds(back) && !Table::Watch.holds(back));
+        assert!(Table::Fix.holds(orphan) && !Table::Restore.holds(orphan));
+        let restore_plan = state
+            .insert(Plan::new(back, Bound::default(), None))
+            .plan_id;
+        assert_eq!(
+            take_single(&state, &restore_plan, Table::Fix)
+                .err()
+                .as_deref(),
+            Some("not_in_catalog"),
+            "fix_apply never runs a put-back plan"
+        );
+        let fix_plan = state
+            .insert(Plan::new(orphan, Bound::default(), None))
+            .plan_id;
+        assert_eq!(
+            take_single(&state, &fix_plan, Table::Restore)
+                .err()
+                .as_deref(),
+            Some("not_in_catalog"),
+            "the put-back command never runs a fix"
+        );
+        assert!(!state.is_running());
+        assert!(applied_event(back, Table::Restore, &Ok(FixOutcome::ok()), 1).is_none());
+        assert!(preview_event("TL-MAC-024", Table::Restore, Ok(back)).is_none());
+        assert!(applied_event(orphan, Table::Fix, &Ok(FixOutcome::ok()), 1).is_some());
+    }
+
+    #[test]
+    fn the_moved_aside_rows_carry_the_old_path_and_nothing_else_from_the_folder() {
+        let data = std::env::temp_dir().join(format!(
+            "talos-commands-quarantine-{}",
+            crate::fix::plan::new_id()
+        ));
+        std::fs::create_dir_all(&data).unwrap();
+        let data = data.canonicalize().unwrap();
+        let now = chrono::DateTime::parse_from_rfc3339("2026-10-19T09:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let dir = crate::fix::quarantine::dir_for(
+            &data,
+            crate::fix::catalog::LaunchFolder::UserAgent,
+            now,
+        )
+        .unwrap();
+        crate::fix::quarantine::create(&dir).unwrap();
+        std::fs::write(dir.join("com.old.helper.plist"), b"<plist/>").unwrap();
+        let rows = quarantine_rows(&data);
+        let home = dirs::home_dir().unwrap();
+        assert_eq!(
+            serde_json::to_value(&rows).unwrap(),
+            serde_json::json!([{
+                "path": home.join("Library/LaunchAgents/com.old.helper.plist").to_string_lossy(),
+                "name": "com.old.helper.plist",
+                "scope": "user_agent",
+                "movedAt": "2026-10-19T09:00:00.000Z",
+            }])
+        );
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]

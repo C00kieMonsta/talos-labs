@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import type { ActionId, FixError, SettingsPane, WatchActionId, WatchDetails, WatchItem } from "@talos/core";
+import type { ActionId, FixError, SettingsPane, SignalId, WatchActionId, WatchDetails, WatchItem } from "@talos/core";
 import type { Route } from "../../app/router";
 
 /**
@@ -11,6 +11,9 @@ import type { Route } from "../../app/router";
 export type FishyStage = "gate" | "noticed" | "disconnect" | "stop" | "eradicate" | "experts" | "recover";
 
 export type FishyBusy = "idle" | "password" | "working";
+
+/** Where open() starts: gate and noticed open on the first screen; disconnect leaves out noticed, for an entry whose card already said it. */
+export type FishyStart = "gate" | "noticed" | "disconnect";
 
 export interface FishyController {
   readonly stage: FishyStage;
@@ -24,8 +27,10 @@ export interface FishyController {
   setRansomNote(value: boolean): void;
   readonly busy: FishyBusy;
   readonly error: FixError | null;
+  /** The signal ids whose flow the person finished in this app session: the experts' Done or the flow's end. A new set each time one is added. */
+  readonly resolved: ReadonlySet<SignalId>;
   /** Snapshots the top item and navigates to the fishy route. */
-  open(returnTo: Route, start?: "gate" | "noticed"): void;
+  open(returnTo: Route, start?: FishyStart): void;
   next(): void;
   /** Snoozes the item for the action and goes back. */
   notNow(actionId: ActionId): void;
@@ -56,6 +61,7 @@ export const INERT_FISHY: FishyController = {
   setRansomNote: noop,
   busy: "idle",
   error: null,
+  resolved: new Set<SignalId>(),
   open: noop,
   next: noop,
   notNow: noop,

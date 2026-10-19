@@ -13,16 +13,22 @@ const fail = report.findings.find((f) => f.status === "fail" && f.points > 0) as
 const unknown: Finding = { ...fail, status: "unknown", unknownReason: "needs_full_disk_access", points: 0 };
 
 describe("FindingCard", () => {
-  it("opens from the headline link and shows the points and the fix-cost word", () => {
+  it("opens from the headline link and shows the fix-cost word and no points", () => {
     const onOpen = vi.fn();
     render(createElement(FindingCard, { finding: fail, onOpen }));
     const article = document.querySelector("article.finding-card") as HTMLElement;
     expect(article.getAttribute("data-rule-id")).toBe(fail.ruleId);
     fireEvent.click(screen.getByRole("link", { name: fail.headline }));
     expect(onOpen).toHaveBeenCalledWith(fail.ruleId);
-    expect(screen.getByText(`+${fail.points} points when fixed`)).toBeTruthy();
+    expect(article.textContent).not.toMatch(/points/);
     expect(screen.getByText(FIX_COST_LABELS[fail.fix.apply.kind])).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("names a deep-link fix by where it goes", () => {
+    const deepLink = report.findings.find((f) => f.fix.apply.kind === "deep_link") as Finding;
+    render(createElement(FindingCard, { finding: deepLink, onOpen: vi.fn() }));
+    expect(document.querySelector(".finding-card-cost")?.textContent).toBe("Open System Settings");
   });
 
   it("carries no control besides the headline link, and a text-only severity tag", () => {

@@ -128,7 +128,7 @@ describe("restoreReport", () => {
     const finding = restored?.findings.find((f) => f.ruleId === first.ruleId);
     expect(finding?.fix).toBe(rule(first.ruleId).fix);
     expect(finding?.title).toBe(rule(first.ruleId).title);
-    expect(finding?.headline).toBe(rule(first.ruleId).failTitle);
+    expect(finding?.headline).toBe(rule(first.ruleId).guided.headline);
     expect(restored?.findings.flatMap((f) => f.fix.commands).some((c) => c.program === "curl")).toBe(false);
   });
 

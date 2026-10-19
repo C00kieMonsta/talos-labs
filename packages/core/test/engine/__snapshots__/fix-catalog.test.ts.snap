@@ -303,29 +303,29 @@ exports[`packages/core/fixtures/fix-catalog.json > matches the snapshot 1`] = `
   },
   {
     "batchable": false,
-    "choice": null,
-    "kind": "manual",
-    "needsPassword": false,
+    "choice": "plist",
+    "kind": "in_app",
+    "needsPassword": true,
     "pane": null,
     "passphrase": false,
-    "recheck": [],
-    "ruleId": "TL-MAC-024",
-    "watch": [
+    "recheck": [
       "persistence",
     ],
+    "ruleId": "TL-MAC-024",
+    "watch": [],
   },
   {
     "batchable": false,
-    "choice": null,
-    "kind": "deep_link",
+    "choice": "login_item",
+    "kind": "in_app",
     "needsPassword": false,
-    "pane": "login_items",
+    "pane": null,
     "passphrase": false,
-    "recheck": [],
-    "ruleId": "TL-MAC-025",
-    "watch": [
+    "recheck": [
       "loginItems",
     ],
+    "ruleId": "TL-MAC-025",
+    "watch": [],
   },
   {
     "batchable": false,

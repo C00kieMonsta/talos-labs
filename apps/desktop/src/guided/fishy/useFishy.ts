@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ActionId, FishyKind, FixChoice, FixError, GatedKind, SettingsPane, WatchActionId, WatchDetails, WatchDetailsItem, WatchItem, WatchMemory } from "@talos/core";
+import type { ActionId, FishyKind, FixChoice, FixError, GatedKind, SettingsPane, SignalId, WatchActionId, WatchDetails, WatchDetailsItem, WatchItem, WatchMemory } from "@talos/core";
 import { EMPTY_WATCH_MEMORY, actionNotNowRecently, siblings } from "@talos/core";
 import type { Adapters } from "../../adapters";
 import type { Route, Router } from "../../app/router";
 import type { AppSettings } from "../../settings";
 import type { WatchController } from "../../watch/watch-controller";
-import type { FishyBusy, FishyController, FishyStage } from "./controller";
+import type { FishyBusy, FishyController, FishyStage, FishyStart } from "./controller";
 
 export interface FishyDeps {
   readonly watch: WatchController;
@@ -58,6 +58,11 @@ export function stagesFor(item: WatchItem | null, memory: Pick<WatchMemory, "act
   return stages.filter((stage) => !stageActions(stage, item, wired).some((actionId) => actionNotNowRecently(memory, actionId, now)));
 }
 
+/** The screens of one opening: start disconnect leaves out noticed, every other start keeps them all. */
+export function stagesFrom(stages: readonly FishyStage[], start: FishyStart | undefined): readonly FishyStage[] {
+  return start === "disconnect" ? stages.filter((stage) => stage !== "noticed") : stages;
+}
+
 /** The details row from the item's own listing (the signal or a sibling), never another item's. */
 export function detailsItemFor(details: WatchDetails | null, item: WatchItem | null): WatchDetailsItem | null {
   if (details === null || item === null) return null;
@@ -99,6 +104,8 @@ export function useFishy(deps: FishyDeps): FishyController {
   const [ransomNote, setRansomNote] = useState(false);
   const [busy, setBusy] = useState<FishyBusy>("idle");
   const [error, setError] = useState<FixError | null>(null);
+  const [resolved, setResolved] = useState<ReadonlySet<SignalId>>(() => new Set());
+  const startRef = useRef<FishyStart | undefined>(undefined);
   const itemRef = useRef(item);
   itemRef.current = item;
   const stagesRef = useRef(stages);
@@ -119,20 +126,23 @@ export function useFishy(deps: FishyDeps): FishyController {
     if (router.route.name === "fishy") router.back();
   }, []);
 
-  const open = useCallback((returnTo: Route, start?: "gate" | "noticed") => {
+  const open = useCallback((returnTo: Route, start?: FishyStart) => {
     // An unlicensed state carries no items for the webview.
     const state = depsRef.current.watch.state;
     const top = state !== null && state !== undefined && state.licensed ? (state.items[0] ?? null) : null;
     generation.current += 1;
     detailsAsked.current = false;
+    startRef.current = start;
     setItem(top);
-    setStages(stagesFor(top, depsRef.current.watch.memory, depsRef.current.now?.() ?? new Date().toISOString()));
+    setStages(stagesFrom(stagesFor(top, depsRef.current.watch.memory, depsRef.current.now?.() ?? new Date().toISOString()), start));
     setIndex(0);
     setDetails(null);
     setRansomNote(depsRef.current.ransomNote === true);
     setBusy("idle");
     setError(null);
-    depsRef.current.router.navigate(start === undefined ? { name: "fishy", returnTo } : { name: "fishy", returnTo, start });
+    // The route carries gate and noticed only; disconnect lives in the stages.
+    const routeStart = start === "disconnect" ? undefined : start;
+    depsRef.current.router.navigate(routeStart === undefined ? { name: "fishy", returnTo } : { name: "fishy", returnTo, start: routeStart });
   }, []);
 
   // The details document is read once per opening, after the gate, and never leaves the webview.
@@ -147,7 +157,7 @@ export function useFishy(deps: FishyDeps): FishyController {
         if (generation.current !== mine) return;
         setDetails(fetched);
         const { watch, now } = depsRef.current;
-        const next = stagesFor(itemRef.current, watch.memory, now?.() ?? new Date().toISOString(), !fetched.wifiAvailable);
+        const next = stagesFrom(stagesFor(itemRef.current, watch.memory, now?.() ?? new Date().toISOString(), !fetched.wifiAvailable), startRef.current);
         const current = stagesRef.current[indexRef.current];
         const at = current === undefined ? -1 : next.indexOf(current);
         setStages(next);
@@ -157,17 +167,27 @@ export function useFishy(deps: FishyDeps): FishyController {
     );
   }, [onFishy, stage]);
 
+  // Adds the opened item's signal to resolved, once per signal.
+  const resolve = useCallback(() => {
+    const current = itemRef.current;
+    if (current === null || depsRef.current.router.route.name !== "fishy") return;
+    setResolved((prev) => (prev.has(current.signalId) ? prev : new Set([...prev, current.signalId])));
+  }, []);
+
   const done = useCallback(() => {
+    resolve();
     depsRef.current.watch.markFishyRan();
     goBack();
-  }, [goBack]);
+  }, [goBack, resolve]);
 
   const next = useCallback(() => {
+    // The experts' Done: every step has been shown, so the item counts as resolved before the recover screen.
+    if (stagesRef.current[indexRef.current] === "experts") resolve();
     const last = stagesRef.current.length - 1;
     if (indexRef.current >= last) return done();
     setError(null);
     setIndex(indexRef.current + 1);
-  }, [done]);
+  }, [done, resolve]);
 
   const notNow = useCallback(
     (actionId: ActionId) => {
@@ -255,7 +275,7 @@ export function useFishy(deps: FishyDeps): FishyController {
   const wired = details !== null && !details.wifiAvailable;
 
   return useMemo(
-    () => ({ stage, item, details, wired, ransomNote, setRansomNote, busy, error, open, next, notNow, thisIsFine, answerGate, runAction, showPane, reveal, openSource, done }),
-    [stage, item, details, wired, ransomNote, busy, error, open, next, notNow, thisIsFine, answerGate, runAction, showPane, reveal, openSource, done],
+    () => ({ stage, item, details, wired, ransomNote, setRansomNote, busy, error, resolved, open, next, notNow, thisIsFine, answerGate, runAction, showPane, reveal, openSource, done }),
+    [stage, item, details, wired, ransomNote, busy, error, resolved, open, next, notNow, thisIsFine, answerGate, runAction, showPane, reveal, openSource, done],
   );
 }

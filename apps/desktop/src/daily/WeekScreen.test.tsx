@@ -6,6 +6,7 @@ import type { DailyHistory, WatchState } from "@talos/core";
 import { DEV_MACHINE, MACOS_CATALOG, calmRow, evaluate } from "@talos/core";
 import type { AppContextValue } from "../app/context";
 import { StatefulProvider, fakeAdapters, fakeContextValue, fakeDailyPort, fakeWatchState } from "../app/testing";
+import { DEFAULT_SETTINGS } from "../settings";
 import { DAILY } from "../guided/copy";
 import { FishyContext, INERT_FISHY } from "../guided/fishy/controller";
 import { INERT_WATCH, WatchControllerContext } from "../watch/watch-controller";
@@ -39,10 +40,11 @@ function week(): DailyHistory {
   };
 }
 
-function renderWeek(input: { history?: DailyHistory; watch?: WatchState | null; route?: boolean } = {}) {
+function renderWeek(input: { history?: DailyHistory; watch?: WatchState | null; route?: boolean; onboarded?: boolean; scanning?: boolean } = {}) {
   window.__talosDemoToday = TODAY;
   const daily = fakeDailyPort({ load: vi.fn(async () => input.history ?? week()) });
-  const base = fakeContextValue({ adapters: fakeAdapters({ daily }), license: { status: "none" }, gate: GATE, scanState: { kind: "idle", last: REPORT } });
+  const scanState = input.scanning === true ? ({ kind: "collecting", startedAt: NOW, sections: {} as never, previous: null } as const) : ({ kind: "idle", last: REPORT } as const);
+  const base = fakeContextValue({ adapters: fakeAdapters({ daily }), license: { status: "none" }, gate: GATE, scanState, settings: { ...DEFAULT_SETTINGS, onboarded: input.onboarded ?? true } });
   const value: AppContextValue = { ...base, router: { ...base.router, canGoBack: true, previous: { name: "overview" }, route: input.route === true ? ({ name: "week", returnTo: { name: "overview" } } as never) : { name: "overview" } } };
   const fishy = { ...INERT_FISHY, open: vi.fn() };
   const watch = { ...INERT_WATCH, state: input.watch === undefined ? fakeWatchState() : input.watch };
@@ -101,6 +103,23 @@ describe("WeekScreen", () => {
     cleanup();
     const routed = renderWeek({ route: true });
     await waitFor(() => expect(routed.container.querySelector(".daily-card")).not.toBeNull());
+  });
+
+  it("draws the strip gear as the other shells do: it opens Settings, and is absent before onboarding and during a scan", async () => {
+    const { container, value } = renderWeek();
+    await waitFor(() => expect(container.querySelector(".daily-card")).not.toBeNull());
+    const gears = container.querySelectorAll("header.guided-strip button.strip-gear");
+    expect(gears.length).toBe(1);
+    fireEvent.click(gears[0] as HTMLButtonElement);
+    expect(value.router.navigate).toHaveBeenCalledWith({ name: "settings" });
+    cleanup();
+    const fresh = renderWeek({ onboarded: false });
+    await waitFor(() => expect(fresh.daily.load).toHaveBeenCalled());
+    expect(fresh.container.querySelector("button.strip-gear")).toBeNull();
+    cleanup();
+    const busy = renderWeek({ scanning: true });
+    await waitFor(() => expect(busy.daily.load).toHaveBeenCalled());
+    expect(busy.container.querySelector("button.strip-gear")).toBeNull();
   });
 });
 

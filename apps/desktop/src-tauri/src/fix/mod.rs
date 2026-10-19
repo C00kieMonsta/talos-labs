@@ -7,9 +7,11 @@ pub mod admin_osascript;
 pub mod batch;
 pub mod catalog;
 pub mod inputs;
+pub mod login_item;
 pub mod plan;
 pub mod privileged;
 pub mod pty;
+pub mod quarantine;
 pub mod reveal;
 pub mod run;
 
@@ -19,6 +21,8 @@ mod tests_admin;
 mod tests_batch;
 #[cfg(test)]
 mod tests_inputs;
+#[cfg(test)]
+mod tests_orphan;
 #[cfg(test)]
 mod tests_plan;
 #[cfg(test)]
@@ -69,21 +73,33 @@ impl From<FixError> for String {
     }
 }
 
-/// The wire shape of what the webview chose. Paths are candidates only; Rust re-lists and matches.
+/// The wire shape of what the webview chose. Paths and names are candidates only; Rust re-lists and matches.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FixChoice {
     None,
-    Share { path: String },
-    SshKey { path: String },
-    Plist { path: String },
-    File { path: String },
+    Share {
+        path: String,
+    },
+    SshKey {
+        path: String,
+    },
+    Plist {
+        path: String,
+    },
+    File {
+        path: String,
+    },
+    /// 025: a login item name, bound only when Rust's own listing has it exactly once.
+    LoginItem {
+        name: String,
+    },
 }
 
 impl FixChoice {
     pub fn path(&self) -> Option<&str> {
         match self {
-            FixChoice::None => None,
+            FixChoice::None | FixChoice::LoginItem { .. } => None,
             FixChoice::Share { path }
             | FixChoice::SshKey { path }
             | FixChoice::Plist { path }
@@ -162,6 +178,26 @@ mod tests {
         let none: FixChoice =
             serde_json::from_value(serde_json::json!({ "kind": "none" })).unwrap();
         assert_eq!(none, FixChoice::None);
+        let login = serde_json::json!({ "kind": "login_item", "name": "Slack" });
+        let choice: FixChoice = serde_json::from_value(login.clone()).unwrap();
+        assert_eq!(
+            choice,
+            FixChoice::LoginItem {
+                name: "Slack".into()
+            }
+        );
+        assert_eq!(serde_json::to_value(&choice).unwrap(), login);
+        assert_eq!(choice.path(), None);
+        assert!(
+            serde_json::from_value::<FixChoice>(
+                serde_json::json!({ "kind": "login_item", "path": "Slack" })
+            )
+            .is_err()
+        );
+        let plist =
+            serde_json::json!({ "kind": "plist", "path": "/Library/LaunchDaemons/com.old.plist" });
+        let choice: FixChoice = serde_json::from_value(plist.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&choice).unwrap(), plist);
         assert!(
             serde_json::from_value::<FixChoice>(serde_json::json!({ "kind": "all_ssh_keys" }))
                 .is_err()

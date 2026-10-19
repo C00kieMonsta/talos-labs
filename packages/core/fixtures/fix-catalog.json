@@ -300,28 +300,28 @@
   },
   {
     "ruleId": "TL-MAC-024",
-    "kind": "manual",
-    "choice": null,
+    "kind": "in_app",
+    "choice": "plist",
     "passphrase": false,
-    "needsPassword": false,
-    "recheck": [],
-    "pane": null,
-    "watch": [
+    "needsPassword": true,
+    "recheck": [
       "persistence"
     ],
+    "pane": null,
+    "watch": [],
     "batchable": false
   },
   {
     "ruleId": "TL-MAC-025",
-    "kind": "deep_link",
-    "choice": null,
+    "kind": "in_app",
+    "choice": "login_item",
     "passphrase": false,
     "needsPassword": false,
-    "recheck": [],
-    "pane": "login_items",
-    "watch": [
+    "recheck": [
       "loginItems"
     ],
+    "pane": null,
+    "watch": [],
     "batchable": false
   },
   {

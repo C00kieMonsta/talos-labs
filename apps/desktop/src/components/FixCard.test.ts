@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Evidence, Fix } from "@talos/core";
-import { FixCard, TERMINAL_LABEL, codeLinesByStep } from "./FixCard";
+import { FixCard, TERMINAL_LABEL, choiceFor, choiceOptions, codeLinesByStep } from "./FixCard";
 import { ADMIN_CAPTION, INTERACTIVE_CAPTION } from "./CodeBlock";
 import { PEM_NOTE } from "./fix-copy";
 
@@ -191,6 +191,67 @@ describe("FixCard", () => {
     const spoken = path.cloneNode(true) as HTMLElement;
     spoken.querySelectorAll('[aria-hidden="true"]').forEach((node) => node.remove());
     expect(spoken.textContent).toBe("System Settings, then Network, then Firewall");
+  });
+});
+
+describe("FixCard choices for 024 and 025", () => {
+  const ORPHAN: Fix = {
+    ...BASE,
+    settingsPath: null,
+    settingsPane: null,
+    commands: [],
+    apply: { kind: "in_app", choice: "plist", passphrase: false, needsPassword: true, recheck: ["persistence"], confirmTitle: "Move this start-up item aside?", confirmVerb: "Move it aside", confirmNote: null, reversible: null },
+  };
+  const LOGIN: Fix = {
+    ...BASE,
+    settingsPath: ["System Settings", "General", "Login Items & Extensions", "Open at Login"],
+    settingsPane: "login_items",
+    commands: [],
+    apply: { kind: "in_app", choice: "login_item", passphrase: false, needsPassword: false, recheck: ["loginItems"], confirmTitle: "Stop this app opening at login?", confirmVerb: "Remove it", confirmNote: null, reversible: null },
+  };
+  const path = (key: string, value: string): Evidence => ({ key, label: key, value: { kind: "path", value } });
+  const name = (value: string): Evidence => ({ key: "loginItemName", label: "App", value: { kind: "text", value } });
+
+  it("lists only the orphan plists, by file name, and applies the picked one as a plist choice", () => {
+    const evidence = [
+      path("orphanPlist", "/Users/a/Library/LaunchAgents/com.old.helper.plist"),
+      path("orphanProgram", "/Applications/Old.app/Contents/MacOS/helper"),
+      path("orphanPlist", "/Library/LaunchDaemons/com.gone.daemon.plist"),
+      path("orphanProgram", "/usr/local/bin/gone"),
+    ];
+    const props = card(ORPHAN, evidence, 4);
+    render(createElement(FixCard, props));
+    const select = screen.getByRole("combobox") as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(["com.old.helper.plist", "com.gone.daemon.plist"]);
+    fireEvent.change(select, { target: { value: "/Library/LaunchDaemons/com.gone.daemon.plist" } });
+    fireEvent.click(screen.getByRole("button", { name: /Move it aside/ }));
+    expect(props.onApply).toHaveBeenCalledWith({ kind: "plist", path: "/Library/LaunchDaemons/com.gone.daemon.plist" });
+    expect(screen.getByText("macOS may ask for your password.")).toBeTruthy();
+  });
+
+  it("names two plists that share a file name by their full path", () => {
+    const evidence = [path("orphanPlist", "/Users/a/Library/LaunchAgents/x.plist"), path("orphanPlist", "/Library/LaunchAgents/x.plist")];
+    expect(choiceOptions(finding(ORPHAN, evidence, 4)).map((o) => o.label)).toEqual(["/Users/a/Library/LaunchAgents/x.plist", "/Library/LaunchAgents/x.plist"]);
+  });
+
+  it("offers only the login items Rust can bind, by name, and applies the picked one as a login_item choice", () => {
+    const evidence = [name("Slack"), name("Docker"), name("Docker"), name("Café"), name("Say \"hi\""), name("Raycast")];
+    expect(choiceOptions(finding(LOGIN, evidence, 0)).map((o) => o.label)).toEqual(["Slack", "Raycast"]);
+    const props = card(LOGIN, evidence, 0);
+    render(createElement(FixCard, props));
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "Raycast" } });
+    fireEvent.click(screen.getByRole("button", { name: /Remove it/ }));
+    expect(props.onApply).toHaveBeenCalledWith({ kind: "login_item", name: "Raycast" });
+    expect(screen.getByText("No password is needed.")).toBeTruthy();
+    expect(choiceFor(finding(LOGIN, evidence, 0), "Slack")).toEqual({ kind: "login_item", name: "Slack" });
+  });
+
+  it("keeps the Login Items pane when no name can be bound", () => {
+    const props = card(LOGIN, [name("Café"), name("Docker"), name("Docker")], 0);
+    render(createElement(FixCard, props));
+    expect(screen.queryByRole("button", { name: /Remove it/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open System Settings" }));
+    expect(props.onOpenPane).toHaveBeenCalledWith("login_items");
   });
 });
 

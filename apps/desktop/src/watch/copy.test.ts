@@ -44,8 +44,8 @@ function filledStrings(): Record<string, string> {
 
 /** The per-string counter list; the meta lines with a number are exempt, as in guided/copy.test.ts. */
 const SCORED: readonly { readonly key: keyof typeof WATCH_WINDOW; readonly score: number }[] = [
-  { key: "lookEmptyNew", score: 1.13 },
-  { key: "lookEmptyNewMany", score: 1.13 },
+  { key: "lookEmptyNew", score: 1.17 },
+  { key: "lookEmptyNewMany", score: 1.17 },
   { key: "lookEmptyChange", score: 1.0 },
   { key: "lookEmptyChanges", score: 1.2 },
   { key: "lookNotification", score: 1.29 },
@@ -83,6 +83,15 @@ describe("WATCH_WINDOW copy", () => {
   it("the plural keys differ only by the plural, and the singular is picked by n === 1 at the call site", () => {
     expect(WATCH_WINDOW.lookEmptyNew.replace("thing", "things")).toBe(WATCH_WINDOW.lookEmptyNewMany);
     expect(WATCH_WINDOW.lookEmptyChange.replace("change", "changes")).toBe(WATCH_WINDOW.lookEmptyChanges);
+  });
+
+  it("a watch count never says to fix and never follows the check-up panel's eyebrow", () => {
+    expect(WATCH_WINDOW.lookEmptyNew).toBe("Your last check-up found {n} new thing.");
+    expect(WATCH_WINDOW.lookEmptyNewMany).toBe("Your last check-up found {n} new things.");
+    for (const [key, text] of Object.entries(filledStrings())) {
+      expect(text, key).not.toMatch(/\bto fix\b/i);
+      expect(text, key).not.toMatch(/^Your check-up/);
+    }
   });
 
   it("holds no string for a row the four-row window no longer draws", () => {

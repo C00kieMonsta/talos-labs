@@ -83,6 +83,9 @@
     "allow-journal-append",
     "allow-journal-read",
     "allow-journal-export",
-    "allow-journal-clear"
+    "allow-journal-clear",
+    "allow-quarantine-list",
+    "allow-quarantine-restore-preview",
+    "allow-quarantine-restore-apply"
   ]
 }

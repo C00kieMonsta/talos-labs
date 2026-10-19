@@ -16,6 +16,7 @@ import type { PermissionStatus } from "../app/labels";
 import { APP_VERSION } from "../app/version";
 import { MAX_MODEL_ID_LENGTH, PROVIDERS, isDeveloperProvider } from "../settings";
 import type { DeveloperSettings, ExplainerProvider } from "../settings";
+import { MovedAside } from "./MovedAside";
 import { WatchSection } from "./WatchSection";
 import { Section, Switch, YourAiSection } from "./YourAiSection";
 
@@ -622,6 +623,7 @@ function DeveloperSection({ guided, providerInfo }: Pick<SettingsProps, "guided"
           )}
           <p className="muted small dev-ai-info">{claudeCodeLine(providerInfo.claudeCode)}</p>
           <p className="muted small dev-ai-info">{chatgptClientLine(providerInfo.chatgptClientId)}</p>
+          <MovedAside />
           {guided !== undefined && <GuidedDevBlock {...guided} />}
         </div>
       )}

@@ -96,9 +96,12 @@ impl Drop for Held {
     }
 }
 
-/// The engine-side half of "only compiled-in catalogue rows run": a `FixBin` path and NUL-free argv.
+/// The engine-side half of "only compiled-in catalogue rows run": a `FixBin` path the admin
+/// engine may launch (never osascript) and NUL-free argv.
 pub fn check_step(program: &str, args: &[String]) -> Result<(), i32> {
-    let known = FixBin::ALL.iter().any(|bin| bin.path() == program);
+    let known = FixBin::ALL
+        .iter()
+        .any(|bin| bin.admin_allowed() && bin.path() == program);
     let clean = args.iter().all(|a| !a.contains('\0'));
     if known && clean {
         Ok(())
