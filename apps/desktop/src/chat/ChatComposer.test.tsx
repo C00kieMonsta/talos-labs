@@ -90,7 +90,7 @@ describe("ChatComposer", () => {
     mount({ state: { kind: "signed_out", provider: "claude_plan" }, onNavigate: props.onNavigate });
     expect(document.querySelector(".chat-composer-state")?.textContent).toContain(EXPLAIN.signedOut.claude_plan);
     fireEvent.click(screen.getByText(EXPLAIN.signInAgain));
-    expect(props.onNavigate).toHaveBeenCalledWith({ name: "connect", returnTo: { name: "chat" } });
+    expect(props.onNavigate).toHaveBeenCalledWith({ name: "connect", returnTo: { name: "home" } });
     cleanup();
     mount({ state: { kind: "did_not_answer", provider: "chatgpt" } });
     expect(screen.getByLabelText(CHAT.message)).not.toBeNull();

@@ -19,40 +19,44 @@ function draw(message: Model) {
   const { container } = render(createElement(ChatModel, { message }));
   return {
     caret: container.querySelector(".guided-model .caret"),
-    writing: container.querySelector(".guided-model p.chat-meta.chat-writing"),
-    stillWaiting: container.querySelector(".guided-model p.chat-meta:not(.chat-writing)"),
+    dots: container.querySelector(".guided-model .dots"),
+    stillWaiting: container.querySelector(".guided-model p.msg-meta"),
     badge: container.querySelector(".guided-model .chat-badge"),
     mark: container.querySelector(".guided-model > span.visually-hidden"),
     block: container.querySelector(".guided-model"),
   };
 }
 
-/* Invariants 2 and 5 (docs/DESIGN-CHAT-UI.md "A model turn"): the block's three states while a turn runs. */
+/* DESIGN-HOME-V2 section 3: the dots before the first word, the caret while the words come, the hidden name first, no Writing line and no badge. */
 describe("ChatModel", () => {
-  it("streaming with no text draws the caret and the visible Writing line, no badge, no still-waiting line", () => {
+  it("streaming with no text draws the three dots, no caret, no Writing line, no badge, no still-waiting line", () => {
     const view = draw(model());
-    expect(view.caret).not.toBeNull();
-    expect(view.writing?.textContent).toBe(CHAT.writing);
+    expect(view.dots).not.toBeNull();
+    expect(view.dots?.querySelectorAll("i")).toHaveLength(3);
+    expect(view.dots?.getAttribute("aria-hidden")).toBe("true");
+    expect(view.caret).toBeNull();
+    expect(view.block?.textContent).not.toContain(CHAT.writing);
     expect(view.stillWaiting).toBeNull();
     expect(view.badge).toBeNull();
   });
 
-  it("still waiting replaces the Writing line with the provider's line and keeps the caret", () => {
+  it("still waiting adds the provider's line under the dots", () => {
     const view = draw(model({ stillWaiting: true }));
-    expect(view.caret).not.toBeNull();
-    expect(view.writing).toBeNull();
+    expect(view.dots).not.toBeNull();
     expect(view.stillWaiting?.textContent).toBe(CHAT.stillWaiting.chatgpt);
     expect(view.badge).toBeNull();
   });
 
-  it("the first partial removes both lines, draws no badge, and keeps the caret at the end; the block names the provider in data-provider", () => {
+  it("the first partial replaces the dots with the text and the caret after the last character; the caret goes when the turn ends; the block names the provider in data-provider", () => {
     const view = draw(model({ text: "The disk" }));
+    expect(view.dots).toBeNull();
     expect(view.caret).not.toBeNull();
-    expect(view.writing).toBeNull();
+    expect(view.caret?.previousSibling?.textContent).toBe("The disk");
     expect(view.stillWaiting).toBeNull();
     expect(view.badge).toBeNull();
     const done = draw(model({ text: "The disk matters.", streaming: false }));
     expect(done.caret).toBeNull();
+    expect(done.dots).toBeNull();
     expect(done.badge).toBeNull();
     const { container } = render(createElement(ChatModel, { message: model({ text: "The disk matters.", streaming: false, provider: "apple" }) }));
     expect(container.querySelector(".guided-model")?.getAttribute("data-provider")).toBe("apple");
@@ -60,17 +64,18 @@ describe("ChatModel", () => {
     expect(container.textContent).not.toContain("Not verified");
   });
 
-  it("the hidden mark is the first child and names the model; the Writing and still-waiting lines follow it", () => {
+  it("the hidden mark is the first child and names the model; the dots and the still-waiting line follow it; no control", () => {
     const waiting = draw(model());
     expect(waiting.block?.firstElementChild).toBe(waiting.mark);
     expect(waiting.mark?.textContent).toBe(MODEL_MARK_NAMES.chatgpt);
-    expect(waiting.mark!.compareDocumentPosition(waiting.writing!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(waiting.mark!.compareDocumentPosition(waiting.dots!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
     const still = draw(model({ stillWaiting: true, provider: "apple" }));
     expect(still.mark?.textContent).toBe(MODEL_MARK_NAMES.apple);
     expect(still.mark!.compareDocumentPosition(still.stillWaiting!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
     const done = draw(model({ text: "The disk matters.", streaming: false, provider: "claude_plan" }));
     expect(done.mark?.textContent).toBe(MODEL_MARK_NAMES.claude_plan);
     expect(done.block?.querySelectorAll("button, a, input").length).toBe(0);
+    expect(done.block?.classList.contains("msg-body")).toBe(true);
   });
 
   it("the still-waiting line names the provider and never sits beside text", () => {
@@ -79,6 +84,6 @@ describe("ChatModel", () => {
     const withText = draw(model({ text: "The", stillWaiting: true }));
     // The reducer clears stillWaiting on every partial; a block with text and the flag is a reducer bug, so the view does not hide it.
     expect(withText.stillWaiting).not.toBeNull();
-    expect(withText.writing).toBeNull();
+    expect(withText.dots).toBeNull();
   });
 });

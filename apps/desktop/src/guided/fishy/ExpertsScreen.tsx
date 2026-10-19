@@ -4,7 +4,7 @@ import { playbookRow } from "@talos/core";
 import { ICONS } from "../../app/icons";
 import { Icon } from "../../components/Icon";
 import { StepFrame } from "../StepFrame";
-import { FISHY, NEXT } from "../copy";
+import { FISHY, SHOW } from "../copy";
 import { DetailsDisclosure } from "./DetailsDisclosure";
 import { useFishyController } from "./controller";
 
@@ -77,7 +77,7 @@ function ExpertRow({ rowKey, item }: { rowKey: ExpertRowKey; item: WatchItem | n
             <p>{copy.details}</p>
             {pane !== null && (
               <button type="button" className="button button-small" onClick={() => fishy.showPane(pane)}>
-                {NEXT.show}
+                {SHOW.button}
               </button>
             )}
           </DetailsDisclosure>

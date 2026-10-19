@@ -124,9 +124,9 @@ async function boot(): Promise<void> {
   render(createElement(App));
 }
 
-/** The opening's one "Details" link is the way into the Overview; the chat lands once the launch check-up has. */
+/** The panel foot's "Details" link is the way into the Overview (DESIGN-HOME-V2 section 2); the panel lands once the launch check-up has. Red until the layout stage draws the panel in Home.tsx. */
 function detailsLink(): HTMLButtonElement | null {
-  return document.querySelector('.chat-app[data-label="opening"] button.chat-details');
+  return [...document.querySelectorAll<HTMLButtonElement>(".panel button.guided-link")].find((b) => b.textContent === "Details") ?? null;
 }
 
 async function openOverview(): Promise<void> {
@@ -164,8 +164,9 @@ describe("App", () => {
     await boot();
     expect(document.querySelector(".guided-shell")).toBeTruthy();
     expect(document.querySelector("aside.sidebar")).toBeNull();
-    expect(document.querySelector(".chat-start-screen")).toBeNull();
-    await waitFor(() => expect(document.querySelector(".guided-chat")).toBeTruthy(), { timeout: 5000 });
+    expect(document.querySelector(".panel[data-view='ready']")).toBeNull();
+    await waitFor(() => expect(document.querySelector(".panel[data-view='result']")).toBeTruthy(), { timeout: 5000 });
+    expect(document.querySelector(".guided-chat")).toBeTruthy();
     expect(adapters.systemState.collect).toHaveBeenCalledTimes(1);
     await openOverview();
     expect(adapters.reports.loadLast).toHaveBeenCalled();
@@ -181,43 +182,44 @@ describe("App", () => {
     expect(titles[0]).toBe("Your disk is not encrypted");
   });
 
-  /* P0 (DESIGN-SIMPLE section 1): the first run, the progress line and the stopped line are the home's own phases. */
+  /* DESIGN-HOME-V2 section 1: the first run, the diagnosing and the stopped panels are the home's own phases; the chat sits beside them from the start. */
   it("a fresh install draws Check my Mac and no gear; the press saves onboarded and starts the check", async () => {
     providerFlags.onboarded = false;
     const { saveSettings } = await import("../settings");
     await boot();
     await act(async () => undefined);
-    expect(document.querySelector(".chat-start-screen")).toBeTruthy();
+    expect(document.querySelector(".panel[data-view='ready']")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Check my Mac" })).toBeTruthy();
     expect(gear()).toBeNull();
     expect(document.querySelector("button.toolbar-back")).toBeNull();
-    expect(document.querySelector(".chat-composer")).toBeNull();
+    expect(document.querySelector(".pane-chat .guided-chat")).toBeTruthy();
     expect(adapters.systemState.collect).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Check my Mac" }));
     expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ onboarded: true }));
     await waitFor(() => expect(adapters.systemState.collect).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(document.querySelector(".guided-chat")).toBeTruthy(), { timeout: 5000 });
+    await waitFor(() => expect(document.querySelector(".panel[data-view='result']")).toBeTruthy(), { timeout: 5000 });
   });
 
-  it("the progress line is the one status element while collecting, with Cancel in the strip and no gear", async () => {
+  it("the diagnosing panel speaks through the one status element while collecting, with Stop in the strip and no gear", async () => {
     vi.mocked(adapters.systemState.collect).mockImplementationOnce(() => new Promise(() => undefined));
     await boot();
     await waitFor(() => expect(adapters.systemState.collect).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(document.querySelector("p.chat-progress[role='status']")).toBeTruthy());
-    expect(document.querySelector("p.chat-progress")?.textContent).toBe("Checking your Mac. 0 of 17 areas.");
+    await waitFor(() => expect(document.querySelector(".panel[data-view='diagnosing']")).toBeTruthy());
+    // The chat's diagnosing turn is not read out; the panel's progress line is the one status while the check runs (the trailing space is the status toggle).
+    await waitFor(() => expect(document.querySelector("[role='status']")?.textContent?.trim()).toBe("Checking your Mac. 0 of 17 areas."));
     expect(document.querySelectorAll("[role='status']").length).toBe(1);
-    expect(document.querySelector(".guided-strip-actions button[title='Cancel']")).toBeTruthy();
+    expect(document.querySelector(".guided-strip-actions button[title='Stop']")).toBeTruthy();
     expect(gear()).toBeNull();
-    expect(document.querySelector(".chat-composer")).toBeNull();
+    expect(document.querySelector(".panel .button-primary")).toBeNull();
   });
 
-  it("Cancel lands the stopped line with Check again, and the gear comes back", async () => {
+  it("Stop lands the stopped panel with Check again, and the gear comes back", async () => {
     vi.mocked(adapters.systemState.collect).mockImplementationOnce(() => new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error("cancelled"), { kind: "cancelled" })), 50)));
     await boot();
-    await waitFor(() => expect(document.querySelector(".guided-strip-actions button[title='Cancel']")).toBeTruthy());
-    fireEvent.click(document.querySelector(".guided-strip-actions button[title='Cancel']") as HTMLButtonElement);
-    await waitFor(() => expect(document.querySelector(".chat-start-screen")).toBeTruthy(), { timeout: 5000 });
-    expect(document.querySelector(".chat-app-body")?.textContent).toBe("I stopped before the end.");
+    await waitFor(() => expect(document.querySelector(".guided-strip-actions button[title='Stop']")).toBeTruthy());
+    fireEvent.click(document.querySelector(".guided-strip-actions button[title='Stop']") as HTMLButtonElement);
+    await waitFor(() => expect(document.querySelector(".panel[data-view='ready']")).toBeTruthy(), { timeout: 5000 });
+    expect(document.querySelector("h1.panel-title")?.textContent).toBe("I stopped before the end.");
     expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
     expect(gear()).toBeTruthy();
   });
@@ -269,11 +271,11 @@ describe("App", () => {
     await waitFor(() => expect(gear()).toBeTruthy());
   });
 
-  it("draws no gear while the launch check-up collects, and Cancel in its place", async () => {
+  it("draws no gear while the launch check-up collects, and Stop in its place", async () => {
     vi.mocked(adapters.systemState.collect).mockImplementationOnce(() => new Promise(() => undefined));
     await boot();
     await waitFor(() => expect(adapters.systemState.collect).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(document.querySelector(".guided-strip-actions button[title='Cancel']")).toBeTruthy());
+    await waitFor(() => expect(document.querySelector(".guided-strip-actions button[title='Stop']")).toBeTruthy());
     expect(gear()).toBeNull();
     expect(document.querySelector("aside.sidebar")).toBeNull();
   });
@@ -298,7 +300,9 @@ describe("App", () => {
     fireEvent.click(document.querySelector("header.title-strip button.toolbar-back") as HTMLButtonElement);
     await waitFor(() => expect(document.querySelector(".guided-shell .guided-chat")).toBeTruthy());
     expect(document.querySelector("button.toolbar-back")).toBeNull();
-    expect(document.activeElement?.tagName).toBe("H1");
+    // The chat's hidden heading is an h2 (the band's title is the home's one h1) and reads the pane's name.
+    expect(document.activeElement?.tagName).toBe("H2");
+    expect(document.activeElement?.textContent).toBe("Ask Talos");
   });
 
   it("focuses the card on Back, but the heading when the list is reached afresh from the Overview", async () => {

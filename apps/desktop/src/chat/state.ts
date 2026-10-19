@@ -9,10 +9,12 @@ import type { ExplainerProvider } from "../settings";
 /** The key into EXPLAIN.limit, signedOut and didNotAnswer. */
 export type Remote = "chatgpt" | "claude_plan";
 
-export type ChipId = "do_it_for_me" | "what_is_urgent" | "what_first" | "whats_next" | "show_list" | "check_again" | "leave_alone" | "why" | "try_again" | "send_again" | "remind_tomorrow" | "remind_sunday" | "what_if" | "write_up" | "look_into" | "watch_closer" | "what_checked";
+/* CHAT LINES region (DESIGN-HOME-V2 section 3): your_week, what_read, leaves_mac and what_reading are the home's fixed-answer chips. */
+export type ChipId = "do_it_for_me" | "what_is_urgent" | "what_first" | "whats_next" | "show_list" | "check_again" | "leave_alone" | "why" | "try_again" | "send_again" | "remind_tomorrow" | "remind_sunday" | "what_if" | "write_up" | "look_into" | "watch_closer" | "what_checked" | "your_week" | "what_read" | "leaves_mac" | "what_reading";
 
 /** walk, remind, what_if, round and closer are DESIGN-AGENT part B's app answers (2c, 2f, 2h, 2b, 2e); recover is the fishy flow's line; scope is the journal's "What did you check?" answer. */
-export type ChatLabel = "opening" | "answer" | "list" | "end" | "watch" | "result" | "walk" | "remind" | "what_if" | "round" | "closer" | "recover" | "scope";
+/** phase is the ready or diagnosing turn before the result (DESIGN-HOME-V2 section 3), grouped under the last app turn. */
+export type ChatLabel = "opening" | "answer" | "list" | "end" | "watch" | "result" | "walk" | "remind" | "what_if" | "round" | "closer" | "recover" | "scope" | "phase";
 
 /** The "What did you check?" answer (DESIGN-JOURNAL section 5): authored lines, the gap sentences and the export hint; never model text. */
 export interface ScopeLines {
@@ -73,7 +75,13 @@ export interface ChatGroup {
 export interface RecipeCardState {
   readonly document: RecipeDocument;
   readonly ticked: readonly RuleId[];
+  /* CHECKUP region (DESIGN-SIMPLE section 3, re-targeted on the panel): the result card keeps the two tick sets the controller needs. */
+  /** The ticked ids among the later rows (a choice, a passphrase, a pane, a plain free fix); [] on the mid-chat recipe card. */
+  readonly tickedLater: readonly RuleId[];
 }
+
+/** Where a card is drawn: the chat log, or the check-up panel's one slot (the result card, the accept card, the walk's live card). */
+export type CardSlot = "log" | "panel";
 
 /** What a card is drawn from: the catalogue card, the plan step behind it (fix, batch, show, permission) and the watch item (watch). */
 export interface CardSeed {
@@ -88,7 +96,14 @@ export interface CardSeed {
   readonly rowHeadline?: string;
   /** The write-up card's authored text. */
   readonly text?: string;
+  /** CHECKUP region: a panel seed lands in the check-up panel, never in the log; absent reads as log. */
+  readonly slot?: CardSlot;
+  /** CHAT LINES region: a watch card's rating; look draws the headline, the why line, Show me and I know, leave it; act (the default) keeps the act-now form. */
+  readonly rating?: WatchCardRating;
 }
+
+/** How a watch card reads: the look card from a notification tap, or the act-now card. */
+export type WatchCardRating = "look" | "act";
 
 export type CardState = "idle" | "working" | "resolved" | "failed" | "stale";
 
@@ -106,7 +121,7 @@ export type ChatMessage =
       readonly at: number;
       readonly headline: string | null;
       readonly body: string | null;
-      /** The urgent line under the headline (PLAN.urgent, or PLAN.urgentOne for a one-item plan); null when nothing is critical. */
+      /** The urgent line under the headline (RESULT.urgent, or RESULT.urgentOne for a one-item plan); null when nothing is critical. */
       readonly urgent: string | null;
       readonly rows: readonly ChatAppRow[];
       readonly groups: readonly ChatGroup[];
@@ -148,6 +163,10 @@ export type ChatMessage =
       readonly step: GuidedStep | null;
       readonly item: WatchItem | null;
       readonly noticedAt: string | null;
+      /** CHECKUP region: the log or the check-up panel; a panel card is never demoted to a row. */
+      readonly slot: CardSlot;
+      /** CHAT LINES region: the watch card's rating; absent reads as act. */
+      readonly rating?: WatchCardRating;
       /** The recipe rows and ticks on a batch card drawn from a recipe; null on every other card. */
       readonly recipe: RecipeCardState | null;
       readonly state: CardState;
@@ -203,6 +222,11 @@ export interface ChatState {
   readonly provider: ExplainerProvider;
   /** The next message id. */
   readonly seq: number;
+  /* CHECKUP region (DESIGN-SIMPLE section 3): the walk over the ticked later rows and the unlock disclosure. */
+  /** The rule ids the walk may land; null walks every undone step (the model recipe's walk). */
+  readonly walkFilter: readonly RuleId[] | null;
+  /** The result card's licence field is open. */
+  readonly unlockOpen: boolean;
 }
 
 /** What an app message carries when appended by app_answered, end_reached or watch_noticed. */
@@ -227,7 +251,7 @@ export interface AppAnswer {
 
 /** The events of docs/DESIGN-CHAT-UI.md section 4, every payload. `at` is Date.now() so the reducer stays pure. */
 export type ChatAction =
-  | { readonly type: "opened"; readonly at: number; readonly plan: GuidedPlan; readonly undone: readonly GuidedStep[]; readonly diff: ReportDiff | null; readonly same: boolean; readonly brief: { readonly text: string; readonly provider: ExplainerProvider } | null; readonly provider: ExplainerProvider; readonly reading: DailyReading | null; readonly licensedMeta: string | null; readonly watchOn?: boolean; readonly reminders?: readonly RuleId[] }
+  | { readonly type: "opened"; readonly at: number; readonly plan: GuidedPlan; readonly undone: readonly GuidedStep[]; readonly diff: ReportDiff | null; readonly same: boolean; readonly brief: { readonly text: string; readonly provider: ExplainerProvider } | null; readonly provider: ExplainerProvider; readonly reading: DailyReading | null; readonly licensedMeta: string | null; readonly watchOn?: boolean; readonly reminders?: readonly RuleId[]; /** CHECKUP region: the result card for the panel; null lands the opening step's card instead. */ readonly resultSeed: CardSeed | null }
   | { readonly type: "reading_changed"; readonly reading: DailyReading }
   | { readonly type: "step_appended"; readonly at: number; readonly seed: CardSeed }
   /** The plan reading under the opening ("brief", once) or the end reading under the last end message ("end", once per slot key). */
@@ -262,12 +286,27 @@ export type ChatAction =
   | { readonly type: "lock_shown"; readonly at: number; readonly ruleIds: readonly RuleId[] }
   | { readonly type: "lock_dismissed" }
   | { readonly type: "end_reached"; readonly at: number; readonly title: string; readonly body: string | null; readonly groups: readonly ChatGroup[]; readonly brief: { readonly text: string; readonly provider: ExplainerProvider } | null }
-  | { readonly type: "watch_noticed"; readonly at: number; readonly item: WatchItem; readonly changedAt: string | null }
+  | { readonly type: "watch_noticed"; readonly at: number; readonly item: WatchItem; readonly changedAt: string | null; /** CHAT LINES region: look lands the day divider's lead and the look card; absent reads as act. */ readonly rating?: WatchCardRating }
+  /* CHAT LINES region (DESIGN-HOME-V2 section 3): the ready or diagnosing turn; ready after a stopped or failed check starts the transcript over. */
+  | { readonly type: "phase_opened"; readonly at: number; readonly phase: "ready" | "diagnosing" }
   | { readonly type: "watch_returned"; readonly at: number; readonly ran: boolean }
   | { readonly type: "availability_changed"; readonly state: AiAvailability; readonly until: string | null }
   | { readonly type: "counter_near_limit"; readonly left: number }
   | { readonly type: "explain_state"; readonly text: string }
   | { readonly type: "walk_ended" }
+  /* CHECKUP region (DESIGN-SIMPLE section 3, re-targeted on the panel): the result card's actions. */
+  /** A tapped later row on the result card flips its tick; nothing runs. */
+  | { readonly type: "recipe_toggled_later"; readonly cardId: string; readonly ruleId: RuleId }
+  /** The typed "do it for me": every run and later row ticked. */
+  | { readonly type: "recipe_ticked_all"; readonly cardId: string }
+  /** The accept card's primary: the row leaves the result card and is not counted. */
+  | { readonly type: "row_left_alone"; readonly at: number; readonly cardId: string; readonly ruleId: RuleId }
+  /** A valid licence key: the new document with the locks gone, `later` the later row ids (all ticked), `step` the batch step narrowed to `ticked`. */
+  | { readonly type: "recipe_unlocked"; readonly at: number; readonly cardId: string; readonly document: RecipeDocument; readonly ticked: readonly RuleId[]; readonly later: readonly RuleId[]; readonly step: GuidedStep | null }
+  /** "Unlock" on the result card opens or closes the licence field. */
+  | { readonly type: "unlock_toggled"; readonly cardId: string }
+  /** The walk over the ticked later rows; a filter also starts the walk, null clears it. */
+  | { readonly type: "walk_filter_set"; readonly filter: readonly RuleId[] | null }
   /* AGENT part B, chat side (DESIGN-AGENT 2b, 2e, 2g): the round events, the closer line and the saved word. */
   | { readonly type: "round_started"; readonly at: number; readonly roundId: string; readonly signalId: SignalId | null; readonly ruleId: RuleId | null; readonly waiting: boolean }
   | { readonly type: "round_rated"; readonly at: number; readonly roundId: string; readonly line: string; readonly card: CardSeed | null }
@@ -289,6 +328,8 @@ export function initialChatState(provider: ExplainerProvider): ChatState {
     announce: { text: "", seq: 0 },
     provider,
     seq: 1,
+    walkFilter: null,
+    unlockOpen: false,
   };
 }
 

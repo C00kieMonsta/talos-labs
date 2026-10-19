@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { ExplainerFailure } from "@talos/core";
 import { AI_UNAVAILABLE_COPY } from "../app/labels";
-import { ACTIVITY, CHAT, END, EXPLAIN, FISHY, PLAN, SHOW, WATCH_ON } from "../guided/copy";
+import { ACTIVITY, CHAT, END, EXPLAIN, FISHY, SHOW } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
 import { seedForStep } from "./cards";
 import { walkChecklist } from "./walk";
 import { reduce } from "./reduce";
 import type { ChatAction, ChatMessage, ChatState } from "./state";
 import { initialChatState } from "./state";
-import { ACT_ITEM, AT, READING, REPLY, openedAction, planFor, run, stepById, undoneOf } from "./testing";
+import { resultSeed } from "../checkup/rows";
+import { ACT_ITEM, AT, READING, REPLY, REPORT, allowedFor, openedAction, planFor, run, stepById, undoneOf } from "./testing";
 
 const PLAN_L = planFor(true);
 const PLAN_F = planFor(false);
@@ -28,52 +29,97 @@ const sent: ChatAction = { type: "person_sent", at: AT, text: "Why does the disk
 /* Busy slots and "later" (2026-10-18): a busy on a fresh turn queues it. */
 const busyFailed: ChatAction = { type: "model_failed", at: AT, turnId: "t1", reason: "busy", until: null };
 
+/* CHAT LINES region (DESIGN-HOME-V2 section 3): the opening is two lines under the day divider; the ready and diagnosing turns sit above it. */
 describe("reduce: the opening", () => {
-  it("draws the plan sentence, the urgent line and the critical step's card as live, with no call", () => {
-    const state = run([openedAction(PLAN_L)]);
+  const SEED = resultSeed(PLAN_L, allowedFor(PLAN_L, true), REPORT, true);
+
+  it("draws the count and the urgent row's headline, then the tick line, with no headline, no urgent field and the result card in the panel", () => {
+    const state = run([openedAction(PLAN_L, { resultSeed: SEED })]);
     const app = state.messages[0];
     expect(app?.kind).toBe("app");
     if (app?.kind !== "app") return;
-    expect(app.headline).toMatch(/^I found \d+ things to fix\.$/);
-    expect(app.urgent).toBe(PLAN.urgent);
-    const live = cards(state).find((c) => c.live);
-    expect(live?.card.ruleId).toBe("TL-MAC-001");
-    expect(state.live).toBe(live?.id);
-    expect(state.announce.text).toBe(app.headline);
+    expect(app.label).toBe("opening");
+    expect(app.headline).toBeNull();
+    expect(app.urgent).toBeNull();
+    const lines = app.body?.split("\n") ?? [];
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe(CHAT.lines.result.replace("{n}", String(SEED.card.ruleIds.length)).replace("{headline}", "your disk is not locked"));
+    expect(lines[1]).toBe(CHAT.lines.tick);
+    const result = cards(state).find((c) => c.card.kind === "result");
+    expect(result?.slot).toBe("panel");
+    expect(state.live).toBe(result?.id);
+    expect(state.announce.text).toBe(lines[0]);
+    expect(app.rows).toEqual([]);
   });
 
-  it("falls back to the batch card, then the first step, when nothing is critical", () => {
+  it("without a result seed the critical step's card lands in the log as live; the batch, then the first step, when nothing is critical", () => {
+    const state = run([openedAction(PLAN_L)]);
+    const live = cards(state).find((c) => c.live);
+    expect(live?.card.ruleId).toBe("TL-MAC-001");
+    expect(live?.slot).toBe("log");
     const noCritical = undoneOf(PLAN_L).filter((s) => !(s.kind === "show" && s.ruleId === "TL-MAC-001"));
     const batch = run([openedAction(PLAN_L, { undone: noCritical })]);
     expect(cards(batch).find((c) => c.live)?.card.kind).toBe("batch");
-    expect((batch.messages[0] as Extract<ChatMessage, { kind: "app" }>).urgent).toBeNull();
+    expect((batch.messages[0] as Extract<ChatMessage, { kind: "app" }>).body?.split("\n")[0]).toBe(CHAT.lines.resultCalm.replace("{n}", String(noCritical.flatMap((s) => (s.kind === "batch" ? s.ruleIds : s.kind === "fix" || s.kind === "show" ? [s.ruleId] : [])).length)));
     const noBatch = noCritical.filter((s) => s.kind !== "batch");
     const first = run([openedAction(PLAN_L, { undone: noBatch })]);
     expect(cards(first).find((c) => c.live)?.step?.id).toBe(noBatch[0]?.id);
   });
 
-  it("with nothing to fix says so and draws no card; with a diff the since rows come first", () => {
+  it("with nothing to fix says so in one line and draws no card; the diff and the reading ride on the message, with no rows", () => {
     const nothing = run([openedAction(PLAN_L, { undone: [], plan: { ...PLAN_L, steps: [] } })]);
-    expect((nothing.messages[0] as Extract<ChatMessage, { kind: "app" }>).headline).toBe(END.nothing);
-    expect((nothing.messages[0] as Extract<ChatMessage, { kind: "app" }>).body).toBe(END.nextTime);
-    expect((run([openedAction(PLAN_L, { undone: [], plan: { ...PLAN_L, steps: [] }, watchOn: true })]).messages[0] as Extract<ChatMessage, { kind: "app" }>).body).toBe(WATCH_ON.nextTime);
+    const app = nothing.messages[0] as Extract<ChatMessage, { kind: "app" }>;
+    expect(app.body).toBe(CHAT.lines.resultNone);
+    expect(app.headline).toBeNull();
     expect(cards(nothing)).toHaveLength(0);
     const diff = { fixed: ["TL-MAC-002" as const], appeared: ["TL-MAC-029" as const], unreadable: [] };
-    const since = run([openedAction(PLAN_L, { diff })]);
-    const app = since.messages[0] as Extract<ChatMessage, { kind: "app" }>;
-    expect(app.rows.map((r) => r.icon)).toEqual(["ok", "bullet"]);
-    expect(app.since).toBe(diff);
+    const since = run([openedAction(PLAN_L, { diff, reading: READING })]);
+    const opening = since.messages[0] as Extract<ChatMessage, { kind: "app" }>;
+    expect(opening.rows).toEqual([]);
+    expect(opening.since).toBe(diff);
+    expect(opening.reading).toBe(READING);
   });
 
-  it("carries the brief as a model block when given, and brief_ready inserts it under the opening later", () => {
+  it("the opening carries no brief block; brief_ready with turnId brief still lands once under it", () => {
     const withBrief = run([openedAction(PLAN_L, { brief: { text: "Your Mac goes out with you.", provider: "chatgpt" } })]);
-    expect(kinds(withBrief).slice(0, 2)).toEqual(["app", "model"]);
+    expect(kinds(withBrief).slice(0, 2)).toEqual(["app", "card"]);
     const later = run([openedAction(PLAN_L), { type: "brief_ready", at: AT, turnId: "brief", key: "p", text: "Later.", provider: "chatgpt" }]);
     expect(kinds(later).slice(0, 3)).toEqual(["app", "model", "card"]);
     expect(later.messages[1]?.kind === "model" && later.messages[1].streaming).toBe(false);
   });
 
-  it("opened again replaces the transcript, readies a busy composer and keeps a limit line", () => {
+  it("the ready turn starts the transcript; diagnosing groups under it; the person's turn before the result stays above the opening", () => {
+    const ready = run([{ type: "phase_opened", at: AT, phase: "ready" }]);
+    expect(ready.messages).toHaveLength(1);
+    expect(ready.messages[0]).toMatchObject({ kind: "app", label: "phase", headline: null, body: CHAT.lines.ready.join("\n") });
+    expect(ready.announce.text).toBe(CHAT.lines.ready[0]);
+    // The same line twice is one turn.
+    expect(reduce(ready, { type: "phase_opened", at: AT, phase: "ready" })).toBe(ready);
+    const diagnosing = reduce(ready, { type: "phase_opened", at: AT, phase: "diagnosing" });
+    expect(kinds(diagnosing)).toEqual(["app", "app"]);
+    expect(diagnosing.messages[1]).toMatchObject({ kind: "app", label: "phase", body: CHAT.lines.diagnosing.join("\n") });
+    // The panel's progress line is the one status while a check runs; the diagnosing turn is not read out over it.
+    expect(diagnosing.announce).toBe(ready.announce);
+    const asked = reduce(diagnosing, { type: "chip_pressed", at: AT, text: "Does this leave my Mac?" });
+    const landed = reduce(asked, openedAction(PLAN_L, { resultSeed: SEED }));
+    expect(kinds(landed)).toEqual(["app", "app", "person", "app", "card"]);
+    expect(landed.messages[3]).toMatchObject({ kind: "app", label: "opening" });
+    expect(landed.messages.at(-1)).toMatchObject({ kind: "card", slot: "panel" });
+  });
+
+  it("ready after a stopped or failed check starts over; diagnosing after a landed result starts over too", () => {
+    const landed = run([{ type: "phase_opened", at: AT, phase: "ready" }, openedAction(PLAN_L, { resultSeed: SEED }), sent]);
+    const again = reduce(landed, { type: "phase_opened", at: AT, phase: "diagnosing" });
+    expect(kinds(again)).toEqual(["app"]);
+    expect(again.messages[0]).toMatchObject({ label: "phase", body: CHAT.lines.diagnosing.join("\n") });
+    expect(again.stream.kind).toBe("idle");
+    expect(again.live).toBeNull();
+    const stopped = reduce(reduce(run([{ type: "phase_opened", at: AT, phase: "ready" }]), { type: "phase_opened", at: AT, phase: "diagnosing" }), { type: "phase_opened", at: AT, phase: "ready" });
+    expect(kinds(stopped)).toEqual(["app"]);
+    expect(stopped.messages[0]).toMatchObject({ body: CHAT.lines.ready.join("\n") });
+  });
+
+  it("opened again over a landed transcript replaces it, readies a busy composer and keeps a limit line", () => {
     const twice = run([openedAction(PLAN_L), sent, openedAction(PLAN_F)]);
     expect(kinds(twice)).toEqual(["app", "card"]);
     expect(twice.stream.kind).toBe("idle");
@@ -87,7 +133,6 @@ describe("reduce: the opening", () => {
     const opening = withReading.messages[0] as Extract<ChatMessage, { kind: "app" }>;
     expect(opening.label).toBe("opening");
     expect(opening.reading).toBe(READING);
-    expect(opening.headline).toMatch(/^I found \d+ things to fix\.$/);
     const without = run([openedAction(PLAN_L)]);
     expect((without.messages[0] as Extract<ChatMessage, { kind: "app" }>).reading).toBeNull();
     // Only the opening carries it: a later app message does not.
@@ -113,6 +158,18 @@ describe("reduce: the opening", () => {
     expect(state.stream.kind).toBe("idle");
     expect(state.messages[0]?.kind === "app" && state.messages[0].label).toBe("opening");
     expect(state.messages.some((m) => m.kind === "person" || m.kind === "model")).toBe(false);
+  });
+
+  it("a look card from a notification tap lands its lead under a watch label, then the card with the look rating; the act form keeps no lead", () => {
+    const look = reduce(run([openedAction(PLAN_L, { resultSeed: SEED })]), { type: "watch_noticed", at: AT, item: ACT_ITEM, changedAt: ACT_ITEM.changedAt, rating: "look" });
+    const tail = look.messages.slice(-2);
+    expect(tail[0]).toMatchObject({ kind: "app", label: "watch", headline: null });
+    expect(tail[0]?.kind === "app" && tail[0].body).toMatch(/^Something to look at\. I saw this at .+\. I have not deleted anything\.$/);
+    expect(tail[1]).toMatchObject({ kind: "card", rating: "look", live: true });
+    expect(look.live).toBe(tail[1]?.id);
+    const act = reduce(run([openedAction(PLAN_L, { resultSeed: SEED })]), { type: "watch_noticed", at: AT, item: ACT_ITEM, changedAt: null });
+    expect(act.messages.at(-1)).toMatchObject({ kind: "card" });
+    expect(act.messages.at(-2)?.kind).not.toBe("app");
   });
 });
 
@@ -339,9 +396,9 @@ describe("reduce: cards, rows, the lock and the watch", () => {
   });
 
   it("the end message, the guard, drafts and the counter", () => {
-    const end = reduce(opened, { type: "end_reached", at: AT, title: END.allDone, body: END.nextTime, groups: [{ label: END.waiting, rows: [] }], brief: null });
+    const end = reduce(opened, { type: "end_reached", at: AT, title: "Your Mac is in good shape.", body: END.nextTime, groups: [{ label: "Still waiting", rows: [] }], brief: null });
     expect((end.messages.at(-1) as Extract<ChatMessage, { kind: "app" }>).label).toBe("end");
-    expect(end.announce.text).toBe(END.allDone);
+    expect(end.announce.text).toBe("Your Mac is in good shape.");
     const guard = reduce(opened, { type: "guard_refused", at: AT, text: CHAT.guard });
     expect(guard.messages.at(-1)).toMatchObject({ kind: "notice", text: CHAT.guard, wayOut: null });
     const draft = reduce(opened, { type: "draft_received", text: "why", autoSend: false });
@@ -671,34 +728,10 @@ describe("reduce: the readings", () => {
     expect(carried.messages.filter((m) => m.kind === "model")).toHaveLength(1);
   });
 
-  it("brief_ready with turnId end lands once after the end message, never before it, and the two turnIds are independent", () => {
-    const opened = run([openedAction(PLAN_L)]);
-    const early = reduce(opened, { type: "brief_ready", at: AT, turnId: "end", key: "e1", text: "Closed.", provider: "chatgpt" });
-    expect(early).toBe(opened);
-    const ended = reduce(opened, { type: "end_reached", at: AT, title: END.allDone, body: END.nextTime, groups: [], brief: null });
-    const once = reduce(reduce(ended, { type: "brief_ready", at: AT, turnId: "end", key: "e1", text: "Closed.", provider: "chatgpt" }), { type: "brief_ready", at: AT, turnId: "end", key: "e1", text: "Closed twice.", provider: "chatgpt" });
-    const endIndex = once.messages.findIndex((m) => m.kind === "app" && m.label === "end");
-    const block = once.messages[endIndex + 1];
-    expect(block?.kind === "model" && block.turnId).toBe("end");
-    expect(block?.kind === "model" && block.text).toBe("Closed.");
-    expect(once.messages.filter((m) => m.kind === "model" && m.turnId === "end")).toHaveLength(1);
-    const both = reduce(once, { type: "brief_ready", at: AT, turnId: "brief", key: "p", text: "Plan.", provider: "chatgpt" });
-    expect(both.messages.filter((m) => m.kind === "model")).toHaveLength(2);
-    expect(both.messages[1]?.kind === "model" && both.messages[1].turnId).toBe("brief");
-  });
-
-  it("a refreshed end reading lands under the last end message with its own key, and the earlier block stays", () => {
-    const ended = reduce(run([openedAction(PLAN_L)]), { type: "end_reached", at: AT, title: END.partial, body: END.nextTime, groups: [], brief: null });
-    const first = reduce(ended, { type: "brief_ready", at: AT, turnId: "end", key: "e1", text: "Closed.", provider: "chatgpt" });
-    const again = reduce(first, { type: "end_reached", at: AT, title: END.allDone, body: END.nextTime, groups: [], brief: null });
-    // The old slot key re-dispatched after the second end is not a second block.
-    expect(reduce(again, { type: "brief_ready", at: AT, turnId: "end", key: "e1", text: "Closed.", provider: "chatgpt" }).messages.filter((m) => m.kind === "model")).toHaveLength(1);
-    const second = reduce(again, { type: "brief_ready", at: AT, turnId: "end", key: "e2", text: "Closed again.", provider: "chatgpt" });
-    const ends = second.messages.map((m, i) => (m.kind === "app" && m.label === "end" ? i : -1)).filter((i) => i >= 0);
-    expect(ends).toHaveLength(2);
-    expect(second.messages[ends[0]! + 1]).toMatchObject({ kind: "model", turnId: "end", briefKey: "e1", text: "Closed." });
-    expect(second.messages[ends[1]! + 1]).toMatchObject({ kind: "model", turnId: "end", briefKey: "e2", text: "Closed again." });
-    expect(reduce(second, { type: "brief_ready", at: AT, turnId: "end", key: "e2", text: "Closed again.", provider: "chatgpt" })).toBe(second);
+  it("brief_ready with turnId end is ignored: the end reading is no longer drawn (DESIGN-HOME-V2 section 3)", () => {
+    const ended = reduce(run([openedAction(PLAN_L)]), { type: "end_reached", at: AT, title: "Your Mac is in good shape.", body: END.nextTime, groups: [], brief: null });
+    expect(reduce(ended, { type: "brief_ready", at: AT, turnId: "end", key: "e1", text: "Closed.", provider: "chatgpt" })).toBe(ended);
+    expect(ended.messages.at(-1)).toMatchObject({ kind: "app", label: "end", groups: [] });
   });
 });
 
@@ -708,7 +741,7 @@ describe("the recipe card in the reducer", () => {
   const ids = batch.kind === "batch" ? batch.ruleIds : [];
   const [a, b, c, d] = ids;
   const document = { version: 1 as const, reportId: PLAN_L.reportId, source: "app" as const, run: ids, later: [], locked: [] };
-  const seed = { ...seedForStep(batch), recipe: { document, ticked: ids } };
+  const seed = { ...seedForStep(batch), recipe: { document, ticked: ids, tickedLater: [] } };
   const opened = run([openedAction(PLAN_L)]);
   const landed = reduce(opened, { type: "card_appended", at: AT, seed });
   const id = landed.live as string;
@@ -849,5 +882,120 @@ describe("reduce: the busy slot", () => {
     const other = reduce(queuedState, { type: "model_failed", at: AT, turnId: "t1", reason: "timeout", until: null });
     expect(other.stream.kind).toBe("idle");
     expect(other.composer.kind).toBe("ready");
+  });
+});
+
+/* CHECKUP region (DESIGN-SIMPLE section 3, re-targeted on the panel): the result card's six actions and the slot rule. */
+describe("the result card", () => {
+  const seedL = resultSeed(PLAN_L, allowedFor(PLAN_L, true), REPORT, true);
+  const opened = () => run([openedAction(PLAN_L, { resultSeed: seedL })]);
+  const result = (state: ChatState) => cards(state).find((c) => c.card.kind === "result")!;
+
+  it("the opening lands the result card in the panel slot as the live card and no step card; a null seed keeps the old opening", () => {
+    const state = opened();
+    expect(cards(state)).toHaveLength(1);
+    expect(result(state)).toMatchObject({ slot: "panel", state: "idle", live: true, recipe: { ticked: seedL.recipe?.ticked, tickedLater: seedL.recipe?.tickedLater } });
+    expect(state.live).toBe(result(state).id);
+    expect(state.walkFilter).toBeNull();
+    expect(state.unlockOpen).toBe(false);
+    expect(cards(run([openedAction(PLAN_L)]))[0]?.card.kind).not.toBe("result");
+  });
+
+  it("a panel card is never demoted to a row: a card landing in the log takes the primary and the result card stays idle", () => {
+    const state = reduce(opened(), { type: "card_appended", at: AT, seed: seedForStep(stepById(PLAN_L, "show:TL-MAC-001")) });
+    expect(kinds(state).filter((k) => k === "row")).toHaveLength(0);
+    expect(result(state)).toMatchObject({ state: "idle", live: false, slot: "panel" });
+    expect(state.live).not.toBe(result(state).id);
+  });
+
+  it("recipe_toggled flips a run row's tick and narrows the step; on a later row it flips tickedLater and leaves the step alone", () => {
+    const s0 = opened();
+    const id = result(s0).id;
+    const s1 = reduce(s0, { type: "recipe_toggled", cardId: id, ruleId: "TL-MAC-032" });
+    expect(result(s1).recipe?.ticked).toEqual(["TL-MAC-002", "TL-MAC-003", "TL-MAC-011"]);
+    expect(result(s1).step).toMatchObject({ ruleIds: ["TL-MAC-002", "TL-MAC-003", "TL-MAC-011"] });
+    const s2 = reduce(s1, { type: "recipe_toggled", cardId: id, ruleId: "TL-MAC-026" });
+    expect(result(s2).recipe?.tickedLater).toEqual(["TL-MAC-022", "TL-MAC-001", "TL-MAC-010"]);
+    expect(result(s2).recipe?.ticked).toEqual(result(s1).recipe?.ticked);
+    expect(result(s2).step).toEqual(result(s1).step);
+    const s3 = reduce(s2, { type: "recipe_toggled_later", cardId: id, ruleId: "TL-MAC-026" });
+    expect(result(s3).recipe?.tickedLater).toEqual(["TL-MAC-022", "TL-MAC-026", "TL-MAC-001", "TL-MAC-010"]);
+  });
+
+  it("recipe_ticked_all ticks every run and later row; a working card ignores every tick", () => {
+    const s0 = opened();
+    const id = result(s0).id;
+    const none = ["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011", "TL-MAC-022"].reduce((s, ruleId) => reduce(s, { type: "recipe_toggled", cardId: id, ruleId: ruleId as never }), s0);
+    expect(result(none).recipe?.ticked).toEqual([]);
+    expect(result(none).recipe?.tickedLater).toEqual(["TL-MAC-026", "TL-MAC-001", "TL-MAC-010"]);
+    const all = reduce(none, { type: "recipe_ticked_all", cardId: id });
+    expect(result(all).recipe?.ticked).toEqual(seedL.recipe?.ticked);
+    expect(result(all).recipe?.tickedLater).toEqual(seedL.recipe?.tickedLater);
+    const working = reduce(all, { type: "card_started", cardId: id });
+    expect(reduce(working, { type: "recipe_toggled", cardId: id, ruleId: "TL-MAC-002" })).toBe(working);
+  });
+
+  it("row_left_alone removes the row from the ids, the ticks and the document, and drops the resolved panel accept card", () => {
+    const s0 = opened();
+    const id = result(s0).id;
+    const s1 = reduce(s0, { type: "card_appended", at: AT, seed: { card: { kind: "accept", ruleId: "TL-MAC-026", ruleIds: ["TL-MAC-026"], severity: "medium" }, step: null, item: null, slot: "panel" } });
+    const accept = cards(s1).find((c) => c.card.kind === "accept")!;
+    expect(accept.slot).toBe("panel");
+    expect(s1.live).toBe(accept.id);
+    const s2 = reduce(s1, { type: "card_result", at: AT, cardId: accept.id, outcome: "accepted", line: CHAT.accepted, rows: [] });
+    const s3 = reduce(s2, { type: "row_left_alone", at: AT, cardId: id, ruleId: "TL-MAC-026" });
+    expect(result(s3).card.ruleIds).not.toContain("TL-MAC-026");
+    expect(result(s3).recipe?.tickedLater).not.toContain("TL-MAC-026");
+    expect(result(s3).recipe?.document.later.map((l) => l.ruleId)).not.toContain("TL-MAC-026");
+    expect(cards(s3).some((c) => c.card.kind === "accept")).toBe(false);
+    expect(result(s3).card.ruleIds).toHaveLength(7);
+  });
+
+  it("recipe_unlocked redraws the card over the new document with the locks gone and the new rows ticked; unlock_toggled flips the field", () => {
+    const seedF = resultSeed(PLAN_F, allowedFor(PLAN_F, false), REPORT, false);
+    const s0 = run([openedAction(PLAN_F, { resultSeed: seedF })]);
+    const id = result(s0).id;
+    expect(result(s0).recipe?.document.locked).toHaveLength(5);
+    const s1 = reduce(s0, { type: "unlock_toggled", cardId: id });
+    expect(s1.unlockOpen).toBe(true);
+    const document = { ...seedF.recipe!.document, run: ["TL-MAC-032", "TL-MAC-003", "TL-MAC-011"] as never, later: [...seedF.recipe!.document.later, { ruleId: "TL-MAC-022" as never, reason: "needs_choice" as const }, { ruleId: "TL-MAC-026" as never, reason: "settings_link" as const }], locked: [] };
+    const s2 = reduce(s1, { type: "recipe_unlocked", at: AT, cardId: id, document, ticked: document.run, later: ["TL-MAC-001", "TL-MAC-010", "TL-MAC-002", "TL-MAC-022", "TL-MAC-026"], step: { id: "batch", kind: "batch", ruleIds: document.run } });
+    expect(s2.unlockOpen).toBe(false);
+    expect(result(s2).recipe?.document.locked).toEqual([]);
+    expect(result(s2).recipe?.ticked).toEqual(document.run);
+    expect(result(s2).recipe?.tickedLater).toEqual(["TL-MAC-001", "TL-MAC-010", "TL-MAC-002", "TL-MAC-022", "TL-MAC-026"]);
+    expect(result(s2).card.ruleIds).toHaveLength(8);
+    expect(result(s2).step).toMatchObject({ kind: "batch", ruleIds: document.run });
+    // A row unticked before Unlock stays unticked; only the unlocked rows come ticked.
+    const unticked = reduce(s1, { type: "recipe_toggled_later", cardId: id, ruleId: "TL-MAC-001" });
+    expect(result(unticked).recipe?.tickedLater).toEqual(["TL-MAC-010", "TL-MAC-002"]);
+    const s3 = reduce(unticked, { type: "recipe_unlocked", at: AT, cardId: id, document, ticked: document.run, later: ["TL-MAC-001", "TL-MAC-010", "TL-MAC-002", "TL-MAC-022", "TL-MAC-026"], step: { id: "batch", kind: "batch", ruleIds: document.run } });
+    expect(result(s3).recipe?.tickedLater).toEqual(["TL-MAC-010", "TL-MAC-002", "TL-MAC-022", "TL-MAC-026"]);
+  });
+
+  it("the free opening counts the locked rows with the band: eight things, the urgent headline from the unlocked rows", () => {
+    const seedF = resultSeed(PLAN_F, allowedFor(PLAN_F, false), REPORT, false);
+    expect(seedF.card.ruleIds).toHaveLength(3);
+    const state = run([openedAction(PLAN_F, { resultSeed: seedF })]);
+    const app = state.messages[0];
+    expect(app?.kind === "app" && app.body?.split("\n")[0]).toBe(CHAT.lines.result.replace("{n}", "8").replace("{headline}", "your disk is not locked"));
+  });
+
+  it("walk_filter_set starts the walk over the filter and walk_ended clears it; recipe_narrowed keeps the later rows and never stales the card while one remains", () => {
+    const s0 = opened();
+    const s1 = reduce(s0, { type: "walk_filter_set", filter: ["TL-MAC-022"] });
+    expect(s1.walking).toBe(true);
+    expect(s1.walkFilter).toEqual(["TL-MAC-022"]);
+    const s2 = reduce(s1, { type: "walk_ended" });
+    expect(s2.walking).toBe(false);
+    expect(s2.walkFilter).toBeNull();
+    const narrowed = reduce(s0, { type: "recipe_narrowed", at: AT, ruleIds: [] });
+    expect(result(narrowed)).toMatchObject({ state: "idle" });
+    expect(result(narrowed).recipe?.ticked).toEqual([]);
+    expect(result(narrowed).recipe?.document.run).toEqual([]);
+    expect(result(narrowed).recipe?.tickedLater).toEqual(seedL.recipe?.tickedLater);
+    expect(result(narrowed).card.ruleIds).toEqual(seedL.recipe?.tickedLater);
+    const same = reduce(s0, { type: "recipe_narrowed", at: AT, ruleIds: seedL.recipe!.document.run });
+    expect(same).toBe(s0);
   });
 });

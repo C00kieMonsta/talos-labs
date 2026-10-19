@@ -1,0 +1,520 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { DEV_MACHINE, SECTION_KEYS } from "@talos/core";
+import type { GuidedPlan, RuleId } from "@talos/core";
+import { AppContext } from "../app/context";
+import { SCAN_ERROR_LABELS } from "../app/labels";
+import { fakeAdapters, fakeContextValue } from "../app/testing";
+import type { ChatController } from "../chat/controller";
+import { reduce } from "../chat/reduce";
+import type { ChatState } from "../chat/state";
+import { AT, REPORT, allowedFor, openedAction, planFor, run, stepById, undoneOf } from "../chat/testing";
+import type { UseChat } from "../chat/useChat";
+import { ACCEPT, ACTIVITY, BATCH, CHAT, CHECKUP, END, FAILED, FIRST_RUN, PERMISSION, QUESTION, RESULT, STOPPED, WATCH_ON } from "../guided/copy";
+import { guidedFor } from "../guided/plan";
+import type { GuidedController, GuidedPhase } from "../guided/state";
+import { INERT_CHAT_BRIDGE } from "../guided/testing";
+import { EMPTY_BRIEF } from "../scan/machine";
+import type { ScanState } from "../scan/machine";
+import type { PermissionCardState } from "../scan/useCapabilityPoll";
+import type { PacerView, RowState } from "../scan/useScanPacer";
+import { DEFAULT_SETTINGS } from "../settings";
+import { CheckUpPanel } from "./CheckUpPanel";
+import { HomeBar } from "../guided/screens/HomeBar";
+import { panelViewOf } from "./derive";
+import { seedForStep } from "../chat/cards";
+import { fakeBatchPlan } from "../app/testing";
+import { resultSeed } from "./rows";
+import { DEV_BUILD_FDA_COPY } from "../screens/Settings";
+import { EMPTY_GUIDED_MEMORY } from "@talos/core";
+
+afterEach(() => {
+  cleanup();
+  delete window.__talosDemoPace;
+});
+
+const READY: ScanState = { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF };
+
+function stubController(): ChatController {
+  return { send: vi.fn(() => true), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn(), toggleRecipe: vi.fn(), toggleLater: vi.fn(), leaveAloneRow: vi.fn(), unlockToggle: vi.fn(), scrollToRow: vi.fn(), permission: vi.fn(), reopen: vi.fn(), settled: vi.fn(), afterSettle: vi.fn(), walkNext: vi.fn(() => false), endIfDone: vi.fn(), resend: vi.fn(), resume: vi.fn() };
+}
+
+function chatOf(state: ChatState, controller = stubController(), view: PacerView = pacer()): UseChat {
+  // The panel reads the hook's pacer (one reveal timer); the diagnosing cases hand theirs in here.
+  return { state, chips: [], controller, busy: false, extras: {}, forced: 0, promoted: 0, scrolledTo: null, reducedMotion: true, restored: false, nearLimit: vi.fn(), pacer: view, noAi: false };
+}
+
+function guided(phase: GuidedPhase, plan: GuidedPlan | null, done: readonly string[] = [], fixed: readonly RuleId[] = [], permission: PermissionCardState = "not_granted"): GuidedController {
+  const chat = plan === null ? INERT_CHAT_BRIDGE : { ...INERT_CHAT_BRIDGE, plan, fixed, doneStepIds: done, undone: () => undoneOf(plan, done), permission, markPermissionAsked: vi.fn(), run: vi.fn(), reopen: vi.fn() };
+  return { phase, start: vi.fn(), chat };
+}
+
+type DrawOptions = { licensed?: boolean; scan?: ScanState; developer?: boolean; plan?: GuidedPlan | null; folded?: boolean; done?: readonly string[]; fixed?: readonly RuleId[]; bar?: boolean; permission?: PermissionCardState; bundled?: boolean; asked?: boolean };
+
+/** The panel's tree for a phase and a chat state; `draw` renders it and `redraw` re-renders the same root with another. */
+function tree(phase: GuidedPhase, chat: UseChat, options: DrawOptions = {}) {
+  const licensed = options.licensed ?? true;
+  const settings = { ...DEFAULT_SETTINGS, onboarded: true, developer: { ...DEFAULT_SETTINGS.developer, enabled: options.developer === true } };
+  const guidedMemory = options.asked === true ? { ...EMPTY_GUIDED_MEMORY, permissionAskedAt: { full_disk_access: "2026-10-18T10:00:00.000Z" } } : EMPTY_GUIDED_MEMORY;
+  const base = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: { licensed, freeFixes: [], has: () => licensed, fixLocked: () => !licensed, explainLocked: () => false, watchLocked: !licensed }, scanState: options.scan ?? READY, settings, guidedMemory });
+  const value = options.bundled === undefined ? base : { ...base, capabilities: { fullDiskAccess: false, automation: "granted" as const, bundled: options.bundled } };
+  const controller = guided(phase, options.plan === undefined ? planFor(licensed) : options.plan, options.done, options.fixed, options.permission);
+  const onStart = vi.fn();
+  const onShowList = vi.fn();
+  // The folded bar is Home's to draw at the top of the chat pane; here it sits beside the panel so the window's one-primary rule can be read.
+  const view = panelViewOf(controller.phase, chat.state, options.scan ?? READY, licensed, { fixed: 0, undone: 0, watchOn: false });
+  const bar = options.bar === true ? createElement(HomeBar, { view, licensed, onStart, handlers: chat.controller, onShowList }) : null;
+  const element = createElement(AppContext.Provider, { value }, createElement(CheckUpPanel, { chat, controller, onStart, folded: options.folded }), bar);
+  return { element, onStart, onShowList, controller };
+}
+
+function draw(phase: GuidedPhase, chat: UseChat, options: DrawOptions = {}) {
+  const first = tree(phase, chat, options);
+  const { container, rerender } = render(first.element);
+  const redraw = (nextPhase: GuidedPhase, nextChat: UseChat, nextOptions: DrawOptions = {}) => rerender(tree(nextPhase, nextChat, nextOptions).element);
+  return { container, onStart: first.onStart, onShowList: first.onShowList, controller: first.controller, redraw };
+}
+
+const CHAT_PHASE = (plan: GuidedPlan): GuidedPhase => ({ kind: "chat", plan, diff: null, active: null, walking: false, reminders: [] });
+
+function resultState(licensed: boolean): { state: ChatState; plan: GuidedPlan; id: string } {
+  const plan = planFor(licensed);
+  const state = run([openedAction(plan, { resultSeed: resultSeed(plan, allowedFor(plan, licensed), REPORT, licensed) })]);
+  const card = state.messages.find((m) => m.kind === "card" && m.card.kind === "result");
+  if (card === undefined) throw new Error("no result card");
+  return { state, plan, id: card.id };
+}
+
+const primaries = (container: HTMLElement) => container.querySelectorAll(".button-primary:not(.quiet)");
+
+function pacer(overrides: Partial<PacerView> = {}, rows: Partial<Record<string, RowState>> = {}): PacerView {
+  const all = {} as Record<string, RowState>;
+  for (const key of SECTION_KEYS) all[key] = rows[key] ?? "pending";
+  return { rows: all as PacerView["rows"], found: { attention: 0, review: 0 }, phase: "areas", progress: 0, revealed: 0, ...overrides };
+}
+
+/* DESIGN-HOME-V2 section 2: the panel's ready, diagnosing and result views. */
+describe("CheckUpPanel: ready", () => {
+  it("first run: the band's title and lead, one primary that calls onStart, the meta line, no status element and no Details", () => {
+    const { container, onStart } = draw({ kind: "first_run" }, chatOf(run([])), { plan: null });
+    expect(container.querySelector(".panel")?.getAttribute("data-view")).toBe("ready");
+    expect(container.querySelector("h1.panel-title")?.textContent).toBe(FIRST_RUN.title);
+    expect(container.querySelector(".panel-lead")?.textContent).toBe(FIRST_RUN.body);
+    expect(container.querySelector(".eyebrow")?.textContent).toBe(CHECKUP.eyebrow);
+    expect(primaries(container)).toHaveLength(1);
+    expect(container.querySelector(".panel-foot .meta")?.textContent).toBe(FIRST_RUN.meta);
+    expect(container.querySelectorAll("[role='status']")).toHaveLength(0);
+    expect(container.querySelector(".guided-link")).toBeNull();
+    expect(container.querySelector("[data-testid='hero-spiral']")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: FIRST_RUN.button }));
+    expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
+  it("stopped and failed read their lines and call the controller's start; the Developer error line draws on failed only", () => {
+    const stopped = draw({ kind: "stopped", cancelled: true }, chatOf(run([])), { plan: null, developer: true });
+    expect(stopped.container.querySelector("h1.panel-title")?.textContent).toBe(STOPPED.title);
+    expect(stopped.container.querySelector(".panel-lead")).toBeNull();
+    expect(stopped.container.querySelector(".panel-foot .meta")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: STOPPED.button }));
+    expect(stopped.controller.start).toHaveBeenCalledTimes(1);
+    cleanup();
+    const failed = draw({ kind: "failed", error: "timeout" }, chatOf(run([])), { plan: null, developer: true });
+    expect(failed.container.querySelector("h1.panel-title")?.textContent).toBe(FAILED.title);
+    expect(failed.container.querySelector(".panel-lead")?.textContent).toBe(FAILED.body);
+    expect(failed.container.querySelector(".panel-foot .meta")?.textContent).toBe(SCAN_ERROR_LABELS.timeout);
+    expect(screen.getByRole("button", { name: FAILED.button })).toBeTruthy();
+    expect(primaries(failed.container)).toHaveLength(1);
+  });
+});
+
+describe("CheckUpPanel: diagnosing", () => {
+  it("draws the 17 areas with their state, the count, the lock line, no primary, and speaks the progress through explainState", () => {
+    const view = pacer({ revealed: 9, progress: 9 / 17, found: { attention: 3, review: 0 } }, { diskEncryption: "attention", firewall: "attention", platformIntegrity: "fine", malwareProtection: "fine", updates: "attention", screenLock: "checking" });
+    const controller = stubController();
+    const { container } = draw({ kind: "scanning" }, chatOf(run([]), controller, view), { plan: null, scan: { kind: "idle", last: null } });
+    expect(container.querySelector(".panel")?.getAttribute("data-view")).toBe("diagnosing");
+    expect(container.querySelector("h1.panel-title")?.textContent).toBe(CHECKUP.diagnosingTitle);
+    expect(container.querySelector(".panel-lead")?.textContent).toBe("Reading 17 areas. 9 of 17 done.");
+    expect(container.querySelectorAll("ul.areas li.area")).toHaveLength(17);
+    expect(container.querySelectorAll("li.area[data-s='found']")).toHaveLength(3);
+    expect(container.querySelectorAll("li.area[data-s='done']")).toHaveLength(2);
+    expect(container.querySelectorAll("li.area[data-s='active']")).toHaveLength(1);
+    expect(container.querySelectorAll("li.area[data-s='pending']")).toHaveLength(11);
+    expect(container.querySelector("li.area[data-s='found'] .area-text")?.textContent).toBe(CHECKUP.areas.diskEncryption);
+    expect(container.querySelector(".panel-count .count")?.textContent).toContain("3");
+    expect(container.querySelector(".panel-count .meta")?.textContent).toBe(CHECKUP.foundSoFar);
+    expect(container.querySelector(".bar")?.classList.contains("bar-shimmer")).toBe(true);
+    expect(container.querySelector(".meta-line")?.textContent).toBe(CHECKUP.privacy);
+    expect(container.querySelector(".button-primary")).toBeNull();
+    expect(container.querySelector(".panel-foot")).toBeNull();
+    expect(container.querySelectorAll("[role='status']")).toHaveLength(0);
+    expect(controller.explainState).toHaveBeenCalledWith("Checking your Mac. 9 of 17 areas.");
+  });
+
+  it("reads Nearly done in the preparing phase and the Automation line while the login items row prompts; no shimmer under reduced motion", () => {
+    const controller = stubController();
+    const preparing = draw({ kind: "scanning" }, chatOf(run([]), controller, pacer({ revealed: 17, phase: "preparing", progress: 1 })), { plan: null, scan: { kind: "idle", last: null } });
+    expect(preparing.container.querySelector("h1.panel-title")?.textContent).toBe(CHAT.progressPreparing);
+    expect(controller.explainState).toHaveBeenCalledWith(CHAT.progressPreparing);
+    cleanup();
+    window.__talosDemoPace = 0;
+    const prompting = draw({ kind: "scanning" }, chatOf(run([]), stubController(), pacer({ revealed: 4 }, { loginItems: "prompting" })), { plan: null, scan: { kind: "idle", last: null } });
+    expect(prompting.container.querySelector(".panel-lead")?.textContent).toBe(CHAT.progressPrompting);
+    expect(prompting.container.querySelector(".bar")?.classList.contains("bar-shimmer")).toBe(false);
+    expect(prompting.container.querySelector(".area.msg-in")).toBeNull();
+  });
+});
+
+describe("CheckUpPanel: one spinner and the focus after a primary", () => {
+  it("draws the spinner on the first active area only: the login items row while it prompts, the hollow dot on the rows the clock has reached", () => {
+    const view = pacer({ revealed: 4 }, { diskEncryption: "fine", firewall: "attention", platformIntegrity: "fine", malwareProtection: "fine", loginItems: "prompting", backup: "checking", browsers: "checking", ssh: "checking" });
+    const { container } = draw({ kind: "scanning" }, chatOf(run([]), stubController(), view), { plan: null, scan: { kind: "idle", last: null } });
+    expect(container.querySelectorAll("li.area[data-s='active']")).toHaveLength(1);
+    expect(container.querySelector("li.area[data-s='active'] .area-text")?.textContent).toBe(CHECKUP.areas.loginItems);
+    expect(container.querySelectorAll("li.area[data-s='pending']")).toHaveLength(12);
+  });
+
+  it("Check my Mac and Fix these for me: the pressed primary unmounts and the band's title takes focus", () => {
+    const first = draw({ kind: "first_run" }, chatOf(run([])), { plan: null });
+    const start = screen.getByRole("button", { name: FIRST_RUN.button });
+    start.focus();
+    fireEvent.click(start);
+    first.redraw({ kind: "scanning" }, chatOf(run([])), { plan: null, scan: { kind: "idle", last: null } });
+    expect(document.activeElement?.classList.contains("panel-title")).toBe(true);
+    cleanup();
+    const { state, plan, id } = resultState(true);
+    const result = draw(CHAT_PHASE(plan), chatOf(state));
+    const fix = screen.getByRole("button", { name: BATCH.button });
+    fix.focus();
+    fireEvent.click(fix);
+    result.redraw(CHAT_PHASE(plan), chatOf(reduce(state, { type: "card_started", cardId: id })));
+    expect(result.container.querySelector(".panel")?.getAttribute("data-view")).toBe("working");
+    expect(document.activeElement?.classList.contains("panel-title")).toBe(true);
+  });
+
+  it("a valid licence key: the field held focus, the first row's tick takes it once the locks are gone", () => {
+    const free = resultState(false);
+    const { container, redraw } = draw(CHAT_PHASE(free.plan), chatOf({ ...free.state, unlockOpen: true }), { licensed: false });
+    expect(document.activeElement).toBe(container.querySelector(".licence input"));
+    const paid = resultState(true);
+    redraw(CHAT_PHASE(paid.plan), chatOf(paid.state), { licensed: true });
+    expect(container.querySelector(".licence")).toBeNull();
+    expect(document.activeElement).toBe(container.querySelector("li.row input.cb"));
+  });
+});
+
+describe("CheckUpPanel: result", () => {
+  it("licensed: the title with the grade, the urgent line and its icon, the ring, eight rows ticked with their notes, the password line, one primary, Details", () => {
+    const { state, plan, id } = resultState(true);
+    const controller = stubController();
+    const { container } = draw(CHAT_PHASE(plan), chatOf(state, controller));
+    expect(container.querySelector(".panel")?.getAttribute("data-view")).toBe("result");
+    expect(container.querySelector("h1.panel-title")?.textContent).toMatch(/^8 things to fix\. Your Mac: /);
+    expect(container.querySelector(".panel-urgent")?.textContent).toBe(RESULT.urgent);
+    expect(container.querySelector(".panel-urgent svg")).not.toBeNull();
+    expect(container.querySelector(".ring .ring-value")?.textContent).toBeTruthy();
+    expect(container.querySelectorAll("ul.rows[data-result] li.row")).toHaveLength(8);
+    expect(container.querySelectorAll("li.row input[type='checkbox']:checked")).toHaveLength(8);
+    expect(container.querySelector("li.row[data-sev='critical'] .sev")).not.toBeNull();
+    expect(container.querySelectorAll(".row-note")).toHaveLength(4);
+    expect(container.querySelectorAll(".row-link")).toHaveLength(0);
+    expect(container.querySelector(".panel-foot .password")?.textContent).toBe(RESULT.password);
+    expect(primaries(container)).toHaveLength(1);
+    expect(primaries(container)[0]?.textContent).toBe(BATCH.button);
+    // The permission line adds its own link under the rows; the foot holds Details alone.
+    expect(container.querySelectorAll(".panel-foot .guided-link")).toHaveLength(1);
+    expect(container.querySelectorAll("[role='status']")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: BATCH.button }));
+    expect(controller.primary).toHaveBeenCalledWith(id);
+    fireEvent.click(screen.getByRole("button", { name: END.details }));
+    expect(controller.navigate).toHaveBeenCalledWith({ name: "overview" });
+    fireEvent.click(container.querySelectorAll("li.row input")[1] as HTMLInputElement);
+    expect(controller.toggleRecipe).toHaveBeenCalledWith(id, "TL-MAC-002");
+  });
+
+  it("an unticked row draws Leave it alone in place of its note and the link lands the accept card; the row link count equals the unticked rows", () => {
+    const { state, plan, id } = resultState(true);
+    const controller = stubController();
+    const unticked = reduce(reduce(state, { type: "recipe_toggled", cardId: id, ruleId: "TL-MAC-026" }), { type: "recipe_toggled", cardId: id, ruleId: "TL-MAC-003" });
+    const { container } = draw(CHAT_PHASE(plan), chatOf(unticked, controller));
+    expect(container.querySelectorAll("li.row.row-unticked")).toHaveLength(2);
+    expect(container.querySelectorAll(".row-link")).toHaveLength(2);
+    expect(container.querySelectorAll(".row-note")).toHaveLength(3);
+    fireEvent.click(container.querySelector("li.row.row-unticked .row-link") as HTMLButtonElement);
+    expect(controller.leaveAloneRow).toHaveBeenCalledWith(id, "TL-MAC-026");
+  });
+
+  it("free: three ticked rows, five locked rows with the lock and no input, the unlock row; Unlock toggles the field, which draws Buy a licence", () => {
+    const { state, plan, id } = resultState(false);
+    const controller = stubController();
+    const { container } = draw(CHAT_PHASE(plan), chatOf(state, controller), { licensed: false });
+    expect(container.querySelectorAll("li.row")).toHaveLength(8);
+    expect(container.querySelectorAll("li.row-locked")).toHaveLength(5);
+    expect(container.querySelectorAll("li.row-locked input")).toHaveLength(0);
+    expect(container.querySelectorAll("li.row-locked svg")).toHaveLength(5);
+    expect(container.querySelectorAll("li.row input:checked")).toHaveLength(3);
+    expect(container.querySelector(".unlock span")?.textContent).toBe("5 more in the full version.");
+    // The row link count: the unticked rows (none) plus one for Unlock while the locks draw.
+    expect(container.querySelectorAll(".row-link")).toHaveLength(1);
+    expect(container.querySelector(".licence")).toBeNull();
+    expect(primaries(container)[0]?.textContent).toBe(BATCH.button);
+    fireEvent.click(screen.getByRole("button", { name: RESULT.unlock }));
+    expect(controller.unlockToggle).toHaveBeenCalledWith(id);
+    cleanup();
+    const open = draw(CHAT_PHASE(plan), chatOf({ ...state, unlockOpen: true }, controller), { licensed: false });
+    expect(open.container.querySelector(".licence input")).not.toBeNull();
+    expect(open.container.querySelector(".licence .licence-buy")?.textContent).toBe("Buy a licence");
+    expect(open.container.querySelectorAll(".row-link")).toHaveLength(0);
+    expect(primaries(open.container)).toHaveLength(1);
+  });
+
+  it("the accept card in the panel slot holds the one primary and the foot's goes quiet; the folded bar quiets it too", () => {
+    const { state, plan, id } = resultState(true);
+    const controller = stubController();
+    const withAccept = reduce(reduce(state, { type: "recipe_toggled", cardId: id, ruleId: "TL-MAC-026" }), { type: "card_appended", at: AT, seed: { card: { kind: "accept", ruleId: "TL-MAC-026", ruleIds: ["TL-MAC-026"], severity: "medium" }, step: null, item: null, slot: "panel" } });
+    const { container } = draw(CHAT_PHASE(plan), chatOf(withAccept, controller));
+    expect(container.querySelectorAll(".button-primary")).toHaveLength(2);
+    expect(primaries(container)).toHaveLength(1);
+    expect(container.querySelector(".walk h2.walk-headline")?.textContent).toBe(CHECKUP.acceptTitle);
+    expect(container.querySelector(".walk .walk-why")?.textContent).toBe(CHAT.acceptBody);
+    expect(container.querySelector(".panel-foot .button-primary")?.classList.contains("quiet")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: ACCEPT.primary }));
+    expect(controller.link).toHaveBeenCalled();
+    cleanup();
+    const folded = draw(CHAT_PHASE(plan), chatOf(state, controller), { folded: true });
+    expect(primaries(folded.container)).toHaveLength(0);
+    expect(folded.container.querySelector(".panel-foot .button-primary")?.classList.contains("quiet")).toBe(true);
+  });
+
+  it("with nothing ticked the primary is disabled; with nothing to fix the band names the grade and the foot holds Details only", () => {
+    const { state, plan, id } = resultState(true);
+    const none = ["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026", "TL-MAC-001", "TL-MAC-010"].reduce((s, ruleId) => reduce(s, { type: "recipe_toggled", cardId: id, ruleId: ruleId as never }), state);
+    const { container } = draw(CHAT_PHASE(plan), chatOf(none));
+    expect((container.querySelector(".panel-foot .button-primary") as HTMLButtonElement).disabled).toBe(true);
+    expect(container.querySelector(".panel-foot .password")).toBeNull();
+    expect(container.querySelectorAll(".row-link")).toHaveLength(8);
+    cleanup();
+    const seed = resultSeed(plan, allowedFor(plan, true), REPORT, true);
+    const nothing = run([openedAction(plan, { resultSeed: { ...seed, card: { ...seed.card, ruleIds: [] }, recipe: { document: { ...seed.recipe!.document, run: [], later: [] }, ticked: [], tickedLater: [] } } })]);
+    const empty = draw(CHAT_PHASE(plan), chatOf(nothing));
+    expect(empty.container.querySelector("h1.panel-title")?.textContent).toMatch(/^Nothing to fix\. Your Mac: /);
+    expect(empty.container.querySelectorAll("li.row")).toHaveLength(0);
+    expect(empty.container.querySelector(".button-primary")).toBeNull();
+    expect(empty.container.querySelector(".panel-foot .guided-link")?.textContent).toBe(END.details);
+  });
+});
+
+/* Stage 3 (DESIGN-HOME-V2 section 2): the working, done and closing views and the folded bar. */
+describe("CheckUpPanel: working, done, closing, the bar", () => {
+  const RUN = ["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"] as RuleId[];
+  const batchPlan = fakeBatchPlan({ items: RUN.map((ruleId, i) => ({ ruleId, lines: [{ text: "x", privilege: i < 2 ? ("admin" as const) : ("user" as const) }], recheck: [], previous: null })) });
+  const fixing = (phase: "waiting_for_password" | "running", item: number | null): ScanState => ({ ...READY, fixing: { kind: "batch", plan: batchPlan, phase, step: 1, of: 4, item, error: null, outcome: null, byRule: {} } });
+
+  it("working: no checkbox and no primary; the batch rows carry their words; three activity rows with at most one running and the key, not a spinner, beside your password; the noted rows wait under the label", () => {
+    const { state, plan, id } = resultState(true);
+    const working = reduce(state, { type: "card_started", cardId: id });
+    const { container } = draw(CHAT_PHASE(plan), chatOf(working), { scan: fixing("waiting_for_password", null) });
+    expect(container.querySelector(".panel")?.getAttribute("data-view")).toBe("working");
+    expect(container.querySelector("h1.panel-title")?.textContent).toBe(BATCH.title.replace("{n}", "4"));
+    expect(container.querySelector(".panel-head .password")?.textContent).toBe(RESULT.password);
+    expect(container.querySelector(".panel-count .meta")?.textContent).toBe(CHECKUP.doneWord);
+    expect(container.querySelectorAll("input[type='checkbox']")).toHaveLength(0);
+    expect(container.querySelector(".button-primary")).toBeNull();
+    expect(container.querySelector(".panel-foot")).toBeNull();
+    const batch = container.querySelectorAll("ul.rows[data-record] li.row:not(.dim)");
+    expect(batch).toHaveLength(4);
+    expect([...batch].map((li) => li.getAttribute("data-s"))).toEqual(["working", "working", "pending", "pending"]);
+    expect(batch[0]?.querySelector(".word")?.textContent).toBe(ACTIVITY.words.working);
+    expect(batch[3]?.querySelector(".word")).toBeNull();
+    const activity = container.querySelectorAll("ul.activity li");
+    expect(activity).toHaveLength(3);
+    expect([...activity].map((li) => li.getAttribute("data-s"))).toEqual(["done", "working", "pending"]);
+    expect(activity[1]?.querySelector(".activity-label")?.textContent).toBe("Fixing 4 things");
+    expect(activity[1]?.querySelector(".word")?.textContent).toBe(ACTIVITY.words.password);
+    expect(activity[1]?.querySelector(".spin")).toBeNull();
+    // A done activity row draws the tick alone, as the mock does.
+    expect(activity[0]?.querySelector(".word")).toBeNull();
+    expect(container.querySelector("p.label")?.textContent).toBe(BATCH.thenLabel);
+    const noted = container.querySelectorAll("li.row.dim");
+    expect(noted).toHaveLength(4);
+    expect(noted[0]?.querySelector(".row-note")?.textContent).toBe(RESULT.noteChoice);
+    expect(container.querySelectorAll("[role='status']")).toHaveLength(0);
+    cleanup();
+    const later = draw(CHAT_PHASE(plan), chatOf(working), { scan: fixing("running", 3) });
+    expect([...later.container.querySelectorAll("ul.rows[data-record] li.row:not(.dim)")].map((li) => li.getAttribute("data-s"))).toEqual(["done", "done", "done", "working"]);
+    expect(later.container.querySelector(".panel-count .count")?.textContent).toContain("3");
+    expect(later.container.querySelectorAll("ul.activity li.spin, ul.activity .spin").length).toBeLessThanOrEqual(1);
+  });
+
+  it("done: the record rows with their words, the walk card with its meta, why, one primary and Do this later; the foot draws none", () => {
+    const { state, plan, id } = resultState(true);
+    const controller = stubController();
+    // 003 did not change; it has a pane, so its routed show step joins the walk's count.
+    const rows = RUN.map((ruleId, i) => ({ ruleId, ok: i !== 2, text: "" }));
+    const resolved = reduce(reduce(state, { type: "card_started", cardId: id }), { type: "card_result", at: AT, cardId: id, outcome: "fixed", line: "3 of 4 fixed.", rows });
+    const landed = reduce({ ...resolved, walkFilter: [], walking: true }, { type: "card_appended", at: AT, seed: { ...seedForStep(stepById(plan, "show:TL-MAC-026")), slot: "panel" } });
+    const { container } = draw(CHAT_PHASE(plan), chatOf(landed, controller), { done: ["batch"], fixed: RUN.slice(0, 3) });
+    expect(container.querySelector(".panel")?.getAttribute("data-view")).toBe("done");
+    expect(container.querySelector("h1.panel-title")?.textContent).toBe(BATCH.done.replace("{n}", "3"));
+    expect(container.querySelector(".panel-lead")?.textContent).toBe(BATCH.walkLead.replace("{n}", "5"));
+    expect(container.querySelector(".panel-count .meta")?.textContent).toBe(CHECKUP.leftWithYou);
+    const record = container.querySelectorAll("ul.rows[data-record] li.row");
+    expect(record).toHaveLength(4);
+    expect([...record].map((li) => li.querySelector(".word")?.textContent)).toEqual([ACTIVITY.words.done, ACTIVITY.words.done, ACTIVITY.words.didNotChange, ACTIVITY.words.done]);
+    expect(container.querySelector(".walk")?.getAttribute("data-cue")).toBe("none");
+    expect(container.querySelector(".walk .meta")?.textContent).toBe("1 of 5 · I'll show you where");
+    expect(container.querySelector(".walk h2.walk-headline")?.textContent).toBe(guidedFor("TL-MAC-026").headline);
+    expect(container.querySelector(".walk .walk-why")?.textContent).toBeTruthy();
+    expect(container.querySelectorAll(".button-primary")).toHaveLength(1);
+    // The backup step asks its question first, so the card's labels are the question's.
+    expect(container.querySelector(".walk .button-primary")?.textContent).toBe(QUESTION.yes);
+    expect(container.querySelector(".walk .guided-link")?.textContent).toBe(QUESTION.no);
+    expect(container.querySelector(".panel-foot")).toBeNull();
+    expect(container.querySelectorAll("input[type='checkbox']")).toHaveLength(0);
+    const walkId = landed.live as string;
+    fireEvent.click(screen.getByRole("button", { name: QUESTION.yes }));
+    expect(controller.primary).toHaveBeenCalledWith(walkId);
+    fireEvent.click(screen.getByRole("button", { name: QUESTION.no }));
+    expect(controller.link).toHaveBeenCalledWith(walkId);
+    expect(document.activeElement?.classList.contains("walk-headline")).toBe(true);
+  });
+
+  it("closing: the still-open rows with their word and the left-alone row absent; Check again licensed only, quiet while a chat card is live; nothing to fix draws Details alone", () => {
+    const { state, plan, id } = resultState(true);
+    const controller = stubController();
+    const rows = RUN.map((ruleId) => ({ ruleId, ok: true, text: "" }));
+    const resolved = reduce(reduce(state, { type: "card_started", cardId: id }), { type: "card_result", at: AT, cardId: id, outcome: "fixed", line: "Done.", rows });
+    const ended = reduce(resolved, { type: "end_reached", at: AT, title: "x", body: null, groups: [], brief: null });
+    // 022 was left alone (its step settled), 001 was deferred; 026 and 010 stay open with the permission step.
+    const done = ["batch", plan.steps.find((s) => s.kind === "fix" && s.ruleId === "TL-MAC-022")!.id, "show:TL-MAC-001"];
+    const { container } = draw(CHAT_PHASE(plan), chatOf(ended, controller), { done, fixed: RUN });
+    expect(container.querySelector(".panel")?.getAttribute("data-view")).toBe("closing");
+    expect(container.querySelector("h1.panel-title")?.textContent).toBe("4 fixed, 3 still open.");
+    // The test settings keep the watch on, so the next-time line is the watch's.
+    expect(container.querySelector(".panel-lead")?.textContent).toBe(WATCH_ON.nextTime);
+    expect(container.querySelector(".ring")).not.toBeNull();
+    const open = container.querySelectorAll("ul.rows[data-record] li.row");
+    expect([...open].map((li) => li.getAttribute("data-rule-id"))).toEqual(["TL-MAC-010", "TL-MAC-026"]);
+    expect(open[0]?.querySelector(".word")?.textContent).toBe(CHECKUP.stillOpen);
+    expect(container.querySelector("li.row[data-rule-id='TL-MAC-022']")).toBeNull();
+    expect(primaries(container)).toHaveLength(1);
+    expect(primaries(container)[0]?.textContent).toBe(CHECKUP.checkAgain);
+    fireEvent.click(screen.getByRole("button", { name: CHECKUP.checkAgain }));
+    expect(controller.chip).toHaveBeenCalledWith("check_again");
+    expect(container.querySelector(".panel-foot .guided-link")?.textContent).toBe(END.details);
+    cleanup();
+    const quiet = draw(CHAT_PHASE(plan), chatOf({ ...ended, live: "elsewhere" }, controller), { done, fixed: RUN });
+    expect(quiet.container.querySelector(".panel-foot .button-primary")?.classList.contains("quiet")).toBe(true);
+    cleanup();
+    const free = draw(CHAT_PHASE(plan), chatOf(ended, controller), { licensed: false, done, fixed: RUN });
+    expect(free.container.querySelector(".button-primary")).toBeNull();
+    expect(free.container.querySelector(".panel-foot .guided-link")?.textContent).toBe(END.details);
+    cleanup();
+    const nothing = draw(CHAT_PHASE(plan), chatOf(run([openedAction(plan)]), controller), { done: plan.steps.map((s) => s.id) });
+    expect(nothing.container.querySelector(".panel")?.getAttribute("data-view")).toBe("closing");
+    expect(nothing.container.querySelectorAll("li.row")).toHaveLength(0);
+    expect(nothing.container.querySelector(".button-primary")).toBeNull();
+    expect(nothing.container.querySelector(".panel-foot .guided-link")?.textContent).toBe(END.details);
+  });
+
+  it("the folded bar: the count and grade, the ticked and urgent counts, a small primary that is the window's one while the foot's is quiet, and the chevron", () => {
+    const { state, plan, id } = resultState(true);
+    const controller = stubController();
+    const { container, onShowList } = draw(CHAT_PHASE(plan), chatOf(state, controller), { folded: true, bar: true });
+    expect(container.querySelector(".panel-bar")).not.toBeNull();
+    expect(container.querySelector(".panel-bar-text")?.textContent).toMatch(/^8 things to fix · /);
+    expect(container.querySelector(".panel-bar-text small")?.textContent).toBe("8 ticked · 1 urgent");
+    expect(container.querySelector(".panel-bar .badge")?.textContent).toBe("1 urgent");
+    expect(primaries(container)).toHaveLength(1);
+    expect(container.querySelector(".panel-bar .button-primary")?.textContent).toBe(BATCH.button);
+    expect(container.querySelector(".panel-foot .button-primary")?.classList.contains("quiet")).toBe(true);
+    fireEvent.click(container.querySelector(".panel-bar .button-primary") as HTMLButtonElement);
+    expect(controller.primary).toHaveBeenCalledWith(id);
+    fireEvent.click(screen.getByRole("button", { name: CHECKUP.bar.show }));
+    expect(onShowList).toHaveBeenCalledTimes(1);
+    cleanup();
+    // A chat card holding the step (the look card, a typed accept card): the bar's primary goes quiet too, so the window keeps one.
+    const behind = draw(CHAT_PHASE(plan), chatOf({ ...state, live: "log-card" }, controller), { folded: true, bar: true });
+    expect(behind.container.querySelector(".panel-bar .button-primary.quiet")).not.toBeNull();
+    expect(behind.container.querySelectorAll(".button-primary:not(.quiet)")).toHaveLength(0);
+    cleanup();
+    // While the batch runs the bar stays (the band is still scrolled out) but holds no primary.
+    const working = draw(CHAT_PHASE(plan), chatOf(reduce(state, { type: "card_started", cardId: id }), controller), { folded: true, bar: true });
+    expect(working.container.querySelector(".panel-bar")).not.toBeNull();
+    expect(working.container.querySelectorAll(".panel-bar .button-primary")).toHaveLength(0);
+  });
+});
+
+/* DESIGN-SIMPLE section 2, kept by DESIGN-HOME-V2 section 5: the Full Disk Access line between the rows and the foot. */
+describe("CheckUpPanel: the permission line", () => {
+  const notice = (container: HTMLElement) => container.querySelector("p.panel-notice");
+
+  it("ask: the line and Show me where as a link under the rows and above the foot; the panel keeps one primary; asked once, no step run, no recheck", () => {
+    const { state, plan } = resultState(true);
+    const controller = stubController();
+    const { container, controller: guidedController } = draw(CHAT_PHASE(plan), chatOf(state, controller));
+    const line = notice(container);
+    expect(line?.getAttribute("data-permission")).toBe("ask");
+    expect(line?.textContent).toBe(`${PERMISSION.line} ${PERMISSION.button}`);
+    expect(line?.previousElementSibling?.classList.contains("panel-body")).toBe(true);
+    expect(line?.nextElementSibling?.classList.contains("panel-foot")).toBe(true);
+    expect(line?.querySelectorAll("button")).toHaveLength(1);
+    expect(line?.querySelector("button")?.classList.contains("guided-link")).toBe(true);
+    expect(primaries(container)).toHaveLength(1);
+    expect(guidedController.chat.markPermissionAsked).toHaveBeenCalledTimes(1);
+    expect(guidedController.chat.run).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: PERMISSION.button }));
+    expect(controller.permission).toHaveBeenCalledTimes(1);
+    expect(controller.reopen).not.toHaveBeenCalled();
+  });
+
+  it("watching reads the opened and where lines with no way out, the dev build line when not bundled; reopen offers Quit and reopen; granted reads done", () => {
+    const { state, plan } = resultState(true);
+    const controller = stubController();
+    const watching = draw(CHAT_PHASE(plan), chatOf(state, controller), { permission: "watching", bundled: true });
+    expect(notice(watching.container)?.getAttribute("data-permission")).toBe("watching");
+    expect(notice(watching.container)?.textContent).toBe(`${PERMISSION.opened} ${PERMISSION.where}`);
+    expect(notice(watching.container)?.querySelector("button")).toBeNull();
+    cleanup();
+    const dev = draw(CHAT_PHASE(plan), chatOf(state, controller), { permission: "watching", bundled: false });
+    expect(notice(dev.container)?.textContent).toBe(`${PERMISSION.opened} ${DEV_BUILD_FDA_COPY}`);
+    cleanup();
+    const reopen = draw(CHAT_PHASE(plan), chatOf(state, controller), { permission: "reopen_needed" });
+    expect(notice(reopen.container)?.getAttribute("data-permission")).toBe("reopen");
+    expect(notice(reopen.container)?.textContent).toBe(`${PERMISSION.nearly} ${PERMISSION.reopenBody} ${PERMISSION.reopen}`);
+    expect(notice(reopen.container)?.querySelectorAll("button")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: PERMISSION.reopen }));
+    expect(controller.reopen).toHaveBeenCalledTimes(1);
+    expect(controller.permission).not.toHaveBeenCalled();
+    cleanup();
+    // Granted after the ask (the memory holds the asked-at note): the done line, no way out.
+    const granted = draw(CHAT_PHASE(plan), chatOf(state, controller), { permission: "granted", asked: true });
+    expect(notice(granted.container)?.getAttribute("data-permission")).toBe("granted");
+    expect(notice(granted.container)?.textContent).toBe(PERMISSION.granted);
+    expect(notice(granted.container)?.querySelector("button")).toBeNull();
+    expect(granted.controller.chat.markPermissionAsked).not.toHaveBeenCalled();
+  });
+
+  it("no line when the grant was there at landing, without the step in the plan, or before the result; the closing view keeps it", () => {
+    const { state, plan } = resultState(true);
+    const landedGranted = draw(CHAT_PHASE(plan), chatOf(state), { permission: "granted" });
+    expect(notice(landedGranted.container)).toBeNull();
+    expect(landedGranted.controller.chat.markPermissionAsked).not.toHaveBeenCalled();
+    cleanup();
+    const without = { ...plan, steps: plan.steps.filter((s) => s.kind !== "permission") };
+    const noStep = draw(CHAT_PHASE(without), chatOf(state), { plan: without });
+    expect(notice(noStep.container)).toBeNull();
+    expect(noStep.controller.chat.markPermissionAsked).not.toHaveBeenCalled();
+    cleanup();
+    const ready = draw({ kind: "first_run" }, chatOf(run([])), { plan });
+    expect(notice(ready.container)).toBeNull();
+    expect(ready.controller.chat.markPermissionAsked).not.toHaveBeenCalled();
+    cleanup();
+    const closing = draw(CHAT_PHASE(plan), chatOf(run([openedAction(plan)])), { done: plan.steps.map((s) => s.id) });
+    expect(closing.container.querySelector(".panel")?.getAttribute("data-view")).toBe("closing");
+    expect(notice(closing.container)?.getAttribute("data-permission")).toBe("ask");
+    expect(primaries(closing.container).length).toBeLessThanOrEqual(1);
+  });
+});

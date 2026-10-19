@@ -721,9 +721,8 @@ export const SIZES: readonly { width: number; height: number }[] = [
 /** The smallest window the app allows (tauri.conf.json minHeight). */
 const MIN_HEIGHT = 600;
 
-/** The pasted demo key, for the paywall step. */
+/** The pasted demo key, for the result panel's licence field. */
 const GUIDED_KEY = DEMO_LICENSE_KEY_PASTED;
-/** copy.ts PAYWALL.body: the one sentence the free version reads about the watch on the guided path. */
 /** Settings.tsx FREE_LINE and PAID_LINE: the Licence section's two lines while unlicensed. */
 const SETTINGS_FREE_LINE = "Free: the check-up, your AI and the three most valuable fixes";
 const SETTINGS_PAID_LINE = "A licence adds every fix, Check again and the menu bar watch.";
@@ -1623,7 +1622,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     }
     if ((await rows.filter({ hasText: "If a message asks for money, do not pay." }).count()) !== 0) throw new Error("the do-not-pay row waits for the ransom box");
     await page.locator(".fishy-more > summary").filter({ hasText: "More experts suggest" }).waitFor({ timeout: STEP_TIMEOUT });
-    // The shared end-row component: the same 40 px floor assertEndScreen applies.
+    // The shared end-row component keeps the 40 px floor the end screen had.
     for (const row of await rows.all()) {
       const box = await row.boundingBox();
       if (box !== null && box.height < 40) throw new Error(`an expert row is ${box.height} px tall, under 40`);
@@ -3236,8 +3235,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   });
   await visit({ name: "chat-apple-derived-row", viewport: true }, async () => {
     // On this Mac answers in the ask shape: relatedRuleIds draw "Details:" rows under the block, never a card.
-    const apple = encodeURIComponent(JSON.stringify({ version: 1, aiLastAvailable: { provider: "apple", at: new Date().toISOString() } }));
-    await result(`reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=apple&ai=available&chat_reply=too_many&memory=${apple}`);
+    await result("reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=apple&ai=available&chat_reply=too_many");
     await sendText(page, "What else is worth doing?");
     await modelReady(page, "apple");
     await page.locator(".chat-row").filter({ hasText: /^Details: / }).first().waitFor({ timeout: STEP_TIMEOUT });

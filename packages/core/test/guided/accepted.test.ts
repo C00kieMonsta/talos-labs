@@ -43,7 +43,6 @@ describe("acceptRules", () => {
     laterCount: { "TL-MAC-001": 3, "TL-MAC-002": 1 },
     waiting: { "TL-MAC-001": "2026-10-16T10:00:00.000Z", "TL-MAC-026": "2026-10-16T10:00:00.000Z" },
     pendingRestart: ["TL-MAC-001"],
-    paywallSnoozedUntil: "2026-10-29T10:00:00.000Z",
     permissionAskedAt: { full_disk_access: AT },
     aiAskedAt: AT,
     accepted: { "TL-MAC-014": AT },

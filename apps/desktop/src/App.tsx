@@ -15,7 +15,7 @@ import type { ScanDeps } from "./scan/useScan";
 import { useAiAvailability, REPROBE_SETTINGS_MS, limitReprobeMs } from "./scan/useAiAvailability";
 import type { AiController } from "./scan/useAiAvailability";
 import { useDailyBrief } from "./daily/useDailyBrief";
-import { ChatDraftContext } from "./chat/draft";
+import { ChatDraftContext, bumpWatchCard } from "./chat/draft";
 import type { ChatDraft, ChatDraftSlot } from "./chat/draft";
 import { chatProcessOff } from "./chat/useChat";
 import { AiConnectContext, CONNECT_POLL_MS, useConnect } from "./scan/ai-connect";
@@ -362,13 +362,13 @@ export default function App() {
   useEffect(() => {
     if (!settings.onboarded || scanning) launchKey.current = null;
   }, [settings.onboarded, scanning]);
-  // The strip's Cancel while the check runs (DESIGN-SIMPLE section 1); the pressed state clears when the scan ends.
+  // The strip's Stop while the check runs (DESIGN-HOME-V2 section 1); the pressed state clears when the scan ends.
   const [cancelling, setCancelling] = useState(false);
   useEffect(() => {
     if (!scanning) setCancelling(false);
   }, [scanning]);
   const cancelActions = useMemo(
-    () => [{ label: cancelling ? "Cancelling" : "Cancel", icon: ICONS.close, onClick: () => { setCancelling(true); scan.cancel(); }, disabled: cancelling }],
+    () => [{ label: cancelling ? "Stopping" : "Stop", icon: ICONS.close, onClick: () => { setCancelling(true); scan.cancel(); }, disabled: cancelling }],
     [cancelling, scan],
   );
 
@@ -402,6 +402,10 @@ export default function App() {
     } else if (screen === "week") {
       // A detour pushes, so Back returns to where the person was; a second open on the week is a no-op.
       if (router.route.name !== "week") router.navigate({ name: "week", returnTo: router.route });
+    } else if (screen === "watch") {
+      // CHAT LINES region: a notification tap lands the look card in the home's chat (DESIGN-HOME-V2 section 3).
+      bumpWatchCard();
+      if (router.route.name !== "home") router.navigate(HOME);
     }
   };
   useEffect(() => adapters.watch.onOpen((event) => onWatchOpen.current(event)), []);
@@ -459,7 +463,7 @@ export default function App() {
       <FishyContext.Provider value={fishy}>
       <ChatDraftContext.Provider value={draftSlot}>
         <GradientDefs />
-        <GuidedShell inactive={inactive} actions={scanning ? cancelActions : []} gear={gear}>
+        <GuidedShell home inactive={inactive} actions={scanning ? cancelActions : []} gear={gear}>
           <ScreenErrorBoundary resetKey={`home:${guided.phase.kind}`} onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
             <Home controller={guided} onStart={onStart} />
           </ScreenErrorBoundary>
@@ -629,8 +633,6 @@ function RouteToolbar({ route }: { route: Route }) {
   switch (route.name) {
     case "home":
       return null;
-    case "guided":
-      return null;
     case "overview":
       return <Toolbar title="Overview" subtitle={report === null ? undefined : `Last check-up ${formatDateTime(report.scannedAt)}`} />;
     case "findings":
@@ -640,8 +642,6 @@ function RouteToolbar({ route }: { route: Route }) {
         </Toolbar>
       );
     case "finding":
-      return null;
-    case "chat":
       return null;
     case "settings":
       return <Toolbar title="Settings" />;
@@ -766,16 +766,12 @@ function screenFor(route: Route, guided: GuidedController, onResetMemory: () => 
   switch (route.name) {
     case "home":
       return null;
-    case "guided":
-      return null;
     case "overview":
       return <Overview />;
     case "findings":
       return <Findings />;
     case "finding":
       return <FindingDetail ruleId={route.ruleId} />;
-    case "chat":
-      return null;
     case "settings":
       return <SettingsRoute guided={guided} onResetMemory={onResetMemory} />;
     case "connect":

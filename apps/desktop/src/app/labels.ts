@@ -336,8 +336,6 @@ export const MODEL_MARK_NAMES: Readonly<Record<ExplainerProvider, string>> = {
 /** The strip's Back names where it leads: "Back to {label}" on the aria-label; the visible text is always "Back". */
 export const BACK_LABELS: Readonly<Record<RouteName, string>> = {
   home: "Home",
-  guided: "Home",
-  chat: "Home",
   overview: "Overview",
   findings: "All checks",
   finding: "Details",

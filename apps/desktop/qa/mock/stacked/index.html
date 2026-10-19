@@ -1,0 +1,660 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talos Labs, the home v2 (stacked mock)</title>
+<style>
+/* Tokens copied from apps/desktop/src/styles/tokens.css (the subset this mock uses). */
+:root {
+  color-scheme: light dark;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --text-caption: 500 11px/1.3 var(--font);
+  --text-meta: 500 12px/1.35 var(--font);
+  --text-body: 400 13px/1.45 var(--font);
+  --text-guided-title: 600 26px/1.2 var(--font);
+  --text-guided-body: 400 17px/1.5 var(--font);
+  --text-guided-list: 400 16px/1.45 var(--font);
+  --text-guided-meta: 500 14px/1.3 var(--font);
+  --text-guided-button: 600 17px/1.25 var(--font);
+  --radius-sm: 7px; --radius-md: 12px; --radius-lg: 16px; --radius-pill: 999px;
+  --motion-fast: 150ms; --motion-base: 200ms; --motion-slow: 250ms; --motion-fill: 900ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1); --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --press-scale: 0.98;
+  --control: 32px; --control-guided: 44px; --toolbar-height: 52px;
+  --bg-canvas: #f5efe8; --bg-elevated: #fffcf8; --bg-inset: #ebdfd4; --bg-hover: #e5d8cb; --bg-pressed: #ddd0c4;
+  --fg: #2c211c; --fg-secondary: #6f5b52; --fg-tertiary: #927968;
+  --border: #d6c6b9; --border-strong: #79665c; --brand-mark: #35241f;
+  --accent: #87402d; --accent-hover: #693122; --accent-fg: #ffffff;
+  --focus: #a55c44; --focus-halo: rgba(165, 92, 68, 0.25);
+  --success-fg: #32624e; --notice-bg: #f6ecde; --notice-fg: #785a37; --danger: #9b403b;
+  --sev-critical-fg: #9b403b; --sev-critical-bg: #f7e4e1; --sev-high-fg: #6e2a1f; --sev-high-bg: #f5e6de;
+  --sev-medium-fg: #785a37; --sev-low-fg: #6f5d53;
+  --grade-poor: #9a5a1f; --grade-poor-track: #f3e2cc; --grade-at_risk: #9b403b;
+  --gradient-canvas: linear-gradient(180deg, #f5efe8 0%, #f2e9e0 100%);
+  --grain-url: url("../../../brand/mineral/grain/grain-overlay.png");
+  --grain-size: 512px 512px; --grain-opacity: 1; --grain-blend: multiply;
+  --gradient-accent: linear-gradient(135deg, #87402d, #aa563d);
+  --gradient-accent-start: #87402d;
+  --gradient-accent-hover: linear-gradient(135deg, #693122, #87402d);
+  --gradient-accent-hover-start: #693122;
+  --gradient-ring-start: #87402d; --gradient-ring-mid: #aa563d; --gradient-ring-end: #bb6a4c; --ring-track: #ebe2d9;
+  --hero-spiral-stroke: #aa563d; --hero-spiral-opacity: 0.1;
+  /* The panel's hero band: sand to terracotta, the moodboard's gradient (DESIGN-WARMTH 1a, 4). */
+  --gradient-band: linear-gradient(135deg, #f6ece2 0%, #ecd6c5 55%, #dcbba7 100%);
+  --sev-cue-critical: #9b403b; --sev-cue-high: #6e2a1f;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-canvas: #241b18; --bg-elevated: #312723; --bg-inset: #41352f; --bg-hover: #3a2e29; --bg-pressed: #41352f;
+    --fg: #f6ede6; --fg-secondary: #c8b8ad; --fg-tertiary: #af9788;
+    --border: #58483f; --border-strong: #8c7a6e; --brand-mark: #fffcf8;
+    --accent: #e6b49d; --accent-hover: #f0cab7; --accent-fg: #241b18;
+    --focus: #e3ad92; --focus-halo: rgba(227, 173, 146, 0.3);
+    --success-fg: #a6d5b6; --notice-bg: #3f3322; --notice-fg: #e3c48b; --danger: #f1aaa4;
+    --sev-critical-fg: #f1aaa4; --sev-critical-bg: #4a2a28; --sev-high-fg: #eca48c; --sev-high-bg: #452b22;
+    --sev-medium-fg: #e3c48b; --sev-low-fg: #c8b8ad;
+    --grade-poor: #e8a371; --grade-poor-track: #45301e; --grade-at_risk: #f1aaa4;
+    --gradient-canvas: linear-gradient(180deg, #241b18 0%, #1b1411 100%);
+    --grain-opacity: 0.75; --grain-blend: screen;
+    --gradient-accent: linear-gradient(135deg, #e6b49d, #d49a80);
+    --gradient-accent-start: #e6b49d;
+    --gradient-accent-hover: linear-gradient(135deg, #f0cab7, #e6b49d);
+    --gradient-accent-hover-start: #f0cab7;
+    --gradient-ring-start: #e6b49d; --gradient-ring-mid: #d9906f; --gradient-ring-end: #f3d9c8; --ring-track: #58483f;
+    --hero-spiral-stroke: #e6b49d; --hero-spiral-opacity: 0.12;
+    --gradient-band: linear-gradient(135deg, #3a2b26 0%, #4a3129 55%, #5b3a2e 100%);
+    --sev-cue-critical: #f1aaa4; --sev-cue-high: #eca48c;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --motion-fast: 0ms; --motion-base: 0ms; --motion-slow: 0ms; --motion-fill: 0ms; --press-scale: 1; }
+  .dots i, .caret { animation: none !important; }
+  .spin { animation: none !important; }
+}
+
+/* Shell: the 52 px strip over the canvas. */
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font: var(--text-guided-body); color: var(--fg); background: var(--bg-canvas); overflow: hidden; -webkit-font-smoothing: antialiased; }
+.shell { display: grid; grid-template-rows: var(--toolbar-height) minmax(0, 1fr); height: 100vh; }
+.strip { display: flex; align-items: center; gap: 22px; padding: 0 22px 0 86px; background: var(--bg-canvas); border-bottom: 1px solid var(--border); -webkit-user-select: none; user-select: none; }
+.brand { display: inline-flex; align-items: center; gap: 8px; color: var(--brand-mark); font: 600 13px/1 var(--font); }
+.brand svg { width: 24px; height: 24px; display: block; }
+.strip-actions { margin-left: auto; display: inline-flex; gap: 20px; }
+.icon-button { display: inline-grid; place-items: center; width: var(--control); height: var(--control); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--fg-secondary); cursor: pointer; }
+.icon-button:hover { background: var(--bg-inset); color: var(--fg); }
+.icon-button svg { width: 20px; height: 20px; }
+svg.i { width: 20px; height: 20px; flex: 0 0 auto; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+svg.i.s16 { width: 16px; height: 16px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Canvas: the gradient and the grain as two fixed layers under the content (base.css, warmth pass). */
+.content { position: relative; isolation: isolate; min-height: 0; overflow: hidden; }
+.content::before, .content::after { content: ""; position: fixed; top: var(--toolbar-height); right: 0; bottom: 0; left: 0; z-index: -1; pointer-events: none; }
+.content::before { background: var(--gradient-canvas); }
+.content::after { background-image: var(--grain-url); background-size: var(--grain-size); opacity: var(--grain-opacity); mix-blend-mode: var(--grain-blend); }
+.hero { position: absolute; top: 0; right: 0; z-index: -1; width: 400px; height: 420px; overflow: hidden; pointer-events: none; color: var(--hero-spiral-stroke); opacity: var(--hero-spiral-opacity); }
+.hero svg { position: absolute; top: -120px; right: -160px; width: 560px; height: 560px; }
+
+/* The one column: 560 px at 900, about 680 at 1100, 760 at 1512. The panel sits at its top, the chat runs under it, the composer is pinned. */
+.column { display: flex; flex-direction: column; width: clamp(560px, 62vw, 760px); height: 100%; margin: 0 auto; min-height: 0; }
+.log { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 20px; padding: 24px 0 0;
+}
+.log > :last-child { margin-bottom: 16px; }
+.pinned + .log { padding-top: 16px; mask-image: linear-gradient(180deg, transparent 0, #000 16px); -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 16px); overflow-y: auto; overflow-anchor: none; scrollbar-width: none; }
+.log::-webkit-scrollbar { display: none; }
+@media (min-height: 760px) { .log { padding-top: 32px; } }
+
+/* The check-up panel: paper, hairline, radius 12, the hero band on top. */
+.panel { position: relative; flex: 0 0 auto; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated); overflow: clip; animation: turn-in var(--motion-base) var(--ease-out) both; }
+.band { position: relative; overflow: clip; padding: 22px 24px 20px; background: var(--gradient-band); isolation: isolate; }
+.band::after { content: ""; position: absolute; inset: 0; z-index: -1; background-image: var(--grain-url); background-size: var(--grain-size); opacity: var(--grain-opacity); mix-blend-mode: var(--grain-blend); pointer-events: none; }
+.band-spiral { position: absolute; right: -70px; top: -90px; width: 300px; height: 300px; color: var(--hero-spiral-stroke); opacity: 0.16; pointer-events: none; z-index: -1; }
+.band-row { display: flex; align-items: center; gap: 20px; }
+.band-main { flex: 1 1 auto; min-width: 0; }
+.eyebrow { margin: 0 0 6px; font: var(--text-guided-meta); color: var(--fg-secondary); }
+.title { margin: 0; font: var(--text-guided-title); letter-spacing: -0.2px; color: var(--fg); }
+.urgent { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; font: var(--text-guided-body); font-weight: 600; color: var(--sev-critical-fg); }
+.lead { margin: 0; max-width: 46ch; font: var(--text-guided-body); color: var(--fg); }
+.lead + .primary { margin-top: 18px; }
+.primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 220px; max-width: 320px; min-height: var(--control-guided); padding: 10px 18px; border: 1px solid var(--gradient-accent-start); border-radius: var(--radius-sm); background: var(--gradient-accent); color: var(--accent-fg); font: var(--text-guided-button); cursor: pointer; transition: background var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard); }
+.primary:hover { background: var(--gradient-accent-hover); border-color: var(--gradient-accent-hover-start); }
+.primary:active { transform: scale(var(--press-scale)); }
+.primary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.primary.small { min-width: 0; min-height: 36px; padding: 6px 14px; font-size: 15px; }
+.link { display: inline-block; min-height: 32px; margin: 10px 0 0; padding: 8px 0; border: 0; background: none; color: var(--fg-secondary); font: var(--text-guided-meta); font-weight: 400; cursor: pointer; }
+.link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.link.accent { color: var(--accent); font-weight: 500; }
+
+/* The grade ring: the warmth pass's gradient arc on a flat track. */
+.ring { position: relative; flex: 0 0 auto; width: 72px; height: 72px; }
+.ring svg { width: 72px; height: 72px; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 6; }
+.ring .track { stroke: var(--ring-track); }
+.ring .value { stroke: url(#ring-gradient); stroke-linecap: round; transition: stroke-dashoffset var(--motion-fill) var(--ease-out); }
+.ring .word { position: absolute; inset: 0; display: grid; place-items: center; font: 600 13px/1 var(--font); color: var(--fg); }
+
+/* The progress band while diagnosing. */
+.bar { height: 6px; margin: 14px 0 0; border-radius: var(--radius-pill); background: var(--ring-track); overflow: hidden; }
+.bar > i { display: block; height: 100%; width: 38%; border-radius: inherit; background: var(--gradient-accent); }
+.spin { animation: spin 900ms linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.count { font-variant-numeric: tabular-nums; }
+
+/* The panel body: the rows. */
+.body { padding: 6px 24px 20px; }
+.rows { list-style: none; margin: 0; padding: 0; }
+.row { display: grid; grid-template-columns: 24px 20px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; min-height: 44px; padding: 7px 0; border-bottom: 1px solid var(--border); font: var(--text-guided-list); }
+.row:last-child { border-bottom: 0; }
+.row .sev { color: var(--fg-tertiary); }
+.row.critical .sev { color: var(--sev-critical-fg); }
+.row.high .sev { color: var(--sev-high-fg); }
+.row .text { grid-column: 3; min-width: 0; }
+.row .note { grid-column: 3; font: var(--text-guided-meta); font-weight: 400; color: var(--fg-secondary); }
+@media (min-width: 1400px) { .row .note { grid-column: 4; text-align: right; white-space: nowrap; } }
+.row .state { grid-column: 4; display: inline-flex; align-items: center; gap: 6px; font: var(--text-guided-meta); font-weight: 400; color: var(--fg-secondary); white-space: nowrap; }
+.row .state.done { color: var(--success-fg); }
+.row.plain { grid-template-columns: 20px 20px minmax(0, 1fr) auto; }
+.row.dim .text, .row.dim .sev { color: var(--fg-secondary); }
+.row.locked .text { color: var(--fg-secondary); }
+.row.locked .lock { color: var(--fg-tertiary); }
+.check { position: relative; width: 20px; height: 20px; margin: 0; border: 1.5px solid var(--border-strong); border-radius: 5px; background: var(--bg-elevated); appearance: none; cursor: pointer; transition: background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard); }
+.check:checked { border-color: var(--gradient-accent-start); background: var(--gradient-accent); }
+.check:checked::after { content: ""; position: absolute; left: 5px; top: 1.5px; width: 6px; height: 11px; border: solid var(--accent-fg); border-width: 0 2px 2px 0; transform: rotate(42deg); }
+.check:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.rowlink { grid-column: 4; border: 0; background: none; padding: 0; font: var(--text-guided-meta); font-weight: 400; color: var(--accent); cursor: pointer; white-space: nowrap; }
+.dot { display: inline-grid; place-items: center; width: 17px; height: 17px; border: 1px solid var(--border-strong); border-radius: 50%; color: transparent; }
+.dot.done { border-color: var(--success-fg); color: var(--success-fg); }
+.dot.failed { border-color: var(--fg-secondary); color: var(--fg-secondary); }
+.dot svg { width: 11px; height: 11px; stroke-width: 2.2; }
+.meta { margin: 0; font: var(--text-guided-meta); font-weight: 400; color: var(--fg-secondary); }
+.label { margin: 20px 0 2px; font: var(--text-guided-meta); color: var(--fg-secondary); }
+.unlock { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; padding: 10px 0 0; font: var(--text-guided-meta); font-weight: 400; color: var(--fg-secondary); }
+.licence { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 2px; }
+.field { flex: 1 1 220px; min-height: var(--control-guided); padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-elevated); font: var(--text-guided-body); color: var(--fg); }
+.field::placeholder { color: var(--fg-secondary); }
+.button { display: inline-flex; align-items: center; min-height: var(--control-guided); padding: 0 16px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-elevated); color: var(--fg); font: var(--text-guided-meta); font-weight: 600; cursor: pointer; }
+.password { display: flex; align-items: center; gap: 8px; margin: 18px 0 0; font: var(--text-guided-meta); font-weight: 400; color: var(--fg-secondary); }
+.password svg { color: var(--fg-tertiary); }
+.actions { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; margin: 12px -24px -20px; padding: 10px 24px 14px; background: var(--bg-elevated); border-top: 1px solid var(--border); }
+.actions .password { flex: 1 0 100%; margin: 0 0 12px; }
+.actions .link { margin: 0; }
+.check.round { border-radius: 50%; }
+.check.round:checked::after { left: 4px; top: 4px; width: 9px; height: 9px; border: 0; border-radius: 50%; background: var(--accent-fg); transform: none; }
+
+/* Activity rows inside the panel: 28 px rows, a 20 px icon slot, the label, a trailing state word. */
+.activity { list-style: none; margin: 14px 0 0; padding: 0; }
+.activity li { display: flex; align-items: center; gap: 12px; min-height: 28px; font: var(--text-guided-list); }
+.activity .slot { display: inline-grid; place-items: center; width: 20px; height: 20px; color: var(--fg-tertiary); }
+.activity .slot.done { color: var(--success-fg); }
+.activity .slot.working { color: var(--accent); }
+.activity .word { margin-left: auto; font: var(--text-guided-meta); font-weight: 400; color: var(--fg-secondary); }
+.activity li.queued { color: var(--fg-secondary); }
+
+/* A walk card inside the panel: the item that needs its own step, with its own primary. */
+.step { margin: 16px 0 0; padding: 16px 20px 18px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated); position: relative; animation: turn-in var(--motion-base) var(--ease-out) both; }
+.step::before { content: ""; position: absolute; left: -1px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 2px 2px 0; background: var(--sev-cue-high); }
+.step.critical::before { background: var(--sev-cue-critical); }
+.step h3 { margin: 0; font: var(--text-guided-list); font-weight: 600; }
+.step p { margin: 6px 0 0; font: var(--text-guided-body); color: var(--fg); }
+.step .choices { list-style: none; margin: 12px 0 4px; padding: 0; }
+.step .choices li { display: flex; align-items: center; gap: 12px; min-height: 40px; font: var(--text-guided-list); }
+.step .primary { margin-top: 12px; }
+
+/* The collapsed panel: a pinned bar once the head scrolls out (the Claude artefact header). */
+.pinned { flex: 0 0 auto; display: flex; align-items: center; gap: 14px; min-height: 56px; margin: 20px 0 0; padding: 8px 12px 8px 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated); }
+.pinned .mark { color: var(--accent); }
+.pinned .pinned-text { flex: 1 1 auto; min-width: 0; font: var(--text-guided-list); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pinned .pinned-text small { display: block; font: var(--text-guided-meta); font-weight: 400; color: var(--fg-secondary); }
+.badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--sev-critical-bg); color: var(--sev-critical-fg); font: var(--text-meta); }
+.pinned .chev { color: var(--fg-secondary); }
+
+/* The chat: app turns on the left with the spiral avatar and no bubble, the person's on the right in a soft bubble. */
+.turn { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; animation: turn-in 180ms var(--ease-out) both; }
+.turn.app .avatar { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--border); border-radius: 50%; background: var(--bg-elevated); color: var(--brand-mark); }
+.turn.app .avatar svg { width: 20px; height: 20px; }
+.turn.app.cont { margin-top: -10px; }
+.turn.app.cont .avatar { visibility: hidden; }
+.turn .msg { grid-column: 2; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.turn.app .msg p { margin: 0; padding-top: 3px; font: var(--text-guided-body); color: var(--fg); }
+.turn.person { grid-template-columns: minmax(0, 1fr); }
+.turn.person .msg { grid-column: 1; width: 100%; align-items: flex-end; }
+.bubble { max-width: 78%; padding: 10px 14px; border-radius: 16px 16px 6px 16px; background: var(--bg-inset); font: var(--text-guided-body); color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
+.turn.person.cont { margin-top: -10px; }
+.turn.person.cont .bubble { border-radius: 16px 6px 6px 16px; }
+.turn .time { margin: 0; font: var(--text-meta); color: var(--fg-secondary); }
+.turn .msg > .link { align-self: flex-start; }
+.card { position: relative; margin: 2px 0 0; padding: 16px 20px 18px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated); max-width: 520px; }
+.card::before { content: ""; position: absolute; left: -1px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 2px 2px 0; background: transparent; }
+.card.critical::before { background: var(--sev-cue-critical); }
+.card.high::before { background: var(--sev-cue-high); }
+.card h3 { display: flex; align-items: center; gap: 8px; margin: 0; font: var(--text-guided-list); font-weight: 600; }
+.card h3 svg { color: var(--sev-critical-fg); }
+.card p { margin: 6px 0 0 !important; padding: 0 !important; }
+.card .primary { margin-top: 14px; }
+.card .link { display: block; margin-top: 4px; }
+.card .model { margin-top: 10px; padding-left: 12px; border-left: 2px solid var(--border); }
+.card .model p { color: var(--fg); }
+.card .model small { display: block; margin-top: 4px; font: var(--text-meta); color: var(--fg-secondary); }
+.divider { display: flex; align-items: center; gap: 12px; font: var(--text-guided-meta); color: var(--fg-secondary); }
+.divider::before, .divider::after { content: ""; flex: 1 1 auto; height: 1px; background: var(--border); }
+.caret { display: inline-block; width: 2px; height: 1em; margin-left: 2px; vertical-align: -0.15em; background: var(--accent); animation: blink 1.2s step-end infinite; }
+@keyframes blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+.dots { display: inline-flex; gap: 5px; align-items: center; height: 24px; padding: 4px 0; }
+.dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--fg-tertiary); animation: dot 1.2s var(--ease-standard) infinite; }
+.dots i:nth-child(2) { animation-delay: 160ms; }
+.dots i:nth-child(3) { animation-delay: 320ms; }
+@keyframes dot { 0%, 60%, 100% { transform: translateY(0); opacity: 0.55; } 30% { transform: translateY(-4px); opacity: 1; } }
+.notice { margin: 0; font: var(--text-guided-body); color: var(--fg); }
+@keyframes turn-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* The foot: pinned at the bottom, flat sand, the pills above the rounded composer. */
+.foot { position: relative; flex: 0 0 auto; display: flex; flex-direction: column; gap: 10px; padding: 10px 0 14px; background: var(--bg-canvas); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { min-height: 32px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--bg-elevated); font: var(--text-guided-meta); color: var(--fg); cursor: pointer; transition: background var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard); }
+.chip:hover, .chip.hover { background: var(--bg-inset); border-color: var(--border-strong); }
+.chip:active, .chip.press { background: var(--bg-pressed); transform: scale(var(--press-scale)); }
+.chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.composer { display: flex; align-items: flex-end; gap: 8px; padding: 8px 8px 8px 16px; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--bg-elevated); transition: box-shadow var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard); }
+.composer:focus-within, .composer.focus { border-color: var(--focus); box-shadow: 0 0 0 4px var(--focus-halo); }
+.composer textarea { flex: 1 1 auto; min-height: 28px; max-height: 160px; margin: 4px 0; padding: 0; border: 0; background: transparent; font: var(--text-guided-body); color: var(--fg); resize: none; outline: none; }
+.composer textarea::placeholder { color: var(--fg-secondary); }
+.send { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--gradient-accent-start); border-radius: 50%; background: var(--gradient-accent); color: var(--accent-fg); cursor: pointer; transition: transform var(--motion-fast) var(--ease-standard), opacity var(--motion-fast); }
+.send svg { width: 18px; height: 18px; stroke-width: 2; }
+.send:active { transform: scale(var(--press-scale)); }
+.send.idle { background: var(--bg-inset); border-color: var(--border); color: var(--fg-secondary); }
+.send.stop { background: var(--bg-elevated); border-color: var(--border-strong); color: var(--fg); }
+.send.stop svg { width: 12px; height: 12px; fill: currentColor; }
+.pill { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--bg-elevated); font: var(--text-guided-meta); color: var(--fg); cursor: pointer; animation: turn-in 180ms var(--ease-out) both; }
+.pill svg { width: 16px; height: 16px; transform: rotate(90deg); }
+.foot-note { margin: 0; font: var(--text-meta); color: var(--fg-secondary); text-align: center; }
+
+/* State switching: a block draws only for the states named in its data-for. */
+[data-for] { display: none; }
+[data-for].on { display: revert; }
+.turn[data-for].on, .pinned[data-for].on, .divider[data-for].on, .composer[data-for].on, .foot[data-for].on, .chips[data-for].on, .unlock[data-for].on, .licence[data-for].on, .password[data-for].on, .actions[data-for].on, .activity[data-for].on { display: flex; }
+.row[data-for].on, .turn[data-for].on { display: grid; }
+.pill[data-for].on { display: inline-flex; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="ring-gradient" x1="1" y1="0.5" x2="0" y2="0.5">
+      <stop offset="0" stop-color="var(--gradient-ring-start)"/><stop offset="0.55" stop-color="var(--gradient-ring-mid)"/><stop offset="1" stop-color="var(--gradient-ring-end)"/>
+    </linearGradient>
+    <!-- Kit icons (brand/mineral/icons) and the lucide fallbacks named in src/app/icons.ts. -->
+    <symbol id="i-checkup" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></symbol>
+    <symbol id="i-warning" viewBox="0 0 24 24"><path d="M10.2 3.8a2 2 0 0 1 3.6 0l8 14a2 2 0 0 1-1.8 3H4a2 2 0 0 1-1.8-3z"/><path d="M12 9v5M12 17v.5"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v1"/></symbol>
+    <symbol id="i-octagon" viewBox="0 0 24 24"><path d="M12 16h.01M12 8v4"/><path d="M15.312 2a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586l-4.688-4.688A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2z"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7M12 19V5"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M5 19 19 5M10 5h9v9"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M10 2h4l.6 2.5 2 .9 2.2-1.3 2.8 2.8-1.3 2.2.9 2 2.5.6v4l-2.5.6-.9 2 1.3 2.2-2.8 2.8-2.2-1.3-2 .9-.6 2.5h-4l-.6-2.5-2-.9-2.2 1.3-2.8-2.8 1.3-2.2-.9-2L1.5 14v-4l2.5-.6.9-2-1.3-2.2 2.8-2.8 2.2 1.3 2-.9z" transform="translate(0 .25) scale(.96)"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="10" r="4"/><path d="M12 10h9v3h-3v3h-3v-3h-3"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+    <symbol id="i-loader" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1"/></symbol>
+    <symbol id="i-watch" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <!-- The spiral mark: the kit's geometry is a 5.3-turn spiral from the centre; the path is computed below. -->
+    <symbol id="i-spiral" viewBox="0 0 100 100"><path class="spiral-path" stroke="currentColor" stroke-width="1.45" fill="none" stroke-linecap="round"/><circle cx="50" cy="50" r="1.4" fill="currentColor"/></symbol>
+  </defs>
+</svg>
+
+<div class="shell">
+  <header class="strip">
+    <span class="brand"><svg aria-hidden="true"><use href="#i-spiral"/></svg>Talos Labs</span>
+    <div class="strip-actions">
+      <button class="icon-button" data-for="diagnosing" title="Cancel"><svg class="i"><use href="#i-close"/></svg><span class="visually-hidden">Cancel</span></button>
+      <button class="icon-button" data-for="result result-free working done chat chat-writing chat-thinking no-ai watch" title="Settings"><svg class="i"><use href="#i-settings"/></svg><span class="visually-hidden">Settings</span></button>
+    </div>
+  </header>
+  <div class="content">
+    <div class="hero" data-for="ready diagnosing"><svg viewBox="0 0 100 100"><use href="#i-spiral"/></svg></div>
+    <div class="column">
+      <!-- The collapsed panel: pinned at the top once the head scrolls out. -->
+      <div class="pinned" data-for="chat chat-writing chat-thinking no-ai watch">
+        <svg class="i mark" style="width:24px;height:24px"><use href="#i-checkup"/></svg>
+        <div class="pinned-text">8 things to fix · Poor<small>7 ticked · <span class="badge"><svg class="i" style="width:12px;height:12px"><use href="#i-octagon"/></svg>1 urgent</span></small></div>
+        <button class="primary small">Fix these for me</button>
+        <button class="icon-button chev" title="Show the list"><svg class="i"><use href="#i-chevron"/></svg></button>
+      </div>
+      <div class="log" id="log">
+
+        <!-- READY: one sentence, one button. -->
+        <section class="panel" data-for="ready" aria-label="Your check-up">
+          <div class="band">
+            <svg class="band-spiral" viewBox="0 0 100 100"><use href="#i-spiral"/></svg>
+            <p class="eyebrow">Your check-up</p>
+            <h2 class="title">Let's check your Mac.</h2>
+            <p class="lead" style="margin-top:10px">I'll look at your Mac's safety settings and fix what I can. Nothing leaves your Mac.</p>
+            <button class="primary" style="margin-top:20px">Check my Mac</button>
+          </div>
+        </section>
+
+        <!-- DIAGNOSING: the areas being read, the count rising, the fill moving. -->
+        <section class="panel" data-for="diagnosing" aria-label="Your check-up">
+          <div class="band">
+            <svg class="band-spiral" viewBox="0 0 100 100"><use href="#i-spiral"/></svg>
+            <p class="eyebrow">Your check-up</p>
+            <div class="band-row">
+              <div class="band-main">
+                <h2 class="title">Checking your Mac.</h2>
+                <p class="meta" style="margin-top:8px"><span class="count">6 of 17</span> areas read · <span class="count">3</span> things found so far</p>
+                <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="17" aria-valuenow="6"><i style="width:36%"></i></div>
+              </div>
+              <svg class="i spin" style="width:28px;height:28px;color:var(--accent)"><use href="#i-loader"/></svg>
+            </div>
+          </div>
+          <div class="body">
+            <ul class="rows">
+              <li class="row plain"><span class="dot done"><svg class="i"><use href="#i-check"/></svg></span><span></span><span class="text">Disk encryption</span><span class="state">1 found</span></li>
+              <li class="row plain"><span class="dot done"><svg class="i"><use href="#i-check"/></svg></span><span></span><span class="text">Firewall</span><span class="state">1 found</span></li>
+              <li class="row plain"><span class="dot done"><svg class="i"><use href="#i-check"/></svg></span><span></span><span class="text">App and system protection</span><span class="state done">nothing to fix</span></li>
+              <li class="row plain"><span class="dot done"><svg class="i"><use href="#i-check"/></svg></span><span></span><span class="text">Malware protection</span><span class="state done">nothing to fix</span></li>
+              <li class="row plain"><span class="dot done"><svg class="i"><use href="#i-check"/></svg></span><span></span><span class="text">Software updates</span><span class="state">1 found</span></li>
+              <li class="row plain"><svg class="i spin" style="color:var(--accent);width:17px;height:17px"><use href="#i-loader"/></svg><span></span><span class="text">Screen lock</span><span class="state">reading</span></li>
+              <li class="row plain dim"><span class="dot"></span><span></span><span class="text">User accounts</span><span class="state"></span></li>
+            </ul>
+            <p class="meta" style="margin-top:10px">10 more areas to read. Nothing leaves your Mac.</p>
+          </div>
+        </section>
+
+        <!-- RESULT, licensed: one list in severity order, every row ticked, the notes, one primary, one link. -->
+        <section class="panel" data-for="result" aria-label="Your check-up">
+          <div class="band">
+            <svg class="band-spiral" viewBox="0 0 100 100"><use href="#i-spiral"/></svg>
+            <p class="eyebrow">Your check-up · Since last time: 2 fixed, 1 new.</p>
+            <div class="band-row">
+              <div class="band-main">
+                <h2 class="title">8 things to fix. Your Mac: Poor.</h2>
+                <p class="urgent"><svg class="i"><use href="#i-octagon"/></svg>One of these is urgent.</p>
+              </div>
+              <div class="ring" role="img" aria-label="Poor"><svg viewBox="0 0 72 72"><circle class="track" cx="36" cy="36" r="30"/><circle class="value" cx="36" cy="36" r="30" stroke-dasharray="188.5" stroke-dashoffset="111"/></svg><span class="word">Poor</span></div>
+            </div>
+          </div>
+          <div class="body" data-for="result">
+            <ul class="rows">
+              <li class="row critical"><input type="checkbox" class="check" checked><svg class="i sev"><use href="#i-octagon"/></svg><span class="text">Your disk is not locked</span><span class="note">I'll show you where</span></li>
+              <li class="row high"><input type="checkbox" class="check" checked><svg class="i sev"><use href="#i-warning"/></svg><span class="text">The firewall is off</span></li>
+              <li class="row high"><input type="checkbox" class="check" checked><svg class="i sev"><use href="#i-warning"/></svg><span class="text">An update is waiting</span><span class="note">I'll show you where</span></li>
+              <li class="row"><input type="checkbox" class="check" checked><span></span><span class="text">A shared folder has no password</span><span class="note">needs a choice</span></li>
+              <li class="row"><input type="checkbox" class="check"><span></span><span class="text">Your Mac has no backup</span><button class="rowlink">Leave it alone</button></li>
+              <li class="row"><input type="checkbox" class="check" checked><span></span><span class="text">Anyone nearby can send you files</span></li>
+              <li class="row"><input type="checkbox" class="check" checked><span></span><span class="text">Your Mac answers strangers on the network</span></li>
+              <li class="row"><input type="checkbox" class="check" checked><span></span><span class="text">App Store apps do not update on their own</span></li>
+            </ul>
+            <div class="actions">
+              <p class="password"><svg class="i"><use href="#i-key"/></svg>macOS asks for your password once. I never see it.</p>
+              <button class="primary">Fix these for me</button>
+              <button class="link">Details</button>
+            </div>
+          </div>
+
+        </section>
+
+
+        <!-- WORKING: the band says what is happening; the dialog has been answered once. -->
+        <section class="panel" data-for="working" aria-label="Your check-up">
+          <div class="band">
+            <svg class="band-spiral" viewBox="0 0 100 100"><use href="#i-spiral"/></svg>
+            <p class="eyebrow">Your check-up</p>
+            <div class="band-row">
+              <div class="band-main">
+                <h2 class="title">Fixing 4 things.</h2>
+                <p class="meta" style="margin-top:8px">macOS asked for your password once. I never see it.</p>
+                <div class="bar"><i style="width:62%"></i></div>
+              </div>
+              <svg class="i spin" style="width:28px;height:28px;color:var(--accent)"><use href="#i-loader"/></svg>
+            </div>
+          </div>
+          <!-- WORKING: the ticked rows as a plain list, the activity rows, the dialog has been answered. -->
+          <div class="body" data-for="working">
+            <ul class="rows">
+              <li class="row plain"><span class="dot done"><svg class="i"><use href="#i-check"/></svg></span><span></span><span class="text">The firewall is off</span><span class="state done">done</span></li>
+              <li class="row plain"><span class="dot done"><svg class="i"><use href="#i-check"/></svg></span><span></span><span class="text">Anyone nearby can send you files</span><span class="state done">done</span></li>
+              <li class="row plain"><svg class="i spin" style="color:var(--accent);width:17px;height:17px"><use href="#i-loader"/></svg><span></span><span class="text">Your Mac answers strangers on the network</span><span class="state">working</span></li>
+              <li class="row plain dim"><span class="dot"></span><span></span><span class="text">App Store apps do not update on their own</span><span class="state">4 of 4</span></li>
+            </ul>
+            <ul class="activity">
+              <li><span class="slot done"><svg class="i s16"><use href="#i-check"/></svg></span>Getting ready<span class="word">done</span></li>
+              <li><span class="slot working"><svg class="i s16 spin"><use href="#i-loader"/></svg></span>Fixing 4 things<span class="word">3 of 4 · your password</span></li>
+              <li class="queued"><span class="slot"><svg class="i s16"><use href="#i-checkup"/></svg></span>Checking it worked<span class="word"></span></li>
+            </ul>
+            <p class="label">Then, one at a time</p>
+            <ul class="rows">
+              <li class="row plain dim"><span></span><span></span><span class="text">A shared folder has no password</span><span class="state">needs a choice</span></li>
+              <li class="row plain dim"><span></span><span></span><span class="text">Your disk is not locked</span><span class="state">I'll show you where</span></li>
+              <li class="row plain dim"><span></span><span></span><span class="text">An update is waiting</span><span class="state">I'll show you where</span></li>
+            </ul>
+          </div>
+        </section>
+
+        <!-- RESULT, free: the three free rows, the locked rows, the unlock line with the licence field in place. -->
+        <section class="panel" data-for="result-free" aria-label="Your check-up">
+          <div class="band">
+            <svg class="band-spiral" viewBox="0 0 100 100"><use href="#i-spiral"/></svg>
+            <p class="eyebrow">Your check-up · Today 09:12</p>
+            <div class="band-row">
+              <div class="band-main">
+                <h2 class="title">8 things to fix. Your Mac: Poor.</h2>
+                <p class="urgent"><svg class="i"><use href="#i-octagon"/></svg>One of these is urgent.</p>
+              </div>
+              <div class="ring" role="img" aria-label="Poor"><svg viewBox="0 0 72 72"><circle class="track" cx="36" cy="36" r="30"/><circle class="value" cx="36" cy="36" r="30" stroke-dasharray="188.5" stroke-dashoffset="111"/></svg><span class="word">Poor</span></div>
+            </div>
+          </div>
+          <div class="body">
+            <ul class="rows">
+              <li class="row critical"><input type="checkbox" class="check" checked><svg class="i sev"><use href="#i-octagon"/></svg><span class="text">Your disk is not locked</span><span class="note">I'll show you where</span></li>
+              <li class="row high"><input type="checkbox" class="check" checked><svg class="i sev"><use href="#i-warning"/></svg><span class="text">The firewall is off</span></li>
+              <li class="row high"><input type="checkbox" class="check" checked><svg class="i sev"><use href="#i-warning"/></svg><span class="text">An update is waiting</span><span class="note">I'll show you where</span></li>
+              <li class="row locked"><svg class="i lock"><use href="#i-lock"/></svg><span></span><span class="text">A shared folder has no password</span></li>
+              <li class="row locked"><svg class="i lock"><use href="#i-lock"/></svg><span></span><span class="text">Your Mac has no backup</span></li>
+              <li class="row locked"><svg class="i lock"><use href="#i-lock"/></svg><span></span><span class="text">Anyone nearby can send you files</span></li>
+              <li class="row locked"><svg class="i lock"><use href="#i-lock"/></svg><span></span><span class="text">Your Mac answers strangers on the network</span></li>
+              <li class="row locked"><svg class="i lock"><use href="#i-lock"/></svg><span></span><span class="text">App Store apps do not update on their own</span></li>
+            </ul>
+            <p class="unlock">5 more in the full version. <button class="rowlink" style="grid-column:auto">Unlock ›</button></p>
+            <div class="licence"><input class="field" placeholder="Paste your licence key"><button class="button">Use it</button><button class="link accent" style="margin:0">Buy a licence</button></div>
+            <div class="actions">
+              <p class="password"><svg class="i"><use href="#i-key"/></svg>macOS asks for your password once. I never see it.</p>
+              <button class="primary">Fix these for me</button>
+              <button class="link">Details</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- DONE: the batch settled, then the items that need their own step, one at a time, inside the panel. -->
+        <section class="panel" data-for="done" aria-label="Your check-up">
+          <div class="band">
+            <svg class="band-spiral" viewBox="0 0 100 100"><use href="#i-spiral"/></svg>
+            <p class="eyebrow">Your check-up</p>
+            <div class="band-row">
+              <div class="band-main">
+                <h2 class="title">Done. 4 things fixed.</h2>
+                <p class="meta" style="margin-top:8px">3 need a tap from you. I'll take them one at a time.</p>
+              </div>
+              <div class="ring" role="img" aria-label="Fair"><svg viewBox="0 0 72 72"><circle class="track" cx="36" cy="36" r="30"/><circle class="value" cx="36" cy="36" r="30" stroke-dasharray="188.5" stroke-dashoffset="64"/></svg><span class="word">Fair</span></div>
+            </div>
+          </div>
+          <div class="body">
+            <ul class="rows">
+              <li class="row plain"><span class="dot done"><svg class="i"><use href="#i-check"/></svg></span><span></span><span class="text">4 fixed, 1 did not change</span><button class="rowlink">Show</button></li>
+            </ul>
+            <p class="label">1 of 3 · needs a choice</p>
+            <div class="step">
+              <h3>A shared folder has no password</h3>
+              <p>Anyone on your network can open it without a password. Which folder shall I lock?</p>
+              <ul class="choices">
+                <li><input type="checkbox" class="check round" checked><span>Public</span></li>
+                <li><input type="checkbox" class="check round"><span>Shared Drop Box</span></li>
+              </ul>
+              <button class="primary">Add a password</button>
+              <button class="link">Do it later</button>
+            </div>
+            <p class="meta" style="margin-top:14px">Next: your disk is not locked, then an update is waiting.</p>
+          </div>
+        </section>
+
+
+        <!-- The chat under the panel. -->
+        <div class="divider" data-for="result result-free working done chat chat-writing chat-thinking no-ai watch">Today</div>
+
+        <div class="turn app" data-for="result result-free working done">
+          <span class="avatar"><svg><use href="#i-spiral"/></svg></span>
+          <div class="msg"><p>Your check-up is above. Tick what I should fix, or ask me about any of it.</p></div>
+        </div>
+        <div class="turn app cont" data-for="working">
+          <span class="avatar"></span>
+          <div class="msg"><p>On it. I'll say when each one is done.</p></div>
+        </div>
+        <div class="turn app cont" data-for="done">
+          <span class="avatar"></span>
+          <div class="msg"><p>4 fixed. The rest need a tap from you, up there.</p></div>
+        </div>
+
+        <div class="turn app" data-for="chat chat-writing chat-thinking">
+          <span class="avatar"><svg><use href="#i-spiral"/></svg></span>
+          <div class="msg"><p>I found 8 things to fix. One is urgent: your disk is not locked.</p></div>
+        </div>
+        <div class="turn app cont" data-for="chat chat-writing chat-thinking">
+          <span class="avatar"></span>
+          <div class="msg"><p>Tick what I should fix up there, or ask me about any of it.</p></div>
+        </div>
+        <div class="turn person" data-for="chat chat-writing chat-thinking">
+          <div class="msg"><div class="bubble">What is urgent?</div></div>
+        </div>
+        <div class="turn app" data-for="chat chat-writing chat-thinking">
+          <span class="avatar"><svg><use href="#i-spiral"/></svg></span>
+          <div class="msg">
+            <p>This one is urgent:</p>
+            <div class="card critical">
+              <h3><svg class="i s16"><use href="#i-octagon"/></svg>Your disk is not locked</h3>
+              <p>If your Mac is lost or stolen, anyone can read your files.</p>
+              <button class="primary">Show me where</button>
+              <button class="link">Leave it alone</button>
+            </div>
+          </div>
+        </div>
+        <div class="turn person" data-for="chat chat-writing chat-thinking">
+          <div class="msg"><div class="bubble">will my mac restart?</div></div>
+        </div>
+        <div class="turn app" data-for="chat">
+          <span class="avatar"><svg><use href="#i-spiral"/></svg></span>
+          <div class="msg"><p>It might. macOS locks the disk in the background and may ask to restart once it is done. Save your work first.</p><p class="time" style="padding:0">Claude · Not verified</p></div>
+        </div>
+        <div class="turn app" data-for="chat-writing">
+          <span class="avatar"><svg><use href="#i-spiral"/></svg></span>
+          <div class="msg"><p>It might. macOS locks the disk in the background and may ask to<span class="caret"></span></p></div>
+        </div>
+        <div class="turn app" data-for="chat-thinking">
+          <span class="avatar"><svg><use href="#i-spiral"/></svg></span>
+          <div class="msg"><span class="dots" role="status" aria-label="Writing"><i></i><i></i><i></i></span></div>
+        </div>
+
+        <!-- NO AI: the connect line once per 14 days, the typed forms still answer, one way out. -->
+        <div class="turn app" data-for="no-ai">
+          <span class="avatar"><svg><use href="#i-spiral"/></svg></span>
+          <div class="msg"><p>Your check-up is above. Tick what I should fix, or ask me about any of it.</p></div>
+        </div>
+        <div class="turn app cont" data-for="no-ai">
+          <span class="avatar"></span>
+          <div class="msg"><p class="notice">Connect your AI to ask me things from here.</p><button class="link accent" style="margin:0;padding-top:0">Connect my AI ›</button></div>
+        </div>
+        <div class="turn person" data-for="no-ai">
+          <div class="msg"><div class="bubble">is my wifi safe to use?</div></div>
+        </div>
+        <div class="turn app" data-for="no-ai">
+          <span class="avatar"><svg><use href="#i-spiral"/></svg></span>
+          <div class="msg"><p>I can answer that once your AI is connected.</p><button class="link accent" style="margin:0;padding-top:0">Connect my AI ›</button></div>
+        </div>
+        <div class="turn person" data-for="no-ai">
+          <div class="msg"><div class="bubble">what is urgent</div></div>
+        </div>
+        <div class="turn app" data-for="no-ai">
+          <span class="avatar"><svg><use href="#i-spiral"/></svg></span>
+          <div class="msg">
+            <p>This one is urgent:</p>
+            <div class="card critical">
+              <h3><svg class="i s16"><use href="#i-octagon"/></svg>Your disk is not locked</h3>
+              <p>If your Mac is lost or stolen, anyone can read your files.</p>
+              <button class="primary">Show me where</button>
+              <button class="link">Leave it alone</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- WATCH: the look card the notification tap lands in the chat. -->
+        <div class="turn app" data-for="watch">
+          <span class="avatar"><svg><use href="#i-spiral"/></svg></span>
+          <div class="msg">
+            <p>Something to look at. I noticed it at 14:05.</p>
+            <div class="card high">
+              <h3><svg class="i s16" style="color:var(--sev-high-fg)"><use href="#i-watch"/></svg>A new program starts when you log in</h3>
+              <p>Bad software often starts this way.</p>
+              <button class="primary">Show me</button>
+              <button class="link">I know, leave it</button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- The foot: the pills above the composer, the scroll pill above the foot. -->
+      <div class="foot" data-for="result result-free working done chat chat-writing chat-thinking no-ai watch">
+        <button class="pill" data-for="chat"><svg class="i"><use href="#i-chevron"/></svg>New messages</button>
+        <div class="chips" data-for="result result-free"><button class="chip">What is urgent?</button><button class="chip hover">What did you check?</button><button class="chip">Your week</button></div>
+        <div class="chips" data-for="done"><button class="chip">What's next?</button><button class="chip">What did you check?</button><button class="chip">Write this up</button></div>
+        <div class="chips" data-for="chat"><button class="chip">What did you check?</button><button class="chip hover">Your week</button><button class="chip press">Write this up</button></div>
+        <div class="chips" data-for="no-ai"><button class="chip">What is urgent?</button><button class="chip">What did you check?</button><button class="chip">Your week</button></div>
+        <div class="chips" data-for="watch"><button class="chip">Look into this</button><button class="chip">Watch closer</button><button class="chip">What's next?</button></div>
+        <form class="composer" data-for="result result-free working done watch chat-thinking" onsubmit="return false">
+          <textarea rows="1" placeholder="Ask me, or tell me what to do." aria-label="Message"></textarea>
+          <button class="send idle" aria-label="Send" disabled><svg class="i"><use href="#i-arrow-up"/></svg></button>
+        </form>
+        <form class="composer focus" data-for="chat" onsubmit="return false">
+          <textarea rows="1" aria-label="Message">Can I do that later?</textarea>
+          <button class="send" aria-label="Send"><svg class="i"><use href="#i-arrow-up"/></svg></button>
+        </form>
+        <form class="composer" data-for="chat-writing" onsubmit="return false">
+          <textarea rows="1" placeholder="Ask me, or tell me what to do." aria-label="Message"></textarea>
+          <button class="send stop" aria-label="Stop"><svg class="i"><use href="#i-stop"/></svg></button>
+        </form>
+        <form class="composer" data-for="no-ai" onsubmit="return false">
+          <textarea rows="1" placeholder="Ask what is urgent, or what I checked." aria-label="Message"></textarea>
+          <button class="send idle" aria-label="Send" disabled><svg class="i"><use href="#i-arrow-up"/></svg></button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // The state comes from ?s=; a block draws when its data-for names it.
+  var state = new URLSearchParams(location.search).get("s") || "result";
+  document.body.dataset.state = state;
+  document.querySelectorAll("[data-for]").forEach(function (el) {
+    if (el.getAttribute("data-for").split(" ").indexOf(state) !== -1) el.classList.add("on");
+  });
+  // The spiral mark: a 5.3-turn spiral out from the centre, the kit mark's geometry in one line.
+  (function () {
+    var pts = [], n = 720, turns = 5.3;
+    for (var i = 0; i <= n; i += 1) {
+      var t = i / n, th = t * turns * 2 * Math.PI + Math.PI, r = 2 + 34 * t;
+      pts.push((50 + r * Math.cos(th)).toFixed(2) + "," + (50 + r * Math.sin(th)).toFixed(2));
+    }
+    document.querySelector(".spiral-path").setAttribute("d", "M" + pts.join(" L"));
+  })();
+  // The chat states open scrolled to the bottom, as the stick-to-bottom hook leaves them.
+  var log = document.getElementById("log");
+  if (["chat", "chat-writing", "chat-thinking", "no-ai", "watch"].indexOf(state) !== -1) log.scrollTop = log.scrollHeight;
+  if (state === "result-free") log.scrollTop = document.querySelector(".licence").offsetTop - 300;
+</script>
+</body>
+</html>

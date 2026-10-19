@@ -5,7 +5,7 @@ import { SIZES, ensureServer, parseArgs, settle, walkChatWebKit } from "./harnes
 import type { Shot } from "./harness";
 
 /**
- * The WebKit pass: the chat opening and the first frame after Enter in Playwright's WebKit, the engine nearest the app's WKWebView.
+ * The WebKit pass: the result home with its two masks (the log's and the scrolled panel body's) and the first frame after Enter in Playwright's WebKit, the engine nearest the app's WKWebView.
  *   cd apps/desktop && pnpm exec tsx qa/webkit.ts --port 1509 [--out qa/screenshots/webkit]
  * Exits 1 on any failed assertion; the two shots are written to --out; progress goes to stderr.
  */

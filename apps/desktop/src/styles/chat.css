@@ -1,91 +1,218 @@
-/* The chat surface (docs/DESIGN-CHAT-UI.md section 2). Mineral tokens only; the press scale and the card fade are DESIGN-PLAYFUL's. */
+/* The chat pane (docs/DESIGN-HOME-V2.md section 3). Mineral tokens only; the press scale and the card fade are DESIGN-PLAYFUL's. */
 
-/* The chat box runs from the strip to the bottom; the shell's 72 px top inset is the log's own padding, so the transcript scrolls under the strip and is never cut above a blank band. No bottom padding either: the box is already the full height, and 40 px more made the content column scroll. */
+/* Transitional: until the layout stage draws the split, the pane stands alone in the guided column and takes the window's height. The layout stage removes both rules. */
 .guided:has(.guided-chat) {
   padding: 0;
 }
 
+.guided > .guided-chat {
+  height: calc(100vh - var(--toolbar-height, 52px));
+}
+
+/* The pane: a flex column with no fixed height; the log scrolls alone. */
 .guided-chat {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  height: calc(100vh - 52px);
   margin: 0;
   padding: 0;
 }
 
-/* The inset drops to 24 px on a short window, so the log keeps the opening's headline and its primary in view. */
-@media (max-height: 700px) {
-  .chat {
-    padding-top: 24px;
+/* The head: the mark and "ASK TALOS". */
+.chat-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 24px 0;
+  font: var(--text-meta);
+  color: var(--fg-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* The spiral's hairline reads as a grey disc at 1x: the kit's rings glyph stands in under 1.5dppx (the head and the avatar). */
+.chat-head .rings,
+.avatar .rings {
+  display: none;
+}
+
+@media (max-resolution: 1.5dppx) {
+  .chat-head .spiral,
+  .avatar .spiral {
+    display: none;
+  }
+
+  .chat-head .rings,
+  .avatar .rings {
+    display: block;
   }
 }
 
+/* The log: it scrolls alone; the 16 px top mask fades turns under the head instead of cutting them. */
 .chat {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 20px;
   min-height: 0;
   margin: 0;
-  padding: 72px 0 16px;
+  padding: 16px 24px 8px;
   overflow-y: auto;
   /* The hook owns the position; Chrome's anchoring would read a card shrinking above the fold as a scroll-up. */
   overflow-anchor: none;
   scroll-behavior: smooth;
+  mask-image: linear-gradient(180deg, transparent 0, #000 16px);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 16px);
 }
 
 /* The content the stick-to-bottom hook measures: the log's own box never changes, its content does. Its own layer from mount, so the first message changes no layer tree. */
 .chat-inner {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 4px;
+  width: 100%;
+  max-width: 720px;
   will-change: transform;
 }
 
+.chat-exchange-slot,
 .chat-exchange {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 4px;
 }
 
-.chat-exchange-slot {
+/* A link inside the chat is the mock's: inline, accent, underlined (the guided column's grey block link stays elsewhere). */
+.guided-chat .guided-link {
+  display: inline-block;
+  min-height: 0;
+  margin: 0;
+  padding: 4px 0;
+  color: var(--accent);
+  font: var(--text-guided-meta);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.guided-chat .guided-link:hover:not(:disabled) {
+  color: var(--accent-hover);
+}
+
+/* The day divider. */
+.chat-day {
   display: flex;
-  flex-direction: column;
-  gap: 16px;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 12px;
+  font: var(--text-meta);
+  color: var(--fg-secondary);
 }
 
-.chat-app,
-.chat-card,
-.guided-model,
-.chat-notice-block,
-.chat-row {
-  align-self: flex-start;
-  width: 100%;
-  max-width: 525px;
+.chat-day::before,
+.chat-day::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--border);
 }
 
-.chat-app-body,
-.chat-card-body,
+/* A turn: the avatar column on the app side, the bubble on the person's; a repeated side sits 4 px under the last. */
+.msg {
+  display: flex;
+  gap: 12px;
+  margin-top: 8px;
+  animation: msg-in 180ms var(--ease-out) both;
+}
+
+.msg.grouped {
+  margin-top: 0;
+}
+
+.chat-day + .chat-exchange .msg:first-child,
+.chat-exchange-slot:first-child .chat-exchange .msg:first-child {
+  margin-top: 0;
+}
+
+@keyframes msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* The entrance is for arrival only: a transcript restored after a detour draws its turns as they were. */
+.chat[data-restored="true"] .msg,
+.chat[data-restored="true"] .chat-card {
+  animation: none;
+}
+
+.avatar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--bg-inset);
+  color: var(--brand-mark);
+}
+
+.grouped .avatar {
+  background: transparent;
+}
+
+.avatar svg {
+  width: 20px;
+  height: 20px;
+}
+
+.msg-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-top: 2px;
+}
+
+.msg-app .chat-app-body,
+.msg-app .model-text p,
 .chat-notice {
   margin: 0;
+  max-width: 62ch;
   font: var(--text-guided-body);
   color: var(--fg);
 }
 
-/* The first run, the stopped and the failed lines: the sentence, then the one primary (DESIGN-SIMPLE section 1). */
-.chat-start-screen .chat-app-body {
-  margin-bottom: 20px;
+.msg-app .chat-app-body + .chat-app-body,
+.msg-app .model-text p + p {
+  margin-top: 8px;
 }
 
-/* The check-up as one line: the spinner and the count. */
-.chat-progress {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0;
-  font: var(--text-body);
+.msg-meta {
+  margin: 6px 0 0;
+  font: var(--text-meta);
   color: var(--fg-secondary);
+}
+
+.chat-headline {
+  margin: 0 0 8px;
+  font: var(--text-guided-list);
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.chat-app-lead {
+  margin: 0 0 var(--space-2);
+  font: var(--text-guided-body);
+  color: var(--fg);
+}
+
+.chat-app-group {
+  margin-top: 12px;
 }
 
 /* The guided list's 29 px bottom margin is the screens' rhythm, not a card's: inside the chat it was an empty block before the primary. */
@@ -94,7 +221,190 @@
   margin: 12px 0 0;
 }
 
-/* The recipe card's rows (DESIGN-ITERATION-5 section 8): a checkbox and the headline on one line; the list keeps the guided-list rhythm. */
+/* The person's turn: the bubble, right-aligned; a grouped bubble squares the corner towards the last. */
+.msg-person {
+  justify-content: flex-end;
+}
+
+.chat-person-turn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 78%;
+}
+
+.bubble {
+  max-width: 100%;
+  padding: 10px 14px;
+  border-radius: 16px 16px 4px 16px;
+  background: var(--bg-inset);
+  font: var(--text-guided-body);
+  color: var(--fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.msg-person.grouped .bubble {
+  border-radius: 16px 4px 4px 16px;
+}
+
+.chat-person-meta {
+  margin: 6px 4px 0 0;
+}
+
+/* The model's turn: the hidden name first, the dots before the first word, the caret while it writes. */
+.guided-model {
+  padding: 2px 0 0;
+}
+
+.dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 2px;
+}
+
+.dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fg-tertiary);
+  animation: bounce 1.2s var(--ease-standard) infinite;
+}
+
+.dots i:nth-child(2) {
+  animation-delay: 150ms;
+}
+
+.dots i:nth-child(3) {
+  animation-delay: 300ms;
+}
+
+@keyframes bounce {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.5;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+.chat .caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: var(--accent);
+  animation: caret-blink 1s steps(2, start) infinite;
+}
+
+@keyframes caret-blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+/* Cards: paper, hairline, radius 12, the 3 px cue bar, the same entrance at --motion-base. */
+.chat-card {
+  position: relative;
+  width: 100%;
+  max-width: 520px;
+  margin: 8px 0 0;
+  padding: 14px 18px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  animation: msg-in var(--motion-base) var(--ease-out) both;
+}
+
+.chat-card[data-cue]::before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: -1px;
+  width: 3px;
+  border-radius: 2px;
+}
+
+.chat-card[data-cue="critical"]::before {
+  background: var(--sev-cue-critical);
+}
+
+.chat-card[data-cue="high"]::before {
+  background: var(--sev-cue-high);
+}
+
+.chat-card h3.chat-headline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font: 600 16px/1.4 var(--font);
+  color: var(--fg);
+}
+
+.chat-card h3 .icon {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  color: var(--sev-critical-fg);
+}
+
+.chat-card[data-cue="high"] h3 .icon {
+  color: var(--sev-high-fg);
+}
+
+.chat-card-body,
+.chat-card-meta,
+.chat-card-folder {
+  margin: 6px 0 0;
+  font: var(--text-reading);
+  color: var(--fg-secondary);
+}
+
+.chat-card .card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.chat-card .chat-card-primary {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 320px;
+  min-height: 44px;
+  transition:
+    background var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard);
+}
+
+.chat-card .chat-card-primary:active:not(:disabled) {
+  transform: scale(var(--press-scale, 0.98));
+}
+
+.chat-card .guided-link {
+  font: var(--text-guided-meta);
+}
+
+.chat-card .chat-show-in-list,
+.chat-card .guided-explain,
+.chat-card .guided-licence,
+.chat-card .passphrase-form,
+.chat-card .chat-step-line {
+  display: block;
+  margin-top: 12px;
+}
+
+/* The recipe card's rows (DESIGN-ITERATION-5 section 8): a checkbox and the headline on one line. */
 .chat-card .recipe-list label {
   display: flex;
   align-items: center;
@@ -111,167 +421,12 @@
   margin-top: var(--space-3);
 }
 
-/* The later rows sit close under their label so the two read as one block, and line up with the ticked rows' text (the 13px checkbox and its gap). */
 .chat-card .chat-recipe-then + .guided-list {
   margin-top: 2px;
 }
 
 .chat-card .chat-recipe-then + .guided-list .guided-row-text {
   padding-left: calc(13px + var(--space-2));
-}
-
-.chat-headline {
-  margin: 0 0 8px;
-  font: var(--text-guided-list);
-  font-weight: 600;
-  color: var(--fg);
-}
-
-.chat-app .guided-urgent {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 8px;
-  font: var(--text-guided-meta);
-  color: var(--sev-critical-fg);
-}
-
-.chat-meta {
-  margin: 8px 0 0;
-  font: var(--text-guided-meta);
-  font-weight: 400;
-  color: var(--fg-secondary);
-}
-
-.chat-app-group {
-  margin-top: 12px;
-}
-
-/* The person's turn: a right-hand bubble of text nodes. */
-.chat-person-turn {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  align-self: flex-end;
-  width: 100%;
-}
-
-.chat-person {
-  max-width: 80%;
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
-  background: var(--bg-inset);
-  font: var(--text-guided-body);
-  color: var(--fg);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.chat-person-meta {
-  margin: 6px 4px 0 0;
-}
-
-/* The model's voice: a 2 px rule on the left and the provider's name as hidden text first. Shared with AI-PRESENCE's plan brief. */
-.guided-model {
-  padding: 2px 0 2px 12px;
-  border-left: 2px solid var(--border);
-}
-
-.guided-model .model-text p {
-  margin: 0 0 8px;
-  font: var(--text-guided-body);
-  color: var(--fg);
-}
-
-.guided-model .model-text > :last-child {
-  margin-bottom: 0;
-}
-
-/* Cards: paper, hairline, radius 12, the 3 px severity cue, the chat-in fade on arrival. */
-.chat-card {
-  position: relative;
-  padding: 16px 20px 20px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-elevated);
-  animation: chat-in var(--motion-base) var(--ease-out) both;
-}
-
-/* The fade is for arrival only: a transcript restored after a detour draws its cards as they were. */
-.chat[data-restored="true"] .chat-card {
-  animation: none;
-}
-
-.chat-card::before {
-  content: "";
-  position: absolute;
-  top: 10px;
-  bottom: 10px;
-  left: -1px;
-  width: 3px;
-  border-radius: 0 2px 2px 0;
-  background: transparent;
-}
-
-.chat-card-critical::before {
-  background: var(--sev-cue-critical);
-}
-
-.chat-card-high::before {
-  background: var(--sev-cue-high);
-}
-
-.chat-card-headline {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.chat-card-urgent-icon {
-  flex: 0 0 auto;
-  color: var(--sev-critical-fg);
-}
-
-.chat-card-meta {
-  margin: 6px 0 0;
-}
-
-.chat-card-folder {
-  margin: 6px 0 0;
-  font: var(--text-guided-meta);
-  color: var(--fg-secondary);
-}
-
-.chat-card .chat-card-primary {
-  display: inline-flex;
-  min-width: 220px;
-  max-width: 320px;
-  min-height: 44px;
-  margin-top: 16px;
-  transition:
-    background var(--motion-fast) var(--ease-standard),
-    transform var(--motion-fast) var(--ease-standard);
-}
-
-.chat-card .chat-card-primary:active:not(:disabled) {
-  transform: scale(var(--press-scale, 0.98));
-}
-
-.chat-card .guided-link {
-  display: block;
-  margin-top: 12px;
-}
-
-.chat-card .guided-explain {
-  margin-top: 12px;
-}
-
-.chat-card .guided-licence {
-  margin-top: 12px;
-}
-
-.chat-card .passphrase-form {
-  margin-top: 12px;
 }
 
 .chat-activity {
@@ -300,6 +455,11 @@
   color: var(--fg-secondary);
 }
 
+/* A card's plain rows (the batch's and the lock card's) carry no icon and no slot: they are a list, not choices. */
+.chat-card .guided-row-none > .guided-icon-slot {
+  display: none;
+}
+
 /* Rows: the end-screen row, inside the log. */
 .chat-row {
   transition:
@@ -311,23 +471,7 @@
   transform: scale(var(--press-scale, 0.98));
 }
 
-/* Dividers and notices. */
-.chat-divider {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font: var(--text-guided-meta);
-  color: var(--fg-secondary);
-}
-
-.chat-divider::before,
-.chat-divider::after {
-  content: "";
-  flex: 1 1 auto;
-  height: 1px;
-  background: var(--border);
-}
-
+/* Notices. */
 .chat-notice-block {
   display: flex;
   flex-direction: column;
@@ -338,43 +482,53 @@
   align-self: flex-start;
 }
 
-@keyframes chat-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-/* The foot: sticky, sand, no grain; the pill above it, the chips, the composer. */
+/* The foot: flat sand; the pill straddles its top edge, then the chips, the composer and the connect line. */
 .chat-foot {
-  position: sticky;
-  bottom: 0;
+  position: relative;
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
-  gap: 8px;
-  padding: 8px 0 12px;
+  gap: 10px;
+  padding: 8px 24px 16px;
   background: var(--bg-canvas);
 }
 
-.chat-new-pill {
+/* Stacked under 1100 the chat foot sticks to the shell's bottom; after the base rule on purpose, same specificity, the later one wins. */
+@media (max-width: 1099px) {
+  .chat-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+  }
+}
+
+.chat-pill {
   position: absolute;
   bottom: 100%;
   left: 50%;
-  margin-bottom: 8px;
-  padding: 6px 12px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: -14px;
+  padding: 6px 12px 6px 14px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--bg-elevated);
   font: var(--text-guided-meta);
   color: var(--fg);
+  box-shadow: 0 2px 8px rgba(53, 36, 31, 0.08);
   transform: translateX(-50%);
   cursor: pointer;
+  animation: msg-in 180ms var(--ease-out) both;
 }
 
-.chat-chips {
+.chat-pill .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.chips {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -384,89 +538,172 @@
   margin-top: 4px;
 }
 
-.chat-chip {
-  min-height: 32px;
-  padding: 0 12px;
+.chip {
+  height: 32px;
+  padding: 0 14px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: var(--bg-elevated);
   font: var(--text-guided-meta);
   color: var(--fg);
   cursor: pointer;
   transition:
     background var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
     transform var(--motion-fast) var(--ease-standard);
 }
 
-.chat-chip:hover {
+.chip:hover {
+  border-color: var(--border-strong);
   background: var(--bg-inset);
 }
 
-.chat-chip:active {
+.chip:active {
   background: var(--bg-pressed);
   transform: scale(var(--press-scale, 0.98));
 }
 
-.chat-composer {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px;
-  align-items: end;
-  gap: 8px;
+.chip:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px var(--focus-halo);
 }
 
-.chat-field {
-  width: 100%;
+/* The composer: the rounded box with the borderless field and the send disc. */
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 6px 6px 6px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 22px;
+  background: var(--bg-elevated);
+  transition:
+    box-shadow var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
+}
+
+.composer:focus-within {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 4px var(--focus-halo);
+}
+
+.composer .chat-field {
+  flex: 1 1 auto;
+  width: auto;
   min-width: 0;
-  min-height: 44px;
+  min-height: 32px;
+  max-height: 140px;
   max-width: none;
   margin: 0;
-  padding: 11px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
+  padding: 7px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   font: var(--text-guided-body);
   color: var(--fg);
   resize: none;
+  outline: none;
+  box-shadow: none;
 }
 
-.chat-field::placeholder {
+.composer .chat-field::placeholder {
   color: var(--fg-secondary);
 }
 
-.chat-field:read-only {
+.composer .chat-field:read-only {
   color: var(--fg-secondary);
 }
 
-.chat-send {
-  width: 44px;
-  height: 44px;
+.send {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
   padding: 0;
+  border: 1px solid var(--gradient-accent-start);
+  border-radius: 50%;
+  background: var(--gradient-accent);
+  color: var(--accent-fg);
+  cursor: pointer;
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+
+.send:hover:not(:disabled) {
+  background: var(--gradient-accent-hover);
+}
+
+.send:active:not(:disabled) {
+  transform: scale(var(--press-scale, 0.98));
+}
+
+.send:disabled {
   border-color: var(--border);
+  background: var(--bg-inset);
+  color: var(--fg-secondary);
+  cursor: default;
+}
+
+.send .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.send-stop {
+  border-color: var(--border-strong);
   background: var(--bg-elevated);
   color: var(--fg);
 }
 
-.chat-send:disabled {
-  color: var(--fg-secondary);
-  opacity: 0.6;
+.send-stop .icon {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+  stroke: none;
 }
 
+.send:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The counter at 60 left, and the limit or sign-out line in the field's place. */
 .chat-count {
-  grid-column: 1 / -1;
+  flex: 0 0 100%;
+  padding: 0 0 4px;
   font: var(--text-guided-meta);
   color: var(--fg-secondary);
 }
 
-/* The limit and sign-out line takes the field's box: its inner padding and corner, so its focus ring hugs the column like the field's. */
+.composer:has(.chat-count) {
+  flex-wrap: wrap;
+}
+
 .chat-composer-state {
-  grid-column: 1 / -1;
-  min-height: 44px;
+  flex: 1 1 auto;
+  min-height: 32px;
   margin: 0;
-  padding: 11px 12px;
-  border-radius: var(--radius-sm);
+  padding: 7px 0;
   font: var(--text-guided-body);
   color: var(--fg);
+}
+
+/* No AI: the connect line under the composer. */
+.connect-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+  margin: 0;
+  padding: 0 2px;
+  font: var(--text-guided-meta);
+  color: var(--fg-secondary);
+}
+
+.connect-line .guided-link {
+  padding: 0;
 }
 
 .chat-calls {
@@ -477,13 +714,31 @@
   position: absolute;
 }
 
+/* At 1400 and wider the log and the foot breathe. */
+@media (min-width: 1400px) {
+  .chat,
+  .chat-foot {
+    padding-left: 36px;
+    padding-right: 36px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .msg,
   .chat-card,
-  .chat-chip,
+  .chat-pill,
+  .chip,
   .chat-row,
+  .send,
+  .composer,
   .chat-card .chat-card-primary {
     animation: none;
     transition: none;
+  }
+
+  .dots i,
+  .chat .caret {
+    animation: none;
   }
 
   .chat {
@@ -527,15 +782,10 @@
   margin-top: 0;
 }
 
-.chat-writeup-copied {
+.chat-writeup-copied,
+.chat-writeup-saved {
   font: var(--text-guided-meta);
   color: var(--fg-secondary);
-}
-
-.chat-app-lead {
-  margin: 0 0 var(--space-2);
-  font: var(--text-guided-body);
-  color: var(--fg);
 }
 
 .chat-app[data-label="what_if"] .chat-app-body {
@@ -571,11 +821,6 @@
   margin-top: var(--space-1);
 }
 
-/* A card's plain rows (the batch's and the lock card's) carry no icon and no slot: they are a list, not choices. */
-.chat-card .guided-row-none > .guided-icon-slot {
-  display: none;
-}
-
 /* AGENT part B, chat side (docs/DESIGN-AGENT.md 2b, 2e, 2g): the round's grey reason line, its state line, the write-up's save link. */
 .chat-app[data-label="round"] .chat-activity-row {
   flex-wrap: wrap;
@@ -591,7 +836,8 @@
   overflow-wrap: anywhere;
 }
 
-.chat-round-state {
+.chat-round-state,
+.chat-round-refusal {
   margin-top: var(--space-2);
 }
 
@@ -599,23 +845,8 @@
   margin-top: var(--space-2);
 }
 
-/* The row's own margin spaces the link; the link's 13 px would lift "Saved." off its baseline. */
 .chat-writeup-actions .chat-writeup-save {
   margin-top: 0;
-}
-
-.chat-round-refusal {
-  margin-top: var(--space-2);
-}
-
-.chat-writeup-saved {
-  font: var(--text-guided-meta);
-  color: var(--fg-secondary);
-}
-
-/* AI presence region (DESIGN-AI-PRESENCE moment 2, the chat's form): the cached step line under a card's link, before the disclosure. */
-.chat-card .chat-step-line {
-  margin-top: 12px;
 }
 
 /* JOURNAL region (DESIGN-JOURNAL section 5): the "What did you check?" answer's lines, its gap list and the Settings link. */
@@ -641,8 +872,36 @@
   margin-top: 4px;
 }
 
-/* The column's gap spaces the link; the link's own 13 px would double it. */
 .chat-app[data-label="scope"] .guided-link {
   align-self: flex-start;
   margin-top: 0;
+}
+
+/* Transitional: the first-run, stopped, failed and progress screens still draw here until the layout stage moves them onto the panel. */
+.chat-start-screen,
+.chat-progress-screen {
+  padding: 72px 24px 16px;
+}
+
+.chat-start-screen .chat-app-body {
+  margin: 0 0 20px;
+  font: var(--text-guided-body);
+  color: var(--fg);
+}
+
+.chat-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font: var(--text-body);
+  color: var(--fg-secondary);
+}
+
+/* The developer line under the failed start (transitional, with ChatStart). */
+.chat-meta {
+  margin: 8px 0 0;
+  font: var(--text-guided-meta);
+  font-weight: 400;
+  color: var(--fg-secondary);
 }

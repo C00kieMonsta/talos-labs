@@ -45,12 +45,23 @@
   margin: 0;
 }
 
-/* Cancel during a scan, else the gear; the kit's .icon-button gives both their 32 px box. */
+/* Stop during a scan, else the gear; the kit's .icon-button gives both their 32 px box. */
 .guided-strip-actions {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 20px;
+}
+
+/* The strip's Stop reads its label beside the icon (DESIGN-HOME-V2 section 1, the mock's "Stop"). */
+.guided-strip-actions .strip-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  padding: 0 12px 0 8px;
+  font: var(--text-guided-meta);
+  color: var(--fg);
 }
 
 /* Step frame: a 200 ms crossfade, no transform. */
@@ -1138,4 +1149,157 @@
 
 .guided-summary > .guided-end-brief {
   margin: 20px 0 4px;
+}
+
+/* ---- The home, version 2 (docs/DESIGN-HOME-V2.md section 1): the panel left, the chat right, stacked under 1100. ---- */
+
+/* The home drops the 560 px column: the split takes the shell's whole body and each pane scrolls alone. */
+.guided-content:has(.guided-home) {
+  height: 100%;
+  padding: 0;
+}
+
+.guided-home {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.home-split {
+  display: grid;
+  grid-template-columns: minmax(0, 55fr) minmax(0, 45fr);
+  height: 100%;
+}
+
+.pane-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 20px 24px 20px 28px;
+}
+
+.pane-chat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+}
+
+/* The chat column fills its pane, so the log scrolls alone at 1100 and wider. */
+.pane-chat > .guided-chat {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* The folded bar (section 1, 900): sticky at the top of the chat pane once the band has scrolled out; it holds the window's one primary. */
+.panel-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+  animation: guided-in var(--motion-base) var(--ease-out);
+}
+
+.panel-bar > svg {
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
+.panel-bar-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: 600 16px/1.3 var(--font);
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.panel-bar-text small {
+  display: block;
+  font: var(--text-guided-meta);
+  font-weight: 400;
+  color: var(--fg-secondary);
+}
+
+.panel-bar .badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--sev-critical-bg);
+  color: var(--sev-critical-fg);
+  font: var(--text-meta);
+}
+
+.panel-bar .button-primary {
+  min-width: 0;
+  height: 36px;
+  padding: 0 14px;
+  font: var(--text-guided-button);
+  font-size: 15px;
+}
+
+.panel-bar .icon-button {
+  flex: 0 0 auto;
+}
+
+/* Short windows: the panes lose 4 px top and bottom. */
+@media (max-height: 720px) {
+  .pane-panel {
+    padding-top: 16px;
+    padding-bottom: 16px;
+  }
+}
+
+/* Roomier at 1400 and wider. */
+@media (min-width: 1400px) {
+  .pane-panel {
+    padding: 32px 36px 32px 44px;
+  }
+}
+
+/* Stacked under 1100: the content scrolls as one page, the panel takes its height, the chat pane fills a window under it. */
+@media (max-width: 1099px) {
+  .guided-content:has(.guided-home) {
+    height: auto;
+    min-height: 100%;
+  }
+
+  .guided-home {
+    height: auto;
+  }
+
+  .home-split {
+    display: block;
+    height: auto;
+  }
+
+  .pane-panel {
+    display: block;
+    padding: 16px 16px 0;
+  }
+
+  .pane-chat {
+    border-left: 0;
+    min-height: calc(100vh - var(--toolbar-height));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel-bar {
+    animation: none;
+  }
 }

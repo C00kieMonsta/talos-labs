@@ -1,0 +1,171 @@
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import type { Ref, UIEvent } from "react";
+import type { RuleId } from "@talos/core";
+import { useApp } from "../app/context";
+import { watchActive } from "../app/gate";
+import { motionOff } from "../app/motion";
+import type { ChatHandlers } from "../chat/handlers";
+import type { UseChat } from "../chat/useChat";
+import { BATCH, CHECKUP } from "../guided/copy";
+import { ruleIdsOf } from "../guided/plan";
+import type { GuidedController } from "../guided/state";
+import { ClosingBody } from "./ClosingBody";
+import { panelViewOf } from "./derive";
+import type { PanelExtra, PanelView, PermissionLine } from "./derive";
+import { hasPermissionStep, permissionLine } from "./derive";
+import { Diagnosing } from "./DiagnosingBody";
+import { DoneBody } from "./DoneBody";
+import { PanelBand } from "./PanelBand";
+import { ClosingFoot, PanelFoot, PanelFootDisabled } from "./PanelFoot";
+import { ReadyBody } from "./ReadyBody";
+import { ResultRows } from "./ResultRows";
+import { WalkCard } from "./WalkCard";
+import { WorkingBody } from "./WorkingBody";
+
+/** What Home reaches into: the chat's "Show me in the list" scrolls a row into view and flashes it. */
+export interface CheckUpPanelHandle {
+  scrollToRow(ruleId: RuleId): void;
+}
+
+export interface CheckUpPanelProps {
+  readonly chat: UseChat;
+  readonly controller: GuidedController;
+  onStart(): void;
+  /** At 900 the folded bar holds the window's one primary, so the foot's goes quiet. */
+  readonly folded?: boolean;
+  /** The band, for Home's IntersectionObserver. */
+  readonly bandRef?: (el: HTMLDivElement | null) => void;
+  readonly panelRef?: Ref<CheckUpPanelHandle>;
+}
+
+const FLASH_MS = 1500;
+
+/** The check-up panel (DESIGN-HOME-V2 section 2): one card, the band that stays, the body that scrolls, the foot with the one primary. */
+export function CheckUpPanel({ chat, controller, onStart, folded = false, bandRef, panelRef }: CheckUpPanelProps) {
+  const { scan, gate, settings, capabilities, guidedMemory } = useApp();
+  const bridge = controller.chat;
+  const { phase } = controller;
+  const licensed = gate.licensed;
+  const watchOn = watchActive(settings, gate);
+  const plan = bridge.plan;
+  // The permission line draws when the step is in the plan and the grant was missing at landing; marked asked once per report, no recheck (useCapabilityPoll re-reads the browsers on a grant).
+  const landed = phase.kind === "chat" && hasPermissionStep(plan);
+  const asked = guidedMemory.permissionAskedAt.full_disk_access !== undefined;
+  const markedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!landed || plan === null || asked || markedFor.current === plan.reportId || bridge.permission === "granted") return;
+    markedFor.current = plan.reportId;
+    bridge.markPermissionAsked();
+  }, [landed, plan, asked, bridge]);
+  const permission = landed && (asked || bridge.permission !== "granted") ? permissionLine(plan, bridge.permission, capabilities?.bundled !== false) : null;
+  const extra = useMemo((): PanelExtra => {
+    const undone = bridge.undone();
+    const locked = licensed ? [] : (plan?.locked ?? []);
+    return { fixed: bridge.fixed.length, undone: undone.length + locked.length, openIds: [...undone.filter((s) => s.kind !== "permission").flatMap(ruleIdsOf), ...locked], order: (plan?.steps ?? []).flatMap(ruleIdsOf), watchOn };
+  }, [bridge, licensed, watchOn, plan]);
+  const view = useMemo(() => panelViewOf(phase, chat.state, scan.scan, licensed, extra), [phase, chat.state, scan.scan, licensed, extra]);
+  const body = useRef<HTMLDivElement | null>(null);
+  const title = useRef<HTMLHeadingElement | null>(null);
+  // The pressed primary unmounts with its body (ready to diagnosing, result to working, done to closing): the band's title takes focus, so a keyboard user keeps a place.
+  const previousKind = useRef(view.kind);
+  useEffect(() => {
+    const before = previousKind.current;
+    previousKind.current = view.kind;
+    if (before === view.kind) return;
+    const pressed = (before === "ready" && view.kind === "diagnosing") || (before === "result" && view.kind === "working") || (before === "done" && view.kind === "closing");
+    const walkFocused = document.activeElement instanceof HTMLElement && document.activeElement.classList.contains("walk-headline") && document.activeElement.isConnected;
+    if (pressed && !walkFocused) title.current?.focus({ preventScroll: true });
+  }, [view.kind]);
+  const [scrolled, setScrolled] = useState(false);
+  const [flash, setFlash] = useState<RuleId | null>(null);
+  useImperativeHandle(
+    panelRef,
+    () => ({
+      scrollToRow(ruleId) {
+        const el = body.current?.querySelector(`[data-rule-id="${ruleId}"]`);
+        if (el === null || el === undefined || typeof el.scrollIntoView !== "function") return;
+        el.scrollIntoView({ block: "nearest", behavior: motionOff() ? "auto" : "smooth" });
+        setFlash(ruleId);
+      },
+    }),
+    [],
+  );
+  useEffect(() => {
+    if (flash === null) return;
+    const timer = setTimeout(() => setFlash(null), FLASH_MS);
+    return () => clearTimeout(timer);
+  }, [flash]);
+  const onScroll = (event: UIEvent<HTMLDivElement>) => setScrolled(event.currentTarget.scrollTop > 0);
+  const handlers = chat.controller;
+  const quiet = (view.kind !== "diagnosing" && view.quiet) || (folded && view.kind !== "diagnosing");
+  const still = motionOff();
+  const fixing = scan.scan.kind === "ready" ? scan.scan.fixing : null;
+  // The body and the foot remount on a view change, so the kit's 200 ms crossfade plays once per state; never under reduced motion.
+  const entrance = still ? "" : " guided-in";
+  const bodyClass = `panel-body${scrolled ? " scrolled" : ""}${entrance}`;
+  return (
+    <section className="panel" data-view={view.kind} aria-label={CHECKUP.eyebrow}>
+      {view.kind === "diagnosing" ? <Diagnosing pacer={chat.pacer} handlers={handlers} bandRef={bandRef} titleRef={title} /> : <PanelBand band={view.band} busy={chat.busy} bandRef={bandRef} titleRef={title} />}
+      {view.kind === "ready" && <ReadyBody key="ready" variant={view.variant} error={view.error} button={view.button} quiet={quiet} onStart={view.variant === "first_run" ? onStart : controller.start} />}
+      {view.kind === "result" && (
+        <>
+          <div key="result-body" ref={body} className={bodyClass} onScroll={onScroll}>
+            {view.failure !== null && (
+              <p className="panel-failure" role="alert">
+                {view.failure.title}
+                {view.failure.body !== null && ` ${view.failure.body}`}
+              </p>
+            )}
+            <ResultRows cardId={view.cardId} rows={view.rows} idle={view.failure === null} unlockOpen={view.unlockOpen} flash={flash} handlers={handlers} />
+            {view.walk !== null && <WalkCard card={view.walk} index={null} extra={chat.extras[view.walk.id] ?? []} handlers={handlers} />}
+          </div>
+          {permission !== null && <PermissionNotice line={permission} handlers={handlers} />}
+          <ResultFoot key="result-foot" view={view} quiet={quiet} handlers={handlers} />
+        </>
+      )}
+      {view.kind === "working" && (
+        <div key="working-body" ref={body} className={bodyClass} onScroll={onScroll}>
+          <WorkingBody cardId={view.cardId} rows={view.rows} noted={view.noted} fixing={fixing} preparing={view.preparing} />
+        </div>
+      )}
+      {view.kind === "done" && (
+        <div key="done-body" ref={body} className={bodyClass} onScroll={onScroll}>
+          <DoneBody record={view.record} walk={view.walk} index={view.index} extras={chat.extras} handlers={handlers} />
+        </div>
+      )}
+      {view.kind === "closing" && (
+        <>
+          {view.rows.length > 0 && (
+            <div key="closing-body" ref={body} className={bodyClass} onScroll={onScroll}>
+              <ClosingBody rows={view.rows} />
+            </div>
+          )}
+          {permission !== null && <PermissionNotice line={permission} handlers={handlers} />}
+          <ClosingFoot key="closing-foot" licensed={licensed && !view.nothing} quiet={quiet} handlers={handlers} />
+        </>
+      )}
+    </section>
+  );
+}
+
+function ResultFoot({ view, quiet, handlers }: { view: Extract<PanelView, { kind: "result" }>; quiet: boolean; handlers: UseChat["controller"] }) {
+  if (view.nothing) return <PanelFoot cardId={view.cardId} primary={null} quiet={false} password={false} handlers={handlers} />;
+  if (view.primary === null) return <PanelFootDisabled label={BATCH.button} handlers={handlers} />;
+  return <PanelFoot cardId={view.cardId} primary={view.primary} quiet={quiet || view.walk !== null} password={view.password} handlers={handlers} />;
+}
+
+/** The Full Disk Access line between the rows and the foot: one sentence and at most one way out, a link so the panel keeps its one primary. */
+function PermissionNotice({ line, handlers }: { line: PermissionLine; handlers: Pick<ChatHandlers, "permission" | "reopen"> }) {
+  const way = line.wayOut;
+  return (
+    <p className="panel-notice" data-permission={line.kind}>
+      {line.text}
+      {way !== null && " "}
+      {way !== null && (
+        <button type="button" className="guided-link" onClick={() => (way.action === "reopen" ? handlers.reopen() : handlers.permission())}>
+          {way.label}
+        </button>
+      )}
+    </p>
+  );
+}

@@ -1,52 +1,184 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { DEV_MACHINE, SECTION_KEYS } from "@talos/core";
+import type { GuidedPlan } from "@talos/core";
 import { AppContext } from "../../app/context";
 import { buildGate } from "../../app/gate";
 import { fakeAdapters, fakeContextValue } from "../../app/testing";
+import type { ChatController } from "../../chat/controller";
+import type { ChatState } from "../../chat/state";
+import { REPORT, allowedFor, openedAction, planFor, run, undoneOf } from "../../chat/testing";
+import type { UseChat } from "../../chat/useChat";
+import { resultSeed } from "../../checkup/rows";
+import { CHECKUP } from "../copy";
 import type { GuidedController, GuidedPhase } from "../state";
 import { INERT_CHAT_BRIDGE } from "../testing";
+import { EMPTY_BRIEF } from "../../scan/machine";
+import type { ScanState } from "../../scan/machine";
+import type { PacerView, RowState } from "../../scan/useScanPacer";
 import { Home } from "./Home";
 
-vi.mock("../../chat/ChatScreen", () => ({ ChatScreen: () => createElement("div", { className: "guided-chat" }) }));
-vi.mock("../../chat/ChatProgress", () => ({ ChatProgress: () => createElement("div", { className: "chat chat-progress-screen" }) }));
+const flags = vi.hoisted(() => ({ chat: null as unknown, pacer: null as unknown }));
+// The chat pane is the chat stage's; the home pins only that it is mounted once, beside the panel, with the one status element.
+vi.mock("../../chat/ChatScreen", () => ({
+  ChatScreen: ({ onScrollToRow }: { onScrollToRow?: (ruleId: string) => void }) =>
+    createElement("div", { className: "guided-chat" }, createElement("button", { type: "button", className: "fake-show", onClick: () => onScrollToRow?.("TL-MAC-001") }, "Show me in the list"), createElement("div", { role: "status" })),
+}));
+vi.mock("../../chat/useChat", () => ({ useChat: () => flags.chat }));
+vi.mock("../../scan/useScanPacer", () => ({ useScanPacer: () => flags.pacer }));
 
-afterEach(cleanup);
-
-function controller(phase: GuidedPhase): GuidedController {
-  return { phase, progress: { done: 0, of: 0 }, start: vi.fn(), carryOn: vi.fn(), primary: vi.fn(), later: vi.fn(), next: vi.fn(), answer: vi.fn(), toggleList: vi.fn(), enterLicence: vi.fn(async () => undefined), doNext: vi.fn(), goToPaywall: vi.fn(), keepAsking: vi.fn(), accept: vi.fn(), chat: INERT_CHAT_BRIDGE };
+/** jsdom has no IntersectionObserver: a stub the test drives by hand. */
+class FakeObserver {
+  static last: FakeObserver | null = null;
+  readonly observed: Element[] = [];
+  constructor(readonly callback: (entries: { isIntersecting: boolean }[]) => void) {
+    FakeObserver.last = this;
+  }
+  observe(el: Element) {
+    this.observed.push(el);
+  }
+  disconnect() {
+    return undefined;
+  }
+  fire(isIntersecting: boolean) {
+    this.callback([{ isIntersecting }]);
+  }
 }
 
-function draw(phase: GuidedPhase) {
-  const value = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: buildGate(null, { status: "none" }), scanState: { kind: "idle", report: null, last: null } });
-  const { container } = render(createElement(AppContext.Provider, { value }, createElement(Home, { controller: controller(phase), onStart: vi.fn() })));
-  return container;
+let stacked = false;
+
+beforeEach(() => {
+  stacked = false;
+  FakeObserver.last = null;
+  vi.stubGlobal("IntersectionObserver", FakeObserver);
+  window.matchMedia = ((query: string) => ({ matches: query.includes("max-width") && stacked, media: query, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+  flags.pacer = pacer();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function pacer(overrides: Partial<PacerView> = {}): PacerView {
+  const all = {} as Record<string, RowState>;
+  for (const key of SECTION_KEYS) all[key] = "pending";
+  return { rows: all as PacerView["rows"], found: { attention: 0, review: 0 }, phase: "areas", progress: 0, revealed: 0, ...overrides };
 }
 
-const PLAN = { reportId: "r", steps: [], freeFixes: [], locked: [], leftAlone: [], accepted: [], waiting: [] } as never;
+function stubController(): ChatController {
+  return { send: vi.fn(() => true), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn(), toggleRecipe: vi.fn(), toggleLater: vi.fn(), leaveAloneRow: vi.fn(), unlockToggle: vi.fn(), scrollToRow: vi.fn(), permission: vi.fn(), reopen: vi.fn(), settled: vi.fn(), afterSettle: vi.fn(), walkNext: vi.fn(() => false), endIfDone: vi.fn(), resend: vi.fn(), resume: vi.fn() };
+}
 
-/* P0 (DESIGN-SIMPLE section 1): one screen per phase; the walk-through kinds draw nothing until P2 deletes them. */
+function chatOf(state: ChatState, controller = stubController()): UseChat {
+  return { state, chips: [], controller, busy: false, extras: {}, forced: 0, promoted: 0, scrolledTo: null, reducedMotion: true, restored: false, nearLimit: vi.fn(), pacer: pacer(), noAi: false };
+}
+
+function controllerFor(phase: GuidedPhase, plan: GuidedPlan | null): GuidedController {
+  const chat = plan === null ? INERT_CHAT_BRIDGE : { ...INERT_CHAT_BRIDGE, plan, undone: () => undoneOf(plan) };
+  return { phase, start: vi.fn(), chat };
+}
+
+const READY: ScanState = { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF };
+
+function resultState(): { state: ChatState; plan: GuidedPlan } {
+  const plan = planFor(true);
+  return { state: run([openedAction(plan, { resultSeed: resultSeed(plan, allowedFor(plan, true), REPORT, true) })]), plan };
+}
+
+function draw(phase: GuidedPhase, input: { chat?: UseChat; plan?: GuidedPlan | null; scan?: ScanState } = {}) {
+  flags.chat = input.chat ?? chatOf(run([]));
+  const licensed = input.plan !== undefined && input.plan !== null;
+  const gate = licensed ? { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false } : buildGate(null, { status: "none" });
+  const value = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate, scanState: input.scan ?? { kind: "idle", report: null, last: null } });
+  const controller = controllerFor(phase, input.plan ?? null);
+  const onStart = vi.fn();
+  const { container } = render(createElement(AppContext.Provider, { value }, createElement(Home, { controller, onStart })));
+  return { container, controller, onStart };
+}
+
+const CHAT = (plan: GuidedPlan): GuidedPhase => ({ kind: "chat", plan, diff: null, active: null, walking: false, reminders: [] });
+
+/* DESIGN-HOME-V2 section 1: the panel and the chat in every phase, the chat mounted once, one status element, the bar only when folded. */
 describe("Home", () => {
-  it("draws the start line for first_run, stopped and failed", () => {
-    for (const phase of [{ kind: "first_run" }, { kind: "stopped", cancelled: true }, { kind: "failed", error: "timeout" }] as const) {
-      const container = draw(phase);
-      expect(container.querySelector(".chat-start-screen"), phase.kind).not.toBeNull();
-      expect(container.querySelector("button.chat-start"), phase.kind).not.toBeNull();
+  it("draws the panel and the chat in the ready phases and while scanning, with one status element and no bar", () => {
+    const phases: GuidedPhase[] = [{ kind: "first_run" }, { kind: "stopped", cancelled: true }, { kind: "failed", error: "timeout" }, { kind: "scanning" }];
+    for (const phase of phases) {
+      const { container } = draw(phase);
+      expect(container.querySelector(".home-split > .pane-panel > .panel"), phase.kind).not.toBeNull();
+      expect(container.querySelector(".panel")?.getAttribute("data-view"), phase.kind).toBe(phase.kind === "scanning" ? "diagnosing" : "ready");
+      expect(container.querySelectorAll(".home-split > .pane-chat > .guided-chat"), phase.kind).toHaveLength(1);
+      expect(container.querySelectorAll("[role='status']"), phase.kind).toHaveLength(1);
+      expect(container.querySelector(".panel-bar"), phase.kind).toBeNull();
+      expect(container.querySelector(".pane-chat")?.getAttribute("aria-label")).toBe("Ask Talos");
       cleanup();
     }
   });
 
-  it("draws the progress line while scanning and the chat once it landed", () => {
-    expect(draw({ kind: "scanning" }).querySelector(".chat-progress-screen")).not.toBeNull();
+  it("the first run's button calls onStart; the stopped one calls the controller's start", () => {
+    const first = draw({ kind: "first_run" });
+    fireEvent.click(first.container.querySelector(".panel-foot .button-primary") as HTMLButtonElement);
+    expect(first.onStart).toHaveBeenCalledTimes(1);
     cleanup();
-    expect(draw({ kind: "chat", plan: PLAN, diff: null, active: null, walking: false, resumed: false, reminders: [] }).querySelector(".guided-chat")).not.toBeNull();
+    const stopped = draw({ kind: "stopped", cancelled: true });
+    fireEvent.click(stopped.container.querySelector(".panel-foot .button-primary") as HTMLButtonElement);
+    expect(stopped.controller.start).toHaveBeenCalledTimes(1);
+    expect(stopped.onStart).not.toHaveBeenCalled();
   });
 
-  it("draws nothing for the walk-through kinds", () => {
-    for (const phase of [{ kind: "welcome" }, { kind: "plan", plan: PLAN, listOpen: false, same: false }, { kind: "end", plan: PLAN, fixed: [] }] as const) {
-      expect(draw(phase).querySelector(".chat, .guided-chat"), phase.kind).toBeNull();
-      cleanup();
-    }
+  it("the panel and the chat pane are two landmarks with their own names, and no two named regions on the home share one", () => {
+    const { state, plan } = resultState();
+    const { container } = draw(CHAT(plan), { chat: chatOf(state), plan, scan: READY });
+    expect(container.querySelector("section.panel")?.getAttribute("aria-label")).toBe(CHECKUP.eyebrow);
+    expect(container.querySelector("section.pane-chat")?.getAttribute("aria-label")).toBe("Ask Talos");
+    const names = [...container.querySelectorAll("[role='region'], section[aria-label]")].map((el) => el.getAttribute("aria-label"));
+    expect(names.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(names).size).toBe(names.length);
   });
+
+  it("once the check landed the panel draws the result beside the chat, and the chat's Show me in the list flashes the panel row", () => {
+    const { state, plan } = resultState();
+    const { container } = draw(CHAT(plan), { chat: chatOf(state), plan, scan: READY });
+    expect(container.querySelector(".panel")?.getAttribute("data-view")).toBe("result");
+    expect(container.querySelectorAll(".panel .row").length).toBeGreaterThan(0);
+    expect(container.querySelectorAll(".button-primary:not(.quiet)")).toHaveLength(1);
+    expect(container.querySelector(".panel-bar")).toBeNull();
+    Element.prototype.scrollIntoView = vi.fn();
+    fireEvent.click(container.querySelector("button.fake-show") as HTMLButtonElement);
+    expect(container.querySelector(".panel .row[data-rule-id='TL-MAC-001']")?.getAttribute("data-flash")).toBe("true");
+  });
+
+  it("stacked and scrolled past the band, the bar is drawn with the one primary and the foot's goes quiet; the chevron scrolls the band back", () => {
+    stacked = true;
+    const { state, plan } = resultState();
+    const { container } = draw(CHAT(plan), { chat: chatOf(state), plan, scan: READY });
+    const observer = FakeObserver.last;
+    expect(observer).not.toBeNull();
+    expect(observer?.observed[0]?.classList.contains("panel-head")).toBe(true);
+    expect(container.querySelector(".panel-bar")).toBeNull();
+    act(() => observer?.fire(false));
+    const bar = container.querySelector(".pane-chat > .panel-bar");
+    expect(bar).not.toBeNull();
+    expect(bar?.querySelector(".panel-bar-text small")?.textContent).toContain(CHECKUP.bar.ticked.replace("{n}", String(container.querySelectorAll(".panel .cb:checked").length)));
+    expect(container.querySelectorAll(".button-primary:not(.quiet)")).toHaveLength(1);
+    expect(container.querySelector(".panel-bar .button-primary:not(.quiet)")).not.toBeNull();
+    expect(container.querySelector(".panel-foot .button-primary.quiet")).not.toBeNull();
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    fireEvent.click(bar?.querySelector("button[title='Show the list']") as HTMLButtonElement);
+    expect(scroll).toHaveBeenCalledTimes(1);
+    act(() => observer?.fire(true));
+    expect(container.querySelector(".panel-bar")).toBeNull();
+    expect(container.querySelector(".panel-foot .button-primary.quiet")).toBeNull();
+  });
+
+  it("wide, the band scrolling out never folds", () => {
+    const { state, plan } = resultState();
+    const { container } = draw(CHAT(plan), { chat: chatOf(state), plan, scan: READY });
+    act(() => FakeObserver.last?.fire(false));
+    expect(container.querySelector(".panel-bar")).toBeNull();
+  });
+
 });

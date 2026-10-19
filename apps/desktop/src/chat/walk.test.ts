@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { RuleId } from "@talos/core";
+import type { GuidedStep, RuleId } from "@talos/core";
+import { convertedShowStep } from "@talos/core";
 import { ACTIVITY, RECIPE } from "../guided/copy";
-import { openWalkRow, syncWalk, visibleWalkRows, walkChecklist } from "./walk";
+import { inWalk, nextWalkStep, openWalkRow, syncWalk, visibleWalkRows, walkChecklist } from "./walk";
 import { AT, openedAction, planFor, run, stepById } from "./testing";
 import { seedForStep } from "./cards";
 import { reduce } from "./reduce";
@@ -73,7 +74,7 @@ describe("the walk checklist after a recipe", () => {
     if (batch.kind !== "batch") throw new Error("no batch");
     const document = { version: 1 as const, reportId: PLAN_L.reportId, source: "app" as const, run: batch.ruleIds, later: [{ ruleId: "TL-MAC-022" as RuleId, reason: "needs_choice" as const }], locked: [] };
     const opened = run([openedAction(PLAN_L)]);
-    const landed = reduce(opened, { type: "card_appended", at: AT, seed: { ...seedForStep(batch), recipe: { document, ticked: batch.ruleIds } } });
+    const landed = reduce(opened, { type: "card_appended", at: AT, seed: { ...seedForStep(batch), recipe: { document, ticked: batch.ruleIds, tickedLater: [] } } });
     const synced = syncWalk(checklist, landed.messages);
     expect(synced.rows.filter((r) => r.stepId === "batch").every((r) => r.folded === true && r.icon === "running")).toBe(true);
     expect(synced.rows.find((r) => r.ruleId === "TL-MAC-022")).toMatchObject({ icon: "pending", folded: true });
@@ -87,5 +88,50 @@ describe("the walk checklist after a recipe", () => {
     const working = syncWalk(checklist, started.messages);
     expect(working.rows.some((r) => r.folded === true)).toBe(false);
     expect(visibleWalkRows(working).rows.filter((r) => r.stepId === "batch")).toHaveLength(batch.ruleIds.length);
+  });
+});
+
+/* WALK region (DESIGN-HOME-V2 section 2, stage 3): the panel's walk over the ticked noted rows. */
+describe("the panel's walk", () => {
+  const PLAN_L = planFor(true);
+  const steps = PLAN_L.steps.filter((s) => s.kind !== "paywall");
+  const ruleOf = (s: GuidedStep) => (s.kind === "fix" || s.kind === "show" ? s.ruleId : null);
+  const never = () => false;
+  const noted = steps.filter((s) => s.kind === "fix" || s.kind === "show").map((s) => s.ruleId);
+
+  it("with no filter every step is inside; with one, only a step whose rules are all ticked, never the permission step or the batch's remainder", () => {
+    const batch = stepById(PLAN_L, "batch");
+    expect(steps.every((s) => inWalk(s, null, never))).toBe(true);
+    expect(inWalk(batch, noted, never)).toBe(false);
+    expect(inWalk(stepById(PLAN_L, "show:TL-MAC-001"), noted, never)).toBe(true);
+    expect(inWalk(stepById(PLAN_L, "show:TL-MAC-001"), noted.filter((id) => id !== "TL-MAC-001"), never)).toBe(false);
+    const permission = steps.find((s) => s.kind === "permission");
+    if (permission !== undefined) expect(inWalk(permission, noted, never)).toBe(false);
+    expect(inWalk(batch, [], (s) => s.id === "batch")).toBe(true);
+  });
+
+  it("runs the noted rows in plan order from the cursor, skips an unticked row, and ends with null once nothing is left inside the filter", () => {
+    const order = steps.filter((s) => noted.includes(ruleOf(s) as never)).map((s) => s.id);
+    const first = nextWalkStep(PLAN_L.steps, steps, noted, "batch", never);
+    expect(first?.id).toBe(order[0]);
+    const second = nextWalkStep(PLAN_L.steps, steps, noted, first!.id, never);
+    expect(second?.id).toBe(order[1]);
+    // The second row unticked: the walk goes from the first straight to the third.
+    const skipped = noted.filter((id) => id !== ruleOf(second!));
+    expect(nextWalkStep(PLAN_L.steps, steps, skipped, first!.id, never)?.id).toBe(order[2]);
+    // A deferred step leaves undone, so the walk never offers it again; the last one wraps to nothing.
+    const left = steps.filter((s) => s.id !== order[0] && s.id !== order[1] && s.id !== order[2]);
+    expect(nextWalkStep(PLAN_L.steps, left, noted, order[2]!, never)?.id).toBe(order[3]);
+    expect(nextWalkStep(PLAN_L.steps, left.filter((s) => s.id !== order[3]), noted, order[3]!, never)).toBeNull();
+    expect(nextWalkStep(PLAN_L.steps, steps, [], "batch", never)).toBeNull();
+  });
+
+  it("a batch row that did not change and was routed to its pane is offered first, inside any filter, even an empty one", () => {
+    const routed = (s: GuidedStep) => s.kind === "show" && s.ruleId === "TL-MAC-003";
+    const show = convertedShowStep("TL-MAC-003")!;
+    const withRouted = [...steps, show];
+    expect(nextWalkStep([...PLAN_L.steps, show], withRouted, [], "batch", routed)?.id).toBe("show:TL-MAC-003");
+    expect(nextWalkStep([...PLAN_L.steps, show], withRouted, noted, "batch", routed)?.id).toBe("show:TL-MAC-003");
+    expect(nextWalkStep([...PLAN_L.steps, show], withRouted, null, "batch", routed)?.id).toBe("show:TL-MAC-003");
   });
 });

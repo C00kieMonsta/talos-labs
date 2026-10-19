@@ -7,11 +7,11 @@ type Notice = Extract<ChatMessage, { kind: "notice" }>;
 export function ChatNotice({ message, onChip, onNavigate }: { message: Notice; onChip(id: ChipId): void; onNavigate(route: Route): void }) {
   const { wayOut } = message;
   return (
-    <div className="chat-notice-block">
+    <div className="msg-body chat-notice-block">
       <p className="chat-notice">{message.text}</p>
       {wayOut?.kind === "chip" && (
-        <div className="chat-chips chat-chips-inline">
-          <button type="button" className="chat-chip" onClick={() => onChip(wayOut.action)}>
+        <div className="chips chat-chips-inline">
+          <button type="button" className="chip chat-chip" onClick={() => onChip(wayOut.action)}>
             {wayOut.label}
           </button>
         </div>

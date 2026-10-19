@@ -77,6 +77,12 @@ pnpm exec tsx scripts/keygen/keygen.ts verify <key>
 
 The private key never enters the repo. Keep it on one machine with an offline backup. If it is lost, every key issued so far still works, but no new keys can be issued for the shipped public key; the next build would have to ship a new public key and existing buyers would need re-issued keys.
 
+## Issuing
+
+Keys are issued by the aboxho shop and admin (`aboxho:docs/taloslabs-licences-plan.md`): a purchase on taloslabs.si (Creem, the merchant of record) posts a webhook to `api.antoine.md`, which signs a key with the same private key, stores the licence under the owner's account and emails the key from `licences@taloslabs.si`; the admin panel's Licences app issues, records, looks up, resends and revokes by hand. The CLI below stays for offline use; a key it issues is recorded in the admin with "Record this key" so it is listed with the others. The private key is the same `~/.talos/signing.key`, also held in SSM for the API; the offline copy stays the backup.
+
+Both repos pin the format with one shared test vector: `apps/desktop/src/license/vector.ts` here (the fixture public key and the expected key) and `licence.vector.ts` in the shop. A change to the canonical JSON, the prefix, the base64url alphabet or the payload fields fails one of the two tests.
+
 ## Public key
 
 Paste the hex printed by `keypair` into `apps/desktop/src/license/public-key.ts` as `LICENSE_PUBLIC_KEY_HEX`. The adapter wraps `@noble/ed25519` around it with a synchronous SHA-512 from `@noble/hashes`. Tests generate a throwaway pair in-process and assert it differs from `LICENSE_PUBLIC_KEY_HEX`, so a test key cannot ship by accident.
@@ -85,7 +91,7 @@ The shipped placeholder is 64 zeros. That is a small-order Ed25519 point, for wh
 
 ## Revocation
 
-`apps/desktop/src/license/revoked.ts` holds a set of `lid` strings. Add the `lid` of a leaked or refunded key. It takes effect in the next build. There is no online check, so a revoked key keeps working in builds released before the revocation.
+`apps/desktop/src/license/revoked.ts` holds a set of `lid` strings. The admin's Licences > Revoked page writes the file's text ("Copy revoked.ts"); paste it over the file before each release build, as the release checklist in SIGNING.md says. A refund in the shop revokes its licence there. It takes effect in the next build. There is no online check, so a revoked key keeps working in builds released before the revocation.
 
 ## What offline validation can and cannot do
 

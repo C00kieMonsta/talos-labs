@@ -46,11 +46,16 @@ describe("reopen launch check-up", () => {
     const { default: App } = await import("../App");
     render(createElement(App));
     await waitFor(() => expect(adapters.systemState.collect).toHaveBeenCalledTimes(1));
-    // P0: the chat is the home; the opening's live card for the firewall carries the fix's primary.
-    const livePrimary = () => document.querySelector('.chat-card[data-live="true"] .button-primary') as HTMLButtonElement | null;
-    await waitFor(() => expect(livePrimary()).toBeTruthy(), { timeout: 8000 });
-    fireEvent.click(livePrimary() as HTMLButtonElement);
-    await waitFor(() => expect(adapters.fixes.apply).toHaveBeenCalledTimes(1));
+    // P0: the chat is the home. The result card sits on the panel; the firewall's fix card is reached through the typed list (the chip is typed-only, DESIGN-HOME-V2 section 3).
+    await waitFor(() => expect(document.querySelector(".chat-composer textarea")).toBeTruthy(), { timeout: 8000 });
+    const field = document.querySelector(".chat-composer textarea") as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: "Show me the list" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(screen.getByRole("button", { name: /The firewall is off/ })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: /The firewall is off/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Turn it on" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Turn it on" }));
+    await waitFor(() => expect(adapters.fixes.apply).toHaveBeenCalledTimes(1), { timeout: 5000 });
     await act(async () => undefined);
     // The card draws the fix rows now; the running row's word says macOS is asking.
     const passwordRow = () => document.querySelector(".chat-card .chat-activity-row[data-state='running'] .activity-word")?.textContent;

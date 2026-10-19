@@ -6,7 +6,7 @@ import type { ActivityEvent } from "@talos/core";
 import { DEV_MACHINE } from "@talos/core";
 import { AppContext } from "../app/context";
 import { fakeAdapters, fakeBatchPlan, fakeContextValue } from "../app/testing";
-import { ACTIVITY, BATCH, CHAT, EXPLAIN, FIX, PAYWALL, PERMISSION, QUESTION, RECIPE, SHOW } from "../guided/copy";
+import { ACTIVITY, BATCH, CHAT, EXPLAIN, FISHY, FIX, PERMISSION, QUESTION, RECIPE, SHOW, WATCH } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
 import type { BriefState, FixingState } from "../scan/machine";
 import { EMPTY_BRIEF } from "../scan/machine";
@@ -15,12 +15,12 @@ import { chatActivityRow } from "./ChatActivity";
 import type { ChatHandlers } from "./handlers";
 import type { ChatMessage } from "./state";
 import { ACT_ITEM, AT, REPORT, planFor, stepById } from "./testing";
-import { lockCard, seedForStep, watchCard, writeUpCard } from "./cards";
+import { seedForStep, watchCard, writeUpCard } from "./cards";
 
 afterEach(cleanup);
 
 type Card = Extract<ChatMessage, { kind: "card" }>;
-const HANDLERS: ChatHandlers = { send: vi.fn(), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn(), toggleRecipe: vi.fn() };
+const HANDLERS: ChatHandlers = { send: vi.fn(), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn(), toggleRecipe: vi.fn(), toggleLater: vi.fn(), leaveAloneRow: vi.fn(), unlockToggle: vi.fn(), scrollToRow: vi.fn(), permission: vi.fn(), reopen: vi.fn() };
 const PLAN = planFor(true);
 
 function mount(message: Card, options: { fixing?: FixingState | null; licensed?: boolean; aiEnabled?: boolean; extra?: readonly ActivityEvent[]; brief?: BriefState } = {}) {
@@ -36,7 +36,7 @@ function mount(message: Card, options: { fixing?: FixingState | null; licensed?:
 }
 
 function card(seed = seedForStep(stepById(PLAN, "batch")), live = true): Card {
-  return { id: "c1", kind: "card", at: AT, cardId: "c1", card: seed.card, step: seed.step, item: seed.item, noticedAt: null, recipe: seed.recipe ?? null, state: "idle", live, outcome: null, result: null, rows: [], failure: null, writeUpText: null, copiedAt: null, savedAt: null };
+  return { id: "c1", kind: "card", at: AT, cardId: "c1", card: seed.card, step: seed.step, item: seed.item, noticedAt: null, slot: "log", recipe: seed.recipe ?? null, state: "idle", live, outcome: null, result: null, rows: [], failure: null, writeUpText: null, copiedAt: null, savedAt: null };
 }
 
 const batchFixing = (phase: FixingState["phase"]): FixingState => ({ kind: "batch", plan: fakeBatchPlan(), phase, step: 0, of: 0, item: null, error: null, outcome: null, byRule: {} });
@@ -49,7 +49,8 @@ describe("ChatCard", () => {
     expect(container.querySelector(".guided-explain summary")?.textContent).toBe(EXPLAIN.open);
     expect(container.querySelector(".chat-card")?.getAttribute("data-kind")).toBe("batch");
     expect(container.querySelector(".chat-card-high, .chat-card-critical")).not.toBeNull();
-    expect(container.querySelector("h2.chat-headline")?.getAttribute("tabindex")).toBe("-1");
+    expect(container.querySelector("h3.chat-headline")?.getAttribute("tabindex")).toBe("-1");
+    expect(container.querySelector(".chat-card")?.getAttribute("data-cue")).toMatch(/^(critical|high)$/);
     cleanup();
     const medium = mount(card(seedForStep(stepById(PLAN, "show:TL-MAC-026"))));
     expect(medium.container.querySelector(".chat-card-high, .chat-card-critical")).toBeNull();
@@ -103,19 +104,14 @@ describe("ChatCard", () => {
     const permission = mount(card(seedForStep(stepById(PLAN, "permission:full_disk_access"))));
     expect(permission.container.querySelector(".button-primary")?.textContent).toBe(PERMISSION.button);
     expect(permission.container.querySelector(".guided-explain")).toBeNull();
-    cleanup();
-    const lock = mount(card(lockCard(["TL-MAC-003", "TL-MAC-011"])), { licensed: false });
-    expect(lock.container.querySelector(".button-primary")?.textContent).toBe(PAYWALL.buy);
-    expect(lock.container.querySelector(".licence-field")).not.toBeNull();
-    expect(lock.container.querySelector(".guided-link")?.textContent).toBe(PAYWALL.notNow);
-    expect(lock.container.querySelectorAll(".button-primary")).toHaveLength(1);
   });
 
   it("the watch card leads with the alert icon and the chat's own rows draw with their state word", () => {
     const seed = { ...watchCard(ACT_ITEM), noticedAt: ACT_ITEM.changedAt };
     const message: Card = { ...card(seed), noticedAt: ACT_ITEM.changedAt };
     const { container } = mount(message);
-    expect(container.querySelector(".chat-card-urgent-icon")).not.toBeNull();
+    expect(container.querySelector("h3.chat-headline .icon")).not.toBeNull();
+    expect(container.querySelector(".chat-card")?.getAttribute("data-cue")).toBe("critical");
     expect(container.querySelector(".chat-headline")?.textContent).toContain("Act now:");
     cleanup();
     const watching: Card = { ...card(seedForStep(stepById(PLAN, "show:TL-MAC-001"))), state: "working", live: false, result: "I've opened the right page." };
@@ -228,7 +224,7 @@ describe("ChatCard: the recipe", () => {
   const ids = batch.kind === "batch" ? batch.ruleIds : [];
   const recipe = (ticked: readonly string[], later: { ruleId: "TL-MAC-022" | "TL-MAC-001"; reason: "needs_choice" | "settings_link" }[] = [{ ruleId: "TL-MAC-022", reason: "needs_choice" }]) => {
     const step = batch.kind === "batch" ? { ...batch, ruleIds: batch.ruleIds.filter((id) => ticked.includes(id)) } : batch;
-    return card({ ...seedForStep(step), card: { kind: "batch", ruleId: null, ruleIds: ids, severity: "high" }, recipe: { document: { version: 1, reportId: "r", source: "app", run: ticked as never, later, locked: [] }, ticked: ticked as never } });
+    return card({ ...seedForStep(step), card: { kind: "batch", ruleId: null, ruleIds: ids, severity: "high" }, recipe: { document: { version: 1, reportId: "r", source: "app", run: ticked as never, later, locked: [] }, ticked: ticked as never, tickedLater: [] } });
   };
 
   it("idle: the authored headline, one checkbox per row with the model's ticks, the password line under the rows, the 022 row under then, one primary, one link, the foot last; a tap reaches toggleRecipe", () => {
@@ -279,5 +275,44 @@ describe("ChatCard: the recipe", () => {
     expect(resolved.container.querySelectorAll("input[type=checkbox]")).toHaveLength(0);
     expect(resolved.container.querySelectorAll(":scope > div > ul.guided-list .guided-row, .guided-row")).toHaveLength(ids.length);
     expect(resolved.container.querySelector(".chat-recipe-rest")).toBeNull();
+  });
+});
+
+/* CHAT LINES region (DESIGN-HOME-V2 section 3): the link form while the panel lists the step, and the look card from a notification tap. */
+describe("ChatCard: the link form and the look card", () => {
+  it("a step card the panel lists draws the headline, the body and Show me in the list, no primary, no link, no disclosure", () => {
+    const seed = seedForStep(stepById(PLAN, "show:TL-MAC-001"));
+    const message: Card = { ...card(seed, false) };
+    const { container } = render(createElement(AppContext.Provider, { value: fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false }, scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF } }) }, createElement(ChatCard, { message, handlers: HANDLERS, extraRows: [], panelRows: ["TL-MAC-001", "TL-MAC-002"] })));
+    const root = container.querySelector(".chat-card") as HTMLElement;
+    expect(root.getAttribute("data-listed")).toBe("true");
+    expect(root.getAttribute("data-cue")).toBe("critical");
+    expect(root.querySelector("h3.chat-headline")?.textContent).toBe(guidedFor("TL-MAC-001").headline);
+    expect(root.querySelectorAll(".button-primary, .guided-explain, .passphrase-form")).toHaveLength(0);
+    const links = root.querySelectorAll(".guided-link");
+    expect(links).toHaveLength(1);
+    expect(links[0]?.textContent).toBe(CHAT.showInList);
+    (links[0] as HTMLButtonElement).click();
+    expect(HANDLERS.scrollToRow).toHaveBeenCalledWith("TL-MAC-001");
+    cleanup();
+    // A live card, or one for a rule the panel does not list, keeps its primary.
+    expect(mount({ ...message, live: true }).container.querySelectorAll(".button-primary")).toHaveLength(1);
+  });
+
+  it("the look card reads the item's headline, the why line, Show me and I know, leave it, with the high cue; the act card keeps the act-now form", () => {
+    const look: Card = { ...card({ ...watchCard({ ...ACT_ITEM, severity: "high" }), noticedAt: ACT_ITEM.changedAt, rating: "look" }), noticedAt: ACT_ITEM.changedAt, rating: "look" };
+    const { container } = mount(look);
+    expect(container.querySelector(".chat-headline")?.textContent).toBe(FISHY.noticed.headline[ACT_ITEM.kind]);
+    expect(container.querySelector(".chat-card-body")?.textContent).toBe(WATCH.why[ACT_ITEM.kind]);
+    expect(container.querySelector(".button-primary")?.textContent).toBe(WATCH.showMe);
+    expect(container.querySelector(".guided-link")?.textContent).toBe(CHAT.lookLink);
+    expect(container.querySelector(".chat-card")?.getAttribute("data-cue")).toBe("high");
+    expect(container.querySelector(".card-actions")?.children).toHaveLength(2);
+    cleanup();
+    const act: Card = { ...card({ ...watchCard(ACT_ITEM), noticedAt: ACT_ITEM.changedAt }), noticedAt: ACT_ITEM.changedAt };
+    const a = mount(act);
+    expect(a.container.querySelector(".chat-headline")?.textContent).toContain("Act now:");
+    expect(a.container.querySelector(".button-primary")?.textContent).toBe(WATCH.seeWhatToDo);
+    expect(a.container.querySelector(".guided-link")?.textContent).toBe(FISHY.noticed.link);
   });
 });

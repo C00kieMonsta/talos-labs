@@ -1,6 +1,6 @@
 import type { Allowed, ChatCard, ChatCardKind, ChatIntent, GuidedPlan, GuidedStep, RecipeDocument, RuleId, Severity, WatchItem } from "@talos/core";
 import { buildRecipe, intentToCard, stillAllowed } from "@talos/core";
-import { ACCEPT, ACTIVITY, BATCH, CHAT, END, FISHY, FIX, PAYWALL, PERMISSION, QUESTION, RECIPE, SHOW, WATCH } from "../guided/copy";
+import { ACCEPT, ACTIVITY, BATCH, CHAT, END, FISHY, FIX, PERMISSION, QUESTION, RECIPE, RESULT, SHOW, WATCH } from "../guided/copy";
 import { guidedFor, ruleIdsOf, severityFor } from "../guided/plan";
 import type { CardSeed } from "./state";
 
@@ -85,7 +85,7 @@ export function recipeSeed(document: RecipeDocument, plan: GuidedPlan, rows: rea
   const step = narrowedBatch(plan, document.run);
   if (document.run.length === 0 || step === null) return null;
   const card: ChatCard = { kind: "batch", ruleId: null, ruleIds: rows, severity: severityOf(rows) };
-  return { card, step, item: null, recipe: { document, ticked: document.run } };
+  return { card, step, item: null, recipe: { document, ticked: document.run, tickedLater: [] } };
 }
 
 /** The write-up card; the controller fills the seed's text. */
@@ -129,11 +129,16 @@ export function cardHeadline(seed: CardSeed): string {
     case "change_ai":
       return CHAT.changeAiHeadline;
     case "watch":
-      return item === null ? CHAT.watchHeadline : CHAT.actHeadline.replace("{headline}", lowerFirst(FISHY.noticed.headline[item.kind]));
+      // CHAT LINES region: the look card reads the item's own headline; the act card keeps the act-now prefix.
+      if (item === null) return CHAT.watchHeadline;
+      return seed.rating === "look" ? FISHY.noticed.headline[item.kind] : CHAT.actHeadline.replace("{headline}", lowerFirst(FISHY.noticed.headline[item.kind]));
     case "question":
       return QUESTION.ask;
     case "write_up":
       return ACTIVITY.chips.writeUp;
+    case "result":
+      // The panel draws the result card with the grade; the log never draws it, so the count line is enough here.
+      return card.ruleIds.length === 1 ? RESULT.titleOne.replace(" Your Mac: {grade}.", "") : RESULT.titleUnscored.replace("{n}", String(card.ruleIds.length));
     case "accept":
     case "snooze":
     case "details":
@@ -176,8 +181,6 @@ export interface CardContent {
   readonly keyPath: string | null;
   /** 022: the shared folder's name from the step's own path. */
   readonly folder: string | null;
-  /** The lock card's licence field sits between the primary and the link. */
-  readonly licence: boolean;
   readonly urgent: boolean;
 }
 
@@ -186,7 +189,7 @@ function folderName(path: string): string {
   return parts[parts.length - 1] ?? path;
 }
 
-const EMPTY: Omit<CardContent, "headline"> = { body: null, meta: null, list: [], checklist: [], later: [], foot: null, primary: null, link: null, explainRuleId: null, passphrase: false, keyPath: null, folder: null, licence: false, urgent: false };
+const EMPTY: Omit<CardContent, "headline"> = { body: null, meta: null, list: [], checklist: [], later: [], foot: null, primary: null, link: null, explainRuleId: null, passphrase: false, keyPath: null, folder: null, urgent: false };
 
 /** The recipe's later rows a person acts on one card at a time: a choice or a passphrase, one headline per rule. */
 function recipeLater(document: RecipeDocument): string[] {
@@ -245,14 +248,17 @@ export function cardContent(seed: CardSeed, facts: CardFacts): CardContent {
     }
     case "permission":
       return { ...EMPTY, headline, body: PERMISSION.body, primary: PERMISSION.button, link: PERMISSION.notNow };
+    // The lock kind stays one version and draws nothing: the result rows carry the lock (DESIGN-SIMPLE section 7).
     case "lock":
-      return { ...EMPTY, headline, body: PAYWALL.body, list: card.ruleIds.map((id) => guidedFor(id).headline), primary: PAYWALL.buy, link: PAYWALL.notNow, licence: true };
+      return { ...EMPTY, headline };
     case "rescan":
       return { ...EMPTY, headline, primary: FIX.checkAgain };
     case "change_ai":
       return { ...EMPTY, headline, primary: CHAT.changeAiPrimary };
     case "watch":
       if (item === null) return { ...EMPTY, headline, body: CHAT.watchBody, primary: WATCH.checkNow };
+      // CHAT LINES region (DESIGN-HOME-V2 section 3): the look card's why line, Show me and I know, leave it; the high cue, never urgent.
+      if (seed.rating === "look") return { ...EMPTY, headline, body: WATCH.why[item.kind], primary: WATCH.showMe, link: CHAT.lookLink };
       return {
         ...EMPTY,
         headline,
@@ -274,5 +280,11 @@ export function cardContent(seed: CardSeed, facts: CardFacts): CardContent {
       return { ...EMPTY, headline, body: ACTIVITY.writeUp.lead, primary: ACTIVITY.writeUp.copy };
     case "explain":
       return { ...EMPTY, headline, body: why, primary: null, explainRuleId: card.ruleId };
+    case "result": {
+      // CHECKUP region: the panel draws the rows itself (checkup/rows.ts); this is the log's fallback, never drawn there.
+      const ticked = seed.recipe?.ticked ?? [];
+      const later = seed.recipe?.tickedLater ?? [];
+      return { ...EMPTY, headline, primary: ticked.length > 0 ? BATCH.button : later.length > 0 ? SHOW.button : null, link: END.details };
+    }
   }
 }

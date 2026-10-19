@@ -128,6 +128,9 @@ Derived backgrounds: `canvas-darkest` and `canvas-lightest` are the canvas gradi
 | --fg #2c211c | --horizon-front #e2cdbf | 10.23:1 | 4.5:1 | pass |
 | --accent #87402d | --horizon-1 #ebdfd4 | 5.73:1 | 4.5:1 | pass |
 | --accent #87402d | --horizon-front #e2cdbf | 4.90:1 | 4.5:1 | pass |
+| --fg #2c211c | --gradient-band-end #edd5c4 | 11.12:1 | 4.5:1 | pass |
+| --fg-secondary #6f5b52 | --gradient-band-end #edd5c4 | 4.53:1 | 4.5:1 | pass |
+| --sev-critical-fg #9b403b | --gradient-band-end #edd5c4 | 4.68:1 | 4.5:1 | pass |
 
 ## Dark
 
@@ -253,3 +256,6 @@ Derived backgrounds: `canvas-darkest` and `canvas-lightest` are the canvas gradi
 | --fg #f6ede6 | --horizon-front #352a25 | 12.04:1 | 4.5:1 | pass |
 | --accent #e6b49d | --horizon-1 #2f2521 | 8.09:1 | 4.5:1 | pass |
 | --accent #e6b49d | --horizon-front #352a25 | 7.54:1 | 4.5:1 | pass |
+| --fg #f6ede6 | --gradient-band-end #553d33 | 8.65:1 | 4.5:1 | pass |
+| --fg-secondary #c8b8ad | --gradient-band-end #553d33 | 5.19:1 | 4.5:1 | pass |
+| --sev-critical-fg #f1aaa4 | --gradient-band-end #553d33 | 5.25:1 | 4.5:1 | pass |

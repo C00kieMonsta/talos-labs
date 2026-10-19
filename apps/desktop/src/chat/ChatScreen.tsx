@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import type { RuleId } from "@talos/core";
 import { useApp } from "../app/context";
-import { useGuidedHero } from "../guided/GuidedShell";
 import { CHAT } from "../guided/copy";
-import type { ChatBridge } from "../guided/state";
+import type { ChatBridge, GuidedPhase } from "../guided/state";
 import { ChatFoot } from "./ChatFoot";
+import { ChatMark } from "./ChatMark";
 import { ChatStatus } from "./ChatStatus";
 import { ChatStreamContext } from "./ChatStreamContext";
 import { ChatTranscript } from "./ChatTranscript";
@@ -12,27 +13,36 @@ import { useStickToBottom } from "./scroll";
 import { useWatchController } from "../watch/watch-controller";
 import type { ChatMessage, ChipId } from "./state";
 import { useChat } from "./useChat";
+import type { UseChat } from "./useChat";
 
 /** The newest headline the person can be sent to: the live card first, else the newest card or app headline. */
 export function newestHeadlineId(messages: readonly ChatMessage[], live: string | null): string | null {
-  if (live !== null) return live;
+  // CHECKUP region: a panel card's headline is the check-up panel's, so the log never sends focus to it.
+  const inLog = (m: ChatMessage) => !(m.kind === "card" && m.slot === "panel");
+  if (live !== null && messages.some((m) => m.id === live && inLog(m))) return live;
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const m = messages[i];
-    if (m?.kind === "card" || (m?.kind === "app" && m.headline !== null)) return m.id;
+    if (m === undefined || !inLog(m)) continue;
+    if (m.kind === "card" || (m.kind === "app" && m.headline !== null)) return m.id;
   }
   return null;
 }
 
-/** The chat route in the guided shell: the breathing spiral while a turn runs, the transcript, the foot, the one status element; the sidebar's Check-up row is the way to the walk. */
-export function ChatScreen({ bridge }: { bridge: ChatBridge }) {
+export interface ChatScreenProps {
+  /** The hook's value, called once by the home and shared with the check-up panel. */
+  readonly chat: UseChat;
+  /** "Show me in the list" on a chat card: the home scrolls the panel row into view and flashes it. */
+  readonly onScrollToRow?: (ruleId: RuleId) => void;
+}
+
+/** The home's chat pane (DESIGN-HOME-V2 section 3): the head with the mark, the transcript, the foot, the one status element. */
+export function ChatScreen({ chat, onScrollToRow }: ChatScreenProps) {
   const { settings, router } = useApp();
-  const chat = useChat(bridge);
   // A round's grey reason lines draw only when the watch has a judge: the provider it asked, else the one it reported (DESIGN-AGENT 2b).
   const watchState = useWatchController().state;
   const provider = watchState?.ai.provider ?? watchState?.judge?.provider ?? null;
   const modelLines = provider !== null;
   const { state, controller } = chat;
-  useGuidedHero(true, false, chat.busy);
   const logRef = useRef<HTMLDivElement | null>(null);
   const { pill, scrollToBottom } = useStickToBottom(logRef, state.messages.length, chat.forced, { reducedMotion: chat.reducedMotion, streaming: state.stream.kind === "streaming" });
   const headlines = useRef(new Map<string, HTMLHeadingElement>());
@@ -127,15 +137,20 @@ export function ChatScreen({ bridge }: { bridge: ChatBridge }) {
         focusWanted.current = "field";
         controller.stop();
       },
+      ...(onScrollToRow === undefined ? {} : { scrollToRow: onScrollToRow }),
     }),
-    [controller],
+    [controller, onScrollToRow],
   );
   return (
     <ChatStreamContext.Provider value={chat.busy}>
       <div className="guided-chat">
-        <h1 className="visually-hidden" tabIndex={-1} ref={title}>
-          {CHAT.chat}
-        </h1>
+        <h2 className="visually-hidden" tabIndex={-1} ref={title}>
+          {CHAT.askTalos}
+        </h2>
+        <div className="chat-head" aria-hidden="true">
+          <ChatMark size={16} />
+          {CHAT.askTalos}
+        </div>
         <ChatTranscript messages={state.messages} handlers={handlers} extras={chat.extras} logRef={logRef} headlineRef={headlineRef} restored={chat.restored} modelLines={modelLines} />
         <ChatFoot
           chips={chat.chips}
@@ -155,9 +170,16 @@ export function ChatScreen({ bridge }: { bridge: ChatBridge }) {
           fieldRef={(el) => {
             field.current = el;
           }}
+          noAi={chat.noAi}
         />
       </div>
       <ChatStatus text={state.announce.text} seq={state.announce.seq} />
     </ChatStreamContext.Provider>
   );
+}
+
+/** The home's chat until the layout stage calls useChat itself: the hook over the bridge and the phase, then the pane. */
+export function HomeChat({ bridge, phase, onScrollToRow }: { bridge: ChatBridge; phase: GuidedPhase; onScrollToRow?: (ruleId: RuleId) => void }) {
+  const chat = useChat(bridge, phase.kind);
+  return <ChatScreen chat={chat} onScrollToRow={onScrollToRow} />;
 }

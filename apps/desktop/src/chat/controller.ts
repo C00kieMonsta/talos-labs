@@ -1,23 +1,25 @@
 import type { Dispatch } from "react";
 import type { Allowed, ChatCall, ChatCardKind, ChatEventInput, ChatInput, ChatIntent, ChatOutcome, ChatResult, ExplainerContext, ExplainerPort, GuidedStep, IntentKind, InvestigateAck, RemindWhen, RuleId, ScanReport, SignalId, WatchState, WriteUpStrings } from "@talos/core";
-import { CHAT_LIMITS, askWhyQuestion, buildRecipe, buildWriteUp, cardsFromRelated, clampChatHistory, clampChatQuestion, historyFor, lockedFor, nextAction, stillAllowed, toAllowedInput, whatIfFor } from "@talos/core";
+import { CHAT_LIMITS, askWhyQuestion, buildRecipe, buildWriteUp, cardsFromRelated, clampChatHistory, clampChatQuestion, historyFor, lockedFor, stillAllowed, toAllowedInput, whatIfFor } from "@talos/core";
 import { GRADE_LABELS, formatTime } from "../app/labels";
+import { HOME } from "../app/router";
 import type { Route } from "../app/router";
 import { rulePasses } from "../scan/machine";
 import type { ChatBridge, ChatSettled, DoneRow } from "../guided/state";
-import { ACTIVITY, CHAT, END, JOURNAL, LATER_FLASH, PAYWALL, QUESTION, SHOW, WATCH, WATCH_ON, failureCopy } from "../guided/copy";
+import { ACTIVITY, CHAT, END, FIRST_RUN, JOURNAL, LATER_FLASH, QUESTION, RESULT, SHOW, WATCH, WATCH_ON, failureCopy } from "../guided/copy";
 import { findingFor, guidedFor, paneFor, ruleIdsOf, severityFor } from "../guided/plan";
 import { acceptMatches } from "./accept-grammar";
 import { cardFor, recipeSeed, seedForStep, severityOf, watchCard, writeUpCard } from "./cards";
 import { chipLabel } from "./chips";
-import { grammarMatch } from "./grammar";
+import { PLANLESS_KINDS, grammarMatch } from "./grammar";
 import type { GrammarContext, GrammarMatch } from "./grammar";
 import { hasWords, machineText } from "./guard";
 import type { ChatHandlers } from "./handlers";
 import { readScope } from "../journal/scope";
 import { scopeLines } from "./scope-lines";
-import type { CardFailure, CardSeed, ChatAction, ChatMessage, ChatState, ChipId, RoundRefusal } from "./state";
-import { walkChecklist } from "./walk";
+import type { CardFailure, CardSeed, ChatAction, ChatMessage, ChatState, ChipId, RecipeCardState, RoundRefusal } from "./state";
+import { nextWalkStep, walkChecklist } from "./walk";
+import { laterRowIds, orderRows, plainFixIds } from "../checkup/rows";
 
 type Card = Extract<ChatMessage, { kind: "card" }>;
 type Person = Extract<ChatMessage, { kind: "person" }>;
@@ -52,8 +54,11 @@ export interface ControllerDeps {
   checkWatch(cardId: string): void;
   /** The hook schedules the walk's next card after a tick. */
   scheduleWalk(): void;
-  /** The end message asks for the end reading (DESIGN-AI-PRESENCE moment 3); the hook builds the input and useScan decides. */
-  requestEndBrief(fixed: readonly RuleId[], nextRuleId: RuleId | null): void;
+  /* CHAT LINES region (DESIGN-HOME-V2 section 3): the pacer for "What are you reading?" and the AI switch for the refusal line. */
+  /** The area being read and the count of areas done, from the scan pacer. */
+  pacer(): { area: string | null; revealed: number; of: number };
+  /** False when no AI is connected or the switch is off: a free question answers the refusal with the Connect link. */
+  aiUsable(): boolean;
   /** The hook owns the abort controller: a new one per turn, aborted on Stop. */
   abort(): void;
   signal(): AbortSignal;
@@ -74,9 +79,11 @@ export interface ControllerDeps {
   /** The id of a round still on screen and unrated, else null; a second tap scrolls to it and starts nothing. */
   openRound(): string | null;
   scrollToRound(roundId: string): void;
+  /** The panel scrolls the row into view and flashes it (the typed "do it for me", "Show me in the list"). */
+  scrollToRow(ruleId: RuleId): void;
 }
 
-const ALL_CHIPS: readonly ChipId[] = ["do_it_for_me", "what_is_urgent", "what_first", "whats_next", "show_list", "check_again", "leave_alone", "why", "try_again", "send_again", "remind_tomorrow", "remind_sunday", "what_if", "write_up", "look_into", "watch_closer", "what_checked"];
+const ALL_CHIPS: readonly ChipId[] = ["do_it_for_me", "what_is_urgent", "what_first", "whats_next", "show_list", "check_again", "leave_alone", "why", "try_again", "send_again", "remind_tomorrow", "remind_sunday", "what_if", "write_up", "look_into", "watch_closer", "what_checked", "your_week", "what_read", "leaves_mac", "what_reading"];
 
 /** The five app-answer kinds the model may name (DESIGN-AGENT 2b, 2e, 2f, 2g, 2h); they run after the cards land, in the model's order. */
 const PENDING_KINDS: readonly IntentKind[] = ["remind_rule", "what_if", "write_up", "investigate", "close_watch"];
@@ -93,10 +100,11 @@ function cardById(state: ChatState, cardId: string): Card | null {
   return state.messages.find((m): m is Card => m.kind === "card" && m.id === cardId) ?? null;
 }
 
+/** The newest card in the log; the panel's result card names every row, so it is never "the newest card" here (idleResult reads it). */
 function newestCard(state: ChatState, where: (card: Card) => boolean = () => true): Card | null {
   for (let i = state.messages.length - 1; i >= 0; i -= 1) {
     const m = state.messages[i];
-    if (m?.kind === "card" && where(m)) return m;
+    if (m?.kind === "card" && m.card.kind !== "result" && where(m)) return m;
   }
   return null;
 }
@@ -197,7 +205,12 @@ export function createChatController(deps: ControllerDeps): ChatController {
   };
 
   // Check again: the transcript goes with the report, and the resident chat process starts over (ExplainerPort.reset).
+  // CHECKUP region (DESIGN-SIMPLE section 8): checking again is the full version's; the stopped and failed buttons are not this path.
   const rescan = () => {
+    if (!deps.licensed()) {
+      dispatch({ type: "notice_added", at: at(), text: ACTIVITY.refuse.full_version_recheck, wayOut: { kind: "link", label: ACTIVITY.links.settings, route: { name: "settings" } } });
+      return;
+    }
     note("rescanned", []);
     bridge.rescan();
     void deps.explainer().then((port) => port.reset?.()).catch(() => undefined);
@@ -340,16 +353,38 @@ export function createChatController(deps: ControllerDeps): ChatController {
       return;
     }
     // A model recipe walks on after its run like the chip's (the owner's "until it is fully done"): the checklist lands before the card, without the one-at-a-time lead.
-    if (seeds.cards.some((c) => c.recipe !== undefined) && !getState().walking) startWalk(null, [], false);
+    // CHAT LINES region: while the panel's result card is idle the panel is the list, so the recipe card lands as "Show me in the list" and no walk starts.
+    if (seeds.cards.some((c) => c.recipe !== undefined) && !getState().walking && idleResult() === null) startWalk(null, [], false);
     dispatch({ type: "model_ready", at: at(), turnId, result: result.value, cards: seeds.cards, related: seeds.related, lockedMeta: meta });
     for (const intent of seeds.pending) pendingIntent(intent);
   };
 
+  /* WALK region (DESIGN-HOME-V2 section 2, stage 3): while a result card exists the panel is the walk's home and its noted rows are the checklist. */
+  /** The result card on the panel, idle or settled; null before the opening and on the model recipe's own walk. */
+  const resultCard = (): Card | null => [...getState().messages].reverse().find((m): m is Card => m.kind === "card" && m.card.kind === "result") ?? null;
+  /** True while the walk's cards are the panel's: a filter is set, or the result card has run; an idle result card leaves a chip's or model's walk in the log. */
+  const walkOnPanel = (): boolean => {
+    const card = resultCard();
+    return getState().walkFilter !== null || (card !== null && card.state !== "idle");
+  };
+  /** The walk's idle card in the panel slot while the panel is the walk's home; a chip then points at it instead of landing a second card. */
+  const panelWalkCard = (): Card | null => (walkOnPanel() ? newestCard(getState(), (c) => c.slot === "panel" && c.state === "idle") : null);
+  /** A one-line app turn grouped under the previous one, as the ready and diagnosing lines are. */
+  const phaseLine = (text: string) => dispatch({ type: "app_answered", at: at(), answer: { headline: null, body: text, label: "phase", cards: [] } });
+
   /** The walk message with its checklist (2c); `cards` land under it, or none when the caller lands them itself. A recipe card carries its own promise, so the one-at-a-time lead is dropped under it. */
-  const startWalk = (headline: string | null, cards: readonly CardSeed[] = [], lead = cards[0]?.recipe === undefined) => {
+  /** `panel` is true when the caller set the filter in this same tick (the state lags the dispatch), so the cards take the panel slot. */
+  const startWalk = (headline: string | null, cards: readonly CardSeed[] = [], lead = cards[0]?.recipe === undefined, panel = false) => {
     bridge.setWalking(true);
     walkCursor = null;
-    dispatch({ type: "app_answered", at: at(), answer: { headline, body: lead ? ACTIVITY.plan.lead : null, label: "walk", checklist: walkChecklist(undoneSteps()), cards, walking: true } });
+    if (!panel && !walkOnPanel()) {
+      dispatch({ type: "app_answered", at: at(), answer: { headline, body: lead ? ACTIVITY.plan.lead : null, label: "walk", checklist: walkChecklist(undoneSteps()), cards, walking: true } });
+      return;
+    }
+    // No checklist message: the cards take the panel slot, and a filter over every undone step stands in for null so the walk ends through endWalk.
+    if (!panel) dispatch({ type: "walk_filter_set", filter: getState().walkFilter ?? undoneSteps().flatMap(ruleIdsOf) });
+    for (const seed of cards) dispatch({ type: "card_appended", at: at(), seed: { ...seed, slot: "panel" } });
+    if (headline !== null) notice(CHAT.ok);
   };
 
   /** Every idle recipe card and row follows allowed.batch; the hook runs the same pass when the plan or the done list changes. A busy scan empties the list, so it decides nothing. */
@@ -362,38 +397,27 @@ export function createChatController(deps: ControllerDeps): ChatController {
   const answer = (cards: readonly CardSeed[], headline: string | null = null, body: string | null = null, extra: { walking?: boolean; rowsOnly?: boolean } = {}) =>
     dispatch({ type: "app_answered", at: at(), answer: { headline, body, label: "answer", cards, ...extra } });
 
-  const endIfDone = () => {
-    if (!atEnd() || bridge.plan === null) return;
-    // The fresh plan folds in this check-up's snoozes and accepts, as the end screen's does.
+  /** The closing line (DESIGN-HOME-V2 section 2): fixed and still-open counts, the next-time line, no rows; the panel draws the rows. */
+  const close = () => {
+    if (bridge.plan === null) return;
     const plan = bridge.endPlan() ?? bridge.plan;
     const fixed = bridge.fixed.length;
-    const nothingOpen = plan.later.length === 0 && plan.locked.length === 0;
-    const chosen = plan.accepted.length > 0;
-    const allDone = fixed > 0 && nothingOpen;
-    const nothing = fixed === 0 && nothingOpen;
-    const title = allDone ? (chosen ? END.partial : END.allDone) : nothing ? (chosen ? END.nothingLeft : END.nothing) : fixed > 0 ? END.partial : END.nothingToday;
-    const groups = [
-      { label: END.waiting, rows: plan.later.map((id) => ({ key: id, text: guidedFor(id).headline, icon: "pending" as const })) },
-      { label: END.chosen, rows: plan.accepted.map((id) => ({ key: id, text: guidedFor(id).headline, icon: "none" as const })) },
-    ].filter((g) => g.rows.length > 0);
-    dispatch({ type: "end_reached", at: at(), title, body: deps.watchOn() ? WATCH_ON.nextTime : END.nextTime, groups, brief: null });
+    const open = bridge.undone().length + (deps.licensed() ? 0 : plan.locked.length);
+    const title = fixed === 0 && open === 0 ? END.nothing : fixed === 0 ? RESULT.closingNone.replace("{o}", String(open)) : open === 0 ? RESULT.closingAll : RESULT.closing.replace("{f}", String(fixed)).replace("{o}", String(open));
+    dispatch({ type: "end_reached", at: at(), title, body: deps.watchOn() ? WATCH_ON.nextTime : END.nextTime, groups: [], brief: null });
     bridge.setWalking(false);
     dispatch({ type: "walk_ended" });
-    // The close is asked for only with fixes and a closable title; the reading lands under the end message when it comes.
-    if (fixed > 0 && (title === END.allDone || title === END.partial)) {
-      const report = deps.report();
-      const next = report === null ? null : nextAction(plan, report);
-      deps.requestEndBrief(bridge.fixed, next !== null && next.kind !== "unlock" ? next.ruleId : null);
-    }
+  };
+  const endIfDone = () => {
+    if (atEnd()) close();
+  };
+  /** The panel's walk ends when no undone step is left inside the filter; the unticked rows stay undone and count as still open. */
+  const endWalk = () => {
+    if (getState().walkFilter !== null) close();
   };
 
+  // The lock lives on the result rows (DESIGN-SIMPLE section 7); no lock card lands after the free steps settle.
   const afterSettle = () => {
-    const state = getState();
-    const plan = bridge.plan;
-    if (plan !== null && !deps.licensed() && plan.locked.length > 0 && !state.lockShown && !bridge.doneStepIds.includes("paywall")) {
-      const freeLeft = bridge.undone().some((s) => s.kind === "fix" || s.kind === "batch" || s.kind === "show");
-      if (!freeLeft) dispatch({ type: "lock_shown", at: at(), ruleIds: plan.locked });
-    }
     narrowRecipes();
     endIfDone();
   };
@@ -414,7 +438,16 @@ export function createChatController(deps: ControllerDeps): ChatController {
     else if (s.outcome === "did_not_change") note("did_not_change", ruleIds);
     result(cardId, s.outcome, read.line, read.rows, read.failure);
     walkCursor = s.step.id;
-    if (read.failure === null && getState().walking) deps.scheduleWalk();
+    // WALK region: after the result card's batch the walk runs over the ticked noted rows, plus the pane a row that did not change was routed to.
+    const settledCard = cardById(getState(), cardId);
+    const panelBatch = settledCard?.card.kind === "result" && read.failure === null;
+    if (panelBatch) {
+      const later = settledCard?.recipe?.tickedLater ?? [];
+      setWalkFilter(later);
+      if (laterSteps(later).length > 0 || undoneSteps().some(routedFromBatch)) phaseLine(CHAT.lines.done.replace("{n}", String(read.rows.filter((r) => r.ok).length)));
+    }
+    // The state lags the filter dispatch, so the panel's batch schedules the walk itself; the tick reads the filter once it has landed.
+    if (read.failure === null && (panelBatch || getState().walking)) deps.scheduleWalk();
     afterSettle();
   };
 
@@ -641,8 +674,32 @@ export function createChatController(deps: ControllerDeps): ChatController {
       case "snooze":
         snoozeRule(match.ruleId);
         return;
+      case "do_it_for_me":
+        tickAll();
+        return;
+      case "what_read":
+        whatRead();
+        return;
+      case "leaves_mac":
+        leavesMac();
+        return;
+      case "what_reading":
+        whatReading();
+        return;
     }
   };
+
+  /* CHAT LINES region (DESIGN-HOME-V2 section 3): the three fixed answers, zero calls, no plan needed. */
+  const lines = (...texts: string[]) => dispatch({ type: "app_answered", at: at(), answer: { headline: null, body: texts.join("\n"), label: "answer", cards: [] } });
+  const whatRead = () => lines(FIRST_RUN.reads, FIRST_RUN.neverReads);
+  const leavesMac = () => lines(CHAT.leavesMac, FIRST_RUN.neverReads);
+  const whatReading = () => {
+    const p = deps.pacer();
+    const counts = (text: string) => text.replace("{n}", String(p.revealed)).replace("{m}", String(p.of));
+    lines(p.area === null ? counts(CHAT.readingNowNone) : counts(CHAT.readingNow).replace("{area}", p.area));
+  };
+  /** No AI connected: the one refusal line with the Connect link; never a call. */
+  const refuseNoAi = () => notice(CHAT.noAi, { kind: "link", label: CHAT.connectLink, route: { name: "connect", returnTo: HOME } });
 
   /**
    * A typed "later" (zero calls). The rule's step card, idle or still watching (the owner's case), is put off at once as its link would;
@@ -705,7 +762,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
   };
 
   // The reminder targets are the undone, later and just-declined ids less the accepted; the newest card's first rule covers a batch card.
-  const grammarContext = (): GrammarContext => ({ undone: remindableIds(), failing: deps.allowed().whatIf, newestRuleId: newestCard(getState())?.card.ruleIds[0] ?? null, snoozable: deps.allowed().snooze });
+  const grammarContext = (): GrammarContext => ({ undone: remindableIds(), failing: deps.allowed().whatIf, newestRuleId: newestCard(getState())?.card.ruleIds[0] ?? null, snoozable: deps.allowed().snooze, resultOpen: idleResult() !== null });
 
   /** A tapped checklist row: its row steps up, or its step lands as the live card out of order (2c). */
   const promoteStep = (stepId: string) => {
@@ -728,14 +785,17 @@ export function createChatController(deps: ControllerDeps): ChatController {
     if (!state.walking || state.working !== null) return false;
     // A card the person tapped up between the result and the tick is the live one; the timer leaves it.
     if (newestCard(state, (c) => c.state === "idle" && c.live) !== null) return false;
-    // The walk continues from the row after the one resolved (2c), then wraps to the first undone.
-    const steps = bridge.plan?.steps ?? [];
-    const cursor = walkCursor === null ? -1 : steps.findIndex((s) => s.id === walkCursor);
-    const undone = undoneSteps();
-    const next = undone.find((s) => steps.findIndex((p) => p.id === s.id) > cursor) ?? undone[0] ?? null;
+    // The walk continues from the row after the one resolved (2c), then wraps to the first undone inside the filter; the routed pane of a batch row comes first.
+    const next = nextWalkStep(bridge.plan?.steps ?? [], undoneSteps(), state.walkFilter, walkCursor, routedFromBatch);
     if (next === null) {
-      endIfDone();
+      if (state.walkFilter === null) endIfDone();
+      else endWalk();
       return false;
+    }
+    // WALK region: the panel's walk lands the next step in its slot; the reducer drops any log row naming it.
+    if (walkOnPanel()) {
+      dispatch({ type: "card_appended", at: at(), seed: { ...seedForStep(next), slot: "panel" } });
+      return true;
     }
     const row = state.messages.find((m) => m.kind === "row" && m.seed.step?.id === next.id);
     if (row !== undefined) dispatch({ type: "row_promoted", at: at(), rowId: row.id });
@@ -770,6 +830,12 @@ export function createChatController(deps: ControllerDeps): ChatController {
     }
     // A chip label that did nothing (a second "Look into this" mid-round) leaves the draft in the field.
     const chipId = chipFromText(trimmed);
+    // CHECKUP region: the typed "Do it for me" ticks the result card's rows (DESIGN-SIMPLE section 3); the chip is not offered beside it.
+    if (chipId === "do_it_for_me" && idleResult() !== null) {
+      dispatch({ type: "chip_pressed", at: at(), chipId, text: trimmed });
+      tickAll();
+      return true;
+    }
     if (chipId !== null) return chip(chipId);
     const plan = bridge.plan;
     const matches = plan === null ? [] : acceptMatches(trimmed, plan, bridge.doneStepIds);
@@ -779,10 +845,21 @@ export function createChatController(deps: ControllerDeps): ChatController {
       return true;
     }
     // The agent grammars route the typed forms before any call; a near-miss goes to the model.
-    const match = plan === null ? null : grammarMatch(trimmed, grammarContext());
-    if (match !== null) {
+    const match = grammarMatch(trimmed, grammarContext());
+    if (match !== null && (plan !== null || PLANLESS_KINDS.includes(match.kind))) {
       dispatch({ type: "chip_pressed", at: at(), text: trimmed });
       agentTurn(match);
+      return true;
+    }
+    // CHAT LINES region: before the result there is no plan to answer from; with no AI the refusal names Connect. Neither swallows the turn.
+    if (plan === null) {
+      dispatch({ type: "chip_pressed", at: at(), text: trimmed });
+      notice(CHAT.waitForResult);
+      return true;
+    }
+    if (!deps.aiUsable()) {
+      dispatch({ type: "chip_pressed", at: at(), text: trimmed });
+      refuseNoAi();
       return true;
     }
     if (!canTurn()) return false;
@@ -857,13 +934,19 @@ export function createChatController(deps: ControllerDeps): ChatController {
         const seed = seedForStep(step);
         const id0 = ruleIdsOf(step)[0];
         const g = id0 === undefined ? null : guidedFor(id0);
-        answer([seed], g === null ? CHAT.urgentLead : `${CHAT.urgentLead} ${g.headline}.`, g === null ? null : g.why);
+        const headline = g === null ? CHAT.urgentLead : `${CHAT.urgentLead} ${g.headline}.`;
+        // WALK region: with the walk's card idle in the panel the answer names the step and lands no second card; another step lands as a row.
+        const onPanel = panelWalkCard();
+        if (onPanel !== null && onPanel.step?.id === step.id) answer([], headline, g === null ? CHAT.lines.nextInPanel : `${g.why}\n${CHAT.lines.nextInPanel}`);
+        else if (onPanel !== null) answer([seed], headline, g === null ? null : g.why, { rowsOnly: true });
+        else answer([seed], headline, g === null ? null : g.why);
         return true;
       }
       case "what_first": {
         const next = nextStep();
         echo(id);
-        if (next !== null) answer([seedForStep(next)], CHAT.firstLead);
+        if (next !== null && panelWalkCard() !== null) answer([], CHAT.firstLead, CHAT.lines.nextInPanel);
+        else if (next !== null) answer([seedForStep(next)], CHAT.firstLead);
         else if (bridge.active !== null) answer([], CHAT.stillChecking);
         return true;
       }
@@ -872,6 +955,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
         echo(id);
         // With the last undone step still rechecking there is nothing to offer yet and nothing to end; the app says so and the result lands on its own.
         if (next === null && bridge.active === null) endIfDone();
+        else if (next !== null && panelWalkCard() !== null) answer([], CHAT.nextLead, CHAT.lines.nextInPanel);
         else if (next !== null) answer([seedForStep(next)], CHAT.nextLead);
         else answer([], CHAT.stillChecking);
         return true;
@@ -885,6 +969,11 @@ export function createChatController(deps: ControllerDeps): ChatController {
           const seed = seedForStep(step);
           for (const ruleId of ruleIdsOf(step)) rows.push({ ...seed, rowHeadline: guidedFor(ruleId).headline });
         }
+        // CHAT LINES region: no settled step answers one line, no heading and no card (the owner's empty "The plan" heading).
+        if (rows.length === 0) {
+          lines(CHAT.listEmpty);
+          return true;
+        }
         const plan = bridge.plan;
         // The locked count follows the rows, and only when no notice in the transcript (the opening's) already says it.
         const meta = plan === null || deps.licensed() ? null : lockedMeta(plan.locked);
@@ -896,6 +985,23 @@ export function createChatController(deps: ControllerDeps): ChatController {
         echo(id);
         rescan();
         return true;
+      /* CHAT LINES region: the fixed-answer chips and the week. */
+      case "what_read":
+        echo(id);
+        whatRead();
+        return true;
+      case "leaves_mac":
+        echo(id);
+        leavesMac();
+        return true;
+      case "what_reading":
+        echo(id);
+        whatReading();
+        return true;
+      case "your_week":
+        echo(id);
+        deps.navigate({ name: "week", returnTo: HOME });
+        return true;
       case "leave_alone": {
         const card = newestCard(state);
         const ruleId = card?.card.ruleId ?? null;
@@ -906,7 +1012,13 @@ export function createChatController(deps: ControllerDeps): ChatController {
       }
       case "why": {
         const text = whyFor(newestCard(state));
-        if (text !== null && canTurn()) startTurn(text);
+        if (text === null) return true;
+        if (!deps.aiUsable()) {
+          echo(id);
+          refuseNoAi();
+          return true;
+        }
+        if (canTurn()) startTurn(text);
         return true;
       }
       case "try_again":
@@ -1018,6 +1130,9 @@ export function createChatController(deps: ControllerDeps): ChatController {
       case "details":
         if (card.card.ruleId !== null) deps.navigate({ name: "finding", ruleId: card.card.ruleId });
         return;
+      case "result":
+        resultPrimary(card);
+        return;
       case "write_up":
         if (card.writeUpText !== null) {
           void deps.clipboard(card.writeUpText).then((ok) => {
@@ -1041,14 +1156,122 @@ export function createChatController(deps: ControllerDeps): ChatController {
       note("snoozed", [step.ruleId]);
       result(cardId, "snoozed", QUESTION.flash);
     } else {
-      const asked = bridge.later(step);
+      // The third-Later ask of the walk-through is not asked here (DESIGN-SIMPLE section 3); the bridge still counts.
+      bridge.later(step);
       note("snoozed", ruleIdsOf(step));
       result(cardId, "snoozed", step.kind === "permission" ? CHAT.ok : LATER_FLASH);
-      if (asked.length > 0) answer(asked.map((id) => ({ card: { kind: "accept", ruleId: id, ruleIds: [id], severity: severityOf([id]) }, step: null, item: null })));
     }
     continueWalk(step.id);
     afterSettle();
     return true;
+  };
+
+  /* CHECKUP region (DESIGN-SIMPLE section 3 re-targeted on the panel): the result card's primary, its rows, the unlock and the typed forms. */
+  type ResultCard = Card & { readonly recipe: RecipeCardState };
+  /** The idle result card on the panel, with its recipe; null once it ran or before the opening. */
+  const idleResult = (): ResultCard | null => {
+    const card = [...getState().messages].reverse().find((m): m is Card => m.kind === "card" && m.card.kind === "result") ?? null;
+    return card !== null && card.state === "idle" && card.recipe !== null ? (card as ResultCard) : null;
+  };
+  /** The walk over the ticked later rows: the filter and the bridge's flag; the hook's timer runs after the settle as it does today (walkNext reads the filter in the walk stage). */
+  const setWalkFilter = (filter: readonly RuleId[]) => {
+    dispatch({ type: "walk_filter_set", filter });
+    bridge.setWalking(true);
+  };
+  /** The undone steps naming a ticked later row, in plan order; the permission step is never one. */
+  const laterSteps = (ids: readonly RuleId[]): GuidedStep[] => undoneSteps().filter((s) => s.kind !== "permission" && ruleIdsOf(s).some((id) => ids.includes(id)));
+  /**
+   * "Fix these for me" or "Show me where": the ticked run rows go to the batch engine behind one tap (fix_preview_batch re-validates them);
+   * with none ticked the first ticked later row lands as its own card. The walk over the other later rows follows the settle. Nothing ticked runs nothing.
+   */
+  const resultPrimary = (card: Card) => {
+    if (card.recipe === null) return;
+    // "Try again" after a batch that did not run (the password box closed, a timeout): the same ticks go again behind one tap and one dialog.
+    const retry = card.state === "failed" && card.failure !== null && card.step?.kind === "batch" && failureCopy(card.failure.error, card.failure.batch, false, deps.watchOn()).primary === "try_again";
+    if (card.state !== "idle" && !retry) return;
+    const allowed = deps.allowed();
+    // A busy scan empties the lists: the tap is a no-op until it is ready.
+    if (!allowed.kinds.includes("fix_batch")) return;
+    const run = card.recipe.ticked.filter((id) => allowed.batch.includes(id));
+    const later = card.recipe.tickedLater.filter((id) => allowed.fix.includes(id) || allowed.show.includes(id));
+    if (run.length > 0 && card.step?.kind === "batch") {
+      // The state lags the dispatch, so whether the step runs is read before startStep; the filter is set only then, so a no-op tap leaves no walk behind.
+      const runs = !bridge.doneStepIds.includes(card.step.id) && getState().working === null;
+      if (runs && later.length > 0) setWalkFilter(later);
+      startStep(card, { ...card.step, ruleIds: run });
+      if (runs) phaseLine(CHAT.lines.working);
+      return;
+    }
+    if (retry) return;
+    const first = laterSteps(later)[0];
+    if (first === undefined) return;
+    // The filter first, so the card's settle promotes no log row; then the result card is done with and the first later step takes the panel slot.
+    setWalkFilter(later);
+    result(card.id, "checked", "");
+    startWalk(null, [seedForStep(first)], false, true);
+  };
+  /** An accept card's primary, on the panel or in the log (the typed form), also removes the row from the idle result card (row_left_alone). */
+  const primaryOnPanel = (cardId: string, passphrase?: string) => {
+    const before = cardById(getState(), cardId);
+    const target = idleResult();
+    primary(cardId, passphrase);
+    if (before === null || before.card.kind !== "accept" || before.card.ruleId === null || target === null) return;
+    if (!stillAllowed({ kind: "accept_rule", ruleId: before.card.ruleId }, deps.allowed())) return;
+    dispatch({ type: "row_left_alone", at: at(), cardId: target.id, ruleId: before.card.ruleId });
+  };
+  /** "Leave it alone" on an unticked row: the accept card lands in the panel slot, exactly as the chip does; no call, nothing runs. */
+  const leaveAloneRow = (cardId: string, ruleId: RuleId) => {
+    const card = idleResult();
+    if (card === null || card.id !== cardId || !card.card.ruleIds.includes(ruleId)) return;
+    if (!stillAllowed({ kind: "accept_rule", ruleId }, deps.allowed())) return;
+    dispatch({ type: "card_appended", at: at(), seed: { card: { kind: "accept", ruleId, ruleIds: [ruleId], severity: severityOf([ruleId]) }, step: null, item: null, slot: "panel" } });
+  };
+  /** "Show me where" on the panel's permission line: the plan's step runs through the bridge (the continue note, then the pane); never while a card works. */
+  const askPermission = () => {
+    const step = (bridge.plan?.steps ?? []).find((s) => s.kind === "permission") ?? null;
+    if (step === null || getState().working !== null) return;
+    bridge.run(step);
+  };
+  /** The typed "do it for me": every row ticked, nothing runs; false with no idle result card, so the sentence goes to the model. */
+  const tickAll = (): boolean => {
+    const card = idleResult();
+    if (card === null) return false;
+    const before = card.recipe.ticked.length + card.recipe.tickedLater.length;
+    dispatch({ type: "recipe_ticked_all", cardId: card.id });
+    // The list scrolls into view (DESIGN-SIMPLE section 3) and the turn gets one zero-call line, so a typed sentence never ends on nothing.
+    const top = orderRows(card.card.ruleIds)[0];
+    if (top !== undefined) deps.scrollToRow(top);
+    // The result label, so the chip row reads What's next? and Check again (DESIGN-SIMPLE section 4) rather than the offer's.
+    dispatch({ type: "app_answered", at: at(), answer: { headline: null, body: before < card.card.ruleIds.length ? CHAT.lines.ticked : CHAT.lines.tickedAlready, label: "result", cards: [] } });
+    return true;
+  };
+  /** A valid key on the result card: the locked rules become steps; the card redraws with the locks gone and the new rows ticked. `bridge.plan` lags a render, so the rows come from the steps unlock returned. */
+  const licenceAcceptedOnPanel = (cardId: string) => {
+    const card = cardById(getState(), cardId);
+    if (card === null || card.card.kind !== "result" || card.recipe === null) {
+      licenceAccepted(cardId);
+      return;
+    }
+    const steps = bridge.unlock();
+    const plan = bridge.plan;
+    const allowed = deps.allowed();
+    const old = card.recipe.document;
+    const batchIds = steps.flatMap((s) => (s.kind === "batch" ? s.ruleIds : []));
+    const newLater: RecipeCardState["document"]["later"][number][] = [];
+    const plain: RuleId[] = [];
+    for (const s of steps) {
+      if (s.kind === "fix" && s.passphrase) newLater.push({ ruleId: s.ruleId, reason: "needs_passphrase" });
+      else if (s.kind === "fix" && s.choice.kind !== "none") newLater.push({ ruleId: s.ruleId, reason: "needs_choice" });
+      else if (s.kind === "fix") plain.push(s.ruleId);
+      else if (s.kind === "show") newLater.push({ ruleId: s.ruleId, reason: "settings_link" });
+    }
+    const document = { ...old, run: [...new Set([...old.run, ...batchIds])], later: [...old.later, ...newLater.filter((l) => !old.later.some((o) => o.ruleId === l.ruleId))], locked: [] };
+    const oldLater = card.card.ruleIds.filter((id) => !old.run.includes(id));
+    const later = [...new Set([...oldLater, ...laterRowIds(document), ...plain, ...(plan === null ? [] : plainFixIds(plan, allowed, document))])].filter((id) => !document.run.includes(id));
+    const ticked = [...new Set([...card.recipe.ticked, ...batchIds])];
+    const batch = steps.find((s) => s.kind === "batch") ?? (card.step?.kind === "batch" ? card.step : null);
+    const step = batch !== null && batch.kind === "batch" ? { ...batch, ruleIds: ticked } : card.step;
+    dispatch({ type: "recipe_unlocked", at: at(), cardId, document, ticked, later, step });
   };
 
   const link = (cardId: string) => {
@@ -1065,7 +1288,6 @@ export function createChatController(deps: ControllerDeps): ChatController {
         if (step !== null) defer(cardId, step, card.card.kind);
         return;
       case "lock":
-        bridge.snoozePaywall();
         dispatch({ type: "lock_dismissed" });
         return;
       case "watch":
@@ -1074,6 +1296,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
         return;
       case "accept":
         result(cardId, "stale", CHAT.ok);
+        // "No, keep asking" on a typed accept card mid-walk: the walk goes on, unless its own card already waits in the panel.
+        if (getState().walking && panelWalkCard() === null) deps.scheduleWalk();
         return;
       case "rescan":
       case "change_ai":
@@ -1087,14 +1311,14 @@ export function createChatController(deps: ControllerDeps): ChatController {
 
   const licenceAccepted = (cardId: string) => {
     const steps = bridge.unlock();
-    result(cardId, "unlocked", PAYWALL.thanks);
+    result(cardId, "unlocked", CHAT.thanks);
     if (steps.length > 0) answer(steps.map(seedForStep));
   };
 
   return {
     send: (text) => send(text),
     chip,
-    primary,
+    primary: primaryOnPanel,
     link,
     checkAgain,
     promote: (rowId) => dispatch({ type: "row_promoted", at: at(), rowId }),
@@ -1106,9 +1330,15 @@ export function createChatController(deps: ControllerDeps): ChatController {
       pending.delete(state.stream.turnId);
       dispatch({ type: "stopped", at: at(), turnId: state.stream.turnId });
     },
-    licenceAccepted,
+    licenceAccepted: licenceAcceptedOnPanel,
     save,
     toggleRecipe: (cardId, ruleId) => dispatch({ type: "recipe_toggled", cardId, ruleId }),
+    toggleLater: (cardId, ruleId) => dispatch({ type: "recipe_toggled_later", cardId, ruleId }),
+    leaveAloneRow,
+    unlockToggle: (cardId) => dispatch({ type: "unlock_toggled", cardId }),
+    scrollToRow: (ruleId) => deps.scrollToRow(ruleId),
+    permission: askPermission,
+    reopen: () => bridge.reopen(),
     navigate: deps.navigate,
     draftConsumed: () => dispatch({ type: "draft_consumed" }),
     explainState: (text) => dispatch({ type: "explain_state", text }),

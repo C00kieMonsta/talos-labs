@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import type { ActivityEvent } from "@talos/core";
+import type { RuleId } from "@talos/core";
 import { ICONS, SEVERITY_ICONS } from "../app/icons";
 import type { IconComponent, LucideIcon } from "../app/icons";
 import { useApp } from "../app/context";
@@ -7,7 +8,6 @@ import { formatTime } from "../app/labels";
 import { watchActive } from "../app/gate";
 import { GuidedModelBlock } from "../components/GuidedModelBlock";
 import { Icon } from "../components/Icon";
-import { LicenceField } from "../components/LicenceField";
 import { PassphraseForm } from "../components/PassphraseSheet";
 import { ExplainPanel } from "../guided/ExplainPanel";
 import { GuidedList } from "../guided/GuidedList";
@@ -51,10 +51,17 @@ export interface ChatCardProps {
   /** The chat's own rows for this card (the watcher, the watch check). */
   readonly extraRows: readonly ActivityEvent[];
   readonly headlineRef?: (el: HTMLHeadingElement | null) => void;
+  /** The rows the idle check-up panel lists: a log card for one of them draws "Show me in the list" instead of a primary (DESIGN-HOME-V2 section 3). */
+  readonly panelRows?: readonly RuleId[];
+}
+
+/** True when the panel's idle result card lists every rule of this step card, so the panel holds the primary and the card draws the link. */
+export function listedInPanel(message: Pick<Card, "state" | "live" | "step" | "card">, panelRows: readonly RuleId[]): boolean {
+  return message.state === "idle" && !message.live && message.step !== null && message.card.ruleIds.length > 0 && message.card.ruleIds.every((id) => panelRows.includes(id));
 }
 
 /** A paper card from the catalogue: one primary at most, one link at most, the Explain disclosure where the step has one. */
-export function ChatCard({ message, handlers, extraRows, headlineRef }: ChatCardProps) {
+export function ChatCard({ message, handlers, extraRows, headlineRef, panelRows = [] }: ChatCardProps) {
   const { settings, scan, gate } = useApp();
   const { card, step, state } = message;
   const report = scan.scan.kind === "ready" || scan.scan.kind === "rechecking" ? scan.scan.report : null;
@@ -64,12 +71,17 @@ export function ChatCard({ message, handlers, extraRows, headlineRef }: ChatCard
   const batchPassword = report === null || batchIds.some((id) => findingFor(report, id)?.fix.apply.kind !== "in_app") || batchIds.some((id) => { const f = findingFor(report, id); return f?.fix.apply.kind === "in_app" && f.fix.apply.needsPassword; });
   const needsPassword = card.kind === "batch" ? batchPassword : finding?.fix.apply.kind === "in_app" ? finding.fix.apply.needsPassword : true;
   const noticedTime = message.noticedAt === null ? null : formatTime(message.noticedAt);
-  const content = cardContent({ card, step, item: message.item, noticedAt: message.noticedAt, ...(message.recipe === null ? {} : { recipe: message.recipe }) }, { needsPassword, noticedTime });
+  const content = cardContent({ card, step, item: message.item, noticedAt: message.noticedAt, ...(message.recipe === null ? {} : { recipe: message.recipe }), ...(message.rating === undefined ? {} : { rating: message.rating }) }, { needsPassword, noticedTime });
   const fixing = scan.scan.kind === "ready" ? scan.scan.fixing : null;
   const runs = card.kind === "fix" || card.kind === "batch";
   const working = state === "working";
   const preparing = working && runs && fixing === null;
-  const cue = card.severity === "critical" || card.severity === "high" ? ` chat-card-${card.severity}` : "";
+  const cueSeverity = card.severity === "critical" || card.severity === "high" ? card.severity : null;
+  const cue = cueSeverity === null ? "" : ` chat-card-${cueSeverity}`;
+  const CueIcon = cueSeverity === null ? null : SEVERITY_ICONS[cueSeverity];
+  // The panel lists this step: one link, no primary, nothing else (one primary per window).
+  const listed = listedInPanel(message, panelRows);
+  const firstRule = card.ruleIds[0] ?? null;
   const wantsExplain = content.explainRuleId !== null && settings.explainer.aiEnabled && (card.kind === "fix" || card.kind === "batch" || card.kind === "show" || card.kind === "explain");
   const failure = state === "failed" && message.failure !== null ? failureCopy(message.failure.error, message.failure.batch, card.ruleId !== null && paneFor(card.ruleId) !== null, watchActive(settings, gate)) : null;
   const doneRows = message.rows.map((r) => ({ key: r.ruleId, text: r.text, icon: r.ok ? ("ok" as const) : ("failed" as const), tag: r.tag }));
@@ -83,12 +95,26 @@ export function ChatCard({ message, handlers, extraRows, headlineRef }: ChatCard
   // The cached step line (DESIGN-AI-PRESENCE moment 2): a batch reads its first rule's; under the link, never between the body and the primary. A show card keeps it while its watcher runs (busy slots and "later", 2026-10-18).
   const planBrief = useBrief("plan");
   const stepLine = state === "idle" || (working && card.kind === "show") ? stepLineFor(planBrief, step?.kind === "batch" ? (step.ruleIds[0] ?? null) : card.ruleId) : null;
+  if (listed) {
+    return (
+      <div className={`chat-card${cue}`} data-kind={card.kind} data-state={state} data-cue={cueSeverity ?? undefined} data-listed="true">
+        <h3 ref={headlineRef} className="chat-headline chat-card-headline" tabIndex={-1}>
+          {CueIcon !== null && <CueIcon className="icon" size={18} aria-hidden="true" focusable="false" />}
+          {content.headline}
+        </h3>
+        {content.body !== null && <p className="chat-card-body">{content.body}</p>}
+        <button type="button" className="guided-link chat-show-in-list" onClick={() => firstRule !== null && handlers.scrollToRow(firstRule)}>
+          {CHAT.showInList}
+        </button>
+      </div>
+    );
+  }
   return (
-    <div className={`chat-card${cue}`} data-kind={card.kind} data-state={state} data-live={message.live ? "true" : undefined} data-recipe={message.recipe === null ? undefined : "true"}>
-      <h2 ref={headlineRef} className="chat-headline chat-card-headline" tabIndex={-1}>
-        {content.urgent && <Icon icon={SEVERITY_ICONS.critical} size={16} className="chat-card-urgent-icon" />}
+    <div className={`chat-card${cue}`} data-kind={card.kind} data-state={state} data-cue={cueSeverity ?? undefined} data-live={message.live ? "true" : undefined} data-recipe={message.recipe === null ? undefined : "true"}>
+      <h3 ref={headlineRef} className="chat-headline chat-card-headline" tabIndex={-1}>
+        {CueIcon !== null && <CueIcon className="icon" size={18} aria-hidden="true" focusable="false" />}
         {failure !== null ? failure.title : content.headline}
-      </h2>
+      </h3>
       {state === "idle" || state === "working" ? (
         <>
           {content.body !== null && <p className="chat-card-body">{content.body}</p>}
@@ -137,39 +163,33 @@ export function ChatCard({ message, handlers, extraRows, headlineRef }: ChatCard
       {state === "resolved" && doneRows.length > 0 && <GuidedList rows={doneRows} />}
       {state === "idle" && card.kind === "write_up" && message.writeUpText !== null && <ChatWriteUp text={message.writeUpText} copiedAt={message.copiedAt} savedAt={message.savedAt} onCopy={() => handlers.primary(message.id)} onSave={() => handlers.save(message.id)} />}
       {state === "idle" && content.passphrase && <PassphraseForm keyPath={content.keyPath} submitLabel={FIX.passphrase} autoFocus={false} onSubmit={(passphrase) => handlers.primary(message.id, passphrase)} />}
-      {state === "idle" && content.primary !== null && !content.passphrase && card.kind !== "write_up" && (
-        <button type="button" className="button button-primary chat-card-primary" disabled={noTicks} onClick={() => handlers.primary(message.id)}>
-          {content.primary}
-        </button>
-      )}
-      {state === "failed" && failure !== null && (
-        <button type="button" className="button button-primary chat-card-primary" onClick={() => handlers.primary(message.id)}>
-          {PRIMARY_LABELS[failure.primary]}
-        </button>
-      )}
-      {state === "idle" && content.licence && <LicenceFieldSlot cardId={message.id} handlers={handlers} />}
-      {state === "idle" && content.link !== null && (
-        <button type="button" className="guided-link" onClick={() => handlers.link(message.id)}>
-          {content.link}
-        </button>
-      )}
-      {state === "failed" && failure !== null && failure.later && (
-        <button type="button" className="guided-link" onClick={() => handlers.link(message.id)}>
-          {FIX.later}
-        </button>
+      {((state === "idle" && ((content.primary !== null && !content.passphrase && card.kind !== "write_up") || content.link !== null)) || (state === "failed" && failure !== null)) && (
+        <div className="card-actions">
+          {state === "idle" && content.primary !== null && !content.passphrase && card.kind !== "write_up" && (
+            <button type="button" className="button button-primary chat-card-primary" disabled={noTicks} onClick={() => handlers.primary(message.id)}>
+              {content.primary}
+            </button>
+          )}
+          {state === "failed" && failure !== null && (
+            <button type="button" className="button button-primary chat-card-primary" onClick={() => handlers.primary(message.id)}>
+              {PRIMARY_LABELS[failure.primary]}
+            </button>
+          )}
+          {state === "idle" && content.link !== null && (
+            <button type="button" className="guided-link" onClick={() => handlers.link(message.id)}>
+              {content.link}
+            </button>
+          )}
+          {state === "failed" && failure !== null && failure.later && (
+            <button type="button" className="guided-link" onClick={() => handlers.link(message.id)}>
+              {FIX.later}
+            </button>
+          )}
+        </div>
       )}
       {state === "idle" && content.foot !== null && <p className="chat-card-meta chat-recipe-rest">{content.foot}</p>}
       {stepLine !== null && planBrief.kind === "ready" && <GuidedModelBlock className="chat-step-line" text={stepLine.line} provider={planBrief.provider} />}
       {wantsExplain && (state === "idle" || state === "working") && content.explainRuleId !== null && <ExplainPanel ruleId={content.explainRuleId} others={explainOthers} announce={false} onState={onExplainState} authored={card.kind === "batch"} />}
-    </div>
-  );
-}
-
-function LicenceFieldSlot({ cardId, handlers }: { cardId: string; handlers: ChatHandlers }) {
-  const { adapters } = useApp();
-  return (
-    <div className="guided-licence">
-      <LicenceField onBuy={() => void adapters.fixes.openBuyPage()} onUnlocked={() => handlers.licenceAccepted(cardId)} />
     </div>
   );
 }

@@ -3,38 +3,21 @@ import { convertedShowStep } from "@talos/core";
 import { watchActive } from "../app/gate";
 import type { FixingState } from "../scan/machine";
 import type { Core } from "./core";
-import { advance, appendSteps, markFixed, setStep } from "./core";
-import { DONE_PREFIX, END, FIX, PLAN, STATUS, WATCH_ON } from "./copy";
+import { appendSteps } from "./core";
+import { DONE_PREFIX, END, FIX, RESULT, WATCH_ON } from "./copy";
 import { guidedFor, paneFor } from "./plan";
 import type { DoneRow, StepState } from "./state";
 
 type BatchStep = Extract<GuidedStep, { kind: "batch" }>;
 type BatchFixing = Extract<FixingState, { kind: "batch" }>;
 
-/** "Fix these for me": preview, then apply at once. The step is the confirmation. */
+/** "Fix these for me": preview, then apply at once. The card is the confirmation. */
 export function startBatch(core: Core, step: BatchStep, bump: () => void): void {
-  setStep(core, { kind: "working", label: STATUS.preparing });
   void (async () => {
     await core.scan.previewBatch(step.ruleIds);
     await core.scan.applyBatch();
     bump();
   })();
-}
-
-/** One status line; the dialog and the admin script are one line because Rust cannot tell them apart. */
-export function batchLabel(fixing: BatchFixing): string {
-  switch (fixing.phase) {
-    case "confirm":
-      return STATUS.preparing;
-    case "waiting_for_password":
-      return STATUS.password;
-    case "running":
-      return fixing.plan.needsPassword && fixing.item === null ? STATUS.password : STATUS.working;
-    case "rechecking":
-      return STATUS.checking;
-    default:
-      return STATUS.checking;
-  }
 }
 
 function things(n: number): string {
@@ -59,7 +42,7 @@ export interface BatchRead {
   readonly nothingRan: boolean;
 }
 
-/** The settled batch as the step's state, pure: the walk-through and the chat both read it. */
+/** The settled batch as the step's state, pure. */
 export function readBatchOutcome(core: Core, step: BatchStep, fixing: BatchFixing): BatchRead {
   // A rejected preview or apply has no outcome; a batch that ran is read from its outcome whatever the phase.
   if (fixing.outcome === null) return { state: { kind: "failed", error: fixing.error ?? "command_failed", step: null, batch: true }, fixed: [], route: [], nothingRan: false };
@@ -82,7 +65,7 @@ export function readBatchOutcome(core: Core, step: BatchStep, fixing: BatchFixin
     } else {
       failed.push(ruleId);
       // A full stop like the done rows, so one list does not mix punctuation.
-      rows.push({ ruleId, ok: false, text: `${strings.headline}.`, tag: paneFor(ruleId) !== null ? PLAN.showWhere : END.didNotChange });
+      rows.push({ ruleId, ok: false, text: `${strings.headline}.`, tag: paneFor(ruleId) !== null ? RESULT.noteShow : END.didNotChange });
     }
   }
   const nothingRan = outcome.items.every((i) => i.status === "not_run");
@@ -91,21 +74,4 @@ export function readBatchOutcome(core: Core, step: BatchStep, fixing: BatchFixin
   }
   const line = failed.length === 0 ? `Done. ${things(ok.length)} fixed.` : `${ok.length} of ${ok.length + failed.length} fixed.`;
   return { state: { kind: "done", line, rows }, fixed: ok, route: [...failed, ...excluded], nothingRan: false };
-}
-
-/** Reads the settled batch off the scan machine and sets the step's done, partial or failed state. */
-export function settleBatch(core: Core, step: BatchStep, fixing: BatchFixing): void {
-  core.scan.dismissFix();
-  const read = readBatchOutcome(core, step, fixing);
-  if (read.nothingRan && read.state.kind === "failed" && read.state.error === "command_failed") {
-    core.batchFailures += 1;
-    if (core.batchFailures >= 2) {
-      routeFailed(core, step.ruleIds);
-      advance(core);
-      return;
-    }
-  }
-  markFixed(core, read.fixed);
-  routeFailed(core, read.route);
-  setStep(core, read.state);
 }

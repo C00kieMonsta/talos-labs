@@ -99,6 +99,8 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
 ## Flow
 
+Before the build: open the admin panel's Licences > Revoked page, press "Copy revoked.ts" and paste it over `apps/desktop/src/license/revoked.ts`, so refunded and leaked keys stop validating in this release (docs/LICENSING.md, "Revocation").
+
 ```sh
 export APPLE_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAMID)"
 export APPLE_ID="you@example.com"

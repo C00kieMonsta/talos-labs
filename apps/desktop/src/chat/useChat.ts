@@ -1,12 +1,13 @@
 import { useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import type { ActivityEvent, AiAvailability, Allowed, CheckupInput, ExplainerFailure, ExplainerPort, ModelScope, RuleId, WatchState } from "@talos/core";
-import { MACOS_CATALOG, askWhyQuestion, buildAllowed, scopeForModel, toExplainerContext } from "@talos/core";
+import type { ActivityEvent, AiAvailability, Allowed, ExplainerFailure, ExplainerPort, ModelScope, RuleId, SectionKey, WatchState } from "@talos/core";
+import { MACOS_CATALOG, SECTION_KEYS, askWhyQuestion, buildAllowed, scopeForModel, toExplainerContext } from "@talos/core";
 import { subscribeJournal } from "../journal/record";
 import { readScope } from "../journal/scope";
 import type { Adapters } from "../adapters";
 import { useApp } from "../app/context";
 import { watchActive } from "../app/gate";
 import { motionOff } from "../app/motion";
+import { HOME } from "../app/router";
 import { useDaily } from "../daily/useDaily";
 import { useConnect } from "../scan/ai-connect";
 import { limitReprobeMs } from "../scan/useAiAvailability";
@@ -15,8 +16,10 @@ import { useBrief } from "../scan/useBrief";
 import type { BriefView } from "../scan/useBrief";
 import type { ScanController } from "../scan/useScan";
 import { useFishyController } from "../guided/fishy/controller";
-import { ACTIVITY, CHAT, FISHY, SHOW, WATCH } from "../guided/copy";
-import type { ChatBridge } from "../guided/state";
+import { ACTIVITY, CHAT, CHECKUP, FISHY, SHOW, WATCH } from "../guided/copy";
+import type { ChatBridge, GuidedPhase } from "../guided/state";
+import { useScanPacer } from "../scan/useScanPacer";
+import type { PacerView } from "../scan/useScanPacer";
 import { STALE_AFTER_MS, autoAdvanceMs, paced } from "../guided/timing";
 import { useWatchController } from "../watch/watch-controller";
 import { useWatchActivity } from "../activity/useActivity";
@@ -25,14 +28,13 @@ import type { Chip } from "./chips";
 import { chipsFor } from "./chips";
 import { createChatController } from "./controller";
 import type { ChatController } from "./controller";
-import { ChatDraftContext } from "./draft";
+import { ChatDraftContext, consumeWatchCard, useWatchCardSeq } from "./draft";
 import type { ActivityExtras } from "./handlers";
-import { openingStep } from "./reduce";
-import { CHAT_ROUTE } from "./routes";
-import { seedForStep, severityOf, watchCard } from "./cards";
-import { ruleIdsOf } from "../guided/plan";
+import { severityOf, watchCard } from "./cards";
+import { resultSeed } from "../checkup/rows";
+import { paneFor, ruleIdsOf } from "../guided/plan";
 import type { ExplainerProvider, ExplainerSettings } from "../settings";
-import type { ChatState } from "./state";
+import type { ChatMessage, ChatState } from "./state";
 import { initialChatState, reduce } from "./state";
 
 /** The still-waiting line after this long with no partial. */
@@ -112,25 +114,50 @@ export interface UseChat {
   readonly restored: boolean;
   /** The composer crossed sixty characters left: the status element says so once. */
   nearLimit(left: number): void;
+  /* CHAT LINES region (DESIGN-HOME-V2 section 3): the pacer the "What are you reading?" answer reads, and the no-AI composer. */
+  readonly pacer: PacerView;
+  /** No AI connected or the switch off: the composer reads the no-AI placeholder and the connect line sits under it. */
+  readonly noAi: boolean;
+}
+
+/** The chat's reading of the phase: ready before the first tap and after a stop or failure, diagnosing while the check runs, null once it landed. */
+export function chipPhaseOf(phase: GuidedPhase["kind"] | undefined): "ready" | "diagnosing" | null {
+  if (phase === "first_run" || phase === "stopped" || phase === "failed") return "ready";
+  return phase === "scanning" ? "diagnosing" : null;
+}
+
+/** The AI can answer a free question: the switch is on and a provider is connected. */
+export function aiUsableFrom(aiEnabled: boolean, availability: AiAvailability | null): boolean {
+  return aiEnabled && availability !== "not_connected" && availability !== "off";
 }
 
 /** The chat over the bridge (docs/DESIGN-CHAT-UI.md section 4): the reducer, the timers, the derivations and the subscriptions. */
-export function useChat(bridge: ChatBridge): UseChat {
+/** What the home hands the hook beyond the bridge: the panel's row scroll, for the typed "do it for me". */
+export interface ChatHooks {
+  scrollToRow?(ruleId: RuleId): void;
+}
+
+export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: ChatHooks = {}): UseChat {
   const { adapters, settings, scan, ai, gate, router, guidedMemory } = useApp();
+  const hooksRef = useRef(hooks);
+  hooksRef.current = hooks;
   const watch = useWatchController();
   const fishy = useFishyController();
   const connect = useConnect();
   const { draft, consume } = useContext(ChatDraftContext);
   const reducedMotion = motionOff();
-  // The daily reading is the opening's first line (DESIGN-DAILY section 3); the history loads after the mount.
-  const { reading } = useDaily();
+  // The daily reading rides on the opening for the panel's eyebrow (DESIGN-DAILY section 3); the history loads after the mount.
+  const { reading, history } = useDaily();
   const readingRef = useRef(reading);
   readingRef.current = reading;
-  // The plan reading is the opening's model block and the end reading the end message's; both may land after their message.
+  // The plan reading may land under the opening after it; the end reading is no longer asked for (DESIGN-HOME-V2 section 3).
   const planBrief = useBrief("plan");
   const planBriefRef = useRef(planBrief);
   planBriefRef.current = planBrief;
-  const endBrief = useBrief("end");
+  // CHAT LINES region: the pacer for "What are you reading?"; its timers only run while the check does.
+  const pacer = useScanPacer(scan, { reducedMotion });
+  const pacerRef = useRef(pacer);
+  pacerRef.current = pacer;
   // The transcript written before a detour (Details, a finding, Settings, Step by step) is the initial state; a new report or a provider switch starts empty.
   const [restored] = useState(() => {
     if (bridge.plan === null) return null;
@@ -233,6 +260,30 @@ export function useChat(bridge: ChatBridge): UseChat {
       if (m.kind === "app" && m.round !== null && m.round.state === null && !rounds.current.has(m.round.roundId)) rounds.current.set(m.round.roundId, openRoundEntry(m.round.roundId));
     }
   }, [restored, openRoundEntry]);
+  // WALK region: a detour mid-walk ended the walk for the store (the cleanup below); back on the home the still-open ticked rows walk on from the restored result card.
+  const resumedWalk = useRef(false);
+  useEffect(() => {
+    if (restored === null || resumedWalk.current) return;
+    resumedWalk.current = true;
+    const card = [...restored.messages].reverse().find((m): m is Extract<ChatMessage, { kind: "card" }> => m.kind === "card" && m.card.kind === "result");
+    if (card === undefined || card.recipe === null || (card.state !== "resolved" && card.state !== "stale")) return;
+    const ended = restored.messages.some((m, i) => m.kind === "app" && m.label === "end" && i > restored.messages.indexOf(card));
+    if (ended) return;
+    const undone = bridge.undone();
+    const open = (id: RuleId) => undone.some((s) => s.kind !== "permission" && ruleIdsOf(s).includes(id));
+    const routed = card.rows.filter((r) => !r.ok && paneFor(r.ruleId) !== null).map((r) => r.ruleId);
+    const ids = [...card.recipe.tickedLater, ...routed].filter((id, i, all) => all.indexOf(id) === i && open(id));
+    if (ids.length === 0) return;
+    dispatch({ type: "walk_filter_set", filter: ids });
+    bridge.setWalking(true);
+    // The state lags the dispatch; the tick reads the filter once it has landed.
+    walkTimer.current = setTimeout(() => {
+      walkTimer.current = null;
+      if (controllerRef.current?.walkNext() === true) setPromoted((n) => n + 1);
+    }, autoAdvanceMs(motionOff()));
+    // Read once on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useWatchActivity(
     adapters.watch,
     (roundId) => rounds.current.has(roundId),
@@ -290,8 +341,8 @@ export function useChat(bridge: ChatBridge): UseChat {
       provider: () => (live.current.settings.explainer.provider === "apple" ? "on_device" : "remote"),
       until: () => live.current.ai.until,
       navigate: (route) => live.current.router.navigate(route),
-      openConnect: () => live.current.connect.open(CHAT_ROUTE),
-      openFishy: () => live.current.fishy.open(CHAT_ROUTE, "noticed"),
+      openConnect: () => live.current.connect.open(HOME),
+      openFishy: () => live.current.fishy.open(HOME, "noticed"),
       openBuyPage: () => void live.current.adapters.fixes.openBuyPage(),
       acknowledge: (signalId) => void live.current.watch.acknowledge(signalId),
       checkWatch: (cardId) => {
@@ -313,15 +364,12 @@ export function useChat(bridge: ChatBridge): UseChat {
           if (controllerRef.current?.walkNext() === true) setPromoted((n) => n + 1);
         }, autoAdvanceMs(motionOff()));
       },
-      requestEndBrief: (fixed, nextRuleId) => {
-        const { scan: s, settings: st, guidedMemory: m, bridge: b } = live.current;
-        const report = lastReport(s.scan);
-        if (report === null || b.plan === null) return;
-        const planKey = s.scan.kind === "ready" ? (s.scan.brief.plan?.key ?? b.plan.reportId) : b.plan.reportId;
-        const context = toExplainerContext(report, MACOS_CATALOG, st.profile, Object.keys(m.accepted) as RuleId[]);
-        const input: CheckupInput = { moment: "end", context, stepRuleIds: [], fixedRuleIds: fixed, nextRuleId, previous: null };
-        void s.brief("end", input, `${planKey}|${fixed.join(",")}`);
+      pacer: () => {
+        const view = pacerRef.current;
+        const key = (Object.keys(view.rows) as SectionKey[]).find((k) => view.rows[k] === "checking" || view.rows[k] === "prompting") ?? null;
+        return { area: key === null ? null : CHECKUP.areas[key], revealed: view.revealed, of: SECTION_KEYS.length };
       },
+      aiUsable: () => aiUsableFrom(live.current.settings.explainer.aiEnabled, live.current.ai.availability),
       abort: () => abort.current?.abort(),
       signal: () => {
         abort.current?.abort();
@@ -369,6 +417,7 @@ export function useChat(bridge: ChatBridge): UseChat {
         const message = stateRef.current.messages.find((m) => m.kind === "app" && m.round?.roundId === roundId);
         if (message !== undefined) setScrolledTo((prev) => ({ id: message.id, seq: (prev?.seq ?? 0) + 1 }));
       },
+      scrollToRow: (ruleId) => hooksRef.current.scrollToRow?.(ruleId),
     });
   }, [allowed, setRow, liveBridge, watchActiveNow, loadScope]);
   const controllerRef = useRef<ChatController | null>(null);
@@ -387,6 +436,7 @@ export function useChat(bridge: ChatBridge): UseChat {
     clearRounds();
     const undone = bridge.undone();
     const locked = !gate.licensed && plan.locked.length > 0 ? plan.locked.length : 0;
+    const report = lastReport(live.current.scan.scan);
     dispatch({
       type: "opened",
       at: Date.now() - (window.__talosDemoChat?.openingAgoMs ?? 0),
@@ -400,17 +450,15 @@ export function useChat(bridge: ChatBridge): UseChat {
       licensedMeta: locked === 0 ? null : locked === 1 ? CHAT.moreLockedOne : CHAT.moreLocked.replace("{n}", String(locked)),
       watchOn: watchActive(live.current.settings, live.current.gate),
       reminders: bridge.reminders,
+      // CHECKUP region: the result card for the panel (DESIGN-SIMPLE section 3); nothing lands in the log without a report.
+      resultSeed: report === null ? null : resultSeed(plan, allowed(), report, gate.licensed),
     });
-    const first = undone[0];
-    if (bridge.resumed && first !== undefined && openingStep(undone)?.id !== first.id) {
-      dispatch({ type: "step_appended", at: Date.now(), seed: seedForStep(first) });
-    }
     // Demo only: writeup=1 opens the write-up card on the opening, once.
     if (window.__talosDemoChat?.openWriteUp === true && !openedWriteUp.current) {
       openedWriteUp.current = true;
       controllerRef.current?.chip("write_up");
     }
-  }, [plan, bridge, gate.licensed, settings.explainer.provider, clearRounds]);
+  }, [plan, bridge, gate.licensed, settings.explainer.provider, clearRounds, allowed]);
   const openedWriteUp = useRef(false);
 
   // The reading lands on the opening when it arrives or changes; null (no row yet, or not loaded) leaves the line as it is.
@@ -422,10 +470,11 @@ export function useChat(bridge: ChatBridge): UseChat {
     const brief = briefOf(planBrief);
     if (brief !== null) dispatch({ type: "brief_ready", at: Date.now(), turnId: "brief", ...brief });
   }, [planBrief]);
+  // CHAT LINES region: the ready and diagnosing turns, once per phase change; the reducer ignores a repeat of the same line.
+  const chipPhase = chipPhaseOf(phase);
   useEffect(() => {
-    const brief = briefOf(endBrief);
-    if (brief !== null) dispatch({ type: "brief_ready", at: Date.now(), turnId: "end", ...brief });
-  }, [endBrief, state.messages.length]);
+    if (chipPhase !== null) dispatch({ type: "phase_opened", at: Date.now(), phase: chipPhase });
+  }, [chipPhase]);
 
   // The resident chat process is warmed once per mount; StrictMode runs the effect twice and the ref survives it.
   const warmedAtMount = useRef(false);
@@ -508,6 +557,15 @@ export function useChat(bridge: ChatBridge): UseChat {
     dispatch({ type: "card_stale", at: Date.now(), cardId: working, line: passes ? CHAT.staleDone : CHAT.staleWaiting });
   }, [working, workingCard, scanState, bridge, controller, setRow, bridge.permission]);
 
+  // "Show me where" on the panel's permission line runs the step with no card, so nothing above settles it: a grant settles it here, a pane left alone puts it off.
+  const permissionState = bridge.permission;
+  useEffect(() => {
+    const active = bridge.active;
+    if (working !== null || active === null || active.kind !== "permission") return;
+    if (permissionState === "granted") bridge.settle();
+    else if (permissionState === "not_granted" || permissionState === "reopen_needed") bridge.later(active);
+  }, [working, permissionState, bridge]);
+
   // A watching card put off by a typed "later" (busy slots and "later", 2026-10-18): the bridge stopped its watcher, so its rows go with the primary.
   const prevWorking = useRef<string | null>(null);
   useEffect(() => {
@@ -548,6 +606,8 @@ export function useChat(bridge: ChatBridge): UseChat {
   }, [done, scanState, plan, allowed]);
 
   // The watch's act-now while the chat is on screen: one exchange per item, never while the fishy flow is up.
+  // A watch card waits for the opening: `opened` keeps no card landed before it, so the tap would be lost mid-check.
+  const openingLanded = state.messages.some((m) => m.kind === "app" && m.label === "opening");
   const watchState = watch.state;
   useEffect(() => {
     // The row resolves on the first state after one that read checking, or the fallback.
@@ -567,15 +627,28 @@ export function useChat(bridge: ChatBridge): UseChat {
       clearRounds();
     }
     rateSettled();
-    if (watchState === null || watchState.rating !== "act_now" || !watchState.licensed || live.current.router.route.name === "fishy") return;
+    if (!openingLanded || watchState === null || watchState.rating !== "act_now" || !watchState.licensed || live.current.router.route.name === "fishy") return;
     const item = watchState.items[0];
     if (item === undefined) return;
     const key = `${item.signalId}:${item.changedAt ?? ""}`;
     if (noticed.current === key) return;
     noticed.current = key;
-    dispatch({ type: "watch_noticed", at: Date.now(), item, changedAt: item.changedAt ?? watchState.lastCheckAt });
+    dispatch({ type: "watch_noticed", at: Date.now(), item, changedAt: item.changedAt ?? watchState.lastCheckAt, rating: "act" });
     setForced((f) => f + 1);
-  }, [watchState, setRow, rateSettled, clearRounds]);
+  }, [watchState, openingLanded, setRow, rateSettled, clearRounds]);
+
+  // CHAT LINES region: a notification tap (watch:open { screen: "watch" }) lands the top item's look card once per tap; an act item keeps the act form.
+  // The bump may precede the mount (the tap from Settings), so the consumed count lives beside the counter, not in a ref.
+  const watchCardSeq = useWatchCardSeq();
+  useEffect(() => {
+    if (!openingLanded || !consumeWatchCard(watchCardSeq)) return;
+    const w = live.current.watch.state;
+    const item = w?.items[0];
+    if (w === null || w === undefined || item === undefined || !w.licensed) return;
+    noticed.current = `${item.signalId}:${item.changedAt ?? ""}`;
+    dispatch({ type: "watch_noticed", at: Date.now(), item, changedAt: item.changedAt ?? w.lastCheckAt, rating: w.rating === "act_now" ? "act" : "look" });
+    setForced((f) => f + 1);
+  }, [watchCardSeq, openingLanded]);
 
   // Back from the fishy flow: the recover line when the flow ran.
   const ranAt = watch.memory.fishyRanAt;
@@ -638,7 +711,7 @@ export function useChat(bridge: ChatBridge): UseChat {
           next = reduce(next, { type: "walk_ended" });
           live.current.bridge.setWalking(false);
         }
-        // An entry leaveChat or rescan already cleared is not written back.
+        // An entry rescan already cleared is not written back.
         if (next !== s && live.current.bridge.transcript.read(id) !== null) live.current.bridge.transcript.write(id, next);
       });
     };
@@ -661,11 +734,16 @@ export function useChat(bridge: ChatBridge): UseChat {
       // 2j: the two watch chips need the watch active; the closer one also needs an interval above 15 minutes.
       lookInto: allowed().investigate.length > 0,
       closer: watchActiveNow() && watchState?.everyMinutes !== 15,
+      // CHAT LINES region: the phase picks the ready and diagnosing rows; the history picks the result row's third chip; the licence gates Check again.
+      phase: chipPhase,
+      historyDays: history.days.length,
+      licensed: gate.licensed,
     };
-  }, [bridge, state.live, state.messages, settings.explainer.provider, watchState, allowed, watchActiveNow]);
+  }, [bridge, state.live, state.messages, settings.explainer.provider, watchState, allowed, watchActiveNow, chipPhase, history.days.length, gate.licensed]);
   const chips = useMemo(() => chipsFor(state, facts), [state, facts]);
 
   const nearLimit = useCallback((left: number) => dispatch({ type: "counter_near_limit", left }), []);
 
-  return { state, chips, controller, busy: state.stream.kind !== "idle", extras, forced, promoted, scrolledTo, reducedMotion, restored: restored !== null && state === restored, nearLimit };
+  const noAi = !aiUsableFrom(settings.explainer.aiEnabled, ai.availability);
+  return { state, chips, controller, busy: state.stream.kind !== "idle", extras, forced, promoted, scrolledTo, reducedMotion, restored: restored !== null && state === restored, nearLimit, pacer, noAi };
 }

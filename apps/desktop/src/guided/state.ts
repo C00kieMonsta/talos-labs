@@ -1,4 +1,4 @@
-import type { Capabilities, ChatOutcome, FixError, GuidedMemory, GuidedPlan, GuidedStep, NextAction, RemindWhen, ReportDiff, RuleId, ScanReport, SectionKey, SettingsPane } from "@talos/core";
+import type { Capabilities, ChatOutcome, FixError, GuidedMemory, GuidedPlan, GuidedStep, RemindWhen, ReportDiff, RuleId, ScanReport, SectionKey, SettingsPane } from "@talos/core";
 import type { Gate } from "../app/gate";
 import type { ScanError } from "../scan/machine";
 import type { PermissionCardState, PermissionKind } from "../scan/useCapabilityPoll";
@@ -6,24 +6,17 @@ import type { ChatStore } from "../chat/store";
 import type { AppSettings } from "../settings";
 
 export type GuidedPhase =
-  /** Before the first press of "Check my Mac" (DESIGN-SIMPLE section 1); `welcome` stays typed until P2 deletes the walk-through. */
+  /** Before the first press of "Check my Mac" (DESIGN-SIMPLE section 1). */
   | { readonly kind: "first_run" }
-  | { readonly kind: "welcome" }
   | { readonly kind: "scanning" }
   /** `cancelled` is true after a cancelled check-up; false when the guide is waiting with the automatic check-up off. */
   | { readonly kind: "stopped"; readonly cancelled?: boolean }
   | { readonly kind: "failed"; readonly error: ScanError }
-  | { readonly kind: "since"; readonly diff: ReportDiff; readonly plan: GuidedPlan }
-  /** `same` is true when a previous report exists and nothing changed. */
-  | { readonly kind: "plan"; readonly plan: GuidedPlan; readonly listOpen: boolean; readonly same: boolean }
-  | { readonly kind: "step"; readonly plan: GuidedPlan; readonly index: number; readonly state: StepState; readonly notice: string | null }
-  | { readonly kind: "end"; readonly plan: GuidedPlan; readonly fixed: readonly RuleId[] }
   /**
    * The chat home (DESIGN-CHAT section 2). `active` is the live card's step while it runs; `diff` carries the
-   * "since last time" rows into the opening; `resumed` is true once after a guided relaunch, so the chat appends
-   * the first undone step's card. Card states are read off the scan machine through GuidedController.chat.
+   * "since last time" rows into the opening. Card states are read off the scan machine through GuidedController.chat.
    */
-  | { readonly kind: "chat"; readonly plan: GuidedPlan; readonly diff: ReportDiff | null; readonly active: GuidedStep | null; readonly walking: boolean; readonly resumed: boolean; readonly reminders: readonly RuleId[] };
+  | { readonly kind: "chat"; readonly plan: GuidedPlan; readonly diff: ReportDiff | null; readonly active: GuidedStep | null; readonly walking: boolean; readonly reminders: readonly RuleId[] };
 
 export interface DoneRow {
   readonly ruleId: RuleId;
@@ -33,41 +26,19 @@ export interface DoneRow {
   readonly tag?: string;
 }
 
+/** A card's state as the chat reads it off the scan machine; the settled kinds are what ChatSettled carries. */
 export type StepState =
   | { readonly kind: "idle" }
-  | { readonly kind: "question" }
   | { readonly kind: "working"; readonly label: string }
   | { readonly kind: "watching"; readonly since: string; readonly stale: boolean }
   | { readonly kind: "permission"; readonly card: PermissionCardState }
   | { readonly kind: "done"; readonly line: string; readonly rows: readonly DoneRow[] }
-  | { readonly kind: "failed"; readonly error: FixError | "still_failing" | "unreadable"; readonly step: number | null; readonly batch: boolean }
-  /** `text` overrides the usual "OK, I'll remind you another day." (the backup question, the paywall thank-you). */
-  | { readonly kind: "later_flash"; readonly text?: string }
-  /** The third "Do this later": "Shall I stop asking about this?" for the rules whose count reached LATER_ASK_COUNT. */
-  | { readonly kind: "ask_accept"; readonly ruleIds: readonly RuleId[] };
+  | { readonly kind: "failed"; readonly error: FixError | "still_failing" | "unreadable"; readonly step: number | null; readonly batch: boolean };
 
 export interface GuidedController {
   readonly phase: GuidedPhase;
-  /** done is the index of the current step; of is the plan length, which only grows. */
-  readonly progress: { readonly done: number; readonly of: number };
+  /** "Check my Mac" on first run, "Try again" on the failed and stopped lines: a fresh check-up. */
   start(): void;
-  carryOn(): void;
-  /** The one button of the current step. A 029 step passes the typed passphrase. */
-  primary(passphrase?: string): void;
-  later(): void;
-  next(): void;
-  answer(question: "backup_disk", yes: boolean): void;
-  toggleList(): void;
-  /** The paywall's licence field verified the key itself; this carries on and plans the unlocked rules. */
-  enterLicence(key: string): Promise<void>;
-  /** "Do this next" on the end screen: reopen the action's step as the last step and run it. */
-  doNext(action: NextAction): void;
-  /** Unlock in the Explain disclosure: open the paywall step before the current one, so leaving it returns here. */
-  goToPaywall(): void;
-  /** "No, keep asking" on the ask screen: the count goes back to 0 and the snooze stands. */
-  keepAsking(): void;
-  /** "Leave it alone, I know the risk": the asked rules are accepted and never a step again. */
-  accept(): void;
   /** The chat's way into the step machinery; every member is a no-op outside the chat phase unless it says otherwise. */
   readonly chat: ChatBridge;
 }
@@ -92,8 +63,6 @@ export interface ChatBridge {
   readonly plan: GuidedPlan | null;
   /** The launch diff for the opening's "since last time" rows; null when nothing changed or outside the chat phase. */
   readonly diff: ReportDiff | null;
-  /** True once after a guided relaunch (talos.continue): the opening appends the first undone step's card. */
-  readonly resumed: boolean;
   /** The live card's step while it runs; null when no card is in flight. */
   readonly active: GuidedStep | null;
   /** "Do them all" is walking the plan. */
@@ -102,7 +71,7 @@ export interface ChatBridge {
   readonly fixed: readonly RuleId[];
   /** Rules the person moved past without a fix this check-up. */
   readonly leftAlone: readonly RuleId[];
-  /** Step ids settled this check-up (fixed, passing, snoozed, accepted, left alone, a granted permission, a snoozed paywall): buildAllowed's doneStepIds. */
+  /** Step ids settled this check-up (fixed, passing, snoozed, accepted, left alone, a granted permission, a licensed paywall): buildAllowed's doneStepIds. */
   readonly doneStepIds: readonly string[];
   /** The Full Disk Access flow's card, for a permission card. */
   readonly permission: PermissionCardState;
@@ -127,7 +96,7 @@ export interface ChatBridge {
   observeShow(): ChatSettled | null;
   /** When the active show card started watching, for the stale line; null when nothing watches. */
   watchingSince(): string | null;
-  /** "Do this later": a 7 day snooze (14 for the paywall, the asked-at note for a permission); returns the rules whose third Later asks about accepting. */
+  /** "Do this later": a 7 day snooze (the asked-at note for a permission, nothing for a paywall step); returns the rules whose third Later asks about accepting. */
   later(step: GuidedStep): readonly RuleId[];
   /** "Ask me again tomorrow" and "Remind me on Sunday" (DESIGN-AGENT 2f): snoozed and reminders to 09:00 that day; laterCount untouched. */
   remind(step: GuidedStep, when: RemindWhen): void;
@@ -141,27 +110,16 @@ export interface ChatBridge {
   answerNo(step: GuidedStep): void;
   /** "Next" on a failed card: the rules are left alone this check-up. */
   leaveAlone(step: GuidedStep): void;
-  /** The paywall card's "Not now": 14 days, and the card is gone. */
-  snoozePaywall(): void;
   /** After the licence field verified a key: plans the locked rules, appends them, returns them. */
   unlock(): readonly GuidedStep[];
   setWalking(walking: boolean): void;
-  /** "Step by step": the walk-through at the first undone step; settled steps go first so the progress line is right. */
-  stepByStep(): void;
-  /**
-   * AI off, Disconnect, not_offered, plan_not_eligible: the plan or end screen on the same plan. A card in flight
-   * opens as its step in the working or watching state instead, so Core settles it there (DESIGN-CHAT section 2).
-   */
-  leaveChat(): void;
-  /** The "Chat" strip link and the expert sidebar: the chat phase on the current plan. A no-op while a step is in flight or there is no plan. */
-  toChat(): void;
   /** "Check again" from the chat: a fresh check-up; landed() lands the chat again. */
   rescan(): void;
   /** The Full Disk Access line's "Show me where" is drawn as a notice, never a card: the asked-at date is written now so the step counts as done. */
   markPermissionAsked(): void;
   /** "Quit and reopen" on the permission line: the continue note, then the restart. */
   reopen(): void;
-  /** The chat's transcript across Details, Step by step and the expert screens, keyed by plan.reportId; a new report starts empty. */
+  /** The chat's transcript across Details and the expert screens, keyed by plan.reportId; a new report starts empty. */
   readonly transcript: ChatStore;
 }
 
@@ -181,17 +139,4 @@ export interface GuidedDeps {
   readonly windowFocused: boolean;
   /** The report loadLast returned, for the "since last time" diff; the launch scan drops it from the machine. */
   loadedReport?(): ScanReport | null;
-}
-
-/** True while a batch, a fix or a watcher is in flight on the current step. */
-export function stepBusy(phase: GuidedPhase): boolean {
-  if (phase.kind !== "step") return false;
-  const s = phase.state.kind;
-  return s === "working" || s === "watching";
-}
-
-/** The progress line of a step reads "1 of 5" on the first step; the bar fills to the step shown, like the kit. */
-export function stepProgress(controller: GuidedController): { done: number; of: number } {
-  const { done, of } = controller.progress;
-  return { done: Math.min(done + 1, of), of };
 }

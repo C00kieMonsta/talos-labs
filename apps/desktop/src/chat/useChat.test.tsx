@@ -17,8 +17,9 @@ import { invalidateScope, readScope } from "../journal/scope";
 import { scopeForModel } from "@talos/core";
 import { dailyNow } from "../daily/clock";
 import type { GuidedPlan } from "@talos/core";
-import { ACTIVITY, CHAT, COVERAGE, END, EXPLAIN, FISHY, JOURNAL, LATER_FLASH, WATCH } from "../guided/copy";
+import { ACTIVITY, CHAT, COVERAGE, END, EXPLAIN, FISHY, JOURNAL, LATER_FLASH, RESULT, WATCH } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
+import { openingStep } from "./reduce";
 import { CHAT_PARTIAL_MS, CHAT_REDUCED_PARTIAL_MS } from "./useChat";
 import type { UseChat } from "./useChat";
 import { ChatModel } from "./ChatModel";
@@ -28,7 +29,7 @@ import type { AppSettings } from "../settings";
 import type { BriefState, ScanState } from "../scan/machine";
 import { EMPTY_BRIEF } from "../scan/machine";
 import { WatchControllerContext } from "../watch/watch-controller";
-import { ChatDraftContext } from "./draft";
+import { ChatDraftContext, bumpWatchCard } from "./draft";
 import type { ChatDraft } from "./draft";
 import type { ChatMessage } from "./state";
 import { ACT_ITEM, REPLY, REPORT, allowedFor, fakeBridge, planFor, scriptedExplainer } from "./testing";
@@ -77,6 +78,8 @@ interface HarnessOptions {
   readonly watchPort?: Partial<WatchPort>;
   /** The brief slice the scan holds at mount (the plan reading as the opening's block). */
   readonly brief?: BriefState;
+  /** False leaves the log as the opening lands it now: the result card in the panel slot and no step card. */
+  readonly openingStep?: boolean;
 }
 
 /** `memory` is what the allow-lists read; `planMemory` is what the plan was built from, so a step can outlive an accept. */
@@ -131,6 +134,12 @@ function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemor
   };
   const remount = options.strict === true ? mountStrict : mount;
   const hook = remount();
+  // CHECKUP region: the opening lands the result card in the panel slot now (DESIGN-SIMPLE section 3); these cases read the log, so the opening step's card is promoted into it as the old opening drew it.
+  const last = [...hook.result.current.state.messages].reverse().find((m) => m.kind === "card");
+  if (options.openingStep !== false && last?.kind === "card" && last.slot === "panel") {
+    const step = openingStep(bridge.undone(), bridge.reminders);
+    if (step !== null) act(() => hook.result.current.controller.promoteStep(step.id));
+  }
   // The unmount cleanup runs one microtask later (StrictMode guard), so the store is read after it.
   const unmount = async () => {
     hook.unmount();
@@ -139,17 +148,21 @@ function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemor
   return { hook, bridge, control, explainer, holder, plan, adapters, watch, unmount, remount };
 }
 
-const kinds = (messages: readonly ChatMessage[]) => messages.map((m) => m.kind);
-const cards = (messages: readonly ChatMessage[]) => messages.filter((m): m is Extract<ChatMessage, { kind: "card" }> => m.kind === "card");
+/** The log's kinds: the panel's result card is the check-up panel's, so it is not counted here. */
+const kinds = (messages: readonly ChatMessage[]) => messages.filter((m) => !(m.kind === "card" && m.slot === "panel")).map((m) => m.kind);
+const cards = (messages: readonly ChatMessage[]) => messages.filter((m): m is Extract<ChatMessage, { kind: "card" }> => m.kind === "card" && m.slot !== "panel");
 
 describe("useChat", () => {
-  it("opens with the plan sentence, the urgent card live, no call, and chips for the opening", () => {
-    const h = harness();
+  it("opens with the two lines, the result card in the panel, no call, and the result row's chips", () => {
+    const h = harness({}, true, undefined, undefined, { openingStep: false });
     const { state, chips } = h.hook.result.current;
-    expect(kinds(state.messages)).toEqual(["app", "card"]);
-    expect(cards(state.messages)[0]?.card.ruleId).toBe("TL-MAC-001");
+    expect(kinds(state.messages)).toEqual(["app"]);
+    expect(state.messages[0]).toMatchObject({ kind: "app", label: "opening", headline: null });
+    expect(state.messages.at(-1)).toMatchObject({ kind: "card", slot: "panel", live: true });
+    expect(cards(state.messages)).toHaveLength(0);
     expect(h.explainer.calls).toHaveLength(0);
-    expect(chips.map((c) => c.label)).toEqual([CHAT.chips.doItForMe, CHAT.chips.showList, ACTIVITY.chips.writeUp]);
+    // The result row (DESIGN-HOME-V2 section 3): What is urgent?, What did you check?, Write this up with under two days of history.
+    expect(chips.map((c) => c.label)).toEqual([CHAT.chips.whatIsUrgent, JOURNAL.chip, ACTIVITY.chips.writeUp]);
     expect(h.hook.result.current.busy).toBe(false);
   });
 
@@ -163,7 +176,11 @@ describe("useChat", () => {
     const model = state.messages.find((m) => m.kind === "model");
     expect(model?.kind === "model" && model.text).toBe("The disk matters.");
     expect(kinds(state.messages).slice(-3)).toEqual(["model", "card", "row"]);
-    expect(cards(state.messages).find((c) => c.live)?.card.ruleId).toBe("TL-MAC-001");
+    // The panel lists the disk row, so the model's card draws "Show me in the list" and holds no primary (DESIGN-HOME-V2 section 3).
+    const named = cards(state.messages).at(-1);
+    expect(named?.card.ruleId).toBe("TL-MAC-001");
+    expect(named?.live).toBe(false);
+    expect(state.live).toBeNull();
     expect(state.calls).toBe(1);
     expect(h.explainer.calls).toHaveLength(1);
     const input = h.explainer.calls[0]!.input;
@@ -265,6 +282,19 @@ describe("useChat", () => {
     expect(state.draft).toBe("keep");
     h.hook.rerender();
     expect(kinds(h.hook.result.current.state.messages)).toHaveLength(3);
+  });
+
+  it("a notification tap before the home mounts (the tap from Settings) still lands the look card once the opening has landed; a later mount never replays it", () => {
+    bumpWatchCard();
+    const watch = fakeWatchState({ rating: "keep_an_eye", items: [ACT_ITEM] });
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { watch });
+    const look = cards(h.hook.result.current.state.messages).filter((c) => c.card.kind === "watch");
+    expect(look).toHaveLength(1);
+    expect(look[0]).toMatchObject({ live: true, rating: "look" });
+    expect(h.hook.result.current.state.messages.some((m) => m.kind === "app" && m.label === "watch")).toBe(true);
+    h.hook.unmount();
+    const again = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { watch });
+    expect(cards(again.hook.result.current.state.messages).filter((c) => c.card.kind === "watch")).toHaveLength(0);
   });
 
   it("a draft equal to the top item's 'Why does ... matter?' sends once; one character off stays a draft with no call", async () => {
@@ -426,17 +456,17 @@ describe("useChat: the fixes of the review", () => {
     expect(rows.every((r) => r.seed.card.kind !== "lock" && r.seed.card.kind !== "permission")).toBe(true);
     expect(rows.some((r) => r.headline.startsWith("There are"))).toBe(false);
     expect(rows.some((r) => r.headline === guidedFor("TL-MAC-002").headline)).toBe(true);
-    const list = [...messages].reverse().find((m) => m.kind === "app");
-    expect(list?.kind === "app" && list.label).toBe("list");
+    const list = messages.find((m) => m.kind === "app" && m.label === "list");
     expect(list?.kind === "app" && list.headline).toBe(CHAT.list);
+    // The opening no longer carries the locked count (the panel draws the lock rows), so the list's own body says it once.
     const said = messages.filter((m) => (m.kind === "notice" && /more in the full version\.$/.test(m.text)) || (m.kind === "app" && m.body !== null && /more in the full version\.$/.test(m.body)));
     expect(said).toHaveLength(1);
-    expect(said[0]?.kind).toBe("notice");
-    // The list is open, so its chip is not offered again; What's next? and Check again are.
-    expect(h.hook.result.current.chips.map((c) => c.id)).toEqual(["whats_next", "check_again"]);
+    expect(said[0]?.kind).toBe("app");
+    // The list is open, so its chip is not offered again; What's next? is; Check again is the full version's.
+    expect(h.hook.result.current.chips.map((c) => c.id)).toEqual(["whats_next"]);
   });
 
-  it("the lock card waits for the free show step, lands once, and What's next? never lands a second one", async () => {
+  it("no lock card lands after the free steps settle: the panel's rows carry the lock, and What's next? closes the chat", async () => {
     const h = harness({}, false);
     act(() => h.hook.result.current.controller.chip("show_list"));
     const firewall = h.hook.result.current.state.messages.find((m) => m.kind === "row" && m.headline === guidedFor("TL-MAC-002").headline)!;
@@ -448,15 +478,13 @@ describe("useChat: the fixes of the review", () => {
     h.holder.scan = { ...h.holder.scan };
     h.hook.rerender();
     await waitFor(() => expect(h.hook.result.current.state.working).toBeNull());
-    expect(cards(h.hook.result.current.state.messages).some((c) => c.card.kind === "lock")).toBe(false);
     const disk = h.plan.steps.find((s) => s.kind === "show" && s.ruleId === "TL-MAC-001")!;
     const diskCard = cards(h.hook.result.current.state.messages).find((c) => c.step?.id === disk.id);
     h.control.done = h.plan.steps.filter((s) => s.kind !== "paywall").map((s) => s.id);
     act(() => h.hook.result.current.controller.link(diskCard?.id ?? ""));
     act(() => h.hook.result.current.controller.afterSettle());
-    expect(cards(h.hook.result.current.state.messages).filter((c) => c.card.kind === "lock")).toHaveLength(1);
     act(() => h.hook.result.current.controller.chip("whats_next"));
-    expect(cards(h.hook.result.current.state.messages).filter((c) => c.card.kind === "lock")).toHaveLength(1);
+    expect(cards(h.hook.result.current.state.messages).some((c) => c.card.kind === "lock")).toBe(false);
     expect(h.hook.result.current.state.messages.some((m) => m.kind === "app" && m.label === "end")).toBe(true);
   });
 
@@ -467,9 +495,11 @@ describe("useChat: the fixes of the review", () => {
     h.control.done = h.plan.steps.map((s) => s.id);
     act(() => h.hook.result.current.controller.link(live.id));
     const end = h.hook.result.current.state.messages.at(-1);
-    expect(end?.kind === "app" && end.headline).toBe(END.nothingToday);
-    expect(end?.kind === "app" && end.groups[0]?.label).toBe(END.waiting);
-    expect(end?.kind === "app" && end.groups[0]?.rows[0]?.text).toBe(guidedFor("TL-MAC-001").headline);
+    // The closing line (DESIGN-HOME-V2 section 2): nothing fixed and nothing open reads the nothing line; the rows are the panel's, so no groups.
+    // The closing lands as one plain body line, like the other state lines; the panel's band draws the bold title.
+    expect(end?.kind === "app" && end.headline).toBeNull();
+    expect(end?.kind === "app" && end.body).toMatch(new RegExp(`^${END.nothing.replace(".", "\\.")} `));
+    expect(end?.kind === "app" && end.groups).toEqual([]);
   });
 
   it("a Check now stays running through a state that never read checking", async () => {
@@ -657,13 +687,13 @@ describe("useChat: the first-paint pass", () => {
     expect(again.result.current.chips.length).toBeGreaterThan(0);
   });
 
-  it("D2: AI off or a fresh check-up drops the transcript, so the next mount opens again with no person turn", async () => {
+  it("D2: a fresh check-up drops the transcript, so the next mount opens again with no person turn", async () => {
     const h = harness();
     act(() => h.hook.result.current.controller.send(QUESTION));
     await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
     await h.unmount();
     expect(personOf(h.bridge.transcript.read(h.plan.reportId)?.messages ?? [])).toBeDefined();
-    h.bridge.leaveChat();
+    h.bridge.rescan();
     expect(h.bridge.transcript.read(h.plan.reportId)).toBeNull();
     const again = h.remount();
     expect(again.result.current.state.messages[0]).toMatchObject({ kind: "app", label: "opening" });
@@ -760,15 +790,16 @@ describe("useChat: the first-paint pass", () => {
     act(() => h.hook.result.current.controller.send(QUESTION));
     const view = () => {
       const { container } = render(createElement(ChatModel, { message: modelOf(h.hook.result.current.state.messages)! }));
-      return { caret: container.querySelectorAll(".caret").length, writing: container.querySelector(".chat-writing")?.textContent ?? null, waiting: container.querySelector("p.chat-meta:not(.chat-writing)")?.textContent ?? null, badges: container.querySelectorAll(".chat-badge").length };
+      return { caret: container.querySelectorAll(".caret").length, dots: container.querySelectorAll(".dots").length, waiting: container.querySelector("p.msg-meta")?.textContent ?? null, badges: container.querySelectorAll(".chat-badge").length };
     };
-    expect(view()).toEqual({ caret: 1, writing: CHAT.writing, waiting: null, badges: 0 });
+    // DESIGN-HOME-V2 section 3: the dots until the first word, the caret after it, never a Writing line or a badge.
+    expect(view()).toEqual({ caret: 0, dots: 1, waiting: null, badges: 0 });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(CHAT_STILL_WAITING_MS + 1);
     });
-    expect(view()).toEqual({ caret: 1, writing: null, waiting: CHAT.stillWaiting.chatgpt, badges: 0 });
+    expect(view()).toEqual({ caret: 0, dots: 1, waiting: CHAT.stillWaiting.chatgpt, badges: 0 });
     act(() => h.explainer.onPartial?.({ reply: "The" }));
-    expect(view()).toEqual({ caret: 1, writing: null, waiting: null, badges: 0 });
+    expect(view()).toEqual({ caret: 1, dots: 0, waiting: null, badges: 0 });
     h.explainer.settle();
   });
 });
@@ -788,7 +819,7 @@ describe("useChat: agent", () => {
     const h = harness();
     const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
     act(() => h.hook.result.current.controller.link(live.id));
-    expect(h.hook.result.current.chips.map((c) => c.label)).toEqual([ACTIVITY.chips.remindTomorrow, ACTIVITY.chips.whatIf, CHAT.chips.whatsNext, CHAT.chips.showList]);
+    expect(h.hook.result.current.chips.map((c) => c.label)).toEqual([ACTIVITY.chips.remindTomorrow, ACTIVITY.chips.whatIf, CHAT.chips.whatsNext]);
     // The snooze settled the step, so allowed.remind no longer lists it; the declined card is still the chip's target.
     h.control.done = [live.step!.id];
     act(() => h.hook.result.current.controller.chip("remind_tomorrow"));
@@ -856,8 +887,9 @@ describe("useChat: agent", () => {
     const points = REPORT.results.find((r) => r.ruleId === "TL-MAC-001")?.points ?? 0;
     expect(answer.body?.split("\n")).toEqual([ACTIVITY.whatIf.cost.replace("{p}", String(points)), ACTIVITY.whatIf.critical]);
     expect(answer.body).not.toContain(guidedFor("TL-MAC-001").why);
-    expect(cards(h.hook.result.current.state.messages).find((c) => c.live)?.step?.id).toBe("show:TL-MAC-001");
-    expect(h.hook.result.current.chips.map((c) => c.label)).toEqual([CHAT.chips.leaveAlone, CHAT.chips.whatsNext, CHAT.chips.showList]);
+    // The panel lists the disk row, so the what-if's card is the link form, not a second primary.
+    expect(cards(h.hook.result.current.state.messages).at(-1)).toMatchObject({ live: false, step: { id: "show:TL-MAC-001" } });
+    expect(h.hook.result.current.chips.map((c) => c.label)).toEqual([CHAT.chips.leaveAlone, CHAT.chips.whatsNext]);
     expect(h.explainer.calls).toHaveLength(0);
   });
 
@@ -1097,7 +1129,7 @@ describe("useChat: the investigation round, the closer watch and the save link",
 
   it("Look into this on the act card calls investigate once with the signal, no explainer call, and the round message carries the lead", async () => {
     const h = watching();
-    expect(h.chips()).toEqual(["look_into", "watch_closer", "whats_next", "show_list"]);
+    expect(h.chips()).toEqual(["look_into", "watch_closer", "whats_next"]);
     act(() => h.hook.result.current.controller.chip("look_into"));
     await waitFor(() => expect(roundOf(h.hook.result.current.state.messages)).not.toBeNull());
     expect(h.adapters.watch.investigate).toHaveBeenCalledTimes(1);
@@ -1107,7 +1139,7 @@ describe("useChat: the investigation round, the closer watch and the save link",
     expect(round.headline).toBe(ACTIVITY.chips.lookInto);
     expect(round.round).toEqual({ roundId: "demo-round-1", signalId: "sig.persistence_new", ruleId: null, waiting: false, state: null, refusal: null });
     expect(h.hook.result.current.state.announce.text).toBe(ACTIVITY.investigate.lead);
-    expect(h.chips()).toEqual(["watch_closer", "whats_next", "show_list", "check_again"]);
+    expect(h.chips()).toEqual(["watch_closer", "whats_next", "check_again"]);
     expect(h.hook.result.current.state.live).not.toBeNull();
   });
 
@@ -1158,7 +1190,7 @@ describe("useChat: the investigation round, the closer watch and the save link",
     expect(watchCards[0]?.live).toBe(true);
     expect(watchCards[0]?.item).toBe(ACT_ITEM);
     expect(messages.indexOf(watchCards[0]!)).toBeGreaterThan(messages.indexOf(roundOf(messages)!));
-    expect(h.chips()).toEqual(["watch_closer", "whats_next", "show_list", "check_again"]);
+    expect(h.chips()).toEqual(["watch_closer", "whats_next", "check_again"]);
     // The round is over: a third tap starts a new one.
     act(() => h.hook.result.current.controller.chip("look_into"));
     await waitFor(() => expect(h.adapters.watch.investigate).toHaveBeenCalledTimes(2));
@@ -1260,7 +1292,7 @@ describe("useChat: the investigation round, the closer watch and the save link",
     expect(closer.rows[0]?.text).toMatch(/^I'll check every 15 minutes until \d{2}:\d{2}\.$/);
     const until = formatTime(new Date(Date.now() + 60 * 60_000).toISOString());
     expect(closer.rows[0]?.text).toBe(ACTIVITY.closer.until.replace("{time}", until));
-    expect(h.chips()).toEqual(["whats_next", "show_list"]);
+    expect(h.chips()).toEqual(["whats_next"]);
     expect(h.explainer.calls).toHaveLength(0);
     cleanup();
     const paused = watching(ROUND, true, { pausedUntil: new Date(Date.now() + 30 * 60_000).toISOString() });
@@ -1268,7 +1300,7 @@ describe("useChat: the investigation round, the closer watch and the save link",
     await waitFor(() => expect(paused.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "closer", rows: [{ key: "until", text: ACTIVITY.closer.paused, icon: "ok" }] }));
     cleanup();
     const already = watching(ROUND, true, { everyMinutes: 15 });
-    expect(already.chips()).toEqual(["look_into", "whats_next", "show_list"]);
+    expect(already.chips()).toEqual(["look_into", "whats_next"]);
     act(() => already.hook.result.current.controller.send("watch closer for an hour"));
     expect(already.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "notice", text: ACTIVITY.closer.already, wayOut: null });
     expect(ACTIVITY.closer.already).toContain("15 minutes");
@@ -1473,7 +1505,7 @@ describe("useChat: the first-paint code lane", () => {
     h.hook.rerender(h.control.rebuild());
     act(() => h.hook.result.current.controller.chip("whats_next"));
     const end = h.hook.result.current.state.messages.at(-1);
-    expect(end?.kind === "app" && end.label === "end" && end.headline).toBe(END.allDone);
+    expect(end?.kind === "app" && end.label === "end" && end.body?.startsWith(RESULT.closingAll)).toBe(true);
   });
 
   it("a turn in flight at unmount becomes the stopped person turn in the store, and the remount restores the transcript with one opening and no new call", async () => {
@@ -1494,19 +1526,6 @@ describe("useChat: the first-paint code lane", () => {
     expect(state.messages.find((m) => m.kind === "person")).toMatchObject({ text: "Why does the disk matter?", stopped: true, resend: true });
     expect(h.explainer.calls).toHaveLength(1);
     h.explainer.settle();
-  });
-
-  it("leaveChat drops the transcript, so the next mount opens fresh with no person turn", async () => {
-    const h = harness();
-    act(() => h.hook.result.current.controller.send("hello there"));
-    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
-    await h.unmount();
-    expect(h.bridge.transcript.read(h.plan.reportId)?.messages.some((m) => m.kind === "person")).toBe(true);
-    h.bridge.leaveChat();
-    expect(h.bridge.transcript.read(h.plan.reportId)).toBeNull();
-    const again = h.remount();
-    expect(kinds(again.result.current.state.messages)).toEqual(["app", "card"]);
-    expect(again.result.current.state.messages[0]).toMatchObject({ kind: "app", label: "opening" });
   });
 
   it("a new report mid-turn aborts the request, readies the composer and opens again at the top", async () => {
@@ -1565,25 +1584,25 @@ describe("useChat: the first-paint code lane", () => {
     expect(h.bridge.setWalking).toHaveBeenCalledWith(false);
   });
 
-  it("ChatModel draws the Writing line under the caret while the block streams with no text, the still-waiting line instead at 8 s, neither once text lands", () => {
+  it("ChatModel draws the dots while the block streams with no text, the still-waiting line under them at 8 s, and the caret once text lands", () => {
     const base: Extract<ChatMessage, { kind: "model" }> = { id: "m1", kind: "model", at: 0, turnId: "t1", text: "", provider: "chatgpt", streaming: true, stillWaiting: false, outsideScope: false };
     const waiting = render(createElement(ChatModel, { message: base })).container;
-    expect(waiting.querySelector(".guided-model .caret")).not.toBeNull();
-    expect(waiting.querySelector(".guided-model p.chat-meta.chat-writing")?.textContent).toBe(CHAT.writing);
+    expect(waiting.querySelector(".guided-model .dots")).not.toBeNull();
+    expect(waiting.querySelector(".guided-model .caret")).toBeNull();
+    expect(waiting.textContent).not.toContain(CHAT.writing);
     expect(waiting.querySelector(".chat-badge")).toBeNull();
     cleanup();
     const still = render(createElement(ChatModel, { message: { ...base, stillWaiting: true } })).container;
-    expect(still.querySelector(".chat-writing")).toBeNull();
-    expect(still.querySelector(".guided-model p.chat-meta:not(.chat-writing)")?.textContent).toBe(CHAT.stillWaiting.chatgpt);
+    expect(still.querySelector(".guided-model p.msg-meta")?.textContent).toBe(CHAT.stillWaiting.chatgpt);
     cleanup();
     const text = render(createElement(ChatModel, { message: { ...base, text: "The disk" } })).container;
-    expect(text.querySelector(".chat-writing")).toBeNull();
-    expect(text.querySelector(".guided-model p.chat-meta")).toBeNull();
+    expect(text.querySelector(".dots")).toBeNull();
+    expect(text.querySelector(".guided-model .caret")).not.toBeNull();
+    expect(text.querySelector(".guided-model p.msg-meta")).toBeNull();
     expect(text.querySelector(".chat-badge")).toBeNull();
   });
 });
 
-/* First-paint review fixes (2026-10-18): turn ids across mounts, the provider guard, StrictMode, the cleared store, the restored flag. */
 describe("useChat: the first-paint review fixes", () => {
   type Model = Extract<ChatMessage, { kind: "model" }>;
   const models = (messages: readonly ChatMessage[]) => messages.filter((m): m is Model => m.kind === "model");
@@ -1645,26 +1664,6 @@ describe("useChat: the first-paint review fixes", () => {
     expect(stored?.stream.kind).toBe("idle");
     expect(stored?.messages.find((m) => m.kind === "person")).toMatchObject({ stopped: true, resend: true, detour: true });
     h.explainer.settle();
-  });
-
-  it("leaveChat then the unmount writes nothing back: the cleared store stays empty with a turn in flight", async () => {
-    const h = harness({ hold: true });
-    act(() => h.hook.result.current.controller.send("Why does the disk matter?"));
-    await waitFor(() => expect(h.explainer.calls).toHaveLength(1));
-    h.bridge.leaveChat();
-    await h.unmount();
-    expect(h.bridge.transcript.read(h.plan.reportId)).toBeNull();
-    h.explainer.settle();
-  });
-
-  it("leaveChat then the unmount writes nothing back with a walk on, and the walk still ends on the bridge", async () => {
-    const h = harness();
-    act(() => h.hook.result.current.controller.chip("do_it_for_me"));
-    expect(h.hook.result.current.state.walking).toBe(true);
-    h.bridge.leaveChat();
-    await h.unmount();
-    expect(h.bridge.transcript.read(h.plan.reportId)).toBeNull();
-    expect(h.bridge.setWalking).toHaveBeenLastCalledWith(false);
   });
 
   it("restored is false on a fresh mount, true on a remount until the first state change", async () => {
@@ -1803,61 +1802,23 @@ describe("useChat: the readings", () => {
     expect(models(cold.hook.result.current.state.messages)).toHaveLength(0);
   });
 
-  it("the end message asks for the end brief with the fixed ids and the next rule, and the end reading lands under it once", () => {
+  it("the end message asks for no end reading (DESIGN-HOME-V2 section 3), and an end slot that turns ready lands no block", () => {
     const h = harness();
-    // The bridge carries the fixed ids from its build, so it is rebuilt before the steps are marked done.
     h.control.fixed.push("TL-MAC-002");
     h.hook.rerender(h.control.rebuild());
     const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
     h.control.done = h.plan.steps.map((s) => s.id);
     act(() => h.hook.result.current.controller.link(live.id));
-    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "end" });
-    expect(h.holder.brief).toHaveBeenCalledTimes(1);
-    const [moment, input, key] = h.holder.brief.mock.calls[0] as [string, { moment: string; fixedRuleIds: string[]; nextRuleId: string | null }, string];
-    expect(moment).toBe("end");
-    expect(input.moment).toBe("end");
-    expect(input.fixedRuleIds).toEqual(["TL-MAC-002"]);
-    expect(key).toBe(`${h.plan.reportId}|TL-MAC-002`);
-    const endSlot: BriefState = { ...EMPTY_BRIEF, end: { key, kind: "ready", value: { summary: "Today's fixes closed the doors.", stepLines: [] }, provider: "chatgpt", reason: null, fromFile: false } };
+    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "end", headline: null, body: expect.stringMatching(/^All done\. Nothing left to fix\./), groups: [] });
+    expect(h.holder.brief).not.toHaveBeenCalled();
+    const endSlot: BriefState = { ...EMPTY_BRIEF, end: { key: "e1", kind: "ready", value: { summary: "Today's fixes closed the doors.", stepLines: [] }, provider: "chatgpt", reason: null, fromFile: false } };
     h.holder.scan = { ...(h.holder.scan as Extract<ScanState, { kind: "ready" }>), brief: endSlot };
     h.hook.rerender();
     h.hook.rerender();
-    const { messages } = h.hook.result.current.state;
-    const endIndex = messages.findIndex((m) => m.kind === "app" && m.label === "end");
-    expect(messages[endIndex + 1]).toMatchObject({ kind: "model", turnId: "end", text: "Today's fixes closed the doors." });
-    expect(models(messages).filter((m) => m.turnId === "end")).toHaveLength(1);
+    expect(models(h.hook.result.current.state.messages).filter((m) => m.turnId === "end")).toHaveLength(0);
   });
 
-  it("a second end after a later fix asks for a refreshed end brief, and its reading lands under the second end message while the first block stays", () => {
-    const h = harness();
-    h.control.fixed.push("TL-MAC-002");
-    h.hook.rerender(h.control.rebuild());
-    const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
-    h.control.done = h.plan.steps.map((s) => s.id);
-    act(() => h.hook.result.current.controller.link(live.id));
-    const keyA = h.holder.brief.mock.calls[0]![2] as string;
-    const slot = (key: string, summary: string): BriefState => ({ ...EMPTY_BRIEF, end: { key, kind: "ready", value: { summary, stepLines: [] }, provider: "chatgpt", reason: null, fromFile: false } });
-    h.holder.scan = { ...(h.holder.scan as Extract<ScanState, { kind: "ready" }>), brief: slot(keyA, "First close.") };
-    h.hook.rerender();
-    h.hook.rerender();
-    h.control.fixed.push("TL-MAC-003");
-    h.hook.rerender(h.control.rebuild());
-    act(() => h.hook.result.current.controller.chip("whats_next"));
-    expect(h.holder.brief).toHaveBeenCalledTimes(2);
-    const keyB = h.holder.brief.mock.calls[1]![2] as string;
-    expect(keyB).toBe(`${h.plan.reportId}|TL-MAC-002,TL-MAC-003`);
-    h.holder.scan = { ...(h.holder.scan as Extract<ScanState, { kind: "ready" }>), brief: slot(keyB, "Second close.") };
-    h.hook.rerender();
-    h.hook.rerender();
-    const { messages } = h.hook.result.current.state;
-    const ends = messages.map((m, i) => (m.kind === "app" && m.label === "end" ? i : -1)).filter((i) => i >= 0);
-    expect(ends).toHaveLength(2);
-    expect(messages[ends[0]! + 1]).toMatchObject({ kind: "model", turnId: "end", briefKey: keyA, text: "First close." });
-    expect(messages[ends[1]! + 1]).toMatchObject({ kind: "model", turnId: "end", briefKey: keyB, text: "Second close." });
-    expect(models(messages).filter((m) => m.turnId === "end")).toHaveLength(2);
-  });
-
-  it("a fix settling on the last step counts as fixed in the same tick: the end title says so and the end brief is asked", async () => {
+  it("a fix settling on the last step counts as fixed in the same tick: the end title says so and no end brief is asked", async () => {
     const h = harness();
     const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
     const step = live.step!;
@@ -1870,9 +1831,8 @@ describe("useChat: the readings", () => {
     });
     h.holder.scan = { ...h.holder.scan };
     h.hook.rerender();
-    await waitFor(() => expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "end", headline: END.allDone }));
-    expect(h.holder.brief).toHaveBeenCalledTimes(1);
-    expect((h.holder.brief.mock.calls[0] as [string, { fixedRuleIds: string[] }])[1].fixedRuleIds).toHaveLength(1);
+    await waitFor(() => expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "end", headline: null, body: expect.stringMatching(/^All done\. Nothing left to fix\./) }));
+    expect(h.holder.brief).not.toHaveBeenCalled();
   });
 
   it("no end brief is asked for when nothing was fixed", () => {
@@ -1948,16 +1908,6 @@ describe("the chips after a partial batch", () => {
     const after = cards(h.hook.result.current.state.messages).at(-1)!;
     expect(after.card.kind).not.toBe("batch");
     for (const id of after.card.ruleIds) expect(ids).not.toContain(id);
-  });
-
-  it("a later opening on the same plan (resumed) does not bring the settled batch back as the first card", () => {
-    const h = harness();
-    partial(h);
-    const resumed = { ...h.control.rebuild(), plan: { ...h.plan, reportId: "report-resumed" }, resumed: true };
-    h.hook.rerender(resumed);
-    const first = cards(h.hook.result.current.state.messages)[0];
-    expect(first?.card.kind).not.toBe("batch");
-    expect(cards(h.hook.result.current.state.messages).some((c) => c.card.kind === "batch")).toBe(false);
   });
 
   it("What's next? while the last undone step is still rechecking neither offers it again nor ends the chat, and says it is still checking", () => {
@@ -2050,7 +2000,7 @@ describe("the busy slot and the later forms", () => {
     expect(kinds(h.hook.result.current.state.messages).slice(-3)).toEqual(["person", "notice", "model"]);
     expect(notices(h).at(-1)?.text).toBe(CHAT.busyExplain);
     const { container } = render(createElement(ChatModel, { message: h.hook.result.current.state.messages.at(-1) as Extract<ChatMessage, { kind: "model" }> }));
-    expect(container.querySelector("p.chat-meta.chat-writing")?.textContent).toBe(CHAT.writing);
+    expect(container.querySelector(".dots")).not.toBeNull();
     expect(h.hook.result.current.busy).toBe(true);
     flipExplain(h, READY_EXPLAIN);
     await waitFor(() => expect(h.explainer.calls).toHaveLength(1));
@@ -2280,7 +2230,7 @@ describe("useChat: the journal chip and the scope in the context", () => {
     for (const text of [...(message.scope?.lines ?? []), ...(message.scope?.gaps ?? [])]) expect(text, text).not.toMatch(/\/|TL-MAC-|sig\.|probe\./);
     expect(h.explainer.calls).toHaveLength(0);
     expect(h.hook.result.current.state.calls).toBe(0);
-    expect(h.hook.result.current.chips.map((c) => c.id)).toEqual(["whats_next", "show_list", "check_again"]);
+    expect(h.hook.result.current.chips.map((c) => c.id)).toEqual(["whats_next", "check_again"]);
   });
 
   it("an empty journal gives the one empty line with no headline and reads it out, and the watch switched off keeps the past cycles on the off line", async () => {
@@ -2326,7 +2276,7 @@ describe("useChat: the journal chip and the scope in the context", () => {
       expect(scopeMessage(h.hook.result.current.state.messages)?.headline).toBe(JOURNAL.lead);
       expect(h.explainer.calls).toHaveLength(0);
       expect(h.hook.result.current.chips.length).toBeLessThanOrEqual(4);
-      expect(h.hook.result.current.chips.map((c) => c.id)).toEqual(["whats_next", "show_list", "check_again"]);
+      expect(h.hook.result.current.chips.map((c) => c.id)).toEqual(["whats_next", "check_again"]);
     }
     const h = harness();
     act(() => h.hook.result.current.controller.send("what did you check on the disk?"));

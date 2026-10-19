@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, waitFor } from "@testing-library/react";
-import type { BatchOutcome, FixOutcome } from "@talos/core";
+import type { BatchOutcome } from "@talos/core";
 import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, HARDENED } from "@talos/core";
 import { fakeAdapters, fakeBatchPlan, fakeFixPort, fakePlan, fakeSystemState } from "../app/testing";
 import { DEFAULT_SETTINGS } from "../settings";
@@ -81,13 +81,11 @@ describe("the home's phases", () => {
 describe("the chat home", () => {
   it("opens after every landed check-up, whatever the AI's state", async () => {
     const h = await renderChat();
-    const { phase, progress, chat } = h.hook.result.current.guided;
+    const { phase, chat } = h.hook.result.current.guided;
     expect(phase.kind).toBe("chat");
     if (phase.kind !== "chat") return;
     expect(phase.plan.steps.map((s) => s.id)).toEqual(["fix:TL-MAC-002", "show:TL-MAC-001", "show:TL-MAC-010", "permission:full_disk_access", "paywall"]);
     expect(phase.diff).toBeNull();
-    expect(phase.resumed).toBe(false);
-    expect(progress).toEqual({ done: 0, of: 5 });
     expect(chat.plan).toBe(phase.plan);
     expect(chat.undone().map((s) => s.id)).toEqual(phase.plan.steps.map((s) => s.id));
     expect(chat.atEnd()).toBe(false);
@@ -100,20 +98,7 @@ describe("the chat home", () => {
     if (phase.kind === "chat") expect(phase.diff?.appeared.length).toBeGreaterThan(0);
   });
 
-  it("Step by step enters the walk-through at the first undone step, and Chat comes back on the same plan", async () => {
-    const h = await renderChat();
-    act(() => h.hook.result.current.guided.chat.stepByStep());
-    const step = h.hook.result.current.guided.phase;
-    expect(step.kind).toBe("step");
-    if (step.kind === "step") {
-      expect(step.index).toBe(0);
-      expect(step.plan.steps[0]?.id).toBe("fix:TL-MAC-002");
-    }
-    act(() => h.hook.result.current.guided.chat.toChat());
-    expect(h.hook.result.current.guided.phase.kind).toBe("chat");
-  });
-
-  it("runs a fix card through Core and settles it: the plan, the walk-through and allowed all see it done", async () => {
+  it("runs a fix card through Core and settles it: the plan and allowed both see it done", async () => {
     const passing = { ...DEV_MACHINE, sections: { ...DEV_MACHINE.sections, firewall: HARDENED.sections.firewall } };
     const h = await renderChat({ adapters: fakeAdapters({ systemState: fakeSystemState(DEV_MACHINE, {}, passing), fixes: fakeFixPort(fakePlan({ ruleId: "TL-MAC-002" })) }) });
     const { chat } = h.hook.result.current.guided;
@@ -138,81 +123,10 @@ describe("the chat home", () => {
     expect(after.chat.fixed).toEqual(["TL-MAC-002"]);
     expect(after.chat.doneStepIds).toContain("fix:TL-MAC-002");
     expect(after.chat.undone().map((s) => s.id)).not.toContain("fix:TL-MAC-002");
-    expect(after.progress.done).toBe(1);
-    act(() => after.chat.stepByStep());
-    const walk = h.hook.result.current.guided.phase;
-    expect(walk.kind === "step" && walk.plan.steps[walk.index]?.id).toBe("show:TL-MAC-001");
-    expect(walk.kind === "step" && walk.index).toBe(1);
   });
 });
 
-describe("leaving the chat", () => {
-  it("the Check-up row with a card in flight opens that step in the walk-through, working, not idle with its primary", async () => {
-    const h = await renderChat({ adapters: fakeAdapters({ fixes: fakeFixPort(fakePlan({ ruleId: "TL-MAC-002" }), { apply: vi.fn(() => new Promise<FixOutcome>(() => undefined)) }) }) });
-    const { chat } = h.hook.result.current.guided;
-    const step = chat.nextUndone();
-    if (step === null) throw new Error("no step");
-    await act(async () => {
-      chat.run(step);
-    });
-    await waitFor(() => expect(h.adapters.fixes.apply).toHaveBeenCalled());
-    act(() => h.hook.result.current.guided.chat.stepByStep());
-    const phase = h.hook.result.current.guided.phase;
-    expect(phase.kind).toBe("step");
-    if (phase.kind !== "step") return;
-    expect(phase.plan.steps[phase.index]?.id).toBe("fix:TL-MAC-002");
-    expect(phase.state.kind).toBe("working");
-  });
-
-  it("AI off with a card in flight opens that step in the walk-through, working, so Core settles it there", async () => {
-    const h = await renderChat({ adapters: fakeAdapters({ fixes: fakeFixPort(fakePlan({ ruleId: "TL-MAC-002" }), { apply: vi.fn(() => new Promise<FixOutcome>(() => undefined)) }) }) });
-    const { chat } = h.hook.result.current.guided;
-    const step = chat.nextUndone();
-    if (step === null) throw new Error("no step");
-    await act(async () => {
-      chat.run(step);
-    });
-    await waitFor(() => expect(h.adapters.fixes.apply).toHaveBeenCalled());
-    expect(h.hook.result.current.guided.chat.active?.id).toBe("fix:TL-MAC-002");
-    act(() => h.hook.result.current.guided.chat.leaveChat());
-    const phase = h.hook.result.current.guided.phase;
-    expect(phase.kind).toBe("step");
-    if (phase.kind !== "step") return;
-    expect(phase.plan.steps[phase.index]?.id).toBe("fix:TL-MAC-002");
-    expect(phase.state.kind).toBe("working");
-    expect(phase.plan.steps.length).toBe(5);
-  });
-
-  it("with nothing in flight goes to the plan, or to the end when every step is settled", async () => {
-    const h = await renderChat();
-    act(() => h.hook.result.current.guided.chat.leaveChat());
-    expect(h.hook.result.current.guided.phase.kind).toBe("plan");
-    act(() => h.hook.result.current.guided.chat.toChat());
-    const { chat } = h.hook.result.current.guided;
-    for (const step of chat.undone()) act(() => void h.hook.result.current.guided.chat.later(step));
-    expect(h.hook.result.current.guided.chat.atEnd()).toBe(true);
-    act(() => h.hook.result.current.guided.chat.leaveChat());
-    expect(h.hook.result.current.guided.phase.kind).toBe("end");
-  });
-
-  it("a fix landed in the walk-through is done in the chat's plan", async () => {
-    const passing = { ...DEV_MACHINE, sections: { ...DEV_MACHINE.sections, firewall: HARDENED.sections.firewall } };
-    const h = await renderChat({ adapters: fakeAdapters({ systemState: fakeSystemState(DEV_MACHINE, {}, passing), fixes: fakeFixPort(fakePlan({ ruleId: "TL-MAC-002" })) }) });
-    act(() => h.hook.result.current.guided.chat.stepByStep());
-    await act(async () => {
-      h.hook.result.current.guided.primary();
-    });
-    await waitFor(() => {
-      const phase = h.hook.result.current.guided.phase;
-      expect(phase.kind === "step" && phase.state.kind).toBe("done");
-    });
-    act(() => h.hook.result.current.guided.chat.toChat());
-    const { chat, phase } = h.hook.result.current.guided;
-    expect(phase.kind).toBe("chat");
-    expect(chat.doneStepIds).toContain("fix:TL-MAC-002");
-    expect(chat.nextUndone()?.id).toBe("show:TL-MAC-001");
-  });
-
+describe("putting a card off", () => {
   it("later snoozes the card's rules for 7 days and asks about accepting on the third; accept clears the rule for good", async () => {
     const h = await renderChat({ memory: { ...EMPTY_GUIDED_MEMORY, laterCount: { "TL-MAC-001": 2 } } });
     const { chat } = h.hook.result.current.guided;
@@ -278,50 +192,16 @@ describe("the chat home's reminders", () => {
 
 /* First-paint pass (2026-10-18): the transcript store on the bridge. */
 describe("the chat's transcript store", () => {
-  it("leaveChat and rescan drop the transcript; Step by step and Chat keep it", async () => {
+  it("rescan drops the transcript", async () => {
     const h = await renderChat();
     const { chat } = h.hook.result.current.guided;
     const plan = chat.plan;
     if (plan === null) throw new Error("no plan");
-    const state = { messages: [], stream: { kind: "idle" as const }, composer: { kind: "ready" as const }, draft: null, live: null, working: null, walking: false, lockShown: false, calls: 3, announce: { text: "", seq: 0 }, provider: "chatgpt" as const, seq: 1 };
+    const state = { messages: [], stream: { kind: "idle" as const }, composer: { kind: "ready" as const }, draft: null, live: null, working: null, walking: false, lockShown: false, calls: 3, announce: { text: "", seq: 0 }, provider: "chatgpt" as const, seq: 1, walkFilter: null, unlockOpen: false };
     chat.transcript.write(plan.reportId, state);
-    act(() => h.hook.result.current.guided.chat.stepByStep());
     expect(h.hook.result.current.guided.chat.transcript.read(plan.reportId)).toBe(state);
-    act(() => h.hook.result.current.guided.chat.toChat());
-    expect(h.hook.result.current.guided.chat.transcript.read(plan.reportId)).toBe(state);
-    act(() => h.hook.result.current.guided.chat.leaveChat());
-    expect(h.hook.result.current.guided.chat.transcript.read(plan.reportId)).toBeNull();
-    act(() => h.hook.result.current.guided.chat.toChat());
-    h.hook.result.current.guided.chat.transcript.write(plan.reportId, state);
     act(() => h.hook.result.current.guided.chat.rescan());
     expect(h.hook.result.current.guided.chat.transcript.read(plan.reportId)).toBeNull();
-  });
-
-  it("a fix in Step by step keeps the check-up's reportId, so Chat finds the transcript after the recheck", async () => {
-    const passing = { ...DEV_MACHINE, sections: { ...DEV_MACHINE.sections, firewall: HARDENED.sections.firewall } };
-    const h = await renderChat({ adapters: fakeAdapters({ systemState: fakeSystemState(DEV_MACHINE, {}, passing), fixes: fakeFixPort(fakePlan({ ruleId: "TL-MAC-002" })) }) });
-    const { chat } = h.hook.result.current.guided;
-    const plan = chat.plan;
-    if (plan === null) throw new Error("no plan");
-    const state = { messages: [], stream: { kind: "idle" as const }, composer: { kind: "ready" as const }, draft: null, live: null, working: null, walking: false, lockShown: false, calls: 3, announce: { text: "", seq: 0 }, provider: "chatgpt" as const, seq: 1 };
-    chat.transcript.write(plan.reportId, state);
-    act(() => h.hook.result.current.guided.chat.stepByStep());
-    await act(async () => {
-      h.hook.result.current.guided.primary();
-    });
-    await waitFor(() => {
-      const phase = h.hook.result.current.guided.phase;
-      expect(phase.kind === "step" && phase.state.kind).toBe("done");
-    });
-    await act(async () => {
-      h.hook.result.current.guided.next();
-    });
-    const walk = h.hook.result.current.guided.phase;
-    expect(walk.kind === "step" || walk.kind === "end" || walk.kind === "plan" ? walk.plan.reportId : null).toBe(plan.reportId);
-    act(() => h.hook.result.current.guided.chat.toChat());
-    const after = h.hook.result.current.guided.chat;
-    expect(after.plan?.reportId).toBe(plan.reportId);
-    expect(after.transcript.read(plan.reportId)).toBe(state);
   });
 });
 

@@ -15,7 +15,16 @@ export type GrammarMatch =
   /** The later forms: the newest card's rule when allowed.snooze lists it, else null (the app's own line). */
   | { readonly kind: "snooze"; readonly ruleId: RuleId | null }
   /** The journal's coverage question (DESIGN-JOURNAL section 5): the "What did you check?" chip at zero calls. */
-  | { readonly kind: "what_checked" };
+  | { readonly kind: "what_checked" }
+  /** CHECKUP region (DESIGN-SIMPLE section 3): "do it for me" and "fix everything" tick every row of the idle result card; never a run. */
+  | { readonly kind: "do_it_for_me" }
+  /* CHAT LINES region (DESIGN-HOME-V2 section 3): the three fixed-answer chips' typed forms, zero calls, no plan needed. */
+  | { readonly kind: "what_read" }
+  | { readonly kind: "leaves_mac" }
+  | { readonly kind: "what_reading" };
+
+/** The three forms that need no plan: answered before the result as after it. */
+export const PLANLESS_KINDS: readonly GrammarMatch["kind"][] = ["what_read", "leaves_mac", "what_reading"];
 
 export interface GrammarContext {
   /** The plan's undone and later ids: what a reminder may name. */
@@ -26,6 +35,8 @@ export interface GrammarContext {
   readonly newestRuleId: RuleId | null;
   /** allowed.snooze: what a typed "later" may put off. */
   readonly snoozable: readonly RuleId[];
+  /** An idle result card is on the panel, so the typed "do it for me" has rows to tick; absent, the sentence goes to the model. */
+  readonly resultOpen?: boolean;
 }
 
 const END = "[.!?]*$";
@@ -39,6 +50,12 @@ const WHAT_IF = new RegExp(`^what (?:if|happens if|would happen if) i (?:leave|s
 const WRITE_UP = [new RegExp(`^(?:write|type|put) (?:this|it) up(?: for .+)?${END}`, "i"), new RegExp(`^(?:give|make|send) me a summary.*$`, "i")];
 const LOOK_BARE = new RegExp(`^(?:look into (?:this|it|that)|look closer(?: at (?:this|it|that))?|check (?:this|that|it) again|dig into (?:this|it|that))${END}`, "i");
 const LOOK_PHRASE = new RegExp(`^(?:look into|look closer at|dig into) (.+?)(?: again)?${END}`, "i");
+/** CHECKUP region: the typed forms that tick every row of the result card (DESIGN-SIMPLE section 3). */
+const DO_IT_FOR_ME = /^(?:do it for me|fix everything|fix it all|do them all)[.!]*$/i;
+/** CHAT LINES region: the fixed-answer forms. "What do you read?" is the journal's coverage question above, not this one. */
+const WHAT_READ = /^what (?:will|are you going to) you (?:read|look at|check|see)(?: on my mac)?\??$/i;
+const LEAVES_MAC = /^(?:does (?:this|it|that|anything) (?:leave|go off|get sent off) (?:my|the) mac|does (?:this|it|that|anything) (?:go|get sent) (?:anywhere|out|online)|is (?:this|it|anything) (?:sent|uploaded) (?:anywhere|online|off my mac)|do you (?:send|upload) (?:anything|my data|my files)(?: anywhere| online)?)\??$/i;
+const WHAT_READING = /^(?:what are you (?:reading|checking|looking at|doing)(?: now| right now)?|where are you(?: now| up to| at)?|how far (?:are you|along are you))\??$/i;
 const CLOSER = new RegExp(`^(?:watch|check) (?:this |it )?(?:closer|more often)(?: for an hour)?${END}`, "i");
 /** The four coverage forms of DESIGN-JOURNAL section 5, checked first since "check it again" is the recheck's. */
 const WHAT_CHECKED = [
@@ -63,6 +80,10 @@ export function grammarMatch(text: string, context: GrammarContext): GrammarMatc
   // A curly apostrophe from the Mac's smart quotes reads as the plain one.
   const trimmed = text.trim().replace(/[\u2018\u2019]/g, "'");
   if (WHAT_CHECKED.some((p) => p.test(trimmed))) return { kind: "what_checked" };
+  if (WHAT_READ.test(trimmed)) return { kind: "what_read" };
+  if (LEAVES_MAC.test(trimmed)) return { kind: "leaves_mac" };
+  if (WHAT_READING.test(trimmed)) return { kind: "what_reading" };
+  if (context.resultOpen === true && DO_IT_FOR_ME.test(trimmed)) return { kind: "do_it_for_me" };
   if (LATER.test(trimmed)) {
     const newest = context.newestRuleId;
     return { kind: "snooze", ruleId: newest !== null && context.snoozable.includes(newest) ? newest : null };

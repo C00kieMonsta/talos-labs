@@ -11,7 +11,7 @@ type App = Extract<ChatMessage, { kind: "app" }>;
 export function ChatScope({ message, headlineRef, onNavigate }: { message: App; headlineRef?: (el: HTMLHeadingElement | null) => void; onNavigate(route: Route): void }) {
   const scope = message.scope ?? { lines: [], gaps: [], hint: null };
   return (
-    <div className="chat-app" data-label="scope">
+    <div className="msg-body chat-app" data-label="scope">
       {message.headline !== null && (
         <h2 ref={headlineRef} className="chat-headline" tabIndex={-1}>
           {message.headline}

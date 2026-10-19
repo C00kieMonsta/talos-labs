@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createElement } from "react";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, render } from "@testing-library/react";
 import type { ActivityEvent, DailyReading } from "@talos/core";
-import { ACTIVITY } from "../guided/copy";
+import { ACTIVITY, CHAT } from "../guided/copy";
 import { ChatApp } from "./ChatApp";
 import { reduce } from "./reduce";
 import type { ChatMessage } from "./state";
@@ -23,47 +23,30 @@ function draw(message: App) {
   return { app, line: app.querySelector("p.guided-daily") };
 }
 
-/* The opening's first line (docs/DESIGN-CHAT-UI.md section 4, DESIGN-DAILY section 3): the plan screen's line, same words, same classes, no control. */
+/* CHAT LINES region (DESIGN-HOME-V2 section 3): the opening is two paragraphs with no headline, no daily line, no since rows, no urgent line and no Details link. */
 describe("ChatApp", () => {
-  it("draws the reading first, before the headline, as the plan screen's p.guided-daily with the icon, the word and the clause", () => {
-    const { app, line } = draw(opening(READING));
-    expect(line).not.toBeNull();
-    expect(app.firstElementChild).toBe(line);
-    expect(line?.querySelector("svg")).not.toBeNull();
-    expect(line?.querySelector("span.daily-word")?.textContent).toBe("Calm.");
-    expect(line?.querySelector("span.daily-clause")?.textContent).toBe("Day 3 of nothing changed.");
-    expect(line?.children.length).toBe(3);
-    expect(line?.querySelectorAll("button, a").length).toBe(0);
-    expect(line?.textContent).not.toContain("72");
-    expect(app.querySelector("h2.chat-headline")?.textContent).toMatch(/^I found \d+ things to fix\.$/);
-    expect(line?.compareDocumentPosition(app.querySelector("h2.chat-headline") as Element)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-  });
-
-  it("draws nothing for no reading, an act-now day or a day with rows but no word, and the headline stays first", () => {
-    for (const reading of [null, { ...READING, kind: "act" as const, word: "Act now." }, { ...READING, kind: "none" as const, word: "", clause: "" }]) {
+  it("draws the opening's two lines as paragraphs and nothing else, whatever the reading", () => {
+    for (const reading of [READING, null, { ...READING, kind: "act" as const, word: "Act now." }]) {
       const { app, line } = draw(opening(reading));
       expect(line).toBeNull();
-      expect(app.firstElementChild?.matches("h2.chat-headline")).toBe(true);
+      expect(app.querySelector("h2.chat-headline")).toBeNull();
+      const paragraphs = [...app.querySelectorAll("p.chat-app-body")].map((p) => p.textContent);
+      expect(paragraphs).toHaveLength(2);
+      expect(paragraphs[0]).toMatch(/^I found \d+ things\. One is urgent: /);
+      expect(paragraphs[1]).toBe(CHAT.lines.tick);
+      expect(app.querySelectorAll("button, a, .guided-urgent, .guided-list, .chat-details")).toHaveLength(0);
+      expect(app.classList.contains("msg-body")).toBe(true);
       cleanup();
     }
   });
-});
 
-/* DESIGN-SIMPLE P0: the opening carries the one "Details" link into the Overview; P1 moves it onto the result card. */
-describe("ChatApp: the opening's Details link", () => {
-  it("draws one guided-link named Details on the opening only, and navigates to the Overview", () => {
-    const onNavigate = vi.fn();
-    const { container } = render(createElement(ChatApp, { message: opening(null), onNavigate }));
-    const links = container.querySelectorAll("button.guided-link.chat-details");
-    expect(links.length).toBe(1);
-    expect(links[0]?.textContent).toBe("Details");
-    fireEvent.click(links[0] as HTMLButtonElement);
-    expect(onNavigate).toHaveBeenCalledWith({ name: "overview" });
-    cleanup();
-    const ended = { ...opening(null), label: "end" as const };
-    expect(render(createElement(ChatApp, { message: ended, onNavigate })).container.querySelector(".chat-details")).toBeNull();
-    cleanup();
-    expect(render(createElement(ChatApp, { message: opening(null) })).container.querySelector(".chat-details")).toBeNull();
+  it("keeps the since diff and the reading on the message for the panel's eyebrow without drawing them", () => {
+    const message = run([openedAction(planFor(true), { reading: READING, diff: { fixed: ["TL-MAC-002"], appeared: [], regressed: [], unchanged: [] } as never })]).messages[0] as App;
+    expect(message.reading).toEqual(READING);
+    expect(message.since).not.toBeNull();
+    const { app } = draw(message);
+    expect(app.querySelectorAll("p.chat-app-body")).toHaveLength(2);
+    expect(app.querySelector(".guided-list")).toBeNull();
   });
 });
 

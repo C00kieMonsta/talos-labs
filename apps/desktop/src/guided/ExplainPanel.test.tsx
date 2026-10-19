@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import type { AiAvailability, Explanation, ScanReport } from "@talos/core";
 import { DEV_MACHINE, MACOS_CATALOG, evaluate } from "@talos/core";
 import { AI_UNAVAILABLE_COPY, EXPLAINER_FAILURE_LABELS } from "../app/labels";
+import { HOME } from "../app/router";
 import { REPROBE_SETTINGS_MS } from "../scan/useAiAvailability";
 import { StatefulProvider, fakeAdapters, fakeConnectController, fakeContextValue } from "../app/testing";
 import type { AppContextValue } from "../app/context";
@@ -86,7 +87,7 @@ describe("ExplainPanel, before anything is connected", () => {
     const connectButton = screen.getByRole("button", { name: EXPLAIN.connect });
     expect(connectButton.className).toBe("guided-text-button");
     fireEvent.click(connectButton);
-    expect(connect.open).toHaveBeenCalledWith({ name: "guided" }, { explainRuleId: RULE });
+    expect(connect.open).toHaveBeenCalledWith(HOME, { explainRuleId: RULE });
     const notNow = screen.getByRole("button", { name: EXPLAIN.notNow });
     expect(notNow.className).toBe("link-button");
     fireEvent.click(notNow);
@@ -198,7 +199,7 @@ describe("ExplainPanel, state lines", () => {
     expect(body()).toContain(EXPLAIN.signedOut[remote]);
     fireEvent.click(screen.getByRole("button", { name: EXPLAIN.signInAgain }));
     // The rule id travels with it so the disclosure reopens and streams after the sign-in.
-    expect(connect.signInAgain).toHaveBeenCalledWith({ name: "guided" }, { explainRuleId: RULE });
+    expect(connect.signInAgain).toHaveBeenCalledWith(HOME, { explainRuleId: RULE });
     expect(value.scan.explain).not.toHaveBeenCalled();
   });
 

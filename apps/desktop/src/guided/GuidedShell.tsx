@@ -42,9 +42,10 @@ export interface GuidedBack {
 
 /**
  * The guided shell: the 52 px strip with the brand, Back when a route sits under this one, the title, then at the right
- * the scan's Cancel (`actions`) or the gear; under it one centred column that is the main landmark (DESIGN-SIMPLE section 1).
+ * the scan's Stop (`actions`) or the gear; under it one centred column that is the main landmark (DESIGN-SIMPLE section 1).
+ * `home` drops the column's width and padding for the split (DESIGN-HOME-V2 section 1); the panel's band draws the spiral there.
  */
-export function GuidedShell({ title, actions = [], inactive, hero, back, gear = false, children }: { title?: string; actions?: readonly ToolbarAction[]; inactive: boolean; hero?: ReactNode; back?: GuidedBack; /** True draws the gear when no action is drawn: onboarded, not scanning, not on Settings. */ gear?: boolean; children: ReactNode }) {
+export function GuidedShell({ title, actions = [], inactive, hero, back, gear = false, home = false, children }: { title?: string; actions?: readonly ToolbarAction[]; inactive: boolean; hero?: ReactNode; back?: GuidedBack; /** True draws the gear when no action is drawn: onboarded, not scanning, not on Settings. */ gear?: boolean; home?: boolean; children: ReactNode }) {
   const { router } = useApp();
   const [wanted, setWanted] = useState<GuidedHero | null>(null);
   const previous = router.previous;
@@ -66,9 +67,9 @@ export function GuidedShell({ title, actions = [], inactive, hero, back, gear = 
         {actions.length > 0 ? (
           <div className="guided-strip-actions">
             {actions.map((action) => (
-              <button key={action.label} type="button" className="button icon-button" title={action.label} onClick={action.onClick} disabled={action.disabled} aria-disabled={action.disabled}>
+              <button key={action.label} type="button" className="button icon-button strip-action" title={action.label} onClick={action.onClick} disabled={action.disabled} aria-disabled={action.disabled}>
                 <Icon icon={action.icon} />
-                <span className="visually-hidden">{action.label}</span>
+                <span>{action.label}</span>
               </button>
             ))}
           </div>
@@ -83,9 +84,9 @@ export function GuidedShell({ title, actions = [], inactive, hero, back, gear = 
       <div className="shell-body">
         <div className="content guided-content">
           {hero}
-          {wanted?.spiral === true && <Hero kind="spiral" writing={wanted.writing} />}
+          {!home && wanted?.spiral === true && <Hero kind="spiral" writing={wanted.writing} />}
           <HeroContext.Provider value={setWanted}>
-            <main className="guided">{children}</main>
+            <main className={home ? "guided guided-home" : "guided"}>{children}</main>
           </HeroContext.Provider>
           {wanted?.horizon === true && <Hero kind="horizon" />}
         </div>

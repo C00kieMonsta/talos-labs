@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import type { Page } from "playwright-core";
 import type { Visit } from "./harness";
-import { SCHEMES, SIZES, WARNINGS, ensureServer, launchChrome, parseArgs, parseOnly, settle, unrollPage, walk, walkAccept, walkAi, walkChat, walkDaily, walkGuided, walkWatch } from "./harness";
+import { SCHEMES, SIZES, WARNINGS, ensureServer, freezePage, launchChrome, parseArgs, parseOnly, settle, unrollPage, walk, walkAccept, walkAi, walkChat, walkDaily, walkGuided, walkWatch } from "./harness";
 
 /**
  * Runs axe-core on every screen of the demo build and prints the violations as JSON.
@@ -68,10 +68,11 @@ async function main(): Promise<number> {
           await reach();
           reached = true;
         }
-        // A shot with its own size (the watch window) is checked at that size.
+        // A shot with its own size (the watch window) is checked at that size; a viewport shot (the home) is checked as the window shows it.
         await page.setViewportSize(shot.size ?? SIZES[0] ?? { width: 1100, height: 760 });
         await page.emulateMedia({ colorScheme: scheme });
-        await unrollPage(page);
+        if (shot.viewport !== true) await unrollPage(page);
+        else await freezePage(page);
         await settle(page);
         violations.push(...(await runAxe(page, `${shot.name} (${scheme})`)));
       }

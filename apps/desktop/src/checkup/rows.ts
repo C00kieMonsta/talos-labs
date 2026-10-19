@@ -1,0 +1,111 @@
+import type { Allowed, GuidedPlan, RecipeDocument, RuleId, ScanReport, Severity } from "@talos/core";
+import { MACOS_CATALOG, buildRecipe } from "@talos/core";
+import { narrowedBatch, severityOf } from "../chat/cards";
+import type { CardSeed, RecipeCardState } from "../chat/state";
+import { BATCH, RESULT, SHOW } from "../guided/copy";
+import { findingFor, guidedFor, severityFor } from "../guided/plan";
+
+/** The result card's rows (DESIGN-SIMPLE section 3): one list, built from the recipe document and the card's ids, never from the model. */
+
+export type RowNote = "show" | "password" | "choice" | null;
+
+export interface ResultRow {
+  readonly ruleId: RuleId;
+  readonly text: string;
+  readonly severity: Severity;
+  /** The trailing note: a pane, a passphrase, a choice; null on a batch row, a plain fix row and a locked row. */
+  readonly note: RowNote;
+  readonly locked: boolean;
+  readonly ticked: boolean;
+}
+
+const SEVERITY_RANK: Readonly<Record<Severity, number>> = { critical: 4, high: 3, medium: 2, low: 1, info: 0 };
+const CATALOGUE_INDEX = new Map<RuleId, number>(MACOS_CATALOG.rules.map((rule, index) => [rule.id, index]));
+
+/** Severity first, the catalogue's order inside a severity. */
+export function orderRows(ids: readonly RuleId[]): RuleId[] {
+  return [...ids].sort((a, b) => SEVERITY_RANK[severityFor(b)] - SEVERITY_RANK[severityFor(a)] || (CATALOGUE_INDEX.get(a) ?? 0) - (CATALOGUE_INDEX.get(b) ?? 0));
+}
+
+function noteFor(reason: RecipeDocument["later"][number]["reason"] | undefined): RowNote {
+  switch (reason) {
+    case "settings_link":
+      return "show";
+    case "needs_passphrase":
+      return "password";
+    case "needs_choice":
+      return "choice";
+    default:
+      return null;
+  }
+}
+
+/** The document's later ids that are rows: a choice, a passphrase or a pane; the permission step's ids are never a row. */
+export function laterRowIds(document: RecipeDocument): RuleId[] {
+  return [...new Set(document.later.filter((l) => l.reason !== "permission").map((l) => l.ruleId))].filter((id) => !document.run.includes(id));
+}
+
+/** The plain free fixes outside the batch (one lone in-app fix unlicensed): rows with no note that run as their own step. */
+export function plainFixIds(plan: GuidedPlan, allowed: Allowed, document: RecipeDocument): RuleId[] {
+  const out: RuleId[] = [];
+  for (const s of plan.steps) {
+    if (s.kind === "fix" && !s.passphrase && s.choice.kind === "none" && allowed.fix.includes(s.ruleId) && !document.run.includes(s.ruleId)) out.push(s.ruleId);
+  }
+  return out;
+}
+
+/** The one list: the card's rows in severity order (a later row's tick is in tickedLater), then the locked rows while unlicensed. */
+export function resultRows(ruleIds: readonly RuleId[], recipe: RecipeCardState, licensed: boolean): ResultRow[] {
+  const { document, ticked, tickedLater } = recipe;
+  const reasons = new Map<RuleId, RecipeDocument["later"][number]["reason"]>();
+  for (const entry of document.later) if (!reasons.has(entry.ruleId)) reasons.set(entry.ruleId, entry.reason);
+  const open = orderRows(ruleIds).map((ruleId): ResultRow => {
+    const run = document.run.includes(ruleId);
+    return { ruleId, text: guidedFor(ruleId).headline, severity: severityFor(ruleId), note: run ? null : noteFor(reasons.get(ruleId)), locked: false, ticked: run ? ticked.includes(ruleId) : tickedLater.includes(ruleId) };
+  });
+  const locked = licensed ? [] : orderRows(document.locked.filter((id) => !ruleIds.includes(id))).map((ruleId): ResultRow => ({ ruleId, text: guidedFor(ruleId).headline, severity: severityFor(ruleId), note: null, locked: true, ticked: false }));
+  return [...open, ...locked];
+}
+
+/** The result card for the panel: the app's own recipe over every batchable row, the later rows and the locks, every row ticked. */
+export function resultSeed(plan: GuidedPlan, allowed: Allowed, report: ScanReport, licensed: boolean): CardSeed {
+  const built = buildRecipe(plan, allowed, { reportId: report.reportId }, null);
+  const document: RecipeDocument = licensed ? { ...built, locked: [] } : built;
+  const later = [...new Set([...laterRowIds(document), ...plainFixIds(plan, allowed, document)])];
+  const ruleIds = [...document.run, ...later];
+  return {
+    card: { kind: "result", ruleId: null, ruleIds, severity: severityOf(ruleIds) },
+    step: narrowedBatch(plan, document.run),
+    item: null,
+    slot: "panel",
+    recipe: { document, ticked: document.run, tickedLater: later },
+  };
+}
+
+/** Contract 5 of DESIGN-ITERATION-5: macOS asks when any ticked run row is not an in-app fix without a password; nothing ticked asks nothing. */
+export function needsPassword(report: ScanReport | null, ticked: readonly RuleId[]): boolean {
+  if (ticked.length === 0) return false;
+  if (report === null) return true;
+  return ticked.some((id) => {
+    const finding = findingFor(report, id);
+    return finding === null || finding.fix.apply.kind !== "in_app" || finding.fix.apply.needsPassword;
+  });
+}
+
+/** BATCH.button when a ticked row runs or needs a choice or a password; SHOW.button when only pane rows are ticked; null with nothing ticked. */
+export function primaryLabel(rows: readonly ResultRow[]): string | null {
+  const ticked = rows.filter((r) => r.ticked && !r.locked);
+  if (ticked.length === 0) return null;
+  return ticked.every((r) => r.note === "show") ? SHOW.button : BATCH.button;
+}
+
+/** The band's count: every row drawn, the locked ones included while unlicensed. */
+export function countOf(ruleIds: readonly RuleId[], recipe: RecipeCardState, licensed: boolean): number {
+  return ruleIds.length + (licensed ? 0 : recipe.document.locked.filter((id) => !ruleIds.includes(id)).length);
+}
+
+/** The urgent line when any row is critical; singular for a one-row list; null otherwise. */
+export function urgentOf(rows: readonly ResultRow[]): string | null {
+  if (!rows.some((r) => r.severity === "critical")) return null;
+  return rows.length === 1 ? RESULT.urgentOne : RESULT.urgent;
+}

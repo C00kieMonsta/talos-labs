@@ -11,7 +11,7 @@ import { DEFAULT_SETTINGS } from "../settings";
 import type { AppSettings } from "../settings";
 import { INERT_WATCH, WatchControllerContext } from "../watch/watch-controller";
 import { FishyFlow } from "./FishyFlow";
-import { FISHY, FIX, NEXT, STATUS, WATCH, failureCopy } from "./copy";
+import { FISHY, FIX, SHOW, STATUS, WATCH, failureCopy } from "./copy";
 import { EXPERT_ROWS, expertRows } from "./fishy/ExpertsScreen";
 import type { FishyController, FishyStage } from "./fishy/controller";
 import { FishyContext, INERT_FISHY } from "./fishy/controller";
@@ -360,7 +360,7 @@ describe("FishyFlow, what experts do next", () => {
     expect(document.querySelector(".fishy-model")).toBeNull();
     expect(document.querySelector(".guided-explain-badge")?.textContent).toBe(DECIDED_BY_APP);
     fireEvent.click(screen.getByRole("button", { name: `${FISHY.experts.rows.restore.text} ${FISHY.noticed.details}` }));
-    fireEvent.click(screen.getByRole("button", { name: NEXT.show }));
+    fireEvent.click(screen.getByRole("button", { name: SHOW.button }));
     expect(fishy.showPane).toHaveBeenCalledWith("time_machine");
     expect(fishy.next).not.toHaveBeenCalled();
   });

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { GUIDED_BANNED_WORDS, MACOS_CATALOG, PROBE_IDS, PRODUCT_LABELS, SECTION_KEYS } from "@talos/core";
 import * as copy from "./copy";
-import { ACCEPT, ACTIVITY, CHAT, CONNECT, CONNECTING, CONNECT_FAILED, COVERAGE, DAILY, END, EXPLAIN, FIRST_RUN, FISHY, GUIDED_SECTION_LABELS, NOT_ANTIVIRUS, PAYWALL, RECIPE, STOPPED, WATCH, WATCH_ON, WATCH_SETTINGS, WELCOME, chosenLine, failureCopy } from "./copy";
+import { ACCEPT, ACTIVITY, CHAT, CONNECT, CONNECTING, CONNECT_FAILED, COVERAGE, DAILY, END, EXPLAIN, FIRST_RUN, FISHY, GUIDED_SECTION_LABELS, NOT_ANTIVIRUS, RECIPE, STOPPED, WATCH, WATCH_ON, WATCH_SETTINGS, chosenLine, failureCopy } from "./copy";
 import { AI_BADGES, AI_OPEN_APPLE_SETTINGS, AI_UNAVAILABLE_COPY, DECIDED_BY_APP, GRADE_LABELS, UNKNOWN_REASON_LABELS, WATCH_PROBE_LABELS } from "../app/labels";
 import { guidedFor } from "./plan";
 import { PROVIDERS } from "../settings";
@@ -52,7 +52,7 @@ describe("guided copy", () => {
   });
 
   it("walks the AI strings; no block badge is among them since 2026-10-18", () => {
-    const all = strings({ CONNECT, CONNECTING, CONNECT_FAILED, EXPLAIN, PAYWALL, END });
+    const all = strings({ CONNECT, CONNECTING, CONNECT_FAILED, EXPLAIN, END });
     expect(all).not.toContain(AI_BADGES.chatgpt);
     expect(all).not.toContain(AI_BADGES.apple);
     expect(all.length).toBeGreaterThan(50);
@@ -64,22 +64,17 @@ describe("guided copy", () => {
     expect(EXPLAIN.openAppleSettings).toBe(AI_OPEN_APPLE_SETTINGS);
     expect(EXPLAIN.notOffered.chatgpt).toBe("ChatGPT isn't available in this version yet.");
     expect(CONNECT.primary).toEqual({ chatgpt: "Connect ChatGPT", claude_plan: "Connect Claude", apple: "Use this Mac" });
-    expect(PAYWALL.buy).toBe("Buy the full version, €24 a year");
-    expect(END.explained).toBe("Get things explained");
   });
 
-  it("the paywall and welcome bodies name the watch, not the AI, and read under 1.6 syllables per word", () => {
-    expect(PAYWALL.body).toBe("The full version does them all and keeps an eye on your Mac from the menu bar.");
-    expect(WELCOME.body).toBe("I'll look at your Mac's safety settings and fix what I can. Nothing leaves your Mac.");
-    expect(syllablesPerWord(PAYWALL.body)).toBeLessThanOrEqual(1.6);
-    expect(syllablesPerWord(WELCOME.body)).toBeLessThanOrEqual(1.6);
+  it("the first-run body names no AI and reads under 1.6 syllables per word; EXPLAIN carries no lock", () => {
+    expect(FIRST_RUN.body).toBe("I'll look at your Mac's safety settings and fix what I can. Nothing leaves your Mac.");
+    expect(syllablesPerWord(FIRST_RUN.body)).toBeLessThanOrEqual(1.6);
     expect("locked" in EXPLAIN).toBe(false);
     expect("unlock" in EXPLAIN).toBe(false);
   });
 
-  it("the all-done line is the spec's, ends in a full stop and reads under 1.6 syllables per word", () => {
-    expect(END.allDoneLine).toBe("That's all for today.");
-    for (const text of [END.allDone, END.allDoneLine, END.nextTime]) {
+  it("the next-time line ends in a full stop and reads under 1.6 syllables per word", () => {
+    for (const text of [END.nextTime]) {
       expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
       expect(text.endsWith(".")).toBe(true);
       expect(text).not.toContain("!");
@@ -122,15 +117,12 @@ describe("guided copy", () => {
 });
 
 describe("watch copy", () => {
-  it("the three swapped strings and the Welcome additions are the spec's", () => {
+  it("the three swapped strings and the not-antivirus sentence are the spec's", () => {
     expect(WATCH_ON).toEqual({
       nextTime: "I'll keep checking from the menu bar.",
       tryAgain: "I'll check again within the hour.",
       couldNotCheck: "I made the change but could not check it. I'll check again within the hour.",
     });
-    expect(WELCOME.body).toBe("I'll look at your Mac's safety settings and fix what I can. Nothing leaves your Mac.");
-    expect(WELCOME.notAntivirus).toBe(NOT_ANTIVIRUS);
-    expect(WELCOME.allowNotifications).toBe("Tell me when something needs doing now");
     expect(NOT_ANTIVIRUS.startsWith("I'm not antivirus.")).toBe(true);
   });
 
@@ -183,7 +175,6 @@ describe("watch copy", () => {
       CONNECT.disclaimer,
       CONNECT.body,
       CHAT.stillChecking,
-      END.nothingToday,
     ];
     for (const text of bodies) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
   });
@@ -359,9 +350,9 @@ describe("journal chat copy", () => {
 });
 
 describe("accept copy", () => {
-  it("the ask screen, the offer, the strip and the two END strings carry no banned word and never the word accept", () => {
-    const all = [...strings({ ACCEPT }), END.chosen, END.nothingLeft, chosenLine(1), chosenLine(2)];
-    expect(all.length).toBeGreaterThan(16);
+  it("the offer, the strip and the END string carry no banned word and never the word accept", () => {
+    const all = [...strings({ ACCEPT }), END.chosen, chosenLine(1), chosenLine(2)];
+    expect(all.length).toBeGreaterThan(10);
     for (const text of all) {
       expect(text, text).not.toMatch(BANNED_PATTERN);
       expect(text, text).not.toMatch(/\baccept/i);
@@ -370,7 +361,7 @@ describe("accept copy", () => {
   });
 
   it("the strings a person reads whole stay under 1.6 syllables per word", () => {
-    const perString = [ACCEPT.title, ACCEPT.titleMany, ACCEPT.body, ACCEPT.bodyMany, ACCEPT.offer, ACCEPT.strip, END.chosen, END.nothingLeft, chosenLine(1), chosenLine(2)];
+    const perString = [ACCEPT.offer, ACCEPT.strip, END.chosen, chosenLine(1), chosenLine(2)];
     for (const text of perString) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
   });
 
@@ -379,12 +370,9 @@ describe("accept copy", () => {
     expect(ACCEPT.undo.length).toBeLessThanOrEqual(28);
     expect(ACCEPT.primary).toBe("No, keep asking");
     expect(ACCEPT.link).toBe("Leave it alone, I know the risk");
-    expect(ACCEPT.linkMany).toBe("Leave them alone, I know the risks");
-    expect(ACCEPT.flash).toBe("OK, I'll leave it alone.");
     expect(ACCEPT.pill).toBe("Left alone");
     expect(ACCEPT.undo).toBe("Ask me again");
     expect(END.chosen).toBe("Things you chose to leave");
-    expect(END.nothingLeft).toBe("Nothing left for me to do.");
     expect(chosenLine(1)).toBe("1 thing you chose to leave still counts.");
     expect(chosenLine(2)).toBe("2 things you chose to leave still count.");
     expect(ACCEPT.strip).toContain("{date}");
@@ -436,8 +424,9 @@ describe("chat copy", () => {
 
   it("every chip is at or under 25 characters and every primary at or under 28", () => {
     for (const chip of Object.values(CHAT.chips)) expect(chip.length, chip).toBeLessThanOrEqual(25);
-    expect(Object.keys(CHAT.chips).length).toBe(8);
-    for (const text of [CHAT.changeAiPrimary, CHAT.chips.checkAgain, CHAT.stepByStep, CHAT.chat]) expect(text.length, text).toBeLessThanOrEqual(28);
+    // CHAT LINES region: the three fixed-answer chips and the week's join the eight.
+    expect(Object.keys(CHAT.chips).length).toBe(12);
+    for (const text of [CHAT.changeAiPrimary, CHAT.chips.checkAgain]) expect(text.length, text).toBeLessThanOrEqual(28);
   });
 
   /* Iteration 5 section 8: the recipe card's strings, one chip in place of two. */
@@ -474,7 +463,7 @@ describe("chat copy", () => {
 
   /* P0 (DESIGN-SIMPLE section 9): the first run, the stopped line and the progress line. */
   it("the first run is the welcome's sentence and Check my Mac, the stopped line is reworded, and the progress line counts the areas", () => {
-    expect(FIRST_RUN.body).toBe(WELCOME.body);
+    expect(FIRST_RUN.body).toBe("I'll look at your Mac's safety settings and fix what I can. Nothing leaves your Mac.");
     expect(FIRST_RUN.button).toBe("Check my Mac");
     expect(FIRST_RUN.button.length).toBe(12);
     expect(STOPPED.title).toBe("I stopped before the end.");
@@ -482,7 +471,7 @@ describe("chat copy", () => {
     expect(CHAT.progress).toContain("{n}");
     expect(CHAT.progress).toContain("{m}");
     expect(CHAT.progressPreparing).toBe("Nearly done.");
-    expect(CHAT.progressPrompting).toBe("macOS is asking whether Talos Labs may read your login items");
+    expect(CHAT.progressPrompting).toBe("macOS is asking whether Talos Labs may read your login items.");
     for (const text of [FIRST_RUN.body, FIRST_RUN.button, STOPPED.title, STOPPED.button, CHAT.progress, CHAT.progressPreparing, CHAT.progressPrompting]) {
       expect(text, text).not.toMatch(BANNED_PATTERN);
       expect(text, text).not.toContain(String.fromCodePoint(0x2014));
@@ -499,6 +488,60 @@ describe("chat copy", () => {
     expect(waitingKey("ollama")).toBe("apple");
     expect(remoteOf("claude")).toBe("claude_plan");
     expect(remoteOf("apple")).toBe("chatgpt");
+  });
+});
+
+/* CHAT LINES region (DESIGN-HOME-V2 section 3): the lines per panel state, the three chips, the no-AI strings and the look card's link. */
+describe("chat lines copy", () => {
+  const NEVER = /\b(safe|secure|protected|clean|fine)\b/i;
+
+  it("every new sentence reads under 1.6 syllables per word, with no banned word, no never-word, no em-dash and no exclamation mark", () => {
+    const perString = [...CHAT.lines.ready, ...CHAT.lines.diagnosing, CHAT.lines.result.replace("{n}", "8").replace("{headline}", "your disk is not locked"), CHAT.lines.resultCalm.replace("{n}", "8"), CHAT.lines.resultNone, CHAT.lines.tick, CHAT.lines.working, CHAT.lines.done.replace("{n}", "3"), CHAT.lines.ticked, CHAT.lines.tickedAlready, CHAT.lines.nextInPanel, CHAT.listEmpty, CHAT.showInList, CHAT.lookLead.replace("{time}", "13:58"), CHAT.lookLink, CHAT.waitForResult, CHAT.placeholderNoAi, CHAT.noAi, CHAT.connectLine, CHAT.connectLink, CHAT.leavesMac];
+    expect(perString.length).toBe(23);
+    for (const text of perString) {
+      expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
+      expect(text, text).not.toMatch(BANNED_PATTERN);
+      expect(text, text).not.toMatch(NEVER);
+      expect(text, text).not.toContain("\u2014");
+      expect(text, text).not.toContain("!");
+    }
+    // The never-words also hold over the look card's headlines and why lines, which the chat draws.
+    for (const text of [...Object.values(FISHY.noticed.headline), ...Object.values(WATCH.why), ...strings(CHAT)]) expect(text, text).not.toMatch(NEVER);
+  });
+
+  it("the three chips and the week's are at or under 25 characters and pinned to the design", () => {
+    expect(CHAT.chips.whatRead).toBe("What will you read?");
+    expect(CHAT.chips.leavesMac).toBe("Does this leave my Mac?");
+    expect(CHAT.chips.whatReading).toBe("What are you reading?");
+    expect(CHAT.chips.yourWeek).toBe(DAILY.week);
+    for (const text of [CHAT.chips.whatRead, CHAT.chips.leavesMac, CHAT.chips.whatReading, CHAT.chips.yourWeek]) expect(text.length, text).toBeLessThanOrEqual(25);
+    expect(CHAT.connectLink.length).toBeLessThanOrEqual(28);
+  });
+
+  it("the pinned lines are the design's and the templates keep their placeholders; the fishy link is untouched", () => {
+    expect(CHAT.lines.ready).toEqual(["Hello. Tap Check my Mac and I'll look at your settings.", "You can ask me things here at any time."]);
+    expect(CHAT.lines.diagnosing).toEqual(["I'm reading your Mac now. It takes about a minute.", "Ask me things while I work."]);
+    expect(CHAT.lines.result).toBe("I found {n} things. One is urgent: {headline}.");
+    expect(CHAT.lines.tick).toBe("Tick what you want done in the list, then tap Fix these for me.");
+    expect(CHAT.lines.working).toBe("On it. I'll say when each one is done.");
+    expect(CHAT.lines.done).toBe("{n} fixed. The rest need a tap from you, one at a time, in your check-up.");
+    expect(CHAT.lines.ticked).toBe("All ticked. Tap Fix these for me when you're ready.");
+    expect(CHAT.lines.tickedAlready).toBe("They are all ticked. Tap Fix these for me.");
+    expect(CHAT.lines.nextInPanel).toBe("The next one is waiting in your check-up.");
+    expect(CHAT.listEmpty).toBe("Nothing to fix right now. Ask me again after the next check.");
+    expect(CHAT.showInList).toBe("Show me in the list");
+    expect(CHAT.lookLead).toBe("Something to look at. I saw this at {time}. I have not deleted anything.");
+    expect(CHAT.lookLink).toBe("I know, leave it");
+    expect(CHAT.waitForResult).toBe("I'll answer that once the check is done.");
+    expect(CHAT.placeholderNoAi).toBe("Ask what is urgent, or what I checked.");
+    expect(CHAT.noAi).toBe("I can answer that once your AI is connected.");
+    expect(CHAT.connectLine).toBe("Connect your AI to ask me things from here.");
+    expect(CHAT.connectLink).toBe("Connect my AI");
+    expect(CHAT.readingNow).toBe("Right now: {area}. {n} of {m} areas done.");
+    expect(CHAT.leavesMac).toBe("No. Nothing leaves your Mac.");
+    expect(FISHY.noticed.link).toBe("This is fine, I know it");
+    // The chat never says left or above: the panel is beside it at 1100 and under it at 900.
+    for (const text of [CHAT.lines.tick, CHAT.lines.working, CHAT.lines.done, CHAT.lines.ticked, CHAT.lines.tickedAlready, CHAT.lines.nextInPanel, CHAT.showInList]) expect(text).not.toMatch(/\b(left|above|below|right)\b/i);
   });
 });
 
@@ -651,5 +694,108 @@ describe("daily copy", () => {
 describe("the guided banned words in core", () => {
   it("GUIDED_BANNED_WORDS equals the local BANNED list", () => {
     expect([...GUIDED_BANNED_WORDS]).toEqual(BANNED);
+  });
+});
+
+/* CHECKUP region: the check-up panel's strings (DESIGN-HOME-V2 section 2, DESIGN-SIMPLE section 9). */
+describe("check-up copy", () => {
+  const { BATCH, CHECKUP, RESULT } = copy;
+  const NEVER = /\b(safe|secure|protected|clean|fine)\b/i;
+
+  it("every CHECKUP, RESULT and BATCH string passes the banned list and the never-words, with no em-dash and no exclamation mark", () => {
+    const all = [...strings(CHECKUP), ...strings(RESULT), ...strings(BATCH), FIRST_RUN.title, FIRST_RUN.meta];
+    expect(all.length).toBeGreaterThan(45);
+    for (const text of all) {
+      expect(text, text).not.toMatch(BANNED_PATTERN);
+      expect(text, text).not.toMatch(NEVER);
+      expect(text, text).not.toContain("—");
+      expect(text, text).not.toContain("!");
+    }
+  });
+
+  it("the sentences a person reads whole stay under 1.6 syllables per word; the areas are labels and the lines with a number are exempt", () => {
+    const perString = [
+      CHECKUP.eyebrow,
+      CHECKUP.diagnosingTitle,
+      CHECKUP.foundSoFar,
+      CHECKUP.privacy,
+      CHECKUP.doneWord,
+      CHECKUP.leftWithYou,
+      CHECKUP.stillOpen,
+      CHECKUP.checkAgain,
+      CHECKUP.acceptTitle,
+      CHECKUP.bar.show,
+      FIRST_RUN.title,
+      FIRST_RUN.meta,
+      RESULT.titleNone.replace("{grade}", "At risk"),
+      RESULT.urgent,
+      RESULT.urgentOne,
+      RESULT.noteShow,
+      RESULT.notePassword,
+      RESULT.noteChoice,
+      RESULT.password,
+      RESULT.closingAll,
+      BATCH.thenLabel,
+      BATCH.walkLead.replace("{n}", "3"),
+      BATCH.walkLeadOne,
+      BATCH.walkTitle.replace("{n}", "3"),
+      BATCH.walkTitleOne,
+    ];
+    expect(perString.length).toBe(25);
+    for (const text of perString) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
+  });
+
+  it("the primaries fit a button and the chips a pill", () => {
+    for (const text of [FIRST_RUN.button, STOPPED.button, CHECKUP.checkAgain, BATCH.button, CHAT.chips.leaveAlone, ACCEPT.primary]) expect(text.length, text).toBeLessThanOrEqual(28);
+    expect(CHAT.chips.leaveAlone.length).toBeLessThanOrEqual(25);
+    expect(RESULT.unlock).toBe("Unlock");
+  });
+
+  it("the permission line is the design's (DESIGN-SIMPLE section 2) and its way outs fit a link", () => {
+    const { PERMISSION } = copy;
+    expect(PERMISSION.line).toBe("I couldn't check your web browser. macOS needs one switch flipped.");
+    for (const text of [PERMISSION.line, PERMISSION.opened, PERMISSION.where, PERMISSION.granted, PERMISSION.nearly, PERMISSION.reopenBody]) {
+      expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
+      expect(text, text).not.toMatch(BANNED_PATTERN);
+      expect(text, text).not.toMatch(NEVER);
+      expect(text, text).not.toContain("\u2014");
+    }
+    for (const text of [PERMISSION.button, PERMISSION.reopen]) expect(text.length, text).toBeLessThanOrEqual(28);
+  });
+
+  it("the 17 areas are the mock's nouns, keyed by section in order", () => {
+    expect(Object.keys(CHECKUP.areas)).toEqual([...SECTION_KEYS]);
+    expect(Object.values(CHECKUP.areas)).toEqual(["Disk lock", "Firewall", "App and system protection", "Malware protection", "Software updates", "Screen lock", "User accounts", "Password settings", "Open network ports", "Remote access", "File sharing", "Background programs", "Login items", "Backups", "Browser add-ons", "Login keys", "Files with saved passwords"]);
+  });
+
+  it("the pinned strings are the design's, the password line is one source and the templates keep their placeholders", () => {
+    expect(FIRST_RUN.title).toBe("Let's check your Mac.");
+    expect(FIRST_RUN.meta).toBe("About a minute. You can stop at any time.");
+    expect(CHECKUP.eyebrow).toBe("Your check-up");
+    expect(CHECKUP.diagnosingTitle).toBe("Checking your Mac.");
+    expect(CHECKUP.progressAreas).toBe("Reading {m} areas. {n} of {m} done.");
+    expect(CHECKUP.privacy).toBe("Nothing leaves your Mac. I read settings, never your files.");
+    expect(CHECKUP.toFix).toBe("{n} to fix");
+    expect(CHECKUP.walkMeta).toBe("{i} of {n} · {note}");
+    expect(CHECKUP.since).toEqual({ lead: "Since last time:", fixed: "{n} fixed", fixedOne: "1 fixed", appeared: "{n} new", appearedOne: "1 new" });
+    expect(CHECKUP.bar).toEqual({ title: "{n} things to fix · {grade}", ticked: "{n} ticked", urgent: "{n} urgent", show: "Show the list" });
+    expect(RESULT.title).toBe("{n} things to fix. Your Mac: {grade}.");
+    expect(RESULT.titleOne).toBe("1 thing to fix. Your Mac: {grade}.");
+    expect(RESULT.titleUnscored).toBe("{n} things to fix.");
+    expect(RESULT.urgent).toBe("One of these is urgent.");
+    expect(RESULT.urgentOne).toBe("This one is urgent.");
+    expect([RESULT.noteShow, RESULT.notePassword, RESULT.noteChoice]).toEqual(["I'll show you where", "needs a password", "needs a choice"]);
+    expect(RESULT.password).toBe("macOS asks for your password once. I never see it.");
+    expect(BATCH.password).toBe(RESULT.password);
+    expect(RESULT.closing).toBe("{f} fixed, {o} still open.");
+    expect(RESULT.closingNone).toBe("Nothing fixed, {o} still open.");
+    expect(BATCH.title).toBe("Fixing {n} things.");
+    expect(BATCH.done).toBe("Done. {n} things fixed.");
+    expect(BATCH.thenLabel).toBe("Then, one at a time");
+    expect(BATCH.walkLead).toBe("Now the {n} that need you, one at a time.");
+    expect(BATCH.walkTitle).toBe("{n} need you.");
+    expect(BATCH.walkTitleOne).toBe("One needs you.");
+    // No key may start with "primary": the fishy count above walks that prefix.
+    for (const key of [...Object.keys(CHECKUP), ...Object.keys(RESULT), ...Object.keys(BATCH)]) expect(key.startsWith("primary"), key).toBe(false);
   });
 });

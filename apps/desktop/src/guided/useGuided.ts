@@ -5,11 +5,10 @@ import type { ScanController } from "../scan/useScan";
 import { usePermissionFlow } from "../scan/useCapabilityPoll";
 import { initialPermissionState } from "../components/PermissionCard";
 import type { Core } from "./core";
-import * as act from "./actions";
+import { start } from "./core";
 import { buildChatBridge, stepDone } from "./chat-bridge";
 import { useGuidedEffects } from "./effects";
 import { rebuilt } from "./landing";
-import { primaryFor } from "./primary";
 import type { ChatBridge, GuidedController, GuidedDeps, GuidedPhase } from "./state";
 
 export type { ChatBridge, ChatSettled, ChatSettledState, GuidedController, GuidedDeps, GuidedPhase, StepState } from "./state";
@@ -40,7 +39,6 @@ export function useGuided(scan: ScanController, deps: GuidedDeps): GuidedControl
       ofFloor: 0,
       batchFailures: 0,
       watchSeen: false,
-      paywallMoved: false,
       checking: false,
       inScan: false,
       setPhase: (next) => {
@@ -69,7 +67,7 @@ export function useGuided(scan: ScanController, deps: GuidedDeps): GuidedControl
   }, [core, deps.memory]);
 
   const bump = useCallback(() => {
-    if (core.phase.kind === "step" || core.phase.kind === "chat") core.setPhase({ ...core.phase });
+    if (core.phase.kind === "chat") core.setPhase({ ...core.phase });
   }, [core]);
 
   const flow = usePermissionFlow("full_disk_access", initialPermissionState("full_disk_access", deps.capabilitiesNow), {
@@ -80,7 +78,6 @@ export function useGuided(scan: ScanController, deps: GuidedDeps): GuidedControl
     restart: () => deps.restart(),
   });
 
-  const primary = useCallback((passphrase?: string) => primaryFor(core, bump, flow.open)(passphrase), [core, bump, flow.open]);
   // The bridge's functions are built once over the core ref; its readonly fields follow the phase below.
   const permissionRef = useRef(flow.state);
   permissionRef.current = flow.state;
@@ -93,7 +90,6 @@ export function useGuided(scan: ScanController, deps: GuidedDeps): GuidedControl
       ...fns,
       plan: inChat ? phase.plan : null,
       diff: inChat ? phase.diff : null,
-      resumed: inChat && phase.resumed,
       active: inChat ? phase.active : null,
       walking: inChat && phase.walking,
       reminders: inChat ? phase.reminders : [],
@@ -109,29 +105,7 @@ export function useGuided(scan: ScanController, deps: GuidedDeps): GuidedControl
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, core, flow.state, scan.scan, core.memory, deps.memory]);
 
-  useGuidedEffects(core, scan, deps, flow.state, bump);
+  useGuidedEffects(core, scan, deps);
 
-  // The walk-through's progress line is unreachable since P0; the chat's count is kept for the step screens until P2 deletes them.
-  const progress = useMemo(() => (phase.kind === "chat" ? { done: chat.doneStepIds.length, of: Math.max(core.ofFloor, phase.plan.steps.length) } : { done: 0, of: 0 }), [phase, core, chat]);
-
-  return useMemo<GuidedController>(
-    () => ({
-      phase,
-      progress,
-      start: () => act.start(core),
-      carryOn: () => act.carryOn(core),
-      primary,
-      later: () => act.later(core),
-      next: () => act.next(core),
-      answer: (_question, yes) => act.answer(core, yes, () => primary()),
-      toggleList: () => act.toggleList(core),
-      enterLicence: async () => act.licenceAccepted(core),
-      doNext: (action) => act.doNext(core, action, () => primary()),
-      goToPaywall: () => act.goToPaywall(core),
-      keepAsking: () => act.keepAsking(core),
-      accept: () => act.accept(core),
-      chat,
-    }),
-    [phase, progress, core, primary, chat],
-  );
+  return useMemo<GuidedController>(() => ({ phase, start: () => start(core), chat }), [phase, core, chat]);
 }

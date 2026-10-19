@@ -1,0 +1,881 @@
+/* The check-up panel (docs/DESIGN-HOME-V2.md section 2): one paper card, the band that stays, the body that scrolls, the foot with the one primary.
+   Values from apps/desktop/qa/mock/home-v2/index.html; every rule is scoped under .panel so the expert screens' .meta and .row stay theirs. */
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+}
+
+/* The band: the gradient and the spiral, no grain (DESIGN-WARMTH 1b); the spiral paints under the text inside this one stacking context. */
+.panel-head {
+  position: relative;
+  isolation: isolate;
+  flex: 0 0 auto;
+  overflow: hidden;
+  padding: 18px 28px 16px;
+  /* The band tokens land in tokens.css with the layout stage; until then the mock's light and dark stops stand in. */
+  background: var(--gradient-band, linear-gradient(135deg, #f6ebe0 0%, #f0dccd 55%, #edd5c4 100%));
+  border-bottom: 1px solid var(--border);
+}
+
+@media (prefers-color-scheme: dark) {
+  .panel-head {
+    background: var(--gradient-band, linear-gradient(135deg, #3a2c27 0%, #4a3630 60%, #553d33 100%));
+  }
+}
+
+.panel-head > .hero-spiral {
+  top: 0;
+  right: 0;
+}
+
+.panel-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.panel-head-text {
+  min-width: 0;
+}
+
+.panel .eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 4px;
+  margin: 0 0 4px;
+  font: var(--text-guided-meta);
+  color: var(--fg-secondary);
+}
+
+.panel .eyebrow .daily-word-icon {
+  color: var(--fg-tertiary);
+}
+
+/* DESIGN-PLAYFUL 3.10: the reading's word fades in and the clause follows 100 ms later; none under reduced motion (base.css cuts every animation). */
+.panel .eyebrow .daily-word,
+.panel .eyebrow .daily-clause {
+  animation: fade-in var(--motion-base) var(--ease-standard) both;
+}
+
+.panel .eyebrow .daily-clause {
+  animation-delay: 100ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel .eyebrow .daily-clause {
+    animation-delay: 0ms;
+  }
+}
+
+.panel-title {
+  margin: 0;
+  font: var(--text-guided-title);
+  letter-spacing: -0.01em;
+  color: var(--fg);
+}
+
+.panel-lead {
+  margin: 8px 0 0;
+  max-width: 46ch;
+  font: var(--text-guided-body);
+  color: var(--fg);
+}
+
+.panel-urgent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  font: var(--text-guided-meta);
+  font-weight: 600;
+  color: var(--sev-critical-fg);
+}
+
+.panel-head .password {
+  margin-top: 8px;
+}
+
+/* The body scrolls alone at 1100 and wider; once scrolled, the rows fade under the band as the chat log's turns fade under its head. */
+.panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 28px 12px;
+}
+
+.panel-body.scrolled {
+  mask-image: linear-gradient(180deg, transparent 0, #000 16px);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 16px);
+}
+
+.panel-failure {
+  margin: 8px 0 4px;
+  font: var(--text-guided-meta);
+  color: var(--sev-critical-fg);
+}
+
+/* The Full Disk Access line (DESIGN-SIMPLE section 2): one sentence between the rows and the foot, its way out an inline link. */
+.panel-notice {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 6px 28px 10px;
+  font: var(--text-guided-meta);
+  color: var(--fg-secondary);
+}
+
+.panel-notice .guided-link {
+  margin-left: 6px;
+}
+
+/* The foot: a hairline, the password line on its own row at 1100 to 1399, the primary, Details at the right edge. */
+.panel-foot {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  padding: 10px 28px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.panel-foot .password {
+  flex: 1 0 100%;
+  margin: 0;
+}
+
+.panel-foot .guided-link {
+  margin-left: auto;
+}
+
+/* One row (the mock at 900 and 1512): the password line at the left, then the primary, then Details. */
+@media (max-width: 1099px), (min-width: 1400px) {
+  .panel-foot .password {
+    flex: 1 1 auto;
+  }
+}
+
+/* The ready foot and the Details-only foot: no hairline, the link at the left. */
+.panel-foot.plain {
+  border-top: 0;
+  padding-top: 16px;
+  padding-bottom: 20px;
+}
+
+.panel-foot.plain .guided-link {
+  margin-left: 0;
+}
+
+.panel .button-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 220px;
+  max-width: 320px;
+  height: var(--control-guided);
+  padding: 0 24px;
+  font: var(--text-guided-button);
+}
+
+/* The panel's primary while a chat card or the folded bar holds the window's one: same label, paper surface. */
+.button-primary.quiet {
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--fg);
+}
+
+.button-primary.quiet:hover:not(:disabled) {
+  background: var(--bg-inset);
+  border-color: var(--border-strong);
+}
+
+.panel .meta {
+  display: block;
+  margin: 0;
+  font: var(--text-guided-meta);
+  color: var(--fg-secondary);
+}
+
+.panel .meta-line,
+.panel .password {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  font: var(--text-guided-meta);
+  color: var(--fg-secondary);
+}
+
+.panel .password svg,
+.panel .meta-line svg {
+  color: var(--fg-tertiary);
+  flex: 0 0 auto;
+}
+
+/* The count at the band's right: 26 px tabular, the word under it. */
+.panel-count {
+  flex: 0 0 auto;
+  padding-top: 22px;
+  text-align: right;
+}
+
+.panel .count {
+  font: 600 26px/1 var(--font);
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+
+.panel .count-critical {
+  color: var(--sev-critical-fg);
+}
+
+.panel .count small {
+  font: 500 17px/1 var(--font);
+  color: var(--fg-secondary);
+}
+
+.panel-count .meta {
+  margin-top: 4px;
+}
+
+/* The 6 px bar: the track, the accent fill, a slow shimmer while work runs. */
+.panel .bar {
+  height: 6px;
+  margin-top: 14px;
+  border-radius: 3px;
+  background: var(--ring-track);
+  overflow: hidden;
+}
+
+.panel .bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--gradient-accent);
+  transition: width var(--motion-fill) var(--ease-out);
+}
+
+.panel .bar-shimmer > i {
+  background-image: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.35) 50%, rgba(255, 255, 255, 0) 100%), var(--gradient-accent);
+  background-size: 200% 100%, 100% 100%;
+  animation: panel-shimmer 1600ms linear infinite;
+}
+
+@keyframes panel-shimmer {
+  from {
+    background-position: -100% 0, 0 0;
+  }
+  to {
+    background-position: 100% 0, 0 0;
+  }
+}
+
+/* The ring: the track and the gradient arc from 12 o'clock; the grade word inside, never a number. */
+.panel .ring {
+  position: relative;
+  flex: 0 0 auto;
+  width: 64px;
+  height: 64px;
+}
+
+.panel .ring svg {
+  width: 64px;
+  height: 64px;
+  transform: rotate(-90deg);
+}
+
+.panel .ring .track {
+  fill: none;
+  stroke: var(--ring-track);
+  stroke-width: 6;
+}
+
+.panel .ring .arc {
+  fill: none;
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
+.panel .ring-value {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 600 13px/1 var(--font);
+  color: var(--fg);
+}
+
+/* The areas being read: two columns of 34 px rows, one column under 1100. */
+.panel .areas {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.panel .area {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  font: var(--text-guided-meta);
+  color: var(--fg-secondary);
+}
+
+.panel .area svg {
+  flex: 0 0 auto;
+  color: var(--fg-tertiary);
+}
+
+.panel .area[data-s="done"],
+.panel .area[data-s="found"],
+.panel .area[data-s="active"] {
+  color: var(--fg);
+}
+
+.panel .area[data-s="done"] svg {
+  color: var(--success-fg);
+}
+
+.panel .area[data-s="found"] svg {
+  color: var(--sev-critical-fg);
+}
+
+.panel .area[data-s="active"] svg {
+  color: var(--accent);
+}
+
+.panel .area .tag {
+  margin-left: auto;
+  font: var(--text-meta);
+  color: var(--sev-critical-fg);
+}
+
+.panel .area.msg-in {
+  animation: panel-row-in 180ms var(--ease-out) both;
+}
+
+@keyframes panel-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.panel .dot {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+}
+
+.panel .dot::before {
+  content: "";
+  display: block;
+  width: 8px;
+  height: 8px;
+  margin: 4px;
+  border-radius: 50%;
+  border: 1.5px solid var(--fg-tertiary);
+}
+
+/* The result rows: 42 px between hairlines, the checkbox, the mark on a critical or high row, the trailing note or link. */
+.panel .rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.panel .row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 42px;
+  padding: 2px 0;
+  border-top: 1px solid var(--border);
+  font: var(--text-guided-list);
+  color: var(--fg);
+}
+
+.panel .row:first-child {
+  border-top: 0;
+}
+
+.panel .row-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.panel .row-note {
+  font: var(--text-guided-meta);
+  color: var(--fg-secondary);
+  white-space: nowrap;
+}
+
+.panel .row-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: var(--text-guided-meta);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.panel .row .sev {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+}
+
+.panel .row[data-sev="critical"] .sev {
+  color: var(--sev-critical-fg);
+}
+
+.panel .row[data-sev="high"] .sev {
+  color: var(--sev-high-fg);
+}
+
+.panel .row-locked {
+  min-height: 36px;
+  color: var(--fg-secondary);
+}
+
+.panel .row-locked svg {
+  flex: 0 0 auto;
+  color: var(--fg-tertiary);
+}
+
+.panel .row-unticked .row-text {
+  color: var(--fg-secondary);
+}
+
+.panel .row[data-flash] {
+  background: var(--bg-inset);
+  transition: background var(--motion-slow) var(--ease-standard);
+}
+
+/* A real checkbox drawn as the kit's 20 px box: radius 6, the accent gradient and a white tick when checked. */
+.panel .cb {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  cursor: pointer;
+}
+
+.panel .cb:checked {
+  border-color: var(--gradient-accent-start);
+  background: var(--gradient-accent);
+}
+
+.panel .cb:checked::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 2px;
+  width: 5px;
+  height: 10px;
+  border: solid var(--accent-fg);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.panel .cb:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+/* The unlock row under the locked rows, indented past the lock; the licence field opens in the same row and wraps under the count at 1100. */
+.panel .unlock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+  padding: 10px 0 2px 32px;
+  font: var(--text-guided-meta);
+  color: var(--fg-secondary);
+}
+
+.panel .licence {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.panel .licence .licence-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.panel .licence .field-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: none;
+}
+
+.panel .licence .field-row input {
+  flex: 1 1 160px;
+  min-width: 0;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  font: var(--text-guided-meta);
+  color: var(--fg);
+}
+
+.panel .licence .field-row .button {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 16px;
+  font: 600 15px/1 var(--font);
+}
+
+.panel .licence .licence-buy {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: var(--text-guided-meta);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* The field's caption repeats the unlock row's count, so it stays hidden here. */
+.panel .licence .licence-caption {
+  display: none;
+}
+
+/* The walk card in the panel slot: paper, hairline, the cue bar for a critical or high item; the accept card takes the same slot. */
+.panel .walk {
+  position: relative;
+  margin: 16px 0 4px;
+  padding: 14px 20px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  animation: panel-row-in var(--motion-base) var(--ease-out) both;
+}
+
+.panel .walk::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--sev-cue-high, var(--sev-high-fg));
+}
+
+.panel .walk[data-cue="none"]::before {
+  display: none;
+}
+
+.panel .walk[data-cue="critical"]::before {
+  background: var(--sev-cue-critical, var(--sev-critical-fg));
+}
+
+.panel .walk .meta {
+  margin-bottom: 6px;
+}
+
+.panel .walk-headline {
+  margin: 0;
+  font: 600 16px/1.45 var(--font);
+  color: var(--fg);
+  border-radius: var(--radius-sm);
+}
+
+.panel .walk-why {
+  margin: 4px 0 0;
+  font: var(--text-guided-meta);
+  color: var(--fg-secondary);
+}
+
+.panel .walk-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 14px;
+}
+
+.panel .walk-actions .button-primary {
+  min-width: 200px;
+}
+
+/* Short windows: tighter band, body and rows. */
+@media (max-height: 720px) {
+  .panel-head {
+    padding-top: 14px;
+    padding-bottom: 12px;
+  }
+
+  .panel-body {
+    padding-top: 6px;
+    padding-bottom: 8px;
+  }
+
+  .panel .row {
+    min-height: 38px;
+  }
+
+  .panel .row-locked {
+    min-height: 34px;
+  }
+
+  .panel-foot {
+    padding-top: 8px;
+    padding-bottom: 10px;
+  }
+}
+
+/* Roomier at 1400 and wider. */
+@media (min-width: 1400px) {
+  .panel-head {
+    padding: 24px 32px 22px;
+  }
+
+  .panel-body {
+    padding: 12px 32px 16px;
+  }
+
+  .panel .row {
+    min-height: 46px;
+  }
+
+  .panel-foot {
+    padding: 14px 32px 18px;
+  }
+
+  .panel-notice {
+    padding: 8px 32px 12px;
+  }
+}
+
+/* Stacked under 1100: the panel takes its height, the body stops scrolling, the foot sticks, the areas go to one column. */
+@media (max-width: 1099px) {
+  .panel {
+    max-height: none;
+    overflow: clip;
+  }
+
+  .panel-body {
+    overflow: visible;
+  }
+
+  .panel-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+  }
+
+  .panel .areas {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel .bar-shimmer > i,
+  .panel .area.msg-in,
+  .panel .walk,
+  .panel .bar > i {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* The working, done and closing rows (DESIGN-HOME-V2 section 2): the icon slot, the state word at the right; a noted row waits dimmed with the watch icon. */
+.panel .row .mark {
+  flex: 0 0 auto;
+  color: var(--fg-tertiary);
+}
+
+.panel .row[data-s="done"] .mark {
+  color: var(--success-fg);
+}
+
+.panel .row[data-s="working"] .mark {
+  color: var(--accent);
+}
+
+.panel .row .word {
+  font: var(--text-guided-meta);
+  color: var(--fg-secondary);
+  white-space: nowrap;
+}
+
+.panel .row .word-done {
+  color: var(--success-fg);
+}
+
+.panel .row .word-working {
+  color: var(--accent);
+}
+
+.panel .row.dim .row-text {
+  color: var(--fg-secondary);
+}
+
+.panel .label {
+  margin: 16px 0 2px;
+  font: var(--text-guided-meta);
+  color: var(--fg-secondary);
+}
+
+/* The three activity rows under the batch, and a walk card's rows: 30 px, the icon slot, the label, the state word after a middle dot. */
+.panel .activity {
+  margin: 14px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+}
+
+.panel .walk .activity {
+  margin-top: 10px;
+  padding-top: 10px;
+}
+
+.panel .activity li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  font: var(--text-guided-meta);
+  color: var(--fg-secondary);
+}
+
+.panel .activity li[data-s="done"],
+.panel .activity li[data-s="working"],
+.panel .activity li[data-s="failed"] {
+  color: var(--fg);
+}
+
+.panel .activity .mark {
+  flex: 0 0 auto;
+  color: var(--fg-tertiary);
+}
+
+.panel .activity li[data-s="done"] .mark {
+  color: var(--success-fg);
+}
+
+.panel .activity li[data-s="working"] .mark {
+  color: var(--accent);
+}
+
+/* The word cancels the row gap and carries both spaces itself, so the dot sits a single space from each side. */
+.panel .activity .word {
+  margin-left: -10px;
+}
+
+.panel .activity .word::before {
+  content: "\00a0· ";
+}
+
+/* The panel's links (Details, Do this later, Check again on a show card) read as the mock's: accent, underlined, inline. */
+.panel .guided-link {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: var(--text-guided-meta);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.panel .panel-foot .guided-link {
+  margin-left: auto;
+}
+
+.panel .panel-foot.plain .guided-link {
+  margin-left: 0;
+}
+
+/* The walk card's result line while a pane is open, and the choice rows for a step that offers two actions (none today). */
+.panel .walk-result {
+  margin: 10px 0 0;
+  font: var(--text-guided-meta);
+  color: var(--fg-secondary);
+}
+
+.panel .walk .passphrase-form {
+  margin-top: 12px;
+}
+
+.panel .choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.panel .choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font: var(--text-guided-list);
+}
+
+.panel .choice.on {
+  border-color: var(--border-strong);
+  background: var(--bg-inset);
+}
+
+.panel .radio {
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+}
+
+.panel .choice.on .radio {
+  border: 5px solid var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel .activity .spin,
+  .panel .row .spin {
+    animation: none;
+  }
+}

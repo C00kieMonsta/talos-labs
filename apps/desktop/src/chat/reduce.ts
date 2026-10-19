@@ -1,11 +1,11 @@
 import type { AiAvailability, DailyReading, ExplainerFailure, GuidedStep, ReportDiff, RuleId } from "@talos/core";
 import type { ChatCard as CatalogueCard } from "@talos/core";
 import { AI_UNAVAILABLE_COPY, formatTime } from "../app/labels";
-import { ACTIVITY, CHAT, END, EXPLAIN, FISHY, PLAN, SHOW, WATCH_ON } from "../guided/copy";
-import { guidedFor, planText, ruleIdsOf, severityFor } from "../guided/plan";
-import { cardHeadline, seedForStep, severityOf, things, watchCard } from "./cards";
+import { HOME } from "../app/router";
+import { ACTIVITY, CHAT, EXPLAIN, FISHY, SHOW } from "../guided/copy";
+import { guidedFor, ruleIdsOf, severityFor } from "../guided/plan";
+import { cardHeadline, lowerFirst, seedForStep, severityOf, things, watchCard } from "./cards";
 import { remoteOf, waitingKey } from "./providers";
-import { CHAT_ROUTE } from "./routes";
 import type { AppAnswer, CardSeed, ChatAction, ChatAppRow, ChatMessage, ChatState, RecipeCardState, RoundRefusal, WayOut } from "./state";
 import { sameChecklist, syncWalk } from "./walk";
 
@@ -39,10 +39,11 @@ function rowHeadline(seed: CardSeed): string {
   return seed.card.kind === "details" ? CHAT.detailsRow.replace("{headline}", headline) : headline;
 }
 
-/** Every idle or failed card becomes a row in place, so one card holds the primary; a failed row retries when promoted. */
+/** Every idle or failed card becomes a row in place, so one card holds the primary; a failed row retries when promoted. A panel card stays where it is and only gives up the primary. */
 function demoteIdle(state: ChatState): ChatState {
   const messages = state.messages.map((m): ChatMessage => {
     if (m.kind !== "card" || (m.state !== "idle" && m.state !== "failed")) return m;
+    if (m.slot === "panel") return m.live ? { ...m, live: false } : m;
     const seed: CardSeed = { card: m.card, step: m.step, item: m.item, noticedAt: m.noticedAt, ...(m.writeUpText === null ? {} : { text: m.writeUpText }), ...(m.recipe === null ? {} : { recipe: m.recipe }) };
     return { id: m.id, kind: "row", at: m.at, cardId: m.cardId, seed, headline: rowHeadline(seed) };
   });
@@ -50,7 +51,7 @@ function demoteIdle(state: ChatState): ChatState {
 }
 
 function cardMessage(id: string, at: number, seed: CardSeed, live: boolean): Card {
-  return { id, kind: "card", at, cardId: id, card: seed.card, step: seed.step, item: seed.item, noticedAt: seed.noticedAt ?? null, recipe: seed.recipe ?? null, state: "idle", live, outcome: null, result: null, rows: [], failure: null, writeUpText: seed.text ?? null, copiedAt: null, savedAt: null };
+  return { id, kind: "card", at, cardId: id, card: seed.card, step: seed.step, item: seed.item, noticedAt: seed.noticedAt ?? null, slot: seed.slot ?? "log", ...(seed.rating === undefined ? {} : { rating: seed.rating }), recipe: seed.recipe ?? null, state: "idle", live, outcome: null, result: null, rows: [], failure: null, writeUpText: seed.text ?? null, copiedAt: null, savedAt: null };
 }
 
 function rowMessage(id: string, at: number, seed: CardSeed): ChatMessage {
@@ -92,7 +93,8 @@ function rowCovered(state: ChatState, seed: CardSeed): boolean {
   const rule = singleRule(seed);
   if (rule === null) return false;
   const since = lastPersonIndex(state);
-  return state.messages.some((m, i) => (m.kind === "card" && (m.state === "idle" || m.state === "working" || m.state === "failed") && m.card.ruleIds.includes(rule)) || (m.kind === "row" && i > since && singleRule(m.seed) === rule));
+  // The panel's result card names every row, so it never covers a row in the log.
+  return state.messages.some((m, i) => (m.kind === "card" && m.slot !== "panel" && (m.state === "idle" || m.state === "working" || m.state === "failed") && m.card.ruleIds.includes(rule)) || (m.kind === "row" && i > since && singleRule(m.seed) === rule));
 }
 
 /** Rows naming exactly the landing seed's rules go, wherever they sit: the card now holds them. */
@@ -103,8 +105,24 @@ function dropRowsFor(state: ChatState, seed: CardSeed): ChatState {
   return { ...state, messages: state.messages.filter((m) => !same(m)) };
 }
 
+/** CHAT LINES region: the idle result card's rows; a log step card for them draws "Show me in the list" and never holds the primary. */
+function panelRowsOf(state: ChatState): readonly RuleId[] {
+  for (let i = state.messages.length - 1; i >= 0; i -= 1) {
+    const m = state.messages[i];
+    if (m?.kind === "card" && m.card.kind === "result") return m.state === "idle" ? m.card.ruleIds : [];
+  }
+  return [];
+}
+
+/** A step card the panel already lists lands without the primary: the panel's stays the window's one. Only an answer's or the model's card; a tapped row or a promoted step carries the primary. */
+function listedSeed(state: ChatState, seed: CardSeed): boolean {
+  if (seed.slot === "panel" || seed.step === null || seed.card.ruleIds.length === 0) return false;
+  const rows = panelRowsOf(state);
+  return rows.length > 0 && seed.card.ruleIds.every((id) => rows.includes(id));
+}
+
 /** The first seed lands as the live card, the rest as rows; a row for a rule already open or already listed is skipped. Nothing lands while a card works. */
-function landCards(state: ChatState, at: number, seeds: readonly CardSeed[]): ChatState {
+function landCards(state: ChatState, at: number, seeds: readonly CardSeed[], answered = false): ChatState {
   let next = state;
   for (const [index, seed] of seeds.entries()) {
     const liveCard = index === 0 && next.working === null;
@@ -112,6 +130,10 @@ function landCards(state: ChatState, at: number, seeds: readonly CardSeed[]): Ch
     const [id, s] = alloc(next);
     // demoteIdle runs first so a card for the same rule becomes a row and then goes with the other rows for it.
     next = liveCard ? dropRowsFor(demoteIdle(s), seed) : s;
+    if (liveCard && answered && listedSeed(next, seed)) {
+      next = push(next, cardMessage(id, at, seed, false));
+      continue;
+    }
     next = liveCard ? { ...push(next, cardMessage(id, at, seed, true)), live: id } : push(next, rowMessage(id, at, seed));
   }
   return next;
@@ -138,14 +160,6 @@ function appMessage(id: string, at: number, answer: AppAnswer, since: ReportDiff
   };
 }
 
-function sinceRows(diff: ReportDiff | null): ChatAppRow[] {
-  if (diff === null) return [];
-  return [
-    ...diff.fixed.map((id) => ({ key: `fixed:${id}`, text: guidedFor(id).done.replace("Done. ", ""), icon: "ok" as const })),
-    ...diff.appeared.map((id) => ({ key: `new:${id}`, text: guidedFor(id).headline, icon: "bullet" as const })),
-  ];
-}
-
 /** The opening's live card: the step a due reminder names (2f), else the urgent step when a critical step is undone, else the batch, else the first step. */
 export function openingStep(undone: readonly GuidedStep[], reminders: readonly RuleId[] = []): GuidedStep | null {
   const due = undone.find((s) => ruleIdsOf(s).some((id) => reminders.includes(id)));
@@ -155,39 +169,62 @@ export function openingStep(undone: readonly GuidedStep[], reminders: readonly R
   return undone.find((s) => s.kind === "batch") ?? undone[0] ?? null;
 }
 
-function opened(state: ChatState, action: Extract<ChatAction, { type: "opened" }>): ChatState {
-  const { at, plan, undone, diff, same, brief, provider } = action;
-  // A turn in flight is over with the old transcript, so a busy composer is ready again; a limit or sign-out line stands.
-  const base = { ...state, messages: [], stream: { kind: "idle" as const }, composer: state.composer.kind === "busy" ? { kind: "ready" as const } : state.composer, draft: state.draft, live: null, working: null, walking: false, lockShown: false, provider };
-  // The urgent line is singular when the plan names one thing.
-  const critical = undone.some((s) => ruleIdsOf(s).some((id) => severityFor(id) === "critical"));
-  const urgent = critical ? (undone.flatMap(ruleIdsOf).length === 1 ? PLAN.urgentOne : PLAN.urgent) : null;
-  const text = planText(plan, same);
-  const rows = sinceRows(diff);
+/* CHAT LINES region (DESIGN-HOME-V2 section 3): the opening is two lines under the day divider; the turns before it stay above. */
+
+/** The opening's first line: the count (the locked rows included, as the band counts), and the urgent row's headline when one is critical; the tick line follows unless nothing is to fix. */
+export function openingLines(ruleIds: readonly RuleId[], count: number = ruleIds.length): string[] {
+  const n = count;
+  if (n === 0) return [CHAT.lines.resultNone];
+  const critical = ruleIds.find((id) => severityFor(id) === "critical");
+  const headline = critical === undefined ? null : lowerFirst(guidedFor(critical).headline);
+  const first = headline === null ? (n === 1 ? CHAT.lines.resultCalmOne : CHAT.lines.resultCalm.replace("{n}", String(n))) : (n === 1 ? CHAT.lines.resultOne : CHAT.lines.result.replace("{n}", String(n))).replace("{headline}", headline);
+  return [first, CHAT.lines.tick];
+}
+
+/** The ready or diagnosing turn: ready starts the transcript over; diagnosing after a landed result starts over too, else it groups under the ready turn. */
+function phaseOpened(state: ChatState, action: Extract<ChatAction, { type: "phase_opened" }>): ChatState {
+  const body = (action.phase === "ready" ? CHAT.lines.ready : CHAT.lines.diagnosing).join("\n");
+  const last = state.messages[state.messages.length - 1];
+  if (last?.kind === "app" && last.label === "phase" && last.body === body) return state;
+  const landed = state.messages.some((m) => m.kind === "app" && m.label === "opening");
+  const fresh = action.phase === "ready" || landed;
+  const base: ChatState = fresh ? { ...state, messages: [], stream: { kind: "idle" }, composer: state.composer.kind === "busy" ? { kind: "ready" } : state.composer, live: null, working: null, walking: false, lockShown: false, walkFilter: null, unlockOpen: false } : state;
   const [id, s1] = alloc(base);
-  const nothing = undone.length === 0 && text.title === PLAN.nothingMyself;
-  // A due reminder is one line before the plan sentence, one per id (2f).
+  const next = push(s1, appMessage(id, action.at, { headline: null, body, label: "phase" }));
+  // The diagnosing line is not read out: the panel's progress line is the one status while a check runs.
+  return action.phase === "diagnosing" ? next : announce(next, body.split("\n")[0] ?? "");
+}
+
+function opened(state: ChatState, action: Extract<ChatAction, { type: "opened" }>): ChatState {
+  const { at, undone, diff, provider } = action;
+  // A turn in flight is over with the old transcript, so a busy composer is ready again; a limit or sign-out line stands.
+  // The turns typed before the result (the ready and diagnosing lines, the person's questions) stay above the day divider; a transcript that already holds an opening is the old check-up's and goes whole.
+  const landed = state.messages.some((m) => m.kind === "app" && m.label === "opening");
+  const kept = landed ? [] : state.messages.filter((m) => m.kind !== "card" && m.kind !== "row");
+  const base = { ...state, messages: kept, stream: { kind: "idle" as const }, composer: state.composer.kind === "busy" ? { kind: "ready" as const } : state.composer, draft: state.draft, live: null, working: null, walking: false, lockShown: false, provider, walkFilter: null, unlockOpen: false };
+  const seed = action.resultSeed;
+  const ruleIds = seed === null ? undone.flatMap(ruleIdsOf) : seed.card.ruleIds;
+  // The seed's locked rows count with the band's (resultSeed empties them when licensed); the urgent headline is searched over the unlocked rows.
+  const locked = seed?.recipe === undefined ? 0 : seed.recipe.document.locked.filter((id) => !ruleIds.includes(id)).length;
+  const lines = openingLines(ruleIds, ruleIds.length + locked);
+  const [id, s1] = alloc(base);
+  // A due reminder is one line before the sentence, one per id (2f).
   const reminders = action.reminders ?? [];
   const answer: AppAnswer = {
-    headline: nothing ? END.nothing : text.title,
-    body: nothing ? (action.watchOn === true ? WATCH_ON.nextTime : END.nextTime) : text.body.length === 0 ? null : text.body,
-    urgent,
-    rows,
+    headline: null,
+    body: lines.join("\n"),
     label: "opening",
-    lead: reminders.length === 0 ? null : reminders.map((id) => ACTIVITY.remind.due.replace("{headline}", guidedFor(id).headline)).join(" "),
+    lead: reminders.length === 0 ? null : reminders.map((rid) => ACTIVITY.remind.due.replace("{headline}", guidedFor(rid).headline)).join(" "),
   };
+  // The diff and the reading ride on the message for the panel's eyebrow; the chat draws neither.
   let next = push(s1, appMessage(id, at, answer, diff, action.reading));
-  if (brief !== null) {
-    const [bid, s2] = alloc(next);
-    next = push(s2, { id: bid, kind: "model", at, turnId: "brief", text: brief.text, provider: brief.provider, streaming: false, stillWaiting: false, outsideScope: false });
+  // CHECKUP region: the result card lands in the panel as the live card; without one the opening step's card lands in the log as before.
+  if (action.resultSeed !== null) next = landCards(next, at, [action.resultSeed]);
+  else {
+    const step = openingStep(undone, reminders);
+    if (step !== null) next = landCards(next, at, [seedForStep(step)]);
   }
-  const step = openingStep(undone, reminders);
-  if (step !== null) next = landCards(next, at, [seedForStep(step)]);
-  if (action.licensedMeta !== null) {
-    const [nid, s3] = alloc(next);
-    next = push(s3, { id: nid, kind: "notice", at, text: action.licensedMeta, wayOut: null });
-  }
-  return announce(next, answer.headline ?? "");
+  return announce(next, lines[0] ?? "");
 }
 
 /** The line draws the kind, the word and the clause; a reading equal on those leaves the opening untouched. */
@@ -226,7 +263,7 @@ function failureNotice(state: ChatState, reason: ExplainerFailure, until: string
     case "auth":
     case "no_api_key":
     case "not_configured":
-      return { text: EXPLAIN.signedOut[remote], wayOut: { kind: "link", label: EXPLAIN.signInAgain, route: { name: "connect", returnTo: CHAT_ROUTE } }, composer: { kind: "signed_out", provider: remote } };
+      return { text: EXPLAIN.signedOut[remote], wayOut: { kind: "link", label: EXPLAIN.signInAgain, route: { name: "connect", returnTo: HOME } }, composer: { kind: "signed_out", provider: remote } };
     case "provider_unavailable":
     case "timeout":
     case "network":
@@ -373,6 +410,8 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
   switch (action.type) {
     case "opened":
       return opened(state, action);
+    case "phase_opened":
+      return phaseOpened(state, action);
     case "reading_changed":
       return readingChanged(state, action.reading);
     case "step_appended":
@@ -380,7 +419,8 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
       // One card stands for a watch item: an idle card or row for it goes before the new one lands.
       return landCards(withoutWatchFor(state, action.seed), action.at, [action.seed]);
     case "brief_ready": {
-      // The plan reading lands once; the end reading lands under the last end message, once per slot key, so a refreshed end keeps the earlier block.
+      // CHAT LINES region: the end reading is no longer asked for or drawn; the plan reading lands once under the opening.
+      if (action.turnId === "end") return state;
       const seen = state.messages.some((m) => m.kind === "model" && m.turnId === action.turnId && (action.turnId === "brief" || m.briefKey === action.key));
       if (seen) return state;
       const index = action.turnId === "brief" ? state.messages.findIndex((m) => m.kind === "app" && m.label === "opening") : lastIndex(state.messages, (m) => m.kind === "app" && m.label === "end");
@@ -442,7 +482,8 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
           next = push(s, appMessage(tid, action.at, { headline: null, body: answer.body, label: answer.label }));
         }
       } else {
-        next = landCards(next, action.at, answer.cards ?? []);
+        // A chip's or a what-if's card takes the link form while the panel lists it; the walk's cards carry the primary.
+        next = landCards(next, action.at, answer.cards ?? [], answer.walking !== true);
       }
       if (answer.walking === true) next = { ...next, walking: true };
       // The empty-journal scope answer has neither, so its one line is read out.
@@ -466,7 +507,7 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
         const [oid, s] = alloc(next);
         next = push(s, { id: oid, kind: "notice", at: action.at, text: CHAT.outside, wayOut: null });
       }
-      next = landCards(next, action.at, action.cards);
+      next = landCards(next, action.at, action.cards, true);
       for (const seed of action.related) {
         if (rowCovered(next, seed)) continue;
         const [rid, s] = alloc(next);
@@ -506,10 +547,57 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
     case "recipe_toggled": {
       const card = state.messages.find((m): m is Card => m.kind === "card" && m.id === action.cardId);
       if (card === undefined || card.state !== "idle" || card.recipe === null) return state;
+      // The result card keeps its later rows in tickedLater, so a tapped later row never enters the batch.
+      if (card.card.kind === "result" && !card.recipe.document.run.includes(action.ruleId)) return reduceAction(state, { type: "recipe_toggled_later", cardId: action.cardId, ruleId: action.ruleId });
       const was = card.recipe.ticked.includes(action.ruleId);
       const ticked = card.card.ruleIds.filter((id) => (id === action.ruleId ? !was : card.recipe?.ticked.includes(id) === true));
       return patch(state, card.id, (m) => (m.kind === "card" && m.recipe !== null ? withRecipe(m, m.card.ruleIds, { ...m.recipe, ticked }) : m));
     }
+    /* CHECKUP region (DESIGN-SIMPLE section 3, re-targeted on the panel): the result card's own actions. */
+    case "recipe_toggled_later": {
+      const card = resultCard(state, action.cardId);
+      if (card === null) return state;
+      const was = card.recipe.tickedLater.includes(action.ruleId);
+      const tickedLater = card.card.ruleIds.filter((id) => (id === action.ruleId ? !was && !card.recipe.document.run.includes(id) : card.recipe.tickedLater.includes(id)));
+      return patch(state, card.id, (m) => (m.kind === "card" && m.recipe !== null ? { ...m, recipe: { ...m.recipe, tickedLater } } : m));
+    }
+    case "recipe_ticked_all": {
+      const card = resultCard(state, action.cardId);
+      if (card === null) return state;
+      const run = card.card.ruleIds.filter((id) => card.recipe.document.run.includes(id));
+      const later = card.card.ruleIds.filter((id) => !card.recipe.document.run.includes(id));
+      return patch(state, card.id, (m) => (m.kind === "card" && m.recipe !== null ? withRecipe(m, m.card.ruleIds, { ...m.recipe, ticked: run, tickedLater: later }) : m));
+    }
+    case "row_left_alone": {
+      const card = resultCard(state, action.cardId);
+      if (card === null || !card.card.ruleIds.includes(action.ruleId)) return state;
+      const gone = (id: RuleId) => id === action.ruleId;
+      const rows = card.card.ruleIds.filter((id) => !gone(id));
+      const recipe: RecipeCardState = {
+        document: { ...card.recipe.document, run: card.recipe.document.run.filter((id) => !gone(id)), later: card.recipe.document.later.filter((l) => !gone(l.ruleId)) },
+        ticked: card.recipe.ticked.filter((id) => !gone(id)),
+        tickedLater: card.recipe.tickedLater.filter((id) => !gone(id)),
+      };
+      // The accept card that asked is settled, so it leaves the panel slot with the row.
+      const messages = state.messages.filter((m) => !(m.kind === "card" && m.slot === "panel" && m.card.kind === "accept" && m.card.ruleId === action.ruleId && m.state === "resolved"));
+      return patch({ ...state, messages }, card.id, (m) => (m.kind === "card" && m.recipe !== null ? withRecipe(m, rows, recipe) : m));
+    }
+    case "recipe_unlocked": {
+      const card = resultCard(state, action.cardId);
+      if (card === null) return state;
+      const { document } = action;
+      const later = [...new Set(action.later)].filter((id) => !document.run.includes(id));
+      const rows = [...document.run, ...later];
+      const ticked = action.ticked.filter((id) => document.run.includes(id));
+      // A row already on the card keeps the person's tick; only the unlocked rows come ticked.
+      const tickedLater = later.filter((id) => (card.card.ruleIds.includes(id) ? card.recipe.tickedLater.includes(id) : true));
+      const unlocked = withRecipe({ ...card, step: action.step }, rows, { document, ticked, tickedLater });
+      return { ...patch(state, card.id, (m) => (m.kind === "card" ? unlocked : m)), unlockOpen: false };
+    }
+    case "unlock_toggled":
+      return resultCard(state, action.cardId) === null ? state : { ...state, unlockOpen: !state.unlockOpen };
+    case "walk_filter_set":
+      return { ...state, walkFilter: action.filter, walking: action.filter === null ? state.walking : true };
     case "recipe_narrowed":
       return narrowRecipes(state, action.at, action.ruleIds);
     case "lock_shown": {
@@ -525,7 +613,8 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
     }
     case "end_reached": {
       const [id, s1] = alloc(state);
-      let next = push(s1, appMessage(id, action.at, { headline: action.title, body: action.body, groups: action.groups, label: "end" }));
+      // The closing is one plain line like the other state lines (the panel's band already draws the bold title).
+      let next = push(s1, appMessage(id, action.at, { headline: null, body: action.body === null ? action.title : `${action.title} ${action.body}`, groups: action.groups, label: "end" }));
       if (action.brief !== null) {
         const [bid, s2] = alloc(next);
         next = push(s2, { id: bid, kind: "model", at: action.at, turnId: "end", text: action.brief.text, provider: action.brief.provider, streaming: false, stillWaiting: false, outsideScope: false });
@@ -533,8 +622,16 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
       return announce({ ...next, walking: false }, action.title);
     }
     case "watch_noticed": {
-      const seed = { ...watchCard(action.item), noticedAt: action.changedAt };
-      const next = landCards(demoteIdle(state), action.at, [seed]);
+      const rating = action.rating ?? "act";
+      const seed: CardSeed = { ...watchCard(action.item), noticedAt: action.changedAt, rating };
+      let next = demoteIdle(state);
+      // CHAT LINES region: the look card lands under its lead line, which the transcript draws after a day divider with the time.
+      if (rating === "look") {
+        const [lid, s1] = alloc(next);
+        const time = action.changedAt === null ? null : formatTime(action.changedAt);
+        next = push(s1, appMessage(lid, action.at, { headline: null, body: time === null ? CHAT.noticedNoTime : CHAT.lookLead.replace("{time}", time), label: "watch" }));
+      }
+      next = landCards(next, action.at, [seed]);
       return announce(next, cardHeadline(seed));
     }
     case "watch_returned": {
@@ -549,7 +646,7 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
     case "explain_state":
       return announce(state, action.text);
     case "walk_ended":
-      return { ...state, walking: false };
+      return { ...state, walking: false, walkFilter: null };
     case "card_copied":
       return patch(state, action.cardId, (m) => (m.kind === "card" ? { ...m, copiedAt: action.at } : m));
     /* AGENT part B, chat side (DESIGN-AGENT 2b, 2e, 2g). */
@@ -600,11 +697,27 @@ function staleCard(state: ChatState, at: number, cardId: string, line: string): 
   return next;
 }
 
-/** The recipe card over new rows and ticks: the batch step behind it narrows to the ticked ids, so the walk and the tap read the same set. */
+/** The recipe card over new rows and ticks: the batch step behind it narrows to the ticked run ids, so the walk and the tap read the same set. */
 function withRecipe<T extends { card: CatalogueCard; step: GuidedStep | null }>(m: T, rows: readonly RuleId[], recipe: RecipeCardState): T {
   const card: CatalogueCard = { ...m.card, ruleIds: rows, severity: severityOf(rows) };
-  const step = m.step?.kind === "batch" ? { ...m.step, ruleIds: recipe.ticked } : m.step;
+  const step = m.step?.kind === "batch" ? { ...m.step, ruleIds: recipe.ticked.filter((id) => recipe.document.run.includes(id)) } : m.step;
   return { ...m, card, step, recipe };
+}
+
+/* CHECKUP region: the idle result card by id, with its recipe. */
+function resultCard(state: ChatState, cardId: string): (Card & { readonly recipe: RecipeCardState }) | null {
+  const card = state.messages.find((m): m is Card => m.kind === "card" && m.id === cardId);
+  return card !== undefined && card.card.kind === "result" && card.state === "idle" && card.recipe !== null ? (card as Card & { readonly recipe: RecipeCardState }) : null;
+}
+
+/** The result card follows allowed.batch on its run rows only; its later rows stay, so it never goes stale while one remains. */
+function narrowResult(state: ChatState, at: number, m: Card & { readonly recipe: RecipeCardState }, ruleIds: readonly RuleId[]): ChatState {
+  const run = m.recipe.document.run.filter((id) => ruleIds.includes(id));
+  if (run.length === m.recipe.document.run.length) return state;
+  const later = m.card.ruleIds.filter((id) => !m.recipe.document.run.includes(id));
+  if (run.length === 0 && later.length === 0) return staleCard(state, at, m.id, CHAT.staleDone);
+  const recipe: RecipeCardState = { ...m.recipe, document: { ...m.recipe.document, run }, ticked: m.recipe.ticked.filter((id) => run.includes(id)) };
+  return patch(state, m.id, (c) => (c.kind === "card" ? withRecipe(c, [...run, ...later], recipe) : c));
 }
 
 /** Every idle recipe card and row keeps only the rows still in `ruleIds` (allowed.batch); a card left with no row collapses, a row goes. */
@@ -613,6 +726,10 @@ function narrowRecipes(state: ChatState, at: number, ruleIds: readonly RuleId[])
   for (const m of state.messages) {
     const recipe = m.kind === "card" && m.state === "idle" ? m.recipe : m.kind === "row" ? (m.seed.recipe ?? null) : null;
     if (recipe === null || recipe === undefined) continue;
+    if (m.kind === "card" && m.card.kind === "result") {
+      next = narrowResult(next, at, m as Card & { readonly recipe: RecipeCardState }, ruleIds);
+      continue;
+    }
     const before = m.kind === "card" ? m.card.ruleIds : m.kind === "row" ? m.seed.card.ruleIds : [];
     const rows = before.filter((id) => ruleIds.includes(id));
     if (rows.length === before.length) continue;

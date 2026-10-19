@@ -60,7 +60,6 @@ export function landed(core: Core, report: ScanReport): void {
   core.ofFloor = plan.steps.length;
   core.batchFailures = 0;
   core.watchSeen = false;
-  core.paywallMoved = false;
   core.checking = false;
   const changed = diff.fixed.length + diff.appeared.length + diff.unreadable.length > 0;
   /* AGENT part B region (2f): a due reminder is said once in the opening and its step goes first; one whose rule passes is cleared silently. */
@@ -68,7 +67,7 @@ export function landed(core: Core, report: ScanReport): void {
   const passed = (Object.keys(core.memory.reminders) as RuleId[]).filter((id) => rulePasses(report, id));
   const cleared = clearReminders(core.memory, [...due, ...passed]);
   if (cleared !== core.memory) writeMemory(core, { reminders: cleared.reminders });
-  core.setPhase({ kind: "chat", plan: { ...plan, steps: dueFirst(plan.steps, due) }, diff: changed ? diff : null, active: null, walking: false, resumed: false, reminders: due });
+  core.setPhase({ kind: "chat", plan: { ...plan, steps: dueFirst(plan.steps, due) }, diff: changed ? diff : null, active: null, walking: false, reminders: due });
 }
 
 /** A recheck, a watch tick or a fix changed the report: rebuild with the frozen free set and keep the chat's place. */

@@ -38,12 +38,11 @@ describe("useGuided phases", () => {
   it("lands the chat with the dev-machine steps and a frozen free set", async () => {
     const { hook } = renderGuided();
     await scanToReady(hook);
-    const { phase, progress } = hook.result.current.guided;
+    const { phase } = hook.result.current.guided;
     expect(phase.kind).toBe("chat");
     if (phase.kind !== "chat") return;
     expect(phase.plan.steps.map((s) => s.id)).toEqual(["fix:TL-MAC-002", "show:TL-MAC-001", "show:TL-MAC-010", "permission:full_disk_access", "paywall"]);
     expect(phase.plan.freeFixes).toContain("TL-MAC-002");
-    expect(progress).toEqual({ done: 0, of: 5 });
   });
 
   it("carries the 'since last time' diff into the chat only when it is non-empty", async () => {

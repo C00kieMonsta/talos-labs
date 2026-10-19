@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { join, relative } from "node:path";
-import { SCHEMES, SIZES, WARNINGS, captureWholeScreen, ensureServer, launchChrome, parseArgs, parseOnly, walk, walkAccept, walkAi, walkChat, walkDaily, walkGuided, walkWatch } from "./harness";
+import { SCHEMES, SIZES, WARNINGS, captureWholeScreen, ensureServer, launchChrome, parseArgs, parseOnly, prepareShot, walk, walkAccept, walkAi, walkChat, walkDaily, walkGuided, walkWatch } from "./harness";
 import type { Shot } from "./harness";
 
 /**
@@ -20,8 +20,8 @@ async function main(): Promise<number> {
     page.setDefaultTimeout(20_000);
     const visit = async (shot: Shot, reach: () => Promise<void>) => {
       let reached = false;
-      // A shot with its own size (the watch window) is captured at that size only.
-      const sizes = shot.size === undefined ? SIZES : [shot.size];
+      // A shot with its own size (the watch window) is captured at that size only; the home's result and chat states add 1512x900.
+      const sizes = shot.size === undefined ? (shot.sizes ?? SIZES) : [shot.size];
       for (const scheme of shot.schemes ?? SCHEMES) {
         for (const size of sizes) {
           if (!reached || shot.volatile === true) {
@@ -32,7 +32,10 @@ async function main(): Promise<number> {
             reached = true;
           }
           const file = join(args.out, `${shot.name}-${scheme}-${size.width}.png`);
-          await captureWholeScreen(page, size, scheme, file, { fixed: shot.size !== undefined });
+          // A viewport shot (the home) is the window as it shows: no unroll, no growth; a stacked chat shot scrolls to the chat pane under 1100.
+          await page.setViewportSize(size);
+          await prepareShot(page, shot, size);
+          await captureWholeScreen(page, size, scheme, file, { fixed: shot.size !== undefined || shot.viewport === true, unroll: shot.viewport !== true });
           written.push(file);
           console.log(relative(process.cwd(), file));
         }

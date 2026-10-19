@@ -8,7 +8,7 @@ import type { AppContextValue } from "../app/context";
 import { fakeAdapters, fakeContextValue } from "../app/testing";
 import { CHAT } from "../guided/copy";
 import { DEFAULT_SETTINGS } from "../settings";
-import { ChatScreen } from "./ChatScreen";
+import { HomeChat } from "./ChatScreen";
 import { REPORT, fakeBridge, planFor, scriptedExplainer } from "./testing";
 import type { ScriptedChat } from "./testing";
 import { EMPTY_BRIEF } from "../scan/machine";
@@ -19,7 +19,8 @@ afterEach(() => {
 });
 
 function mount(script: ScriptedChat) {
-  const { bridge } = fakeBridge(planFor(true));
+  const plan = planFor(true);
+  const { bridge } = fakeBridge(plan);
   const explainer = scriptedExplainer(script);
   const base = fakeContextValue({
     adapters: fakeAdapters({ createExplainer: vi.fn(async () => explainer.port) }),
@@ -29,7 +30,7 @@ function mount(script: ScriptedChat) {
     settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } },
   });
   const value: AppContextValue = { ...base, ai: { ...base.ai, availability: "available" } };
-  const view = render(createElement(AppContext.Provider, { value }, createElement(ChatScreen, { bridge })));
+  const view = render(createElement(AppContext.Provider, { value }, createElement(HomeChat, { bridge, phase: { kind: "chat", plan, diff: null, active: null, walking: false, reminders: [] } })));
   return { ...view, explainer };
 }
 
@@ -72,28 +73,35 @@ describe("the chat's live regions", () => {
     explainer.settle();
   });
 
-  it("the Explain disclosure open on a card adds no live region inside the log; its state is spoken by the status element", async () => {
+  it("an answered card carries the link form, adds no live region inside the log, and the pane keeps its hidden heading", () => {
     const { container } = mount({ hold: true });
-    const summary = container.querySelector(".chat-card .guided-explain summary") as HTMLElement;
-    await act(async () => {
-      fireEvent.click(summary);
-      await Promise.resolve();
-    });
-    expect(container.querySelector(".guided-explain-body")).not.toBeNull();
+    // The opening lands the result card in the panel (DESIGN-SIMPLE section 3); "What is urgent?" lands the step's card with "Show me in the list".
+    act(() => [...container.querySelectorAll<HTMLButtonElement>("button.chat-chip")].find((b) => b.textContent === CHAT.chips.whatIsUrgent)?.click());
+    expect(container.querySelector(".chat-card[data-listed='true'] .chat-show-in-list")?.textContent).toBe(CHAT.showInList);
+    expect(container.querySelectorAll(".chat .button-primary")).toHaveLength(0);
     expect(live(container)).toHaveLength(1);
     expect(container.querySelector(".chat [role='status']")).toBeNull();
-    expect(container.querySelector("h1.visually-hidden")?.textContent).toBe(CHAT.chat);
+    // The band's title is the home's one h1; the pane's hidden heading is an h2 with its name.
+    expect(container.querySelector("h1.visually-hidden")).toBeNull();
+    expect(container.querySelector("h2.visually-hidden")?.textContent).toBe(CHAT.askTalos);
+    expect(container.querySelector(".chat-head")?.textContent).toBe(CHAT.askTalos);
   });
 
-  it("announces the opening headline and the result of a chip, and the strip holds no link and no Back on a root", () => {
+  it("announces the opening line and the result of a typed list, and the strip holds no link and no Back on a root", async () => {
     const { container } = mount({});
     const status = container.querySelector(".chat-status");
     expect(status?.textContent?.trim()).toMatch(/^I found/);
-    const chip = [...container.querySelectorAll(".chat-chip")].find((b) => b.textContent === CHAT.chips.showList) as HTMLButtonElement;
-    act(() => chip.click());
+    // The list is a typed form now (TYPED_ONLY), never a chip.
+    expect([...container.querySelectorAll(".chat-chip")].map((b) => b.textContent)).not.toContain(CHAT.chips.showList);
+    const field = container.querySelector("textarea") as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: CHAT.chips.showList } });
+    await act(async () => {
+      fireEvent.keyDown(field, { key: "Enter" });
+      await Promise.resolve();
+    });
     expect(status?.textContent?.trim()).toBe(CHAT.list);
-    // The opening's live card keeps the one primary; the list is rows.
-    expect(container.querySelectorAll(".chat-card .button-primary")).toHaveLength(1);
+    // The result card holds the primary on the check-up panel (DESIGN-SIMPLE section 3), so the log has none; the list is rows.
+    expect(container.querySelectorAll(".chat-card .button-primary")).toHaveLength(0);
     expect(container.querySelectorAll(".chat-row").length).toBeGreaterThan(1);
     expect([...container.querySelectorAll(".guided-strip-link")].map((b) => b.textContent)).toEqual([]);
     expect(container.querySelector("button.toolbar-back")).toBeNull();

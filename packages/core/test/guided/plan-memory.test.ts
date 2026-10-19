@@ -61,15 +61,6 @@ describe("buildGuidedPlan and memory", () => {
     });
   });
 
-  it("a paywall snooze removes the paywall step and keeps locked", () => {
-    const memory = { ...EMPTY_GUIDED_MEMORY, paywallSnoozedUntil: daysFrom(NOW, 14) };
-    const plan = buildGuidedPlan(DEV, FREE, PROFILE, memory, NOW);
-    expect(plan.steps.map((s) => s.id)).not.toContain("paywall");
-    expect(plan.locked).toEqual(["TL-MAC-003", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026", "TL-MAC-032"]);
-    const expired = { ...EMPTY_GUIDED_MEMORY, paywallSnoozedUntil: daysFrom(NOW, -1) };
-    expect(ids(expired, false)).toContain("paywall");
-  });
-
   it("permissionAskedAt within 30 days removes the permission step", () => {
     const recent = { ...EMPTY_GUIDED_MEMORY, permissionAskedAt: { full_disk_access: daysFrom(NOW, -29) } };
     expect(ids(recent)).not.toContain("permission:full_disk_access");

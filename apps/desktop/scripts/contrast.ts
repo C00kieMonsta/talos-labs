@@ -217,6 +217,8 @@ const PAIRS: readonly (readonly [string, string, number])[] = [
   ["sev-cue-critical", "bg-elevated", 3], ["sev-cue-high", "bg-elevated", 3], ["sev-cue-critical", "bg-inset", 3], ["sev-cue-high", "bg-inset", 3],
   // Horizon: only --fg and the accent link may sit on it; secondary text may not.
   ["fg", "horizon-1", 4.5], ["fg", "horizon-front", 4.5], ["accent", "horizon-1", 4.5], ["accent", "horizon-front", 4.5],
+  // The check-up panel's band (DESIGN-HOME-V2 section 2): the title, the eyebrow and the urgent line on its deepest stop.
+  ["fg", "gradient-band-end", 4.5], ["fg-secondary", "gradient-band-end", 4.5], ["sev-critical-fg", "gradient-band-end", 4.5],
 ];
 
 let failures = 0;

@@ -7,14 +7,10 @@ export type CategoryFilter = Category | "all";
 export type Route =
   /** The one home: the chat column for everyone (DESIGN-SIMPLE section 1). */
   | { name: "home" }
-  /** Alias of home until P2. */
-  | { name: "guided" }
   | { name: "overview" }
   /** The filters ride on the route so Back from a finding restores them. A fresh visit starts unfiltered. */
   | { name: "findings"; severity?: SeverityFilter; category?: CategoryFilter }
   | { name: "finding"; ruleId: RuleId }
-  /** Alias of home until P2. */
-  | { name: "chat" }
   | { name: "settings" }
   /** The AI connect screen in the guided shell. returnTo records where it was opened from (chat included); leaving is router.back(). */
   | { name: "connect"; returnTo: Route }
@@ -53,12 +49,9 @@ export function routeKey(route: Route): string {
 
 export const HOME: Route = { name: "home" };
 
-/** The guided and chat aliases read as the home, in the route and in a detour's returnTo. */
+/** A detour's returnTo is folded like the route itself, so a nested detour never carries a stale route. */
 function fold(route: Route): Route {
   switch (route.name) {
-    case "guided":
-    case "chat":
-      return HOME;
     case "connect":
     case "fishy":
     case "coverage":

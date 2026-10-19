@@ -355,8 +355,9 @@ describe("parseDemoQuery agent params", () => {
   });
 
   it("remind=due patches the stored memory with the reminder and its snooze at yesterday 09:00, keeping the rest", () => {
-    const stored = JSON.stringify({ version: 1, aiLastAvailable: { provider: "chatgpt", at: "2026-10-16T10:00:00.000Z" } });
-    const patched = JSON.parse(withDemoReminder(stored, Date.parse("2026-10-17T12:00:00.000Z"))) as { reminders: Record<string, string>; snoozed: Record<string, string> };
+    const stored = JSON.stringify({ version: 1, accepted: { "TL-MAC-001": "2026-10-16T10:00:00.000Z" } });
+    const patched = JSON.parse(withDemoReminder(stored, Date.parse("2026-10-17T12:00:00.000Z"))) as { reminders: Record<string, string>; snoozed: Record<string, string>; accepted: Record<string, string> };
+    expect(patched.accepted["TL-MAC-001"]).toBe("2026-10-16T10:00:00.000Z");
     expect(patched.reminders[DEMO_REMIND_RULE]).toBe(patched.snoozed[DEMO_REMIND_RULE]);
     const due = new Date(patched.reminders[DEMO_REMIND_RULE] ?? "");
     expect(due.getHours()).toBe(9);

@@ -48,14 +48,17 @@ function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemor
     return createElement(AppContext.Provider, { value }, createElement(WatchControllerContext.Provider, { value: { ...watch, state: fakeWatchState() } }, createElement(ChatDraftContext.Provider, { value: { draft: null, consume: vi.fn() } }, children)));
   };
   const current = { bridge };
+  const scrollToRow = vi.fn();
   const hook = renderHook(
     (b: ChatBridge | undefined) => {
       if (b !== undefined) current.bridge = b;
-      return useChat(current.bridge);
+      return useChat(current.bridge, undefined, { scrollToRow });
     },
     { wrapper, initialProps: bridge },
   );
-  return { hook, bridge, control, explainer, holder, plan };
+  /** A second mount over the same bridge and store, as the home does after a detour. */
+  const remount = () => renderHook(() => useChat(current.bridge, undefined, { scrollToRow }), { wrapper });
+  return { hook, bridge, control, explainer, holder, plan, scrollToRow, remount };
 }
 
 type Harness = ReturnType<typeof harness>;
@@ -95,7 +98,8 @@ function acceptedBridge(h: Harness, accepted: readonly RuleId[]): ChatBridge {
 describe("the recipe card (DESIGN-ITERATION-5 section 8)", () => {
   it("the chip lands the walk message and the recipe card live with every batchable row ticked, no call, 022 under later", () => {
     const h = harness();
-    expect(h.hook.result.current.chips.map((c) => c.id)).toEqual(["do_it_for_me", "show_list", "write_up"]);
+    // "Do it for me" is a typed form now (TYPED_ONLY): the chip row reads the result's three; the controller's chip path still lands the recipe.
+    expect(h.hook.result.current.chips.map((c) => c.id)).toEqual(["what_is_urgent", "what_checked", "write_up"]);
     act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     const walk = walkOf(h);
     expect(walk?.headline).toBe(CHAT.chips.doItForMe);
@@ -113,12 +117,15 @@ describe("the recipe card (DESIGN-ITERATION-5 section 8)", () => {
     expect(h.hook.result.current.chips.length).toBeLessThanOrEqual(4);
   });
 
-  it("a scripted fix_recipe naming two of the four ids lands the card with two ticked and two unticked rows, 022 under later, one call, and walks on", async () => {
+  it("a scripted fix_recipe naming two of the four ids lands the card with two ticked and two unticked rows, 022 under later, one call; the panel lists them, so it is the link form and no walk starts", async () => {
     const named = BATCH_IDS.slice(0, 2);
     const h = harness({ result: { ok: true, value: { reply: "Two of these first.", relatedRuleIds: [], outsideScope: false, intents: [{ kind: "fix_recipe", ruleId: null, ruleIds: named }], locked: [] } } });
-    act(() => h.hook.result.current.controller.send("fix everything"));
+    // "fix everything" is the result card's typed form now (DESIGN-SIMPLE section 3), so the model turn asks another way.
+    act(() => h.hook.result.current.controller.send("sort out the network ones"));
     await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
-    const card = live(h);
+    const card = cards(h.hook.result.current.state.messages).filter((c) => c.card.kind === "batch").at(-1)!;
+    expect(card.live).toBe(false);
+    expect(h.hook.result.current.state.walking).toBe(false);
     expect(card.card.kind).toBe("batch");
     expect(card.card.ruleIds).toEqual(BATCH_IDS);
     expect(card.recipe?.ticked).toEqual(named);
@@ -128,8 +135,8 @@ describe("the recipe card (DESIGN-ITERATION-5 section 8)", () => {
     expect(cards(h.hook.result.current.state.messages).filter((c) => c.card.kind === "batch")).toHaveLength(1);
     expect(h.explainer.calls).toHaveLength(1);
     expect(h.hook.result.current.state.calls).toBe(1);
-    // Refuter finding 6: the typed path walks on after the run like the chip ("Apply all fixes until it is fully done"). Integrator: if the deviation is kept, drop this line and say so in the QA report.
-    expect(h.hook.result.current.state.walking).toBe(true);
+    // The panel's result card is the list while it is idle (DESIGN-HOME-V2 section 3): the model's recipe is a link into it, so no walk starts here.
+    expect(h.hook.result.current.state.walking).toBe(false);
   });
 
   it("the tap runs the plan's batch step narrowed to the ticked ids; after the settle and the walk tick the 022 card lands idle and nothing else starts", async () => {
@@ -301,15 +308,15 @@ describe("the recipe card (DESIGN-ITERATION-5 section 8)", () => {
     expect(row?.kind === "row" && row.headline).toBe("I can fix 4 things for you now.");
   });
 
-  it("a model reply listing a 022 fix before the recipe lands the recipe live and starts the walk", async () => {
+  it("a model reply listing a 022 fix before the recipe lands the recipe first as the link form while the panel is idle, and no walk starts", async () => {
     const h = harness({ result: { ok: true, value: { reply: "Two of these and the share.", relatedRuleIds: [], outsideScope: false, intents: [{ kind: "fix_rule", ruleId: "TL-MAC-022" }, { kind: "fix_recipe", ruleId: null, ruleIds: BATCH_IDS.slice(0, 2) }], locked: [] } } });
-    act(() => h.hook.result.current.controller.send("fix everything"));
+    act(() => h.hook.result.current.controller.send("sort out the share and the network ones"));
     await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
-    const card = live(h);
-    expect(card.card.kind).toBe("batch");
+    const card = cards(h.hook.result.current.state.messages).filter((c) => c.card.kind === "batch").at(-1)!;
     expect(card.recipe?.ticked).toEqual(BATCH_IDS.slice(0, 2));
-    expect(h.hook.result.current.state.walking).toBe(true);
-    expect(walkOf(h)?.body).toBeNull();
+    expect(card.live).toBe(false);
+    expect(h.hook.result.current.state.walking).toBe(false);
+    expect(walkOf(h)).toBeUndefined();
   });
 
   it("the walk message under a recipe card carries no one-at-a-time lead; the unlicensed fall-through keeps it", () => {
@@ -334,5 +341,423 @@ describe("the recipe card (DESIGN-ITERATION-5 section 8)", () => {
     h.hook.rerender(h.control.rebuild());
     act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     expect(h.hook.result.current.state.messages.some((m) => m.kind === "app" && m.label === "end")).toBe(true);
+  });
+});
+
+/* CHECKUP region (DESIGN-SIMPLE section 3, re-targeted on the panel): the result card the opening lands, its ticks, its rows and its typed form. */
+describe("the result card on the panel", () => {
+  const result = (h: Harness): Card => {
+    const card = cards(h.hook.result.current.state.messages).find((c) => c.card.kind === "result");
+    if (card === undefined) throw new Error("no result card");
+    return card;
+  };
+
+  it("the opening lands the result card in the panel slot, live, with every row ticked, and no other card; no call", () => {
+    const h = harness();
+    const all = cards(h.hook.result.current.state.messages);
+    expect(all).toHaveLength(1);
+    expect(result(h)).toMatchObject({ slot: "panel", state: "idle", live: true });
+    expect(result(h).recipe?.ticked).toEqual(BATCH_IDS);
+    expect(result(h).recipe?.tickedLater).toEqual(["TL-MAC-022", "TL-MAC-026", "TL-MAC-001", "TL-MAC-010"]);
+    expect(h.hook.result.current.state.live).toBe(result(h).id);
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("Show me where on the permission line runs the plan's permission step through the bridge, never while a card works; Quit and reopen calls the bridge's reopen; neither touches the result card", () => {
+    const h = harness();
+    const before = result(h);
+    const step = h.plan.steps.find((s) => s.kind === "permission");
+    expect(step).toBeDefined();
+    act(() => h.hook.result.current.controller.permission());
+    expect(h.bridge.run).toHaveBeenCalledTimes(1);
+    expect(h.bridge.run).toHaveBeenCalledWith(step);
+    act(() => h.hook.result.current.controller.reopen());
+    expect(h.bridge.reopen).toHaveBeenCalledTimes(1);
+    expect(result(h)).toBe(before);
+    expect(h.explainer.calls).toHaveLength(0);
+    act(() => h.hook.result.current.controller.primary(before.id));
+    expect(result(h).state).toBe("working");
+    act(() => h.hook.result.current.controller.permission());
+    expect(h.bridge.run).toHaveBeenCalledTimes(2);
+    expect(h.bridge.run).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "batch" }), undefined);
+  });
+
+  it("unticking a run row drops it from the batch the primary runs; an unticked noted row is left out of the walk filter", () => {
+    const h = harness();
+    const card = result(h);
+    act(() => h.hook.result.current.controller.toggleRecipe(card.id, "TL-MAC-032"));
+    act(() => h.hook.result.current.controller.toggleRecipe(card.id, "TL-MAC-026"));
+    expect(result(h).recipe?.ticked).toEqual(BATCH_IDS.filter((id) => id !== "TL-MAC-032"));
+    expect(result(h).recipe?.tickedLater).toEqual(["TL-MAC-022", "TL-MAC-001", "TL-MAC-010"]);
+    act(() => h.hook.result.current.controller.primary(card.id));
+    expect(h.bridge.run).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(h.bridge.run).mock.calls[0]?.[0]).toMatchObject({ id: "batch", kind: "batch", ruleIds: BATCH_IDS.filter((id) => id !== "TL-MAC-032") });
+    expect(h.hook.result.current.state.working).toBe(card.id);
+    expect(h.hook.result.current.state.walkFilter).toEqual(["TL-MAC-022", "TL-MAC-001", "TL-MAC-010"]);
+    expect(h.hook.result.current.state.walking).toBe(true);
+    expect(h.bridge.setWalking).toHaveBeenCalledWith(true);
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("Leave it alone on a row lands the accept card in the panel with no call; its primary accepts and removes the row; its link leaves the row unticked", () => {
+    const h = harness();
+    const card = result(h);
+    act(() => h.hook.result.current.controller.toggleRecipe(card.id, "TL-MAC-026"));
+    act(() => h.hook.result.current.controller.leaveAloneRow(card.id, "TL-MAC-026"));
+    const accept = live(h);
+    expect(accept.card).toMatchObject({ kind: "accept", ruleId: "TL-MAC-026" });
+    expect(accept.slot).toBe("panel");
+    expect(result(h)).toMatchObject({ state: "idle", live: false });
+    expect(h.explainer.calls).toHaveLength(0);
+    act(() => h.hook.result.current.controller.primary(accept.id));
+    expect(h.bridge.accept).toHaveBeenCalledWith(["TL-MAC-026"]);
+    expect(result(h).card.ruleIds).not.toContain("TL-MAC-026");
+    expect(result(h).card.ruleIds).toHaveLength(7);
+    expect(cards(h.hook.result.current.state.messages).some((c) => c.card.kind === "accept")).toBe(false);
+    // The link: the accept card resolves, the row stays, unticked.
+    act(() => h.hook.result.current.controller.toggleRecipe(card.id, "TL-MAC-001"));
+    act(() => h.hook.result.current.controller.leaveAloneRow(card.id, "TL-MAC-001"));
+    const second = live(h);
+    act(() => h.hook.result.current.controller.link(second.id));
+    expect(cards(h.hook.result.current.state.messages).find((c) => c.id === second.id)).toMatchObject({ state: "resolved", outcome: "stale" });
+    expect(result(h).card.ruleIds).toContain("TL-MAC-001");
+    expect(result(h).recipe?.tickedLater).not.toContain("TL-MAC-001");
+    expect(h.bridge.accept).toHaveBeenCalledTimes(1);
+    expect(h.bridge.run).not.toHaveBeenCalled();
+  });
+  it("the typed accept form lands its card in the log, live, with the panel's card idle; its primary accepts and removes the row from the idle result card too", () => {
+    const h = harness();
+    const card = result(h);
+    act(() => h.hook.result.current.controller.send("leave the disk alone"));
+    const accept = live(h);
+    expect(accept.card).toMatchObject({ kind: "accept", ruleId: "TL-MAC-001" });
+    expect(accept.slot).toBe("log");
+    expect(h.explainer.calls).toHaveLength(0);
+    act(() => h.hook.result.current.controller.primary(accept.id));
+    expect(h.bridge.accept).toHaveBeenCalledWith(["TL-MAC-001"]);
+    expect(result(h).id).toBe(card.id);
+    expect(result(h).card.ruleIds).not.toContain("TL-MAC-001");
+    expect(result(h).card.ruleIds).toHaveLength(7);
+    expect(h.bridge.run).not.toHaveBeenCalled();
+  });
+
+  it("typed do it for me and fix everything tick every row with no call and no run, answer one line and scroll the list; the sentence goes to the model once the card is gone", async () => {
+    const h = harness();
+    const card = result(h);
+    act(() => h.hook.result.current.controller.toggleRecipe(card.id, "TL-MAC-003"));
+    act(() => h.hook.result.current.controller.toggleRecipe(card.id, "TL-MAC-022"));
+    act(() => h.hook.result.current.controller.send("do it for me"));
+    expect(result(h).recipe?.ticked).toEqual(BATCH_IDS);
+    expect(result(h).recipe?.tickedLater).toEqual(["TL-MAC-022", "TL-MAC-026", "TL-MAC-001", "TL-MAC-010"]);
+    expect(h.explainer.calls).toHaveLength(0);
+    expect(h.bridge.run).not.toHaveBeenCalled();
+    // The person bubble, then the one zero-call line; the panel scrolls to the top row of the list.
+    expect(h.hook.result.current.state.messages.at(-2)).toMatchObject({ kind: "person", source: "chip" });
+    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "result", headline: null, body: CHAT.lines.ticked });
+    expect(h.hook.result.current.chips.map((c) => c.id)).toEqual(["whats_next", "check_again"]);
+    expect(h.scrollToRow).toHaveBeenCalledTimes(1);
+    expect(h.scrollToRow).toHaveBeenCalledWith("TL-MAC-001");
+    // Everything ticked already: the other line, still no call and no run.
+    act(() => h.hook.result.current.controller.send("fix everything"));
+    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "result", body: CHAT.lines.tickedAlready });
+    expect(h.scrollToRow).toHaveBeenCalledTimes(2);
+    expect(h.explainer.calls).toHaveLength(0);
+    expect(h.bridge.run).not.toHaveBeenCalled();
+    act(() => h.hook.result.current.controller.primary(card.id));
+    act(() => h.hook.result.current.controller.send("fix everything"));
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    expect(h.explainer.calls).toHaveLength(1);
+  });
+
+  it("Try again after a batch that did not run sends the same ticks again: a second run with the same ids, the card working, no call", () => {
+    const h = harness();
+    const card = result(h);
+    act(() => h.hook.result.current.controller.primary(card.id));
+    expect(h.bridge.run).toHaveBeenCalledTimes(1);
+    const step = vi.mocked(h.bridge.run).mock.calls[0]![0];
+    // The person closed the password box: nothing ran, the card fails with Try again.
+    h.control.settled = { step, outcome: "did_not_change", state: { kind: "failed", error: "cancelled", step: null, batch: true } };
+    h.holder.scan = { ...h.holder.scan };
+    h.hook.rerender(h.control.rebuild());
+    expect(result(h)).toMatchObject({ state: "failed", failure: { error: "cancelled", batch: true } });
+    expect(h.hook.result.current.state.working).toBeNull();
+    act(() => h.hook.result.current.controller.primary(card.id));
+    expect(h.bridge.run).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(h.bridge.run).mock.calls[1]![0]).toMatchObject({ id: "batch", kind: "batch", ruleIds: step.kind === "batch" ? step.ruleIds : [] });
+    expect(result(h).state).toBe("working");
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("the primary with a log card already working runs nothing and sets no walk; the walk starts only with the batch", () => {
+    const h = harness();
+    const card = result(h);
+    // A promoted step carries the primary (a chip's card would take the link form while the panel lists it).
+    act(() => h.hook.result.current.controller.promoteStep("show:TL-MAC-001"));
+    const urgent = live(h);
+    expect(urgent.card).toMatchObject({ kind: "show", ruleId: "TL-MAC-001" });
+    act(() => h.hook.result.current.controller.primary(urgent.id));
+    expect(h.bridge.run).toHaveBeenCalledTimes(1);
+    act(() => h.hook.result.current.controller.primary(card.id));
+    expect(h.bridge.run).toHaveBeenCalledTimes(1);
+    expect(h.hook.result.current.state.walking).toBe(false);
+    expect(h.hook.result.current.state.walkFilter).toBeNull();
+    expect(h.bridge.setWalking).not.toHaveBeenCalled();
+    expect(result(h).state).toBe("idle");
+  });
+
+  it("Show me where on the permission line: a grant settles the step the bridge pinned; a pane left alone puts it off; a chip then reads the plan, not a stale active step", () => {
+    const h = harness();
+    const step = h.plan.steps.find((s) => s.kind === "permission")!;
+    act(() => h.hook.result.current.controller.permission());
+    expect(h.bridge.run).toHaveBeenCalledWith(step);
+    // The real bridge keeps the step active until something settles it; no card does here.
+    h.hook.rerender({ ...h.control.rebuild(), active: step, permission: "granted" });
+    expect(h.bridge.settle).toHaveBeenCalled();
+    expect(h.bridge.later).not.toHaveBeenCalled();
+    h.hook.rerender({ ...h.control.rebuild(), active: step, permission: "not_granted" });
+    expect(h.bridge.later).toHaveBeenCalledWith(step);
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("with only pane rows ticked the primary lands the first pane step in the panel slot, resolves the result card and starts the walk over the ticked rows", () => {
+    const h = harness();
+    const card = result(h);
+    for (const id of [...BATCH_IDS, "TL-MAC-022" as RuleId]) act(() => h.hook.result.current.controller.toggleRecipe(card.id, id));
+    expect(result(h).recipe?.ticked).toEqual([]);
+    act(() => h.hook.result.current.controller.primary(card.id));
+    expect(h.bridge.run).not.toHaveBeenCalled();
+    const next = live(h);
+    expect(next.card).toMatchObject({ kind: "show", ruleId: "TL-MAC-026" });
+    expect(next.slot).toBe("panel");
+    expect(result(h)).toMatchObject({ state: "resolved", outcome: "checked" });
+    expect(h.hook.result.current.state.walkFilter).toEqual(["TL-MAC-026", "TL-MAC-001", "TL-MAC-010"]);
+    expect(h.hook.result.current.state.walking).toBe(true);
+  });
+
+  it("Unlock opens the field; a valid key removes the locks, ticks the new rows and narrows the batch step to them", () => {
+    const h = harness({}, false);
+    const card = result(h);
+    expect(card.recipe?.document.locked).toHaveLength(5);
+    expect(card.recipe?.tickedLater).toEqual(["TL-MAC-001", "TL-MAC-010", "TL-MAC-002"]);
+    act(() => h.hook.result.current.controller.unlockToggle(card.id));
+    expect(h.hook.result.current.state.unlockOpen).toBe(true);
+    const licensedPlan = planFor(true);
+    const locked = card.recipe!.document.locked;
+    const unlocked = licensedPlan.steps.filter((s) => s.kind === "batch" || ((s.kind === "fix" || s.kind === "show") && locked.includes(s.ruleId)));
+    h.hook.rerender({ ...h.control.rebuild(), unlock: vi.fn(() => unlocked) });
+    act(() => h.hook.result.current.controller.licenceAccepted(card.id));
+    const after = result(h);
+    expect(after.recipe?.document.locked).toEqual([]);
+    expect(after.recipe?.ticked).toEqual(BATCH_IDS);
+    // The firewall fix joins the batch, so it leaves the later rows.
+    expect(after.recipe?.tickedLater).toEqual(["TL-MAC-001", "TL-MAC-010", "TL-MAC-022", "TL-MAC-026"]);
+    expect(after.card.ruleIds).toHaveLength(8);
+    expect(after.step).toMatchObject({ kind: "batch", ruleIds: BATCH_IDS });
+    expect(h.hook.result.current.state.unlockOpen).toBe(false);
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("Check again typed unlicensed answers the full-version line with the Settings link and never rescans", () => {
+    const h = harness({}, false);
+    act(() => h.hook.result.current.controller.chip("check_again"));
+    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "notice", text: ACTIVITY.refuse.full_version_recheck, wayOut: { kind: "link", route: { name: "settings" } } });
+    expect(h.bridge.rescan).not.toHaveBeenCalled();
+    const paid = harness();
+    act(() => paid.hook.result.current.controller.chip("check_again"));
+    expect(paid.bridge.rescan).toHaveBeenCalledTimes(1);
+  });
+});
+
+/* WALK region (DESIGN-HOME-V2 section 2, stage 3): after the batch the walk runs the ticked noted rows in the panel, one card at a time, then the closing line. */
+describe("the walk on the panel", () => {
+  const result = (h: Harness): Card => {
+    const card = cards(h.hook.result.current.state.messages).find((c) => c.card.kind === "result");
+    if (card === undefined) throw new Error("no result card");
+    return card;
+  };
+  const panelCards = (h: Harness) => cards(h.hook.result.current.state.messages).filter((c) => c.slot === "panel" && c.card.kind !== "result");
+  const stepFor = (h: Harness, ruleId: RuleId) => h.plan.steps.find((s) => (s.kind === "fix" || s.kind === "show") && s.ruleId === ruleId)!;
+  const tick = async () => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(autoAdvanceMs(false) + 1);
+    });
+  };
+  /** The batch run and settled with every row fixed: the working line, then the done line and the filter. */
+  async function runBatch(h: Harness, rows: readonly { ruleId: RuleId; ok: boolean }[] = BATCH_IDS.map((ruleId) => ({ ruleId, ok: true })), routed: RuleId | null = null) {
+    const card = result(h);
+    act(() => h.hook.result.current.controller.primary(card.id));
+    expect(lastApp(h)?.body).toBe(CHAT.lines.working);
+    const step = vi.mocked(h.bridge.run).mock.calls[0]![0];
+    h.control.fixed = rows.filter((r) => r.ok).map((r) => r.ruleId);
+    settleRecipe(h, step, "Done.", rows, [], routed);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    return card;
+  }
+
+  it("runs the noted rows in plan order: each lands in the panel slot after the tick, Do this later moves on, and the closing line carries the counts", async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    const later = result(h).recipe!.tickedLater;
+    const order = h.plan.steps.flatMap((s) => ((s.kind === "fix" || s.kind === "show") && later.includes(s.ruleId) ? [s.ruleId] : []));
+    await runBatch(h);
+    expect(result(h).state).toBe("resolved");
+    expect(h.hook.result.current.state.walkFilter).toEqual(later);
+    expect(lastApp(h)).toMatchObject({ label: "phase", body: CHAT.lines.done.replace("{n}", "4") });
+    expect(h.hook.result.current.state.messages.some((m) => m.kind === "app" && m.label === "walk")).toBe(false);
+    for (const ruleId of order) {
+      await tick();
+      const live = panelCards(h).at(-1)!;
+      expect(live).toMatchObject({ slot: "panel", state: "idle", live: true });
+      expect(live.card.ruleId).toBe(ruleId);
+      expect(h.hook.result.current.state.live).toBe(live.id);
+      h.control.done = [...h.control.done, stepFor(h, ruleId).id];
+      act(() => h.hook.result.current.controller.link(live.id));
+      expect(cards(h.hook.result.current.state.messages).find((c) => c.id === live.id)?.outcome).toBe("snoozed");
+    }
+    await tick();
+    // A deferred step is settled for the bridge, so only the permission step is still open.
+    expect(h.bridge.undone().map((s) => s.kind)).toEqual(["permission"]);
+    expect(lastApp(h)).toMatchObject({ label: "end", headline: null, body: expect.stringMatching(/^4 fixed, 1 still open\. /) });
+    expect(h.hook.result.current.state.walking).toBe(false);
+    expect(h.hook.result.current.state.walkFilter).toBeNull();
+    expect(h.bridge.run).toHaveBeenCalledTimes(1);
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("What's next? and What is urgent? while the walk's card is idle in the panel land no second card: one idle card, the panel's, and the next tick lands nothing new", async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    await runBatch(h);
+    await tick();
+    const onPanel = panelCards(h).at(-1)!;
+    expect(onPanel).toMatchObject({ state: "idle", live: true });
+    expect(onPanel.card.ruleId).toBe("TL-MAC-022");
+    // The done chips do not offer What's next? while the card waits; the typed form still answers.
+    expect(h.hook.result.current.chips.map((c) => c.id)).toEqual(["check_again", "what_checked"]);
+    act(() => h.hook.result.current.controller.chip("whats_next"));
+    expect(lastApp(h)).toMatchObject({ headline: CHAT.nextLead, body: CHAT.lines.nextInPanel });
+    act(() => h.hook.result.current.controller.chip("what_is_urgent"));
+    // The urgent step (the disk) is not the panel's card, so it lands as a row, never a second primary.
+    expect(h.hook.result.current.state.messages.at(-2)).toMatchObject({ kind: "row" });
+    const idle = cards(h.hook.result.current.state.messages).filter((c) => c.card.kind !== "result" && c.state === "idle");
+    expect(idle).toHaveLength(1);
+    expect(idle[0]?.id).toBe(onPanel.id);
+    expect(h.hook.result.current.state.live).toBe(onPanel.id);
+    await tick();
+    expect(panelCards(h)).toHaveLength(1);
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("a third Do this later asks nothing: the walk goes on to the next ticked row and the closing line still arrives; a typed accept mid-walk resumes it on No, keep asking", async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    // The real bridge returns the rule once laterCount reaches the ask threshold; the chat no longer lands the accept card for it.
+    vi.mocked(h.bridge.later).mockImplementation((step) => (step.kind === "fix" || step.kind === "show" ? [step.ruleId] : []));
+    await runBatch(h);
+    await tick();
+    const first = panelCards(h).at(-1)!;
+    h.control.done = [...h.control.done, first.step!.id];
+    act(() => h.hook.result.current.controller.link(first.id));
+    expect(cards(h.hook.result.current.state.messages).some((c) => c.card.kind === "accept")).toBe(false);
+    await tick();
+    const second = panelCards(h).at(-1)!;
+    expect(second.id).not.toBe(first.id);
+    expect(second).toMatchObject({ slot: "panel", state: "idle" });
+    // A typed accept for a later row lands in the log live; "No, keep asking" resolves it and the walk goes on from the panel's card.
+    act(() => h.hook.result.current.controller.send("leave the disk alone"));
+    const accept = live(h);
+    expect(accept.card).toMatchObject({ kind: "accept", ruleId: "TL-MAC-001" });
+    act(() => h.hook.result.current.controller.link(accept.id));
+    expect(cards(h.hook.result.current.state.messages).filter((c) => c.card.kind !== "result" && c.state === "idle")).toHaveLength(1);
+    for (const card of [second]) {
+      h.control.done = [...h.control.done, card.step!.id];
+      act(() => h.hook.result.current.controller.link(card.id));
+      await tick();
+    }
+    while (panelCards(h).at(-1)?.state === "idle") {
+      const card = panelCards(h).at(-1)!;
+      h.control.done = [...h.control.done, card.step!.id];
+      act(() => h.hook.result.current.controller.link(card.id));
+      await tick();
+    }
+    expect(lastApp(h)).toMatchObject({ label: "end", headline: null, body: expect.stringMatching(/^4 fixed, \d still open\. /) });
+    expect(h.hook.result.current.state.walking).toBe(false);
+  });
+
+  it("a detour in the gap after the batch, then back: the restored transcript resumes the walk over the still-open ticked rows and lands the next card", async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    await runBatch(h);
+    expect(panelCards(h)).toHaveLength(0);
+    h.hook.unmount();
+    // The cleanup waits one microtask, then ends the walk for the store.
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(h.bridge.transcript.read(h.plan.reportId)?.walking).toBe(false);
+    const again = h.remount();
+    expect(again.result.current.state.messages.some((m) => m.kind === "app" && m.label === "opening")).toBe(true);
+    expect(again.result.current.state.walkFilter).toEqual(["TL-MAC-022", "TL-MAC-026", "TL-MAC-001", "TL-MAC-010"]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(autoAdvanceMs(false) + 1);
+    });
+    const next = cards(again.result.current.state.messages).filter((c) => c.slot === "panel" && c.card.kind !== "result").at(-1)!;
+    expect(next).toMatchObject({ slot: "panel", state: "idle", live: true });
+    expect(next.card.ruleId).toBe("TL-MAC-022");
+    expect(h.bridge.run).toHaveBeenCalledTimes(1);
+    again.unmount();
+  });
+
+  it("skips an unticked noted row: the walk lands the next ticked one and the unticked row counts as still open at the end", async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    const card = result(h);
+    const later = card.recipe!.tickedLater;
+    for (const id of later.slice(1)) act(() => h.hook.result.current.controller.toggleRecipe(card.id, id));
+    expect(result(h).recipe?.tickedLater).toEqual([later[0]]);
+    await runBatch(h);
+    expect(h.hook.result.current.state.walkFilter).toEqual([later[0]]);
+    await tick();
+    expect(panelCards(h)).toHaveLength(1);
+    expect(panelCards(h)[0]?.card.ruleId).toBe(later[0]);
+    h.control.done = [...h.control.done, stepFor(h, later[0]!).id];
+    act(() => h.hook.result.current.controller.link(panelCards(h)[0]!.id));
+    await tick();
+    expect(panelCards(h)).toHaveLength(1);
+    // The three unticked rows' steps and the permission step stay open.
+    expect(lastApp(h)).toMatchObject({ label: "end", headline: null, body: expect.stringMatching(new RegExp(`^4 fixed, ${h.bridge.undone().length} still open\\. `)) });
+    expect(h.bridge.undone().length).toBe(4);
+  });
+
+  it("a batch row that did not change and has a pane becomes a show card first in the walk, even with nothing else ticked; a left-alone row is removed and not counted", async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    const card = result(h);
+    const later = card.recipe!.tickedLater;
+    for (const id of later) act(() => h.hook.result.current.controller.toggleRecipe(card.id, id));
+    // Leave the first noted row alone: the accept card lands in the panel, its primary removes the row and the bridge accepts it.
+    act(() => h.hook.result.current.controller.leaveAloneRow(card.id, later[0]!));
+    const accept = live(h);
+    act(() => h.hook.result.current.controller.primary(accept.id));
+    expect(result(h).card.ruleIds).not.toContain(later[0]);
+    // The real bridge settles the accepted step; the fake needs telling.
+    h.control.done = [stepFor(h, later[0]!).id];
+    const failed = BATCH_IDS[1]!;
+    await runBatch(h, BATCH_IDS.map((ruleId) => ({ ruleId, ok: ruleId !== failed })), failed);
+    h.control.done = [stepFor(h, later[0]!).id, "batch"];
+    expect(h.hook.result.current.state.walkFilter).toEqual([]);
+    expect(lastApp(h)).toMatchObject({ label: "phase", body: CHAT.lines.done.replace("{n}", "3") });
+    await tick();
+    const show = panelCards(h).at(-1)!;
+    expect(show.card).toMatchObject({ kind: "show", ruleId: failed });
+    expect(show.slot).toBe("panel");
+    h.control.done = [...h.control.done, "batch", show.step!.id];
+    act(() => h.hook.result.current.controller.link(show.id));
+    await tick();
+    // 3 fixed; the three unticked noted rows stay open, the deferred pane too; the left-alone row is not counted.
+    expect(lastApp(h)).toMatchObject({ label: "end", headline: null, body: expect.stringMatching(new RegExp(`^3 fixed, ${h.bridge.undone().length} still open\\. `)) });
+    expect(h.bridge.undone().some((s) => (s.kind === "fix" || s.kind === "show") && s.ruleId === later[0])).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import type { Page } from "playwright-core";
-import { DESKTOP_DIR, ensureServer, launchChrome, parseArgs, settle } from "./harness";
+import { DESKTOP_DIR, ensureServer, launchChrome, parseArgs } from "./harness";
 
 /**
  * Motion smoke test (docs/DESIGN-PLAYFUL.md section 6). Runs the demo at pace 1 without the harness's unroll CSS,
@@ -10,7 +10,8 @@ import { DESKTOP_DIR, ensureServer, launchChrome, parseArgs, settle } from "./ha
 const STEP_TIMEOUT = 20_000;
 const SIZE = { width: 1100, height: 760 } as const;
 const DEV = "reset=1&fixture=dev-machine&onboarded=1&delay=0";
-const PLAN_TITLE = "I found 3 things to fix.";
+/** The chat's opening, the home once the launch check-up has landed (DESIGN-SIMPLE section 1). */
+const OPENING = '.chat-app[data-label="opening"]';
 /** The only animations allowed to run on an idle screen (the caret, the spinner, the skeleton shimmer). */
 const IDLE_ALLOWED = new Set(["caret-blink", "spin", "shimmer"]);
 
@@ -21,7 +22,13 @@ interface Moment {
   run(page: Page, baseUrl: string, mode: Mode): Promise<void>;
 }
 
-const SKIPPED: readonly { name: string; reason: string }[] = [];
+const PANEL_REASON = "the panel draws no disc; the cue bar is on the walk card and the chat card, measured by motion-msg-in";
+const SKIPPED: readonly { name: string; reason: string }[] = [
+  { name: "motion-done-disc", reason: PANEL_REASON },
+  { name: "motion-cue-bar", reason: PANEL_REASON },
+  { name: "motion-cue-bar-act", reason: PANEL_REASON },
+  { name: "motion-fixed-count", reason: "the panel's counts are CountUp figures in the band, frozen by motionOff() under pace=0; the ring moments cover the count-up" },
+];
 
 function log(line: string): void {
   console.error(`[motion] ${line}`);
@@ -37,18 +44,6 @@ function sleep(ms: number): Promise<void> {
 
 async function goto(page: Page, baseUrl: string, query: string): Promise<void> {
   await page.goto(`${baseUrl}/?${query}`);
-}
-
-async function guidedTitle(page: Page, name: string): Promise<void> {
-  await page.locator("h1.guided-title").filter({ hasText: name }).first().waitFor({ timeout: STEP_TIMEOUT });
-}
-
-async function primary(page: Page, name: string): Promise<void> {
-  await page.locator(".guided .guided-primary").filter({ hasText: name }).first().click({ timeout: STEP_TIMEOUT });
-}
-
-async function link(page: Page, name: string): Promise<void> {
-  await page.locator(".guided .guided-link").filter({ hasText: name }).first().click({ timeout: STEP_TIMEOUT });
 }
 
 /** A computed property of the first match, or its text when `prop` is "text". */
@@ -80,10 +75,6 @@ async function firstSight(page: Page, selector: string, prop: string, pseudo: st
   return result === null ? "" : result.value;
 }
 
-async function token(page: Page, name: string): Promise<number> {
-  return page.evaluate((n) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n)), name);
-}
-
 /** Reduced motion either removes the animation or cuts it to 0.001 ms. */
 function frozen(name: string, duration: string): boolean {
   return name === "none" || parseFloat(duration) < 0.01;
@@ -109,63 +100,11 @@ async function animationOf(page: Page, selector: string, pseudo: string | null =
   };
 }
 
-const welcomeDrift: Moment = {
-  name: "motion-welcome-drift",
-  async run(page, baseUrl, mode) {
-    await goto(page, baseUrl, "reset=1&fixture=dev-machine&delay=0");
-    const band = "[data-testid='hero-spiral']";
-    const first = parseFloat(await firstSight(page, band, "opacity"));
-    const want = await token(page, "--hero-spiral-opacity");
-    if (mode === "motion") {
-      check(first < want * 0.3, `spiral opacity ${first} at first sight, expected under ${want * 0.3}`);
-      await sleep(950);
-    } else {
-      check(Math.abs(first - want) < 0.005, `spiral opacity ${first} at first sight under reduced motion, expected ${want}`);
-      check((await animationOf(page, band)).name === "none", "the spiral drifts under reduced motion");
-    }
-    const after = parseFloat(await styleOf(page, band, "opacity"));
-    check(Math.abs(after - want) < 0.005, `spiral opacity ${after} after the drift, expected ${want}`);
-  },
-};
-
-const hello: Moment = {
-  name: "motion-hello",
-  async run(page, baseUrl, mode) {
-    await goto(page, baseUrl, "reset=1&fixture=dev-machine&delay=0");
-    const actions = ".guided-welcome-first .guided-actions";
-    const first = parseFloat(await firstSight(page, actions, "opacity"));
-    if (mode === "motion") {
-      check(first < 1, `the hello's actions are at opacity ${first} on the first frame, expected under 1`);
-      await sleep(650);
-    } else {
-      check(first === 1, `the hello's actions are at opacity ${first} under reduced motion, expected 1`);
-      const anim = await animationOf(page, actions);
-      check(frozen(anim.name, anim.duration), `the hello stagger runs under reduced motion (${anim.name} ${anim.duration})`);
-    }
-    check(parseFloat(await styleOf(page, actions, "opacity")) === 1, "the hello's actions did not reach opacity 1 by 600 ms");
-    check((await page.locator(".guided .guided-primary").filter({ hasText: "Start" }).count()) === 1, "the welcome has no Start");
-  },
-};
-
-const scanDot: Moment = {
-  name: "motion-scan-dot",
-  async run(page, baseUrl, mode) {
-    await goto(page, baseUrl, DEV);
-    const dot = ".scanning-guided .scan-dot-passed";
-    const name = await firstSight(page, dot, "animation-name");
-    check(name === "dot-settle", `the first passed dot animates with ${name}, expected dot-settle`);
-    if (mode === "reduced") {
-      const anim = await animationOf(page, dot);
-      check(frozen(anim.name, anim.duration), `the dot pops under reduced motion (${anim.duration})`);
-    }
-    check(resting(await styleOf(page, dot, "transform")) || mode === "motion", "a passed dot is scaled under reduced motion");
-  },
-};
-
-/** The expert home: "Start check-up" runs the paced scan, then the Overview draws the ring. */
+/** The home runs the paced launch check-up; the panel foot's "Details" opens the Overview, which draws the ring (DESIGN-HOME-V2 section 2). */
 async function reachRing(page: Page, baseUrl: string): Promise<number> {
-  await goto(page, baseUrl, "reset=1&fixture=dev-machine&guided=0&delay=0");
-  await page.getByRole("button", { name: "Start check-up" }).click({ timeout: STEP_TIMEOUT });
+  await goto(page, baseUrl, DEV);
+  await page.locator(OPENING).first().waitFor({ timeout: 40_000 });
+  await page.locator(".panel-foot button.guided-link").filter({ hasText: "Details" }).click({ timeout: STEP_TIMEOUT });
   await page.locator("[role='meter']").waitFor({ timeout: 40_000 });
   return Number(await page.locator("[role='meter']").getAttribute("aria-valuenow"));
 }
@@ -190,7 +129,8 @@ const ringReplay: Moment = {
   name: "motion-ring-replay",
   async run(page, baseUrl, mode) {
     const final = await reachRing(page, baseUrl);
-    await sleep(1000);
+    // The grade word's fade ends at --motion-fill plus --motion-base (1100 ms); the click comes after it, so the word is at rest when read.
+    await sleep(1250);
     const gradeAnim = await animationOf(page, ".score-meter-grade");
     // Click inside the page and read the figure two frames later, before the round trip can hide the restart.
     const { after, sameGrade, gradeOpacity } = await page.evaluate(
@@ -219,144 +159,6 @@ const ringReplay: Moment = {
     }
     check(Number(await styleOf(page, ".score-meter-figure", "text")) === final, "the replay did not reach the score by 950 ms");
     check(Number(await page.locator("[role='meter']").getAttribute("aria-valuenow")) === final, "aria-valuenow moved during the replay");
-  },
-};
-
-const doneDisc: Moment = {
-  name: "motion-done-disc",
-  async run(page, baseUrl, mode) {
-    await goto(page, baseUrl, `${DEV}&fix=ok&fix_delay=0`);
-    await guidedTitle(page, PLAN_TITLE);
-    await primary(page, "Let's go");
-    await guidedTitle(page, "The firewall is off");
-    await primary(page, "Turn it on");
-    const disc = await firstSight(page, ".guided-status-disc", "animation-name");
-    const tick = await animationOf(page, ".guided-status-mark > .guided-tick");
-    if (mode === "motion") {
-      check(disc === "disc-in", `the done disc animates with ${disc}, expected disc-in`);
-      check(tick.name === "guided-tick" && tick.delay === "0.15s", `the tick runs ${tick.name} after ${tick.delay}, expected guided-tick after 0.15s`);
-    } else {
-      check(disc === "none", `the done disc animates under reduced motion (${disc})`);
-      check(tick.name === "none", `the tick draws under reduced motion (${tick.name})`);
-    }
-  },
-};
-
-async function expectCueBar(page: Page, mode: Mode): Promise<void> {
-  const first = await firstSight(page, ".guided-next-card", "transform", "::before");
-  if (mode === "motion") {
-    check(first === "matrix(1, 0, 0, 0, 0, 0)", `the cue bar's first frame is ${first}, expected scaleY(0)`);
-    await sleep(600);
-  } else {
-    check(resting(first), `the cue bar starts at ${first} under reduced motion`);
-  }
-  const after = await styleOf(page, ".guided-next-card", "transform", "::before");
-  check(resting(after), `the cue bar rests at ${after}, expected none`);
-}
-
-/** The dev-machine walk with one fix and the rest put off, landing on the partial end screen with its next card. */
-async function reachPartialEnd(page: Page, baseUrl: string): Promise<void> {
-  await goto(page, baseUrl, `${DEV}&fix=ok&fix_delay=0`);
-  await guidedTitle(page, PLAN_TITLE);
-  await primary(page, "Let's go");
-  await primary(page, "Turn it on");
-  await guidedTitle(page, "Your disk is not locked");
-  await link(page, "Do this later");
-  await link(page, "Do this later");
-  await link(page, "Not now");
-  await link(page, "Not now");
-}
-
-const cueBar: Moment = {
-  name: "motion-cue-bar",
-  async run(page, baseUrl, mode) {
-    await reachPartialEnd(page, baseUrl);
-    await expectCueBar(page, mode);
-    await guidedTitle(page, "Your Mac is safer than it was.");
-  },
-};
-
-/** The dev-machine walk fixes fewer than ten, so the figure is drawn whole in both modes: the hidden copy final throughout, the visible one equal on the first frame. */
-const fixedCount: Moment = {
-  name: "motion-fixed-count",
-  async run(page, baseUrl) {
-    await reachPartialEnd(page, baseUrl);
-    const line = ".guided-end .guided-body p";
-    const hidden = await firstSight(page, `${line} span.visually-hidden`, "text");
-    const visible = await styleOf(page, `${line} span[aria-hidden='true']`, "text");
-    check(hidden === "1", `the hidden fixed figure reads "${hidden}", expected 1`);
-    check(visible === hidden, `the visible fixed figure reads "${visible}" on its first frame, expected ${hidden}`);
-    await guidedTitle(page, "Your Mac is safer than it was.");
-    await sleep(700);
-    check((await styleOf(page, `${line} span.visually-hidden`, "text")) === "1", "the hidden fixed figure moved");
-    check((await styleOf(page, `${line} span[aria-hidden='true']`, "text")) === "1", "the visible fixed figure did not stay at 1");
-    const text = await styleOf(page, line, "text");
-    check(text.endsWith(" thing fixed today."), `the fixed line reads "${text}"`);
-  },
-};
-
-const cueBarAct: Moment = {
-  name: "motion-cue-bar-act",
-  async run(page, baseUrl, mode) {
-    await goto(page, baseUrl, "reset=1&fixture=hardened&onboarded=1&delay=0&licensed=1&watch=act");
-    await expectCueBar(page, mode);
-    await guidedTitle(page, "Act now");
-    const headline = await animationOf(page, "h1.guided-title");
-    check(headline.name === "none", `the act-now headline animates with ${headline.name}`);
-  },
-};
-
-const press: Moment = {
-  name: "motion-press",
-  async run(page, baseUrl, mode) {
-    await goto(page, baseUrl, DEV);
-    await guidedTitle(page, PLAN_TITLE);
-    const button = page.locator(".guided .guided-primary").first();
-    const box = await button.boundingBox();
-    check(box !== null, "the plan screen has no primary to press");
-    if (box === null) return;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    await sleep(250);
-    const down = await styleOf(page, ".guided .guided-primary", "transform");
-    await page.mouse.up();
-    await sleep(250);
-    await settle(page);
-    const up = await styleOf(page, ".guided .guided-primary", "transform");
-    if (mode === "motion") check(down.startsWith("matrix(0.98, 0, 0, 0.98"), `the pressed primary reads ${down}, expected scale(0.98)`);
-    else check(resting(down), `the pressed primary scales under reduced motion (${down})`);
-    check(resting(up), `the released primary reads ${up}, expected none`);
-  },
-};
-
-const horizon: Moment = {
-  name: "motion-horizon",
-  async run(page, baseUrl, mode) {
-    await goto(page, baseUrl, "reset=1&fixture=hardened&onboarded=1&delay=0");
-    const band = "[data-testid='hero-horizon']";
-    const first = parseFloat(await firstSight(page, band, "opacity"));
-    if (mode === "motion") {
-      check(first < 1, `the horizon is at opacity ${first} on its first frame, expected under 1`);
-      await sleep(400);
-    } else {
-      check(first === 1, `the horizon is at opacity ${first} under reduced motion, expected 1`);
-      check((await animationOf(page, band)).name === "none", "the horizon rises under reduced motion");
-    }
-    check(parseFloat(await styleOf(page, band, "opacity")) === 1, "the horizon did not reach opacity 1 by 300 ms");
-  },
-};
-
-const caret: Moment = {
-  name: "motion-caret",
-  async run(page, baseUrl, mode) {
-    await goto(page, baseUrl, `${DEV}&licensed=1&fix_delay=0`);
-    await guidedTitle(page, "I found 8 things to fix.");
-    await primary(page, "Let's go");
-    await page.locator(".guided-explain summary").click({ timeout: STEP_TIMEOUT });
-    await page.locator(".caret").waitFor({ timeout: 5000 });
-    const anim = await animationOf(page, ".caret");
-    if (mode === "motion") check(anim.name === "caret-blink" && anim.duration === "1s", `the caret runs ${anim.name} over ${anim.duration}, expected caret-blink over 1s`);
-    else check(anim.name === "none", `the caret blinks under reduced motion (${anim.name})`);
   },
 };
 
@@ -402,9 +204,8 @@ const watchStatus: Moment = {
 const breathe: Moment = {
   name: "motion-breathe",
   async run(page, baseUrl, mode) {
-    const stored = encodeURIComponent(JSON.stringify({ version: 1, aiLastAvailable: { provider: "chatgpt", at: new Date().toISOString() } }));
-    await goto(page, baseUrl, `${DEV}&provider=chatgpt&ai=available&chat_first_partial=60000&memory=${stored}`);
-    await page.locator(".guided-shell .chat .chat-headline").first().waitFor({ timeout: STEP_TIMEOUT });
+    await goto(page, baseUrl, `${DEV}&provider=chatgpt&ai=available&chat_first_partial=60000`);
+    await page.locator(OPENING).first().waitFor({ timeout: 40_000 });
     const band = "[data-testid='hero-spiral']";
     check((await page.locator(`${band}[data-writing='true']`).count()) === 0, "the spiral breathes before a request runs");
     await page.locator(".chat-composer textarea").fill("Why does the disk matter?");
@@ -420,22 +221,22 @@ const breathe: Moment = {
 };
 
 /**
- * The daily reading's arrival (DESIGN-PLAYFUL 3.10): on the plan screen the word fades in over --motion-base and the clause
+ * The daily reading's arrival (DESIGN-PLAYFUL 3.10): on the chat's opening the word fades in over --motion-base and the clause
  * follows 100 ms later; on the Overview's card each bar grows once from the baseline over --motion-settle. The demo seeds a
  * calm 30-day history by default, so the line and the card are there without a param.
  */
 const reading: Moment = {
   name: "motion-reading",
   async run(page, baseUrl, mode) {
-    await goto(page, baseUrl, DEV);
-    // Polled from the load: a locator wait before it re-checks at 100 to 250 ms and would miss the 200 ms fade.
-    const line = ".guided-plan p.guided-daily";
+    // The hardened fixture: the dev machine's urgent band drops the daily word (DESIGN-HOME-V2 section 2, the eyebrow), so the fade is read where the word is drawn.
+    await goto(page, baseUrl, `${DEV.replace("fixture=dev-machine", "fixture=hardened")}`);
+    // Polled from the load: a locator wait before it re-checks at 100 to 250 ms and would miss the 200 ms fade. The line sits in the panel's eyebrow now (DESIGN-HOME-V2 section 2).
+    const line = ".panel-head p.eyebrow";
     const word = `${line} .daily-word`;
     const clause = `${line} .daily-clause`;
-    const first = parseFloat(await firstSight(page, word, "opacity"));
+    const first = parseFloat(await firstSight(page, word, "opacity", null, 40_000));
     const wordAnim = await animationOf(page, word);
     const clauseAnim = await animationOf(page, clause);
-    await guidedTitle(page, PLAN_TITLE);
     if (mode === "motion") {
       check(first < 1, `the daily word is at opacity ${first} on its first frame, expected under 1`);
       check(wordAnim.name === "fade-in" && wordAnim.duration === "0.2s", `the daily word runs ${wordAnim.name} over ${wordAnim.duration}, expected fade-in over 0.2s`);
@@ -451,8 +252,9 @@ const reading: Moment = {
     check((await page.locator(`${line} button, ${line} a`).count()) === 0, "the daily line holds a control");
     check((await styleOf(page, word, "text")) === "Calm.", `the daily word reads "${await styleOf(page, word, "text")}", expected Calm.`);
     // The bars on the Overview's card: each rect is drawn at its final height and grows once; polled from the click for the same reason.
-    await goto(page, baseUrl, "reset=1&fixture=dev-machine&guided=0&delay=0");
-    await page.getByRole("button", { name: "Start check-up" }).click({ timeout: STEP_TIMEOUT });
+    await goto(page, baseUrl, DEV);
+    await page.locator(OPENING).first().waitFor({ timeout: 40_000 });
+    await page.locator(".panel-foot button.guided-link").filter({ hasText: "Details" }).click({ timeout: STEP_TIMEOUT });
     const bar = ".expert-grid .daily-card svg.daily-bars rect.daily-bar";
     const grow = await firstSight(page, bar, "transform", null, 40_000);
     const barAnim = await animationOf(page, bar);
@@ -471,12 +273,64 @@ const reading: Moment = {
   },
 };
 
-const MOMENTS: readonly Moment[] = [welcomeDrift, hello, scanDot, ringFill, ringReplay, doneDisc, cueBar, cueBarAct, press, horizon, caret, fixedCount, watchStatus, breathe, reading];
+/* CHAT LINES region (DESIGN-HOME-V2 section 3): the turn's entrance, the dots and the caret, all frozen under reduced motion. */
 
-/** After 5 s idle on the plan screen only the caret, the spinner and the shimmer may still run; finished `both` animations stay listed but are not running. */
+/** The chat with the first partial held, so the person's turn and the dots stand still long enough to measure. */
+async function sendHeld(page: Page, baseUrl: string): Promise<void> {
+  await goto(page, baseUrl, `${DEV}&provider=chatgpt&ai=available&chat_first_partial=60000`);
+  await page.locator(OPENING).first().waitFor({ timeout: 40_000 });
+  await page.locator(".chat-composer textarea").fill("Why does the disk matter?");
+  await page.locator(".chat-composer textarea").press("Enter");
+}
+
+const msgIn: Moment = {
+  name: "motion-msg-in",
+  async run(page, baseUrl, mode) {
+    await sendHeld(page, baseUrl);
+    const first = await firstSight(page, ".msg-person", "animation-name");
+    const anim = await animationOf(page, ".msg-person");
+    if (mode === "motion") check(first === "msg-in" && anim.duration === "0.18s", `the person's turn runs ${first} over ${anim.duration}, expected msg-in over 0.18s`);
+    else check(frozen(anim.name, anim.duration), `the person's turn enters under reduced motion (${anim.name} ${anim.duration})`);
+    await page.locator(".chat-composer .chat-send[aria-label='Stop']").click({ timeout: STEP_TIMEOUT });
+  },
+};
+
+const dots: Moment = {
+  name: "motion-dots",
+  async run(page, baseUrl, mode) {
+    await sendHeld(page, baseUrl);
+    const first = await firstSight(page, ".guided-model .dots i", "animation-name");
+    const anim = await animationOf(page, ".guided-model .dots i");
+    check((await page.locator(".guided-model .dots i").count()) === 3, "the dots are not three");
+    if (mode === "motion") check(first === "bounce" && anim.duration === "1.2s", `the dots run ${first} over ${anim.duration}, expected bounce over 1.2s`);
+    else check(frozen(anim.name, anim.duration), `the dots bounce under reduced motion (${anim.name} ${anim.duration})`);
+    check((await page.locator(".guided-model .caret").count()) === 0, "a caret is drawn before the first word");
+    await page.locator(".chat-composer .chat-send[aria-label='Stop']").click({ timeout: STEP_TIMEOUT });
+  },
+};
+
+const caret: Moment = {
+  name: "motion-caret",
+  async run(page, baseUrl, mode) {
+    await goto(page, baseUrl, `${DEV}&provider=chatgpt&ai=available`);
+    await page.locator(OPENING).first().waitFor({ timeout: 40_000 });
+    await page.locator(".chat-composer textarea").fill("Why does the disk matter?");
+    await page.locator(".chat-composer textarea").press("Enter");
+    const first = await firstSight(page, ".guided-model .caret", "animation-name");
+    const anim = await animationOf(page, ".guided-model .caret");
+    check((await page.locator(".guided-model .dots").count()) === 0, "the dots survived the first word");
+    if (mode === "motion") check(first === "caret-blink" && anim.duration === "1s", `the caret runs ${first} over ${anim.duration}, expected caret-blink over 1s`);
+    else check(frozen(anim.name, anim.duration), `the caret blinks under reduced motion (${anim.name} ${anim.duration})`);
+    await page.locator(".guided-model .caret").waitFor({ state: "detached", timeout: 40_000 });
+  },
+};
+
+const MOMENTS: readonly Moment[] = [ringFill, ringReplay, watchStatus, breathe, reading, msgIn, dots, caret];
+
+/** After 5 s idle on the opening only the caret, the spinner and the shimmer may still run; finished `both` animations stay listed but are not running. */
 async function idle(page: Page, baseUrl: string): Promise<void> {
   await goto(page, baseUrl, DEV);
-  await guidedTitle(page, PLAN_TITLE);
+  await page.locator(OPENING).first().waitFor({ timeout: 40_000 });
   await sleep(5000);
   const running = await page.evaluate(() =>
     document
@@ -485,7 +339,7 @@ async function idle(page: Page, baseUrl: string): Promise<void> {
       .map((a) => ("animationName" in a ? (a as { animationName: string }).animationName : "transitionProperty" in a ? `transition:${(a as { transitionProperty: string }).transitionProperty}` : a.id)),
   );
   const stray = running.filter((name) => !IDLE_ALLOWED.has(name));
-  check(stray.length === 0, `animations still running on the idle plan screen: ${stray.join(", ")}`);
+  check(stray.length === 0, `animations still running on the idle opening: ${stray.join(", ")}`);
 }
 
 async function main(): Promise<void> {

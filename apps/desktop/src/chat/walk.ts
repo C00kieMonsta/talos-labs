@@ -88,3 +88,18 @@ export function visibleWalkRows(checklist: WalkChecklist): { rows: readonly Walk
 export function sameChecklist(a: WalkChecklist, b: WalkChecklist): boolean {
   return a.done === b.done && a.of === b.of && a.rows.length === b.rows.length && a.rows.every((r, i) => r.icon === b.rows[i]?.icon && r.tag === b.rows[i]?.tag && r.stepId === b.rows[i]?.stepId && r.folded === b.rows[i]?.folded);
 }
+
+/* WALK region (DESIGN-HOME-V2 section 2, stage 3): the panel's walk over the ticked noted rows. */
+
+/** A step the walk may land: every step with no filter; inside one, a step whose rules are all ticked, or the pane a batch row that did not change was routed to. The permission step is never a row. */
+export function inWalk(step: GuidedStep, filter: readonly RuleId[] | null, routed: (step: GuidedStep) => boolean): boolean {
+  if (filter === null) return true;
+  return (step.kind !== "permission" && ruleIdsOf(step).every((id) => filter.includes(id))) || routed(step);
+}
+
+/** The walk's next step: the routed pane first, then the undone step after the cursor in plan order, wrapping to the first; null once nothing is left inside the filter. */
+export function nextWalkStep(steps: readonly GuidedStep[], undone: readonly GuidedStep[], filter: readonly RuleId[] | null, cursor: string | null, routed: (step: GuidedStep) => boolean): GuidedStep | null {
+  const inside = undone.filter((s) => inWalk(s, filter, routed));
+  const at = cursor === null ? -1 : steps.findIndex((s) => s.id === cursor);
+  return inside.find(routed) ?? inside.find((s) => steps.findIndex((p) => p.id === s.id) > at) ?? inside[0] ?? null;
+}

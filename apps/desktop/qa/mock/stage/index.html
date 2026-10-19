@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Talos Labs, home v2 stage mock</title>
+<meta name="viewport" content="width=device-width">
+<style>
+/* Tokens copied from apps/desktop/src/styles/tokens.css (the values the mock uses). */
+:root {
+  color-scheme: light dark;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --text-guided-title: 600 26px/1.2 var(--font);
+  --text-guided-body: 400 17px/1.5 var(--font);
+  --text-guided-list: 400 16px/1.45 var(--font);
+  --text-guided-meta: 500 14px/1.3 var(--font);
+  --text-guided-button: 600 17px/1.25 var(--font);
+  --text-meta: 500 12px/1.35 var(--font);
+  --radius-sm: 7px; --radius-md: 12px; --radius-lg: 16px; --radius-pill: 999px;
+  --motion-fast: 150ms; --motion-base: 200ms; --motion-slow: 250ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1); --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --control-guided: 44px; --toolbar-height: 52px; --foot-height: 106px;
+  --bg-canvas: #f5efe8; --bg-elevated: #fffcf8; --bg-inset: #ebdfd4; --bg-hover: #e5d8cb; --bg-pressed: #ddd0c4;
+  --fg: #2c211c; --fg-secondary: #6f5b52; --fg-tertiary: #927968;
+  --border: #d6c6b9; --border-strong: #79665c; --brand-mark: #35241f;
+  --accent: #87402d; --accent-hover: #693122; --accent-fg: #ffffff;
+  --focus: #a55c44; --focus-halo: rgba(165, 92, 68, 0.25);
+  --success-fg: #32624e; --notice-fg: #785a37;
+  --scrim: rgba(44, 33, 28, 0.2); --shadow-sheet: 0 12px 32px rgba(53, 36, 31, 0.16);
+  --sev-critical-fg: #9b403b; --sev-high-fg: #6e2a1f; --sev-cue-critical: #9b403b; --sev-cue-high: #6e2a1f;
+  --grade-poor: #9a5a1f; --grade-good: #32624e;
+  --gradient-canvas: linear-gradient(180deg, #f5efe8 0%, #f2e9e0 100%);
+  --grain-url: url("../../../brand/mineral/grain/grain-overlay.png"); --grain-size: 512px 512px; --grain-opacity: 1; --grain-blend: multiply;
+  --gradient-accent-start: #87402d; --gradient-accent-end: #aa563d;
+  --gradient-accent: linear-gradient(135deg, var(--gradient-accent-start), var(--gradient-accent-end));
+  --gradient-accent-hover: linear-gradient(135deg, #693122, #87402d);
+  /* The hero band: sand to terracotta, from the moodboard (DESIGN-WARMTH section 1). */
+  --gradient-hero: linear-gradient(135deg, #f1e4d8 0%, #dcae95 48%, #aa563d 100%);
+  --hero-spiral-stroke: #aa563d; --hero-spiral-opacity: 0.1; --ring-track: #ebe2d9;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-canvas: #241b18; --bg-elevated: #312723; --bg-inset: #41352f; --bg-hover: #3a2e29; --bg-pressed: #41352f;
+    --fg: #f6ede6; --fg-secondary: #c8b8ad; --fg-tertiary: #af9788;
+    --border: #58483f; --border-strong: #8c7a6e; --brand-mark: #fffcf8;
+    --accent: #e6b49d; --accent-hover: #f0cab7; --accent-fg: #241b18;
+    --focus: #e3ad92; --focus-halo: rgba(227, 173, 146, 0.3);
+    --success-fg: #a6d5b6; --notice-fg: #e3c48b;
+    --scrim: rgba(0, 0, 0, 0.45); --shadow-sheet: 0 12px 32px rgba(0, 0, 0, 0.5);
+    --sev-critical-fg: #f1aaa4; --sev-high-fg: #eca48c; --sev-cue-critical: #f1aaa4; --sev-cue-high: #eca48c;
+    --grade-poor: #e8a371; --grade-good: #a6d5b6;
+    --gradient-canvas: linear-gradient(180deg, #241b18 0%, #1b1411 100%);
+    --grain-opacity: 0.75; --grain-blend: screen;
+    --gradient-accent-start: #e6b49d; --gradient-accent-end: #d49a80;
+    --gradient-accent-hover: linear-gradient(135deg, #f0cab7, #e6b49d);
+    --gradient-hero: linear-gradient(135deg, #3a2a24 0%, #87402d 55%, #d49a80 100%);
+    --hero-spiral-stroke: #e6b49d; --hero-spiral-opacity: 0.12; --ring-track: #58483f;
+  }
+}
+@media (prefers-reduced-motion: reduce) { :root { --motion-fast: 0ms; --motion-base: 0ms; --motion-slow: 0ms; } }
+
+/* Frame */
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: grid; grid-template-rows: var(--toolbar-height) 1fr var(--foot-height); overflow: hidden; font: var(--text-guided-body); color: var(--fg); background: var(--bg-canvas); -webkit-font-smoothing: antialiased; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+.ic { width: 20px; height: 20px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ic-16 { width: 16px; height: 16px; }
+.ic-24 { width: 24px; height: 24px; }
+:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus-halo); border-color: var(--focus) !important; }
+
+.strip { display: flex; align-items: center; justify-content: space-between; padding: 0 16px 0 88px; background: var(--bg-canvas); border-bottom: 1px solid var(--border); }
+.brand { display: inline-flex; align-items: center; gap: 8px; font: 600 13px/1 var(--font); color: var(--fg); }
+.spiral { stroke: var(--brand-mark); fill: none; stroke-width: 1.6; }
+.gear { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius-sm); background: none; color: var(--fg-secondary); }
+.gear:hover { background: var(--bg-hover); }
+
+.stage { position: relative; isolation: isolate; overflow: hidden; padding: 16px 24px; display: flex; justify-content: center; align-items: flex-start; }
+.stage::before { content: ""; position: absolute; inset: 0; z-index: -2; background: var(--gradient-canvas); }
+.stage::after { content: ""; position: absolute; inset: 0; z-index: -1; background-image: var(--grain-url); background-size: var(--grain-size); opacity: var(--grain-opacity); mix-blend-mode: var(--grain-blend); pointer-events: none; }
+.hero-spiral { position: absolute; top: -140px; right: -160px; width: 560px; height: 560px; z-index: -1; opacity: var(--hero-spiral-opacity); pointer-events: none; }
+.hero-spiral path { stroke: var(--hero-spiral-stroke); fill: none; stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+
+/* The stage panel: paper, hairline, radius 16; header and footer fixed, body scrolls. */
+.panel { display: none; width: 100%; max-width: 920px; max-height: 100%; flex-direction: column; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+body[data-s="ready"] .st-ready, body[data-s="diagnosing"] .st-diagnosing, body[data-s="result"] .st-result, body[data-s="result-free"] .st-result-free,
+body[data-s="working"] .st-working, body[data-s="walk"] .st-walk, body[data-s="accept"] .st-walk, body[data-s="done"] .st-done,
+body[data-s="chat"] .st-result, body[data-s="chat-writing"] .st-result, body[data-s="chat-streaming"] .st-result, body[data-s="no-ai"] .st-result, body[data-s="watch"] .st-done { display: flex; }
+.panel-head { padding: 14px 24px 12px; border-bottom: 1px solid var(--border); }
+.panel-head.quiet { border-bottom: 0; padding-bottom: 0; }
+.panel-body { flex: 1; min-height: 0; overflow-y: auto; }
+.panel-foot { display: flex; align-items: center; gap: 20px; padding: 14px 24px 16px; border-top: 1px solid var(--border); }
+.panel-foot .meta { flex: 1; min-width: 0; }
+h1 { margin: 0; font: var(--text-guided-title); letter-spacing: -0.01em; }
+.grade { color: var(--grade-poor); }
+.grade-good { color: var(--grade-good); }
+.since { margin: 0; font: var(--text-guided-meta); color: var(--fg-secondary); white-space: nowrap; }
+.urgent { display: flex; align-items: center; gap: 6px; margin: 4px 0 0; font: 600 17px/1.4 var(--font); }
+.urgent .ic { color: var(--sev-critical-fg); }
+.meta { display: flex; align-items: center; gap: 8px; margin: 0; font: var(--text-guided-meta); color: var(--fg-secondary); }
+.meta .ic { color: var(--fg-tertiary); }
+.head-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+
+.button-primary { display: inline-flex; align-items: center; justify-content: center; min-width: 220px; height: var(--control-guided); padding: 0 24px; border: 1px solid var(--gradient-accent-start); border-radius: var(--radius-sm); background: var(--gradient-accent); color: var(--accent-fg); font: var(--text-guided-button); transition: background var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard); }
+.button-primary:hover { background: var(--gradient-accent-hover); }
+.button-primary:active { transform: scale(0.98); }
+.button { display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 16px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-elevated); font: var(--text-guided-meta); }
+.link { padding: 0; border: 0; background: none; font: var(--text-guided-meta); color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.link:hover { color: var(--accent-hover); }
+
+/* READY: the hero band and the one button. */
+.st-ready { align-self: center; }
+.hero-band { position: relative; height: 200px; isolation: isolate; display: flex; align-items: center; justify-content: center; background: var(--gradient-hero); color: #fffcf8; }
+.hero-band::after { content: ""; position: absolute; inset: 0; background-image: var(--grain-url); background-size: var(--grain-size); opacity: var(--grain-opacity); mix-blend-mode: var(--grain-blend); pointer-events: none; }
+.hero-band .ic { width: 72px; height: 72px; stroke-width: 1.2; filter: drop-shadow(0 1px 0 rgba(53, 36, 31, 0.15)); }
+.ready-body { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: 24px 48px 40px; text-align: center; }
+.ready-body p { margin: 0; max-width: 520px; font: var(--text-guided-body); }
+.ready-body .button-primary { min-width: 280px; }
+
+/* DIAGNOSING: the bar, the count, the live grid. */
+.progress { height: 6px; margin-top: 14px; border-radius: 3px; background: var(--ring-track); overflow: hidden; }
+.progress > div { height: 100%; width: 53%; border-radius: 3px; background: var(--gradient-accent); }
+.count { font: 600 26px/1 var(--font); color: var(--fg); white-space: nowrap; }
+.count small { font: var(--text-guided-meta); color: var(--fg-secondary); margin-left: 6px; }
+.areas { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; padding: 8px 24px 12px; list-style: none; margin: 0; }
+.areas li { display: flex; align-items: center; gap: 10px; height: 40px; border-bottom: 1px solid var(--border); font: var(--text-guided-list); }
+.areas li:nth-last-child(-n+2) { border-bottom: 0; }
+.areas .ic { color: var(--success-fg); }
+.areas .pending { color: var(--fg-secondary); }
+.areas .pending .dot { width: 20px; height: 20px; flex: none; }
+.areas .pending .dot::before { content: ""; display: block; width: 6px; height: 6px; margin: 7px; border-radius: 50%; background: var(--border); }
+.areas .now .ic { color: var(--accent); animation: spin 1s linear infinite; }
+.areas .tail { margin-left: auto; font: var(--text-guided-meta); color: var(--fg-secondary); }
+.areas .tail.found { color: var(--fg); font-weight: 600; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* RESULT rows: one list, 44 px rows, hairlines, a cue bar on critical and high. */
+.rows { list-style: none; margin: 0; padding: 0 24px; }
+.row { position: relative; display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 4px 0 12px; border-bottom: 1px solid var(--border); font: var(--text-guided-list); }
+.row:last-child { border-bottom: 0; }
+.row::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: transparent; }
+.row.critical::before { background: var(--sev-cue-critical); }
+.row.high::before { background: var(--sev-cue-high); }
+.row .sev { color: var(--sev-critical-fg); }
+.row.high .sev { color: var(--sev-high-fg); }
+.row .text { flex: 1; min-width: 0; }
+.row .note { font: var(--text-guided-meta); color: var(--fg-secondary); white-space: nowrap; }
+.row .word { font: var(--text-guided-meta); color: var(--fg-secondary); white-space: nowrap; }
+.row .word.done { color: var(--success-fg); }
+.row .lock { color: var(--fg-tertiary); }
+.row.locked { min-height: 36px; color: var(--fg-secondary); }
+.st-result-free .row { min-height: 40px; }
+.st-result-free .row.locked { min-height: 36px; }
+.row .state { width: 24px; height: 24px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.row .state.ok { color: var(--success-fg); }
+.row .state.now { color: var(--accent); }
+.row .state.now .ic { animation: spin 1s linear infinite; }
+.row .state.wait { color: var(--fg-tertiary); }
+.box { width: 22px; height: 22px; flex: none; margin: 0; appearance: none; border: 1.5px solid var(--border-strong); border-radius: 6px; background: var(--bg-elevated); display: inline-grid; place-content: center; }
+.box:checked { background: var(--gradient-accent); border-color: var(--gradient-accent-start); }
+.box:checked::before { content: ""; width: 12px; height: 7px; border-left: 2px solid var(--accent-fg); border-bottom: 2px solid var(--accent-fg); transform: translateY(-1px) rotate(-45deg); }
+.unlock { display: flex; align-items: center; gap: 12px; margin: 0; padding: 4px 24px 6px; font: var(--text-guided-meta); color: var(--fg-secondary); white-space: nowrap; }
+.licence { display: flex; flex: 1; align-items: center; gap: 10px; margin: 0; }
+.licence .button { height: 32px; }
+.licence input { flex: 1; min-width: 0; height: 32px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-elevated); font: var(--text-guided-meta); }
+.activity { list-style: none; margin: 0; padding: 6px 24px; border-bottom: 1px solid var(--border); }
+.activity li { display: flex; align-items: center; gap: 12px; min-height: 40px; font: var(--text-guided-list); }
+.activity .word { margin-left: auto; font: var(--text-guided-meta); color: var(--fg-secondary); }
+.activity .wait { color: var(--fg-secondary); }
+.then { margin: 0; padding: 12px 24px 4px; font: var(--text-guided-meta); color: var(--fg-secondary); }
+
+/* The walk's card slot inside the panel. */
+.slot { padding: 16px 24px 20px; }
+.card { position: relative; padding: 16px 20px 20px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated); animation: chat-in var(--motion-base) var(--ease-out) both; }
+.card::before { content: ""; position: absolute; left: -1px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 2px 2px 0; background: transparent; }
+.card.critical::before { background: var(--sev-cue-critical); }
+.card.high::before { background: var(--sev-cue-high); }
+.card h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font: 600 17px/1.35 var(--font); }
+.card h2 .ic { color: var(--sev-critical-fg); }
+.card p { margin: 0 0 14px; font: var(--text-guided-body); color: var(--fg-secondary); }
+.card .choices { display: flex; gap: 20px; margin: 0 0 16px; }
+.card .choices label { display: inline-flex; align-items: center; gap: 8px; font: var(--text-guided-list); }
+.card .choices input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.card .actions { display: flex; align-items: center; gap: 20px; }
+.card .actions .link { margin-left: auto; }
+.summary { display: flex; align-items: center; gap: 10px; margin: 0; padding: 12px 24px 0; font: var(--text-guided-meta); color: var(--fg-secondary); }
+.summary .ic { color: var(--success-fg); }
+.body-line { margin: 6px 0 0; font: var(--text-guided-body); color: var(--fg-secondary); }
+
+/* The foot: the chips on the field, the field, the send button. */
+.foot { position: relative; z-index: 3; height: var(--foot-height); padding: 10px 24px 12px; display: flex; flex-direction: column; align-items: center; gap: 8px; background: var(--bg-canvas); border-top: 1px solid var(--border); }
+.foot-inner { width: 100%; max-width: 920px; display: flex; flex-direction: column; gap: 8px; }
+.chips { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.chip { height: 32px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--bg-elevated); font: var(--text-guided-meta); color: var(--fg); transition: background var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard); }
+.chip:hover { background: var(--bg-hover); }
+.chip:active { background: var(--bg-pressed); transform: scale(0.98); }
+.chip.hover { background: var(--bg-hover); }
+.chip.pressed { background: var(--bg-pressed); transform: scale(0.98); }
+.field { display: flex; align-items: center; gap: 8px; min-height: var(--control-guided); padding: 4px 4px 4px 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-elevated); transition: box-shadow var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard); }
+.field.focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-halo); }
+.field input { flex: 1; min-width: 0; border: 0; background: none; padding: 0; font: var(--text-guided-body); outline: none; }
+.field input::placeholder { color: var(--fg-tertiary); }
+.send { width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: var(--gradient-accent); color: var(--accent-fg); }
+.send:hover { background: var(--gradient-accent-hover); }
+.send.stop .ic { width: 14px; height: 14px; fill: currentColor; stroke: none; }
+
+/* The drawer: rises from the field, covers the lower 60 percent, dims the stage. */
+.scrim { display: none; position: absolute; left: 0; right: 0; top: var(--toolbar-height); bottom: var(--foot-height); z-index: 1; background: var(--scrim); }
+.drawer { display: none; position: absolute; left: 0; right: 0; top: 40%; bottom: var(--foot-height); z-index: 2; justify-content: center; background: var(--bg-elevated); border-top: 1px solid var(--border); border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-sheet); animation: drawer-up var(--motion-base) var(--ease-out) both; }
+body[data-s="chat"] .scrim, body[data-s="chat-writing"] .scrim, body[data-s="chat-streaming"] .scrim, body[data-s="no-ai"] .scrim, body[data-s="watch"] .scrim { display: block; }
+body[data-s="chat"] .drawer, body[data-s="chat-writing"] .drawer, body[data-s="chat-streaming"] .drawer, body[data-s="no-ai"] .drawer, body[data-s="watch"] .drawer { display: flex; }
+body[data-s="chat"] .foot, body[data-s="chat-writing"] .foot, body[data-s="chat-streaming"] .foot, body[data-s="no-ai"] .foot, body[data-s="watch"] .foot { background: var(--bg-elevated); border-top-color: transparent; }
+.drawer-inner { position: relative; width: 100%; max-width: 920px; padding: 0 24px; display: flex; flex-direction: column; }
+.drawer-head { position: relative; flex: none; height: 32px; }
+.handle { position: absolute; top: 10px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--border); }
+.close { position: absolute; top: 2px; right: -4px; width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius-sm); background: none; color: var(--fg-secondary); }
+.close .ic { transform: rotate(90deg); }
+.log { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 4px 8px; display: flex; flex-direction: column; gap: 20px; }
+.tx { display: none; flex-direction: column; gap: 20px; }
+body[data-s="chat"] .tx-chat, body[data-s="chat-writing"] .tx-chat, body[data-s="chat-writing"] .tx-writing, body[data-s="chat-streaming"] .tx-chat, body[data-s="chat-streaming"] .tx-writing, body[data-s="no-ai"] .tx-noai, body[data-s="watch"] .tx-watch { display: flex; }
+.divider { display: flex; align-items: center; gap: 12px; font: var(--text-guided-meta); color: var(--fg-secondary); }
+.divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.person { align-self: flex-end; max-width: 72%; padding: 10px 14px; border-radius: var(--radius-md); border-top-right-radius: 4px; background: var(--bg-inset); font: var(--text-guided-body); animation: chat-in var(--motion-base) var(--ease-out) both; }
+.app { display: grid; grid-template-columns: 28px 1fr; column-gap: 12px; animation: chat-in var(--motion-base) var(--ease-out) both; }
+.app .avatar { width: 28px; height: 28px; margin-top: 2px; }
+.app .turns { display: flex; flex-direction: column; gap: 6px; max-width: 72%; }
+.app .turns > p { margin: 0; font: var(--text-guided-body); }
+.app .turns .card { max-width: 560px; }
+.app .turns .meta { margin-top: 2px; }
+.dots { display: inline-flex; gap: 4px; height: 24px; align-items: center; }
+.dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--fg-tertiary); animation: bounce 1.2s infinite; }
+.dots i:nth-child(2) { animation-delay: 150ms; } .dots i:nth-child(3) { animation-delay: 300ms; }
+@keyframes bounce { 0%, 60%, 100% { transform: none; } 30% { transform: translateY(-3px); } }
+.caret { display: inline-block; width: 2px; height: 1em; margin-left: 2px; vertical-align: -0.15em; background: var(--accent); animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+@keyframes chat-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes drawer-up { from { transform: translateY(100%); } }
+.pill { position: sticky; bottom: 0; align-self: center; z-index: 1; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--bg-elevated); font: var(--text-guided-meta); color: var(--fg); }
+.pill .ic { width: 16px; height: 16px; transform: rotate(90deg); }
+.drawer-foot { padding-bottom: 8px; }
+
+/* Widths: 900 is one column; 1512 keeps the 920 panel centred (the panel and the foot share max-width). */
+@media (max-width: 1000px) { .areas { grid-template-columns: 1fr; } .areas li:nth-last-child(-n+2) { border-bottom: 1px solid var(--border); } .areas li:last-child { border-bottom: 0; } .stage { padding: 16px; } .foot { padding-left: 16px; padding-right: 16px; } .drawer-inner { padding: 0 16px; } .app .turns, .person { max-width: 84%; } }
+@media (max-height: 640px) { .hero-band { height: 150px; } .ready-body { gap: 20px; padding-bottom: 28px; } }
+@media (prefers-reduced-motion: reduce) { .card, .person, .app, .drawer { animation: none; } .dots i, .caret, .areas .now .ic, .row .state.now .ic { animation: none; } }
+</style>
+</head>
+<body data-s="ready">
+<!-- Icons: the kit's 24 px line icons (brand/mineral/icons) and the lucide glyphs icons.ts names, as symbols. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-checkup" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 24 24"><path d="M10.2 3.8a2 2 0 0 1 3.6 0l8 14a2 2 0 0 1-1.8 3H4a2 2 0 0 1-1.8-3z"/><path d="M12 9v5M12 17v.5"/></symbol>
+  <symbol id="i-octagon" viewBox="0 0 24 24"><path d="M12 16h.01M12 8v4"/><path d="M15.312 2a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586l-4.688-4.688A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2z"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="10" r="4"/><path d="M12 10h9v3h-3v3h-3v-3h-3"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M10 2h4l.6 2.5 2 .9 2.2-1.3 2.8 2.8-1.3 2.2.9 2 2.5.6v4l-2.5.6-.9 2 1.3 2.2-2.8 2.8-2.2-1.3-2 .9-.6 2.5h-4l-.6-2.5-2-.9-2.2 1.3-2.8-2.8 1.3-2.2-.9-2L1.5 14v-4l2.5-.6.9-2-1.3-2.2 2.8-2.8 2.2 1.3 2-.9z" transform="translate(0 .25) scale(.96)"/></symbol>
+  <symbol id="i-spinner" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7M12 19V5"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/></symbol>
+  <symbol id="i-watch" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M10.7 5.1A10 10 0 0 1 12 5c5 0 9 4 10 7a11 11 0 0 1-2.2 3.4M6.6 6.6A11 11 0 0 0 2 12c1 3 5 7 10 7a10 10 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></symbol>
+  <symbol id="i-spiral" viewBox="0 0 100 100"><path d="M51.5,50.0 L51.6,50.2 L51.7,50.4 L51.8,50.7 L51.8,51.0 L51.8,51.3 L51.7,51.6 L51.6,52.0 L51.4,52.3 L51.2,52.6 L50.9,52.9 L50.6,53.1 L50.2,53.3 L49.8,53.4 L49.3,53.5 L48.8,53.6 L48.3,53.5 L47.8,53.4 L47.3,53.2 L46.8,53.0 L46.4,52.6 L45.9,52.2 L45.5,51.8 L45.2,51.2 L44.9,50.6 L44.8,50.0 L44.6,49.3 L44.6,48.6 L44.7,47.9 L44.9,47.2 L45.1,46.5 L45.5,45.8 L46.0,45.1 L46.5,44.6 L47.2,44.0 L47.9,43.6 L48.7,43.2 L49.6,43.0 L50.5,42.8 L51.4,42.8 L52.3,42.9 L53.3,43.1 L54.2,43.4 L55.1,43.9 L55.9,44.5 L56.7,45.2 L57.4,46.0 L57.9,46.9 L58.4,47.8 L58.8,48.9 L59.0,50.0 L59.1,51.1 L59.0,52.3 L58.8,53.5 L58.4,54.6 L57.9,55.7 L57.2,56.8 L56.4,57.7 L55.5,58.6 L54.4,59.4 L53.2,60.0 L52.0,60.5 L50.7,60.8 L49.3,60.9 L47.9,60.9 L46.5,60.7 L45.1,60.3 L43.8,59.8 L42.5,59.0 L41.4,58.1 L40.3,57.1 L39.4,55.9 L38.6,54.5 L37.9,53.1 L37.5,51.6 L37.3,50.0 L37.2,48.4 L37.4,46.8 L37.7,45.1 L38.3,43.6 L39.1,42.1 L40.0,40.7 L41.2,39.4 L42.5,38.2 L44.0,37.2 L45.6,36.4 L47.3,35.9 L49.1,35.5 L50.9,35.3 L52.8,35.4 L54.6,35.7 L56.5,36.3 L58.2,37.1 L59.8,38.1 L61.4,39.3 L62.7,40.7 L63.9,42.3 L64.9,44.1 L65.7,46.0 L66.2,48.0 L66.5,50.0 L66.5,52.1 L66.3,54.2 L65.8,56.2 L65.0,58.2 L64.0,60.1 L62.7,61.9 L61.2,63.5 L59.5,64.9 L57.6,66.2 L55.6,67.1 L53.4,67.8 L51.1,68.3 L48.8,68.4 L46.5,68.3 L44.2,67.8 L42.0,67.1 L39.8,66.1 L37.8,64.8 L35.9,63.2 L34.2,61.5 L32.8,59.5 L31.6,57.3 L30.7,55.0 L30.1,52.5 L29.8,50.0 L29.8,47.4 L30.1,44.9 L30.8,42.4 L31.7,40.0 L33.0,37.7 L34.6,35.5 L36.4,33.6 L38.5,31.9 L40.8,30.5 L43.3,29.3 L45.9,28.5 L48.6,28.0 L51.4,27.8 L54.2,28.0 L57.0,28.6 L59.6,29.5 L62.2,30.7 L64.6,32.3 L66.8,34.2 L68.8,36.3 L70.5,38.7 L71.9,41.3 L73.0,44.1 L73.7,47.0 L74.0,50.0 L74.0,53.0 L73.5,56.0 L72.7,59.0 L71.6,61.9 L70.0,64.5 L68.2,67.0 L66.0,69.3 L63.5,71.3 L60.8,72.9 L57.9,74.3 L54.8,75.2 L51.6,75.7 L48.4,75.9 L45.1,75.6 L41.9,75.0 L38.8,73.9 L35.8,72.4 L33.0,70.6 L30.4,68.4 L28.2,65.9 L26.2,63.1 L24.6,60.0 L23.4,56.8 L22.6,53.5 L22.3,50.0 L22.3,46.5 L22.8,43.0 L23.8,39.6 L25.2,36.3 L26.9,33.2 L29.1,30.4 L31.6,27.8 L34.5,25.6 L37.6,23.7 L41.0,22.2 L44.5,21.1 L48.1,20.5 L51.9,20.4 L55.6,20.7 L59.3,21.5 L62.8,22.7 L66.2,24.4 L69.4,26.5 L72.3,29.1 L74.9,31.9 L77.1,35.1 L78.9,38.6 L80.2,42.2 L81.1,46.1 L81.5,50.0 L81.4,54.0 L80.8,57.9 L79.7,61.8 L78.1,65.5 L76.1,69.0 L73.6,72.2 L70.7,75.1 L67.5,77.6 L64.0,79.7 L60.2,81.4 L56.2,82.6 L52.1,83.2 L47.9,83.4 L43.7,83.0 L39.6,82.1 L35.6,80.7 L31.8,78.7 L28.2,76.4 L25.0,73.5 L22.1,70.3 L19.6,66.7 L17.6,62.8 L16.1,58.7 L15.2,54.4 L14.8,50.0 L14.9,45.6 L15.6,41.2 L16.8,36.9 L18.6,32.7 L20.9,28.8" vector-effect="non-scaling-stroke"/><circle cx="50" cy="50" r="1.4" fill="currentColor" stroke="none"/></symbol>
+</svg>
+
+<header class="strip" data-tauri-drag-region="true">
+  <span class="brand"><svg class="spiral" width="24" height="24" aria-hidden="true"><use href="#i-spiral"/></svg>Talos Labs</span>
+  <button class="gear" type="button" aria-label="Settings" title="Settings"><svg class="ic"><use href="#i-settings"/></svg></button>
+</header>
+
+<main class="stage">
+  <svg class="hero-spiral" viewBox="0 0 100 100" aria-hidden="true"><path d="M51.5,50.0 L51.6,50.2 L51.7,50.4 L51.8,50.7 L51.8,51.0 L51.8,51.3 L51.7,51.6 L51.6,52.0 L51.4,52.3 L51.2,52.6 L50.9,52.9 L50.6,53.1 L50.2,53.3 L49.8,53.4 L49.3,53.5 L48.8,53.6 L48.3,53.5 L47.8,53.4 L47.3,53.2 L46.8,53.0 L46.4,52.6 L45.9,52.2 L45.5,51.8 L45.2,51.2 L44.9,50.6 L44.8,50.0 L44.6,49.3 L44.6,48.6 L44.7,47.9 L44.9,47.2 L45.1,46.5 L45.5,45.8 L46.0,45.1 L46.5,44.6 L47.2,44.0 L47.9,43.6 L48.7,43.2 L49.6,43.0 L50.5,42.8 L51.4,42.8 L52.3,42.9 L53.3,43.1 L54.2,43.4 L55.1,43.9 L55.9,44.5 L56.7,45.2 L57.4,46.0 L57.9,46.9 L58.4,47.8 L58.8,48.9 L59.0,50.0 L59.1,51.1 L59.0,52.3 L58.8,53.5 L58.4,54.6 L57.9,55.7 L57.2,56.8 L56.4,57.7 L55.5,58.6 L54.4,59.4 L53.2,60.0 L52.0,60.5 L50.7,60.8 L49.3,60.9 L47.9,60.9 L46.5,60.7 L45.1,60.3 L43.8,59.8 L42.5,59.0 L41.4,58.1 L40.3,57.1 L39.4,55.9 L38.6,54.5 L37.9,53.1 L37.5,51.6 L37.3,50.0 L37.2,48.4 L37.4,46.8 L37.7,45.1 L38.3,43.6 L39.1,42.1 L40.0,40.7 L41.2,39.4 L42.5,38.2 L44.0,37.2 L45.6,36.4 L47.3,35.9 L49.1,35.5 L50.9,35.3 L52.8,35.4 L54.6,35.7 L56.5,36.3 L58.2,37.1 L59.8,38.1 L61.4,39.3 L62.7,40.7 L63.9,42.3 L64.9,44.1 L65.7,46.0 L66.2,48.0 L66.5,50.0 L66.5,52.1 L66.3,54.2 L65.8,56.2 L65.0,58.2 L64.0,60.1 L62.7,61.9 L61.2,63.5 L59.5,64.9 L57.6,66.2 L55.6,67.1 L53.4,67.8 L51.1,68.3 L48.8,68.4 L46.5,68.3 L44.2,67.8 L42.0,67.1 L39.8,66.1 L37.8,64.8 L35.9,63.2 L34.2,61.5 L32.8,59.5 L31.6,57.3 L30.7,55.0 L30.1,52.5 L29.8,50.0 L29.8,47.4 L30.1,44.9 L30.8,42.4 L31.7,40.0 L33.0,37.7 L34.6,35.5 L36.4,33.6 L38.5,31.9 L40.8,30.5 L43.3,29.3 L45.9,28.5 L48.6,28.0 L51.4,27.8 L54.2,28.0 L57.0,28.6 L59.6,29.5 L62.2,30.7 L64.6,32.3 L66.8,34.2 L68.8,36.3 L70.5,38.7 L71.9,41.3 L73.0,44.1 L73.7,47.0 L74.0,50.0 L74.0,53.0 L73.5,56.0 L72.7,59.0 L71.6,61.9 L70.0,64.5 L68.2,67.0 L66.0,69.3 L63.5,71.3 L60.8,72.9 L57.9,74.3 L54.8,75.2 L51.6,75.7 L48.4,75.9 L45.1,75.6 L41.9,75.0 L38.8,73.9 L35.8,72.4 L33.0,70.6 L30.4,68.4 L28.2,65.9 L26.2,63.1 L24.6,60.0 L23.4,56.8 L22.6,53.5 L22.3,50.0 L22.3,46.5 L22.8,43.0 L23.8,39.6 L25.2,36.3 L26.9,33.2 L29.1,30.4 L31.6,27.8 L34.5,25.6 L37.6,23.7 L41.0,22.2 L44.5,21.1 L48.1,20.5 L51.9,20.4 L55.6,20.7 L59.3,21.5 L62.8,22.7 L66.2,24.4 L69.4,26.5 L72.3,29.1 L74.9,31.9 L77.1,35.1 L78.9,38.6 L80.2,42.2 L81.1,46.1 L81.5,50.0 L81.4,54.0 L80.8,57.9 L79.7,61.8 L78.1,65.5 L76.1,69.0 L73.6,72.2 L70.7,75.1 L67.5,77.6 L64.0,79.7 L60.2,81.4 L56.2,82.6 L52.1,83.2 L47.9,83.4 L43.7,83.0 L39.6,82.1 L35.6,80.7 L31.8,78.7 L28.2,76.4 L25.0,73.5 L22.1,70.3 L19.6,66.7 L17.6,62.8 L16.1,58.7 L15.2,54.4 L14.8,50.0 L14.9,45.6 L15.6,41.2 L16.8,36.9 L18.6,32.7 L20.9,28.8"/></svg>
+
+  <section class="panel st-ready" aria-label="Check-up">
+    <div class="hero-band" aria-hidden="true"><svg class="ic"><use href="#i-checkup"/></svg></div>
+    <div class="ready-body">
+      <p>I'll look at your Mac's safety settings and fix what I can. Nothing leaves your Mac.</p>
+      <button class="button-primary" type="button">Check my Mac</button>
+    </div>
+  </section>
+
+  <section class="panel st-diagnosing" aria-label="Check-up">
+    <div class="panel-head quiet">
+      <div class="head-row">
+        <h1>Checking your Mac. 9 of 17 areas.</h1>
+        <span class="count">5<small>found so far</small></span>
+      </div>
+      <div class="progress" role="progressbar" aria-valuenow="9" aria-valuemax="17"><div></div></div>
+    </div>
+    <ul class="areas panel-body" role="status">
+      <li><svg class="ic"><use href="#i-check"/></svg>Disk encryption<span class="tail found">1 found</span></li>
+      <li><svg class="ic"><use href="#i-check"/></svg>Firewall<span class="tail found">1 found</span></li>
+      <li><svg class="ic"><use href="#i-check"/></svg>App and system protection<span class="tail">nothing</span></li>
+      <li><svg class="ic"><use href="#i-check"/></svg>Malware protection<span class="tail">nothing</span></li>
+      <li><svg class="ic"><use href="#i-check"/></svg>Software updates<span class="tail found">1 found</span></li>
+      <li><svg class="ic"><use href="#i-check"/></svg>Screen lock<span class="tail">nothing</span></li>
+      <li><svg class="ic"><use href="#i-check"/></svg>User accounts<span class="tail">nothing</span></li>
+      <li><svg class="ic"><use href="#i-check"/></svg>Checking password settings<span class="tail found">1 found</span></li>
+      <li><svg class="ic"><use href="#i-check"/></svg>Open network ports<span class="tail found">1 found</span></li>
+      <li class="now"><svg class="ic"><use href="#i-spinner"/></svg>Remote access<span class="tail">looking</span></li>
+      <li class="pending"><span class="dot"></span>File sharing</li>
+      <li class="pending"><span class="dot"></span>Background programs</li>
+      <li class="pending"><span class="dot"></span>Login items</li>
+      <li class="pending"><span class="dot"></span>Backups</li>
+      <li class="pending"><span class="dot"></span>Browser extensions</li>
+      <li class="pending"><span class="dot"></span>Checking your login keys</li>
+      <li class="pending"><span class="dot"></span>Checking files for saved passwords</li>
+    </ul>
+  </section>
+
+  <section class="panel st-result" aria-label="Check-up">
+    <div class="panel-head">
+      <div class="head-row"><h1>8 things to fix. Your Mac: <span class="grade">Poor</span>.</h1><p class="since">Since last time: 2 fixed, 1 new.</p></div>
+      <p class="urgent"><svg class="ic ic-16"><use href="#i-octagon"/></svg>One of these is urgent.</p>
+    </div>
+    <ul class="rows panel-body">
+      <li class="row critical"><input class="box" type="checkbox" checked aria-label="Your disk is not locked"><svg class="ic sev"><use href="#i-octagon"/></svg><span class="text">Your disk is not locked</span><span class="note">I'll show you where</span></li>
+      <li class="row high"><input class="box" type="checkbox" checked aria-label="The firewall is off"><svg class="ic sev"><use href="#i-warning"/></svg><span class="text">The firewall is off</span></li>
+      <li class="row"><input class="box" type="checkbox" checked aria-label="An update is waiting"><span class="text">An update is waiting</span><span class="note">I'll show you where</span></li>
+      <li class="row"><input class="box" type="checkbox" checked aria-label="A shared folder has no password"><span class="text">A shared folder has no password</span><span class="note">needs a choice</span></li>
+      <li class="row"><input class="box" type="checkbox" checked aria-label="Your Mac has no backup"><span class="text">Your Mac has no backup</span><span class="note">I'll show you where</span></li>
+      <li class="row"><input class="box" type="checkbox" checked aria-label="Anyone nearby can send you files"><span class="text">Anyone nearby can send you files</span></li>
+      <li class="row"><input class="box" type="checkbox" aria-label="Your Mac answers strangers on the network"><span class="text">Your Mac answers strangers on the network</span><button class="link" type="button">Leave it alone</button></li>
+      <li class="row"><input class="box" type="checkbox" checked aria-label="App Store apps do not update on their own"><span class="text">App Store apps do not update on their own</span></li>
+    </ul>
+    <div class="panel-foot">
+      <button class="button-primary" type="button">Fix these for me</button>
+      <p class="meta"><svg class="ic"><use href="#i-key"/></svg>macOS asks for your password once. I never see it.</p>
+      <button class="link" type="button">Details</button>
+    </div>
+  </section>
+
+  <section class="panel st-result-free" aria-label="Check-up">
+    <div class="panel-head">
+      <h1>8 things to fix. Your Mac: <span class="grade">Poor</span>.</h1>
+      <p class="urgent"><svg class="ic ic-16"><use href="#i-octagon"/></svg>One of these is urgent.</p>
+    </div>
+    <div class="panel-body">
+      <ul class="rows">
+        <li class="row critical"><input class="box" type="checkbox" checked aria-label="Your disk is not locked"><svg class="ic sev"><use href="#i-octagon"/></svg><span class="text">Your disk is not locked</span><span class="note">I'll show you where</span></li>
+        <li class="row high"><input class="box" type="checkbox" checked aria-label="The firewall is off"><svg class="ic sev"><use href="#i-warning"/></svg><span class="text">The firewall is off</span></li>
+        <li class="row"><input class="box" type="checkbox" checked aria-label="An update is waiting"><span class="text">An update is waiting</span><span class="note">I'll show you where</span></li>
+        <li class="row locked"><svg class="ic lock"><use href="#i-lock"/></svg><span class="text">A shared folder has no password</span></li>
+        <li class="row locked"><svg class="ic lock"><use href="#i-lock"/></svg><span class="text">Your Mac has no backup</span></li>
+        <li class="row locked"><svg class="ic lock"><use href="#i-lock"/></svg><span class="text">Anyone nearby can send you files</span></li>
+        <li class="row locked"><svg class="ic lock"><use href="#i-lock"/></svg><span class="text">Your Mac answers strangers on the network</span></li>
+        <li class="row locked"><svg class="ic lock"><use href="#i-lock"/></svg><span class="text">App Store apps do not update on their own</span></li>
+      </ul>
+      <div class="unlock"><span>5 more in the full version.</span><form class="licence"><input type="text" placeholder="Paste your licence key" aria-label="Licence key"><button class="button" type="submit">Activate</button><button class="link" type="button">Buy a licence</button></form></div>
+    </div>
+    <div class="panel-foot">
+      <button class="button-primary" type="button">Fix these for me</button>
+      <p class="meta"><svg class="ic"><use href="#i-key"/></svg>macOS asks for your password once. I never see it.</p>
+      <button class="link" type="button">Details</button>
+    </div>
+  </section>
+
+  <section class="panel st-working" aria-label="Check-up">
+    <div class="panel-head">
+      <h1>Fixing 4 things.</h1>
+      <p class="meta" style="margin-top:8px"><svg class="ic"><use href="#i-key"/></svg>macOS asks for your password once. I never see it.</p>
+    </div>
+    <div class="panel-body">
+      <ul class="activity" aria-label="Activity">
+        <li><span class="state ok"><svg class="ic"><use href="#i-check"/></svg></span>Getting ready<span class="word done">done</span></li>
+        <li><span class="state now"><svg class="ic"><use href="#i-spinner"/></svg></span>Fixing 4 things<span class="word">your password</span></li>
+        <li class="wait"><span class="state wait"></span>Checking it worked</li>
+      </ul>
+      <ul class="rows">
+        <li class="row high"><span class="state ok"><svg class="ic"><use href="#i-check"/></svg></span><span class="text">The firewall is off</span><span class="word done">done</span></li>
+        <li class="row"><span class="state now"><svg class="ic"><use href="#i-spinner"/></svg></span><span class="text">Anyone nearby can send you files</span><span class="word">2 of 4</span></li>
+        <li class="row"><span class="state wait"></span><span class="text">Your Mac answers strangers on the network</span></li>
+        <li class="row"><span class="state wait"></span><span class="text">App Store apps do not update on their own</span></li>
+      </ul>
+      <p class="then">Then, one at a time: 4 things that need you.</p>
+      <ul class="rows">
+        <li class="row critical"><span class="state wait"><svg class="ic"><use href="#i-watch"/></svg></span><svg class="ic sev"><use href="#i-octagon"/></svg><span class="text">Your disk is not locked</span><span class="note">I'll show you where</span></li>
+        <li class="row"><span class="state wait"><svg class="ic"><use href="#i-watch"/></svg></span><span class="text">An update is waiting</span><span class="note">I'll show you where</span></li>
+        <li class="row"><span class="state wait"><svg class="ic"><use href="#i-watch"/></svg></span><span class="text">A shared folder has no password</span><span class="note">needs a choice</span></li>
+        <li class="row"><span class="state wait"><svg class="ic"><use href="#i-watch"/></svg></span><span class="text">Your Mac has no backup</span><span class="note">I'll show you where</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="panel st-walk" aria-label="Check-up">
+    <div class="panel-head quiet">
+      <div class="head-row"><h1>Done. 4 things fixed.</h1><span class="meta">1 of 4 left</span></div>
+      <p class="summary" style="padding:8px 0 0"><svg class="ic"><use href="#i-check"/></svg>4 done · 0 did not change</p>
+    </div>
+    <div class="panel-body">
+      <div class="slot st-walk-card">
+        <div class="card">
+          <h2>A shared folder has no password</h2>
+          <p>Anyone on your network can open it without a password.</p>
+          <div class="choices">
+            <label><input type="radio" name="folder" checked>Stop sharing it</label>
+            <label><input type="radio" name="folder">Add a password</label>
+          </div>
+          <div class="actions"><button class="button-primary" type="button">Stop sharing it</button><button class="link" type="button">Do this later</button></div>
+        </div>
+      </div>
+      <div class="slot st-accept-card">
+        <div class="card">
+          <h2>Leave it alone?</h2>
+          <p>I can stop asking. Your Mac stays at risk until it's done.</p>
+          <div class="actions"><button class="button-primary" type="button">Leave it alone</button><button class="link" type="button">No, keep asking</button></div>
+        </div>
+      </div>
+      <ul class="rows" aria-label="Still to do">
+        <li class="row critical"><span class="state wait"><svg class="ic"><use href="#i-watch"/></svg></span><svg class="ic sev"><use href="#i-octagon"/></svg><span class="text">Your disk is not locked</span><span class="note">I'll show you where</span></li>
+        <li class="row"><span class="state wait"><svg class="ic"><use href="#i-watch"/></svg></span><span class="text">An update is waiting</span><span class="note">I'll show you where</span></li>
+        <li class="row"><span class="state wait"><svg class="ic"><use href="#i-watch"/></svg></span><span class="text">Your Mac has no backup</span><span class="note">I'll show you where</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="panel st-done" aria-label="Check-up">
+    <div class="panel-head">
+      <h1>6 fixed, 2 still open.</h1>
+      <p class="body-line">I'll keep checking from the menu bar.</p>
+    </div>
+    <ul class="rows panel-body">
+      <li class="row high"><span class="state ok"><svg class="ic"><use href="#i-check"/></svg></span><span class="text">The firewall is off</span><span class="word done">done</span></li>
+      <li class="row"><span class="state ok"><svg class="ic"><use href="#i-check"/></svg></span><span class="text">Anyone nearby can send you files</span><span class="word done">done</span></li>
+      <li class="row"><span class="state ok"><svg class="ic"><use href="#i-check"/></svg></span><span class="text">App Store apps do not update on their own</span><span class="word done">done</span></li>
+      <li class="row"><span class="state ok"><svg class="ic"><use href="#i-check"/></svg></span><span class="text">A shared folder has no password</span><span class="word done">done</span></li>
+      <li class="row"><span class="state ok"><svg class="ic"><use href="#i-check"/></svg></span><span class="text">An update is waiting</span><span class="word done">done</span></li>
+      <li class="row"><span class="state ok"><svg class="ic"><use href="#i-check"/></svg></span><span class="text">Your Mac has no backup</span><span class="word done">done</span></li>
+      <li class="row critical"><span class="state wait"><svg class="ic"><use href="#i-watch"/></svg></span><svg class="ic sev"><use href="#i-octagon"/></svg><span class="text">Your disk is not locked</span><span class="word">not changed yet</span></li>
+      <li class="row"><span class="state wait"><svg class="ic"><use href="#i-eye-off"/></svg></span><span class="text">Your Mac answers strangers on the network</span><span class="word">left alone</span></li>
+    </ul>
+    <div class="panel-foot">
+      <button class="button-primary" type="button">Check again</button>
+      <p class="meta"></p>
+      <button class="link" type="button">Details</button>
+    </div>
+  </section>
+</main>
+<style>
+body[data-s="accept"] .st-walk-card { display: none; }
+body:not([data-s="accept"]) .st-accept-card { display: none; }
+body[data-s="accept"] .st-walk .head-row h1 { visibility: visible; }
+</style>
+
+<div class="scrim" aria-hidden="true"></div>
+<aside class="drawer" aria-label="Chat">
+  <div class="drawer-inner">
+    <div class="drawer-head">
+      <span class="handle" aria-hidden="true"></span>
+      <button class="close" type="button" aria-label="Close"><svg class="ic"><use href="#i-chevron"/></svg></button>
+    </div>
+    <div class="log" role="log">
+      <div class="tx tx-chat">
+        <p class="divider">Today</p>
+        <div class="person">What is urgent?</div>
+        <div class="app">
+          <svg class="avatar spiral" viewBox="0 0 100 100" aria-hidden="true"><use href="#i-spiral"/></svg>
+          <div class="turns">
+            <p>This one is urgent:</p>
+            <div class="card critical">
+              <h2><svg class="ic"><use href="#i-octagon"/></svg>Your disk is not locked</h2>
+              <p>If your Mac is lost or stolen, anyone can read your files.</p>
+              <div class="actions"><button class="button-primary" type="button">Show me where</button><button class="link" type="button">Do this later</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="tx tx-writing">
+        <div class="person">Why does it matter?</div>
+        <div class="app">
+          <svg class="avatar spiral" viewBox="0 0 100 100" aria-hidden="true"><use href="#i-spiral"/></svg>
+          <div class="turns">
+            <span class="dots st-dots" aria-label="Writing"><i></i><i></i><i></i></span>
+            <p class="st-stream">Your disk holds every file you own. Without the lock, anyone who takes the Mac can plug the disk into another computer and read all of it<span class="caret" aria-hidden="true"></span></p>
+            <p class="meta st-stream">Not verified · Claude</p>
+          </div>
+        </div>
+      </div>
+      <div class="tx tx-noai">
+        <p class="divider">Today</p>
+        <div class="person">what is urgent</div>
+        <div class="app">
+          <svg class="avatar spiral" viewBox="0 0 100 100" aria-hidden="true"><use href="#i-spiral"/></svg>
+          <div class="turns">
+            <p>This one is urgent:</p>
+            <div class="card critical">
+              <h2><svg class="ic"><use href="#i-octagon"/></svg>Your disk is not locked</h2>
+              <p>If your Mac is lost or stolen, anyone can read your files.</p>
+              <div class="actions"><button class="button-primary" type="button">Show me where</button><button class="link" type="button">Do this later</button></div>
+            </div>
+          </div>
+        </div>
+        <div class="person">is my wifi ok?</div>
+        <div class="app">
+          <svg class="avatar spiral" viewBox="0 0 100 100" aria-hidden="true"><use href="#i-spiral"/></svg>
+          <div class="turns">
+            <p>I can answer that once your AI is connected.</p>
+            <p class="meta">Connect your AI to ask me things from here. <button class="link" type="button">Connect my AI</button></p>
+          </div>
+        </div>
+      </div>
+      <div class="tx tx-watch">
+        <p class="divider">Today</p>
+        <div class="app">
+          <svg class="avatar spiral" viewBox="0 0 100 100" aria-hidden="true"><use href="#i-spiral"/></svg>
+          <div class="turns">
+            <p>Something to look at.</p>
+            <div class="card high">
+              <h2>A new program starts when you log in</h2>
+              <p>Bad software often starts this way.</p>
+              <div class="actions"><button class="button-primary" type="button">Show me</button><button class="link" type="button">I know, leave it</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <span class="pill st-pill"><svg class="ic"><use href="#i-chevron"/></svg>New</span>
+    </div>
+  </div>
+</aside>
+
+<footer class="foot">
+  <div class="foot-inner">
+    <ul class="chips" aria-label="Suggestions">
+      <li><button class="chip ch-1" type="button">What is urgent?</button></li>
+      <li><button class="chip ch-2 hover" type="button">What did you check?</button></li>
+      <li><button class="chip ch-3" type="button">Your week</button></li>
+    </ul>
+    <div class="field st-field">
+      <input class="ask" type="text" aria-label="Message" placeholder="Ask me, or tell me what to do.">
+      <button class="send" type="button" aria-label="Send"><svg class="ic"><use href="#i-arrow-up"/></svg></button>
+    </div>
+  </div>
+</footer>
+<style>
+body[data-s="ready"] .ch-1::after, body[data-s="diagnosing"] .ch-1::after { content: ""; }
+body[data-s="chat-writing"] .tx-chat .divider, body[data-s="chat-streaming"] .tx-chat .divider { display: none; }
+body[data-s="chat-streaming"] .st-dots { display: none; }
+body:not([data-s="chat-streaming"]) .st-stream { display: none; }
+body[data-s="chat"] .log { padding-bottom: 40px; }
+body[data-s="chat"] .st-field, body[data-s="no-ai"] .st-field { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-halo); }
+body:not([data-s="chat"]) .st-pill { display: none; }
+body[data-s="chat-writing"] .send { background: var(--bg-inset); color: var(--fg); }
+</style>
+<script>
+  // The state comes from ?s=; a few strings swap per state (the chips before the check, the no-AI placeholder, the writing turn's Stop).
+  var s = new URLSearchParams(location.search).get("s") || "ready";
+  document.body.dataset.s = s;
+  var chips = { ready: ["What do you look at?", "What I never read"], diagnosing: ["What do you look at?", "What I never read"], done: ["Check again", "What did you check?", "Write this up"], watch: ["Look into this", "Watch closer", "What's next?"], "result-free": ["What is urgent?", "What did you check?", "Write this up"] }[s];
+  if (chips) { var els = document.querySelectorAll(".chip"); els.forEach(function (el, i) { if (chips[i]) el.textContent = chips[i]; else el.parentNode.remove(); }); }
+  if (s === "no-ai") document.querySelector(".ask").placeholder = "Ask what is urgent, or what I checked.";
+  if (s === "chat-writing" || s === "chat-streaming") { var b = document.querySelector(".send"); b.className = "send stop"; b.setAttribute("aria-label", "Stop"); b.innerHTML = '<svg class="ic"><use href="#i-stop"/></svg>'; }
+  // The log sticks to the bottom; the chat state is scrolled up one line so the "New" pill has a reason to show.
+  var log = document.querySelector(".log");
+  log.scrollTop = log.scrollHeight - log.clientHeight;
+</script>
+</body>
+</html>

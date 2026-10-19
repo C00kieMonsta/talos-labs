@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { AiAvailability, RuleId } from "@talos/core";
 import { useApp } from "../app/context";
 import { ICONS } from "../app/icons";
+import { HOME } from "../app/router";
 import { EXPLAINER_FAILURE_LABELS, formatTime } from "../app/labels";
 import { Icon } from "../components/Icon";
 import type { AppleAiState } from "../app/labels";
@@ -124,7 +125,7 @@ export function ExplainPanel({ ruleId, others = [], announce = true, onState, au
         <p>{connect.offered?.apple === true ? EXPLAIN.notConnectedApple : EXPLAIN.notConnected}</p>
         {connect.connectable && (
           <p className="guided-explain-line">
-            <button type="button" className="guided-text-button" onClick={() => connect.open({ name: "guided" }, { explainRuleId: ruleId })}>
+            <button type="button" className="guided-text-button" onClick={() => connect.open(HOME, { explainRuleId: ruleId })}>
               {EXPLAIN.connect}
             </button>
             <button
@@ -180,7 +181,7 @@ export function ExplainPanel({ ruleId, others = [], announce = true, onState, au
     body = (
       <p className="guided-meta guided-explain-line">
         {EXPLAIN.signedOut[remote]}{" "}
-        <button type="button" className="guided-text-button" onClick={() => connect.signInAgain({ name: "guided" }, { explainRuleId: ruleId })}>
+        <button type="button" className="guided-text-button" onClick={() => connect.signInAgain(HOME, { explainRuleId: ruleId })}>
           {EXPLAIN.signInAgain}
         </button>
       </p>

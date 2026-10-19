@@ -13,7 +13,7 @@ import type { ScanState } from "../scan/machine";
 import { EMPTY_BRIEF } from "../scan/machine";
 import { DEFAULT_SETTINGS } from "../settings";
 import { WatchControllerContext } from "../watch/watch-controller";
-import { ChatScreen } from "./ChatScreen";
+import { HomeChat } from "./ChatScreen";
 import { ACT_ITEM, REPORT, fakeBridge, planFor, scriptedExplainer } from "./testing";
 
 afterEach(() => {
@@ -38,7 +38,7 @@ function mount() {
       settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } },
     });
     const value: AppContextValue = { ...base, ai: { ...base.ai, availability: "available" } };
-    return createElement(AppContext.Provider, { value }, createElement(WatchControllerContext.Provider, { value: { ...watch, state: holder.watch } }, createElement(ChatScreen, { bridge })));
+    return createElement(AppContext.Provider, { value }, createElement(WatchControllerContext.Provider, { value: { ...watch, state: holder.watch } }, createElement(HomeChat, { bridge, phase: { kind: "chat", plan, diff: null, active: null, walking: false, reminders: [] } })));
   };
   const view = render(createElement(Screen));
   return { container: view.container, rerender: () => view.rerender(createElement(Screen)), bridge, control, explainer, holder, plan };
@@ -53,12 +53,13 @@ describe("ChatScreen focus", () => {
   it("Escape in the field moves to the newest headline; a chip moves to the headline it landed; send and Stop keep the field", async () => {
     vi.useFakeTimers();
     const { container, explainer } = mount();
+    // The opening is two lines with no headline; "What is urgent?" lands the urgent step's card with the link form, whose headline takes focus.
+    act(() => chipNamed(container, CHAT.chips.whatIsUrgent).click());
+    expect(active()?.classList.contains("chat-card-headline")).toBe(true);
+    expect(container.querySelector(".chat-card[data-listed='true'] .chat-show-in-list")?.textContent).toBe(CHAT.showInList);
     field(container).focus();
     fireEvent.keyDown(field(container), { key: "Escape" });
     expect(active()).toBe(headlines(container).at(-1));
-    act(() => chipNamed(container, CHAT.chips.doItForMe).click());
-    expect(active()?.classList.contains("chat-card-headline")).toBe(true);
-    expect(active()?.textContent).toMatch(/^I can fix/);
     fireEvent.change(field(container), { target: { value: "Why does the disk matter?" } });
     await act(async () => {
       fireEvent.keyDown(field(container), { key: "Enter" });
@@ -78,39 +79,22 @@ describe("ChatScreen focus", () => {
     expect(active()?.textContent).toMatch(/^Act now:/);
   });
 
-  it("after a primary settles, the walk's next card takes focus after the tick; a card landed by the walk's advance moves it on again", async () => {
+  it("a row promoted from the list carries the primary and takes focus; the next card the walk lands moves it on again", async () => {
     vi.useFakeTimers();
     const h = mount();
-    // "Do it for me" walks (DESIGN-ITERATION-5 section 2), so the card after the settle lands on the walk's tick, not at once.
-    act(() => chipNamed(h.container, CHAT.chips.doItForMe).click());
-    act(() => (h.container.querySelector(".chat-card[data-live='true'] .button-primary") as HTMLButtonElement).click());
-    expect(active()?.textContent).toBe("I can fix these now.");
-    h.control.settled = { step: h.plan.steps[0]!, outcome: "fixed", state: { kind: "done", line: "Done. 3 things fixed.", rows: [] } };
-    h.control.done = [h.plan.steps[0]!.id];
-    h.holder.scan = { ...h.holder.scan };
-    act(() => h.rerender());
+    // The typed list lands rows (the chip is typed-only now); a tapped row steps up as the live card.
+    fireEvent.change(field(h.container), { target: { value: CHAT.chips.showList } });
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(autoAdvanceMs(false) + 1);
+      fireEvent.keyDown(field(h.container), { key: "Enter" });
+      await vi.advanceTimersByTimeAsync(1);
     });
-    const promoted = h.container.querySelector(".chat-card[data-live='true'] .chat-headline");
-    expect(promoted).not.toBeNull();
-    expect(active()).toBe(promoted);
-    // The walk again: the first card is the recipe; its settle schedules the next, which takes focus after the tick.
-    cleanup();
-    const w = mount();
-    act(() => chipNamed(w.container, CHAT.chips.doItForMe).click());
-    const first = w.container.querySelector(".chat-card[data-live='true']") as HTMLElement;
-    act(() => (first.querySelector(".button-primary") as HTMLButtonElement).click());
-    w.control.settled = { step: w.plan.steps[0]!, outcome: "fixed", state: { kind: "done", line: "Done.", rows: [] } };
-    w.control.done = [w.plan.steps[0]!.id];
-    w.holder.scan = { ...w.holder.scan };
-    act(() => w.rerender());
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(autoAdvanceMs(false) + 1);
-    });
-    const next = w.container.querySelector(".chat-card[data-live='true'] .chat-headline");
-    expect(next).not.toBeNull();
-    expect(next).not.toBe(first.querySelector(".chat-headline"));
-    expect(active()).toBe(next);
+    const row = h.container.querySelector("button.chat-row") as HTMLButtonElement;
+    expect(row).not.toBeNull();
+    act(() => row.click());
+    const live = h.container.querySelector(".chat-card[data-live='true'] .chat-headline");
+    expect(live).not.toBeNull();
+    expect(active()).toBe(live);
+    expect(h.container.querySelectorAll(".chat .button-primary")).toHaveLength(1);
+    void autoAdvanceMs;
   });
 });

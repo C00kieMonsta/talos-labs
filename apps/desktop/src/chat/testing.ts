@@ -53,7 +53,7 @@ export const ACT_ITEM: WatchItem = {
 export const READING: DailyReading = { kind: "calm", word: "Calm.", clause: "Day 3 of nothing changed.", held: "27 of 31 checks held.", scoreLine: "72, Fair.", moveLine: null, fogLine: null, showMe: null, streak: 3, dayRows: [] };
 
 export function openedAction(plan: GuidedPlan, overrides: Partial<Extract<ChatAction, { type: "opened" }>> = {}): ChatAction {
-  return { type: "opened", at: AT, plan, undone: undoneOf(plan), diff: null, same: false, brief: null, provider: "chatgpt", reading: null, licensedMeta: null, reminders: [], ...overrides };
+  return { type: "opened", at: AT, plan, undone: undoneOf(plan), diff: null, same: false, brief: null, provider: "chatgpt", reading: null, licensedMeta: null, reminders: [], resultSeed: null, ...overrides };
 }
 
 /** Folds the actions over the initial state. */
@@ -120,7 +120,7 @@ export function scriptedExplainer(script: ScriptedChat = {}) {
 /**
  * A ChatBridge over a fixed plan: every mutation is a vi.fn, `settled` is what settle() answers next, `done` the settled step
  * ids, `fixed` the rules fixed so far. `rebuild()` builds a fresh object the way useGuided does per phase, sharing the
- * transcript and the same vi.fn instances; `leaveChat` and `rescan` clear the transcript as the real bridge does.
+ * transcript and the same vi.fn instances; `rescan` clears the transcript as the real bridge does.
  */
 export function fakeBridge(plan: GuidedPlan, overrides: Partial<ChatBridge> = {}) {
   const control = { settled: null as ChatSettled | null, done: [] as string[], fixed: [] as RuleId[], watchingSince: null as string | null, rebuild: () => bridge };
@@ -142,12 +142,8 @@ export function fakeBridge(plan: GuidedPlan, overrides: Partial<ChatBridge> = {}
     accept: vi.fn(),
     answerNo: vi.fn(),
     leaveAlone: vi.fn(),
-    snoozePaywall: vi.fn(),
     unlock: vi.fn(() => []),
     setWalking: vi.fn(),
-    stepByStep: vi.fn(),
-    leaveChat: vi.fn(() => transcript.clear()),
-    toChat: vi.fn(),
     rescan: vi.fn(() => transcript.clear()),
     markPermissionAsked: vi.fn(),
     reopen: vi.fn(),
@@ -155,7 +151,6 @@ export function fakeBridge(plan: GuidedPlan, overrides: Partial<ChatBridge> = {}
   const make = (): ChatBridge => ({
     plan,
     diff: null,
-    resumed: false,
     active: null,
     walking: false,
     get fixed() {

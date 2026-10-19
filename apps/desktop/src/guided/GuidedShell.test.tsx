@@ -31,7 +31,7 @@ function WantsNothing() {
   return createElement("p", null, "step");
 }
 
-function tree(explain: ExplainState, child: React.ReactNode, input: { router?: Partial<AppContextValue["router"]>; gear?: boolean; actions?: readonly { label: string; icon: typeof ICONS.close; onClick(): void }[] } = {}) {
+function tree(explain: ExplainState, child: React.ReactNode, input: { router?: Partial<AppContextValue["router"]>; gear?: boolean; home?: boolean; actions?: readonly { label: string; icon: typeof ICONS.close; onClick(): void }[] } = {}) {
   const base = fakeContextValue({
     adapters: fakeAdapters(),
     license: { status: "none" },
@@ -39,7 +39,7 @@ function tree(explain: ExplainState, child: React.ReactNode, input: { router?: P
     scanState: ready(explain),
   });
   const value: AppContextValue = { ...base, router: { ...base.router, ...input.router } };
-  const shell = createElement(GuidedShell, { inactive: false, gear: input.gear, actions: input.actions, children: child });
+  const shell = createElement(GuidedShell, { inactive: false, gear: input.gear, actions: input.actions, home: input.home, children: child });
   return createElement(AppContext.Provider, { value }, shell);
 }
 
@@ -128,6 +128,15 @@ describe("GuidedShell", () => {
     rerender(tree({ kind: "off" }, createElement(WantsSpiral, { writing: false })));
     expect(container.querySelector("[data-testid='hero-spiral']")).toBe(band);
     expect(band?.hasAttribute("data-writing")).toBe(false);
+  });
+
+  it("the home drops the column and never draws the shell's own spiral; the panel's band is the only place for one", () => {
+    // DESIGN-HOME-V2 section 1: main.guided.guided-home, no 560 px column; a screen's spiral request is ignored there.
+    const { container } = render(tree({ kind: "off" }, createElement(WantsSpiral), { home: true }));
+    expect(container.querySelector("main.guided.guided-home")).not.toBeNull();
+    expect(container.querySelector(".guided-content > [data-testid='hero-spiral']")).toBeNull();
+    const spirals = Array.from(container.querySelectorAll("[data-testid='hero-spiral']"));
+    expect(spirals.every((el) => el.closest(".panel-head") !== null)).toBe(true);
   });
 
   it("renders no band when the screen asks for none", () => {

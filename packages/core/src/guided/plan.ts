@@ -196,7 +196,7 @@ export function buildGuidedPlan(report: ScanReport, gate: GuidedGate, profile: E
   if (unlocks.length > 0 && (askedAt === undefined || Date.parse(now) - Date.parse(askedAt) > PERMISSION_ASK_MS)) {
     steps.push({ id: "permission:full_disk_access", kind: "permission", permission: "full_disk_access", unlocks });
   }
-  if (locked.length > 0 && (memory.paywallSnoozedUntil === null || isPast(memory.paywallSnoozedUntil, now))) {
+  if (locked.length > 0) {
     steps.push({ id: "paywall", kind: "paywall", lockedRuleIds: locked });
   }
   return {

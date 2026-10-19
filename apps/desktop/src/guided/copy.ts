@@ -13,52 +13,101 @@ export const GUIDED_SECTION_LABELS: Readonly<Record<SectionKey, string>> = {
 /** What the watch is not, in the app, the readme and the website (DESIGN-WATCH.md section 1). */
 export const NOT_ANTIVIRUS = "I'm not antivirus. I read your Mac's settings and the list of programs that start on their own, then tell you when something changed. I never read your files. macOS's own virus checks do that part.";
 
-export const WELCOME = {
+/** The first run's one sentence and one button (DESIGN-SIMPLE section 1); `reads` and `neverReads` answer the "What will you read?" and "Does this leave my Mac?" chips. */
+export const FIRST_RUN = {
   title: "Let's check your Mac.",
   body: "I'll look at your Mac's safety settings and fix what I can. Nothing leaves your Mac.",
-  start: "Start",
-  what: "What do you look at?",
-  back: "Back",
+  button: "Check my Mac",
+  meta: "About a minute. You can stop at any time.",
   reads: "Disk encryption, firewall, updates, screen lock, network services and browser add-on permissions.",
   neverReads: "Your documents, photos, messages, passwords, browsing history or anything you type into macOS password dialogs.",
-  notAntivirus: NOT_ANTIVIRUS,
-  /** The foreground button that asks macOS for notification permission. */
-  allowNotifications: "Tell me when something needs doing now",
 } as const;
-
-/** The first run's one sentence and one button (DESIGN-SIMPLE section 1); WELCOME.body by reference until P2 deletes the welcome. */
-export const FIRST_RUN = { body: WELCOME.body, button: "Check my Mac" } as const;
-export const SCANNING_TITLE = "Checking your Mac";
 export const STOPPED = { title: "I stopped before the end.", button: "Check again" } as const;
-/** The guided home with the automatic check-up switched off, or reached before any check-up ran. */
-export const READY = { title: "Ready when you are.", body: "I'll look at your Mac's safety settings and fix what I can.", button: "Check my Mac" } as const;
 export const FAILED = {
   title: "I couldn't finish checking.",
   body: "Something went wrong on my side, not yours. Nothing was changed.",
   button: "Try again",
 } as const;
 
-export const PLAN = {
-  go: "Let's go",
-  list: "Show me the list",
-  hideList: "Hide the list",
-  doThis: "I'll do this",
-  showWhere: "I'll show you where",
-  nothingMyself: "I found nothing to fix myself.",
-  allSettings: "They all need a quick visit to System Settings. I'll show you where.",
+/* CHECKUP region: the result card on the check-up panel (DESIGN-SIMPLE sections 3 and 9, DESIGN-HOME-V2 section 2). "{n}", "{grade}", "{f}" and "{o}" are substituted at render. */
+export const RESULT = {
+  title: "{n} things to fix. Your Mac: {grade}.",
+  titleOne: "1 thing to fix. Your Mac: {grade}.",
+  titleNone: "Nothing to fix. Your Mac: {grade}.",
+  /** score.value is null. */
+  titleUnscored: "{n} things to fix.",
   urgent: "One of these is urgent.",
   /** The same line when the plan has one step. */
   urgentOne: "This one is urgent.",
+  /** The trailing notes: a pane, a login key's passphrase, a folder choice. */
+  noteShow: "I'll show you where",
+  notePassword: "needs a password",
+  noteChoice: "needs a choice",
+  /** The one password line, on the result foot and the working band; BATCH.password is this by reference. */
+  password: "macOS asks for your password once. I never see it.",
+  unlock: "Unlock",
+  closing: "{f} fixed, {o} still open.",
+  closingAll: "All done. Nothing left to fix.",
+  closingNone: "Nothing fixed, {o} still open.",
 } as const;
 
-export const SINCE = { title: "Since last time.", carryOn: "Carry on" } as const;
-
 export const BATCH = {
-  password: "Your Mac will ask for your password once. That is macOS asking, not me, and I never see it.",
+  password: RESULT.password,
   button: "Fix these for me",
   later: "Do these later",
   carryOn: "Carry on",
   whatWillRun: "What will run",
+  /* CHECKUP region: the working and done bands (DESIGN-HOME-V2 section 2). */
+  title: "Fixing {n} things.",
+  titleOne: "Fixing 1 thing.",
+  done: "Done. {n} things fixed.",
+  doneOne: "Done. 1 thing fixed.",
+  thenLabel: "Then, one at a time",
+  walkLead: "Now the {n} that need you, one at a time.",
+  walkLeadOne: "Now the one that needs you.",
+  /** The done band's title when nothing was fixed (only panes were ticked); walkLead is its lead. */
+  walkTitle: "{n} need you.",
+  walkTitleOne: "One needs you.",
+} as const;
+
+/* CHECKUP region: the check-up panel's own strings (DESIGN-HOME-V2 section 2). Templates use {n}, {m}, {i}, {f}, {grade} and {note}. */
+export const CHECKUP = {
+  eyebrow: "Your check-up",
+  diagnosingTitle: "Checking your Mac.",
+  progressAreas: "Reading {m} areas. {n} of {m} done.",
+  foundSoFar: "found so far",
+  toFix: "{n} to fix",
+  privacy: "Nothing leaves your Mac. I read settings, never your files.",
+  /** The 17 areas as nouns, the mock's words; labels, so exempt from the syllable counter. */
+  areas: {
+    diskEncryption: "Disk lock",
+    firewall: "Firewall",
+    platformIntegrity: "App and system protection",
+    malwareProtection: "Malware protection",
+    updates: "Software updates",
+    screenLock: "Screen lock",
+    accounts: "User accounts",
+    passwordPolicy: "Password settings",
+    listeners: "Open network ports",
+    remoteAccess: "Remote access",
+    fileSharing: "File sharing",
+    persistence: "Background programs",
+    loginItems: "Login items",
+    backup: "Backups",
+    browsers: "Browser add-ons",
+    ssh: "Login keys",
+    dotfiles: "Files with saved passwords",
+  } satisfies Readonly<Record<SectionKey, string>>,
+  doneWord: "done",
+  leftWithYou: "left with you",
+  stillOpen: "still open",
+  checkAgain: "Check again",
+  walkMeta: "{i} of {n} · {note}",
+  acceptTitle: "Leave it alone?",
+  /** The since line in the eyebrow: the lead, then the parts that are not zero, joined with a comma. */
+  since: { lead: "Since last time:", fixed: "{n} fixed", fixedOne: "1 fixed", appeared: "{n} new", appearedOne: "1 new" },
+  /** The folded bar at 900 (the chat stage draws it). */
+  bar: { title: "{n} things to fix · {grade}", ticked: "{n} ticked", urgent: "{n} urgent", show: "Show the list" },
 } as const;
 
 /** The recipe card in the chat (DESIGN-ITERATION-5 section 8): the batch card with a tick per row; BATCH's button, link and password line are reused. */
@@ -116,6 +165,8 @@ export const PERMISSION = {
   title: "Can I check your web browser too?",
   body: "macOS needs you to flip one switch so I can read which browser add-ons you have. I read nothing else.",
   button: "Show me where",
+  /** The panel's line under the rows (DESIGN-SIMPLE section 2); title, body and notNow go with the step screens. */
+  line: "I couldn't check your web browser. macOS needs one switch flipped.",
   notNow: "Not now",
   opened: "I've opened the right page.",
   where: "Find Talos Labs in the list and switch it on.",
@@ -123,14 +174,6 @@ export const PERMISSION = {
   nearly: "Nearly there.",
   reopenBody: "macOS applies this once Talos Labs reopens.",
   reopen: "Quit and reopen",
-} as const;
-
-export const PAYWALL = {
-  body: "The full version does them all and keeps an eye on your Mac from the menu bar.",
-  buy: "Buy the full version, €24 a year",
-  notNow: "Not now",
-  thanks: "Thank you.",
-  carrying: "Carrying on.",
 } as const;
 
 /** The Connect screen (DESIGN-AI section 4). */
@@ -200,38 +243,20 @@ export const EXPLAIN = {
   notOffered: { chatgpt: "ChatGPT isn't available in this version yet.", claude_plan: "Claude isn't available in this version yet." },
 } as const;
 
+/** The closing's strings: the next-time line, the nothing line, the unreadable lines, and the words the result rows and Settings share. */
 export const END = {
-  allDone: "Your Mac is in good shape.",
   nextTime: "I'll check again next time you open me.",
-  /** Between allDone and nextTime, only while the watch is off (DESIGN-PLAYFUL.md 3.12). */
-  allDoneLine: "That's all for today.",
-  partial: "Your Mac is safer than it was.",
-  /** In place of `partial` when nothing was fixed and something is still open. */
-  nothingToday: "No change today.",
   nothing: "Nothing needs fixing.",
   unreadableAll: "I couldn't check your Mac.",
   unreadableSome: "Nothing to fix in what I could check.",
   tryAgain: "I'll try again next time you open me.",
   didNotChange: "Did not change",
-  waiting: "Still waiting",
-  locked: "In the full version",
-  leftAlone: "Things I left alone",
   /** The accepted rules, DESIGN-ACCEPT.md section 3, item 3. */
   chosen: "Things you chose to leave",
-  /** In place of `nothing` while a rule is accepted. */
-  nothingLeft: "Nothing left for me to do.",
-  technical: "For a technical person",
   checkAgain: "Check again",
   details: "Details",
-  next: "Do this next",
   unreadable: "Couldn't check",
-  biggestRisk: "That is the biggest risk left.",
-  explained: "Get things explained",
-  explainedSub: "Connect the AI you already use",
 } as const;
-
-/** The "Do this next" button, by what the step does. */
-export const NEXT = { show: "Show me where", fix: "Fix it for me", unlock: "Unlock", details: "Details" } as const;
 
 export const DONE_PREFIX = "Done. ";
 
@@ -509,15 +534,8 @@ export function failureCopy(error: FixError | "still_failing" | "unreadable", ba
 
 /** "Leave it alone, I know the risk" (DESIGN-ACCEPT.md section 4). The word "accept" never reaches the screen. */
 export const ACCEPT = {
-  title: "Shall I stop asking about this?",
-  titleMany: "Shall I stop asking about these?",
-  body: "I've asked about this a few times. I can stop asking, but your Mac stays at risk until it's done.",
-  bodyMany: "I've asked about these a few times. I can stop asking, but your Mac stays at risk until they're done.",
   primary: "No, keep asking",
   link: "Leave it alone, I know the risk",
-  linkMany: "Leave them alone, I know the risks",
-  flash: "OK, I'll leave it alone.",
-  flashMany: "OK, I'll leave them alone.",
   /** The Finding detail offer and strip; the expert shell may use a real button. "{date}" is rendered through formatDate. */
   offer: "Don't want to do this? I'll stop proposing it. It still counts against the score.",
   strip: "You chose to leave this on {date}. It still counts against the score.",
@@ -686,12 +704,12 @@ export const CHAT = {
   outside: "That's outside what the check-up covers.",
   left: "{n} left",
   newMessages: "New messages",
-  stepByStep: "Step by step",
-  chat: "Chat",
   calls: "Calls this check-up: {n}",
   activity: { watching: ACTIVITY.rows.watching, watchCheck: ACTIVITY.rows.watchCheck },
   word: ACTIVITY.words,
   ok: "OK.",
+  /** After the licence field verified a key on the result card. */
+  thanks: "Thank you.",
   exchangeYou: "You asked",
   exchangeApp: "Talos Labs",
   conversation: "Conversation",
@@ -714,7 +732,52 @@ export const CHAT = {
     checkAgain: "Check again",
     leaveAlone: "Leave it alone",
     why: "Why?",
+    /* CHAT LINES region (DESIGN-HOME-V2 section 3): the three fixed-answer chips and the week's; DAILY.week is this by value (DAILY is declared later). */
+    whatRead: "What will you read?",
+    leavesMac: "Does this leave my Mac?",
+    whatReading: "What are you reading?",
+    yourWeek: "Your week",
   },
+  /* CHAT LINES region (DESIGN-HOME-V2 section 3): one app turn per panel state, never the list again. */
+  lines: {
+    ready: ["Hello. Tap Check my Mac and I'll look at your settings.", "You can ask me things here at any time."],
+    diagnosing: ["I'm reading your Mac now. It takes about a minute.", "Ask me things while I work."],
+    result: "I found {n} things. One is urgent: {headline}.",
+    resultOne: "I found 1 thing. It is urgent: {headline}.",
+    resultCalm: "I found {n} things.",
+    resultCalmOne: "I found 1 thing.",
+    resultNone: "Nothing to fix right now.",
+    tick: "Tick what you want done in the list, then tap Fix these for me.",
+    working: "On it. I'll say when each one is done.",
+    done: "{n} fixed. The rest need a tap from you, one at a time, in your check-up.",
+    /** The typed "do it for me" and "fix everything": every row ticked, nothing runs; the second form when every row was ticked already. */
+    ticked: "All ticked. Tap Fix these for me when you're ready.",
+    tickedAlready: "They are all ticked. Tap Fix these for me.",
+    /** "What's next?" while the walk's card is already in the panel: no second card. */
+    nextInPanel: "The next one is waiting in your check-up.",
+  },
+  /** "Show me the list" with no settled step. */
+  listEmpty: "Nothing to fix right now. Ask me again after the next check.",
+  /** A chat card for a row the panel already lists: a link, never a second primary. */
+  showInList: "Show me in the list",
+  /** The look card's lead on a notification tap. */
+  lookLead: "Something to look at. I saw this at {time}. I have not deleted anything.",
+  /** The look card's link; the fishy screen keeps FISHY.noticed.link until its own rename. */
+  lookLink: "I know, leave it",
+  /** A typed sentence before the result: no plan to answer from yet. */
+  waitForResult: "I'll answer that once the check is done.",
+  placeholderNoAi: "Ask what is urgent, or what I checked.",
+  noAi: "I can answer that once your AI is connected.",
+  connectLine: "Connect your AI to ask me things from here.",
+  connectLink: "Connect my AI",
+  /** "What are you reading?" while the check runs; {area} is CHECKUP.areas' noun. */
+  readingNow: "Right now: {area}. {n} of {m} areas done.",
+  readingNowNone: "{n} of {m} areas done.",
+  leavesMac: "No. Nothing leaves your Mac.",
+  /** The pane head, drawn in capitals by the stylesheet. */
+  askTalos: "Ask Talos",
+  /** The day divider before the opening; another day reads its weekday. */
+  today: "Today",
   // The "Why?" chip's turn and the watch window's draft are both askWhyQuestion(headline) from @talos/core; no template here.
   urgentLead: "This one is urgent:",
   firstLead: "Start here.",
@@ -736,7 +799,7 @@ export const CHAT = {
   /** The check-up as one line in the chat column (DESIGN-SIMPLE section 1): the areas as the pacer reveals them, then the last phase. */
   progress: "Checking your Mac. {n} of {m} areas.",
   progressPreparing: "Nearly done.",
-  progressPrompting: "macOS is asking whether Talos Labs may read your login items",
+  progressPrompting: "macOS is asking whether Talos Labs may read your login items.",
 } as const;
 
 /* JOURNAL region: the "What did you check?" message (docs/DESIGN-JOURNAL.md section 5). Templates use {when}, {n}, {of}, {list}, {d}, {c}, {w}, {k}, {time} and the unit words {times}, {days}, {changes}. */

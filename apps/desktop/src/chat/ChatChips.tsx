@@ -1,13 +1,13 @@
 import type { Chip } from "./chips";
 import type { ChipId } from "./state";
 
-/** One wrapping row of at most four chips; every chip is a real button and echoes as the person's bubble. */
-export function ChatChips({ chips, onChip }: { chips: readonly Chip[]; onChip(id: ChipId): void }) {
-  if (chips.length === 0) return null;
+/** One wrapping row of at most three pills; every chip is a real button and echoes as the person's bubble. Hidden while a turn runs. */
+export function ChatChips({ chips, onChip, hidden = false }: { chips: readonly Chip[]; onChip(id: ChipId): void; hidden?: boolean }) {
+  if (chips.length === 0 || hidden) return null;
   return (
-    <div className="chat-chips">
+    <div className="chips chat-chips">
       {chips.map((chip) => (
-        <button key={chip.id} type="button" className="chat-chip" onClick={() => onChip(chip.id)}>
+        <button key={chip.id} type="button" className="chip chat-chip" onClick={() => onChip(chip.id)}>
           {chip.label}
         </button>
       ))}

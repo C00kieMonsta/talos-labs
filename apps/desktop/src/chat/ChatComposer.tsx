@@ -4,10 +4,9 @@ import { CHAT_LIMITS } from "@talos/core";
 import { ICONS } from "../app/icons";
 import { formatTime } from "../app/labels";
 import type { Route } from "../app/router";
-import { Icon } from "../components/Icon";
+import { HOME } from "../app/router";
 import { CHAT, EXPLAIN } from "../guided/copy";
 import { hasWords } from "./guard";
-import { CHAT_ROUTE } from "./routes";
 import type { ChatComposer as ComposerState } from "./state";
 
 /** The counter appears at this many characters left. */
@@ -29,6 +28,8 @@ export interface ChatComposerProps {
   /** Escape with nothing running: focus moves to the newest headline. */
   onEscape(): void;
   readonly fieldRef?: (el: HTMLTextAreaElement | null) => void;
+  /** No AI connected: the placeholder names what the chat can still answer. */
+  readonly noAi?: boolean;
 }
 
 /** The disabled state's one sentence and its one link; null when the field is usable. */
@@ -41,13 +42,13 @@ export function composerStateLine(state: ComposerState): { text: string; link: {
     case "limit":
       return { text: `${EXPLAIN.limit[state.provider]} ${state.until === null ? EXPLAIN.limitBack : `${EXPLAIN.limitBackAtPrefix}${formatTime(state.until)}.`}`, link: null };
     case "signed_out":
-      return { text: EXPLAIN.signedOut[state.provider], link: { label: EXPLAIN.signInAgain, route: { name: "connect", returnTo: CHAT_ROUTE } } };
+      return { text: EXPLAIN.signedOut[state.provider], link: { label: EXPLAIN.signInAgain, route: { name: "connect", returnTo: HOME } } };
   }
 }
 
-/** One field that grows to four lines, Send as an icon button that becomes Stop while a turn streams, the counter at 60 left. */
+/** The rounded box (DESIGN-HOME-V2 section 3): a borderless field that grows to four lines, the gradient Send disc that becomes Stop while a turn runs, the counter at 60 left. */
 export function ChatComposer(props: ChatComposerProps) {
-  const { state, streaming, draft, onDraftConsumed, onSend, onStop, onNavigate, onNearLimit, onEscape, fieldRef } = props;
+  const { state, streaming, draft, onDraftConsumed, onSend, onStop, onNavigate, onNearLimit, onEscape, fieldRef, noAi = false } = props;
   const [text, setText] = useState("");
   const field = useRef<HTMLTextAreaElement | null>(null);
   const stateLine = useRef<HTMLParagraphElement | null>(null);
@@ -97,7 +98,7 @@ export function ChatComposer(props: ChatComposerProps) {
   const rows = Math.min(COMPOSER_MAX_ROWS, Math.max(1, text.split("\n").length));
   return (
     <form
-      className="chat-composer"
+      className="composer chat-composer"
       data-state={state.kind}
       onSubmit={(event) => {
         event.preventDefault();
@@ -129,19 +130,19 @@ export function ChatComposer(props: ChatComposerProps) {
             maxLength={CHAT_LIMITS.maxQuestionChars}
             aria-label={CHAT.message}
             aria-describedby={near ? countId : undefined}
-            placeholder={CHAT.placeholder}
+            placeholder={noAi ? CHAT.placeholderNoAi : CHAT.placeholder}
             value={text}
             readOnly={streaming}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={onKeyDown}
           />
           {streaming ? (
-            <button type="button" className="button icon-button chat-send" aria-label={CHAT.stop} onClick={onStop}>
-              <Icon icon={ICONS.stop} size={20} />
+            <button type="button" className="send send-stop chat-send" aria-label={CHAT.stop} onClick={onStop}>
+              <ICONS.stop className="icon" size={12} aria-hidden="true" focusable="false" />
             </button>
           ) : (
-            <button type="submit" className="button icon-button chat-send" aria-label={CHAT.send} disabled={!canSend}>
-              <Icon icon={ICONS.send} size={20} />
+            <button type="submit" className="send chat-send" aria-label={CHAT.send} disabled={!canSend}>
+              <ICONS.send className="icon" size={18} strokeWidth={2} aria-hidden="true" focusable="false" />
             </button>
           )}
           {near && (

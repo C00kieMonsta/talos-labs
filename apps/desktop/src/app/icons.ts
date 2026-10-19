@@ -1,5 +1,6 @@
 import type { Grade, SectionKey, Severity } from "@talos/core";
 import {
+  ArrowDown,
   ArrowUp,
   Bug,
   ChevronLeft,
@@ -143,6 +144,8 @@ export const ICONS = {
   stop: Square,
   /** The chat composer's Send (docs/DESIGN-CHAT-UI.md). */
   send: ArrowUp,
+  /** The chat's "New messages" pill (DESIGN-HOME-V2 section 3). */
+  arrowDown: ArrowDown,
   pause: PauseIcon,
   chevronRight: ChevronRightIcon,
   chevronLeft: ChevronLeft,
@@ -172,7 +175,7 @@ export type IconKey = keyof typeof ICONS;
 
 /** Every lucide name the app relies on, for the export test. */
 export const LUCIDE_NAMES: readonly string[] = [
-  "ArrowUp", "Bug", "ChevronLeft", "CircleAlert", "CircleQuestionMark", "Copy", "Cpu", "Download", "EyeOff", "FileCode", "FolderSearch",
+  "ArrowDown", "ArrowUp", "Bug", "ChevronLeft", "CircleAlert", "CircleQuestionMark", "Copy", "Cpu", "Download", "EyeOff", "FileCode", "FolderSearch",
   "Globe", "LoaderCircle", "LogIn", "OctagonAlert", "Repeat", "ScreenShare", "Shield", "ShieldAlert", "ShieldCheck", "ShieldOff",
   "Square", "Wrench",
 ];

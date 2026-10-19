@@ -1,0 +1,215 @@
+import { describe, expect, it } from "vitest";
+import { DEV_MACHINE } from "@talos/core";
+import { reduce } from "../chat/reduce";
+import type { ChatState } from "../chat/state";
+import { AT, REPORT, allowedFor, openedAction, planFor, run } from "../chat/testing";
+import { GRADE_LABELS } from "../app/labels";
+import { BATCH, CHECKUP, END, FAILED, FIRST_RUN, FIX, PERMISSION, RESULT, STOPPED, WATCH_ON } from "../guided/copy";
+import { DEV_BUILD_FDA_COPY } from "../screens/Settings";
+import { seedForStep } from "../chat/cards";
+import { stepById } from "../chat/testing";
+import { EMPTY_BRIEF } from "../scan/machine";
+import type { ScanState } from "../scan/machine";
+import { batchRows, hasPermissionStep, notedRows, panelViewOf, permissionLine, recordRowsOf, sinceLine, walkIndexOf } from "./derive";
+import { fakeBatchPlan } from "../app/testing";
+import { resultRows } from "./rows";
+import { resultSeed } from "./rows";
+
+/* DESIGN-HOME-V2 section 2: one pure function picks the panel's view from the phase, the chat state and the scan. */
+
+const PLAN = planFor(true);
+const SEED = resultSeed(PLAN, allowedFor(PLAN, true), REPORT, true);
+const READY: ScanState = { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF };
+const CHAT_PHASE = { kind: "chat", plan: PLAN, diff: null, active: null, walking: false, reminders: [] } as const;
+const opened = (): ChatState => run([openedAction(PLAN, { resultSeed: SEED })]);
+const resultId = (state: ChatState) => state.messages.find((m) => m.kind === "card" && m.card.kind === "result")!.id;
+const GRADE = GRADE_LABELS[REPORT.score.grade ?? "poor"];
+
+describe("panelViewOf", () => {
+  it("ready: the three variants read their title, lead and button; the primary goes quiet while a chat card is live", () => {
+    const empty = run([]);
+    const first = panelViewOf({ kind: "first_run" }, empty, { kind: "idle", last: null }, true);
+    expect(first).toMatchObject({ kind: "ready", variant: "first_run", band: { title: FIRST_RUN.title, lead: FIRST_RUN.body }, button: FIRST_RUN.button, quiet: false });
+    expect(panelViewOf({ kind: "stopped", cancelled: true }, empty, { kind: "idle", last: null }, true)).toMatchObject({ kind: "ready", variant: "stopped", band: { title: STOPPED.title, lead: null }, button: STOPPED.button });
+    expect(panelViewOf({ kind: "failed", error: "timeout" }, empty, { kind: "idle", last: null }, true)).toMatchObject({ kind: "ready", variant: "failed", error: "timeout", band: { title: FAILED.title, lead: FAILED.body }, button: FAILED.button });
+    expect(panelViewOf({ kind: "first_run" }, { ...empty, live: "m9" }, { kind: "idle", last: null }, true)).toMatchObject({ quiet: true });
+  });
+
+  it("diagnosing: the scanning phase, the band's title and a shimmering bar; the pacer fills the rest", () => {
+    expect(panelViewOf({ kind: "scanning" }, run([]), { kind: "idle", last: null }, true)).toMatchObject({ kind: "diagnosing", band: { title: CHECKUP.diagnosingTitle, bar: { shimmer: true } } });
+  });
+
+  it("result: the idle result card's rows, the title with the count and the grade, the urgent line, the ring, the password line and the batch primary", () => {
+    const view = panelViewOf(CHAT_PHASE, opened(), READY, true);
+    expect(view.kind).toBe("result");
+    if (view.kind !== "result") return;
+    expect(view.rows).toHaveLength(8);
+    expect(view.band.title).toBe(RESULT.title.replace("{n}", "8").replace("{grade}", GRADE));
+    expect(view.band.urgent).toBe(RESULT.urgent);
+    expect(view.band.right).toMatchObject({ kind: "ring", grade: REPORT.score.grade });
+    expect(view.band.eyebrow).toEqual({ since: null, reading: null, dropWord: true });
+    expect(view.primary).toBe(BATCH.button);
+    expect(view.password).toBe(true);
+    expect(view.quiet).toBe(false);
+    expect(view.locked).toBe(false);
+    expect(view.walk).toBeNull();
+    expect(view.nothing).toBe(false);
+  });
+
+  it("result: the since line from the diff, Show me where with only pane rows ticked, no primary with nothing ticked, quiet while a log card is live", () => {
+    const diff = { fixed: ["TL-MAC-002", "TL-MAC-003"] as never, appeared: ["TL-MAC-029"] as never, unreadable: [] };
+    const since = panelViewOf(CHAT_PHASE, run([openedAction(PLAN, { resultSeed: SEED, diff })]), READY, true);
+    expect(since.band.eyebrow.since).toBe("Since last time: 2 fixed, 1 new.");
+    const s0 = opened();
+    const id = resultId(s0);
+    const panes = SEED.recipe!.document.run.reduce((s, ruleId) => reduce(s, { type: "recipe_toggled", cardId: id, ruleId }), s0);
+    const panesView = panelViewOf(CHAT_PHASE, reduce(panes, { type: "recipe_toggled", cardId: id, ruleId: "TL-MAC-022" }), READY, true);
+    expect(panesView).toMatchObject({ kind: "result", primary: "Show me where", password: false });
+    const none = SEED.recipe!.tickedLater.reduce((s, ruleId) => reduce(s, { type: "recipe_toggled", cardId: id, ruleId }), panes);
+    expect(panelViewOf(CHAT_PHASE, none, READY, true)).toMatchObject({ kind: "result", primary: null });
+    const quiet = panelViewOf(CHAT_PHASE, { ...s0, live: "elsewhere" }, READY, true);
+    expect(quiet).toMatchObject({ kind: "result", quiet: true });
+  });
+
+  it("result: the accept card in the panel slot is the walk slot and the foot goes quiet; a failed batch reads Try again over the rows", () => {
+    const s0 = opened();
+    const s1 = reduce(s0, { type: "card_appended", at: AT, seed: { card: { kind: "accept", ruleId: "TL-MAC-026", ruleIds: ["TL-MAC-026"], severity: "medium" }, step: null, item: null, slot: "panel" } });
+    const view = panelViewOf(CHAT_PHASE, s1, READY, true);
+    expect(view.kind).toBe("result");
+    if (view.kind !== "result") return;
+    expect(view.walk?.card.kind).toBe("accept");
+    expect(view.quiet).toBe(true);
+    const id = resultId(s0);
+    const failed = reduce(reduce(s0, { type: "card_started", cardId: id }), { type: "card_result", at: AT, cardId: id, outcome: "fixed", line: "", rows: [], failure: { error: "cancelled", batch: true } });
+    expect(panelViewOf(CHAT_PHASE, failed, READY, true)).toMatchObject({ kind: "result", primary: FIX.tryAgain, failure: { title: "You closed the password box." } });
+  });
+
+  it("working: the batch's count and the password line; done and closing after the result card resolved", () => {
+    const s0 = opened();
+    const id = resultId(s0);
+    const working = reduce(s0, { type: "card_started", cardId: id });
+    const w = panelViewOf(CHAT_PHASE, working, READY, true);
+    expect(w).toMatchObject({ kind: "working", band: { title: BATCH.title.replace("{n}", "4"), password: true, right: { kind: "count", of: 4, word: CHECKUP.doneWord }, bar: { shimmer: true } } });
+    const resolved = reduce(working, { type: "card_result", at: AT, cardId: id, outcome: "fixed", line: "Done. 4 things fixed.", rows: SEED.recipe!.document.run.map((ruleId) => ({ ruleId, ok: true, text: "" })) });
+    const done = panelViewOf(CHAT_PHASE, resolved, READY, true, { fixed: 4, undone: 4, watchOn: false });
+    expect(done).toMatchObject({ kind: "done", band: { title: BATCH.done.replace("{n}", "4"), lead: BATCH.walkLead.replace("{n}", "4"), right: { kind: "count", of: 4, word: CHECKUP.leftWithYou } } });
+    const closing = panelViewOf(CHAT_PHASE, resolved, READY, true, { fixed: 6, undone: 0, watchOn: true });
+    expect(closing).toMatchObject({ kind: "closing", band: { title: RESULT.closingAll, lead: WATCH_ON.nextTime }, nothing: false });
+    const ended = reduce(resolved, { type: "end_reached", at: AT, title: "x", body: null, groups: [], brief: null });
+    expect(panelViewOf(CHAT_PHASE, ended, READY, true, { fixed: 6, undone: 2, watchOn: false })).toMatchObject({ kind: "closing", band: { title: "6 fixed, 2 still open.", lead: END.nextTime }, fixed: 6, open: 2 });
+    expect(panelViewOf(CHAT_PHASE, ended, READY, true, { fixed: 0, undone: 2, watchOn: false }).band.title).toBe("Nothing fixed, 2 still open.");
+    // Nothing fixed and nothing open (only panes ticked, every one routed or left alone): the band reads the controller's nothing line.
+    expect(panelViewOf(CHAT_PHASE, ended, READY, true, { fixed: 0, undone: 0, watchOn: false }).band.title).toBe(END.nothing);
+  });
+
+  it("nothing to fix: the title names the grade with no rows and no primary; no result card at all is the closing view", () => {
+    const nothing = run([openedAction(PLAN, { resultSeed: { ...SEED, card: { ...SEED.card, ruleIds: [] }, recipe: { document: { ...SEED.recipe!.document, run: [], later: [], locked: [] }, ticked: [], tickedLater: [] } } })]);
+    expect(panelViewOf(CHAT_PHASE, nothing, READY, true)).toMatchObject({ kind: "result", nothing: true, primary: null, rows: [], band: { title: RESULT.titleNone.replace("{grade}", GRADE), urgent: null } });
+    expect(panelViewOf(CHAT_PHASE, run([openedAction(PLAN)]), READY, true)).toMatchObject({ kind: "closing", nothing: true });
+  });
+
+  it("sinceLine omits a zero part and the singular forms read as one", () => {
+    expect(sinceLine(null)).toBeNull();
+    expect(sinceLine({ fixed: [], appeared: [], unreadable: [] })).toBeNull();
+    expect(sinceLine({ fixed: ["TL-MAC-002"] as never, appeared: [], unreadable: [] })).toBe("Since last time: 1 fixed.");
+    expect(sinceLine({ fixed: [], appeared: ["TL-MAC-002", "TL-MAC-003"] as never, unreadable: [] })).toBe("Since last time: 2 new.");
+  });
+});
+
+/* Stage 3 (DESIGN-HOME-V2 section 2): the working words, the record, the walk index, the noted rows and the closing rows. */
+describe("the working, done and closing views", () => {
+  const RUN = SEED.recipe!.document.run;
+  const plan = fakeBatchPlan({ items: RUN.map((ruleId, i) => ({ ruleId, lines: [{ text: "x", privilege: i < 2 ? ("admin" as const) : ("user" as const) }], recheck: [], previous: null })) });
+  const batch = (extra: Partial<Extract<ScanState, { kind: "ready" }>["fixing"] & { kind: "batch" }>) => ({ kind: "batch" as const, plan, phase: "running" as const, step: 1, of: 4, item: null, error: null, outcome: null, byRule: {}, ...extra });
+
+  it("batchRows: every row pending before the machine reports; the admin rows work behind the dialog; a running user item marks the earlier ones done; the outcome and the verdict win", () => {
+    expect(batchRows(RUN, null).map((r) => r.word)).toEqual(["pending", "pending", "pending", "pending"]);
+    expect(batchRows(RUN, batch({ phase: "waiting_for_password" })).map((r) => r.word)).toEqual(["working", "working", "pending", "pending"]);
+    expect(batchRows(RUN, batch({ item: 3 })).map((r) => r.word)).toEqual(["done", "done", "done", "working"]);
+    const outcome = { ok: false, error: null, items: [{ ruleId: RUN[0]!, status: "done" as const, error: null, step: null }, { ruleId: RUN[1]!, status: "failed" as const, error: "command_failed" as const, step: null }] };
+    expect(batchRows(RUN, batch({ phase: "rechecking", item: 3, outcome })).map((r) => r.word)).toEqual(["done", "did_not_change", "done", "done"]);
+    expect(batchRows(RUN, batch({ phase: "done", item: 3, outcome, byRule: { [RUN[2]!]: "still_failing" } })).map((r) => r.word)).toEqual(["done", "did_not_change", "did_not_change", "done"]);
+    expect(batchRows(RUN, batch({})).every((r) => r.text.length > 0 && r.note === null)).toBe(true);
+  });
+
+  it("the working view counts the done rows, keeps the noted rows in plan order with their notes, and reads preparing until the machine reports", () => {
+    const s0 = opened();
+    const id = resultId(s0);
+    const working = reduce(s0, { type: "card_started", cardId: id });
+    const order = PLAN.steps.flatMap((s) => (s.kind === "batch" ? s.ruleIds : s.kind === "fix" || s.kind === "show" ? [s.ruleId] : []));
+    const w = panelViewOf(CHAT_PHASE, working, { ...READY, fixing: batch({ item: 3 }) }, true, { fixed: 0, undone: 4, order, watchOn: false });
+    expect(w.kind).toBe("working");
+    if (w.kind !== "working") return;
+    expect(w.rows.map((r) => r.word)).toEqual(["done", "done", "done", "working"]);
+    expect(w.band.right).toMatchObject({ kind: "count", value: 3, of: 4, word: CHECKUP.doneWord });
+    expect(w.band.bar).toEqual({ fraction: 0.75, shimmer: true });
+    expect(w.preparing).toBe(false);
+    expect(w.noted.map((r) => r.ruleId)).toEqual(order.filter((id) => SEED.recipe!.tickedLater.includes(id)));
+    expect(w.noted.map((r) => r.note)).toEqual(["choice", "show", "show", "show"]);
+    expect(panelViewOf(CHAT_PHASE, working, READY, true)).toMatchObject({ kind: "working", preparing: true, band: { right: { value: 0, of: 4 } } });
+    const rows = resultRows(RUN.concat(SEED.recipe!.tickedLater), SEED.recipe!, true);
+    // With no plan order the noted rows keep the list's severity order.
+    expect(notedRows(rows, SEED.recipe!, []).map((r) => r.ruleId)).toEqual(rows.filter((r) => SEED.recipe!.tickedLater.includes(r.ruleId)).map((r) => r.ruleId));
+  });
+
+  it("the record keeps the batch rows first and each settled walk card's rows; the walk index counts the cards settled since the batch, plus the pane a failed row was routed to", () => {
+    const s0 = opened();
+    const id = resultId(s0);
+    const rows = RUN.map((ruleId, i) => ({ ruleId, ok: i !== 1, text: "" }));
+    const resolved = reduce(reduce(s0, { type: "card_started", cardId: id }), { type: "card_result", at: AT, cardId: id, outcome: "fixed", line: "3 of 4 fixed.", rows });
+    const card = resolved.messages.find((m) => m.kind === "card" && m.id === id)!;
+    if (card.kind !== "card") return;
+    expect(recordRowsOf(resolved).map((r) => [r.ruleId, r.word])).toEqual(rows.map((r) => [r.ruleId, r.ok ? "done" : "did_not_change"]));
+    // 003 (the second batch row) has a pane, so its routed show step joins the walk's count.
+    expect(walkIndexOf(resolved, card, card.recipe!)).toEqual({ i: 1, n: 5 });
+    const landed = reduce(resolved, { type: "card_appended", at: AT, seed: { ...seedForStep(stepById(PLAN, "show:TL-MAC-026")), slot: "panel" } });
+    const done = panelViewOf(CHAT_PHASE, landed, READY, true, { fixed: 3, undone: 5, watchOn: false });
+    expect(done).toMatchObject({ kind: "done", index: { i: 1, n: 5 }, band: { title: "Done. 3 things fixed.", lead: BATCH.walkLead.replace("{n}", "5"), right: { kind: "count", value: 1, of: 5, word: CHECKUP.leftWithYou } } });
+    if (done.kind !== "done") return;
+    expect(done.walk?.card.ruleId).toBe("TL-MAC-026");
+    expect(done.record).toHaveLength(4);
+    const settled = reduce(reduce(landed, { type: "card_started", cardId: landed.live! }), { type: "card_result", at: AT, cardId: landed.live!, outcome: "watch_passed", line: "Done.", rows: [] });
+    expect(walkIndexOf(settled, card, card.recipe!)).toEqual({ i: 2, n: 5 });
+    expect(recordRowsOf(settled).at(-1)).toMatchObject({ ruleId: "TL-MAC-026", word: "done" });
+    const snoozed = reduce(reduce(landed, { type: "card_started", cardId: landed.live! }), { type: "card_result", at: AT, cardId: landed.live!, outcome: "snoozed", line: "OK.", rows: [] });
+    expect(recordRowsOf(snoozed).at(-1)).toMatchObject({ ruleId: "TL-MAC-026", word: "still_open" });
+    // A failed walk card stays in the slot, not in the record.
+    const failed = reduce(reduce(landed, { type: "card_started", cardId: landed.live! }), { type: "card_result", at: AT, cardId: landed.live!, outcome: "did_not_change", line: "", rows: [], failure: { error: "command_failed", batch: false } });
+    expect(panelViewOf(CHAT_PHASE, failed, READY, true, { fixed: 3, undone: 5, watchOn: false })).toMatchObject({ kind: "done", walk: { state: "failed" } });
+    expect(recordRowsOf(failed)).toHaveLength(4);
+  });
+
+  it("with only panes ticked the done band's title is the walk's lead; the closing view lists the still-open ids in severity order and none with nothing left", () => {
+    const s0 = opened();
+    const id = resultId(s0);
+    const checked = reduce(s0, { type: "card_result", at: AT, cardId: id, outcome: "checked", line: "", rows: [] });
+    const walking = reduce({ ...checked, walkFilter: ["TL-MAC-026"], walking: true }, { type: "card_appended", at: AT, seed: { ...seedForStep(stepById(PLAN, "show:TL-MAC-026")), slot: "panel" } });
+    expect(panelViewOf(CHAT_PHASE, walking, READY, true, { fixed: 0, undone: 8, watchOn: false })).toMatchObject({ kind: "done", band: { title: BATCH.walkTitle.replace("{n}", "4"), lead: BATCH.walkLead.replace("{n}", "4") }, record: [] });
+    const ended = reduce(checked, { type: "end_reached", at: AT, title: "x", body: null, groups: [], brief: null });
+    const closing = panelViewOf(CHAT_PHASE, ended, READY, true, { fixed: 6, undone: 2, openIds: ["TL-MAC-010", "TL-MAC-001", "TL-MAC-001"], watchOn: true });
+    expect(closing).toMatchObject({ kind: "closing", band: { title: "6 fixed, 2 still open.", lead: WATCH_ON.nextTime }, nothing: false });
+    if (closing.kind !== "closing") return;
+    expect(closing.rows.map((r) => [r.ruleId, r.word])).toEqual([["TL-MAC-001", "still_open"], ["TL-MAC-010", "still_open"]]);
+    expect(panelViewOf(CHAT_PHASE, run([openedAction(PLAN)]), READY, true, { fixed: 0, undone: 0, openIds: ["TL-MAC-001"], watchOn: false })).toMatchObject({ kind: "closing", nothing: true, rows: [] });
+  });
+});
+
+/* DESIGN-SIMPLE section 2: the Full Disk Access line, mirrored off the bridge's permission state. */
+describe("permissionLine", () => {
+  it("null without the step; else ask, watching, reopen and granted with at most one way out", () => {
+    expect(hasPermissionStep(PLAN)).toBe(true);
+    expect(permissionLine(null, "not_granted")).toBeNull();
+    expect(permissionLine({ ...PLAN, steps: PLAN.steps.filter((s) => s.kind !== "permission") }, "not_granted")).toBeNull();
+    expect(permissionLine(PLAN, "not_granted")).toEqual({ kind: "ask", text: PERMISSION.line, wayOut: { label: PERMISSION.button, action: "permission" } });
+    expect(permissionLine(PLAN, "not_determined")).toMatchObject({ kind: "ask" });
+    expect(permissionLine(PLAN, "watching")).toEqual({ kind: "watching", text: `${PERMISSION.opened} ${PERMISSION.where}`, wayOut: null });
+    expect(permissionLine(PLAN, "watching", false)).toEqual({ kind: "watching", text: `${PERMISSION.opened} ${DEV_BUILD_FDA_COPY}`, wayOut: null });
+    expect(permissionLine(PLAN, "reopen_needed")).toEqual({ kind: "reopen", text: `${PERMISSION.nearly} ${PERMISSION.reopenBody}`, wayOut: { label: PERMISSION.reopen, action: "reopen" } });
+    expect(permissionLine(PLAN, "granted")).toEqual({ kind: "granted", text: PERMISSION.granted, wayOut: null });
+    for (const state of ["not_granted", "watching", "reopen_needed", "granted", "prompting"] as const) {
+      const line = permissionLine(PLAN, state);
+      expect(line, state).not.toBeNull();
+      expect(line?.wayOut === null || typeof line?.wayOut.label === "string", state).toBe(true);
+    }
+  });
+});

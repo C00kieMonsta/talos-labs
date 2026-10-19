@@ -5,7 +5,7 @@ import { cleanup, render } from "@testing-library/react";
 import { AppContext } from "../app/context";
 import { fakeAdapters, fakeContextValue } from "../app/testing";
 import { ACTIVITY, CHAT } from "../guided/copy";
-import { guidedFor, planText } from "../guided/plan";
+import { guidedFor } from "../guided/plan";
 import { seedForStep } from "./cards";
 import { walkChecklist } from "./walk";
 import { ChatTranscript, exchangesOf } from "./ChatTranscript";
@@ -19,9 +19,9 @@ import { EMPTY_BRIEF } from "../scan/machine";
 
 afterEach(cleanup);
 
-const HANDLERS: ChatHandlers = { send: vi.fn(), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn(), toggleRecipe: vi.fn() };
+const HANDLERS: ChatHandlers = { send: vi.fn(), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn(), toggleRecipe: vi.fn(), toggleLater: vi.fn(), leaveAloneRow: vi.fn(), unlockToggle: vi.fn(), scrollToRow: vi.fn(), permission: vi.fn(), reopen: vi.fn() };
 
-function mount(state: ChatState, restored = false, extras: Record<string, ActivityEvent[]> = {}, modelLines = false) {
+function mount(state: ChatState, restored = false, extras: Record<string, ActivityEvent[]> = {}, modelLines = false, now = AT + 1000) {
   const value = fakeContextValue({
     adapters: fakeAdapters(),
     license: { status: "none" },
@@ -29,7 +29,7 @@ function mount(state: ChatState, restored = false, extras: Record<string, Activi
     scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF },
   });
   const logRef = createRef<HTMLDivElement>();
-  const tree = createElement(AppContext.Provider, { value }, createElement(ChatTranscript, { messages: state.messages, handlers: HANDLERS, extras, logRef, headlineRef: () => undefined, restored, modelLines }));
+  const tree = createElement(AppContext.Provider, { value }, createElement(ChatTranscript, { messages: state.messages, handlers: HANDLERS, extras, logRef, headlineRef: () => undefined, restored, modelLines, now }));
   return render(tree);
 }
 
@@ -57,25 +57,75 @@ describe("ChatTranscript", () => {
     const state = run([openedAction(PLAN), { type: "person_sent", at: AT, text: "Why does the disk matter?", turnId: "t1" }, { type: "model_ready", at: AT, turnId: "t1", result: REPLY, cards: [], related: [], lockedMeta: null }]);
     const { container } = mount(state);
     const labels = [...container.querySelectorAll("section.chat-exchange")].map((s) => s.getAttribute("aria-label"));
-    expect(labels).toEqual([`${CHAT.exchangeApp}: ${planText(PLAN, false).title}`, `${CHAT.exchangeYou} Why does the disk matter?`]);
+    // The opening has no headline (DESIGN-HOME-V2 section 3), so its exchange is named from its first line.
+    const opening = state.messages[0];
+    const firstLine = opening?.kind === "app" ? (opening.body ?? "").split("\n")[0] : "";
+    expect(labels).toEqual([`${CHAT.exchangeApp}: ${firstLine}`, `${CHAT.exchangeYou} Why does the disk matter?`]);
     expect(container.querySelectorAll(".guided-model")).toHaveLength(1);
     expect(container.querySelectorAll(".chat-badge")).toHaveLength(0);
     expect(container.textContent).not.toContain("Not verified");
     expect(container.querySelector(".chat-person")?.textContent).toBe("Why does the disk matter?");
   });
 
-  it("draws one divider after a gap over ten minutes and none under it", () => {
+  /* CHAT LINES region (DESIGN-HOME-V2 section 3): the day divider, the avatar column and the grouping. */
+  it("draws Today before the opening, a day-and-time divider before a look card, and no ten-minute divider", () => {
     const base = run([openedAction(PLAN)]);
-    const soon = reduce(base, { type: "person_sent", at: AT + 600_000, text: "hi", turnId: "t1" });
-    expect(mount(soon).container.querySelectorAll(".chat-divider")).toHaveLength(0);
-    cleanup();
     const later = reduce(base, { type: "person_sent", at: AT + 600_001, text: "hi", turnId: "t2" });
-    expect(mount(later).container.querySelectorAll(".chat-divider")).toHaveLength(1);
+    const { container } = mount(later);
+    const days = container.querySelectorAll(".chat-day");
+    expect(days).toHaveLength(1);
+    expect(days[0]?.textContent).toBe(CHAT.today);
+    expect(container.querySelector(".chat-divider")).toBeNull();
+    expect(days[0]?.nextElementSibling?.classList.contains("chat-exchange")).toBe(true);
+    cleanup();
+    // The reducer's clock is 2026-10-16T10:00Z (a Friday); the divider reads the weekday and the time when the opening is not today.
+    const old = run([openedAction(PLAN, { at: AT - 7 * 24 * 60 * 60 * 1000 })]);
+    expect(mount(old).container.querySelector(".chat-day")?.textContent).not.toBe(CHAT.today);
+    cleanup();
+    const look = reduce(base, { type: "watch_noticed", at: AT + 1000, item: ACT_ITEM, changedAt: ACT_ITEM.changedAt, rating: "look" });
+    const l = mount(look).container;
+    const lookDays = l.querySelectorAll(".chat-day");
+    expect(lookDays).toHaveLength(2);
+    expect(lookDays[1]?.textContent).toMatch(/, \d\d:\d\d$/);
+    expect(l.querySelector('.chat-app[data-label="watch"] .chat-app-body')?.textContent).toMatch(/^Something to look at\. I saw this at /);
+    expect(l.querySelector(".chat-card[data-kind='watch'] .button-primary")?.textContent).toBe("Show me");
+  });
+
+  it("every turn is a .msg with the avatar column on the app side and the bubble on the person's; a repeated side is grouped with the mark hidden", () => {
+    const state = run([openedAction(PLAN), { type: "person_sent", at: AT, text: "ok", turnId: "t1" }, { type: "stopped", at: AT, turnId: "t1" }, { type: "person_sent", at: AT, text: "and the firewall?", turnId: "t2" }, { type: "model_ready", at: AT, turnId: "t2", result: REPLY, cards: [], related: [], lockedMeta: null }]);
+    const { container } = mount(state);
+    const msgs = [...container.querySelectorAll(".msg")];
+    // With no result seed the opening lands the urgent step's card under its lines, as a grouped app turn.
+    expect(msgs.map((m) => m.className)).toEqual(["msg msg-app", "msg msg-app grouped", "msg msg-person", "msg msg-person grouped", "msg msg-app"]);
+    expect(msgs[0]?.querySelector(".avatar svg")).not.toBeNull();
+    expect(msgs[1]?.querySelector(".avatar svg")).toBeNull();
+    expect(msgs[2]?.querySelector(".avatar")).toBeNull();
+    expect(msgs[2]?.querySelector(".bubble")?.textContent).toBe("ok");
+    expect(msgs[4]?.querySelector(".msg-body.guided-model")).not.toBeNull();
+    // A card lands as its own grouped app turn with an empty avatar, so the text column holds it.
+    const withCard = reduce(state, { type: "card_appended", at: AT, seed: seedForStep(PLAN.steps.find((s) => s.id === "show:TL-MAC-026")!) });
+    cleanup();
+    const c = mount(withCard).container;
+    const last = [...c.querySelectorAll(".msg")].at(-1);
+    expect(last?.className).toBe("msg msg-app grouped");
+    expect(last?.querySelector(".avatar svg")).toBeNull();
+    expect(last?.querySelector(".msg-body .chat-card")).not.toBeNull();
   });
 
   it("exchangesOf starts a new exchange at a person turn, the end message and the watch card only", () => {
     const messages: readonly ChatMessage[] = run([openedAction(PLAN), { type: "end_reached", at: AT, title: "Done.", body: null, groups: [], brief: null }]).messages;
     expect(exchangesOf(messages).map((e) => e.messages.length)).toEqual([2, 1]);
+  });
+
+  it("two headline-less app exchanges carry two names, each the app's name and the turn's first line", () => {
+    const state = run([openedAction(PLAN), { type: "end_reached", at: AT, title: "Done.", body: null, groups: [], brief: null }]);
+    const { container } = mount(state);
+    const labels = [...container.querySelectorAll("section.chat-exchange")].map((s) => s.getAttribute("aria-label"));
+    expect(labels).toHaveLength(2);
+    expect(labels[1]).toBe(`${CHAT.exchangeApp}: Done.`);
+    expect(labels[0]).toMatch(new RegExp(`^${CHAT.exchangeApp}: .`));
+    expect(new Set(labels).size).toBe(2);
+    expect(labels).not.toContain(CHAT.exchangeApp);
   });
 });
 
@@ -88,7 +138,8 @@ describe("ChatTranscript: the agent's app messages", () => {
     const { container } = mount(walking);
     const lead = container.querySelector(".chat-app-lead");
     expect(lead?.textContent).toBe(ACTIVITY.remind.due.replace("{headline}", guidedFor("TL-MAC-002").headline));
-    expect(lead?.nextElementSibling?.classList.contains("chat-headline")).toBe(true);
+    // The opening has no headline (DESIGN-HOME-V2 section 3): its first line follows the lead.
+    expect(lead?.nextElementSibling?.classList.contains("chat-app-body")).toBe(true);
     const of = walkChecklist(steps).of;
     expect(container.querySelector(".chat-walk-progress")?.textContent).toBe(`0 of ${of} done`);
     expect(container.querySelectorAll(".chat-walk > li")).toHaveLength(3);

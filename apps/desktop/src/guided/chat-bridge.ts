@@ -1,16 +1,15 @@
-import type { ChatOutcome, GuidedPlan, GuidedStep, RemindWhen, RuleId } from "@talos/core";
+import type { ChatOutcome, GuidedStep, RemindWhen, RuleId } from "@talos/core";
 import { LATER_ASK_COUNT, acceptRules, planLocked, remindRules, reminderDate } from "@talos/core";
 import { lastReport, rulePasses } from "../scan/machine";
 import type { PermissionCardState } from "../scan/useCapabilityPoll";
 import { createChatStore } from "../chat/store";
-import { start } from "./actions";
 import type { Core } from "./core";
-import { appendSteps, finalPlan, markFixed, openStep, writeMemory } from "./core";
+import { appendSteps, finalPlan, markFixed, start, writeMemory } from "./core";
 import { PERMISSION } from "./copy";
 import { daysAfter } from "./memory";
 import { findingFor, guidedFor, ruleIdsOf } from "./plan";
-import { batchLabel, readBatchOutcome, routeFailed, startBatch } from "./runBatch";
-import { fixLabel, readCheckOutcome, readFixOutcome, startFix } from "./runFix";
+import { readBatchOutcome, routeFailed, startBatch } from "./runBatch";
+import { readCheckOutcome, readFixOutcome, startFix } from "./runFix";
 import { reopenForPermission, startPermission } from "./runPermission";
 import { markWatchPassed, noteWatchExpired, readShowOutcome, startShow } from "./runShow";
 import type { ChatBridge, ChatSettled, ChatSettledState, GuidedPhase } from "./state";
@@ -36,11 +35,11 @@ function routedToShow(core: Core, step: GuidedStep, id: RuleId): boolean {
   return step.kind === "batch" && phase !== null && phase.plan.steps.some((s) => s.kind === "show" && s.ruleId === id);
 }
 
-/** A step the chat need not offer again this check-up: fixed, passing, snoozed, accepted, left alone, routed, granted or snoozed paywall. */
+/** A step the chat need not offer again this check-up: fixed, passing, snoozed, accepted, left alone, routed, granted, or a paywall step once licensed. */
 export function stepDone(core: Core, step: GuidedStep, permission: PermissionCardState): boolean {
   const now = core.now();
   const { memory } = core;
-  if (step.kind === "paywall") return core.deps.gate.licensed || stillSnoozed(memory.paywallSnoozedUntil ?? undefined, now);
+  if (step.kind === "paywall") return core.deps.gate.licensed;
   if (step.kind === "permission") return permission === "granted" || memory.permissionAskedAt[step.permission] !== undefined;
   const report = lastReport(core.scan.scan);
   return ruleIdsOf(step).every(
@@ -117,7 +116,7 @@ function run(core: Core, bump: () => void, openPermission: () => void, step: Gui
       startShow(core, step);
       return;
     case "permission":
-      startPermission(core, openPermission);
+      startPermission(openPermission);
       return;
   }
 }
@@ -202,18 +201,11 @@ function clearIfActive(core: Core, step: GuidedStep): void {
   if (chatPhase(core)?.active?.id === step.id) setActive(core, null);
 }
 
-function snoozePaywall(core: Core): void {
-  if (chatPhase(core) === null) return;
-  writeMemory(core, { paywallSnoozedUntil: daysAfter(core.now(), 14) });
-}
-
 function later(core: Core, step: GuidedStep): readonly RuleId[] {
   if (chatPhase(core) === null) return [];
   const now = core.now();
-  if (step.kind === "paywall") {
-    snoozePaywall(core);
-    return [];
-  }
+  // The lock lives on the result rows (DESIGN-SIMPLE section 7): a paywall step has nothing to put off.
+  if (step.kind === "paywall") return [];
   if (step.kind === "permission") {
     writeMemory(core, { permissionAskedAt: { ...core.memory.permissionAskedAt, [step.permission]: now } });
     clearIfActive(core, step);
@@ -283,77 +275,13 @@ function unlock(core: Core): readonly GuidedStep[] {
   return steps.filter((s) => !have.has(s.id));
 }
 
-/** The plan with the settled steps first, so the walk-through's passed prefix is right. */
-function orderedForWalk(core: Core, plan: GuidedPlan, permission: PermissionCardState): { plan: GuidedPlan; index: number } {
-  const done = plan.steps.filter((s) => stepDone(core, s, permission));
-  const undone = plan.steps.filter((s) => !stepDone(core, s, permission));
-  return { plan: { ...plan, steps: [...done, ...undone] }, index: done.length };
-}
-
-function stepByStep(core: Core, permission: PermissionCardState): void {
-  const phase = chatPhase(core);
-  if (phase === null) return;
-  core.batchFailures = 0;
-  core.watchSeen = false;
-  if (phase.active !== null && inFlight(core, phase.active)) {
-    openInFlight(core, phase, phase.active, permission);
-    return;
-  }
-  const { plan, index } = orderedForWalk(core, phase.plan, permission);
-  openStep(core, plan, index);
-}
-
-/** True while the active card runs on the scan machine: a fix or batch not settled, or a watcher still waiting. */
-function inFlight(core: Core, active: GuidedStep): boolean {
-  const scan = core.scan.scan;
-  if (scan.kind === "rechecking") return true;
-  if (scan.kind !== "ready") return false;
-  if (active.kind === "show") return scan.watching !== null && scan.watching.ruleId === active.ruleId && scan.watching.passedAt === null;
-  return scan.fixing !== null && scan.fixing.phase !== "done" && scan.fixing.phase !== "failed";
-}
-
-/** The walk-through opened at the card still on the scan machine, working or watching, so Core settles it there. */
-function openInFlight(core: Core, phase: ChatPhase, active: GuidedStep, permission: PermissionCardState): void {
-  const rest = phase.plan.steps.filter((s) => s.id !== active.id);
-  const { plan, index } = orderedForWalk(core, { ...phase.plan, steps: rest }, permission);
-  const scan = core.scan.scan;
-  const watching = scan.kind === "ready" ? scan.watching : null;
-  const fixing = scan.kind === "ready" ? scan.fixing : null;
-  const state =
-    active.kind === "show"
-      ? { kind: "watching" as const, since: watching?.startedAt ?? core.now(), stale: false }
-      : { kind: "working" as const, label: fixing === null ? "" : fixing.kind === "batch" ? batchLabel(fixing) : fixLabel(fixing) };
-  core.setPhase({ kind: "step", plan: { ...plan, steps: [...plan.steps.slice(0, index), active, ...plan.steps.slice(index)] }, index, state, notice: null });
-}
-
-function leaveChat(core: Core, permission: PermissionCardState): void {
-  const phase = chatPhase(core);
-  if (phase === null) return;
-  const { active } = phase;
-  if (active !== null && inFlight(core, active)) {
-    openInFlight(core, phase, active, permission);
-    return;
-  }
-  const { plan, index } = orderedForWalk(core, phase.plan, permission);
-  if (index >= plan.steps.length) core.setPhase({ kind: "end", plan: finalPlan(core, plan), fixed: [...core.fixed] });
-  else core.setPhase({ kind: "plan", plan: phase.plan, listOpen: false, same: false });
-}
-
-function toChat(core: Core): void {
-  const { phase } = core;
-  if (phase.kind === "chat") return;
-  if (phase.kind !== "since" && phase.kind !== "plan" && phase.kind !== "step" && phase.kind !== "end") return;
-  if (phase.kind === "step" && (phase.state.kind === "working" || phase.state.kind === "watching")) return;
-  core.setPhase({ kind: "chat", plan: phase.plan, diff: phase.kind === "since" ? phase.diff : null, active: null, walking: false, resumed: false, reminders: [] });
-}
-
 function after<T>(bump: () => void, value: T): T {
   bump();
   return value;
 }
 
 /** The bridge's functions, built once over the core ref; the readonly fields are composed per render by useGuided. */
-export function buildChatBridge(core: Core, bump: () => void, openPermission: () => void, permission: () => PermissionCardState): Omit<ChatBridge, "plan" | "diff" | "resumed" | "active" | "walking" | "fixed" | "leftAlone" | "doneStepIds" | "permission" | "reminders"> {
+export function buildChatBridge(core: Core, bump: () => void, openPermission: () => void, permission: () => PermissionCardState): Omit<ChatBridge, "plan" | "diff" | "active" | "walking" | "fixed" | "leftAlone" | "doneStepIds" | "permission" | "reminders"> {
   const undone = () => (chatPhase(core)?.plan.steps ?? []).filter((s) => !stepDone(core, s, permission()));
   const transcript = createChatStore();
   return {
@@ -382,19 +310,12 @@ export function buildChatBridge(core: Core, bump: () => void, openPermission: ()
     accept: (ruleIds) => after(bump, accept(core, ruleIds)),
     answerNo: (step) => after(bump, answerNo(core, step)),
     leaveAlone: (step) => after(bump, leaveAlone(core, step)),
-    snoozePaywall: () => after(bump, snoozePaywall(core)),
     unlock: () => unlock(core),
     setWalking: (walking) => {
       const phase = chatPhase(core);
       if (phase !== null && phase.walking !== walking) core.setPhase({ ...phase, walking });
     },
-    stepByStep: () => stepByStep(core, permission()),
-    // AI off, Disconnect and a fresh check-up drop the transcript (DESIGN-CHAT section 2); Step by step and the router detours keep it.
-    leaveChat: () => {
-      transcript.clear();
-      leaveChat(core, permission());
-    },
-    toChat: () => toChat(core),
+    // A fresh check-up drops the transcript (DESIGN-CHAT section 2); the router detours keep it.
     rescan: () => {
       transcript.clear();
       start(core);

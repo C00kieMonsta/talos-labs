@@ -28,6 +28,19 @@ export interface ChatHandlers {
   save(cardId: string): void;
   /** A checkbox on the recipe card (DESIGN-ITERATION-5 section 8): the row's tick flips; nothing runs. */
   toggleRecipe(cardId: string, ruleId: RuleId): void;
+  /* CHECKUP region (DESIGN-SIMPLE section 3, re-targeted on the panel): the result card's rows. */
+  /** A checkbox on a later row of the result card: the row's tick flips; nothing runs. */
+  toggleLater(cardId: string, ruleId: RuleId): void;
+  /** "Leave it alone" on an unticked row: the accept card lands in the panel; nothing runs. */
+  leaveAloneRow(cardId: string, ruleId: RuleId): void;
+  /** "Unlock" under the locked rows: the licence field opens or closes in place. */
+  unlockToggle(cardId: string): void;
+  /** "Show me in the list" on a chat card: the panel scrolls the row into view and flashes it; a no-op in the controller, Home wires it. */
+  scrollToRow(ruleId: RuleId): void;
+  /** "Show me where" on the panel's permission line: the continue note, then the Full Disk Access pane. */
+  permission(): void;
+  /** "Quit and reopen" on the permission line: the continue note, then the restart. */
+  reopen(): void;
 }
 
 /** Rows the chat adds beside the fix rows: the watcher and the watch check, keyed by card id. */

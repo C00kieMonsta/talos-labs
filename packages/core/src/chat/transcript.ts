@@ -16,7 +16,9 @@ export type ChatCardKind =
   | "change_ai"
   | "watch"
   | "question"
-  | "write_up";
+  | "write_up"
+  /** The check-up panel's result card (DESIGN-SIMPLE section 3): the opening lands it, no intent maps to it. */
+  | "result";
 
 export interface ChatCard {
   readonly kind: ChatCardKind;
