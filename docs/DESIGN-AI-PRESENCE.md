@@ -204,6 +204,8 @@ The first draft put the plan reading under the grade line on the score card. Dro
 
 **State machine.** The AI card keeps its v0.2 states; "Suggest an order" is its `idle`.
 
+**As built (2026-10-19), expert half.** `SuggestedOrderBody` (`Overview.tsx`) draws the reason from `priority.reasons` under every ranked row: Start with, Then, and a row in points order if a reason names it. A row with no reason draws no line. The Start with group (at most three, after the left-alone filter) and the filtering are unchanged. The Findings aside uses the same body, so its rows carry the reasons too; the rank badges in `FindingCard.tsx` needed no change. `survivingPriority` in `useScan.ts` belongs to the other session and is not in this pass, so the order is still dropped on every recheck. Under the new home the Overview is reached through the panel's Details link, and the order card stays behind its button.
+
 ### Moment 6. The Explain disclosure shows what it already receives
 
 **Where.** `apps/desktop/src/guided/ExplainPanel.tsx` (guided), `apps/desktop/src/screens/FindingDetail.tsx` (expert), `BatchStep.tsx`.
@@ -225,6 +227,8 @@ On the expert finding screen, when `byRule[ruleId]` is already cached (the rule 
 **Fallback.** The panel body as built; the finding screen's authored "Why it matters".
 
 **State machine.** Unchanged (the v0.3 panel and the v0.2 card).
+
+**As built (2026-10-19), expert half.** `FindingAiCard` (`FindingDetail.tsx`) reads `byRule[ruleId]` through `explainCache`, whatever the slot's kind. With the text cached, the card's `available_idle` becomes `ready`: the text, no "Explain this for me". Without it the button stays, and no call starts on mount. Before this pass the card did this only while the slot was settled (`ready` or `failed`); while any other explanation was written or queued it showed the button and no text. The availability states (probing, the Apple and provider lines) still come first, as the v0.2 card has them, so a cached text is not shown under "model not ready" or a limit. Under the new home the cache is filled by the Explain panel on the chat's cards, and the finding is reached from the Overview's rows after Details, or from a chat card. The guided half (`whatCouldHappen` in `ExplainPanel.tsx`, the batch's others) belongs to the other session.
 
 ### Moment 7. About you, partly out of Developer mode
 
@@ -436,7 +440,7 @@ Patterns: https://support.apple.com/guide/mac-help/mchlb2dbea8f (Mail summaries)
 
 ## 11. As built (2026-10-18)
 
-Moments 1 to 4 are built on the tree of 98982bf plus the uncommitted work of the other sessions. Moments 5 (the order that survives a recheck, the reasons on every row), 6 (the second explanation paragraph, the batch's others), 7 (About you, the Developer counter) and 8 (the watch window's line) are not in this build. The Ask briefing of moment 4 is absorbed by the chat: the plan reading is the model block under the opening message, keyed `turnId: "brief"`, and the end reading the block under the end message, `turnId: "end"`.
+Moments 1 to 4 are built on the tree of 98982bf plus the uncommitted work of the other sessions. Moments 5 and 6 are built on 2026-10-19 in their expert half (the reasons on every ranked row; the Finding detail opening ready when the rule is already explained), with the guided half (the order surviving a recheck in `scan/useScan.ts`, `whatCouldHappen` in the Explain panel) in the chat side's pass; moment 7's About you moved into Settings > Your AI with the simplification and its Developer counter was retired; moment 8's line is the judge's sentence in the menu bar window (DESIGN-SIMPLE P4). The Ask briefing of moment 4 is absorbed by the chat: the plan reading is the model block under the opening message, keyed `turnId: "brief"`, and the end reading the block under the end message, `turnId: "end"`.
 
 **Where the code is.** Core: `CheckupInput`, `Checkup`, `CHECKUP_LIMITS` (`ports/explainer-port.ts`), `CHECKUP_JSON_SCHEMA` (`explainer/schemas.ts`), `validateCheckup` (`explainer/validate.ts`), `containsDayNumbers` and `containsReassurance` (`explainer/prose.ts`), `checkupTurns`, `CHECKUP_INSTRUCTIONS_BLOCK` and `buildCheckupInstructions` (`explainer/remote.ts`), `CHECKUP_SENTENCES` (`explainer/system-prompt.ts`), the on-device prompt and `ON_DEVICE_CHECKUP_SENTENCE` (`explainer/on-device-prompt.ts`), `GUIDED_BANNED_WORDS` (`guided/words.ts`); Rust: `Task::Checkup` and `schemas::CHECKUP`. Desktop: `BriefState` with the slots `plan`, `end` and `daily` and the four actions `brief_started`, `brief_ready`, `brief_failed`, `brief_cleared` in `scan/machine.ts`; the one primitive `brief(moment, input, key)` with `loadBriefs`, `withPersonRequest` and `clearBriefs` in `scan/useScan.ts`; `useBrief(moment)` in `scan/useBrief.ts`; the request in `guided/landing.ts` (`stepRuleIdsOf`, `planKeyFor`); the daily call in `daily/useDailyBrief.ts`, mounted once in `App.tsx`; the port `adapters/brief-store.ts` with `FileBriefStore` and `DemoBriefStore`; the block `components/GuidedModelBlock.tsx` and the captured line `guided/StepLine.tsx`; the slots in `StepFrame` (`model`, after the link and before the disclosure), `PlanScreen`, `FixStep`, `BatchStep`, `ShowStep` (idle only), `EndScreen`, `ChatCard`, `WeekScreen` and `Overview`.
 

@@ -297,6 +297,37 @@ describe("Overview", () => {
     expect(screen.queryByText(/Not verified/)).toBeNull();
   });
 
+  it("draws the model's reason under every ranked row, keeps the Start with rows as they were, and draws none for a row without a reason", () => {
+    const failing = evaluate(DEV_MACHINE, MACOS_CATALOG, { now: NOW, os: "macos" }).findings.filter((f) => f.status === "fail").map((f) => f.ruleId);
+    const third = failing.find((id) => id !== "TL-MAC-001" && id !== "TL-MAC-002") as RuleId;
+    expect(third).toBeTruthy();
+    const priority = {
+      order: ["TL-MAC-002", "TL-MAC-001", third] as RuleId[],
+      reasons: [
+        { ruleId: "TL-MAC-002" as RuleId, reason: "Quick and worth it." },
+        { ruleId: "TL-MAC-001" as RuleId, reason: "A lost Mac opens everything." },
+      ],
+      startWith: ["TL-MAC-002"] as RuleId[],
+    };
+    const value = readyContext({ state: DEV_MACHINE, license: VALID, explain: { kind: "ready", byRule: {}, order: priority.order, priority } });
+    render(createElement(AppContext.Provider, { value }, createElement(Overview)));
+    const body = document.querySelector(".suggested-order") as HTMLElement;
+    const row = (id: RuleId) => body.querySelector(`.suggested-row[data-rule-id="${id}"]`) as HTMLElement;
+    const lists = body.querySelectorAll("ol");
+    // Start with: the one rule the model named, ranked 1, its reason under it.
+    expect(body.querySelector(".label-overline")?.textContent).toBe("Start with");
+    expect(Array.from(lists[0]?.querySelectorAll(".suggested-row") ?? []).map((r) => r.getAttribute("data-rule-id"))).toEqual(["TL-MAC-002"]);
+    expect(row("TL-MAC-002").querySelector(".finding-mark")?.textContent).toBe("1");
+    expect(row("TL-MAC-002").querySelector(".finding-row-meta")?.textContent).toBe("Quick and worth it.");
+    // Then: the reason is drawn under this row too.
+    expect(row("TL-MAC-001").closest("ol")).toBe(lists[1]);
+    expect(row("TL-MAC-001").querySelector(".finding-mark")?.textContent).toBe("2");
+    expect(row("TL-MAC-001").querySelector(".finding-row-meta")?.textContent).toBe("A lost Mac opens everything.");
+    // A row the model gave no reason for draws no line, and nor does any row in points order.
+    expect(row(third).querySelector(".finding-row-meta")).toBeNull();
+    expect(body.querySelectorAll(".finding-row-meta").length).toBe(2);
+  });
+
   it("shows the honest unavailable state for every user, and the Overview AI card is available_idle for an unlicensed user with the AI connected", () => {
     render(createElement(AppContext.Provider, { value: readyContext({ state: DEV_MACHINE, license: NONE, ai: "device_not_eligible" }) }, createElement(Overview)));
     expect(screen.getByText(AI_UNAVAILABLE_COPY.device_not_eligible)).toBeTruthy();
@@ -646,6 +677,49 @@ describe("FindingDetail", () => {
     const ready: ExplainState = { kind: "ready", byRule: { "TL-MAC-001": explanation }, order: null, priority: null };
     renderDetail(readyContext({ state: DEV_MACHINE, license: VALID, explain: ready }), "TL-MAC-001");
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it("opens the AI card ready with a cached explanation and no button, settled or while another rule is written, and asks nothing on mount", () => {
+    const explanation: Explanation = { ruleId: "TL-MAC-001", whyItMattersForYou: "Why for you.", whatCouldHappen: "What could happen.", urgency: "today" };
+    const cache = { byRule: { "TL-MAC-001": explanation }, order: null, priority: null };
+    const states: ExplainState[] = [
+      { kind: "ready", ...cache },
+      { kind: "running", target: "TL-MAC-002", partial: { whyItMattersForYou: "The firewall" }, from: cache },
+    ];
+    for (const explain of states) {
+      const value = readyContext({ state: DEV_MACHINE, license: VALID, explain });
+      renderDetail(value, "TL-MAC-001");
+      expect(document.querySelector(".ai-card")?.getAttribute("data-ai-state")).toBe("ready");
+      expect(screen.getByText("Why for you.")).toBeTruthy();
+      expect(screen.getByText("What could happen.")).toBeTruthy();
+      expect(screen.queryByText("The firewall")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Explain this for me" })).toBeNull();
+      expect(value.scan.explain).not.toHaveBeenCalled();
+      expect(value.scan.prioritise).not.toHaveBeenCalled();
+      cleanup();
+    }
+    // The availability states still come before the cache.
+    renderDetail(readyContext({ state: DEV_MACHINE, license: VALID, ai: "model_not_ready", explain: { kind: "ready", ...cache } }), "TL-MAC-001");
+    expect(document.querySelector(".ai-card")?.getAttribute("data-ai-state")).toBe("model_not_ready");
+  });
+
+  it("keeps Explain this for me when the cache holds nothing for this rule, and asks nothing until it is pressed", () => {
+    const other: Explanation = { ruleId: "TL-MAC-002", whyItMattersForYou: "The firewall reason.", whatCouldHappen: "What.", urgency: "this_week" };
+    const states: ExplainState[] = [
+      { kind: "off" },
+      { kind: "ready", byRule: { "TL-MAC-002": other }, order: null, priority: null },
+      { kind: "running", target: "TL-MAC-002", partial: null, from: { byRule: {}, order: null, priority: null } },
+    ];
+    for (const explain of states) {
+      const value = readyContext({ state: DEV_MACHINE, license: VALID, explain });
+      renderDetail(value, "TL-MAC-001");
+      expect(document.querySelector(".ai-card")?.getAttribute("data-ai-state")).toBe("available_idle");
+      expect(screen.queryByText("The firewall reason.")).toBeNull();
+      expect(value.scan.explain).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Explain this for me" }));
+      expect(value.scan.explain).toHaveBeenCalledWith("TL-MAC-001");
+      cleanup();
+    }
   });
 
   it("marks an explainer failure as an alert with Try again", () => {

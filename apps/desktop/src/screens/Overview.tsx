@@ -103,8 +103,8 @@ export function SuggestedOrderBody({ report, priority, accepted, onOpen }: { rep
   const then = priority.order.filter((id) => !startWith.includes(id) && !left.has(id));
   const seen = new Set<string>([...startWith, ...then]);
   const omitted = report.findings.filter((f) => f.status !== "unknown" && !seen.has(f.ruleId) && !left.has(f.ruleId)).map((f) => f.ruleId);
-  // Each entry is one row: the rank in the mark, the headline, the model's reason under it, a chevron.
-  const item = (id: RuleId, position: number, withReason: boolean) => (
+  // Each entry is one row: the rank in the mark, the headline, the model's reason under it when it gave one, a chevron.
+  const item = (id: RuleId, position: number) => (
     <li key={id}>
       <button type="button" className="finding-row suggested-row" data-rule-id={id} onClick={() => onOpen(id)}>
         <span className="finding-mark" aria-hidden="true">
@@ -112,7 +112,7 @@ export function SuggestedOrderBody({ report, priority, accepted, onOpen }: { rep
         </span>
         <span className="finding-row-content">
           <span className="finding-row-title">{headline(id)}</span>
-          {withReason && reason(id) !== null && <span className="finding-row-meta">{reason(id)}</span>}
+          {reason(id) !== null && <span className="finding-row-meta">{reason(id)}</span>}
         </span>
         <Icon icon={ICONS.chevronRight} className="finding-card-chevron" />
       </button>
@@ -123,20 +123,20 @@ export function SuggestedOrderBody({ report, priority, accepted, onOpen }: { rep
       {startWith.length > 0 && (
         <>
           <p className="label-overline">Start with</p>
-          <ol>{startWith.map((id, index) => item(id, index + 1, true))}</ol>
+          <ol>{startWith.map((id, index) => item(id, index + 1))}</ol>
         </>
       )}
       {then.length > 0 && (
         <>
           <p className="label-overline">Then</p>
-          <ol start={startWith.length + 1}>{then.map((id, index) => item(id, startWith.length + index + 1, false))}</ol>
+          <ol start={startWith.length + 1}>{then.map((id, index) => item(id, startWith.length + index + 1))}</ol>
         </>
       )}
       {omitted.length > 0 && (
         <>
           <p className="label-overline">Then, in points order</p>
           <ol start={startWith.length + then.length + 1}>
-            {omitted.map((id, index) => item(id, startWith.length + then.length + index + 1, false))}
+            {omitted.map((id, index) => item(id, startWith.length + then.length + index + 1))}
           </ol>
         </>
       )}

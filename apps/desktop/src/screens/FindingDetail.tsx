@@ -3,6 +3,7 @@ import type { RefObject } from "react";
 import type { Evidence, Explanation, Finding, Rule, RuleId, RuleStatus, SettingsPane } from "@talos/core";
 import { isAccepted } from "@talos/core";
 import { AiCard, useAiCardFlow } from "../components/AiCard";
+import type { AiCardState } from "../components/AiCard";
 import { EvidenceTable } from "../components/EvidenceTable";
 import { FixCard } from "../components/FixCard";
 import { FixFlow } from "../components/FixSheet";
@@ -26,7 +27,7 @@ import {
 } from "../app/labels";
 import { hiddenBySocketTable } from "../app/network-checks";
 import { ACCEPT } from "../guided/copy";
-import { lastReport } from "../scan/machine";
+import { explainCache, lastReport } from "../scan/machine";
 
 const STATUS_LABELS: Readonly<Record<RuleStatus, string>> = {
   fail: "Needs fixing",
@@ -379,12 +380,12 @@ function FindingAiCard({ ruleId }: { ruleId: RuleId }) {
   const { explain } = flow;
   const heading = useRef<HTMLDivElement>(null);
   const streaming = explain.kind === "running" && explain.target === ruleId;
-  const explanation: Partial<Explanation> | null = streaming
-    ? explain.partial
-    : explain.kind === "ready" || explain.kind === "failed"
-      ? (explain.byRule[ruleId] ?? null)
-      : null;
+  // The cache is read whatever the slot's kind, so an explanation from the check-up stays while another one runs.
+  const cached = explainCache(explain).byRule[ruleId] ?? null;
+  const explanation: Partial<Explanation> | null = streaming ? explain.partial : cached;
   const ready = !streaming && explanation !== null;
+  // A cached explanation opens the card ready in place of the button; the availability states still come first.
+  const state: AiCardState = ready && flow.state.kind === "available_idle" ? { kind: "ready" } : flow.state;
   const wasStreaming = useRef(false);
   // When the explanation the user asked for lands, read it next.
   useEffect(() => {
@@ -393,7 +394,7 @@ function FindingAiCard({ ruleId }: { ruleId: RuleId }) {
   }, [streaming, ready]);
   return (
     <div ref={heading} tabIndex={-1} className="ai-card-host">
-      <AiCard kind="finding" state={flow.state} provider={flow.provider} {...flow.handlers}>
+      <AiCard kind="finding" state={state} provider={flow.provider} {...flow.handlers}>
         {explanation !== null && <ExplanationFields explanation={explanation} streaming={streaming} />}
       </AiCard>
     </div>
