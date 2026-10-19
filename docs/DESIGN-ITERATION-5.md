@@ -136,8 +136,9 @@ Section 8's desktop list: the chip seeds the recipe card with every row ticked a
 
 - One tap, one dialog (the recipe): 002, 003, 007, 008, 009, 011, 013, 015, 016, 019, 020, 021, 030, 033, and the new 032 and 034. Sixteen.
 - One tap each, after the recipe: 022 (a share from the evidence), 029 (a passphrase the person types).
-- Show me where (a pane opens, the app watches): 001, 004, 006, 010, 012, 014, 018, 023, 025, 026, 027.
-- Nobody can do from an app: 005 (Recovery), 017, 024, 028, 031, 035, 036. These stay "Things I left alone" and "For a technical person" on the end screen, each row opening the detail with its code block.
+- One tap each, from the finding's own page only (expert, phase 2 below): 024 (an orphan start-up item, moved aside) and 025 (a login item, removed when its name binds; otherwise the Login Items pane).
+- Show me where (a pane opens, the app watches): 001, 004, 006, 010, 012, 014, 018, 023, 026, 027.
+- Nobody can do from an app: 005 (Recovery), 017, 028, 031, 035, 036. These stay "Things I left alone" and "For a technical person" on the end screen, each row opening the detail with its code block.
 
 ### Contracts
 

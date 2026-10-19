@@ -1,6 +1,6 @@
 # Windows and Linux support
 
-Status: design, 2026-10-19, TASKS row 45. Nothing in this document is built. The owner asked for Windows and Linux support. This document plans it in four phases, and each phase ships something true on its own: the read-only check-up, in-app fixes behind the OS's own elevation, the background watch, and signed packages. Targets: Windows 11 version 24H2 and later, Home and Pro. Ubuntu 24.04 LTS Desktop (GNOME 46) first. Fedora Workstation (the current release, GNOME) second.
+Status: design, 2026-10-19, TASKS row 45. Nothing in this document is built. The owner's answers of 2026-10-19 (section 9): Windows starts after V1 ships for macOS, and Linux is not for now. The owner asked for Windows and Linux support. This document plans it in four phases, and each phase ships something true on its own: the read-only check-up, in-app fixes behind the OS's own elevation, the background watch, and signed packages. Targets: Windows 11 version 24H2 and later, Home and Pro. Ubuntu 24.04 LTS Desktop (GNOME 46) first. Fedora Workstation (the current release, GNOME) second.
 
 `docs/SECURITY-MODEL.md` keeps its four boundaries on every OS. Code collects and judges. The model gets ids and enums only. Nothing runs that is not a compiled-in catalogue row. Every change waits for the person's tap and the OS's own elevation prompt. No shell. Collectors are read-only and never run as administrator or root. Section 6 lists what changes in each boundary per OS and what stays word for word.
 
@@ -705,6 +705,12 @@ File ownership. The macOS collectors (`collect/macos/**`), the macOS rules (`pac
 ## 9. Open questions for the owner
 
 Only what cannot be defaulted.
+
+Answered by the owner on 2026-10-19:
+
+- When: the Windows work starts after V1 ships for macOS. Nothing in this plan runs before that.
+- Question 1: Linux is not for now. The plan keeps the Linux sections as reference, and the build order drops P4, P5 and the Linux parts of P10 to P17. P1 still gates the macOS crates by `cfg`, since the Windows build needs the same gates. Without Linux the estimate in section 10 falls from 66.5 to about 46 days, and phase 1 from 33 to about 22.5.
+- Questions 2 and 5 lapse with Linux. Questions 3, 4 and 6 stay open for when the Windows work starts.
 
 1. **Does Linux ship at all?** No Linux distribution has built-in malware protection, so the Linux check-up can never say anything about it, and the Linux audience overlaps with people who audit their own machines. Default: yes, as planned, with decision 16's line. The alternative is Windows only.
 2. **Which distributions?** Default: Ubuntu 24.04 LTS, then Fedora Workstation; Ubuntu 26.04 LTS as soon as its pass is done. Linux Mint (Ubuntu underneath, but the Cinnamon desktop, so other panes and screen lock keys), Debian and Pop!_OS are out unless you name them.
