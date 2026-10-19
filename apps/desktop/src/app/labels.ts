@@ -315,16 +315,7 @@ export const PROVIDER_PLANS: Readonly<Record<ConnectProvider, string>> = {
   claude_plan: "Pro or Max",
 };
 
-/** Read only by the fishy experts' Details line; no model block carries a badge since 2026-10-18. */
-export const AI_BADGES: Readonly<Record<ExplainerProvider, string>> = {
-  apple: "Written on this Mac by Apple Intelligence. Not verified.",
-  chatgpt: "Written by ChatGPT. Not verified.",
-  claude_plan: "Written by Claude. Not verified.",
-  claude: "Written by Claude. Not verified.",
-  ollama: "Written by a local model. Not verified.",
-};
-
-/** The model's own name, for the hidden span in a model block and the watch line (DESIGN-ITERATION-5 section 6); never the route's name. */
+/** The model's own name, for the hidden span in a model block, the watch line and the fishy Details line (DESIGN-ITERATION-5 section 6); never the route's name. */
 export const MODEL_MARK_NAMES: Readonly<Record<ExplainerProvider, string>> = {
   apple: "Apple Intelligence",
   chatgpt: "ChatGPT",

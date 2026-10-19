@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WatchJudge, WatchOpenScreen, WatchPort, WatchState } from "@talos/core";
 import { ICONS, SEVERITY_ICONS } from "../app/icons";
-import { formatTime } from "../app/labels";
+import { formatTime, MODEL_MARK_NAMES } from "../app/labels";
 import { Icon } from "../components/Icon";
 import { FISHY, WATCH } from "../guided/copy";
 import { WATCH_WINDOW } from "./copy";
@@ -74,8 +74,8 @@ function Checking() {
 
 /**
  * The one line (docs/DESIGN-SIMPLE.md section 6): "Checking now" during a check; the judge's sentence when it rated the
- * shown rating, with no badge; else checked-ago on calm and paused, the top item's headline on look and act, the
- * empty-look count line otherwise.
+ * shown rating, with no badge and the model's name in a visually hidden span (DESIGN-ITERATION-5 section 6); else
+ * checked-ago on calm and paused, the top item's headline on look and act, the empty-look count line otherwise.
  */
 function Line({ state, now }: { readonly state: WatchState; readonly now: Date }) {
   if (state.checking) {
@@ -86,7 +86,14 @@ function Line({ state, now }: { readonly state: WatchState; readonly now: Date }
     );
   }
   const judge = currentJudge(state);
-  if (judge !== null) return <p className="guided-model-line watch-model-line">{judge.reason}</p>;
+  if (judge !== null) {
+    return (
+      <p className="guided-model-line watch-model-line">
+        {judge.reason}
+        <span className="visually-hidden"> {MODEL_MARK_NAMES[judge.provider]}</span>
+      </p>
+    );
+  }
   if (state.pausedUntil !== null || state.rating === "calm") {
     return (
       <p className="watch-meta">
@@ -123,6 +130,7 @@ export function WatchWindow({ port, now = () => new Date() }: { readonly port: W
   nowRef.current = now;
   const mainRef = useRef<HTMLElement>(null);
   const [clock, setClock] = useState(now);
+  const [keyboard, setKeyboard] = useState(false);
 
   useEffect(() => {
     const id = window.setInterval(() => setClock(nowRef.current()), CLOCK_MS);
@@ -153,6 +161,18 @@ export function WatchWindow({ port, now = () => new Date() }: { readonly port: W
     return () => window.removeEventListener("focus", focusFirst);
   }, [focusFirst]);
 
+  // Each open starts without a focus ring; the first key press brings it back.
+  useEffect(() => {
+    const onKey = () => setKeyboard(true);
+    const onOpen = () => setKeyboard(false);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("focus", onOpen);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("focus", onOpen);
+    };
+  }, []);
+
   // The tray item exists only while the watch is active; an unlicensed state has nothing to show.
   if (state !== null && !state.licensed) return null;
 
@@ -160,7 +180,9 @@ export function WatchWindow({ port, now = () => new Date() }: { readonly port: W
   const primary = state === null ? null : primaryFor(state, port);
 
   return (
-    <main className="watch" aria-busy={state === null ? true : undefined} ref={mainRef}>
+    <main className="watch" aria-busy={state === null ? true : undefined} data-keyboard={keyboard ? "" : undefined} ref={mainRef}>
+      {/* Hidden and out of flow, so it adds no row and no height. */}
+      <h1 className="visually-hidden">{WATCH_WINDOW.heading}</h1>
       {firstRun && <p className="watch-first-run-text">{WATCH.firstRun}</p>}
       {state !== null && !firstRun && <StatusLine state={state} />}
       {state !== null && !firstRun && <Line state={state} now={clock} />}

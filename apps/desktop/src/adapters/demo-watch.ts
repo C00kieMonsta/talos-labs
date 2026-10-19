@@ -416,9 +416,13 @@ export class DemoWatch implements WatchPort {
 
   async setEnabled(enabled: boolean): Promise<void> {
     recordDemoCall({ kind: "watch_set_enabled", arg: enabled });
-    // Rust removes the login item with the watch, with no autostart_disable call of its own.
-    if (!enabled) this.autostart = false;
     this.set({ enabled });
+    this.syncLoginItem();
+  }
+
+  /** Rust's watch::sync_login_item: the login item follows switched on and licensed, with no autostart call recorded. */
+  private syncLoginItem(): void {
+    this.autostart = this.state.enabled && this.state.licensed;
   }
 
   async setInterval(minutes: WatchInterval): Promise<void> {
@@ -442,9 +446,11 @@ export class DemoWatch implements WatchPort {
     this.profile = { role: profile.role, technical: profile.technical, handlesClientData: profile.handlesClientData, laptopLeavesHome: profile.laptopLeavesHome };
     if (licensed) {
       this.state = { ...this.state, licensed: true };
+      this.syncLoginItem();
       return;
     }
     this.set({ licensed: false, rating: "calm", items: [], gated: [], unavailable: [], judge: null });
+    this.syncLoginItem();
   }
 
   async acknowledge(signalId: SignalId): Promise<void> {

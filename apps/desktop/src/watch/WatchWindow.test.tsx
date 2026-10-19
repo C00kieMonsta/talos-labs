@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { WatchItem, WatchJudge, WatchState } from "@talos/core";
-import { formatTime } from "../app/labels";
+import type { WatchItem, WatchJudge, WatchModelProvider, WatchState } from "@talos/core";
+import { formatTime, MODEL_MARK_NAMES } from "../app/labels";
 import { FISHY, WATCH } from "../guided/copy";
 import { WATCH_WINDOW } from "./copy";
 import { watchWindowRows } from "./height";
@@ -123,10 +123,17 @@ function text(selector: string): string | null {
   return document.querySelector(selector)?.textContent ?? null;
 }
 
-/** The DOM order of the window's rows, by class, for the row-order assertions. */
+/** The DOM order of the window's rows, by class, for the row-order assertions; the hidden h1 is no row. */
 function rows(): string[] {
   const main = document.querySelector("main.watch");
-  return Array.from(main?.children ?? []).map((el) => el.className.split(" ")[0] ?? "");
+  return Array.from(main?.children ?? [])
+    .filter((el) => !el.classList.contains("visually-hidden"))
+    .map((el) => el.className.split(" ")[0] ?? "");
+}
+
+/** The judge's line as a screen reader reads it: the sentence, then the model's name from the hidden span. */
+function marked(reason: string, provider: WatchModelProvider = "chatgpt"): string {
+  return `${reason} ${MODEL_MARK_NAMES[provider]}`;
 }
 
 /** What every state must hold: at most one primary, no field, no badge, no title, one footer link, and as many rows as height.ts sizes. */
@@ -171,9 +178,12 @@ describe("WatchWindow, calm", () => {
     await renderWindow({ ...CALM, judge: judge("calm") });
     const line = document.querySelector(".guided-model-line.watch-model-line");
     expect(line?.tagName).toBe("P");
-    expect(line?.textContent).toBe(judge("calm").reason);
+    expect(line?.textContent).toBe(marked(judge("calm").reason));
     expect(line?.querySelector(".guided-model-badge")).toBeNull();
-    expect(line?.querySelector("button, a, input, span")).toBeNull();
+    expect(line?.querySelector("button, a, input")).toBeNull();
+    // One child: the hidden span with the model's name, as the chat's model blocks carry it.
+    expect(Array.from(line?.children ?? []).map((el) => el.outerHTML)).toEqual(['<span class="visually-hidden"> ChatGPT</span>']);
+    expect(document.body.textContent).not.toMatch(/Not verified|Written by/);
     expect(document.querySelector(".watch-meta")).toBeNull();
     expect(rows()).toEqual(["watch-status", "guided-model-line", "button", "watch-footer"]);
     assertFourRows({ ...CALM, judge: judge("calm") });
@@ -239,7 +249,7 @@ describe("WatchWindow, look", () => {
 
   it("the judge's sentence replaces the headline when it rated look; a calm judge is not drawn", async () => {
     await renderWindow({ ...LOOK, judge: judge("keep_an_eye", { reason: "Two start-up changes in a day is more than this Mac usually sees." }) });
-    expect(text(".guided-model-line")).toBe("Two start-up changes in a day is more than this Mac usually sees.");
+    expect(text(".guided-model-line")).toBe(marked("Two start-up changes in a day is more than this Mac usually sees."));
     expect(document.querySelector(".watch-headline")).toBeNull();
     expect(rows()).toEqual(["watch-status", "guided-model-line", "button", "watch-footer"]);
     cleanup();
@@ -278,7 +288,7 @@ describe("WatchWindow, look", () => {
     expect(changes.openMain).toHaveBeenCalledWith("week");
     cleanup();
     await renderWindow({ ...LOOK_EMPTY, judge: judge("keep_an_eye") });
-    expect(text(".guided-model-line")).toBe(judge("keep_an_eye").reason);
+    expect(text(".guided-model-line")).toBe(marked(judge("keep_an_eye").reason));
     expect(document.querySelector(".watch-look-empty")).toBeNull();
   });
 });
@@ -301,7 +311,7 @@ describe("WatchWindow, act now", () => {
   it("the judge's sentence is the line for an act_now judge only", async () => {
     await renderWindow({ ...ACT, judge: judge("act_now", { reason: "A new start-up program and a new open port appeared within the same hour." }) });
     expect(rows()).toEqual(["watch-status", "guided-model-line", "button", "watch-footer"]);
-    expect(text(".guided-model-line")).toBe("A new start-up program and a new open port appeared within the same hour.");
+    expect(text(".guided-model-line")).toBe(marked("A new start-up program and a new open port appeared within the same hour."));
     cleanup();
     await renderWindow({ ...ACT, judge: judge("keep_an_eye") });
     expect(document.querySelector(".guided-model-line")).toBeNull();
@@ -318,7 +328,7 @@ describe("WatchWindow, act now", () => {
   it("act with no item draws the count line and Show me, so one button always holds", async () => {
     const state = { ...CALM, rating: "act_now" as const, recentCount: 2, judge: judge("act_now") };
     const fake = await renderWindow(state);
-    expect(text(".guided-model-line")).toBe(judge("act_now").reason);
+    expect(text(".guided-model-line")).toBe(marked(judge("act_now").reason));
     expect(primaries()).toEqual([WATCH.showMe]);
     fireEvent.click(screen.getByRole("button", { name: WATCH.showMe }));
     expect(fake.openMain).toHaveBeenCalledWith("week");
@@ -496,6 +506,42 @@ describe("WatchWindow, the buttons and focus", () => {
       assertFourRows(state);
       cleanup();
     }
+  });
+
+  it("names the window with one visually hidden h1, Talos Labs, in every state and while busy, and it is no row", async () => {
+    const states = [CALM, LOOK, ACT, FIRST_RUN, PAUSED, LOOK_EMPTY, { ...LOOK, judge: judge("keep_an_eye") }, { ...LOOK, checking: true }];
+    for (const state of states) {
+      await renderWindow(state);
+      const headings = document.querySelectorAll("h1, h2, h3, [role='heading']");
+      expect(headings.length).toBe(1);
+      const h1 = document.querySelector("main.watch > h1");
+      expect(h1?.textContent).toBe(WATCH_WINDOW.heading);
+      expect(h1?.className).toBe("visually-hidden");
+      expect(document.querySelector("main.watch")?.firstElementChild).toBe(h1);
+      // The rows and their budgets are what height.ts and tray::rows_for size, without the heading.
+      expect(rows().length).toBe(watchWindowRows(state).length);
+      cleanup();
+    }
+    expect(WATCH_WINDOW.heading).toBe("Talos Labs");
+    const port: WatchWindowPort = {
+      status: () => new Promise(() => undefined),
+      onState: () => () => undefined,
+      checkNow: vi.fn(() => Promise.resolve()),
+      openMain: vi.fn(() => Promise.resolve()),
+    };
+    render(<WatchWindow port={port} now={now} />);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Talos Labs");
+  });
+
+  it("the judge's hidden mark names the model that wrote the sentence: Apple Intelligence, ChatGPT or Claude", async () => {
+    for (const provider of ["apple", "chatgpt", "claude_plan"] as const) {
+      await renderWindow({ ...LOOK, ai: { enabled: true, provider }, judge: judge("keep_an_eye", { provider }) });
+      const mark = document.querySelector(".watch-model-line > span.visually-hidden");
+      expect(mark?.textContent?.trim()).toBe(MODEL_MARK_NAMES[provider]);
+      expect(text(".watch-model-line")).toBe(marked(judge("keep_an_eye").reason, provider));
+      cleanup();
+    }
+    expect([MODEL_MARK_NAMES.apple, MODEL_MARK_NAMES.chatgpt, MODEL_MARK_NAMES.claude_plan]).toEqual(["Apple Intelligence", "ChatGPT", "Claude"]);
   });
 
   it("the look notification body is the fixed string the window never draws", async () => {

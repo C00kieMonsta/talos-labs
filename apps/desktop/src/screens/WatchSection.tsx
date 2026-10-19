@@ -16,7 +16,7 @@ export const INTERVAL_LABELS: Readonly<Record<WatchInterval, string>> = {
   240: WATCH_SETTINGS.every240,
 };
 
-/** The Watch section of Settings, after Your AI. Checked state is the settings cache; the controller writes it back after the port answers, and the watch switch writes the login item with the watch. */
+/** The Watch section of Settings, after Your AI. Checked state is the settings cache; the controller writes it back after the port answers, and Rust writes or removes the login item with the watch. */
 export function WatchSection() {
   const { settings, router } = useApp();
   const watch = useWatchController();

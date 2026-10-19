@@ -105,7 +105,7 @@ describe("WatchSection", () => {
     expect(watch.requestNotifyPermission).not.toHaveBeenCalled();
   });
 
-  it("the watch switch carries the login item: on records watch_set_enabled(true) then autostart_enable, off records watch_set_enabled(false) only", async () => {
+  it("the watch switch records watch_set_enabled only, either way: Rust owns the login item", async () => {
     const calls: string[] = [];
     const port = fakeWatchPort({
       setEnabled: vi.fn(async (v: boolean) => {
@@ -120,7 +120,8 @@ describe("WatchSection", () => {
     });
     renderLive({ enabled: false }, port);
     fireEvent.click(screen.getByRole("switch", { name: WATCH_SETTINGS.enabled }));
-    await waitFor(() => expect(calls).toEqual(["watch_set_enabled:true", "autostart_enable"]));
+    await waitFor(() => expect(calls).toEqual(["watch_set_enabled:true"]));
+    expect(port.autostartEnable).not.toHaveBeenCalled();
     cleanup();
     calls.length = 0;
     renderLive({ enabled: true }, port);

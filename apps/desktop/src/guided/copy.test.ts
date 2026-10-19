@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { GUIDED_BANNED_WORDS, MACOS_CATALOG, PROBE_IDS, PRODUCT_LABELS, SECTION_KEYS } from "@talos/core";
 import * as copy from "./copy";
 import { ACCEPT, ACTIVITY, CHAT, CONNECT, CONNECTING, CONNECT_FAILED, COVERAGE, DAILY, END, EXPLAIN, FIRST_RUN, FISHY, GUIDED_SECTION_LABELS, NOT_ANTIVIRUS, RECIPE, STOPPED, WATCH, WATCH_ON, WATCH_SETTINGS, chosenLine, failureCopy } from "./copy";
-import { AI_BADGES, AI_OPEN_APPLE_SETTINGS, AI_UNAVAILABLE_COPY, DECIDED_BY_APP, GRADE_LABELS, UNKNOWN_REASON_LABELS, WATCH_PROBE_LABELS } from "../app/labels";
+import { AI_OPEN_APPLE_SETTINGS, AI_UNAVAILABLE_COPY, DECIDED_BY_APP, GRADE_LABELS, UNKNOWN_REASON_LABELS, WATCH_PROBE_LABELS } from "../app/labels";
 import { guidedFor } from "./plan";
 import { PROVIDERS } from "../settings";
 import { remoteOf, waitingKey } from "../chat/providers";
@@ -53,8 +53,7 @@ describe("guided copy", () => {
 
   it("walks the AI strings; no block badge is among them since 2026-10-18", () => {
     const all = strings({ CONNECT, CONNECTING, CONNECT_FAILED, EXPLAIN, END });
-    expect(all).not.toContain(AI_BADGES.chatgpt);
-    expect(all).not.toContain(AI_BADGES.apple);
+    for (const text of all) expect(text, text).not.toMatch(/Not verified|Written by/);
     expect(all.length).toBeGreaterThan(50);
     for (const text of all) expect(text, text).not.toMatch(BANNED_PATTERN);
     expect(EXPLAIN).not.toHaveProperty("badge");
@@ -628,8 +627,9 @@ describe("daily copy", () => {
       actHandled: "An act now, handled.",
       checked: "The watch didn't run.",
       first: "First check-up.",
-      lookOne: "One thing to look at.",
-      look: "{n} things to look at.",
+      lookOne: "The watch flagged one thing.",
+      look: "The watch flagged {n} things.",
+      lookNone: "The watch flagged something.",
       fog: "Nothing I could read today.",
     });
     expect(DAILY.held).toBe("{n} of {m} checks held.");
@@ -672,7 +672,7 @@ describe("daily copy", () => {
       DAILY.fixed.replace("{n}", "3"),
       DAILY.week,
     ];
-    expect(perString.length).toBe(4 + 8 + 9);
+    expect(perString.length).toBe(4 + 9 + 9);
     for (const text of perString) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
     expect(SYLLABLE_EXEMPT).toEqual(["Checked."]);
   });

@@ -1204,27 +1204,90 @@ fn activate(store: &WatchStore) {
     store.notify.notify_one();
 }
 
-/// The settings are inactive after a write: the login item and watch.json go whatever the
-/// previous state was, so a pre-change file or a free Mac loses its stale LaunchAgent on the
-/// first push. Idempotent.
-fn settle_inactive(app: &AppHandle, store: &WatchStore) -> Result<(), String> {
-    store.settle(data_dir(app).as_deref())?;
-    // The login item exists for the watch: it goes with it, so no hidden process starts at login.
-    {
-        use tauri_plugin_autostart::ManagerExt;
-        let _ = app.autolaunch().disable();
-    }
-    Ok(())
+/// The LaunchAgent that starts the app with `--watch` at login: the plugin's in the app, a fake
+/// in tests.
+pub trait LoginItem {
+    fn is_enabled(&self) -> Result<bool, String>;
+    fn enable(&self) -> Result<(), String>;
+    fn disable(&self) -> Result<(), String>;
 }
 
-/// After a settings write: settles when inactive, activates on a start, publishes, and on a
-/// stop lets the tray hand the window back or end the process.
+/// What a settings write does to the login item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoginItemChange {
+    Write,
+    Remove,
+    Keep,
+}
+
+/// The login item follows the active flag (switched on and licensed): written when the watch is
+/// active without one, removed when it is inactive with one, left alone when the two match.
+pub fn login_item_change(active: bool, registered: bool) -> LoginItemChange {
+    match (active, registered) {
+        (true, false) => LoginItemChange::Write,
+        (false, true) => LoginItemChange::Remove,
+        _ => LoginItemChange::Keep,
+    }
+}
+
+/// Writes or removes the login item only when it differs from `active`; an unreadable one
+/// counts as different.
+pub fn sync_login_item(item: &impl LoginItem, active: bool) -> LoginItemChange {
+    let registered = item.is_enabled().unwrap_or(!active);
+    let change = login_item_change(active, registered);
+    let _ = match change {
+        LoginItemChange::Write => item.enable(),
+        LoginItemChange::Remove => item.disable(),
+        LoginItemChange::Keep => Ok(()),
+    };
+    change
+}
+
+/// tauri-plugin-autostart's LaunchAgent at `current_exe()`, so a debug build's points at
+/// target/debug.
+struct Autostart<'a>(&'a AppHandle);
+
+impl Autostart<'_> {
+    fn manager(
+        &self,
+    ) -> Result<tauri::State<'_, tauri_plugin_autostart::AutoLaunchManager>, String> {
+        self.0
+            .try_state::<tauri_plugin_autostart::AutoLaunchManager>()
+            .ok_or_else(|| "no_autostart".to_owned())
+    }
+}
+
+impl LoginItem for Autostart<'_> {
+    fn is_enabled(&self) -> Result<bool, String> {
+        self.manager()?.is_enabled().map_err(|e| e.to_string())
+    }
+
+    fn enable(&self) -> Result<(), String> {
+        self.manager()?.enable().map_err(|e| e.to_string())
+    }
+
+    fn disable(&self) -> Result<(), String> {
+        self.manager()?.disable().map_err(|e| e.to_string())
+    }
+}
+
+/// The settings are inactive after a write: watch.json goes whatever the previous state was, so
+/// a pre-change file or a free Mac loses its stale baseline on the first push. Idempotent.
+fn settle_inactive(app: &AppHandle, store: &WatchStore) -> Result<(), String> {
+    store.settle(data_dir(app).as_deref())
+}
+
+/// After a settings write: the login item follows the active flag, inactive settings settle, a
+/// start activates, the state is published, and a stop lets the tray hand the window back or end
+/// the process. Callers run it on a worker thread.
 fn apply_transition(
     app: &AppHandle,
     store: &WatchStore,
     before: bool,
     after: bool,
 ) -> Result<(), String> {
+    // Every write, not only a transition: a Mac whose agent was never written gets it now.
+    sync_login_item(&Autostart(app), after);
     if !after {
         settle_inactive(app, store)?;
     }
@@ -1241,7 +1304,8 @@ fn apply_transition(
 }
 
 /// Turns the person's switch on or off. Inactive settings delete watch.json (and its key) and
-/// remove the tray item; the settings file survives. Active settings run a cycle at once.
+/// remove the tray item and the login item; the settings file survives. Active settings write
+/// the login item and run a cycle at once.
 pub fn set_enabled(app: &AppHandle, enabled: bool) -> Result<(), String> {
     let store = app.state::<WatchStore>();
     let before = active(&store.settings(app));
@@ -2028,6 +2092,131 @@ mod tests {
         assert!(!case(false, true), "a licence alone does not turn it on");
         assert!(!case(true, false), "the switch alone does not run it");
         assert!(case(true, true));
+    }
+
+    /// A login item in memory: counts its writes and removals, and can refuse its read.
+    #[derive(Default)]
+    struct FakeLoginItem {
+        registered: std::cell::Cell<bool>,
+        unreadable: bool,
+        writes: std::cell::Cell<u32>,
+        removals: std::cell::Cell<u32>,
+    }
+
+    impl LoginItem for FakeLoginItem {
+        fn is_enabled(&self) -> Result<bool, String> {
+            if self.unreadable {
+                return Err("io".to_owned());
+            }
+            Ok(self.registered.get())
+        }
+
+        fn enable(&self) -> Result<(), String> {
+            self.writes.set(self.writes.get() + 1);
+            self.registered.set(true);
+            Ok(())
+        }
+
+        fn disable(&self) -> Result<(), String> {
+            self.removals.set(self.removals.get() + 1);
+            self.registered.set(false);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_login_item_is_written_into_active_removed_out_of_it_and_left_alone_otherwise() {
+        assert_eq!(login_item_change(true, false), LoginItemChange::Write);
+        assert_eq!(login_item_change(false, true), LoginItemChange::Remove);
+        assert_eq!(login_item_change(true, true), LoginItemChange::Keep);
+        assert_eq!(login_item_change(false, false), LoginItemChange::Keep);
+        let item = FakeLoginItem::default();
+        assert_eq!(
+            sync_login_item(&item, true),
+            LoginItemChange::Write,
+            "inactive to active writes"
+        );
+        assert!(item.registered.get());
+        assert_eq!(
+            sync_login_item(&item, true),
+            LoginItemChange::Keep,
+            "active again writes nothing"
+        );
+        assert_eq!(item.writes.get(), 1);
+        assert_eq!(
+            sync_login_item(&item, false),
+            LoginItemChange::Remove,
+            "active to inactive removes"
+        );
+        assert!(!item.registered.get());
+        assert_eq!(
+            sync_login_item(&item, false),
+            LoginItemChange::Keep,
+            "inactive again removes nothing"
+        );
+        assert_eq!((item.writes.get(), item.removals.get()), (1, 1));
+        let unreadable = FakeLoginItem {
+            unreadable: true,
+            ..FakeLoginItem::default()
+        };
+        assert_eq!(
+            sync_login_item(&unreadable, true),
+            LoginItemChange::Write,
+            "an unreadable item is still written"
+        );
+        assert_eq!(
+            sync_login_item(&unreadable, false),
+            LoginItemChange::Remove,
+            "and still removed"
+        );
+    }
+
+    #[test]
+    fn a_licence_push_with_the_watch_on_writes_the_login_item_and_a_licence_removal_removes_it() {
+        let dir =
+            std::env::temp_dir().join(format!("talos-watch-mod-login-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = WatchStore::default();
+        let item = FakeLoginItem::default();
+        let profile = ExplainerProfile::default();
+        // set_profile's steps: the flag before, the push, the flag after, then the login item.
+        let push = |licensed: bool, before: WatchSettingsFile| {
+            let was = active(&before);
+            store
+                .apply_settings(&dir, before, |s| {
+                    apply_profile(s, profile, None, licensed, None, None);
+                })
+                .unwrap();
+            let file = lock(&store.settings).clone().unwrap_or_default();
+            let is = active(&file);
+            (transition(was, is), sync_login_item(&item, is), file)
+        };
+        // The shipped default: the switch on, no licence yet. Pasting a key writes the agent.
+        let fresh = WatchSettingsFile::default();
+        assert!(fresh.enabled && !fresh.licensed);
+        let (change, login, file) = push(true, fresh);
+        assert_eq!((change, login), (Transition::Start, LoginItemChange::Write));
+        assert_eq!(item.writes.get(), 1);
+        assert!(item.registered.get());
+        // The next launch pushes true again: nothing is written.
+        let (change, login, file) = push(true, file);
+        assert_eq!((change, login), (Transition::Keep, LoginItemChange::Keep));
+        assert_eq!(item.writes.get(), 1);
+        // The key goes: the agent goes with it.
+        let (change, login, file) = push(false, file);
+        assert_eq!((change, login), (Transition::Stop, LoginItemChange::Remove));
+        assert_eq!(item.removals.get(), 1);
+        assert!(!item.registered.get());
+        // A licensed push with the switch off writes nothing.
+        let off = WatchSettingsFile {
+            enabled: false,
+            ..file
+        };
+        let (change, login, _) = push(true, off);
+        assert_eq!((change, login), (Transition::Keep, LoginItemChange::Keep));
+        assert_eq!((item.writes.get(), item.removals.get()), (1, 1));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

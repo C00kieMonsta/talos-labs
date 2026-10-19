@@ -8,6 +8,8 @@ import { SOCKET_TABLE_LABEL, UNKNOWN_REASON_LABELS } from "../app/labels";
  * the 1.6 counter in copy.test.ts. British English, no em-dashes.
  */
 export const WATCH_WINDOW = {
+  /** The visually hidden h1: the window's name, the one heading every state has. */
+  heading: "Talos Labs",
   nextCheckMinutes: "Next check in {n} minutes",
   nextCheckHour: "Next check in about an hour",
   nextCheckHours: "Next check in {n} hours",

@@ -15,7 +15,7 @@ export interface WatchController {
   saveMemory(next: WatchMemory): void;
   checkNow(): void;
   pause(): void;
-  /** On writes the login item after the watch; off relies on Rust removing it with the watch. */
+  /** Rust writes or removes the login item with the watch; this call never touches it. */
   setEnabled(v: boolean): Promise<void>;
   setInterval(m: WatchInterval): Promise<void>;
   /** Records the flag only; the Settings switch and the Welcome button ask for the permission themselves. */

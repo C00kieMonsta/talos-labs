@@ -10,8 +10,11 @@ use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use chrono::{DateTime, Local, Utc};
-use objc2_app_kit::{NSWorkspace, NSWorkspaceDidWakeNotification};
+use objc2_app_kit::{
+    NSColor, NSWindow, NSWindowAnimationBehavior, NSWorkspace, NSWorkspaceDidWakeNotification,
+};
 use objc2_foundation::NSNotification;
+use objc2_quartz_core::kCACornerCurveContinuous;
 use serde::Serialize;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
@@ -52,6 +55,12 @@ const WINDOW_SIZE: LogicalSize<f64> = LogicalSize {
     width: 320.0,
     height: 360.0,
 };
+
+/// The watch window's corner, the kit's `--radius-lg`; watch.css rounds the page to match.
+const WINDOW_RADIUS: f64 = 16.0;
+
+/// The space between the menu bar and the watch window, as macOS leaves under its own panels.
+const MENU_BAR_GAP: f64 = 6.0;
 
 /// The most a state may ask for (DESIGN-SIMPLE section 6): the tallest four-row state, the
 /// judge's line over the button, is 228.
@@ -249,14 +258,14 @@ pub fn tooltip(state: &WatchState, now: DateTime<Utc>) -> String {
     }
 }
 
-/// The window's top-left: centred under the icon, clamped into the work area.
+/// The window's top-left: centred under the icon, a gap below the menu bar, clamped into the work area.
 pub fn place(
     icon: LogicalRect,
     work_area: LogicalRect,
     window: LogicalSize<f64>,
 ) -> LogicalPosition<f64> {
     let x = icon.x + icon.width / 2.0 - window.width / 2.0;
-    let y = icon.y + icon.height;
+    let y = icon.y + icon.height + MENU_BAR_GAP;
     let max_x = (work_area.x + work_area.width - window.width).max(work_area.x);
     let max_y = (work_area.y + work_area.height - window.height).max(work_area.y);
     LogicalPosition::new(x.clamp(work_area.x, max_x), y.clamp(work_area.y, max_y))
@@ -319,7 +328,11 @@ fn run_action(app: &AppHandle, id: &str) {
         Some(TrayAction::CheckNow) => crate::watch::request_check_now(app),
         Some(TrayAction::Pause) => crate::watch::pause(app, 60),
         Some(TrayAction::TurnOff) => {
-            let _ = crate::watch::set_enabled(app, false);
+            // Off the main thread like the command: it deletes watch.json and the login item.
+            let handle = app.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let _ = crate::watch::set_enabled(&handle, false);
+            });
         }
         None => {}
     }
@@ -409,6 +422,7 @@ fn size_watch_window(app: &AppHandle, state: &WatchState) {
     }
     if let Some(window) = app.get_webview_window(WATCH_LABEL) {
         let _ = window.set_size(LogicalSize::new(WINDOW_SIZE.width, height));
+        refresh_shadow(app);
     }
 }
 
@@ -650,9 +664,52 @@ fn toggle_watch_window(app: &AppHandle, rect: Rect, position: PhysicalPosition<f
     let _ = window.set_position(place(logical_rect(rect, scale), work_area, size));
     let _ = window.show();
     let _ = window.set_focus();
+    refresh_shadow(app);
     if let Some(state) = app.try_state::<TrayState>() {
         state.window_open.store(true, Ordering::SeqCst);
     }
+}
+
+/// Runs `apply` on the watch window's NSWindow, on the main thread.
+fn with_watch_ns_window(app: &AppHandle, apply: impl FnOnce(&NSWindow) + Send + 'static) {
+    let Some(window) = app.get_webview_window(WATCH_LABEL) else {
+        return;
+    };
+    let _ = app.run_on_main_thread(move || {
+        let Ok(ptr) = window.ns_window() else {
+            return;
+        };
+        // SAFETY: Tauri returns this window's live NSWindow, and the closure runs on the main thread.
+        let ns_window = unsafe { &*ptr.cast::<NSWindow>() };
+        apply(ns_window);
+    });
+}
+
+/// Rounds the watch window with public AppKit calls, since `transparent: true` needs WebKit's
+/// private `drawsBackground` (DESIGN-WATCH section 10): a clear window whose content layer clips
+/// to a continuous corner, and the utility-window fade on show and hide.
+pub fn round_watch_window(app: &AppHandle) {
+    with_watch_ns_window(app, |ns_window| {
+        ns_window.setOpaque(false);
+        ns_window.setBackgroundColor(Some(&NSColor::clearColor()));
+        ns_window.setAnimationBehavior(NSWindowAnimationBehavior::UtilityWindow);
+        let Some(view) = ns_window.contentView() else {
+            return;
+        };
+        view.setWantsLayer(true);
+        if let Some(layer) = view.layer() {
+            layer.setCornerRadius(WINDOW_RADIUS);
+            // SAFETY: a constant AppKit exports for the life of the process.
+            layer.setCornerCurve(unsafe { kCACornerCurveContinuous });
+            layer.setMasksToBounds(true);
+        }
+        ns_window.invalidateShadow();
+    });
+}
+
+/// AppKit draws a clear window's shadow from its pixels, so it is redrawn after each show and resize.
+fn refresh_shadow(app: &AppHandle) {
+    with_watch_ns_window(app, NSWindow::invalidateShadow);
 }
 
 /// Registers NSWorkspaceDidWakeNotification on the main thread and calls `watch::on_wake`.
@@ -768,7 +825,10 @@ mod tests {
             rect(0.0, 0.0, 1512.0, 982.0),
             WINDOW_SIZE,
         );
-        assert_eq!(pos, LogicalPosition::new(1011.0 - 160.0, 24.0));
+        assert_eq!(
+            pos,
+            LogicalPosition::new(1011.0 - 160.0, 24.0 + MENU_BAR_GAP)
+        );
     }
 
     #[test]
@@ -778,7 +838,10 @@ mod tests {
             rect(0.0, 0.0, 1512.0, 982.0),
             WINDOW_SIZE,
         );
-        assert_eq!(pos, LogicalPosition::new(1512.0 - 320.0, 24.0));
+        assert_eq!(
+            pos,
+            LogicalPosition::new(1512.0 - 320.0, 24.0 + MENU_BAR_GAP)
+        );
     }
 
     #[test]
@@ -788,7 +851,7 @@ mod tests {
             rect(-1920.0, -100.0, 1920.0, 1080.0),
             WINDOW_SIZE,
         );
-        assert_eq!(pos, LogicalPosition::new(-1920.0, 24.0));
+        assert_eq!(pos, LogicalPosition::new(-1920.0, 24.0 + MENU_BAR_GAP));
     }
 
     #[test]
@@ -804,7 +867,7 @@ mod tests {
             rect(0.0, 0.0, 800.0, 400.0),
             WINDOW_SIZE,
         );
-        assert_eq!(pos.y, 24.0);
+        assert_eq!(pos.y, 24.0 + MENU_BAR_GAP);
     }
 
     #[test]

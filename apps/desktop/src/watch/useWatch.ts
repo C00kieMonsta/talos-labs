@@ -126,7 +126,7 @@ export function useWatch(deps: WatchDeps): WatchController {
 
   const write = useCallback((next: WatchMemory) => depsRef.current.saveMemory(next), []);
 
-  // The login item follows the switch: on writes it after the watch is on, off relies on Rust removing it with the watch.
+  // Rust writes or removes the login item inside watch_set_enabled and watch_set_profile; the webview never touches it.
   const setEnabled = useCallback(async (v: boolean) => {
     try {
       await depsRef.current.port.setEnabled(v);
@@ -134,7 +134,6 @@ export function useWatch(deps: WatchDeps): WatchController {
       return;
     }
     depsRef.current.updateSettings({ enabled: v });
-    if (v) await depsRef.current.port.autostartEnable().catch(() => undefined);
   }, []);
 
   const setInterval = useCallback(async (m: WatchInterval) => {

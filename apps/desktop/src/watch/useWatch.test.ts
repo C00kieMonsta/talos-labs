@@ -251,7 +251,7 @@ describe("useWatch setters", () => {
     expect(rejecting.updateSettings).not.toHaveBeenCalled();
   });
 
-  it("the watch switch carries the login item: on records watch_set_enabled(true) then autostart_enable, off records watch_set_enabled(false) only", async () => {
+  it("the watch switch records watch_set_enabled only, either way: Rust owns the login item", async () => {
     const calls: string[] = [];
     const h = mount({
       port: {
@@ -268,7 +268,7 @@ describe("useWatch setters", () => {
     });
     await flush();
     await act(() => h.hook.result.current.setEnabled(true));
-    expect(calls).toEqual(["watch_set_enabled:true", "autostart_enable"]);
+    expect(calls).toEqual(["watch_set_enabled:true"]);
     expect(h.updateSettings).toHaveBeenLastCalledWith({ enabled: true });
     calls.length = 0;
     await act(() => h.hook.result.current.setEnabled(false));
@@ -276,19 +276,12 @@ describe("useWatch setters", () => {
     expect(h.updateSettings).toHaveBeenLastCalledWith({ enabled: false });
     expect(h.port.autostartIsEnabled).not.toHaveBeenCalled();
 
-    // A refused watch_set_enabled writes neither the login item nor the setting.
+    // A refused watch_set_enabled leaves the setting alone.
     const refused = mount({ port: { setEnabled: vi.fn(async () => { throw "busy"; }) } });
     await flush();
     await act(() => refused.hook.result.current.setEnabled(true));
     expect(refused.port.autostartEnable).not.toHaveBeenCalled();
     expect(refused.updateSettings).not.toHaveBeenCalled();
-
-    // A refused autostart_enable keeps the watch on: the setting is written and nothing throws.
-    const noAgent = mount({ port: { autostartEnable: vi.fn(async () => { throw "io"; }) } });
-    await flush();
-    await act(() => noAgent.hook.result.current.setEnabled(true));
-    expect(noAgent.port.setEnabled).toHaveBeenCalledWith(true);
-    expect(noAgent.updateSettings).toHaveBeenCalledWith({ enabled: true });
   });
 
   it("checkNow, pause and openSource reach the port with ids only", async () => {

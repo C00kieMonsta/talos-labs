@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { ActionId, WatchDetailsItem, WatchModelProvider } from "@talos/core";
 import { playbookRow } from "@talos/core";
-import { AI_BADGES, DECIDED_BY_APP } from "../../app/labels";
+import { DECIDED_BY_APP, MODEL_MARK_NAMES } from "../../app/labels";
 import { FISHY } from "../copy";
 import { useFishyController } from "./controller";
 
@@ -24,7 +24,7 @@ export interface DetailsDisclosureProps {
   readonly actionId: ActionId | null;
   /** The item's details row; its text is shown here and nowhere else. */
   readonly row?: WatchDetailsItem | null;
-  /** The model's sentence for an Advise row, under its badge; null shows "Decided by the app itself". */
+  /** The model's sentence for an Advise row, then the model's name as the meta word; null shows "Decided by the app itself". */
   readonly model?: { readonly sentence: string | null; readonly provider: WatchModelProvider | null } | null;
   /** Controlled by a row button on screen 5; uncontrolled with its own summary elsewhere. */
   readonly open?: boolean;
@@ -53,7 +53,7 @@ export function DetailsDisclosure({ actionId, row = null, model, open, children 
         {model !== undefined && model !== null && (
           <>
             {model.sentence !== null && <p className="fishy-model">{model.sentence}</p>}
-            <p className="guided-meta guided-explain-badge">{model.provider === null || model.sentence === null ? DECIDED_BY_APP : AI_BADGES[model.provider]}</p>
+            <p className="guided-meta guided-explain-badge">{model.provider === null || model.sentence === null ? DECIDED_BY_APP : MODEL_MARK_NAMES[model.provider]}</p>
           </>
         )}
         {children}

@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createRequire } from "node:module";
 import type { WatchDetails, WatchItem } from "@talos/core";
 import { FISHY_KINDS, playbookRow } from "@talos/core";
-import { AI_BADGES, DECIDED_BY_APP, formatTime } from "../app/labels";
+import { DECIDED_BY_APP, formatTime, MODEL_MARK_NAMES } from "../app/labels";
 import { StatefulProvider, fakeAdapters, fakeContextValue } from "../app/testing";
 import { REVEAL_LABEL } from "../components/FixCard";
 import { DEFAULT_SETTINGS } from "../settings";
@@ -335,7 +335,7 @@ describe("FishyFlow, what experts do next", () => {
     expect(document.querySelector("details.fishy-more")).toBeNull();
   });
 
-  it("a row opens its own Details with the source line, the model's sentence under its badge, and the pane button", () => {
+  it("a row opens its own Details with the source line, the model's sentence with its name, and the pane button", () => {
     const { fishy } = renderFlow("experts");
     const passwords = screen.getByRole("button", { name: `${FISHY.experts.rows.passwords.text} ${FISHY.noticed.details}` });
     expect(passwords.getAttribute("aria-expanded")).toBe("false");
@@ -346,9 +346,10 @@ describe("FishyFlow, what experts do next", () => {
     expect(details.open).toBe(true);
     expect(details.closest("li")?.contains(passwords)).toBe(true);
     expect(details.textContent).toContain(FISHY.experts.rows.passwords.details);
-    // act.change_passwords is in the item's action ids: the model's sentence and its badge.
+    // act.change_passwords is in the item's action ids: the model's sentence and its name alone, no "Not verified".
     expect(details.querySelector(".fishy-model")?.textContent).toBe(ITEM.modelSentence);
-    expect(details.querySelector(".guided-meta.guided-explain-badge")?.textContent).toBe(AI_BADGES.chatgpt);
+    expect(details.querySelector(".guided-meta.guided-explain-badge")?.textContent).toBe(MODEL_MARK_NAMES.chatgpt);
+    expect(details.textContent).not.toMatch(/Not verified|Written by/);
     const source = details.querySelector(".fishy-source-button") as HTMLButtonElement;
     expect(source.textContent).toBe(playbookRow("act.change_passwords")?.step);
     fireEvent.click(source);

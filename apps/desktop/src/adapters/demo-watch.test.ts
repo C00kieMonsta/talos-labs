@@ -417,17 +417,26 @@ describe("DemoWatch recorded calls", () => {
     expect(state.rating, "a lone new item no longer justifies act now").toBe("keep_an_eye");
   });
 
-  it("turning the watch off drops the login item inside watch_set_enabled, with no autostart_disable call, as Rust does", async () => {
+  it("the login item follows switched on and licensed inside watch_set_enabled and watch_set_profile, with no autostart call, as Rust does", async () => {
     const port = make({ watch: "act" });
+    const profile = { role: "individual", technical: "low", handlesClientData: false, laptopLeavesHome: true } as const;
     delete window.__talosDemoCalls;
-    await port.autostartEnable();
+    expect(await port.autostartIsEnabled()).toBe(false);
+    // The launch push with the watch on and a licence writes it.
+    await port.setProfile(profile, undefined, true);
     expect(await port.autostartIsEnabled()).toBe(true);
     await port.setEnabled(false);
     expect(await port.autostartIsEnabled()).toBe(false);
-    // Turning the watch on writes nothing by itself: the controller calls autostart_enable after it.
+    await port.setEnabled(true);
+    expect(await port.autostartIsEnabled()).toBe(true);
+    // The licence goes and takes it; the switch alone does not bring it back; the licence does.
+    await port.setProfile(profile, undefined, false);
+    expect(await port.autostartIsEnabled()).toBe(false);
     await port.setEnabled(true);
     expect(await port.autostartIsEnabled()).toBe(false);
-    expect(window.__talosDemoCalls).toEqual([{ kind: "autostart_enable" }, { kind: "watch_set_enabled", arg: false }, { kind: "watch_set_enabled", arg: true }]);
+    await port.setProfile(profile, undefined, true);
+    expect(await port.autostartIsEnabled()).toBe(true);
+    expect(kinds().filter((kind) => kind.startsWith("autostart"))).toEqual([]);
   });
 
   it("setProfile with accepted ids records the licence flag only, never the ids", async () => {
