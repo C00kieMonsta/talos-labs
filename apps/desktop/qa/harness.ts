@@ -247,7 +247,7 @@ async function assertAboveFold(locator: ReturnType<Page["locator"]>, what: strin
 
 /** Waits for a paced launch check-up to land the opening and asserts it is not reached before the floor, counted from `started`. */
 async function pacedCheckUp(page: Page, floorMs: number, started: number): Promise<void> {
-  await page.locator("p.chat-progress").waitFor({ timeout: STEP_TIMEOUT });
+  await page.locator(".panel[data-view='diagnosing']").waitFor({ timeout: STEP_TIMEOUT });
   await page.locator('.chat-app[data-label="opening"]').first().waitFor({ timeout: 40_000 });
   const took = Date.now() - started;
   if (took < floorMs) throw new Error(`the opening was reached after ${took} ms, before the ${floorMs} ms floor`);
@@ -404,7 +404,8 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await openFindings(page);
     await heading(page, "All checks");
     await openFixSheet(page, /The firewall is off/, /^Turn on/);
-    await page.getByText("macOS may ask for your password", { exact: false }).waitFor({ timeout: STEP_TIMEOUT });
+    // The sheet's own sentence; the card's caption says "may ask" too.
+    await page.getByText("The dialog is macOS's own", { exact: false }).waitFor({ timeout: STEP_TIMEOUT });
     await assertAboveFold(page.getByRole("dialog").locator(".sheet-actions .button-primary"), "the sheet's primary button");
     const calls = await demoCalls(page);
     if (!calls.some((c) => c.kind === "fixPreview" && c.arg === "TL-MAC-002")) throw new Error(`no fixPreview recorded: ${JSON.stringify(calls)}`);
@@ -787,7 +788,7 @@ const FIRST_RUN_BODY = "I'll look at your Mac's safety settings and fix what I c
 const FIRST_RUN_META = "About a minute. You can stop at any time.";
 const DIAGNOSING_TITLE = "Checking your Mac.";
 const DIAGNOSING_PRIVACY = "Nothing leaves your Mac. I read settings, never your files.";
-const PROMPTING_LINE = "macOS is asking whether Talos Labs may read your login items";
+const PROMPTING_LINE = "macOS is asking whether Talos Labs may read your login items.";
 const READY_CHIPS = "What will you read? · Does this leave my Mac?";
 const DIAGNOSING_CHIPS = "What are you reading? · Does this leave my Mac?";
 const READY_LINE = "Hello. Tap Check my Mac and I'll look at your settings.";
@@ -869,7 +870,8 @@ export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Pro
     await assertDiagnosing(/^Checking your Mac\. \d+ of 17 areas\.$/);
     await bandTitle.filter({ hasText: DIAGNOSING_TITLE }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".panel-head .panel-lead").filter({ hasText: /^Reading 17 areas\. \d+ of 17 done\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".areas li[data-s='active'] svg.spin").count()) !== 1) throw new Error("the area being read draws no spinner");
+    // The pacer marks the first area a tick after the start, so the spinner is waited for, not counted at once.
+    await page.locator(".areas li[data-s='active'] svg.spin").first().waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".panel-head .bar.bar-shimmer").count()) !== 1) throw new Error("the bar does not shimmer while the check runs");
     // The press saved the onboarded flag before the check started.
     const settings = await page.evaluate(() => localStorage.getItem("talos.settings"));
@@ -2226,6 +2228,8 @@ const CHAT_LIST_EMPTY = "Nothing to fix right now. Ask me again after the next c
 const CHAT_SHOW_IN_LIST = "Show me in the list";
 const CHAT_TICK_LINE = "Tick what you want done in the list, then tap Fix these for me.";
 const CHAT_WORKING_LINE = "On it. I'll say when each one is done.";
+const CHAT_TICKED_LINE = "All ticked. Tap Fix these for me when you're ready.";
+const CHAT_TICKED_ALREADY_LINE = "They are all ticked. Tap Fix these for me.";
 const CHAT_DONE_LINE = /^\d+ fixed\. The rest need a tap from you, one at a time, in your check-up\.$/;
 const RESULT_TITLE = /^8 things to fix\. Your Mac: (Poor|At risk)\.$/;
 const RESULT_URGENT = "One of these is urgent.";
@@ -2241,7 +2245,8 @@ const CHECK_AGAIN = "Check again";
 const DETAILS = "Details";
 const THEN_LABEL = "Then, one at a time";
 const RESULT_CHIPS = "What is urgent? · What did you check? · Your week";
-const DONE_CHIPS = "What's next? · Check again · What did you check?";
+// While the walk's card waits in the panel, What's next? is not offered: the card is the next step.
+const DONE_CHIPS = "Check again · What did you check?";
 const LICENSED_BATCH_IDS = ["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"];
 
 /** The chat's composer field: the textarea labelled Message inside the rounded box. */
@@ -2497,7 +2502,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await page.locator('.panel[data-view="done"], .panel[data-view="closing"]').first().waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator('.panel[data-view="done"]').count()) === 1) await walkCard(page).waitFor({ timeout: STEP_TIMEOUT });
   };
-  /** The walk card's one link ("Do this later" on a fix, "I'll do it later" on a pane, the question's "No"); the next card lands in the slot, or the closing. */
+  /** The walk card's one link ("Do this later" on a fix and on a pane, the question's "No"); the next card lands in the slot, or the closing. */
   const later = async () => {
     // A card that goes stale on landing (a row the batch's recheck found passing) leaves the slot before the next one lands.
     await page.locator('.panel .walk, .panel[data-view="closing"]').first().waitFor({ timeout: STEP_TIMEOUT });
@@ -2565,7 +2570,8 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await page.locator(".panel .unlock button.row-link").filter({ hasText: /^Unlock$/ }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.getByPlaceholder("Paste your licence key").count()) !== 0) throw new Error("the licence field is open before Unlock");
     if (await composer(page).isDisabled()) throw new Error("the free version's composer is disabled");
-    await page.locator('.chat-app[data-label="opening"] .chat-app-body').filter({ hasText: /^I found 3 things\. One is urgent: your disk is not locked\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    // The opening counts the locked rows with the band: eight, not the three the free version can tick.
+    await page.locator('.chat-app[data-label="opening"] .chat-app-body').filter({ hasText: /^I found 8 things\. One is urgent: your disk is not locked\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
     await assertNoFixCalls(page);
     await assertHome(page, { calls: 0 });
   });
@@ -2812,7 +2818,9 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     if ((await page.locator(".panel .walk, .panel input.cb").count()) !== 0) throw new Error("the closing panel keeps a card or a checkbox");
     await footPrimary(page).filter({ hasText: CHECK_AGAIN }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".panel-foot .guided-link").filter({ hasText: DETAILS }).waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator('.chat-app[data-label="end"] .chat-headline').filter({ hasText: /^4 fixed, \d still open\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    // The closing is one plain body line (the band draws the bold title): the counts, then the next-time line.
+    await page.locator('.chat-app[data-label="end"] .chat-app-body').filter({ hasText: /^4 fixed, \d still open\. I'll / }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator('.chat-app[data-label="end"] .chat-headline').count()) !== 0) throw new Error("the closing line is drawn as a headline");
     if ((await chipRow(page)) !== "Write this up · Check again · What did you check?") throw new Error(`the closing chips are ${await chipRow(page)}`);
     await assertCheckupCalls(page, ["plan"]);
     await assertHome(page, { calls: 0 });
@@ -2859,10 +2867,15 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertStacked(page);
   });
   await visit({ name: "home-chat-pill", volatile: true, viewport: true }, async () => {
-    // Scrolled to the top, then something lands: the pill straddles the foot's top edge (the hook may not count a programmatic scroll, so a warning).
+    // Scrolled to the top, then something lands: the pill straddles the foot's top edge. Two long replies, since one fits the log at 1100x760 and leaves nothing to scroll up from.
     await result(`${C_LICENSED}&chat_reply=long`);
     await sendText(page, "Tell me everything.");
     await modelReady(page);
+    await sendText(page, "And the rest?");
+    // The second block's first word, so modelReady reads that reply and not the first one's settled text.
+    await page.waitForFunction(() => /\S/.test(document.querySelectorAll(".guided-model .model-text")[1]?.textContent ?? ""), undefined, { timeout: STEP_TIMEOUT });
+    await modelReady(page);
+    await page.waitForTimeout(400);
     // The person's own scroll: a wheel over the log, never a programmatic scrollTo, which the hook may read as its own.
     const box = await page.locator(".chat").boundingBox();
     if (box !== null) {
@@ -2871,9 +2884,10 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     }
     await page.waitForTimeout(400);
     await chip(page, "What's next?");
-    await page.waitForTimeout(800);
-    if ((await page.locator("button.chat-pill").count()) === 0) warn("home-chat-pill: no .chat-pill after a wheel scroll to the top and a new message (the hook follows the append; the chat stage's useStickToBottom)");
-    await assertHome(page, { calls: 1 });
+    await page.locator("button.chat-pill").waitFor({ timeout: STEP_TIMEOUT });
+    const top = await page.locator(".chat").evaluate((el) => el.scrollTop);
+    if (top > 48) throw new Error(`the log followed the append while the person was scrolled up (scrollTop ${top})`);
+    await assertHome(page, { calls: 2 });
   });
   await visit({ name: "home-chat-thinking", volatile: true, viewport: true, stacked: true }, async () => {
     // Invariants 1 and 2 at the real pace: one evaluate right after Enter reads the bubble, the three dots, Stop, no chips and the breathing spiral; no badge, no card, one call.
@@ -2908,17 +2922,17 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertStacked(page);
   });
   await visit({ name: "home-chat-grouped", viewport: true }, async () => {
-    // Two typed zero-call forms in a row: the second bubble is grouped 4 px under the first and no avatar sits between them.
+    // Two typed zero-call forms in a row: each gets the app's one line (ticked, then already ticked), no call, no run; a person turn draws no avatar.
     await result(C);
+    await untick(page, "TL-MAC-002");
     await sendText(page, "do it for me");
+    await page.locator(".msg-app .chat-app-body").filter({ hasText: CHAT_TICKED_LINE }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await tickedCount(page)) !== 3) throw new Error(`the typed form left ${await tickedCount(page)} rows ticked, expected 3`);
     await sendText(page, "do it for me");
-    await page.locator(".msg.msg-person.grouped").waitFor({ timeout: STEP_TIMEOUT });
-    const boxes = await page.locator(".msg-person .bubble").evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((b) => ({ top: b.top, bottom: b.bottom })));
-    if (boxes.length !== 2) throw new Error(`expected two bubbles, found ${boxes.length}`);
-    // Each person turn starts its own exchange, so the grouped bubbles sit the exchange gap apart (6 px), never the 12 px of a new side.
-    const gap = boxes[1]!.top - boxes[0]!.bottom;
-    if (gap < 0 || gap > 8) throw new Error(`the grouped bubbles are ${gap} px apart, expected at most 8`);
+    await page.locator(".msg-app .chat-app-body").filter({ hasText: CHAT_TICKED_ALREADY_LINE }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".msg-person .bubble").count()) !== 2) throw new Error(`expected two bubbles, found ${await page.locator(".msg-person .bubble").count()}`);
     if ((await page.locator(".msg.msg-person .avatar").count()) !== 0) throw new Error("a person turn draws an avatar");
+    await assertNoFixCalls(page);
     await assertHome(page, { calls: 0 });
   });
   await visit({ name: "home-no-ai", viewport: true }, async () => {
@@ -3006,7 +3020,8 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await page.locator(".home-split .guided-chat").waitFor({ timeout: STEP_TIMEOUT });
     // Back lands focus on the chat's heading, never on body.
     const focusedTag = await page.evaluate(() => `${document.activeElement?.tagName ?? ""}.${document.activeElement?.className ?? ""}`);
-    if (!/^H1\./.test(focusedTag)) throw new Error(`focus after Back is on ${focusedTag}, not the chat's heading`);
+    // The chat's hidden heading is an h2 (the band's title is the home's one h1).
+    if (!/^H2\./.test(focusedTag)) throw new Error(`focus after Back is on ${focusedTag}, not the chat's heading`);
     if ((await page.locator(".msg-person .bubble").count()) !== 1) throw new Error("the person turn did not survive the detour");
     if ((await page.locator("button.toolbar-back").count()) !== 0) throw new Error("the home draws Back after the return");
     await assertHome(page, { calls: 1 });

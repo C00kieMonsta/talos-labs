@@ -1497,3 +1497,110 @@ Review fixes applied in the same pass: the fixes line counts attempts that held 
 | whole walk, motion, WebKit | not re-run in this pass (the final-check agent was cut at 218 shots); the Simplification P0 pass below walks the whole tree |
 
 Shots: `apps/desktop/qa/screenshots/journal-chat` (the chat walk) and `journal-chat-fix` (the fix pass's captures). Only a real Mac can verify a scope built from a real journal over days, the model answering a coverage question on ChatGPT and Claude with the scope in the context, and the Apple provider sending none.
+
+
+## The home, version 2 (2026-10-19)
+
+The course correction of docs/DESIGN-HOME-V2.md (TASKS row 44): the check-up panel beside the chat, the chat restyled, one primary per window. Built by the stages panelA, chat, panelB, layout and permission; this pass re-targeted the harness, the motion and WebKit scripts and the docs, fixed what the stages left open (the look and act cards waiting for the opening, the folded bar's primary quiet behind a live chat card, a log accept card removing its row from the panel, the duplicate `checkup/PanelBar.tsx` dropped for `guided/screens/HomeBar.tsx`, the daily word's fade on the panel eyebrow) and read every `home-*` shot against `docs/mocks/home-v2/`.
+
+| check | result |
+|---|---|
+| `pnpm --filter @talos/desktop typecheck` (src and qa) | pass |
+| `pnpm --filter @talos/core typecheck`, `test` | pass; 93 files, 1 063 tests |
+| desktop `vitest run` | 142 files, 1 697 tests, 16 skipped (the walk-through's) |
+| `qa/snap.ts --port 1602 --only guided --out qa/screenshots/home-v2` (static build) | 90 shots, exit 0 |
+| `qa/snap.ts --only chat` | 356 shots, exit 2: four warnings, all `home-chat-pill` (no pill after a wheel scroll to the top and a chip; the hook follows the append) |
+| `qa/snap.ts --only ai`, `--only accept` (`qa/screenshots/home-v2-pre`) | 124 and 20 shots, exit 0 |
+| `qa/snap.ts --only expert` | stops at `fix-confirm-admin` after 80 shots: the sheet no longer reads "macOS will ask for your administrator password" (session A's finding region) |
+| `qa/snap.ts --only watch` | stops at `coverage-unlicensed` after 144 shots: the strip's Back reads "Back to Home", the harness expects "Back to Check-up" (session A's watch region; stale since P0's `BACK_LABELS`) |
+| `qa/axe.ts --only guided` | 14 violations, 0 serious or critical (heading-order and landmark-unique, the baseline) |
+| `qa/axe.ts --only chat` | 212 violations, 0 serious or critical (the same two ids) |
+| `qa/motion.ts` | every moment measured: ring fill and replay, watch status, breathe, reading (on the panel eyebrow, hardened fixture), msg-in, dots, caret; six skipped with their reasons |
+| `qa/webkit.ts` | `home-result-webkit` and `chat-model-waiting-webkit` green; the log's mask and the scrolled panel body's mask both read non-none in WebKit (the body read at 1100x600 where it scrolls) |
+| `scripts/contrast.ts` | all pairs pass |
+
+Shots added (`qa/screenshots/home-v2`, every one a viewport capture; the result and chat states at 1100, 900 and 1512): `home-ready`, `home-diagnosing`, `home-diagnosing-prompting`, `home-diagnosing-reduced`, `home-stopped`, `home-failed`, `home-wide`, `home-result`, `home-result-since`, `home-result-free`, `home-result-unlock`, `home-result-unlocked`, `home-result-untick`, `home-result-accept`, `home-result-left-alone`, `home-result-do-it-typed`, `home-result-only-panes`, `home-result-nothing`, `home-result-stale`, `home-working`, `home-done-walk`, `home-done-partial`, `home-walk-show`, `home-walk-later`, `home-walk-watching`, `home-later-typed`, `home-closing`, `home-check-again`, `home-closing-nothing`, `home-chat`, `home-chat-pill`, `home-chat-thinking`, `home-chat-writing`, `home-chat-grouped`, `home-no-ai`, `home-no-ai-refusal`, `home-watch-look`, `home-watch-act`, `home-gear`, `chat-show-list-typed`, `chat-list-empty`, `home-result-webkit`; every surviving `chat-*` shot re-pinned on the new selectors. Removed: the `home-first-run` and `home-progress*` names, the `chat-opening*`, `chat-recipe*`, `chat-batch-card`, `chat-lock-card`, `chat-show-card`, `chat-activity-*` (batch, done, failed, single-admin, show-watching), `chat-whats-next-after-batch`, `chat-do-them-all-*`, `chat-end*`, `chat-check-again-*`, `chat-busy-queued`, `chat-explain-queued`, `chat-explain-open`, `chat-failed-then-next`, `chat-card-step-line`, `chat-show-step-line`, `chat-divider`, `chat-remind-tomorrow`, `lock-licence-pasted`, `explain-free`, `chat-wide` (the full list and the renames are in `qa/README.md`).
+
+Read against the mocks: `home-ready`, `home-diagnosing`, `home-result` (1100 and 900), `home-result-accept`, `home-working`, `home-done-walk`, `home-walk-later`, `home-closing`, `home-chat`, `home-watch-look`, `home-no-ai-refusal`. They match element by element with the recorded differences: the grade word and the eyebrow's line are the data's ("At risk", the daily line in place of the since line), the browser permission line sits under the rows on the dev machine, the walk card draws one verb and no radio choices, the working rows run together behind the admin dialog, the 900 foot orders the primary before the password line.
+
+Left for a real Mac (DESIGN-HOME-V2 section 7): the owner's "chat is not working" transcript reproduced on the owner's Mac; one administrator dialog per session across a batch, the walk's cards and a second batch within five minutes; whether any check-up or Settings path raises the dialog; the dialog's wording on the signed build; the two masks in WKWebView; the sticky feet and the folded bar on a trackpad at 900x600; a Claude turn's dots, caret and Stop; the notification tap landing on the look card under the app's name; VoiceOver on the panel; reduced motion on a real display; the licence field inline on a key the owner holds.
+
+## The home, version 2, integration (2026-10-19)
+
+The integration pass after the five stages and the harness tail (TASKS row 44): `pnpm -r typecheck` and `pnpm -r test` green at the start, then the open issues the stages left, then the whole walk on a static demo build (port 1603), the shots read against `docs/mocks/home-v2/` at 900, 1100 and 1512 light and dark, and the breaks fixed with region-local edits.
+
+Fixed in this pass: `chat/ChatTranscript.tsx` skips an answer turn with nothing but cards, so a typed "leave the firewall alone" lands its accept card with no empty turn above it; `chat/reduce.ts` no longer reads the diagnosing turn out, so the one status element keeps the panel's progress line while a check runs (`App.test.ts` pins the progress line); `styles/panel.css` draws the one-row foot (900, and 1400 and wider) as the mock does, the password line at the left, then the primary, then Details; `checkup/CheckUpPanel.tsx` puts a space before the permission line's link; `checkup/RecordRows.tsx` draws a done activity row's tick alone; `checkup/WalkCard.tsx` draws "Do this later" on a pane step's walk card (the chat card and the fishy screen keep `SHOW.later`). Harness: `pacedCheckUp` waits for the panel's diagnosing view (the old `p.chat-progress` was the removed `ChatProgress`), `home-diagnosing` waits for the spinner instead of counting it at once, and `home-chat-pill` sends two long replies so the log overflows at 1100x760 before the wheel scroll and asserts the pill and the unmoved log (the earlier warning came from a log that fitted, not from `useStickToBottom`). Session A had already re-targeted `fix-confirm-admin` and `coverage-unlicensed` (commit 84be800). The stale As-built line on two `useScanPacer` instances is gone (the permission stage folded them).
+
+| check | result |
+|---|---|
+| `pnpm -r typecheck` | pass (core, desktop src and qa) |
+| `pnpm -r test` | core 93 files, 1 063 tests; desktop 142 files, 1 697 tests, 16 skipped (the walk-through's) |
+| `qa/snap.ts --port 1603 --out qa/screenshots/home-v2` on the final build, per `--only` (expert, guided and ai in parallel, then watch, accept and chat) | 996 shots: expert 233, guided 90, ai 124, watch 173, accept 20, chat 356; exit 0 each, no warnings |
+| `qa/axe.ts --only guided` | 14 violations, 0 serious or critical (heading-order and landmark-unique, the baseline) |
+| `qa/axe.ts --only chat` | 212 violations, 0 serious or critical (the same two ids) |
+| `qa/motion.ts` | 17 ok (ring fill and replay, watch status, breathe, reading, msg-in, dots, caret, each in both modes, and the idle plan screen); six skipped with their reasons |
+| `qa/webkit.ts` | `home-result-webkit` and `chat-model-waiting-webkit` written, both masks read |
+| `scripts/contrast.ts` | all pairs pass |
+
+Read against the mocks (final build): `home-ready`, `home-diagnosing`, `home-diagnosing-prompting`, `home-stopped`, `home-failed`, `home-wide` (1512), `home-result` (900, 1100, 1512, light and dark), `home-result-free`, `home-result-unlock`, `home-result-untick`, `home-result-accept`, `home-working` (1100 and 900 dark), `home-done-walk`, `home-walk-show`, `home-walk-later`, `home-closing` (1100 and 900 dark), `home-chat` (900, 1100, 1512), `home-chat-thinking`, `home-chat-writing`, `home-chat-pill`, `home-no-ai`, `home-no-ai-refusal`, `home-watch-look`, `home-watch-act`, `home-result-webkit`. They match element by element with the recorded differences: the eyebrow carries the daily line and the grade word is the data's; the shared folder row draws the high triangle (the catalogue's severity); the dev machine's browser permission line sits under the rows; the backup's pane step is a question card ("Yes, show me where" / "No, I'll get one later"); the strip's brand sits at x 86 for the traffic lights; the band's spiral is the rings glyph at 1x; the look card's headline shows a focus ring in headless Chrome because nothing was clicked before the programmatic focus.
+
+Left for a real Mac: unchanged from the section above.
+
+## The home, version 2, review fixes (2026-10-19)
+
+The verified findings of the review over the home-v2 tree, fixed file by file with the tree green after each: `chat/controller.ts` (Try again on a failed batch runs the same ticks again; the walk filter is set only when the batch runs; What's next?, Where do I start? and What is urgent? land no second card while the walk's card is idle in the panel; the third-Later ask is not asked; a typed accept card's "No, keep asking" resumes the walk; the typed "do it for me" answers one zero-call line and scrolls the list), `chat/reduce.ts` (the free opening counts the locked rows; a valid key keeps the person's unticks; the closing lands as one body line), `chat/useChat.ts` and `chat/draft.ts` (the notification tap before the mount; the walk resumes after a detour; the permission step pinned by "Show me where" settles or is put off), `chat/chips.ts` (no What's next? while the walk card waits), `checkup/derive.ts` (the band's nothing line; the short no-fix title), `checkup/CheckUpPanel.tsx`, `PanelBand.tsx`, `DiagnosingBody.tsx`, `ResultRows.tsx`, `RecordRows.tsx` (the title takes focus after a pressed primary; one spinner; focus after a valid key; no severity mark on the plain rows), `chat/ChatScreen.tsx` (the hidden heading is an h2), `styles/panel.css` (the focus ring kept, the activity word's spaces, the duplicate `.panel-bar` block gone), `guided/copy.ts` (`CHAT.lines.ticked`, `tickedAlready`, `nextInPanel`, `BATCH.walkTitle`, `walkTitleOne`, the prompting full stop).
+
+| check | result |
+|---|---|
+| `pnpm --filter @talos/desktop typecheck` | pass (src and qa) |
+| `pnpm exec vitest run` (desktop) | 142 files, 1 709 tests, 16 skipped (the walk-through's); new cases in `useChat.recipe.test.tsx`, `useChat.test.tsx`, `state.test.ts`, `chips.test.ts`, `derive.test.ts`, `CheckUpPanel.test.tsx`, `copy.test.ts` |
+| `qa/snap.ts --port 1604 --out qa/screenshots/home-v2 --only guided` (static build) | 90 shots, exit 0 |
+| `qa/snap.ts --port 1604 --out qa/screenshots/home-v2 --only chat` (static build) | 356 shots, exit 0 (one harness pin re-targeted on the h2 heading) |
+
+Read against the mocks: `home-diagnosing-prompting` (one spinner on Login items, the lead with its full stop), `home-working` (no severity mark on the batch rows, "Fixing 3 things · your password" with single spaces), `home-done-walk` (the plain record rows, the done chips without What's next?), `home-later-typed` ("2 need you." on one line with the walk lead under it), `home-closing` (the closing as one body line), `home-result-free` ("I found 8 things"), `home-chat-grouped` (the two typed forms each answered). Not run in this pass: `qa/axe.ts`, `qa/motion.ts`, `qa/webkit.ts`, the expert, ai, watch and accept walks (no file they read changed except the h2 heading, which the chat walk covers).
+
+## The home, version 2: final check (2026-10-19)
+
+The closing pass over the home-v2 tree after the review fixes (TASKS row 44): the whole tree typechecked and tested, the Rust side checked as it stands (session A's password rule, untouched here), the desktop bundle built, and the whole harness walk on one static demo build (port 1605) with the accessibility, motion, WebKit and contrast scripts after it. No source file changed in this pass.
+
+| check | result |
+|---|---|
+| `pnpm -r typecheck` | pass (core; desktop src and qa) |
+| `pnpm -r test` | core 93 files, 1 063 tests; desktop 142 files, 1 709 tests, 16 skipped (the walk-through's) |
+| `cargo test` (`CARGO_TARGET_DIR=target-check`) | 584 passed, 0 failed, 11 ignored |
+| `cargo clippy --all-targets -- -D warnings` | clean |
+| `cargo fmt --check` | clean |
+| `pnpm --filter @talos/desktop build` | pass (the chunk-size notice on `main` and `components`, as before) |
+| `qa/snap.ts --port 1605 --out qa/screenshots/home-v2` (the whole walk, one run) | 996 shots, exit 0, no warnings; 161 of them `home-*` |
+| `qa/axe.ts --port 1605` | 206 violations, 0 serious or critical: `landmark-unique` 186, `page-has-heading-one` 20 (the baseline ids) |
+| `qa/motion.ts --port 1605` | 17 ok (ring fill and replay, watch status, breathe, reading, msg-in, dots, caret, each in both modes, and the idle plan screen); six skipped with their reasons |
+| `qa/webkit.ts --port 1605` | `home-result-webkit` and `chat-model-waiting-webkit` written, exit 0 |
+| `scripts/contrast.ts` | all pairs pass |
+
+Shots: `apps/desktop/qa/screenshots/home-v2` (996, every group in one run). Mocks kept for the audit: `docs/mocks/home-v2/` (the final set) and `docs/mocks/home-v2-*` with `docs/drafts/` (the drafts).
+
+Read against the mocks, light and dark: `home-result` at 900, 1100 and 1512 (six shots), `home-result-free` (1100 light, 900 dark), `home-ready`, `home-diagnosing` (light and dark), `home-working` (1100 light, 900 dark), `home-done-walk` (light and dark), `home-closing` (1100 light, 900 dark), `home-chat` at 1100 light, 900 dark and 1512 dark, `home-chat-writing`, `home-no-ai-refusal`, `home-watch-look`, `home-wide`. They match element by element. The differences are the ones recorded in the sections above and none is new: the eyebrow carries the daily line and the grade word is the data's ("At risk", "Poor"); the dev machine's browser permission line sits under the rows; the shared folder row draws the high triangle; the walk card draws one verb ("Stop sharing it") and no radio choices; the done chips read "Check again · What did you check?"; the ready and diagnosing turns sit above the "Today" divider in the log; the look card's headline shows a focus ring in headless Chrome.
+
+Only a real Mac can verify: one administrator dialog for a full tick list and the walk after it (a batch over every batchable row, then the walk's cards, then a second batch within five minutes with no second dialog); the password asked once per app session across a check-up and Settings (the owner's complaint); the Full Disk Access line through the pane ("Show me where" opening the pane, the grant settling the step, the relaunch); a Claude turn beside the panel (the dots, the caret, Stop, the rows still while it streams); VoiceOver on the panel (the band's title as the one heading, the rows with their notes, the lock rows, the foot's primary once); the two masks in WKWebView; the sticky feet and the folded bar at 900x600 on a trackpad; the notification tap landing on the look card under the app's name.
+
+## State of the tree, the v2 home (2026-10-19, early morning)
+
+Run by the watch side on the settled tree after the chat side's "v2 landed" (HEAD 84be800 plus the chat side's uncommitted v2 files; the owner commits from the editor). Static demo build on port 1440; cargo under target-check.
+
+| check | result |
+|---|---|
+| `pnpm -r typecheck` | clean |
+| core vitest | 93 files, 1063 passed |
+| desktop vitest | 141 files passed, 1 failed under load (`App.test.ts` "Stop lands the stopped panel with Check again, and the gear comes back": "Unable to fire a click event"; passes alone, 29 of 29, a timing flake while the vite build and cargo ran beside it); 1708 passed, 16 skipped (the walk-through cases, until the deletions) |
+| `cargo fmt -- --check`, `cargo clippy --all-targets -- -D warnings` | clean |
+| `cargo test` | lib 584 passed, 0 failed, 11 ignored; every integration target ok |
+| `qa/snap.ts` (the whole walk) | 996 shots, exit 0, no layout warning; 38 `home-*` states |
+| `qa/axe.ts` | 0 serious or critical; 206 moderate: 20 `page-has-heading-one` on the 320 px watch window (the baseline) and 186 `landmark-unique` on the home (66), chat (108), daily (10) and finding (2) shots, new with v2: two landmarks of the same role and name on one page (the check-up panel and the chat beside it); the chat side's |
+| `qa/motion.ts` | 17 moments ok in both modes; `motion-horizon` skipped (the walk-through's end screen is unreachable since P0) |
+| `qa/webkit.ts` | 2 shots, exit 0 |
+| `scripts/contrast.ts` | all pairs pass (CONTRAST.md regenerated with the v2 tokens) |
+
+Seen on the shots: `home-ready` is the first screen with one sentence, "Check my Mac" and "About a minute. You can stop at any time." beside the chat's greeting and two chips; `home-result` is "8 things to fix. Your Mac: At risk." with the ring, the urgent line, one severity-ordered tick list (the pane rows read "I'll show you where", the share "needs a choice"), the Full Disk Access line with "Show me where", "macOS asks for your password once. I never see it.", "Fix these for me" and "Details", three chips in the chat; `home-chat` shows a typed question answered with a card in the chat while the panel stays; `home-done-walk` reads "Done. 4 things fixed." with the progress bar, the four done rows and the first follow-up card ("1 of 4 · needs a choice", "Stop sharing it", "Do this later").
+
+Left: the `landmark-unique` moderates (give the two landmarks distinct accessible names); the deletions pass (DESIGN-SIMPLE section 7); the readme's "The check-up" and "Your AI" paragraphs; the owner's real-Mac checks (one ask per session, the quiet notification, the export, the new home on the live app).
+
