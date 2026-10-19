@@ -22,6 +22,7 @@ export function FindingCard({
   rank,
   reasonLabel,
   pill,
+  note,
   onOpen,
 }: {
   finding: Finding;
@@ -30,6 +31,8 @@ export function FindingCard({
   reasonLabel?: string;
   /** "Left alone": the person chose to leave this check (DESIGN-ACCEPT.md section 3, item 7). */
   pill?: string;
+  /** A line under the headline, such as why the row is set aside. */
+  note?: string;
   onOpen(ruleId: RuleId): void;
 }) {
   const kind = finding.fix.apply.kind;
@@ -50,6 +53,7 @@ export function FindingCard({
           {finding.status === "unknown" && finding.unknownReason !== null && (
             <p className="finding-card-reason">{reasonLabel ?? UNKNOWN_REASON_LABELS[finding.unknownReason]}</p>
           )}
+          {note !== undefined && <p className="finding-card-note">{note}</p>}
           <span className="finding-card-cost">
             <Icon icon={FIX_COST_ICONS[kind]} />
             {FIX_COST_LABELS[kind]}

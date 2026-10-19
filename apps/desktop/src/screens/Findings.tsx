@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Category, Finding, Rule, RuleId, ScanReport, Severity } from "@talos/core";
-import { acceptedFailing } from "@talos/core";
 import { AiCard, useAiCardFlow } from "../components/AiCard";
 import { FindingCard } from "../components/FindingCard";
 import { SeverityBadge } from "../components/SeverityBadge";
@@ -14,8 +13,8 @@ import type { CategoryFilter, SeverityFilter } from "../app/router";
 import { hiddenBySocketTable } from "../app/network-checks";
 import { lastReport } from "../scan/machine";
 import type { ExplainState } from "../scan/machine";
-import { ACCEPT } from "../guided/copy";
 import { SuggestedOrderBody } from "./Overview";
+import { CountTitle, TALLY_COPY, expertTally, setAsideRows, toFixFindings } from "./SetAside";
 
 /** The filter selects live in the toolbar when it offers a slot, else inline. */
 function ToolbarSlot({ children }: { children: ReactNode }) {
@@ -31,7 +30,7 @@ function bySeverity(a: Finding, b: Finding): number {
 }
 
 export function Findings() {
-  const { scan, router, catalog, settings, guidedMemory } = useApp();
+  const { scan, router, catalog, settings, guidedMemory, gate } = useApp();
   const report = lastReport(scan.scan);
   // The filters live on the route, so Back from a finding restores them; local state keeps the selects responsive.
   const routed = router.route.name === "findings" ? router.route : null;
@@ -60,13 +59,16 @@ export function Findings() {
   const live = scan.scan.kind === "ready";
   const explain: ExplainState = scan.scan.kind === "ready" || scan.scan.kind === "rechecking" ? scan.scan.explain : { kind: "off" };
   const order = explain.kind === "ready" || explain.kind === "failed" ? explain.order : null;
-  // The rules the person chose to leave: last in "Needs fixing", with the pill, and never an AI rank even from a stale order.
-  const accepted = new Set<RuleId>(acceptedFailing(guidedMemory, report));
+  // The Overview's tally: To fix in plan order, every other failing item under Set aside with its reason, never an AI rank.
+  const now = new Date().toISOString();
+  const { tally } = expertTally(report, { gate, settings, guidedMemory }, now);
+  const asideRows = setAsideRows(tally, report, guidedMemory, now);
+  const aside = new Set<RuleId>(asideRows.map((row) => row.finding.ruleId));
   const rankOf = new Map<RuleId, number>();
   if (order !== null) {
     let rank = 0;
     for (const id of order) {
-      if (accepted.has(id)) continue;
+      if (aside.has(id)) continue;
       rank += 1;
       rankOf.set(id, rank);
     }
@@ -82,9 +84,10 @@ export function Findings() {
   };
 
   const findings = report.findings.filter(keep);
-  const needsFixing = findings.filter((f) => f.status === "fail").sort((a, b) => Number(accepted.has(a.ruleId)) - Number(accepted.has(b.ruleId)) || bySeverity(a, b));
-  const pillFor = (finding: Finding) => (accepted.has(finding.ruleId) ? ACCEPT.pill : undefined);
-  const worthALook = findings.filter((f) => f.status === "review");
+  const toFix = toFixFindings(tally, report).filter(keep);
+  const setAside = asideRows.filter((row) => keep(row.finding));
+  const noteOf = new Map<RuleId, string>(setAside.map((row) => [row.finding.ruleId, row.note]));
+  const forYou = findings.filter((f) => f.status === "review");
   const couldntCheck = findings.filter((f) => f.status === "unknown").sort(bySeverity);
 
   const rulesById = new Map<RuleId, Rule>(catalog.rules.map((rule) => [rule.id, rule]));
@@ -95,7 +98,7 @@ export function Findings() {
   const notApplicable = report.results.filter((r) => r.status === "not_applicable").length;
   // A filter that excludes every check gets one message with a way out, not four empty groups.
   const nothingMatches =
-    filtered && needsFixing.length === 0 && worthALook.length === 0 && couldntCheck.length === 0 && passed.length === 0;
+    filtered && toFix.length === 0 && setAside.length === 0 && forYou.length === 0 && couldntCheck.length === 0 && passed.length === 0;
 
   const open = (ruleId: RuleId) => router.navigate({ name: "finding", ruleId });
   const reasonFor = (finding: Finding) => (hiddenBySocketTable(report, finding) ? SOCKET_TABLE_LABEL : undefined);
@@ -140,9 +143,12 @@ export function Findings() {
             </p>
           ) : (
             <>
-              <Group title="Needs fixing" empty="Nothing needs fixing." findings={needsFixing} rankOf={rankOf} reasonFor={reasonFor} pillFor={pillFor} onOpen={open} />
-              <Group title="Worth a look" empty="Nothing to look at." findings={worthALook} rankOf={rankOf} reasonFor={reasonFor} onOpen={open} />
-              <Group title="Couldn't check" empty="Everything could be checked." findings={couldntCheck} rankOf={rankOf} reasonFor={reasonFor} onOpen={open} />
+              <Group title={TALLY_COPY.toFix} empty={TALLY_COPY.toFixEmpty} findings={toFix} rankOf={rankOf} reasonFor={reasonFor} onOpen={open} />
+              {setAside.length > 0 && (
+                <Group title={TALLY_COPY.setAside} empty="" findings={setAside.map((row) => row.finding)} rankOf={rankOf} reasonFor={reasonFor} noteFor={(f) => noteOf.get(f.ruleId)} onOpen={open} />
+              )}
+              <Group title={TALLY_COPY.review} empty={TALLY_COPY.reviewEmpty} findings={forYou} rankOf={rankOf} reasonFor={reasonFor} onOpen={open} />
+              <Group title={TALLY_COPY.unknown} empty="Everything could be checked." findings={couldntCheck} rankOf={rankOf} reasonFor={reasonFor} onOpen={open} />
 
               <section className="card" aria-labelledby="group-passed">
                 <h2 id="group-passed">Passed</h2>
@@ -178,13 +184,13 @@ export function Findings() {
           )}
         </div>
 
-        {showAside && <SuggestedOrder report={report} accepted={[...accepted]} onOpen={open} />}
+        {showAside && <SuggestedOrder report={report} setAside={[...aside]} onOpen={open} />}
       </div>
     </div>
   );
 }
 
-function SuggestedOrder({ report, accepted, onOpen }: { report: ScanReport; accepted: readonly RuleId[]; onOpen(ruleId: RuleId): void }) {
+function SuggestedOrder({ report, setAside, onOpen }: { report: ScanReport; setAside: readonly RuleId[]; onOpen(ruleId: RuleId): void }) {
   const flow = useAiCardFlow("prioritise");
   const priority = flow.explain.kind === "ready" || flow.explain.kind === "failed" ? flow.explain.priority : null;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -201,7 +207,7 @@ function SuggestedOrder({ report, accepted, onOpen }: { report: ScanReport; acce
         Suggested order
       </h2>
       <AiCard kind="overview" title="Suggested order" state={flow.state} provider={flow.provider} {...flow.handlers}>
-        {priority !== null && <SuggestedOrderBody report={report} priority={priority} accepted={accepted} onOpen={onOpen} />}
+        {priority !== null && <SuggestedOrderBody report={report} priority={priority} setAside={setAside} onOpen={onOpen} />}
       </AiCard>
     </aside>
   );
@@ -213,7 +219,7 @@ function Group({
   findings,
   rankOf,
   reasonFor,
-  pillFor,
+  noteFor,
   onOpen,
 }: {
   title: string;
@@ -221,22 +227,16 @@ function Group({
   findings: readonly Finding[];
   rankOf: ReadonlyMap<RuleId, number>;
   reasonFor(finding: Finding): string | undefined;
-  /** The "Left alone" pill for an accepted row. */
-  pillFor?(finding: Finding): string | undefined;
+  /** The reason line under a set-aside row. */
+  noteFor?(finding: Finding): string | undefined;
   onOpen(ruleId: RuleId): void;
 }) {
   const id = `group-${title.toLowerCase().replace(/[^a-z]+/g, "-")}`;
   const count = findings.length;
   return (
     <section className="card" aria-labelledby={id}>
-      {/* Reads as "Needs fixing, 9 items"; the visible number alone would be heard as part of the title. */}
       <h2 id={id}>
-        <span className="visually-hidden">
-          {title}, {count} {count === 1 ? "item" : "items"}
-        </span>
-        <span aria-hidden="true">
-          {title} <span className="muted count-inline">{count}</span>
-        </span>
+        <CountTitle title={title} count={count} />
       </h2>
       {findings.length === 0 ? (
         <p className="muted">{empty}</p>
@@ -245,14 +245,14 @@ function Group({
           {findings.map((finding) => {
             const rank = rankOf.get(finding.ruleId);
             const reasonLabel = reasonFor(finding);
-            const pill = pillFor?.(finding);
+            const note = noteFor?.(finding);
             return (
               <FindingCard
                 key={finding.ruleId}
                 finding={finding}
                 {...(rank === undefined ? {} : { rank })}
                 {...(reasonLabel === undefined ? {} : { reasonLabel })}
-                {...(pill === undefined ? {} : { pill })}
+                {...(note === undefined ? {} : { note })}
                 onOpen={onOpen}
               />
             );

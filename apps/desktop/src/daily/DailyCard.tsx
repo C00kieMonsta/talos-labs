@@ -1,13 +1,13 @@
 import { useId } from "react";
 import type { ReactNode } from "react";
 import type { DailyReading, DailyWord, DayDocument, DayRow, GuidedPlan, RuleId, ScanReport } from "@talos/core";
-import { nextAction, shiftDayKey, trendLabel } from "@talos/core";
+import { shiftDayKey, tallyOf, trendLabel } from "@talos/core";
 import { ICONS, SEVERITY_ICONS } from "../app/icons";
 import type { IconComponent, LucideIcon } from "../app/icons";
 import { formatDayRow } from "../app/labels";
 import { Icon } from "../components/Icon";
 import { DAILY } from "../guided/copy";
-import { guidedFor, ruleIdsOf } from "../guided/plan";
+import { guidedFor } from "../guided/plan";
 import { TrendBars } from "./TrendBars";
 import type { TrendBarRow } from "./TrendBars";
 
@@ -51,24 +51,23 @@ export function dailyIcon(kind: DailyWord): IconComponent | LucideIcon {
   }
 }
 
-/** The first rule of the plan's first step, for the open line when nothing is waiting, locked or left alone yet. */
-function firstStepRule(plan: GuidedPlan): RuleId | null {
-  for (const step of plan.steps) {
-    const ids = ruleIdsOf(step);
-    if (ids.length > 0) return ids[0] ?? null;
-  }
-  return null;
+/** The item's one name: the finding's headline, else the catalog's guided headline. */
+function headlineOf(report: ScanReport, ruleId: RuleId): string {
+  return report.findings.find((f) => f.ruleId === ruleId)?.headline ?? guidedFor(ruleId).headline;
 }
 
-/** "Still open: Your disk is not locked.", "All checks held.", or null with no plan. Built here: guidedFor is the desktop's. */
+/** "Still open: {first to fix}.", "Put off: {first put off}." when nothing else is open, "All checks held.", or null. */
 export function openLine(plan: GuidedPlan | null, report: ScanReport | null): string | null {
   if (plan === null || report === null) return null;
   // An unscored check-up (nothing read) has nothing to say about what is open.
   if (report.score.value === null) return null;
   if (report.score.counts.fail === 0) return DAILY.allHeld;
-  const ruleId = nextAction(plan, report)?.ruleId ?? firstStepRule(plan);
-  if (ruleId === null) return null;
-  return DAILY.stillOpen.replace("{headline}", guidedFor(ruleId).headline);
+  const tally = tallyOf(plan, report);
+  const [open] = tally.toFix;
+  if (open !== undefined) return DAILY.stillOpen.replace("{headline}", headlineOf(report, open));
+  const [later] = tally.setAside.later;
+  if (later !== undefined) return DAILY.putOff.replace("{headline}", headlineOf(report, later));
+  return null;
 }
 
 /** The slots as bar rows, with the date of a missing day filled in from today's key. */

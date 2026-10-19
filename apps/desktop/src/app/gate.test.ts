@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import type { LicenseState, RuleId, ScanReport } from "@talos/core";
-import { DEV_MACHINE, MACOS_CATALOG, evaluate, freeFixRuleIds } from "@talos/core";
+import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, buildGuidedPlan, evaluate, freeFixRuleIds, tallyOf } from "@talos/core";
 import { buildGate, watchActive } from "./gate";
 import { AppContext } from "./context";
 import type { AppContextValue } from "./context";
@@ -108,7 +108,8 @@ describe("FindingDetail lock overlay", () => {
     renderDetail("TL-MAC-001", NONE);
     expect(screen.getByRole("heading", { name: "How to fix it" })).toBeTruthy();
     expect(screen.queryByText("This fix is part of the full version")).toBeNull();
-    expect(screen.getByText("+20 points when fixed")).toBeTruthy();
+    // No score promise on the fix card: the number was wrong under the critical cap.
+    expect(document.querySelector(".fix-card")?.textContent).not.toMatch(/points/);
   });
 
   it("locks the fix for a non-free failing finding when unlicensed", () => {
@@ -137,21 +138,24 @@ describe("FindingDetail lock overlay", () => {
   });
 });
 
-describe("Overview next three fixes", () => {
-  it("lists exactly the three free fixes in order", () => {
+describe("Overview To fix", () => {
+  it("lists every item of the tally's To fix in plan order, locked ones included, and no free-fix list", () => {
     const report = devReport();
+    const gate = buildGate(report, NONE);
     const value = fakeContextValue({
       adapters: fakeAdapters(),
       license: NONE,
-      gate: buildGate(report, NONE),
+      gate,
       scanState: { kind: "idle", report: null, last: report },
     });
     render(createElement(AppContext.Provider, { value }, createElement(Overview)));
-    const section = screen.getByRole("heading", { name: "Next three fixes" }).closest("section");
+    const tally = tallyOf(buildGuidedPlan(report, { freeFixes: gate.freeFixes, licensed: false }, DEFAULT_SETTINGS.profile, EMPTY_GUIDED_MEMORY, "2026-10-15T10:00:00.000Z"), report);
+    const section = screen.getByRole("heading", { name: `To fix, ${tally.toFix.length} items` }).closest("section");
     expect(section).not.toBeNull();
-    const titles = Array.from(section?.querySelectorAll(".finding-card-title") ?? []).map((n) => n.textContent);
-    const expected = EXPECTED_FREE.map((id) => report.findings.find((f) => f.ruleId === id)?.headline);
-    expect(titles).toEqual(expected);
+    expect(Array.from(section?.querySelectorAll(".finding-card") ?? []).map((n) => n.getAttribute("data-rule-id"))).toEqual([...tally.toFix]);
+    // More than the three free fixes: the locked ones are still to fix.
+    expect(tally.toFix.length).toBeGreaterThan(EXPECTED_FREE.length);
+    expect(screen.queryByRole("heading", { name: "Next three fixes" })).toBeNull();
     expect(screen.getByText("Incomplete")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open Full Disk Access" })).toBeTruthy();
   });

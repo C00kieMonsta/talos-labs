@@ -3,7 +3,7 @@ import { createElement, useState } from "react";
 import { createRequire } from "node:module";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AiAvailability, Capabilities, Explanation, FixPlan, LicenseState, Rule, RuleCatalog, RuleId, SystemState } from "@talos/core";
-import { ALL_UNAVAILABLE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, HARDENED, MACOS_CATALOG, evaluate } from "@talos/core";
+import { ALL_UNAVAILABLE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, FRESH_INSTALL, HARDENED, MACOS_CATALOG, evaluate, hasBannedGuidedWord } from "@talos/core";
 import type { GuidedMemory } from "@talos/core";
 import type { GuidedController } from "../guided/state";
 import { ACCEPT, END } from "../guided/copy";
@@ -20,6 +20,7 @@ import { WATCH_SETTINGS } from "../guided/copy";
 import { Findings } from "./Findings";
 import { FindingDetail, LOCKED_FIX_BODY } from "./FindingDetail";
 import { ALL_CHECKS_LINK, Overview } from "./Overview";
+import { TALLY_COPY } from "./SetAside";
 import { AI_UNAVAILABLE_COPY } from "../components/AiCard";
 import { PASSWORD_SENTENCE, NO_PASSWORD_SENTENCE } from "../components/fix-copy";
 import { DEV_BUILD_FDA_COPY, FREE_LINE, PAID_LINE, Settings, chatgptClientLine, claudeCodeLine } from "./Settings";
@@ -138,14 +139,18 @@ describe("Findings", () => {
       "available",
     );
     render(createElement(AppContext.Provider, { value }, createElement(Findings)));
-    expect(screen.getByRole("heading", { name: /Needs fixing/ })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: /Worth a look/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /^To fix/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /^For you to check/ })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: /Needs fixing|Worth a look/ })).toBeNull();
+    // Nothing is set aside, so that group is not drawn.
+    expect(screen.queryByRole("heading", { name: /^Set aside/ })).toBeNull();
     expect(screen.getByRole("heading", { name: "Passed" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Suggested order" })).toBeTruthy();
     expect(screen.getByText("AI #2")).toBeTruthy();
     expect(screen.getByText("Start with")).toBeTruthy();
     const cardTitles = () => Array.from(document.querySelectorAll(".finding-card .finding-card-title")).map((n) => n.textContent);
-    expect(cardTitles()).toEqual(["Your disk is not encrypted", "The firewall is off", "Stealth mode is off"]);
+    // To fix in the plan's order: the in-app fix, then the one done in System Settings.
+    expect(cardTitles()).toEqual(["The firewall is off", "Your disk is not encrypted", "Stealth mode is off"]);
     fireEvent.change(screen.getByLabelText("Severity"), { target: { value: "critical" } });
     expect(cardTitles()).toEqual(["Your disk is not encrypted"]);
     expect(value.router.replace).toHaveBeenCalledWith({ name: "findings", severity: "critical", category: "all" });
@@ -164,11 +169,11 @@ describe("Findings", () => {
   it("names each group heading with a spoken count", () => {
     const value = fakeContextValue({ adapters: fakeAdapters(), license: NONE, gate: stubGate(false), catalog, scanState: { kind: "idle", report: null, last: report } });
     render(createElement(AppContext.Provider, { value }, createElement(Findings)));
-    expect(screen.getByRole("heading", { name: "Needs fixing, 2 items" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Worth a look, 1 item" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "To fix, 2 items" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "For you to check, 1 item" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Couldn't check, 0 items" })).toBeTruthy();
-    expect(document.getElementById("group-needs-fixing")?.querySelector(".count-inline")?.closest("[aria-hidden='true']")).not.toBeNull();
-    expect(screen.getByRole("region", { name: "Needs fixing, 2 items" })).toBeTruthy();
+    expect(document.getElementById("group-to-fix")?.querySelector(".count-inline")?.closest("[aria-hidden='true']")).not.toBeNull();
+    expect(screen.getByRole("region", { name: "To fix, 2 items" })).toBeTruthy();
   });
 
   it("renders each passed check as one row with the badge and the title", () => {
@@ -189,11 +194,11 @@ describe("Findings", () => {
     const value = { ...base, router: { ...base.router, route: { name: "findings" as const, severity: "low" as const, category: "backup" as const } } };
     render(createElement(AppContext.Provider, { value }, createElement(Findings)));
     expect(screen.getByText("Nothing matches these filters.")).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: /Needs fixing/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /^To fix/ })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Passed" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Show everything" }));
     expect(value.router.replace).toHaveBeenCalledWith({ name: "findings", severity: "all", category: "all" });
-    expect(screen.getByRole("heading", { name: /Needs fixing/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /^To fix/ })).toBeTruthy();
     expect((screen.getByLabelText("Severity") as HTMLSelectElement).value).toBe("all");
     cleanup();
     const partial = { ...base, router: { ...base.router, route: { name: "findings" as const, severity: "critical" as const, category: "all" as const } } };
@@ -282,7 +287,7 @@ describe("Overview", () => {
     expect(screen.queryByRole("heading", { name: "Remote Login (SSH) is off" })).toBeNull();
   });
 
-  it("offers Suggest an order on the AI card and renders the order as Start with, Then, and the rest in points order", () => {
+  it("offers Suggest an order on the AI card and renders the order as Start with, Then, and the rest", () => {
     const value = readyContext({ state: DEV_MACHINE, license: VALID });
     const { rerender } = render(createElement(AppContext.Provider, { value }, createElement(Overview)));
     fireEvent.click(screen.getByRole("button", { name: "Suggest an order" }));
@@ -293,7 +298,7 @@ describe("Overview", () => {
     expect(screen.getByText("Start with")).toBeTruthy();
     expect(screen.getByText("Quick and worth it.")).toBeTruthy();
     expect(screen.getByText("Then")).toBeTruthy();
-    expect(screen.getByText("Then, in points order")).toBeTruthy();
+    expect(screen.getByText("Then, the rest")).toBeTruthy();
     expect(screen.queryByText(/Not verified/)).toBeNull();
   });
 
@@ -471,10 +476,11 @@ describe("Overview", () => {
     }
     render(createElement(AppContext.Provider, { value: readyContext({ state: HARDENED, license: NONE }) }, createElement(Overview)));
     expect(screen.getByRole("heading", { name: "Nothing needs fixing" })).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "Next three fixes" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /^To fix/ })).toBeNull();
+    expect(document.getElementById("set-aside")).toBeNull();
     cleanup();
     render(createElement(AppContext.Provider, { value: readyContext({ state: DEV_MACHINE, license: NONE }) }, createElement(Overview)));
-    expect(screen.getByRole("heading", { name: "Next three fixes" }).closest("section")?.querySelector(".section-head")).toBeNull();
+    expect(screen.getByRole("heading", { name: /^To fix, \d+ items$/ }).closest("section")?.querySelector(".section-head")).toBeNull();
   });
 
   it("keeps a single Run check-up call to action when the last check-up failed and no report exists", () => {
@@ -1372,56 +1378,82 @@ describe("FindingDetail and the checks the person chose to leave", () => {
 });
 
 describe("Findings and the checks the person chose to leave", () => {
-  it("keeps the accepted rule inside Needs fixing, last, with the pill, the count unchanged and no AI rank even from a cached order", () => {
+  it("moves the accepted rule from To fix to Set aside with its reason line, no pill and no AI rank even from a cached order", () => {
     const explain: ExplainState = { kind: "ready", byRule: {}, order: ["TL-MAC-001", "TL-MAC-002", "TL-MAC-003"], priority: { order: ["TL-MAC-001", "TL-MAC-002", "TL-MAC-003"], reasons: [], startWith: ["TL-MAC-001"] } };
     const value = withAi(fakeContextValue({ adapters: fakeAdapters(), license: VALID, gate: stubGate(true), catalog, scanState: readyState(explain), guidedMemory: leftAlone("TL-MAC-001") }), "available");
     render(createElement(AppContext.Provider, { value }, createElement(Findings)));
-    expect(screen.getByRole("heading", { name: "Needs fixing, 2 items" })).toBeTruthy();
-    const group = document.getElementById("group-needs-fixing")?.closest("section") as HTMLElement;
-    const cards = Array.from(group.querySelectorAll(".finding-card"));
-    expect(cards.map((c) => c.getAttribute("data-rule-id"))).toEqual(["TL-MAC-002", "TL-MAC-001"]);
-    const last = cards[1] as HTMLElement;
-    expect(last.querySelector(".badge-left-alone")?.textContent).toBe(ACCEPT.pill);
-    expect(last.querySelector(".badge-rank")).toBeNull();
-    expect(last.querySelector(".finding-card-cost")?.textContent).toBe("Fix in app");
-    expect(last.textContent).not.toMatch(/points/);
-    expect((cards[0] as HTMLElement).querySelector(".badge-rank")?.textContent).toContain("AI #1");
-    expect((cards[0] as HTMLElement).querySelector(".badge-left-alone")).toBeNull();
+    const rows = (heading: string) => Array.from((screen.getByRole("heading", { name: heading }).closest("section") as HTMLElement).querySelectorAll(".finding-card"));
+    expect(rows("To fix, 1 item").map((c) => c.getAttribute("data-rule-id"))).toEqual(["TL-MAC-002"]);
+    const aside = rows("Set aside, 1 item");
+    expect(aside.map((c) => c.getAttribute("data-rule-id"))).toEqual(["TL-MAC-001"]);
+    const row = aside[0] as HTMLElement;
+    expect(row.querySelector(".finding-card-note")?.textContent).toBe(TALLY_COPY.reason.accepted);
+    expect(row.querySelector(".badge-left-alone")).toBeNull();
+    expect(row.querySelector(".badge-rank")).toBeNull();
+    expect(row.querySelector(".finding-card-cost")?.textContent).toBe("Fix in app");
+    expect(row.textContent).not.toMatch(/points/);
+    const first = rows("To fix, 1 item")[0] as HTMLElement;
+    expect(first.querySelector(".badge-rank")?.textContent).toContain("AI #1");
+    expect(first.querySelector(".finding-card-note")).toBeNull();
     // The suggested order beside the groups has no row for it either.
     expect(document.querySelector('.suggested-order [data-rule-id="TL-MAC-001"]')).toBeNull();
     expect(document.querySelector('.suggested-order [data-rule-id="TL-MAC-002"]')).not.toBeNull();
     expect(document.body.textContent).not.toMatch(/accept/i);
   });
+
+  it("puts a put-off rule under Set aside with the date it comes back, and keeps the filters on both groups", () => {
+    const until = "2026-10-25T09:00:00.000Z";
+    const memory: GuidedMemory = { ...EMPTY_GUIDED_MEMORY, snoozed: { "TL-MAC-002": until } };
+    const value = fakeContextValue({ adapters: fakeAdapters(), license: VALID, gate: stubGate(true), catalog, scanState: { kind: "idle", report: null, last: report }, guidedMemory: memory });
+    vi.useFakeTimers({ now: new Date("2026-10-20T10:00:00.000Z"), toFake: ["Date"] });
+    try {
+      render(createElement(AppContext.Provider, { value }, createElement(Findings)));
+      const group = screen.getByRole("heading", { name: "Set aside, 1 item" }).closest("section") as HTMLElement;
+      expect(group.querySelector('.finding-card[data-rule-id="TL-MAC-002"] .finding-card-note')?.textContent).toBe(`Put off until ${formatDate(until)}`);
+      expect(screen.getByRole("heading", { name: "To fix, 1 item" })).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("Severity"), { target: { value: "critical" } });
+      expect(screen.queryByRole("heading", { name: /^Set aside/ })).toBeNull();
+      expect(screen.getByRole("heading", { name: "To fix, 1 item" })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("Overview and the checks the person chose to leave", () => {
   const overview = (memory: GuidedMemory, explain?: ExplainState) => ({ ...readyContext({ state: DEV_MACHINE, license: NONE, ...(explain === undefined ? {} : { explain }) }), guidedMemory: memory });
-  const tile = () => (screen.getByText("Needs fixing").previousElementSibling as HTMLElement).textContent;
+  /** The tiles as label to count. */
+  const tiles = () => {
+    const list = screen.getByRole("list", { name: "Checks by status" });
+    return Object.fromEntries(Array.from(list.querySelectorAll("li")).map((li) => [li.querySelector("small")?.textContent, Number(li.querySelector("b")?.textContent)]));
+  };
 
-  it("adds the one line at one and two, none at zero, and keeps the Needs fixing tile counting every failing rule", () => {
+  it("adds the one line at one and two, none at zero, and moves each accepted rule from the To fix tile to the Set aside tile", () => {
     render(createElement(AppContext.Provider, { value: overview(EMPTY_GUIDED_MEMORY) }, createElement(Overview)));
     expect(document.querySelector(".score-chosen")).toBeNull();
-    const count = tile();
+    const before = tiles();
     cleanup();
     render(createElement(AppContext.Provider, { value: overview(leftAlone("TL-MAC-001")) }, createElement(Overview)));
     expect(document.querySelector(".score-chosen")?.textContent).toBe("1 thing you chose to leave still counts.");
-    expect(tile()).toBe(count);
+    expect(tiles()).toEqual({ ...before, "To fix": (before["To fix"] ?? 0) - 1, "Set aside": (before["Set aside"] ?? 0) + 1 });
     cleanup();
     render(createElement(AppContext.Provider, { value: overview(leftAlone("TL-MAC-001", "TL-MAC-002")) }, createElement(Overview)));
     expect(document.querySelector(".score-chosen")?.textContent).toBe("2 things you chose to leave still count.");
-    expect(tile()).toBe(count);
+    expect(tiles()).toEqual({ ...before, "To fix": (before["To fix"] ?? 0) - 2, "Set aside": (before["Set aside"] ?? 0) + 2 });
     cleanup();
     // A rule in the map whose check passes does not count.
     render(createElement(AppContext.Provider, { value: overview(leftAlone("TL-MAC-004")) }, createElement(Overview)));
     expect(document.querySelector(".score-chosen")).toBeNull();
+    expect(tiles()).toEqual(before);
   });
 
-  it("hides the accepted row from Next three fixes and keeps the heading", () => {
+  it("lists the accepted row under Set aside with its reason, never under To fix", () => {
     render(createElement(AppContext.Provider, { value: overview(leftAlone("TL-MAC-001")) }, createElement(Overview)));
-    const section = document.querySelector("section[aria-labelledby='next-fixes']") as HTMLElement;
-    expect(section).not.toBeNull();
-    expect(section.querySelector('[data-rule-id="TL-MAC-001"]')).toBeNull();
-    expect(section.querySelectorAll(".finding-card").length).toBe(2);
+    const toFix = document.querySelector("section[aria-labelledby='to-fix']") as HTMLElement;
+    expect(toFix).not.toBeNull();
+    expect(toFix.querySelector('[data-rule-id="TL-MAC-001"]')).toBeNull();
+    const aside = document.getElementById("set-aside") as HTMLElement;
+    expect(aside.querySelector('[data-rule-id="TL-MAC-001"] .finding-card-note')?.textContent).toBe(TALLY_COPY.reason.accepted);
   });
 
   it("renders no row for the accepted rule under any heading of a suggested order that still names it", () => {
@@ -1437,6 +1469,72 @@ describe("Overview and the checks the person chose to leave", () => {
     expect(screen.queryByText("Start with")).toBeNull();
     expect(screen.getByText("Then")).toBeTruthy();
     expect(body.querySelector("ol li .finding-mark")?.textContent).toBe("1");
+  });
+});
+
+describe("Overview: one count everywhere", () => {
+  const until = "2026-10-25T09:00:00.000Z";
+  const counts = () => {
+    const list = screen.getByRole("list", { name: "Checks by status" });
+    return Array.from(list.querySelectorAll("li")).map((li) => [li.querySelector("small")?.textContent, Number(li.querySelector("b")?.textContent)] as const);
+  };
+  function renderWith(state: SystemState, memory: GuidedMemory) {
+    const value = { ...readyContext({ state, license: NONE }), guidedMemory: memory };
+    vi.useFakeTimers({ now: new Date("2026-10-20T10:00:00.000Z"), toFake: ["Date"] });
+    try {
+      render(createElement(AppContext.Provider, { value }, createElement(Overview)));
+    } finally {
+      vi.useRealTimers();
+    }
+    return value;
+  }
+
+  it("the To fix and Set aside tiles sum to every failing check on the dev machine with one rule put off and one accepted", () => {
+    const memory: GuidedMemory = { ...EMPTY_GUIDED_MEMORY, snoozed: { "TL-MAC-010": until }, accepted: { "TL-MAC-002": "2026-10-10T09:00:00.000Z" } };
+    const value = renderWith(DEV_MACHINE, memory);
+    const failing = evaluate(DEV_MACHINE, MACOS_CATALOG, { now: NOW, os: "macos" }).score.counts.fail;
+    const tiles = counts();
+    expect(tiles.map(([label]) => label)).toEqual(["To fix", "Set aside", "For you to check", "Couldn't check"]);
+    const [[, toFix], [, setAside]] = tiles as unknown as [[string, number], [string, number]];
+    expect(toFix + setAside).toBe(failing);
+    // The card headings carry the same numbers as the tiles.
+    const toFixCard = screen.getByRole("heading", { name: `To fix, ${toFix} items` }).closest("section") as HTMLElement;
+    expect(toFixCard.querySelectorAll(".finding-card").length).toBe(toFix);
+    expect(toFixCard.querySelector('[data-rule-id="TL-MAC-010"], [data-rule-id="TL-MAC-002"]')).toBeNull();
+    const aside = document.getElementById("set-aside") as HTMLElement;
+    expect(aside.tagName).toBe("SECTION");
+    expect(within(aside).getByRole("heading", { name: `Set aside, ${setAside} items` })).toBeTruthy();
+    // Put off first, then chosen, then left alone, then for tech users, each with its reason line.
+    const rows = Array.from(aside.querySelectorAll(".finding-card"));
+    expect(rows.map((row) => row.getAttribute("data-rule-id"))).toEqual(["TL-MAC-010", "TL-MAC-002", "TL-MAC-014", "TL-MAC-029"]);
+    expect(rows.map((row) => row.querySelector(".finding-card-note")?.textContent)).toEqual([`Put off until ${formatDate(until)}`, TALLY_COPY.reason.accepted, TALLY_COPY.reason.leftAlone, TALLY_COPY.reason.technical]);
+    // The dev machine's score is not capped, so no cap line.
+    expect(aside.querySelector(".set-aside-cap")).toBeNull();
+    // A set-aside row opens its finding as a To fix row does.
+    fireEvent.click(rows[0]?.querySelector(".finding-card-title") as HTMLElement);
+    expect(value.router.navigate).toHaveBeenCalledWith({ name: "finding", ruleId: "TL-MAC-010" });
+  });
+
+  it("says the grade stays capped only while a set-aside critical item holds the cap", () => {
+    renderWith(FRESH_INSTALL, EMPTY_GUIDED_MEMORY);
+    expect(document.getElementById("set-aside")?.querySelector(".set-aside-cap")).toBeNull();
+    cleanup();
+    renderWith(FRESH_INSTALL, leftAlone("TL-MAC-001"));
+    expect(document.getElementById("set-aside")?.querySelector(".set-aside-cap")?.textContent).toBe(TALLY_COPY.capHeld);
+  });
+
+  it("keeps the words plain: no banned word, no em-dash", () => {
+    const strings: string[] = Object.values(TALLY_COPY).flatMap((v) => (typeof v === "string" ? [v] : Object.values(v)));
+    for (const text of strings) {
+      expect(hasBannedGuidedWord(text), text).toBe(false);
+      expect(text).not.toMatch(/\u2014|\bfine\b|\bsafe\b/i);
+    }
+  });
+
+  it("draws no Set aside card when nothing is set aside", () => {
+    renderWith(HARDENED, EMPTY_GUIDED_MEMORY);
+    expect(document.getElementById("set-aside")).toBeNull();
+    expect(Object.fromEntries(counts())).toMatchObject({ "To fix": 0, "Set aside": 0 });
   });
 });
 

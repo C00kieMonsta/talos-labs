@@ -287,12 +287,12 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   await visit({ name: "overview-dev-machine" }, async () => {
     await goto("reset=1&fixture=dev-machine&onboarded=1&delay=0");
     await openOverview(page);
-    await heading(page, "Next three fixes", 2);
+    await heading(page, "To fix", 2);
   });
   // The shot keeps its name from v0.2; the rows now carry no inline action, so it asserts the row shape instead.
   await visit({ name: "overview-inline-actions" }, async () => {
-    const rows = page.locator("section[aria-labelledby='next-fixes'] article.finding-card");
-    if ((await rows.count()) < 3) throw new Error("the next three fixes should be three rows");
+    const rows = page.locator("section[aria-labelledby='to-fix'] article.finding-card");
+    if ((await rows.count()) < 3) throw new Error("the To fix card should list at least three rows");
     if ((await rows.locator("button").count()) > 0) throw new Error("a finding row carries no inline action; the row opens the finding");
     if ((await rows.locator(".finding-card-cost").count()) < 3) throw new Error("each row names how the fix is applied");
     if ((await rows.and(page.locator(".finding-fail.finding-sev-critical, .finding-fail.finding-sev-high")).count()) === 0) throw new Error("a critical or high row carries the severity cue class");
@@ -2092,19 +2092,20 @@ export async function walkAccept(page: Page, baseUrl: string, visit: Visit): Pro
   await visit({ name: "findings-left-alone-pill" }, async () => {
     await goto(`${DEV}&memory=${ACCEPTED_001}`);
     await openOverview(page);
-    const tile = (await page.locator(".grid-stats li").filter({ hasText: "Needs fixing" }).locator("b").textContent())?.trim();
+    const tile = (await page.locator(".grid-stats li").filter({ hasText: "Set aside" }).locator("b").textContent())?.trim();
     await openFindings(page);
-    const group = page.locator("section[aria-labelledby='group-needs-fixing']");
+    const group = page.locator("section[aria-labelledby='group-set-aside']");
     await group.waitFor({ timeout: STEP_TIMEOUT });
     const cards = group.locator(".finding-card");
-    const last = cards.last();
-    if ((await last.getAttribute("data-rule-id")) !== "TL-MAC-001") throw new Error("the rule left alone is not last in Needs fixing");
-    const pill = (await last.locator(".badge-left-alone").textContent())?.trim();
-    if (pill !== ACCEPT_PILL) throw new Error(`the card pill reads "${pill}"`);
-    if ((await last.locator(".badge-rank").count()) !== 0) throw new Error("the rule left alone carries an AI rank");
+    const left = group.locator('.finding-card[data-rule-id="TL-MAC-001"]');
+    if ((await left.count()) !== 1) throw new Error("the rule left alone is not under Set aside");
+    const note = (await left.locator(".finding-card-note").textContent())?.trim();
+    if (note !== "You chose to leave it") throw new Error(`the set-aside reason reads "${note}"`);
+    if ((await left.locator(".badge-rank").count()) !== 0) throw new Error("the rule left alone carries an AI rank");
+    if ((await page.locator("section[aria-labelledby='group-to-fix'] [data-rule-id=\"TL-MAC-001\"]").count()) !== 0) throw new Error("the rule left alone is listed under To fix");
     const count = (await group.locator(".count-inline").textContent())?.trim();
     if (count !== String(await cards.count())) throw new Error(`the group count reads ${count} over ${await cards.count()} cards`);
-    if (count !== tile) throw new Error(`Findings counts ${count} and the Overview tile ${tile}`);
+    if (count !== tile) throw new Error(`Findings counts ${count} set aside and the Overview tile ${tile}`);
     const text = (await page.locator(".findings").textContent()) ?? "";
     if (/accept/i.test(text)) throw new Error("the word accept reached the Findings screen");
   });
@@ -2113,9 +2114,9 @@ export async function walkAccept(page: Page, baseUrl: string, visit: Visit): Pro
     await openOverview(page);
     const line = (await page.locator(".score-chosen").textContent())?.trim();
     if (line !== CHOSEN_LINE_ONE) throw new Error(`the score line reads "${line}"`);
-    const next = page.locator("section[aria-labelledby='next-fixes']");
+    const next = page.locator("section[aria-labelledby='to-fix']");
     await next.waitFor({ timeout: STEP_TIMEOUT });
-    if ((await next.locator('[data-rule-id="TL-MAC-001"]').count()) !== 0) throw new Error("Next three fixes proposes the rule left alone");
+    if ((await next.locator('[data-rule-id="TL-MAC-001"]').count()) !== 0) throw new Error("To fix lists the rule left alone");
     await page.getByRole("button", { name: "Suggest an order" }).click();
     await page.locator(".ai-card[data-ai-state='ready']").waitFor({ timeout: STEP_TIMEOUT });
     const body = page.locator(".suggested-order");
@@ -2764,7 +2765,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   await visit({ name: "home-done-partial", viewport: true, reveal: WALK }, async () => {
     // A batch row that did not change (batch=partial fails AirDrop) is routed to its pane: the row reads did not change and the walk's first card is that show step.
     await batchDone(`${C_LICENSED}&fix_delay=0&batch=partial`);
-    await assertPanelView(page, "done", /^Done\. \d things fixed\.$/);
+    await assertPanelView(page, "done", /^Done\. 1 thing fixed\.$/);
     if ((await page.locator(".panel .rows[data-record] li[data-rule-id='TL-MAC-032'][data-s='did_not_change']").count()) !== 1) throw new Error("the failed AirDrop row does not read did not change");
     const walk = walkCard(page);
     if ((await walk.getAttribute("data-kind")) !== "show") throw new Error("the routed pane is not the walk's first card");

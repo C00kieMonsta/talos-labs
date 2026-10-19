@@ -861,6 +861,7 @@ export const DAILY = {
   },
   held: "{n} of {m} checks held.",
   stillOpen: "Still open: {headline}.",
+  putOff: "Put off: {headline}.",
   allHeld: "All checks held.",
   showMe: "Show me",
   noCheckup: "No check-up today.",

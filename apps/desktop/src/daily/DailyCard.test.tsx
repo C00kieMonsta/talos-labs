@@ -2,12 +2,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import type { DailyHistory, GuidedPlan, ScanReport, WatchState } from "@talos/core";
-import { ALL_UNAVAILABLE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, HARDENED, MACOS_CATALOG, buildDayDocument, buildGuidedPlan, calmRow, evaluate, nextAction, readingFor } from "@talos/core";
+import type { DailyHistory, GuidedMemory, GuidedPlan, RuleId, ScanReport, WatchState } from "@talos/core";
+import { ALL_UNAVAILABLE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, HARDENED, MACOS_CATALOG, buildDayDocument, buildGuidedPlan, calmRow, evaluate, readingFor, tallyOf } from "@talos/core";
 import { fakeWatchState } from "../app/testing";
 import { DEFAULT_SETTINGS } from "../settings";
 import { DAILY, FISHY } from "../guided/copy";
-import { guidedFor } from "../guided/plan";
 import { DailyCard, openLine } from "./DailyCard";
 import type { DailyCardSize } from "./DailyCard";
 
@@ -86,15 +85,27 @@ describe("DailyCard", () => {
     }
   });
 
-  it("the open line comes from nextAction and guidedFor, reads allHeld with nothing failing, and is omitted with no plan", () => {
+  it("the open line names the first item to fix, else the first one put off, reads allHeld with nothing failing, and is omitted with no plan", () => {
+    const headline = (id: RuleId | undefined) => REPORT.findings.find((f) => f.ruleId === id)?.headline ?? "";
     const plan = planFor(REPORT);
-    const waiting: GuidedPlan = { ...plan, later: plan.steps.flatMap((s) => (s.kind === "fix" || s.kind === "show" ? [s.ruleId] : [])) };
-    const next = nextAction(waiting, REPORT);
-    expect(next).not.toBeNull();
-    expect(openLine(waiting, REPORT)).toBe(`Still open: ${guidedFor(next!.ruleId).headline}.`);
-    const { container } = renderCard({ size: "card", plan: waiting });
-    expect(container.querySelector(".daily-open")?.textContent).toBe(`Still open: ${guidedFor(next!.ruleId).headline}.`);
+    const tally = tallyOf(plan, REPORT);
+    expect(tally.toFix.length).toBeGreaterThan(0);
+    const still = `Still open: ${headline(tally.toFix[0])}.`;
+    expect(openLine(plan, REPORT)).toBe(still);
+    // Never a set-aside item, even one nextAction would raise.
+    for (const id of Object.values(tally.setAside).flat()) expect(still).not.toContain(headline(id));
+    const { container } = renderCard({ size: "card", plan });
+    expect(container.querySelector(".daily-open")?.textContent).toBe(still);
     cleanup();
+    const memory = (key: "snoozed" | "accepted"): GuidedMemory => ({ ...EMPTY_GUIDED_MEMORY, [key]: Object.fromEntries(tally.toFix.map((id) => [id, "2099-01-01T00:00:00.000Z"])) });
+    // Everything to fix put off: the line names the first put-off item.
+    const putOff = buildGuidedPlan(REPORT, { freeFixes: [], licensed: true }, DEFAULT_SETTINGS.profile, memory("snoozed"), NOW);
+    const later = tallyOf(putOff, REPORT);
+    expect(later.toFix).toEqual([]);
+    expect(openLine(putOff, REPORT)).toBe(DAILY.putOff.replace("{headline}", headline(later.setAside.later[0])));
+    expect(openLine(putOff, REPORT)).toMatch(/^Put off: .+\.$/);
+    // Everything chosen or left alone: nothing open and nothing put off, so no line.
+    expect(openLine(buildGuidedPlan(REPORT, { freeFixes: [], licensed: true }, DEFAULT_SETTINGS.profile, memory("accepted"), NOW), REPORT)).toBeNull();
     expect(openLine(planFor(CLEAN), CLEAN)).toBe(DAILY.allHeld);
     expect(renderCard({ size: "card", report: CLEAN }).container.querySelector(".daily-open")?.textContent).toBe(DAILY.allHeld);
     cleanup();

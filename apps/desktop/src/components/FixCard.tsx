@@ -112,7 +112,7 @@ export interface FixCardProps {
 }
 
 export function FixCard({ finding, fixing, watching, busy = false, onApply, onOpenPane, onReveal, onWatch }: FixCardProps) {
-  const { fix, points } = finding;
+  const { fix } = finding;
   const apply = fix.apply;
   const { byStep, rest } = codeLinesByStep(finding);
   const options = choiceOptions(finding);
@@ -203,7 +203,6 @@ export function FixCard({ finding, fixing, watching, busy = false, onApply, onOp
     <section className="card fix-card" aria-labelledby="fix-heading">
       <div className="fix-card-head">
         <h2 id="fix-heading">How to fix it</h2>
-        {points > 0 && <span className="points-pill">+{points} points when fixed</span>}
       </div>
       <p className="fix-summary">{fix.summary}</p>
 

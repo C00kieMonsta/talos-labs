@@ -107,6 +107,8 @@ export interface DailyCopy {
     readonly fog: string;
   };
   readonly held: string;
+  /** The desktop's open line when only put-off items are left; readingFor never reads it. */
+  readonly putOff?: string;
   readonly noCheckup: string;
   readonly score: string;
   readonly up: string;

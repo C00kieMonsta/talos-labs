@@ -1,5 +1,5 @@
 import type { Finding, Prioritisation, RuleId, ScanReport, UnknownReason } from "@talos/core";
-import { acceptedFailing, buildGuidedPlan } from "@talos/core";
+import { setAsideCount } from "@talos/core";
 import { AiCard, useAiCardFlow } from "../components/AiCard";
 import { DailyCard } from "../daily/DailyCard";
 import { useDaily } from "../daily/useDaily";
@@ -17,6 +17,7 @@ import { hiddenBySocketTable } from "../app/network-checks";
 import { chosenLine } from "../guided/copy";
 import { lastReport } from "../scan/machine";
 import type { PermissionKind } from "../scan/useCapabilityPoll";
+import { CountTitle, TALLY_COPY, expertTally, setAsideRows, toFixFindings } from "./SetAside";
 
 function groupByPermission(findings: readonly Finding[]): Map<PermissionKind, Finding[]> {
   const groups = new Map<PermissionKind, Finding[]>();
@@ -64,7 +65,7 @@ export function affectsLine(titles: readonly string[]): string {
 }
 
 export function Overview() {
-  const { scan, router, gate, settings, capabilities, guidedMemory } = useApp();
+  const { scan, router, settings, capabilities } = useApp();
   const report = lastReport(scan.scan);
 
   if (report === null) {
@@ -82,10 +83,8 @@ export function Overview() {
     <>
       <OverviewBody
         report={report}
-        freeFixes={gate.freeFixes}
         aiEnabled={settings.explainer.aiEnabled}
         capabilities={capabilities}
-        accepted={acceptedFailing(guidedMemory, report)}
         onOpenFinding={(ruleId) => router.navigate({ name: "finding", ruleId })}
         onAll={() => router.navigate({ name: "findings" })}
       />
@@ -94,11 +93,11 @@ export function Overview() {
   );
 }
 
-/** "Start with" from the model, then the rest of its order, then what it did not see in points order. An accepted rule is under no heading, even from an order cached before the choice. */
-export function SuggestedOrderBody({ report, priority, accepted, onOpen }: { report: ScanReport; priority: Prioritisation; accepted: readonly RuleId[]; onOpen(ruleId: RuleId): void }) {
+/** "Start with" from the model, then the rest of its order, then what it did not see, by score impact. A set-aside rule is under no heading, even from an order cached before the choice. */
+export function SuggestedOrderBody({ report, priority, setAside, onOpen }: { report: ScanReport; priority: Prioritisation; setAside: readonly RuleId[]; onOpen(ruleId: RuleId): void }) {
   const headline = (id: RuleId) => report.findings.find((f) => f.ruleId === id)?.headline ?? id;
   const reason = (id: RuleId) => priority.reasons.find((r) => r.ruleId === id)?.reason ?? null;
-  const left = new Set<string>(accepted);
+  const left = new Set<string>(setAside);
   const startWith = priority.startWith.filter((id) => !left.has(id)).slice(0, 3);
   const then = priority.order.filter((id) => !startWith.includes(id) && !left.has(id));
   const seen = new Set<string>([...startWith, ...then]);
@@ -134,7 +133,7 @@ export function SuggestedOrderBody({ report, priority, accepted, onOpen }: { rep
       )}
       {omitted.length > 0 && (
         <>
-          <p className="label-overline">Then, in points order</p>
+          <p className="label-overline">Then, the rest</p>
           <ol start={startWith.length + then.length + 1}>
             {omitted.map((id, index) => item(id, startWith.length + then.length + index + 1))}
           </ol>
@@ -144,31 +143,26 @@ export function SuggestedOrderBody({ report, priority, accepted, onOpen }: { rep
   );
 }
 
-function OverviewAiCard({ report, accepted, onOpen }: { report: ScanReport; accepted: readonly RuleId[]; onOpen(ruleId: RuleId): void }) {
+function OverviewAiCard({ report, setAside, onOpen }: { report: ScanReport; setAside: readonly RuleId[]; onOpen(ruleId: RuleId): void }) {
   const flow = useAiCardFlow("prioritise");
   const priority = flow.explain.kind === "ready" || flow.explain.kind === "failed" ? flow.explain.priority : null;
   return (
     <AiCard kind="overview" state={flow.state} provider={flow.provider} {...flow.handlers}>
-      {priority !== null && <SuggestedOrderBody report={report} priority={priority} accepted={accepted} onOpen={onOpen} />}
+      {priority !== null && <SuggestedOrderBody report={report} priority={priority} setAside={setAside} onOpen={onOpen} />}
     </AiCard>
   );
 }
 
 function OverviewBody({
   report,
-  freeFixes,
   aiEnabled,
   capabilities,
-  accepted,
   onOpenFinding,
   onAll,
 }: {
   report: ScanReport;
-  freeFixes: readonly string[];
   aiEnabled: boolean;
   capabilities: Parameters<typeof PermissionCard>[0]["capabilities"];
-  /** The failing rules the person chose to leave: counted in the tiles, never proposed as a row. */
-  accepted: readonly RuleId[];
   onOpenFinding(ruleId: RuleId): void;
   onAll(): void;
 }) {
@@ -177,21 +171,24 @@ function OverviewBody({
   const permissions = groupByPermission(unknown);
   const networkHidden = unknown.filter((f) => hiddenBySocketTable(report, f));
   const otherUnknown = groupByReason(unknown.filter((f) => paneForReason(f.unknownReason) === null && !hiddenBySocketTable(report, f)));
-  const nextThree = freeFixes
-    .filter((id) => !accepted.includes(id as RuleId))
-    .map((id) => failing.find((f) => f.ruleId === id))
-    .filter((f): f is Finding => f !== undefined);
   const review = report.findings.filter((f) => f.status === "review");
-  const tiles = [
-    { label: "Needs fixing", count: failing.length },
-    { label: "Worth a look", count: review.length },
-    { label: "Couldn't check", count: unknown.length },
-  ];
   const { score } = report;
   // The daily card (DESIGN-DAILY section 3): before the score card, spanning the row, drawn from the first row ever.
   const { router, gate, settings, guidedMemory } = useApp();
   const daily = useDaily();
-  const plan = buildGuidedPlan(report, { freeFixes: gate.freeFixes, licensed: gate.licensed }, settings.profile, guidedMemory, new Date().toISOString());
+  const now = new Date().toISOString();
+  // One count everywhere: the panel's rows are To fix, every other failing item is Set aside with its reason.
+  const { plan, tally } = expertTally(report, { gate, settings, guidedMemory }, now);
+  const toFix = toFixFindings(tally, report);
+  const setAside = setAsideRows(tally, report, guidedMemory, now);
+  const setAsideIds = setAside.map((row) => row.finding.ruleId);
+  const accepted = tally.setAside.accepted;
+  const tiles = [
+    { label: TALLY_COPY.toFix, count: tally.toFix.length },
+    { label: TALLY_COPY.setAside, count: setAsideCount(tally) },
+    { label: TALLY_COPY.review, count: review.length },
+    { label: TALLY_COPY.unknown, count: unknown.length },
+  ];
   // DESIGN-DAILY section 4: the paragraph only when the daily slot holds today's key.
   const dailyBrief = useBrief("daily");
   const dailyModel = dailyBrief.kind === "ready" && dailyBrief.key === daily.doc.todayKey && dailyBrief.value.summary !== null ? <GuidedModelBlock className="daily-brief" text={dailyBrief.value.summary} provider={dailyBrief.provider} /> : undefined;
@@ -237,18 +234,34 @@ function OverviewBody({
         </section>
 
         <div className="expert-column">
-          {nextThree.length > 0 && (
-            <section className="card" aria-labelledby="next-fixes">
-              <h2 id="next-fixes">Next three fixes</h2>
+          {toFix.length > 0 && (
+            <section className="card" aria-labelledby="to-fix">
+              <h2 id="to-fix">
+                <CountTitle title={TALLY_COPY.toFix} count={tally.toFix.length} />
+              </h2>
               <div className="finding-rows">
-                {nextThree.map((finding) => (
+                {toFix.map((finding) => (
                   <FindingCard key={finding.ruleId} finding={finding} onOpen={onOpenFinding} />
                 ))}
               </div>
             </section>
           )}
 
-          {aiEnabled && score.value !== null && failing.length > 0 && <OverviewAiCard report={report} accepted={accepted} onOpen={onOpenFinding} />}
+          {setAside.length > 0 && (
+            <section id="set-aside" className="card" aria-labelledby="set-aside-heading">
+              <h2 id="set-aside-heading">
+                <CountTitle title={TALLY_COPY.setAside} count={setAsideCount(tally)} />
+              </h2>
+              {tally.capHeldBy.length > 0 && <p className="muted small set-aside-cap">{TALLY_COPY.capHeld}</p>}
+              <div className="finding-rows">
+                {setAside.map(({ finding, note }) => (
+                  <FindingCard key={finding.ruleId} finding={finding} note={note} onOpen={onOpenFinding} />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {aiEnabled && score.value !== null && failing.length > 0 && <OverviewAiCard report={report} setAside={setAsideIds} onOpen={onOpenFinding} />}
 
           {failing.length === 0 && score.value !== null && (
             <section className="card card-good" aria-labelledby="all-good">

@@ -293,12 +293,6 @@
   border-color: var(--success-fg);
 }
 
-.points-pill {
-  color: var(--success-fg);
-  font: var(--text-meta);
-  font-weight: 600;
-}
-
 /* Status words: a word next to its icon, never colour alone. */
 .status {
   font: var(--text-body);
@@ -944,7 +938,7 @@ button.finding-row:focus-visible,
   min-height: 60px;
 }
 
-/* Fix card: heading with the points line, the summary, the action row, then the fine print. */
+/* Fix card: the heading, the summary, the action row, then the fine print. */
 .fix-card-head {
   display: flex;
   align-items: center;
