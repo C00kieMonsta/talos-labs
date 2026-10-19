@@ -36,7 +36,6 @@ export function useGuided(scan: ScanController, deps: GuidedDeps): GuidedControl
       fixed: [],
       previousReport: null,
       plannedReport: null,
-      ofFloor: 0,
       batchFailures: 0,
       watchSeen: false,
       checking: false,

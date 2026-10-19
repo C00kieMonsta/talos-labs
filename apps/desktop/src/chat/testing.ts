@@ -22,7 +22,7 @@ export function allowedFor(plan: GuidedPlan, licensed: boolean, done: readonly s
   return buildAllowed({ plan, report: REPORT, gate: { freeFixes: freeFixRuleIds(REPORT), licensed }, scanReady: true, watchEnabled: true, memory: EMPTY_GUIDED_MEMORY, doneStepIds: done, watchItems });
 }
 
-/** The steps a card can be drawn from: batch, fix, show and permission; the paywall is the lock card's business. */
+/** The steps a card can be drawn from: batch, fix, show and permission; the paywall is drawn as the result card's lock rows. */
 export function undoneOf(plan: GuidedPlan, done: readonly string[] = []): GuidedStep[] {
   return plan.steps.filter((s) => s.kind !== "paywall" && !done.includes(s.id));
 }

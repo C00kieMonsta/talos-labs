@@ -174,8 +174,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
   const events: { kind: ChatEventInput["kind"]; ruleIds: readonly RuleId[]; turn: number }[] = [];
   // The counter starts past the restored transcript's turns, so a reply after a detour never streams into an earlier block.
   let turns = Math.max(0, ...getState().messages.map((m) => (m.kind === "model" && /^turn-\d+$/.test(m.turnId) ? Number(m.turnId.slice(5)) : 0)));
-  // The paywall step is the lock card's business: it lands through lock_shown only, never as a step card.
-  const undoneSteps = () => bridge.undone().filter((s) => s.kind !== "paywall");
+  // The paywall step is drawn as the result card's lock rows, never as a step card; the bridge leaves it out of undone().
+  const undoneSteps = () => bridge.undone();
   // A step still in flight (a recheck under way) is not offered again: a chip tapped meanwhile names only what is settled.
   const settledSteps = () => {
     const active = bridge.active;
@@ -1288,7 +1288,6 @@ export function createChatController(deps: ControllerDeps): ChatController {
         if (step !== null) defer(cardId, step, card.card.kind);
         return;
       case "lock":
-        dispatch({ type: "lock_dismissed" });
         return;
       case "watch":
         if (card.item !== null) deps.acknowledge(card.item.signalId);

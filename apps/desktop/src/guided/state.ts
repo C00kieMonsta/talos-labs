@@ -75,7 +75,7 @@ export interface ChatBridge {
   readonly doneStepIds: readonly string[];
   /** The Full Disk Access flow's card, for a permission card. */
   readonly permission: PermissionCardState;
-  /** The plan's steps not yet settled, in plan order. */
+  /** The plan's steps not yet settled, in plan order; never the paywall step, whose locks count through plan.locked. */
   undone(): readonly GuidedStep[];
   nextUndone(): GuidedStep | null;
   /** True when no undone step remains: the chat appends the end message. */

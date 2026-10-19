@@ -100,11 +100,6 @@ export function whatIfCard(ruleId: RuleId, plan: GuidedPlan): CardSeed {
   return { card: { kind: "details", ruleId, ruleIds: [ruleId], severity: severityFor(ruleId) }, step: null, item: null };
 }
 
-/** The free version's one card per check-up, over the locked ids. */
-export function lockCard(ruleIds: readonly RuleId[]): CardSeed {
-  return { card: { kind: "lock", ruleId: null, ruleIds, severity: null }, step: null, item: null };
-}
-
 /** The watch's card: "See what to do" on an act-now item. */
 export function watchCard(item: WatchItem | null): CardSeed {
   return { card: { kind: "watch", ruleId: null, ruleIds: [], severity: item?.severity ?? null }, step: null, item };

@@ -127,6 +127,20 @@ describe("ChatTranscript", () => {
     expect(new Set(labels).size).toBe(2);
     expect(labels).not.toContain(CHAT.exchangeApp);
   });
+
+  it("the same words typed twice name two exchanges, the second with its count", () => {
+    const state = run([
+      openedAction(PLAN),
+      { type: "person_sent", at: AT, text: "do it for me", turnId: "t1" },
+      { type: "model_ready", at: AT, turnId: "t1", result: REPLY, cards: [], related: [], lockedMeta: null },
+      { type: "person_sent", at: AT, text: "do it for me", turnId: "t2" },
+      { type: "model_ready", at: AT, turnId: "t2", result: REPLY, cards: [], related: [], lockedMeta: null },
+    ]);
+    const { container } = mount(state);
+    const labels = [...container.querySelectorAll("section.chat-exchange")].map((s) => s.getAttribute("aria-label"));
+    expect(labels.slice(1)).toEqual([`${CHAT.exchangeYou} do it for me`, `${CHAT.exchangeYou} do it for me (2)`]);
+    expect(new Set(labels).size).toBe(labels.length);
+  });
 });
 
 /* AGENT part B region: the reminder lead and the walk checklist (docs/DESIGN-AGENT.md 2c, 2f). */

@@ -367,17 +367,10 @@ describe("reduce: cards, rows, the lock and the watch", () => {
     expect(kinds(promoted).filter((k) => k === "row")).toHaveLength(1);
   });
 
-  it("card_stale collapses an idle card and frees live; the lock card shows once and collapses to OK", () => {
+  it("card_stale collapses an idle card and frees live", () => {
     const stale = reduce(opened, { type: "card_stale", at: AT, cardId: liveId, line: CHAT.staleDone });
     expect(cards(stale)[0]?.state).toBe("stale");
     expect(stale.live).toBeNull();
-    const lock = reduce(stale, { type: "lock_shown", at: AT, ruleIds: ["TL-MAC-003", "TL-MAC-011"] });
-    expect(lock.lockShown).toBe(true);
-    expect(cards(lock).find((c) => c.live)?.card.kind).toBe("lock");
-    expect(reduce(lock, { type: "lock_shown", at: AT, ruleIds: [] })).toBe(lock);
-    const dismissed = reduce(lock, { type: "lock_dismissed" });
-    expect(cards(dismissed).find((c) => c.card.kind === "lock")?.result).toBe(CHAT.ok);
-    expect(dismissed.live).toBeNull();
   });
 
   it("watch_noticed appends the act-now card live, demotes the idle card, with and without a time", () => {
@@ -419,7 +412,6 @@ describe("reduce: cards, rows, the lock and the watch", () => {
       { type: "card_result", at: AT, cardId: "x", outcome: "fixed", line: "", rows: [] },
       { type: "row_promoted", at: AT, rowId: "x" },
       { type: "card_stale", at: AT, cardId: "x", line: "" },
-      { type: "lock_dismissed" },
       { type: "brief_ready", at: AT, turnId: "brief", key: "p", text: "", provider: "chatgpt" },
       { type: "walk_ended" },
     ];

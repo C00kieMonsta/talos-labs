@@ -282,7 +282,8 @@ function after<T>(bump: () => void, value: T): T {
 
 /** The bridge's functions, built once over the core ref; the readonly fields are composed per render by useGuided. */
 export function buildChatBridge(core: Core, bump: () => void, openPermission: () => void, permission: () => PermissionCardState): Omit<ChatBridge, "plan" | "diff" | "active" | "walking" | "fixed" | "leftAlone" | "doneStepIds" | "permission" | "reminders"> {
-  const undone = () => (chatPhase(core)?.plan.steps ?? []).filter((s) => !stepDone(core, s, permission()));
+  // The paywall step is never open: its locked rows are counted through plan.locked.
+  const undone = () => (chatPhase(core)?.plan.steps ?? []).filter((s) => s.kind !== "paywall" && !stepDone(core, s, permission()));
   const transcript = createChatStore();
   return {
     transcript,

@@ -57,7 +57,6 @@ export function landed(core: Core, report: ScanReport): void {
   const pendingRestart = core.memory.pendingRestart.filter((id) => !rulePasses(report, id));
   if (pendingRestart.length !== core.memory.pendingRestart.length) writeMemory(core, { pendingRestart });
   core.plannedReport = report;
-  core.ofFloor = plan.steps.length;
   core.batchFailures = 0;
   core.watchSeen = false;
   core.checking = false;
@@ -79,29 +78,24 @@ export function rebuilt(core: Core, report: ScanReport): void {
   const old = phase.plan;
   const fresh = buildGuidedPlan(report, { freeFixes: old.freeFixes, licensed: gate.licensed }, settings.profile, core.memory, core.now());
   core.plannedReport = report;
-  const steps = releaseAskedAgain(core, old, fresh, null);
+  const kept = releaseAskedAgain(core, old, fresh);
   // The chat keeps every step it has shown, settled or not, as the passed prefix: the transcript's cards keep their ids.
-  const index = steps.kept.length;
-  const held: GuidedPlan = { ...old, steps: steps.kept };
+  const index = kept.length;
+  const held: GuidedPlan = { ...old, steps: kept };
   // A recheck keeps the check-up's reportId, which the chat keys its transcript and its opening on; a fresh check-up lands elsewhere with a new one.
   const plan: GuidedPlan = { ...mergePlan({ old: held, index, pinCurrent: false, fresh, report, extras: core.extras, leftAlone: core.leftAlone }), reportId: old.reportId };
-  core.ofFloor = Math.max(core.ofFloor, plan.steps.length);
   core.setPhase({ ...phase, plan, active: phase.active === null || plan.steps.some((s) => s.id === phase.active?.id) ? phase.active : null });
 }
 
 /**
  * A rule accepted before and not now ("Ask me again", a reset) gives up the passed step it was accepted on,
- * so the merge proposes its fresh step again instead of treating the rule as already handled. The step the
- * person is on is never released. Returns the steps to merge from and the index moved back past the gaps.
+ * so the merge proposes its fresh step again instead of treating the rule as already handled. Returns the steps to merge from.
  */
-function releaseAskedAgain(core: Core, old: GuidedPlan, fresh: GuidedPlan, current: number | null): { kept: GuidedStep[]; index: number } {
+function releaseAskedAgain(core: Core, old: GuidedPlan, fresh: GuidedPlan): GuidedStep[] {
   // The plan's list is fresh at the end; mid-run it lags an accept, which the controller's last save holds.
   const before = new Set<RuleId>([...old.accepted, ...(Object.keys(core.lastSaved?.accepted ?? {}) as RuleId[])]);
   const proposed = new Set(fresh.steps.flatMap(ruleIdsOf));
   const again = new Set([...before].filter((id) => core.memory.accepted[id] === undefined && proposed.has(id)));
-  if (again.size === 0) return { kept: [...old.steps], index: current ?? old.steps.length };
-  const released = (step: GuidedStep, i: number) => i !== current && ruleIdsOf(step).some((id) => again.has(id));
-  const kept = old.steps.filter((step, i) => !released(step, i));
-  const gaps = old.steps.slice(0, current ?? old.steps.length).filter(released).length;
-  return { kept, index: (current ?? old.steps.length) - gaps };
+  if (again.size === 0) return [...old.steps];
+  return old.steps.filter((step) => !ruleIdsOf(step).some((id) => again.has(id)));
 }

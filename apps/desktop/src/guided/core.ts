@@ -4,10 +4,9 @@ import { recordDailyFix } from "../daily/record";
 import { lastReport } from "../scan/machine";
 import type { ScanController } from "../scan/useScan";
 import type { GuidedDeps, GuidedPhase } from "./state";
-import { ruleIdsOf } from "./plan";
 
 /**
- * What the action modules share. Fields are mutable so a callback that fires after an await sees the
+ * What the bridge, the landing and the run modules share. Fields are mutable so a callback that fires after an await sees the
  * latest values; `setPhase` updates the ref and the React state together.
  */
 export interface Core {
@@ -27,8 +26,6 @@ export interface Core {
   previousReport: ScanReport | null;
   /** The last report the controller built a plan from; a different object means a rebuild is due. */
   plannedReport: ScanReport | null;
-  /** The walk's total never goes down within a check-up. */
-  ofFloor: number;
   /** command_failed outcomes in a row on the current batch step. */
   batchFailures: number;
   /** True after a watcher was seen running for the current step, so a null watcher means it expired. */
@@ -47,12 +44,6 @@ export function writeMemory(core: Core, patch: Partial<GuidedMemory>): void {
   core.deps.saveMemory(core.memory);
 }
 
-/** The step in flight: the chat's live card. */
-export function currentStep(core: Core): GuidedStep | null {
-  const { phase } = core;
-  return phase.kind === "chat" ? phase.active : null;
-}
-
 /** The closing's lists, rebuilt with the latest memory so a rule snoozed this run counts as still open. */
 export function finalPlan(core: Core, plan: GuidedPlan): GuidedPlan {
   const report = lastReport(core.scan.scan);
@@ -69,7 +60,6 @@ export function start(core: Core): void {
   core.extras = [];
   core.leftAlone = new Set();
   core.fixed = [];
-  core.ofFloor = 0;
   core.batchFailures = 0;
   core.watchSeen = false;
   core.previousReport = lastReport(core.scan.scan);
@@ -93,13 +83,5 @@ export function appendSteps(core: Core, steps: readonly GuidedStep[]): void {
   for (const s of fresh) if (!core.extras.some((e) => e.id === s.id)) core.extras.push(s);
   if (fresh.length === 0) return;
   const plan = { ...phase.plan, steps: [...phase.plan.steps, ...fresh] };
-  core.ofFloor = Math.max(core.ofFloor, plan.steps.length);
   core.setPhase({ ...phase, plan });
-}
-
-/** Rules of the current step that still fail in the held report. */
-export function stillFailing(core: Core, report: ScanReport): readonly RuleId[] {
-  const step = currentStep(core);
-  if (step === null) return [];
-  return ruleIdsOf(step).filter((id) => report.findings.some((f) => f.ruleId === id));
 }

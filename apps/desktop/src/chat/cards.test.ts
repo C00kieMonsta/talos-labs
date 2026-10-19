@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildRecipe } from "@talos/core";
 import { ACTIVITY, BATCH, CHAT, FISHY, FIX, PERMISSION, QUESTION, RECIPE, SHOW, WATCH } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
-import { cardContent, cardFor, cardHeadline, lockCard, narrowedBatch, recipeSeed, seedForStep, severityOf, stepForIntent, watchCard, writeUpCard } from "./cards";
+import { cardContent, cardFor, cardHeadline, narrowedBatch, recipeSeed, seedForStep, severityOf, stepForIntent, watchCard, writeUpCard } from "./cards";
 import { ACT_ITEM, allowedFor, planFor, stepById } from "./testing";
 
 const PLAN = planFor(true);
@@ -58,7 +58,6 @@ describe("cards", () => {
     const permission = cardContent(seedForStep(stepById(PLAN, "permission:full_disk_access")), FACTS);
     expect(permission.headline).toBe(PERMISSION.title);
     expect(permission.primary).toBe(PERMISSION.button);
-    expect(cardHeadline(lockCard(["TL-MAC-003"]))).toBe(CHAT.lockHeadlineOne);
     const watch = cardContent(watchCard(ACT_ITEM), FACTS);
     expect(watch.headline).toBe("Act now: a new program started running on its own");
     expect(watch.body).toBe(FISHY.noticed.body.replace("{time}", "14:32"));

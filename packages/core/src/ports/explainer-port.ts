@@ -170,7 +170,7 @@ export interface CheckupInput {
   readonly context: ExplainerContext;
   /** One id per batch, fix or show step in step order, at most 10; empty for end and daily. "step" is reserved and never sent in this build. */
   readonly stepRuleIds: readonly RuleId[];
-  /** EndScreenProps.fixed for the end moment; empty otherwise. */
+  /** The rules fixed this check-up for the end moment, which this build never sends; empty otherwise. */
   readonly fixedRuleIds: readonly RuleId[];
   /** nextAction(plan, report).ruleId for the end moment, else null. */
   readonly nextRuleId: RuleId | null;

@@ -215,7 +215,6 @@ export interface ChatState {
   readonly working: string | null;
   /** "Do it for me". */
   readonly walking: boolean;
-  readonly lockShown: boolean;
   /** Developer counter: typed turns and "Why?". */
   readonly calls: number;
   readonly announce: { readonly text: string; readonly seq: number };
@@ -283,8 +282,6 @@ export type ChatAction =
   | { readonly type: "recipe_toggled"; readonly cardId: string; readonly ruleId: RuleId }
   /** The rows of every idle recipe card and row follow allowed.batch; a card left with no row collapses to the stale line. */
   | { readonly type: "recipe_narrowed"; readonly at: number; readonly ruleIds: readonly RuleId[] }
-  | { readonly type: "lock_shown"; readonly at: number; readonly ruleIds: readonly RuleId[] }
-  | { readonly type: "lock_dismissed" }
   | { readonly type: "end_reached"; readonly at: number; readonly title: string; readonly body: string | null; readonly groups: readonly ChatGroup[]; readonly brief: { readonly text: string; readonly provider: ExplainerProvider } | null }
   | { readonly type: "watch_noticed"; readonly at: number; readonly item: WatchItem; readonly changedAt: string | null; /** CHAT LINES region: look lands the day divider's lead and the look card; absent reads as act. */ readonly rating?: WatchCardRating }
   /* CHAT LINES region (DESIGN-HOME-V2 section 3): the ready or diagnosing turn; ready after a stopped or failed check starts the transcript over. */
@@ -323,7 +320,6 @@ export function initialChatState(provider: ExplainerProvider): ChatState {
     live: null,
     working: null,
     walking: false,
-    lockShown: false,
     calls: 0,
     announce: { text: "", seq: 0 },
     provider,

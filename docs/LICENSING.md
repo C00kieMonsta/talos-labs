@@ -41,25 +41,25 @@ The desktop adapter stores the raw key string in `<app data>/license.key` throug
 
 ## Entering a key
 
-There is no licence form. `LicenceField` (`apps/desktop/src/components/LicenceField.tsx`) is one component rendered inline wherever a lock appears: the fix card, the paywall step and the Licence section of Settings. One input, placeholder "Paste your licence key", `autoFocus` when it replaces a button.
+There is no licence form. `LicenceField` (`apps/desktop/src/components/LicenceField.tsx`) is one component rendered inline wherever a lock appears: the fix card, the result card's unlock disclosure and the Licence section of Settings. One input, placeholder "Paste your licence key", `autoFocus` when it replaces a button.
 
 - Paste detection. On `paste` or `input`, a trimmed value matching `/^TL1\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{60,}$/` is verified after a 300 ms debounce with no button press. A value that does not match keeps an "Activate" button.
 - `checking` disables the field.
-- `valid`: "Licensed. Updates until <updatesUntil>" for 800 ms, then the lock is replaced by the content it hid (the fix card, the recheck) and focus moves to it. The sidebar pill reads "Licensed".
+- `valid`: "Licensed. Updates until <updatesUntil>" for 800 ms, then the lock is replaced by the content it hid (the fix card, the recheck) and focus moves to it. The Licence section of Settings reads "Licensed, <plan> plan, <seats> seat(s), updates until <updatesUntil>".
 - `invalid`: the reason labels from the table above sit under the field with `role="alert"`; focus stays in the field.
 - "Buy a licence" calls the `open_buy_page` command, which opens one fixed URL chosen in Rust, `https://taloslabs.si/shop`; the webview never passes a URL. The field stays where it is so the key can be pasted on return. The caption reads "Opens the Talos Labs shop in your browser. Your key arrives by email; paste it here." That web link is the one step outside the app.
 
 The demo build accepts `TL1.DEMO` for typed entry and a second key that matches the paste regex, so the QA harness exercises both paths (`apps/desktop/qa/README.md`). The behaviour is specified in DESIGN-V02.md section 6, "Licence entry".
 
-### The paywall step (v0.3)
+### The lock on the result card
 
-The guided check-up has one more place for the key: the paywall step. It appears once per run, after the free steps and never before the first of them, when the plan holds locked rules. The screen reads "There are N more things to fix." with the locked rules' guided headlines, a "Buy the full version, €24 a year" button (the button calls `open_buy_page` as above), the same `LicenceField` inline, and a "Not now" link.
+The check-up has one more place for the key: the result card beside the chat. When the plan holds locked rules, the card draws them as lock rows under the free ones, with the line "5 more in the full version. Unlock" (the dev machine's count). "Unlock" opens a disclosure holding the same `LicenceField` and its own "Buy a licence" link, which calls `open_buy_page` as above.
 
-- On `valid`: "Thank you. Carrying on." for 800 ms, then the locked rules are planned by `planLocked` and appended to the run, and the next step opens. The field stays in place while the shop is open in the browser, so the key can be pasted on return.
-- "Not now" writes `paywallSnoozedUntil = now + 14 days` into the guided memory and goes to the end screen, where the locked rules are counted under "in the full version". The paywall is absent from every plan for those 14 days; the rules stay locked and are still listed.
+- On `valid`: "Thank you." lands in the chat, the locked rules are planned by `planLocked` and appended to the run, and their rows come back unlocked.
+- Nothing is snoozed. The lock rows show on every check-up while the plan holds locked rules, and no card about the licence lands in the chat log.
 - The free set the check-up works with is frozen when the report lands (`GuidedPlan.freeFixes`): fixing one of the free three does not promote a fourth rule into the free set during that run. `freeFixRuleIds` is unchanged; the expert screens keep reading the live gate.
 
-The copy and the step shape are in DESIGN-V03.md section 1, "Step type: paywall", and section 7.
+The card's shape is in DESIGN-SIMPLE.md sections 3 and 8. The v0.3 paywall step, its "Not now" and its 14-day snooze are gone (DESIGN-SIMPLE.md section 7).
 
 ## Keygen
 
@@ -122,9 +122,9 @@ So a key covers every build released within its window, typically twelve months 
 
 ## Free tier
 
-Free, with no key: the full scan, the score and grade, every finding with its title, status, evidence and authored explanation, and the complete fix, including Apply and the away-watch, for the three highest-point failing findings. Ties break by catalog order. The recheck bundled into an Apply or a watch is free too. Fixes for `review` findings are always free and do not count towards the three. FileVault is the only critical rule and always lands in the top three when it fails, so nobody is left unencrypted because they did not pay. Connecting ChatGPT, Claude or On this Mac is free, and so is everything the AI does once connected: explanations for every finding, the suggested order, Ask, the plan and end readings (owner decision 2026-10-17; `gate.explainLocked` is always false).
+Free, with no key: the full scan, the score and grade, every finding with its title, status, evidence and authored explanation, and the complete fix, including Apply and the away-watch, for the three highest-point failing findings. Ties break by catalog order. The recheck bundled into an Apply or a watch is free too. Fixes for `review` findings are always free and do not count towards the three. FileVault is the only critical rule and always lands in the top three when it fails, so nobody is left unencrypted because they did not pay. Connecting ChatGPT, Claude or On this Mac is free, and so is everything the AI does once connected: explanations for every finding, the suggested order, Ask and the step lines (owner decision 2026-10-17; `gate.explainLocked` is always false).
 
-`freeFixRuleIds(report)` in core computes the free set. The gate is a UI check in `apps/desktop`; core always produces the full report. The guided check-up receives that set once per report and freezes it in the plan (see "The paywall step" above); the gate is a product boundary, not a security one, and the fix engine binds and confirms every rule the same way on both sides of it.
+`freeFixRuleIds(report)` in core computes the free set. The gate is a UI check in `apps/desktop`; core always produces the full report. The guided check-up receives that set once per report and freezes it in the plan (see "The lock on the result card" above); the gate is a product boundary, not a security one, and the fix engine binds and confirms every rule the same way on both sides of it.
 
 Paid (`Feature`):
 

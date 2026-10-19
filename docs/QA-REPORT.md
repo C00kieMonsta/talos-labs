@@ -1604,3 +1604,45 @@ Seen on the shots: `home-ready` is the first screen with one sentence, "Check my
 
 Left: the `landmark-unique` moderates (give the two landmarks distinct accessible names); the deletions pass (DESIGN-SIMPLE section 7); the readme's "The check-up" and "Your AI" paragraphs; the owner's real-Mac checks (one ask per session, the quiet notification, the export, the new home on the live app).
 
+
+## The deletions (2026-10-19)
+
+The deletions pass of DESIGN-SIMPLE section 7 over the v2 home (TASKS row 40): the walk-through code under `apps/desktop/src/guided/` (the welcome, since, plan, step, paywall and end screens, `StepLine`, `WatchStrip`, `primary.ts`, `actions.ts`) and `chat/routes.ts` with their tests, `useGuided.steps.test.ts` and its 16 skipped cases; `GuidedPhase` down to five kinds, `GuidedController` to `{ phase, start, chat }`, `ChatBridge` without `resumed`, `stepByStep`, `leaveChat`, `toChat` and `snoozePaywall`; the `guided` and `chat` route aliases; `paywallSnoozedUntil` and `aiLastAvailable` in `packages/core/src/guided/memory.ts`; the section 9 copy blocks. Two fixes rode along. The typed "do it for me" answer carries the label `result`, so the chips under it read "What's next?" and "Check again" (licensed). Every headline-less app exchange in the log is named from its first body line (`chat/ChatTranscript.tsx` `exchangeHeadline`), so the `section.chat-exchange` regions no longer all read "Talos Labs"; the panel ("Your check-up") and the chat pane ("Ask Talos") already had distinct names. No shot was removed: the walk-through shots were already gone from `qa/harness.ts`, `qa/motion.ts` and `qa/webkit.ts`.
+
+One drawn change, on the unlicensed path only: no lock card lands in the log after the last free step settles (the `lock_shown` dispatch in `controller.ts` `afterSettle` is gone and the `lock` kind draws a headline only). The result card's lock rows, "5 more in the full version" and Unlock carry the lock, as `home-result-free` shows. The owner should confirm it.
+
+Run on the settled tree (HEAD c7764f9, the deletions committed with it) and a static demo build on port 1606.
+
+| check | result |
+|---|---|
+| `pnpm -r typecheck` | pass (core; desktop src and qa) |
+| `pnpm --filter @talos/core test` | 93 files, 1 058 tests (1 063 before: the `aiLastAvailable` and paywall snooze cases went) |
+| desktop `vitest run` | 130 files, 1 625 tests, none skipped (142 files, 1 709 tests and 16 skipped before) |
+| `qa/snap.ts --port 1606 --only guided` | 90 shots, exit 0, no warnings |
+| `qa/snap.ts --port 1606 --only chat` | 356 shots, exit 0, no warnings |
+| `qa/axe.ts --port 1606` (the whole walk, guided and chat included) | 22 violations, 0 serious or critical: `page-has-heading-one` 20 (the 320 px watch window, the baseline) and `landmark-unique` 2, against 206 and 186 before |
+| `qa/motion.ts --port 1606` | 17 ok in both modes; four skipped with their reasons (`motion-done-disc`, `motion-cue-bar`, `motion-cue-bar-act`, `motion-fixed-count`); the `motion-press` and `motion-horizon` skip rows are gone |
+| `qa/webkit.ts --port 1606` | `home-result-webkit` and `chat-model-waiting-webkit` written, exit 0 |
+
+The two `landmark-unique` findings left are on `home-chat-grouped`, light and dark: the shot types "do it for me" twice, so two person exchanges are both named "You asked do it for me". A person exchange is named from what was typed, so two equal sentences share a name; it is not the bug this pass fixed.
+
+Seen on the shots: `home-result-free` at 1100 light reads as before, the three free rows ticked, the five lock rows, "5 more in the full version. Unlock", the permission line, the password line, "Fix these for me" and Details, and the three chips beside it.
+
+Not run in this pass: the expert, ai, watch, accept and daily walks of `qa/snap.ts` (axe walked them all and found nothing new), `scripts/contrast.ts` (no token changed), cargo (no Rust file changed).
+
+### The deletions: integration (2026-10-19)
+
+The settled tree after the three stages, with a static demo build on port 1610.
+
+| check | result |
+|---|---|
+| `pnpm -r typecheck` | pass (core; desktop src and qa) |
+| `pnpm -r test` | core 93 files, 1 058 tests; desktop 130 files, 1 626 tests, none skipped |
+| `qa/snap.ts --port 1610 --out qa/screenshots/deletions` (the whole walk) | 996 shots, no warnings |
+| `qa/axe.ts --port 1610` | 20 violations, 0 serious or critical, all `page-has-heading-one` on the 320 px watch window (the baseline); `landmark-unique` 0 (2 before this step) |
+| `qa/motion.ts --port 1610` | 16 ok (eight moments in both modes) and the idle home; four skipped with their reasons |
+| `qa/webkit.ts --port 1610` | `home-result-webkit` and `chat-model-waiting-webkit` written, exit 0 |
+
+The last two `landmark-unique` findings are fixed: when the same words are typed twice, the second exchange is named with its count ("You asked do it for me (2)"). `ChatTranscript.tsx` counts the names, `ChatExchange.tsx` exports `exchangeName` and takes the label, and `ChatTranscript.test.tsx` pins the case. Nothing drawn changed.
+
+Docs and qa notes brought in line: `qa/README.md` drops the shots and motion rows of the walk-through, the old chat opening and the watch window rows section 7 retired; `docs/LICENSING.md` describes the result card's lock rows in place of the paywall step; `docs/DEVELOPMENT.md` no longer names the welcome and end screens. `lock-licence-pasted` and `explain-free` are still in the expert walk: section 7 lists them, but they show the finding page's lock and the free explanation, which this pass did not remove.

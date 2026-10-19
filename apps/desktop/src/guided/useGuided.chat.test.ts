@@ -87,7 +87,7 @@ describe("the chat home", () => {
     expect(phase.plan.steps.map((s) => s.id)).toEqual(["fix:TL-MAC-002", "show:TL-MAC-001", "show:TL-MAC-010", "permission:full_disk_access", "paywall"]);
     expect(phase.diff).toBeNull();
     expect(chat.plan).toBe(phase.plan);
-    expect(chat.undone().map((s) => s.id)).toEqual(phase.plan.steps.map((s) => s.id));
+    expect(chat.undone().map((s) => s.id)).toEqual(phase.plan.steps.filter((s) => s.kind !== "paywall").map((s) => s.id));
     expect(chat.atEnd()).toBe(false);
   });
 
@@ -123,6 +123,37 @@ describe("the chat home", () => {
     expect(after.chat.fixed).toEqual(["TL-MAC-002"]);
     expect(after.chat.doneStepIds).toContain("fix:TL-MAC-002");
     expect(after.chat.undone().map((s) => s.id)).not.toContain("fix:TL-MAC-002");
+  });
+
+  it("unlicensed, the paywall step is never open: after the free fix the closing count equals the still-open rows", async () => {
+    const passing = { ...DEV_MACHINE, sections: { ...DEV_MACHINE.sections, firewall: HARDENED.sections.firewall } };
+    const h = await renderChat({ adapters: fakeAdapters({ systemState: fakeSystemState(DEV_MACHINE, {}, passing), fixes: fakeFixPort(fakePlan({ ruleId: "TL-MAC-002" })) }) });
+    const step = h.hook.result.current.guided.chat.nextUndone();
+    if (step === null) throw new Error("no step");
+    await act(async () => {
+      h.hook.result.current.guided.chat.run(step);
+    });
+    await waitFor(() => {
+      const s = h.hook.result.current.scan.scan;
+      expect(s.kind === "ready" && s.fixing?.phase).toBe("done");
+    });
+    act(() => {
+      h.hook.result.current.guided.chat.settle();
+      h.hook.result.current.guided.chat.markPermissionAsked();
+    });
+    const { chat } = h.hook.result.current.guided;
+    const plan = chat.plan;
+    if (plan === null) throw new Error("no plan");
+    expect(plan.locked.length).toBeGreaterThan(0);
+    expect(plan.steps.some((s) => s.kind === "paywall")).toBe(true);
+    const undone = chat.undone();
+    expect(undone.map((s) => s.id)).toEqual(["show:TL-MAC-001", "show:TL-MAC-010"]);
+    // The panel's band and the chat's close() both count undone().length plus plan.locked.length.
+    const open = undone.length + plan.locked.length;
+    const rows = new Set([...undone.flatMap((s) => (s.kind === "show" ? [s.ruleId] : [])), ...plan.locked]);
+    expect(chat.fixed).toEqual(["TL-MAC-002"]);
+    expect(open).toBe(2 + plan.locked.length);
+    expect(open).toBe(rows.size);
   });
 });
 
@@ -197,7 +228,7 @@ describe("the chat's transcript store", () => {
     const { chat } = h.hook.result.current.guided;
     const plan = chat.plan;
     if (plan === null) throw new Error("no plan");
-    const state = { messages: [], stream: { kind: "idle" as const }, composer: { kind: "ready" as const }, draft: null, live: null, working: null, walking: false, lockShown: false, calls: 3, announce: { text: "", seq: 0 }, provider: "chatgpt" as const, seq: 1, walkFilter: null, unlockOpen: false };
+    const state = { messages: [], stream: { kind: "idle" as const }, composer: { kind: "ready" as const }, draft: null, live: null, working: null, walking: false, calls: 3, announce: { text: "", seq: 0 }, provider: "chatgpt" as const, seq: 1, walkFilter: null, unlockOpen: false };
     chat.transcript.write(plan.reportId, state);
     expect(h.hook.result.current.guided.chat.transcript.read(plan.reportId)).toBe(state);
     act(() => h.hook.result.current.guided.chat.rescan());

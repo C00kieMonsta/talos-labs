@@ -5,7 +5,7 @@ import { cardHeadline } from "./cards";
 import { ChatApp } from "./ChatApp";
 import { ChatCard } from "./ChatCard";
 import { ChatDay } from "./ChatDay";
-import { ChatExchange } from "./ChatExchange";
+import { ChatExchange, exchangeName } from "./ChatExchange";
 import { ChatAvatar } from "./ChatMark";
 import { ChatModel } from "./ChatModel";
 import { ChatNotice } from "./ChatNotice";
@@ -107,6 +107,7 @@ export function ChatTranscript({ messages, handlers, extras, logRef, headlineRef
   const exchanges = exchangesOf(messages.filter((m) => !(m.kind === "card" && m.slot === "panel") && !emptyAnswer(m)));
   const panelRows = panelRowsOf(messages);
   let previous: Side | null = null;
+  const names = new Map<string, number>();
   const body = (m: ChatMessage) => {
     switch (m.kind) {
       case "app":
@@ -136,12 +137,16 @@ export function ChatTranscript({ messages, handlers, extras, logRef, headlineRef
         {exchanges.map((exchange) => {
           const first = exchange.messages[0]!;
           const day = dayBefore(exchange);
+          const name = exchangeName(exchange.person, exchangeHeadline(exchange));
+          // A repeated name gets its count, so the same words typed twice stay two landmarks (axe landmark-unique).
+          const nth = (names.get(name) ?? 0) + 1;
+          names.set(name, nth);
           // A divider breaks the grouping, so the first turn under it shows the mark again.
           if (day !== null) previous = null;
           return (
             <div key={first.id} className="chat-exchange-slot">
               {day !== null && <ChatDay at={first.at} time={day === "time"} now={now} />}
-              <ChatExchange person={exchange.person} headline={exchangeHeadline(exchange)}>
+              <ChatExchange label={nth === 1 ? name : `${name} (${nth})`}>
                 {exchange.messages.map((m) => {
                   const side = sideOf(m);
                   const grouped = previous === side;

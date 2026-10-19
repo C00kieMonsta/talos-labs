@@ -366,7 +366,7 @@ async function main(): Promise<void> {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     try {
       await idle(page, server.baseUrl);
-      log("ok   idle plan screen");
+      log("ok   idle home");
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       failed.push(`idle: ${message}`);

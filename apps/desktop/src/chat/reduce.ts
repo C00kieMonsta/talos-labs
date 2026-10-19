@@ -188,7 +188,7 @@ function phaseOpened(state: ChatState, action: Extract<ChatAction, { type: "phas
   if (last?.kind === "app" && last.label === "phase" && last.body === body) return state;
   const landed = state.messages.some((m) => m.kind === "app" && m.label === "opening");
   const fresh = action.phase === "ready" || landed;
-  const base: ChatState = fresh ? { ...state, messages: [], stream: { kind: "idle" }, composer: state.composer.kind === "busy" ? { kind: "ready" } : state.composer, live: null, working: null, walking: false, lockShown: false, walkFilter: null, unlockOpen: false } : state;
+  const base: ChatState = fresh ? { ...state, messages: [], stream: { kind: "idle" }, composer: state.composer.kind === "busy" ? { kind: "ready" } : state.composer, live: null, working: null, walking: false, walkFilter: null, unlockOpen: false } : state;
   const [id, s1] = alloc(base);
   const next = push(s1, appMessage(id, action.at, { headline: null, body, label: "phase" }));
   // The diagnosing line is not read out: the panel's progress line is the one status while a check runs.
@@ -201,7 +201,7 @@ function opened(state: ChatState, action: Extract<ChatAction, { type: "opened" }
   // The turns typed before the result (the ready and diagnosing lines, the person's questions) stay above the day divider; a transcript that already holds an opening is the old check-up's and goes whole.
   const landed = state.messages.some((m) => m.kind === "app" && m.label === "opening");
   const kept = landed ? [] : state.messages.filter((m) => m.kind !== "card" && m.kind !== "row");
-  const base = { ...state, messages: kept, stream: { kind: "idle" as const }, composer: state.composer.kind === "busy" ? { kind: "ready" as const } : state.composer, draft: state.draft, live: null, working: null, walking: false, lockShown: false, provider, walkFilter: null, unlockOpen: false };
+  const base = { ...state, messages: kept, stream: { kind: "idle" as const }, composer: state.composer.kind === "busy" ? { kind: "ready" as const } : state.composer, draft: state.draft, live: null, working: null, walking: false, provider, walkFilter: null, unlockOpen: false };
   const seed = action.resultSeed;
   const ruleIds = seed === null ? undone.flatMap(ruleIdsOf) : seed.card.ruleIds;
   // The seed's locked rows count with the band's (resultSeed empties them when licensed); the urgent headline is searched over the unlocked rows.
@@ -600,17 +600,6 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
       return { ...state, walkFilter: action.filter, walking: action.filter === null ? state.walking : true };
     case "recipe_narrowed":
       return narrowRecipes(state, action.at, action.ruleIds);
-    case "lock_shown": {
-      if (state.lockShown) return state;
-      const next = landCards(state, action.at, [{ card: { kind: "lock", ruleId: null, ruleIds: action.ruleIds, severity: null }, step: null, item: null }]);
-      return { ...next, lockShown: true };
-    }
-    case "lock_dismissed": {
-      const lock = state.messages.find((m) => m.kind === "card" && m.card.kind === "lock" && m.state === "idle");
-      if (lock === undefined) return state;
-      const next = patch(state, lock.id, (m) => (m.kind === "card" ? { ...m, state: "resolved", live: false, result: CHAT.ok } : m));
-      return announce({ ...next, live: next.live === lock.id ? null : next.live }, CHAT.ok);
-    }
     case "end_reached": {
       const [id, s1] = alloc(state);
       // The closing is one plain line like the other state lines (the panel's band already draws the bold title).
