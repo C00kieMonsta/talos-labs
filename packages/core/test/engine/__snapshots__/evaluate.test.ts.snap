@@ -526,8 +526,8 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
       "apply": {
         "choice": "share",
         "confirmNote": "People will still be able to open it with a password.",
-        "confirmTitle": "Stop sharing this folder with everyone?",
-        "confirmVerb": "Stop sharing",
+        "confirmTitle": "Make this folder ask for a password?",
+        "confirmVerb": "Ask for a password",
         "kind": "in_app",
         "needsPassword": true,
         "passphrase": false,
@@ -557,7 +557,7 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
     "guided": {
       "done": "Done. The folder needs a password now.",
       "headline": "A shared folder has no password",
-      "verb": "Stop sharing it",
+      "verb": "Ask for a password",
       "where": null,
       "why": "Anyone on your network can open it without a password.",
     },

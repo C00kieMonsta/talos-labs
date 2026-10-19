@@ -19829,8 +19829,8 @@
                     "fileSharing",
                     "listeners"
                   ],
-                  "confirmTitle": "Stop sharing this folder with everyone?",
-                  "confirmVerb": "Stop sharing",
+                  "confirmTitle": "Make this folder ask for a password?",
+                  "confirmVerb": "Ask for a password",
                   "confirmNote": "People will still be able to open it with a password.",
                   "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
                 }
@@ -19838,7 +19838,7 @@
               "guided": {
                 "headline": "A shared folder has no password",
                 "why": "Anyone on your network can open it without a password.",
-                "verb": "Stop sharing it",
+                "verb": "Ask for a password",
                 "done": "Done. The folder needs a password now.",
                 "where": null
               }
@@ -23250,8 +23250,8 @@
                     "fileSharing",
                     "listeners"
                   ],
-                  "confirmTitle": "Stop sharing this folder with everyone?",
-                  "confirmVerb": "Stop sharing",
+                  "confirmTitle": "Make this folder ask for a password?",
+                  "confirmVerb": "Ask for a password",
                   "confirmNote": "People will still be able to open it with a password.",
                   "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
                 }
@@ -23259,7 +23259,7 @@
               "guided": {
                 "headline": "A shared folder has no password",
                 "why": "Anyone on your network can open it without a password.",
-                "verb": "Stop sharing it",
+                "verb": "Ask for a password",
                 "done": "Done. The folder needs a password now.",
                 "where": null
               }
@@ -36174,8 +36174,8 @@
                     "fileSharing",
                     "listeners"
                   ],
-                  "confirmTitle": "Stop sharing this folder with everyone?",
-                  "confirmVerb": "Stop sharing",
+                  "confirmTitle": "Make this folder ask for a password?",
+                  "confirmVerb": "Ask for a password",
                   "confirmNote": "People will still be able to open it with a password.",
                   "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
                 }
@@ -36183,7 +36183,7 @@
               "guided": {
                 "headline": "A shared folder has no password",
                 "why": "Anyone on your network can open it without a password.",
-                "verb": "Stop sharing it",
+                "verb": "Ask for a password",
                 "done": "Done. The folder needs a password now.",
                 "where": null
               }
@@ -40691,8 +40691,8 @@
                   "fileSharing",
                   "listeners"
                 ],
-                "confirmTitle": "Stop sharing this folder with everyone?",
-                "confirmVerb": "Stop sharing",
+                "confirmTitle": "Make this folder ask for a password?",
+                "confirmVerb": "Ask for a password",
                 "confirmNote": "People will still be able to open it with a password.",
                 "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
               }
@@ -40700,7 +40700,7 @@
             "guided": {
               "headline": "A shared folder has no password",
               "why": "Anyone on your network can open it without a password.",
-              "verb": "Stop sharing it",
+              "verb": "Ask for a password",
               "done": "Done. The folder needs a password now.",
               "where": null
             }
@@ -42768,8 +42768,8 @@
                   "fileSharing",
                   "listeners"
                 ],
-                "confirmTitle": "Stop sharing this folder with everyone?",
-                "confirmVerb": "Stop sharing",
+                "confirmTitle": "Make this folder ask for a password?",
+                "confirmVerb": "Ask for a password",
                 "confirmNote": "People will still be able to open it with a password.",
                 "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
               }
@@ -42777,7 +42777,7 @@
             "guided": {
               "headline": "A shared folder has no password",
               "why": "Anyone on your network can open it without a password.",
-              "verb": "Stop sharing it",
+              "verb": "Ask for a password",
               "done": "Done. The folder needs a password now.",
               "where": null
             }
@@ -44832,8 +44832,8 @@
                   "fileSharing",
                   "listeners"
                 ],
-                "confirmTitle": "Stop sharing this folder with everyone?",
-                "confirmVerb": "Stop sharing",
+                "confirmTitle": "Make this folder ask for a password?",
+                "confirmVerb": "Ask for a password",
                 "confirmNote": "People will still be able to open it with a password.",
                 "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
               }
@@ -44841,7 +44841,7 @@
             "guided": {
               "headline": "A shared folder has no password",
               "why": "Anyone on your network can open it without a password.",
-              "verb": "Stop sharing it",
+              "verb": "Ask for a password",
               "done": "Done. The folder needs a password now.",
               "where": null
             }
@@ -46909,8 +46909,8 @@
                   "fileSharing",
                   "listeners"
                 ],
-                "confirmTitle": "Stop sharing this folder with everyone?",
-                "confirmVerb": "Stop sharing",
+                "confirmTitle": "Make this folder ask for a password?",
+                "confirmVerb": "Ask for a password",
                 "confirmNote": "People will still be able to open it with a password.",
                 "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
               }
@@ -46918,7 +46918,7 @@
             "guided": {
               "headline": "A shared folder has no password",
               "why": "Anyone on your network can open it without a password.",
-              "verb": "Stop sharing it",
+              "verb": "Ask for a password",
               "done": "Done. The folder needs a password now.",
               "where": null
             }
@@ -48986,8 +48986,8 @@
                   "fileSharing",
                   "listeners"
                 ],
-                "confirmTitle": "Stop sharing this folder with everyone?",
-                "confirmVerb": "Stop sharing",
+                "confirmTitle": "Make this folder ask for a password?",
+                "confirmVerb": "Ask for a password",
                 "confirmNote": "People will still be able to open it with a password.",
                 "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
               }
@@ -48995,7 +48995,7 @@
             "guided": {
               "headline": "A shared folder has no password",
               "why": "Anyone on your network can open it without a password.",
-              "verb": "Stop sharing it",
+              "verb": "Ask for a password",
               "done": "Done. The folder needs a password now.",
               "where": null
             }
@@ -51063,8 +51063,8 @@
                   "fileSharing",
                   "listeners"
                 ],
-                "confirmTitle": "Stop sharing this folder with everyone?",
-                "confirmVerb": "Stop sharing",
+                "confirmTitle": "Make this folder ask for a password?",
+                "confirmVerb": "Ask for a password",
                 "confirmNote": "People will still be able to open it with a password.",
                 "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
               }
@@ -51072,7 +51072,7 @@
             "guided": {
               "headline": "A shared folder has no password",
               "why": "Anyone on your network can open it without a password.",
-              "verb": "Stop sharing it",
+              "verb": "Ask for a password",
               "done": "Done. The folder needs a password now.",
               "where": null
             }
@@ -53135,8 +53135,8 @@
                   "fileSharing",
                   "listeners"
                 ],
-                "confirmTitle": "Stop sharing this folder with everyone?",
-                "confirmVerb": "Stop sharing",
+                "confirmTitle": "Make this folder ask for a password?",
+                "confirmVerb": "Ask for a password",
                 "confirmNote": "People will still be able to open it with a password.",
                 "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
               }
@@ -53144,7 +53144,7 @@
             "guided": {
               "headline": "A shared folder has no password",
               "why": "Anyone on your network can open it without a password.",
-              "verb": "Stop sharing it",
+              "verb": "Ask for a password",
               "done": "Done. The folder needs a password now.",
               "where": null
             }
@@ -55207,8 +55207,8 @@
                   "fileSharing",
                   "listeners"
                 ],
-                "confirmTitle": "Stop sharing this folder with everyone?",
-                "confirmVerb": "Stop sharing",
+                "confirmTitle": "Make this folder ask for a password?",
+                "confirmVerb": "Ask for a password",
                 "confirmNote": "People will still be able to open it with a password.",
                 "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
               }
@@ -55216,7 +55216,7 @@
             "guided": {
               "headline": "A shared folder has no password",
               "why": "Anyone on your network can open it without a password.",
-              "verb": "Stop sharing it",
+              "verb": "Ask for a password",
               "done": "Done. The folder needs a password now.",
               "where": null
             }
@@ -57278,8 +57278,8 @@
                   "fileSharing",
                   "listeners"
                 ],
-                "confirmTitle": "Stop sharing this folder with everyone?",
-                "confirmVerb": "Stop sharing",
+                "confirmTitle": "Make this folder ask for a password?",
+                "confirmVerb": "Ask for a password",
                 "confirmNote": "People will still be able to open it with a password.",
                 "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
               }
@@ -57287,7 +57287,7 @@
             "guided": {
               "headline": "A shared folder has no password",
               "why": "Anyone on your network can open it without a password.",
-              "verb": "Stop sharing it",
+              "verb": "Ask for a password",
               "done": "Done. The folder needs a password now.",
               "where": null
             }

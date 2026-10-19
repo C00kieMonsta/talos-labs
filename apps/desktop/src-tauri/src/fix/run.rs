@@ -485,7 +485,7 @@ pub fn prompt_for(spec: &FixSpec) -> String {
         "TL-MAC-019" => "turn Remote Login off",
         "TL-MAC-020" => "turn Screen Sharing off",
         "TL-MAC-021" => "turn Remote Management off",
-        "TL-MAC-022" => "stop sharing a folder with everyone",
+        "TL-MAC-022" => "make a shared folder ask for a password",
         "TL-MAC-024" => "move a start-up item aside",
         "TL-MAC-034" => "turn Internet Sharing off",
         "watch.wifi_off" => "turn Wi-Fi off",

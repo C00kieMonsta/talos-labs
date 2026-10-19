@@ -570,7 +570,7 @@ export const ACTIVITY = {
     "Turn it off": "Turning it off",
     "Make it quiet": "Making it quiet",
     "Lock it sooner": "Locking it sooner",
-    "Stop sharing it": "Stopping sharing it",
+    "Ask for a password": "Asking for a password",
     "Add a password": "Adding a password",
     "Make it private": "Making it private",
     "Show me where": "Showing you where",
