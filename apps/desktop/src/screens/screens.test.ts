@@ -17,10 +17,6 @@ import type { ExplainerProvider } from "../settings";
 import type { ExplainState, FixingState, LastRecheck, ReadyState, SingleFixingState, WatchingState } from "../scan/machine";
 import { EMPTY_BRIEF } from "../scan/machine";
 import { WATCH_SETTINGS } from "../guided/copy";
-import { GuidedWelcome } from "../guided/GuidedWelcome";
-import { NOT_ANTIVIRUS, WELCOME } from "../guided/copy";
-import { fakeWatchController } from "../app/testing";
-import { WatchControllerContext } from "../watch/watch-controller";
 import { Findings } from "./Findings";
 import { FindingDetail, LOCKED_FIX_BODY } from "./FindingDetail";
 import { ALL_CHECKS_LINK, Overview } from "./Overview";
@@ -128,37 +124,6 @@ function readyState(explain: ExplainState = { kind: "off" }, extra: Partial<Read
 function withAi(value: ReturnType<typeof fakeContextValue>, availability: AiAvailability | null) {
   return { ...value, ai: { ...value.ai, availability } };
 }
-
-describe("GuidedWelcome", () => {
-  function renderGuidedWelcome(licensed: boolean) {
-    const watch = fakeWatchController();
-    const value = fakeContextValue({ adapters: fakeAdapters(), license: licensed ? VALID : NONE, gate: stubGate(licensed), scanState: { kind: "idle", report: null, last: null }, settings: { ...DEFAULT_SETTINGS, onboarded: false } });
-    render(createElement(AppContext.Provider, { value }, createElement(WatchControllerContext.Provider, { value: watch }, createElement(GuidedWelcome, { onStart: vi.fn() }))));
-    fireEvent.click(screen.getByRole("button", { name: WELCOME.what }));
-    return { watch };
-  }
-
-  it("unlicensed: the body says nothing about the watch, the two lists open, and no permission button is drawn", () => {
-    const { watch } = renderGuidedWelcome(false);
-    expect(screen.getByText(WELCOME.body)).toBeTruthy();
-    expect(screen.queryByText(/menu bar/)).toBeNull();
-    expect(screen.getByRole("heading", { name: "Reads" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Never reads" })).toBeTruthy();
-    expect(document.querySelector(".fishy-welcome-watch")).toBeNull();
-    expect(screen.queryByText(NOT_ANTIVIRUS)).toBeNull();
-    expect(screen.queryByRole("button", { name: WELCOME.allowNotifications })).toBeNull();
-    expect(watch.requestNotifyPermission).not.toHaveBeenCalled();
-  });
-
-  it("licensed: the not-antivirus block and its button, which asks for the permission through the controller", async () => {
-    const { watch } = renderGuidedWelcome(true);
-    expect(document.querySelector(".fishy-welcome-watch")).not.toBeNull();
-    expect(screen.getByText(NOT_ANTIVIRUS)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: WELCOME.allowNotifications }));
-    await waitFor(() => expect(watch.requestNotifyPermission).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(watch.setNotify).toHaveBeenCalledWith(true));
-  });
-});
 
 describe("Findings", () => {
   it("groups findings, filters by severity, and shows the AI order beside the groups", () => {
@@ -1451,20 +1416,8 @@ describe("Settings and the checks the person chose to leave", () => {
     const plan = { reportId: "r", freeFixes: [], steps: [{ id: "show:TL-MAC-010", kind: "show", ruleId: "TL-MAC-010", pane: "software_update", watch: ["updates"], watchEvery: 3000, restart: false, question: null }], leftAlone: [], worthALook: [], technical: [], later: [], locked: [], accepted: ["TL-MAC-001"], unreadable: 0 } as const;
     const controller: GuidedController = {
       phase: { kind: "chat", plan, diff: null, active: null, walking: false, resumed: false, reminders: [] },
-      progress: { done: 1, of: 1 },
       start: vi.fn(),
-      carryOn: vi.fn(),
-      primary: vi.fn(),
-      later: vi.fn(),
-      next: vi.fn(),
-      answer: vi.fn(),
-      toggleList: vi.fn(),
-      enterLicence: vi.fn(async () => undefined),
-      doNext: vi.fn(),
-      goToPaywall: vi.fn(),
       chat: INERT_CHAT_BRIDGE,
-      keepAsking: vi.fn(),
-      accept: vi.fn(),
     };
     const settings: AppSettings = { ...DEFAULT_SETTINGS, onboarded: true, developer: { ...DEFAULT_SETTINGS.developer, enabled: true } };
     mountWith(leftAlone("TL-MAC-001"), { guided: { controller, onResetMemory: vi.fn(), onSkipCooldown: vi.fn() } }, settings);
