@@ -471,7 +471,11 @@ mod tests {
         let cases = [
             ("basedOn", json!(["sig.nope"]), Rejected::BasedOnUnknown),
             ("basedOn", json!(["TL-MAC-001"]), Rejected::BasedOnUnknown),
-            ("basedOn", json!(["sig.firewall"]), Rejected::BasedOnNotOffered),
+            (
+                "basedOn",
+                json!(["sig.firewall"]),
+                Rejected::BasedOnNotOffered,
+            ),
             (
                 "basedOn",
                 json!(["sig.persistence_new", "sig.persistence_new"]),

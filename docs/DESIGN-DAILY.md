@@ -48,7 +48,7 @@ interface DayRow {
   readonly appeared: number;          // diffReports.appeared.length, summed over landings
   readonly unreadable: number;        // diffReports.unreadable.length of the last landing
   readonly cycles: number;            // watch cycles kept that day
-  readonly changes: number;           // cycles whose sweep moved baseline.last_change_at
+  readonly changes: number;           // cycles whose sweep moved baseline.last_change_at; a host condition never moves it
   readonly worst: Rating;             // the highest shown rating of the day's cycles; "calm" when no cycle ran (see dailyWord)
   readonly unavailableMax: number;    // the largest unavailable[] length seen that day
 }
@@ -296,6 +296,8 @@ Every string goes into `DAILY` in `apps/desktop/src/guided/copy.ts` under the ba
 | `clause.calm` | No change today. | 1.33 |
 | `clause.streak` | Day {n} of nothing changed. | 1.20 |
 | `clause.actHandled` | An act now, handled. | 1.33 |
+| `clause.changedOne` | The watch saw 1 change today. | 1.20 |
+| `clause.changed` | The watch saw {n} changes today. | 1.40 |
 | `clause.checked` | The watch didn't run. | 1.25 |
 | `clause.first` | First check-up. | 1.00 |
 | `clause.lookOne` | One thing to look at. | 1.00 |

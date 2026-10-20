@@ -77,7 +77,7 @@ Rows:
 
 Rows: status with the kit `info` icon and the word with the count as today; meta, one line (the next-check line is calm's); the top item's `FISHY.noticed.headline[kind]` and `WATCH.why[kind]`; the reason line when `judge` is non-null with `rating` `keep_an_eye`, under the why and above "and N more things" (moment 8's placement); the primary "Show me" (`openMain("noticed")`); one text link "Ask why this matters" when `ai.enabled`, which calls `openMain("chat", question)` with `WATCH.askWhy(headline)`: `Why does "A new program starts when you log in" matter?`, the form of DESIGN-CHAT's "Why?" chip; the footer. The answer is prose about the item. A watch item is a signal id and a kind, not a rule, so the chat's intents cannot offer a fix on it; at most the chat's own "open the watch" intent and the watch card when the state is act now.
 
-Look with no item (a rule appeared in the full check, a good flip, a hysteresis hold): the headline rows are replaced by one authored line: "Your last check-up found 1 new thing." when `rulesSince.appeared` is above zero, else "1 change in the last day." from `recentCount`; the primary is "Show me" and opens `home` when the line counts appeared rules (the Since screen or the chat's opening lists the diff), else `week`, where "Your week" counts the day's changes; `home` for a changes line showed the person the screen they were already on (owner report, 2026-10-18). The reason line follows the same rule as with an item.
+Look with no item (a rule appeared in the full check, a good flip, a hysteresis hold): the headline rows are replaced by one authored line: "Your last check-up found 1 new thing." when `rulesSince.appeared` is above zero, else "1 change so far today." from `recentCount`, the daily row's count (2026-10-20: one count for the window and the daily line, host conditions excluded); the primary is "Show me" and opens `home` when the line counts appeared rules (the Since screen or the chat's opening lists the diff), else `week`, where "Your week" counts the day's changes; `home` for a changes line showed the person the screen they were already on (owner report, 2026-10-18). The reason line follows the same rule as with an item.
 
 ### Act now
 
@@ -204,7 +204,7 @@ readonly nextCheckAt: string | null;        // written by the loop at the top of
 readonly lastChangeAt: string | null;       // baseline.last_change_at
 readonly ai: { readonly enabled: boolean; readonly provider: WatchModelProvider | null }; // watch-settings.json ai; provider null means auto-pick
 readonly judge: { readonly provider: WatchModelProvider; readonly at: string; readonly rating: Rating; readonly reason: string } | null;
-readonly recentCount: number;               // baseline.recent entries in the last 24 h
+readonly recentCount: number;               // today's real changes: daily.json's row, `daily::changes_on`
 readonly rulesSince: { readonly reportId: string; readonly appeared: number } | null; // kept until report.reportId changes
 readonly report: { readonly reportId: string; readonly scannedAt: string; readonly score: number | null; readonly grade: Grade | null } | null; // from last-report.json, read each cycle
 readonly next: { readonly reportId: string; readonly ruleId: RuleId; readonly kind: "fix" | "show" | "details" } | null; // pushed by the main webview
@@ -273,8 +273,8 @@ Every string goes into `WATCH` in `apps/desktop/src/guided/copy.ts` or `labels.t
 | `couldNotCheckMixed` | I couldn't check {n} areas. Open Talos Labs to see why. | 1.30 |
 | `lookEmptyNew` | Your last check-up found {n} new thing. | 1.17 |
 | `lookEmptyNewMany` | Your last check-up found {n} new things. | 1.17 |
-| `lookEmptyChange` | {n} change in the last day. | 1.00 |
-| `lookEmptyChanges` | {n} changes in the last day. | 1.00 |
+| `lookEmptyChange` | {n} change so far today. | 1.25 |
+| `lookEmptyChanges` | {n} changes so far today. | 1.50 |
 | `paused` | Paused until {time} | exempt (status word) |
 | `pausedLine` | I'll check again when the hour is up. | 1.13 |
 | `AI_BADGES_SHORT` | ChatGPT, not verified / Claude, not verified / Apple Intelligence on this Mac, not verified | exempt (badges) |

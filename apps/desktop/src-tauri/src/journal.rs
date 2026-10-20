@@ -2434,10 +2434,17 @@ mod tests {
         let mut old = line.clone();
         old.as_object_mut().unwrap().remove("reason");
         let back: Entry = serde_json::from_value(old.clone()).unwrap();
-        assert_eq!(serde_json::to_value(&back).unwrap(), old, "a line without it still reads");
+        assert_eq!(
+            serde_json::to_value(&back).unwrap(),
+            old,
+            "a line without it still reads"
+        );
         let mut bad = line;
         bad["reason"] = serde_json::json!("basedOn had TL-MAC-001");
-        assert!(serde_json::from_value::<Entry>(bad).is_err(), "only the closed words");
+        assert!(
+            serde_json::from_value::<Entry>(bad).is_err(),
+            "only the closed words"
+        );
         let all = [
             Rejected::Shape,
             Rejected::Rating,

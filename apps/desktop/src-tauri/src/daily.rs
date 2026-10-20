@@ -803,7 +803,11 @@ mod tests {
         assert_eq!(changes_on(&file, &today), 2);
         assert_eq!(file.days[0].changes, 2, "the row the daily line reads");
         assert_eq!(changes_today(&scratch.0), 2, "the count a launch publishes");
-        assert_eq!(changes_on(&file, "2000-01-01"), 0, "another day has its own row");
+        assert_eq!(
+            changes_on(&file, "2000-01-01"),
+            0,
+            "another day has its own row"
+        );
     }
 
     #[test]

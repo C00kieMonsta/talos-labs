@@ -4818,19 +4818,35 @@ mod tests {
             change: Change::Changed,
             at: T0.to_owned(),
         });
-        cycle(&mut baseline, &sweep_of(1, 5, false, true), &settings, T0, &all_valid);
+        cycle(
+            &mut baseline,
+            &sweep_of(1, 5, false, true),
+            &settings,
+            T0,
+            &all_valid,
+        );
         assert!(baseline.recent.is_empty(), "{:?}", baseline.recent);
         baseline.last_model_call_at = Some(T0.into());
         let before = baseline.last_change_at.clone();
 
-        let (context, _) = cycle(&mut baseline, &sweep_of(3, 4, true, true), &settings, T1, &all_valid);
+        let (context, _) = cycle(
+            &mut baseline,
+            &sweep_of(3, 4, true, true),
+            &settings,
+            T1,
+            &all_valid,
+        );
         for id in [
             SignalId::LoadAvg,
             SignalId::DiskFreePct,
             SignalId::OnBattery,
             SignalId::EstablishedCount,
         ] {
-            assert_eq!(change_of(&context, id), Change::Changed, "{id:?} stays in the context");
+            assert_eq!(
+                change_of(&context, id),
+                Change::Changed,
+                "{id:?} stays in the context"
+            );
         }
         assert_eq!(baseline.last_change_at, before, "no change on the Mac");
         assert!(baseline.recent.is_empty(), "nothing for the day's count");
@@ -4839,11 +4855,28 @@ mod tests {
             "load, power, free disk and connections alone never ask the AI"
         );
 
-        let (context, _) = cycle(&mut baseline, &sweep_of(3, 4, true, false), &settings, T2, &all_valid);
-        assert_eq!(baseline.last_change_at.as_deref(), Some(T2), "the firewall is a change");
+        let (context, _) = cycle(
+            &mut baseline,
+            &sweep_of(3, 4, true, false),
+            &settings,
+            T2,
+            &all_valid,
+        );
+        assert_eq!(
+            baseline.last_change_at.as_deref(),
+            Some(T2),
+            "the firewall is a change"
+        );
         assert_eq!(baseline.recent.len(), 1);
         assert_eq!(baseline.recent[0].signal_id, SignalId::Firewall);
-        assert!(model_gate(&baseline, &context, &settings, at(T2), false, false));
+        assert!(model_gate(
+            &baseline,
+            &context,
+            &settings,
+            at(T2),
+            false,
+            false
+        ));
     }
 
     struct Scripted(Vec<Result<Value, String>>, std::cell::RefCell<usize>);
@@ -7312,7 +7345,10 @@ mod tests {
             )]
         );
         let text = std::fs::read_to_string(dir.join(journal::FILE_NAME)).unwrap();
-        assert!(!text.contains("TL-MAC-001") && !text.contains("encrypted"), "no model text");
+        assert!(
+            !text.contains("TL-MAC-001") && !text.contains("encrypted"),
+            "no model text"
+        );
 
         // The fix: the schema has no rule id to decode, the prompt says where basedOn comes from,
         // and these host conditions no longer open the gate at all.
@@ -7326,7 +7362,14 @@ mod tests {
                 .contains("signalId values from context.signals only, each once, never a ruleId.")
         );
         baseline.last_model_call_at = Some(T0.into());
-        assert!(!model_gate(&baseline, &context, &settings, at(T1), false, false));
+        assert!(!model_gate(
+            &baseline,
+            &context,
+            &settings,
+            at(T1),
+            false,
+            false
+        ));
         let mut answer = raw;
         answer["basedOn"] = serde_json::json!([]);
         let verdict = validate::validate(&answer, &context).unwrap();

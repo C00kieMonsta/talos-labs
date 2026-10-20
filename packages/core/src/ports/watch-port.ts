@@ -475,7 +475,7 @@ export interface WatchState {
   readonly ai: WatchAi;
   /** The judge's line for this rating, or null; drawn only when judge.rating equals rating. */
   readonly judge: WatchJudge | null;
-  /** baseline.recent entries in the last 24 h. */
+  /** Today's real changes: the daily row's count, which the daily line reads too. Host conditions never count. */
   readonly recentCount: number;
   /** Kept until report.reportId changes. */
   readonly rulesSince: WatchRulesSince | null;

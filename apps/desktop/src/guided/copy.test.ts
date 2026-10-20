@@ -674,7 +674,7 @@ describe("daily copy", () => {
       DAILY.fixed.replace("{n}", "3"),
       DAILY.week,
     ];
-    expect(perString.length).toBe(4 + 9 + 9);
+    expect(perString.length).toBe(4 + 11 + 9);
     for (const text of perString) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
     expect(SYLLABLE_EXEMPT).toEqual(["Checked."]);
   });
