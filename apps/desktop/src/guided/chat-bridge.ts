@@ -275,6 +275,22 @@ function unlock(core: Core): readonly GuidedStep[] {
   return steps.filter((s) => !have.has(s.id));
 }
 
+/** "Do it now" on a put-off rule: its dates leave memory, it leaves the batch step, and its own step joins the plan; null when it cannot run this check-up. */
+function bringBack(core: Core, ruleId: RuleId): GuidedStep | null {
+  const phase = chatPhase(core);
+  const report = lastReport(core.scan.scan);
+  if (phase === null || report === null) return null;
+  if (!core.deps.gate.licensed && !phase.plan.freeFixes.includes(ruleId)) return null;
+  const drop = (dates: Readonly<Record<string, string>>) => Object.fromEntries(Object.entries(dates).filter(([id]) => id !== ruleId));
+  writeMemory(core, { snoozed: drop(core.memory.snoozed), waiting: drop(core.memory.waiting), reminders: drop(core.memory.reminders) });
+  const steps = planLocked(report, [ruleId], core.deps.settings.profile, core.memory, core.now());
+  if (steps.length === 0) return null;
+  // A rule put off from the batch has its own step now, so the batch no longer offers it.
+  core.setPhase({ ...phase, plan: { ...phase.plan, steps: phase.plan.steps.map((s) => (s.kind === "batch" ? { ...s, ruleIds: s.ruleIds.filter((id) => id !== ruleId) } : s)) } });
+  appendSteps(core, steps);
+  return steps[0] ?? null;
+}
+
 function after<T>(bump: () => void, value: T): T {
   bump();
   return value;
@@ -327,5 +343,6 @@ export function buildChatBridge(core: Core, bump: () => void, openPermission: ()
       after(bump, writeMemory(core, { permissionAskedAt: { ...core.memory.permissionAskedAt, full_disk_access: core.now() } }));
     },
     reopen: () => reopenForPermission(core),
+    bringBack: (ruleId) => after(bump, bringBack(core, ruleId)),
   };
 }

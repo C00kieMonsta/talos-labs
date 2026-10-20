@@ -94,6 +94,10 @@ describe("parseDemoQuery", () => {
     expect(flags.continueHome).toBe(false);
   });
 
+  it("picks the unsigned-build fixture, the dev build without the socket table (the owner's report of 2026-10-20)", () => {
+    expect(parseDemoQuery("?fixture=unsigned-build").options.fixture).toBe("unsigned-build");
+  });
+
   it("turns developer mode on for a Developer provider and ignores unknown values", () => {
     const flags = parseDemoQuery("?fixture=nope&explainer=nope&delay=-3&provider=claude&reset=yes");
     expect(flags.options).toEqual({ fixture: "dev-machine", explainerFailure: null, provider: "claude" });

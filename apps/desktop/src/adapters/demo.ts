@@ -20,7 +20,7 @@ import type {
   SystemStatePort,
   SystemStateSections,
 } from "@talos/core";
-import { ALL_UNAVAILABLE, DEV_MACHINE, FRESH_INSTALL, HARDENED, MACOS_CATALOG, SECTION_KEYS, WINDOWS_MINIMAL } from "@talos/core";
+import { ALL_UNAVAILABLE, DEV_MACHINE, FRESH_INSTALL, HARDENED, MACOS_CATALOG, SECTION_KEYS, UNSIGNED_BUILD, WINDOWS_MINIMAL } from "@talos/core";
 import type { WatchDemoFlags } from "../app/demo-boot";
 import { bindDailyPort, withDailyScore } from "../daily/record";
 import { bindJournalPort, withJournalExplainer, withJournalReports } from "../journal/record";
@@ -57,7 +57,7 @@ export { DemoJournal, JOURNAL_DEMO_SEEDS, JOURNAL_EXPORT_OUTCOMES, type JournalD
  * Only reachable when the bundle was built with VITE_TALOS_DEMO=1; see docs/SECURITY-MODEL.md.
  */
 
-export type DemoFixture = "dev-machine" | "hardened" | "all-unavailable" | "fresh-install" | "windows-minimal";
+export type DemoFixture = "dev-machine" | "hardened" | "all-unavailable" | "fresh-install" | "windows-minimal" | "unsigned-build";
 
 export const DEMO_FIXTURES: Readonly<Record<DemoFixture, SystemState>> = {
   "dev-machine": DEV_MACHINE,
@@ -65,9 +65,10 @@ export const DEMO_FIXTURES: Readonly<Record<DemoFixture, SystemState>> = {
   "all-unavailable": ALL_UNAVAILABLE,
   "fresh-install": FRESH_INSTALL,
   "windows-minimal": WINDOWS_MINIMAL,
+  "unsigned-build": UNSIGNED_BUILD,
 };
 
-export const DEMO_FIXTURE_NAMES: readonly DemoFixture[] = ["dev-machine", "hardened", "all-unavailable", "fresh-install", "windows-minimal"];
+export const DEMO_FIXTURE_NAMES: readonly DemoFixture[] = ["dev-machine", "hardened", "all-unavailable", "fresh-install", "windows-minimal", "unsigned-build"];
 
 export interface DemoOptions {
   readonly fixture: DemoFixture;

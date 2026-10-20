@@ -468,6 +468,25 @@
   color: var(--fg-secondary);
 }
 
+/* The set-aside list under an empty result and the one-line notes under the rows (the owner's report of 2026-10-20). */
+.panel .aside-list .row-aside {
+  min-height: 38px;
+}
+
+.panel .aside-list .row-aside:not(:has(.sev)) .row-text {
+  padding-left: 30px;
+}
+
+.panel .panel-note {
+  margin: 12px 0 0;
+  font: var(--text-guided-meta);
+  color: var(--fg-secondary);
+}
+
+.panel .panel-note .guided-link {
+  margin-left: 6px;
+}
+
 .panel .row-locked svg {
   flex: 0 0 auto;
   color: var(--fg-tertiary);

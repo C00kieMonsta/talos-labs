@@ -1,4 +1,5 @@
 import type { DailyReading, Grade, GuidedPlan, ReportDiff, RuleId, Severity, Tally } from "@talos/core";
+import { setAsideCount } from "@talos/core";
 import { GRADE_LABELS } from "../app/labels";
 import type { ChatMessage, ChatState, RecipeCardState } from "../chat/state";
 import { BATCH, CHECKUP, END, FAILED, FIRST_RUN, FIX, PERMISSION, RESULT, STOPPED, WATCH_ON, failureCopy } from "../guided/copy";
@@ -8,7 +9,8 @@ import type { FixingState, ScanError, ScanState } from "../scan/machine";
 import { lastReport } from "../scan/machine";
 import type { PermissionCardState } from "../scan/useCapabilityPoll";
 import { DEV_BUILD_FDA_COPY } from "../screens/Settings";
-import { asideOf, closingTitle, countOf, drawnCount, needsPassword, orderRows, primaryLabel, resultRows, stillOpen, urgentOf, withAddedRows } from "./rows";
+import type { AsideRow } from "./aside";
+import { asideOf, asideUrgentOf, closingTitle, countOf, criticalAside, drawnCount, hiddenLineOf, needsPassword, orderRows, primaryLabel, resultRows, stillOpen, unreadableLineOf, urgentOf, withAddedRows } from "./rows";
 import type { ResultRow, RowNote } from "./rows";
 
 /** The check-up panel's view (DESIGN-HOME-V2 section 2), derived from the phase, the chat state and the scan machine. Pure; the components only draw it. */
@@ -22,6 +24,8 @@ export interface BandEyebrow {
   /** The daily reading drawn when there is no since line; the word is dropped on an urgent band. */
   readonly reading: DailyReading | null;
   readonly dropWord: boolean;
+  /** The calm icon goes with the word over a Poor or At risk grade or a set-aside critical item. */
+  readonly dropIcon: boolean;
 }
 
 export type BandRight = { readonly kind: "ring"; readonly grade: Grade; readonly value: number } | { readonly kind: "count"; readonly value: number; readonly of: number | null; readonly word: string; readonly critical: boolean };
@@ -75,6 +79,14 @@ export type PanelView =
       /** The accept card or the walk's live card in the panel slot. */
       readonly walk: Card | null;
       readonly nothing: boolean;
+      /** Every set-aside item: the title and the folded bar count them once nothing is left to fix. */
+      readonly asideCount: number;
+      /** The set-aside rows drawn under an empty list; empty while anything is left to fix. */
+      readonly asideRows: readonly AsideRow[];
+      /** The line for set-aside items hidden at the person's technical level, a link to Settings; null with none. */
+      readonly hiddenLine: string | null;
+      /** The line for what could not be read, a link to the Full check-up's Couldn't check card; null with none. */
+      readonly unreadableLine: string | null;
     }
   | {
       readonly kind: "working";
@@ -114,6 +126,10 @@ export interface PanelExtra {
   readonly watchOn: boolean;
   /** The live tally (checkup/tally.ts); every count and the closing's rows follow it; null falls back to the drawn rows and the steps. */
   readonly tally?: Tally | null;
+  /** The set-aside rows the home draws (checkup/aside.ts asideRows); absent draws none. */
+  readonly aside?: readonly AsideRow[];
+  /** The unknown results to name (checkup/aside.ts unreadableCount); 0 or absent draws no line. */
+  readonly unreadable?: number;
 }
 
 const NO_EXTRA: PanelExtra = { fixed: 0, undone: 0, watchOn: false };
@@ -163,13 +179,16 @@ function opening(chat: ChatState): Extract<ChatMessage, { kind: "app" }> | null 
   return m !== undefined && m.kind === "app" ? m : null;
 }
 
-function eyebrowOf(chat: ChatState, urgent: boolean): BandEyebrow {
+function eyebrowOf(chat: ChatState, urgent: boolean, notCalm = false): BandEyebrow {
   const open = opening(chat);
   const since = sinceLine(open?.since ?? null);
-  return { since, reading: since === null ? (open?.reading ?? null) : null, dropWord: urgent };
+  const reading = since === null ? (open?.reading ?? null) : null;
+  // The daily line never reads Calm, word or icon, over a Poor or At risk grade or a set-aside critical item; the clause stays.
+  const calmHidden = notCalm && reading?.kind === "calm";
+  return { since, reading, dropWord: urgent || calmHidden, dropIcon: calmHidden };
 }
 
-const PLAIN_EYEBROW: BandEyebrow = { since: null, reading: null, dropWord: false };
+const PLAIN_EYEBROW: BandEyebrow = { since: null, reading: null, dropWord: false, dropIcon: false };
 
 function band(partial: Partial<PanelBandView> & { readonly title: string }): PanelBandView {
   return { eyebrow: PLAIN_EYEBROW, lead: null, aside: null, urgent: null, password: false, right: null, bar: null, ...partial };
@@ -271,7 +290,11 @@ export function notedRows(rows: readonly ResultRow[], recipe: RecipeCardState, o
     .map((r) => recordRow(r.ruleId, "pending", r.note));
 }
 
-function titleOf(count: number, grade: Grade | null, scored: boolean): string {
+function titleOf(count: number, grade: Grade | null, scored: boolean, aside = 0): string {
+  if (count === 0 && aside > 0) {
+    const lead = aside === 1 ? RESULT.titleAsideOne : RESULT.titleAside.replace("{n}", String(aside));
+    return !scored || grade === null ? lead : `${lead} ${RESULT.titleGrade.replace("{grade}", GRADE_LABELS[grade])}`;
+  }
   if (!scored || grade === null) return RESULT.titleUnscored.replace("{n}", String(count));
   const word = GRADE_LABELS[grade];
   if (count === 0) return RESULT.titleNone.replace("{grade}", word);
@@ -310,25 +333,28 @@ export function panelViewOf(phase: GuidedPhase, chat: ChatState, scan: ScanState
   const walk = walkCardOf(chat);
   const tally = extra.tally ?? null;
   const aside = asideOf(tally, grade);
+  const notCalm = grade === "poor" || grade === "at_risk" || criticalAside(tally).length > 0;
   // The still-open items: the tally's toFix less what was fixed (a batch of four is four, the permission step never counts); the steps without a tally.
   const openIds = tally === null ? (extra.openIds ?? []) : stillOpen(tally, extra.settledIds ?? []);
   const open = tally === null ? extra.undone : openIds.length;
   // The same forms as the controller's close(), so the band and the chat's closing line agree.
   const endTitle = closingTitle({ fixed: extra.fixed, open, later: tally?.setAside.later.length ?? 0 });
   const nextTime = extra.watchOn ? WATCH_ON.nextTime : END.nextTime;
-  const closing = (title: string, nothing: boolean): PanelView => ({ kind: "closing", band: band({ eyebrow: eyebrowOf(chat, false), title, lead: nextTime, aside, right: ring }), fixed: extra.fixed, open, rows: nothing ? [] : openRows(openIds), nothing, quiet });
+  const closing = (title: string, nothing: boolean): PanelView => ({ kind: "closing", band: band({ eyebrow: eyebrowOf(chat, false, notCalm), title, lead: nextTime, aside, right: ring }), fixed: extra.fixed, open, rows: nothing ? [] : openRows(openIds), nothing, quiet });
   if (card === null || card.recipe === null) return closing(titleOf(0, grade, scored), true);
   const recipe = card.recipe;
   // The rows are the tally's toFix: a row set aside since the landing leaves, a rule failing since the landing joins.
   const rows = withAddedRows(resultRows(card.card.ruleIds, recipe, licensed), tally?.toFix ?? null);
   if (card.state === "idle" || card.state === "failed") {
     const count = countOf(tally, drawnCount(card.card.ruleIds, recipe, licensed));
-    const urgent = urgentOf(rows);
+    const urgent = urgentOf(rows) ?? asideUrgentOf(tally);
+    const asideCount = tally === null ? 0 : setAsideCount(tally);
+    const drawnAside = count === 0 ? (extra.aside ?? []) : [];
     const failure = card.state === "failed" && card.failure !== null ? failureCopy(card.failure.error, card.failure.batch, card.card.ruleId !== null && paneFor(card.card.ruleId) !== null, extra.watchOn) : null;
     const primary = failure !== null && failure.primary === "try_again" ? FIX.tryAgain : primaryLabel(rows);
     return {
       kind: "result",
-      band: band({ eyebrow: eyebrowOf(chat, urgent !== null), title: titleOf(count, grade, scored), aside, urgent, right: ring }),
+      band: band({ eyebrow: eyebrowOf(chat, urgent !== null, notCalm), title: titleOf(count, grade, scored, asideCount), aside, urgent, right: ring }),
       cardId: card.id,
       recipe,
       rows,
@@ -342,6 +368,11 @@ export function panelViewOf(phase: GuidedPhase, chat: ChatState, scan: ScanState
       failure: failure === null ? null : { title: failure.title, body: failure.body },
       walk,
       nothing: count === 0,
+      asideCount,
+      asideRows: drawnAside,
+      // With no row drawn above it the line drops "more".
+      hiddenLine: hiddenLineOf(tally?.setAside.technical.length ?? 0, rows.length === 0 && drawnAside.length === 0),
+      unreadableLine: unreadableLineOf(extra.unreadable ?? 0),
     };
   }
   if (card.state === "working") {

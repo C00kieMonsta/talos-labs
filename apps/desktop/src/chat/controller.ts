@@ -1,6 +1,6 @@
 import type { Dispatch } from "react";
 import type { Allowed, ChatCall, ChatCardKind, ChatEventInput, ChatInput, ChatIntent, ChatOutcome, ChatResult, ExplainerContext, ExplainerPort, GuidedStep, IntentKind, InvestigateAck, RemindWhen, RuleId, ScanReport, SignalId, Tally, WatchState, WriteUpStrings } from "@talos/core";
-import { CHAT_LIMITS, askWhyQuestion, buildRecipe, buildWriteUp, cardsFromRelated, clampChatHistory, clampChatQuestion, historyFor, lockedFor, stillAllowed, toAllowedInput, whatIfFor } from "@talos/core";
+import { CHAT_LIMITS, askWhyQuestion, buildRecipe, buildWriteUp, cardsFromRelated, clampChatHistory, clampChatQuestion, historyFor, lockedFor, setAsideCount, stillAllowed, toAllowedInput, whatIfFor } from "@talos/core";
 import { GRADE_LABELS, formatTime } from "../app/labels";
 import { HOME } from "../app/router";
 import type { Route } from "../app/router";
@@ -146,6 +146,8 @@ export interface ChatController extends ChatHandlers {
   resend(): void;
   /** The queued turn goes out once the explain slot settled (busy slots and "later"); the hook calls it once per queued stream. */
   resume(turnId: string): void;
+  /** "Do it now" on a put-off panel row: true when its card landed in the panel slot, false when the Full check-up should open instead. */
+  doNow?(ruleId: RuleId): boolean;
 }
 
 const WRITE_UP_STRINGS: Omit<WriteUpStrings, "quote"> = {
@@ -797,6 +799,15 @@ export function createChatController(deps: ControllerDeps): ChatController {
     walkCursor = stepId;
   };
 
+  /* CHECKUP region: "Do it now" on a put-off row (the owner's report of 2026-10-20). */
+  const doNow = (ruleId: RuleId): boolean => {
+    if (getState().working !== null) return false;
+    const step = bridge.bringBack?.(ruleId) ?? null;
+    if (step === null) return false;
+    dispatch({ type: "card_appended", at: at(), seed: { ...seedForStep(step), slot: "panel" } });
+    return true;
+  };
+
   const walkNext = (): boolean => {
     const state = getState();
     if (!state.walking || state.working !== null) return false;
@@ -991,7 +1002,10 @@ export function createChatController(deps: ControllerDeps): ChatController {
         }
         // CHAT LINES region: no settled step answers one line, no heading and no card (the owner's empty "The plan" heading).
         if (rows.length === 0) {
-          lines(CHAT.listEmpty);
+          // With everything set aside it counts what waits on the person, as the opening does (the owner's report of 2026-10-20).
+          const tally = deps.tally();
+          const aside = tally !== null && tally.toFix.length === 0 ? setAsideCount(tally) : 0;
+          lines(aside === 0 ? CHAT.listEmpty : aside === 1 ? CHAT.lines.resultAsideOne : CHAT.lines.resultAside.replace("{n}", String(aside)));
           return true;
         }
         const plan = bridge.plan;
@@ -1342,6 +1356,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     checkAgain,
     promote: (rowId) => dispatch({ type: "row_promoted", at: at(), rowId }),
     promoteStep,
+    doNow,
     stop: () => {
       const state = getState();
       if (state.stream.kind === "idle") return;

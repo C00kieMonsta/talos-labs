@@ -780,7 +780,7 @@ describe("check-up copy", () => {
     expect(CHECKUP.toFix).toBe("{n} to fix");
     expect(CHECKUP.walkMeta).toBe("{i} of {n} · {note}");
     expect(CHECKUP.since).toEqual({ lead: "Since last time:", fixed: "{n} fixed", fixedOne: "1 fixed", appeared: "{n} new", appearedOne: "1 new" });
-    expect(CHECKUP.bar).toEqual({ title: "{n} things to fix · {grade}", titleOne: "1 thing to fix · {grade}", titleNone: "Nothing to fix · {grade}", ticked: "{n} ticked", urgent: "{n} urgent", show: "Show the list" });
+    expect(CHECKUP.bar).toEqual({ title: "{n} things to fix · {grade}", titleOne: "1 thing to fix · {grade}", titleNone: "Nothing to fix · {grade}", titleAside: "{n} wait on you · {grade}", titleAsideOne: "1 waits on you · {grade}", ticked: "{n} ticked", urgent: "{n} urgent", show: "Show the list" });
     expect(RESULT.title).toBe("{n} things to fix. Your Mac: {grade}.");
     expect(RESULT.titleOne).toBe("1 thing to fix. Your Mac: {grade}.");
     expect(RESULT.titleUnscored).toBe("{n} things to fix.");
@@ -820,8 +820,8 @@ describe("counts and navigation copy", () => {
   it("pins the strings", () => {
     expect(RESULT.closingLater).toBe("All done for now. {n} put off for later.");
     expect(RESULT.closingLaterOne).toBe("All done for now. 1 put off for later.");
-    expect(RESULT.setAside).toBe("{n} more not on this list still count in the grade.");
-    expect(RESULT.setAsideOne).toBe("1 more not on this list still counts in the grade.");
+    expect(RESULT.setAside).toBe("{n} set aside still count in the grade.");
+    expect(RESULT.setAsideOne).toBe("1 set aside still counts in the grade.");
     expect(RESULT.heldBy).toBe("It can't go past {grade} while {headline}.");
     expect(END.fullCheckUp).toBe("Full check-up");
     expect(END.details).toBe("Details");
@@ -842,5 +842,53 @@ describe("counts and navigation copy", () => {
     }
     for (const text of filled) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
     for (const text of [FIX.seeIfItWorked, PERMISSION.button, ACTIVITY.links.settings, END.fullCheckUp]) expect(text.length, text).toBeLessThanOrEqual(28);
+  });
+});
+
+/* The home tells the truth (the owner's report of 2026-10-20): the set-aside title, list, hidden and unread lines, filled the way they are drawn. */
+describe("honest home copy", () => {
+  const { CHECKUP, RESULT } = copy;
+  const NEVER = /\b(safe|secure|protected|clean|fine)\b/i;
+  const sentences = [
+    `${RESULT.titleAside.replace("{n}", "6")} ${RESULT.titleGrade.replace("{grade}", GRADE_LABELS.poor)}`,
+    `${RESULT.titleAsideOne} ${RESULT.titleGrade.replace("{grade}", GRADE_LABELS.at_risk)}`,
+    RESULT.setAside.replace("{n}", "6"),
+    RESULT.setAsideOne,
+    RESULT.asideUrgent.replace("{headline}", "your disk is not locked"),
+    RESULT.hidden.replace("{n}", "2"),
+    RESULT.hiddenOne,
+    RESULT.hiddenAlone.replace("{n}", "2"),
+    RESULT.hiddenAloneOne,
+    RESULT.unreadable.replace("{n}", "3"),
+    RESULT.unreadableOne,
+    CHAT.lines.resultAside.replace("{n}", "6"),
+    CHAT.lines.resultAsideOne,
+    CHAT.lines.diagnosed,
+  ];
+  const links = [RESULT.doNow, RESULT.hiddenLink, RESULT.seeWhich, CHECKUP.bar.titleAside.replace("{n}", "6").replace("{grade}", "Poor"), CHECKUP.bar.titleAsideOne.replace("{grade}", "At risk")];
+
+  it("pins the strings", () => {
+    expect(RESULT.titleAside).toBe("Nothing for me to fix. {n} wait on you.");
+    expect(RESULT.titleAsideOne).toBe("Nothing for me to fix. 1 waits on you.");
+    expect(RESULT.titleGrade).toBe("Your Mac: {grade}.");
+    expect(RESULT.asideUrgent).toBe("Still urgent: {headline}.");
+    expect(RESULT.doNow).toBe("Do it now");
+    expect([RESULT.hidden, RESULT.hiddenOne, RESULT.hiddenAlone, RESULT.hiddenAloneOne]).toEqual(["{n} more are hidden for your level.", "1 more is hidden for your level.", "{n} are hidden for your level.", "1 is hidden for your level."]);
+    expect(RESULT.hiddenLink).toBe("Change it in Settings");
+    expect([RESULT.unreadable, RESULT.unreadableOne, RESULT.seeWhich]).toEqual(["I couldn't check {n} things.", "I couldn't check 1 thing.", "See which"]);
+    expect(CHAT.lines.resultAside).toBe("Nothing for me to fix now. {n} wait on you.");
+    expect(CHAT.lines.resultAsideOne).toBe("Nothing for me to fix now. 1 waits on you.");
+    expect(CHAT.lines.diagnosed).toBe("I've checked your Mac.");
+  });
+
+  it("every one passes the banned list and the never-words, with no em-dash and no exclamation mark; the sentences read under 1.6 and the links fit", () => {
+    for (const text of [...sentences, ...links]) {
+      expect(text, text).not.toMatch(BANNED_PATTERN);
+      expect(text, text).not.toMatch(NEVER);
+      expect(text, text).not.toContain("—");
+      expect(text, text).not.toContain("!");
+    }
+    for (const text of sentences) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
+    for (const text of links) expect(text.length, text).toBeLessThanOrEqual(28);
   });
 });

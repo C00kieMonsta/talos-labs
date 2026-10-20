@@ -121,6 +121,8 @@ export interface ChatBridge {
   markPermissionAsked(): void;
   /** "Quit and reopen" on the permission line: the continue note, then the restart. */
   reopen(): void;
+  /** "Do it now" on a put-off row: its snooze, watch wait and reminder go and the rule's own step joins the plan; null when it cannot run this check-up. */
+  bringBack?(ruleId: RuleId): GuidedStep | null;
   /** The chat's transcript across Details and the expert screens, keyed by plan.reportId; a new report starts empty. */
   readonly transcript: ChatStore;
 }

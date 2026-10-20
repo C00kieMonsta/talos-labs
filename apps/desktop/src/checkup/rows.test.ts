@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { REPORT, allowedFor, planFor } from "../chat/testing";
 import { BATCH, RESULT, SHOW } from "../guided/copy";
-import { drawnCount, laterRowIds, needsPassword, primaryLabel, resultRows, resultSeed, urgentOf } from "./rows";
+import type { Tally } from "@talos/core";
+import { asideUrgentOf, criticalAside, drawnCount, hiddenLineOf, laterRowIds, needsPassword, primaryLabel, resultRows, resultSeed, unreadableLineOf, urgentOf } from "./rows";
 
 /* DESIGN-SIMPLE section 3, re-targeted on the panel: the result card's rows on the dev-machine fixture, licensed and free. */
 
@@ -71,5 +72,38 @@ describe("resultSeed and resultRows", () => {
     expect(needsPassword(REPORT, recipe.ticked)).toBe(true);
     expect(needsPassword(REPORT, [])).toBe(false);
     expect(needsPassword(null, ["TL-MAC-002"])).toBe(true);
+  });
+});
+
+/* The home tells the truth (the owner's report of 2026-10-20): the set-aside helpers. */
+describe("the set-aside helpers", () => {
+  const tally = (capHeldBy: Tally["capHeldBy"] = []): Tally => ({
+    toFix: [],
+    setAside: { later: ["TL-MAC-002", "TL-MAC-001"], accepted: [], leftAlone: ["TL-MAC-014"], technical: ["TL-MAC-029"] },
+    failing: ["TL-MAC-001", "TL-MAC-002", "TL-MAC-014", "TL-MAC-029"],
+    capHeldBy,
+  });
+
+  it("criticalAside finds the set-aside critical item across every reason; none without a tally", () => {
+    expect(criticalAside(tally())).toEqual(["TL-MAC-001"]);
+    expect(criticalAside(null)).toEqual([]);
+    expect(criticalAside({ ...tally(), setAside: { later: ["TL-MAC-002"], accepted: [], leftAlone: [], technical: [] } })).toEqual([]);
+  });
+
+  it("asideUrgentOf names it while the score is not capped, and leaves it to heldBy when it is", () => {
+    expect(asideUrgentOf(tally())).toBe("Still urgent: your disk is not locked.");
+    expect(asideUrgentOf(tally(["TL-MAC-001"]))).toBeNull();
+    expect(asideUrgentOf(null)).toBeNull();
+  });
+
+  it("hiddenLineOf and unreadableLineOf read nothing at 0, the singular at 1, the count above", () => {
+    expect(hiddenLineOf(0)).toBeNull();
+    expect(hiddenLineOf(1)).toBe(RESULT.hiddenOne);
+    expect(hiddenLineOf(2)).toBe("2 more are hidden for your level.");
+    expect(hiddenLineOf(1, true)).toBe("1 is hidden for your level.");
+    expect(hiddenLineOf(2, true)).toBe("2 are hidden for your level.");
+    expect(unreadableLineOf(0)).toBeNull();
+    expect(unreadableLineOf(1)).toBe("I couldn't check 1 thing.");
+    expect(unreadableLineOf(3)).toBe("I couldn't check 3 things.");
   });
 });

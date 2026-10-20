@@ -10,13 +10,13 @@ import { PanelBar, PanelCount } from "./PanelCount";
 
 /** The eyebrow: "Your check-up" before the since line, else "Today:" before the daily line (its word dropped on an urgent band), else "Your check-up" alone. */
 function Eyebrow({ eyebrow }: { eyebrow: PanelBandView["eyebrow"] }) {
-  const { since, reading, dropWord } = eyebrow;
+  const { since, reading, dropWord, dropIcon } = eyebrow;
   if (since !== null) return <p className="eyebrow">{`${CHECKUP.eyebrow} · ${since}`}</p>;
   if (!drawsDailyLine(reading)) return <p className="eyebrow">{CHECKUP.eyebrow}</p>;
   return (
     <p className="eyebrow">
       {`${DAILY.label} `}
-      <Icon icon={dailyIcon(reading.kind)} size={16} className="daily-word-icon" />
+      {!dropIcon && <Icon icon={dailyIcon(reading.kind)} size={16} className="daily-word-icon" />}
       {!dropWord && <span className="daily-word">{reading.word}</span>}
       <span className="daily-clause">{reading.clause}</span>
     </p>
@@ -33,12 +33,17 @@ export function PasswordLine() {
   );
 }
 
-/** The aside's way to the Full check-up's Set aside card: the route first, then the card two frames later once it has drawn. */
-export function openSetAside(navigate: (route: { name: "overview" }) => void): void {
+/** The Full check-up, then the element with this id two frames later once it has drawn. */
+export function openOverviewAt(navigate: (route: { name: "overview" }) => void, id: string): void {
   navigate({ name: "overview" });
-  const scroll = () => document.getElementById("set-aside")?.scrollIntoView({ block: "start" });
+  const scroll = () => document.getElementById(id)?.scrollIntoView({ block: "start" });
   if (typeof requestAnimationFrame !== "function") return;
   requestAnimationFrame(() => requestAnimationFrame(scroll));
+}
+
+/** The aside's way to the Full check-up's Set aside card. */
+export function openSetAside(navigate: (route: { name: "overview" }) => void): void {
+  openOverviewAt(navigate, "set-aside");
 }
 
 /** The band: the spiral, the eyebrow, the h1, a lead or the urgent line, the ring or the count at the right, the bar (DESIGN-HOME-V2 section 2). */

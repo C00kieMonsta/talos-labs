@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { DEV_MACHINE } from "@talos/core";
+import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, tallyOf } from "@talos/core";
 import { reduce } from "../chat/reduce";
 import type { ChatState } from "../chat/state";
-import { AT, REPORT, allowedFor, openedAction, planFor, run } from "../chat/testing";
+import { AT, NOW, READING, REPORT, allowedFor, openedAction, planFor, run } from "../chat/testing";
+import { asideRows } from "./aside";
 import { GRADE_LABELS } from "../app/labels";
 import { BATCH, CHECKUP, END, FAILED, FIRST_RUN, FIX, PERMISSION, RESULT, STOPPED, WATCH_ON } from "../guided/copy";
 import { DEV_BUILD_FDA_COPY } from "../screens/Settings";
@@ -47,7 +48,7 @@ describe("panelViewOf", () => {
     expect(view.band.title).toBe(RESULT.title.replace("{n}", "8").replace("{grade}", GRADE));
     expect(view.band.urgent).toBe(RESULT.urgent);
     expect(view.band.right).toMatchObject({ kind: "ring", grade: REPORT.score.grade });
-    expect(view.band.eyebrow).toEqual({ since: null, reading: null, dropWord: true });
+    expect(view.band.eyebrow).toEqual({ since: null, reading: null, dropWord: true, dropIcon: false });
     expect(view.primary).toBe(BATCH.button);
     expect(view.password).toBe(true);
     expect(view.quiet).toBe(false);
@@ -237,5 +238,44 @@ describe("permissionLine", () => {
       expect(line, state).not.toBeNull();
       expect(line?.wayOut === null || typeof line?.wayOut.label === "string", state).toBe(true);
     }
+  });
+});
+
+/* The home tells the truth (the owner's report of 2026-10-20): nothing left to fix while items are set aside. */
+describe("panelViewOf: everything set aside", () => {
+  const TO_FIX = ["TL-MAC-001", "TL-MAC-002", "TL-MAC-003", "TL-MAC-010", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026", "TL-MAC-032"] as const;
+  const memory = { ...EMPTY_GUIDED_MEMORY, snoozed: Object.fromEntries(TO_FIX.map((id) => [id, "2026-10-19T10:00:00.000Z"])) };
+  const plan = planFor(true, memory);
+  const tally = tallyOf(plan, REPORT);
+  const aside = asideRows(tally, REPORT, memory, NOW);
+  const phase = { ...CHAT_PHASE, plan } as const;
+  const state = run([openedAction(plan, { resultSeed: resultSeed(plan, allowedFor(plan, true), REPORT, true), reading: READING })]);
+
+  it("the title counts what waits on the person with the grade, the critical item is still urgent, the calm word and icon go, the rows and the hidden line draw", () => {
+    const view = panelViewOf(phase, state, READY, true, { fixed: 0, undone: 0, watchOn: false, tally, aside, unreadable: 0 });
+    if (view.kind !== "result") throw new Error(view.kind);
+    expect(view.count).toBe(0);
+    expect(view.asideCount).toBe(10);
+    expect(view.band.title).toBe(`Nothing for me to fix. 10 wait on you. Your Mac: ${GRADE}.`);
+    expect(view.band.urgent).toBe(RESULT.asideUrgent.replace("{headline}", "your disk is not locked"));
+    expect(view.band.aside).toBe(RESULT.setAside.replace("{n}", "10"));
+    expect(view.band.eyebrow).toMatchObject({ reading: READING, dropWord: true, dropIcon: true });
+    expect(view.asideRows).toHaveLength(9);
+    expect(view.hiddenLine).toBe(RESULT.hiddenOne);
+    expect(view.unreadableLine).toBeNull();
+  });
+
+  it("the rows are not drawn while anything is left to fix; with no row at all the hidden line drops more; the unread line counts", () => {
+    const view = panelViewOf(CHAT_PHASE, opened(), READY, true, { fixed: 0, undone: 0, watchOn: false, tally: tallyOf(PLAN, REPORT), aside, unreadable: 3 });
+    if (view.kind !== "result") throw new Error(view.kind);
+    expect(view.asideRows).toEqual([]);
+    expect(view.hiddenLine).toBe(RESULT.hiddenOne);
+    expect(view.unreadableLine).toBe("I couldn't check 3 things.");
+    const onlyTechnical = { ...tally, setAside: { later: [], accepted: [], leftAlone: [], technical: ["TL-MAC-029" as const] } };
+    const alone = panelViewOf(phase, state, READY, true, { fixed: 0, undone: 0, watchOn: false, tally: onlyTechnical, aside: [] });
+    if (alone.kind !== "result") throw new Error(alone.kind);
+    expect(alone.band.title).toBe(`Nothing for me to fix. 1 waits on you. Your Mac: ${GRADE}.`);
+    expect(alone.hiddenLine).toBe(RESULT.hiddenAloneOne);
+    expect(alone.band.urgent).toBeNull();
   });
 });

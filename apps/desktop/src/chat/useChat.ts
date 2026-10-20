@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { ActivityEvent, AiAvailability, Allowed, ExplainerFailure, ExplainerPort, ModelScope, RuleId, SectionKey, WatchState } from "@talos/core";
-import { MACOS_CATALOG, SECTION_KEYS, askWhyQuestion, buildAllowed, scopeForModel, toExplainerContext } from "@talos/core";
+import { MACOS_CATALOG, SECTION_KEYS, askWhyQuestion, buildAllowed, scopeForModel, setAsideCount, toExplainerContext } from "@talos/core";
 import { subscribeJournal } from "../journal/record";
 import { readScope } from "../journal/scope";
 import type { Adapters } from "../adapters";
@@ -475,6 +475,8 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
     const undone = bridge.undone();
     const locked = !gate.licensed && plan.locked.length > 0 ? plan.locked.length : 0;
     const report = lastReport(live.current.scan.scan);
+    // The live tally, so an opening with nothing to fix counts what the band counts as set aside.
+    const tally = report === null ? null : chatTally(bridge, report, gate.licensed, live.current.settings.profile, stateRef.current, new Date().toISOString());
     dispatch({
       type: "opened",
       at: Date.now() - (window.__talosDemoChat?.openingAgoMs ?? 0),
@@ -491,6 +493,7 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
       // CHECKUP region: the result card for the panel (DESIGN-SIMPLE section 3); nothing lands in the log without a report.
       resultSeed: report === null ? null : resultSeed(plan, allowed(), report, gate.licensed),
       licensed: gate.licensed,
+      aside: tally === null ? 0 : setAsideCount(tally),
     });
     // Demo only: writeup=1 opens the write-up card on the opening, once.
     if (window.__talosDemoChat?.openWriteUp === true && !openedWriteUp.current) {

@@ -62,7 +62,7 @@ export function diagnosingBand(pacer: PacerView): PanelBandView {
   const preparing = pacer.phase !== "areas";
   const prompting = pacer.rows.loginItems === "prompting";
   return {
-    eyebrow: { since: null, reading: null, dropWord: false },
+    eyebrow: { since: null, reading: null, dropWord: false, dropIcon: false },
     title: preparing ? CHAT.progressPreparing : CHECKUP.diagnosingTitle,
     lead: prompting ? CHAT.progressPrompting : CHECKUP.progressAreas.replace("{m}", String(m)).replace("{n}", String(pacer.revealed)).replace("{m}", String(m)),
     aside: null,

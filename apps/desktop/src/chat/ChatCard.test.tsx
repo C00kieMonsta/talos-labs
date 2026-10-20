@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ActivityEvent } from "@talos/core";
 import { DEV_MACHINE } from "@talos/core";
 import { AppContext } from "../app/context";
@@ -25,7 +25,7 @@ type Card = Extract<ChatMessage, { kind: "card" }>;
 const HANDLERS: ChatHandlers = { send: vi.fn(), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn(), toggleRecipe: vi.fn(), toggleLater: vi.fn(), leaveAloneRow: vi.fn(), unlockToggle: vi.fn(), scrollToRow: vi.fn(), permission: vi.fn(), reopen: vi.fn() };
 const PLAN = planFor(true);
 
-function mount(message: Card, options: { fixing?: FixingState | null; licensed?: boolean; aiEnabled?: boolean; extra?: readonly ActivityEvent[]; brief?: BriefState; fishy?: FishyController } = {}) {
+function mount(message: Card, options: { fixing?: FixingState | null; licensed?: boolean; aiEnabled?: boolean; extra?: readonly ActivityEvent[]; brief?: BriefState; fishy?: FishyController; developer?: boolean } = {}) {
   const licensed = options.licensed ?? true;
   const base = fakeContextValue({
     adapters: fakeAdapters(),
@@ -33,7 +33,7 @@ function mount(message: Card, options: { fixing?: FixingState | null; licensed?:
     gate: { licensed, freeFixes: [], has: () => licensed, fixLocked: () => !licensed, explainLocked: () => false, watchLocked: !licensed },
     scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: options.fixing ?? null, watching: null, brief: options.brief ?? EMPTY_BRIEF },
   });
-  const value = { ...base, settings: { ...base.settings, explainer: { ...base.settings.explainer, aiEnabled: options.aiEnabled ?? true } }, ai: { ...base.ai, availability: "available" as const } };
+  const value = { ...base, settings: { ...base.settings, explainer: { ...base.settings.explainer, aiEnabled: options.aiEnabled ?? true }, developer: { ...base.settings.developer, enabled: options.developer === true } }, ai: { ...base.ai, availability: "available" as const } };
   const cardEl = createElement(ChatCard, { message, handlers: HANDLERS, extraRows: options.extra ?? [] });
   return render(createElement(AppContext.Provider, { value }, createElement(FishyContext.Provider, { value: options.fishy ?? INERT_FISHY }, cardEl)));
 }
@@ -278,6 +278,30 @@ describe("ChatCard: the recipe", () => {
     expect(resolved.container.querySelectorAll("input[type=checkbox]")).toHaveLength(0);
     expect(resolved.container.querySelectorAll(":scope > div > ul.guided-list .guided-row, .guided-row")).toHaveLength(ids.length);
     expect(resolved.container.querySelector(".chat-recipe-rest")).toBeNull();
+  });
+
+  /* Ledger row 34, moved off the home panel (the owner's report of 2026-10-20): the recipe as read-only JSON with one Copy button. */
+  it("the JSON block draws only in Developer mode with something to run, closed, and Copy writes the document", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    expect(mount(recipe([ids[0]!])).container.querySelector(".recipe-json")).toBeNull();
+    cleanup();
+    expect(mount(recipe([]), { developer: true }).container.querySelector(".recipe-json")).toBeNull();
+    cleanup();
+    const { container } = mount(recipe([ids[0]!]), { developer: true });
+    const block = container.querySelector("details.recipe-json") as HTMLDetailsElement;
+    expect(block).not.toBeNull();
+    expect(block.open).toBe(false);
+    expect(block.querySelector("summary")?.textContent).toBe(RECIPE.json);
+    const text = block.querySelector("pre")?.textContent ?? "";
+    expect(JSON.parse(text)).toMatchObject({ version: 1, reportId: "r", run: [ids[0]] });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy recipe" }));
+    });
+    expect(writeText).toHaveBeenCalledWith(text);
+    // The block adds no primary and no live region.
+    expect(container.querySelectorAll(".button-primary")).toHaveLength(1);
+    expect(block.querySelectorAll('[role="status"], [aria-live]:not([aria-live="off"])')).toHaveLength(0);
   });
 });
 

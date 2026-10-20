@@ -339,7 +339,7 @@ describe("CheckUpPanel: the eyebrow and the aside", () => {
     expect(container.querySelector("h1.panel-title")?.textContent).toBe(RESULT.title.replace("{n}", "7").replace("{grade}", GRADE_LABELS[REPORT.score.grade ?? "poor"]));
     const aside = container.querySelector(".panel-head button.panel-aside");
     expect(aside?.classList.contains("guided-link")).toBe(true);
-    expect(aside?.textContent).toMatch(/^\d+ more not on this list still count in the grade\.( It can't go past .+\.)?$/);
+    expect(aside?.textContent).toMatch(/^\d+ set aside still counts? in the grade\.( It can't go past .+\.)?$/);
     const target = document.createElement("section");
     target.id = "set-aside";
     target.scrollIntoView = vi.fn();
@@ -567,37 +567,16 @@ describe("CheckUpPanel: the permission line", () => {
   });
 });
 
-/* Ledger row 34: the recipe document, read-only JSON with one Copy button, in Developer mode only. */
-describe("CheckUpPanel: the recipe as JSON", () => {
-  it("developer on: the summary and one pre holding the document; Copy writes the same text", async () => {
-    const writeText = vi.fn(async () => undefined);
-    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    const { state, plan } = resultState(true);
-    const { container } = draw(CHAT_PHASE(plan), chatOf(state), { developer: true });
-    const block = container.querySelector("details.recipe-json");
-    expect(block).not.toBeNull();
-    expect(block?.querySelector("summary")?.textContent).toBe(RECIPE.json);
-    const pres = block?.querySelectorAll("pre") ?? [];
-    expect(pres).toHaveLength(1);
-    const text = pres[0]?.textContent ?? "";
-    expect(text).toContain(`"reportId": "${REPORT.reportId}"`);
-    expect(JSON.parse(text)).toMatchObject({ version: 1, reportId: REPORT.reportId });
-    expect(block?.querySelectorAll("button")).toHaveLength(1);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Copy recipe" }));
-    });
-    expect(writeText).toHaveBeenCalledWith(text);
-    expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
-    // The home keeps one live region, so the block adds none.
-    expect(block?.querySelectorAll('[role="status"], [aria-live]:not([aria-live="off"])')).toHaveLength(0);
-    // The block draws no primary, so the panel keeps one.
-    expect(primaries(container)).toHaveLength(1);
-  });
-
-  it("developer off: no block", () => {
-    const { state, plan } = resultState(true);
-    const { container } = draw(CHAT_PHASE(plan), chatOf(state));
-    expect(container.querySelector(".recipe-json")).toBeNull();
-    expect(container.textContent).not.toContain(RECIPE.json);
+/* Ledger row 34: the recipe JSON left the home panel (the owner's report of 2026-10-20); the chat card draws it in Developer mode. */
+describe("CheckUpPanel: no recipe JSON", () => {
+  it("draws no block with Developer mode on or off, and keeps one primary", () => {
+    for (const developer of [true, false]) {
+      const { state, plan } = resultState(true);
+      const { container } = draw(CHAT_PHASE(plan), chatOf(state), { developer });
+      expect(container.querySelector(".recipe-json")).toBeNull();
+      expect(container.textContent).not.toContain(RECIPE.json);
+      expect(primaries(container)).toHaveLength(1);
+      cleanup();
+    }
   });
 });

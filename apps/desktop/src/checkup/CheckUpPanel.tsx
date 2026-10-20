@@ -5,7 +5,7 @@ import { useApp } from "../app/context";
 import { motionOff } from "../app/motion";
 import type { ChatHandlers } from "../chat/handlers";
 import type { UseChat } from "../chat/useChat";
-import { BATCH, CHECKUP } from "../guided/copy";
+import { BATCH, CHECKUP, RESULT } from "../guided/copy";
 import type { GuidedController } from "../guided/state";
 import { ClosingBody } from "./ClosingBody";
 import { panelViewOf } from "./derive";
@@ -13,10 +13,10 @@ import type { PanelView, PermissionLine } from "./derive";
 import { hasPermissionStep, permissionLine } from "./derive";
 import { Diagnosing } from "./DiagnosingBody";
 import { DoneBody } from "./DoneBody";
-import { PanelBand, openSetAside } from "./PanelBand";
+import { AsideRows } from "./AsideRows";
+import { PanelBand, openOverviewAt, openSetAside } from "./PanelBand";
 import { ClosingFoot, PanelFoot, PanelFootDisabled } from "./PanelFoot";
 import { ReadyBody } from "./ReadyBody";
-import { RecipeJson } from "./RecipeJson";
 import { ResultRows } from "./ResultRows";
 import { WalkCard } from "./WalkCard";
 import { usePanelExtra } from "./usePanelExtra";
@@ -42,7 +42,7 @@ const FLASH_MS = 1500;
 
 /** The check-up panel (DESIGN-HOME-V2 section 2): one card, the band that stays, the body that scrolls, the foot with the one primary. */
 export function CheckUpPanel({ chat, controller, onStart, folded = false, bandRef, panelRef }: CheckUpPanelProps) {
-  const { scan, gate, settings, capabilities, guidedMemory } = useApp();
+  const { scan, gate, capabilities, guidedMemory } = useApp();
   const bridge = controller.chat;
   const { phase } = controller;
   const licensed = gate.licensed;
@@ -112,7 +112,16 @@ export function CheckUpPanel({ chat, controller, onStart, folded = false, bandRe
               </p>
             )}
             <ResultRows cardId={view.cardId} rows={view.rows} idle={view.failure === null} unlockOpen={view.unlockOpen} flash={flash} handlers={handlers} />
-            {settings.developer.enabled && <RecipeJson document={view.recipe.document} />}
+            {view.asideRows.length > 0 && (
+              <AsideRows
+                rows={view.asideRows}
+                onDoNow={(ruleId) => {
+                  if (handlers.doNow?.(ruleId) !== true) openSetAside(handlers.navigate);
+                }}
+              />
+            )}
+            {view.hiddenLine !== null && <PanelNote kind="hidden" text={view.hiddenLine} link={RESULT.hiddenLink} onClick={() => handlers.navigate({ name: "settings" })} />}
+            {view.unreadableLine !== null && <PanelNote kind="unreadable" text={view.unreadableLine} link={RESULT.seeWhich} onClick={() => openOverviewAt(handlers.navigate, "couldnt-check")} />}
             {view.walk !== null && <WalkCard card={view.walk} index={null} extra={chat.extras[view.walk.id] ?? []} handlers={handlers} />}
           </div>
           {permission !== null && <PermissionNotice line={permission} handlers={handlers} />}
@@ -145,7 +154,8 @@ export function CheckUpPanel({ chat, controller, onStart, folded = false, bandRe
 }
 
 function ResultFoot({ view, quiet, handlers }: { view: Extract<PanelView, { kind: "result" }>; quiet: boolean; handlers: UseChat["controller"] }) {
-  if (view.nothing) return <PanelFoot cardId={view.cardId} primary={null} quiet={false} password={false} handlers={handlers} />;
+  // A brought-back row has no tick, so its walk card holds the one primary.
+  if (view.nothing || (view.rows.length > 0 && view.rows.every((r) => r.added))) return <PanelFoot cardId={view.cardId} primary={null} quiet={false} password={false} handlers={handlers} />;
   if (view.primary === null) return <PanelFootDisabled label={BATCH.button} handlers={handlers} />;
   return <PanelFoot cardId={view.cardId} primary={view.primary} quiet={quiet || view.walk !== null} password={view.password} handlers={handlers} />;
 }
@@ -162,6 +172,18 @@ function PermissionNotice({ line, handlers }: { line: PermissionLine; handlers: 
           {way.label}
         </button>
       )}
+    </p>
+  );
+}
+
+/** One line under the rows with one link (the hidden items, the unread ones); never a primary. */
+function PanelNote({ kind, text, link, onClick }: { kind: "hidden" | "unreadable"; text: string; link: string; onClick(): void }) {
+  return (
+    <p className="panel-note" data-note={kind}>
+      {text}{" "}
+      <button type="button" className="guided-link" onClick={onClick}>
+        {link}
+      </button>
     </p>
   );
 }

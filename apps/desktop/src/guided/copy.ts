@@ -53,9 +53,27 @@ export const RESULT = {
   closingLater: "All done for now. {n} put off for later.",
   closingLaterOne: "All done for now. 1 put off for later.",
   /** The band's aside: set-aside items still count in the grade; heldBy names the critical one that caps it. */
-  setAside: "{n} more not on this list still count in the grade.",
-  setAsideOne: "1 more not on this list still counts in the grade.",
+  setAside: "{n} set aside still count in the grade.",
+  setAsideOne: "1 set aside still counts in the grade.",
   heldBy: "It can't go past {grade} while {headline}.",
+  /** The title when nothing is left to fix but items are set aside (the owner's report of 2026-10-20); titleGrade follows when scored. */
+  titleAside: "Nothing for me to fix. {n} wait on you.",
+  titleAsideOne: "Nothing for me to fix. 1 waits on you.",
+  titleGrade: "Your Mac: {grade}.",
+  /** The urgent line for a set-aside critical item while it does not cap the score. */
+  asideUrgent: "Still urgent: {headline}.",
+  /** The link on a put-off row of the set-aside list. */
+  doNow: "Do it now",
+  /** Set-aside items hidden for the person's technical level; the Alone forms when no row is drawn above, and the way to Settings. */
+  hidden: "{n} more are hidden for your level.",
+  hiddenOne: "1 more is hidden for your level.",
+  hiddenAlone: "{n} are hidden for your level.",
+  hiddenAloneOne: "1 is hidden for your level.",
+  hiddenLink: "Change it in Settings",
+  /** Unknown results, counted as the Full check-up's Couldn't check card counts them, and the way there. */
+  unreadable: "I couldn't check {n} things.",
+  unreadableOne: "I couldn't check 1 thing.",
+  seeWhich: "See which",
 } as const;
 
 export const BATCH = {
@@ -114,7 +132,7 @@ export const CHECKUP = {
   /** The since line in the eyebrow: the lead, then the parts that are not zero, joined with a comma. */
   since: { lead: "Since last time:", fixed: "{n} fixed", fixedOne: "1 fixed", appeared: "{n} new", appearedOne: "1 new" },
   /** The folded bar at 900 (the chat stage draws it). */
-  bar: { title: "{n} things to fix · {grade}", titleOne: "1 thing to fix · {grade}", titleNone: "Nothing to fix · {grade}", ticked: "{n} ticked", urgent: "{n} urgent", show: "Show the list" },
+  bar: { title: "{n} things to fix · {grade}", titleOne: "1 thing to fix · {grade}", titleNone: "Nothing to fix · {grade}", titleAside: "{n} wait on you · {grade}", titleAsideOne: "1 waits on you · {grade}", ticked: "{n} ticked", urgent: "{n} urgent", show: "Show the list" },
 } as const;
 
 /** The recipe card in the chat (DESIGN-ITERATION-5 section 8): the batch card with a tick per row; BATCH's button, link and password line are reused. */
@@ -759,11 +777,16 @@ export const CHAT = {
   lines: {
     ready: ["Hello. Tap Check my Mac and I'll look at your settings.", "You can ask me things here at any time."],
     diagnosing: ["I'm reading your Mac now. It takes about a minute.", "Ask me things while I work."],
+    /** The diagnosing turn once the result lands under it, so no present-tense line sits above a finished result. */
+    diagnosed: "I've checked your Mac.",
     result: "I found {n} things. One is urgent: {headline}.",
     resultOne: "I found 1 thing. It is urgent: {headline}.",
     resultCalm: "I found {n} things.",
     resultCalmOne: "I found 1 thing.",
     resultNone: "Nothing to fix right now.",
+    /** Nothing left to fix while items are set aside (the owner's report of 2026-10-20): the band's count, said in the chat. */
+    resultAside: "Nothing for me to fix now. {n} wait on you.",
+    resultAsideOne: "Nothing for me to fix now. 1 waits on you.",
     /** "{button}" is the panel's primary for the same rows. */
     tick: "Tick what you want done in the list, then tap {button}.",
     working: "On it. I'll say when each one is done.",

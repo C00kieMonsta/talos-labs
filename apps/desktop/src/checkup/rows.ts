@@ -163,3 +163,29 @@ export function urgentOf(rows: readonly ResultRow[]): string | null {
   if (!rows.some((r) => r.severity === "critical")) return null;
   return rows.length === 1 ? RESULT.urgentOne : RESULT.urgent;
 }
+
+/** The set-aside items that are critical, every reason together, in catalogue order. */
+export function criticalAside(tally: Tally | null): RuleId[] {
+  if (tally === null) return [];
+  return orderRows(Object.values(tally.setAside).flat()).filter((id) => severityFor(id) === "critical");
+}
+
+/** The urgent line for a set-aside critical item; null with none, or when heldBy already names it under a capped score. */
+export function asideUrgentOf(tally: Tally | null): string | null {
+  const first = criticalAside(tally)[0];
+  if (first === undefined || (tally?.capHeldBy.length ?? 0) > 0) return null;
+  return RESULT.asideUrgent.replace("{headline}", lowerFirst(guidedFor(first).headline));
+}
+
+/** The line for set-aside items hidden at the person's technical level; the Alone form when no row is drawn above it; null with none. */
+export function hiddenLineOf(n: number, alone = false): string | null {
+  if (n === 0) return null;
+  if (alone) return n === 1 ? RESULT.hiddenAloneOne : RESULT.hiddenAlone.replace("{n}", String(n));
+  return n === 1 ? RESULT.hiddenOne : RESULT.hidden.replace("{n}", String(n));
+}
+
+/** The line for unknown results; null with none to name. */
+export function unreadableLineOf(n: number): string | null {
+  if (n === 0) return null;
+  return n === 1 ? RESULT.unreadableOne : RESULT.unreadable.replace("{n}", String(n));
+}

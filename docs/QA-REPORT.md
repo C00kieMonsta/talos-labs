@@ -1915,3 +1915,29 @@ Owner-only, in the order to do them:
 13. Run the signed-build checks above on a real Mac.
 14. Upload the DMG to taloslabs.si/download/<version>/. Replace REPLACE_ME in download.html and prod_REPLACE_ME in buy.html, strip the [OWNER DECISION] comments, check the site deploy (BucketDeployment prune: true) keeps the DMG, then commit and deploy the site from aboxho.
 15. Review docs/DESIGN-ADMIN-HELPER.md after measuring the second password dialog on a signed build: build the helper or reorder the walk inside the five minutes; if built, decide the per-fix macOS dialog, Touch ID per fix, the phase 1 scope and whether the seven days count from last use or from approval.
+
+## The honest home, chat side (2026-10-20)
+
+The owner's live-build report of 2026-10-20 (TASKS row 48): six failing items, all set aside, under "Nothing to fix. Your Mac: Poor.", "Today: Calm." and "6 more not on this list still count in the grade.", with no list drawn. This section was written by the docs part of the pass, before the code parts landed in the tree. The after counts, the harness shots and the axe count are filled by the integration step.
+
+What the pass covers:
+- H1, the home with nothing to fix and items set aside: `checkup/derive.ts`, `checkup/rows.ts`, `checkup/aside.ts`, `checkup/AsideRows.tsx`, `checkup/tally.ts`, `checkup/PanelBand.tsx`, `checkup/CheckUpPanel.tsx`, `guided/screens/HomeBar.tsx`, `chat/reduce.ts`, `chat/controller.ts` (`doNow`, `show_list`), `guided/chat-bridge.ts` and `guided/state.ts` (`bringBack`), and the RESULT, CHAT and CHECKUP blocks of `guided/copy.ts`.
+- H2, "What did you check?": `chat/scope-lines.ts` and the controller case, with the JOURNAL block of `guided/copy.ts`.
+- H3, the recipe JSON block: off `checkup/CheckUpPanel.tsx`, drawn in `chat/ChatCard.tsx` in Developer mode with a non-empty run list, closed by default.
+- H4, the diagnosing turn: `chat/reduce.ts`.
+- H5, the hidden-for-your-level line with its Settings link, and H6, the couldn't-check line with "See which": `checkup/CheckUpPanel.tsx`; `fixture=unsigned-build` in `adapters/demo.ts` `DEMO_FIXTURES`.
+- H7, docs: docs/DEVELOPMENT.md "What looks different under pnpm desktop", docs/TASKS.md rows 34 and 48, docs/DESIGN-HOME-V2.md "As built (2026-10-20, the honest home)", this section.
+
+Checks before the pass, on 630ad25 with only the docs changed:
+
+| check | before | after |
+|---|---|---|
+| `pnpm --filter @talos/core test` | 94 files, 1115 passed | to fill |
+| `pnpm exec vitest run` in apps/desktop | 139 files, 1757 passed | to fill |
+| typecheck and lint | not run by the docs part | to fill |
+
+Harness, on the static demo build (`VITE_TALOS_DEMO=1 pnpm exec vite build --outDir /tmp/talos-honest`, preview on a free port): `home-set-aside`, `home-set-aside-do-now`, `home-hidden-level`, `home-unread`, `home-unread-see-which`, and the re-pinned `chat-scope` and `chat-scope-watch-off`, each read at 900, 1100 and 1512 in light and dark. To fill. The axe count against the 20 baseline: to fill.
+
+Not done:
+- apps/desktop/qa/README.md line 25 lists five fixture values and does not name `unsigned-build`. The file is outside this pass's lanes; docs/DEVELOPMENT.md names the param.
+- The admin root path of f87ba79 (`AS_ROOT` in `src-tauri/src/fix/admin_authorization.rs`) has no unit tests and has not run on a real Mac. It is the owner's decision (row 47).

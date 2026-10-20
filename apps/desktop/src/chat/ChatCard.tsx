@@ -199,7 +199,8 @@ export function ChatCard({ message, handlers, extraRows, headlineRef, panelRows 
         </div>
       )}
       {state === "idle" && content.foot !== null && <p className="chat-card-meta chat-recipe-rest">{content.foot}</p>}
-      {message.recipe !== null && settings.developer.enabled && <RecipeJson document={message.recipe.document} />}
+      {/* Developer mode only, and only with something to run; the home panel never draws it (the owner's report of 2026-10-20). */}
+      {message.recipe !== null && message.recipe.document.run.length > 0 && settings.developer.enabled && <RecipeJson document={message.recipe.document} />}
       {stepLine !== null && planBrief.kind === "ready" && <GuidedModelBlock className="chat-step-line" text={stepLine.line} provider={planBrief.provider} />}
       {wantsExplain && (state === "idle" || state === "working") && content.explainRuleId !== null && <ExplainPanel ruleId={content.explainRuleId} others={explainOthers} announce={false} onState={onExplainState} authored={card.kind === "batch"} />}
     </div>
