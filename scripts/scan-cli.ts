@@ -8,7 +8,7 @@
  *   pnpm exec tsx scripts/scan-cli.ts [--json] [--build] [<state.json>]
  *
  * --json   print the ScanReport as JSON instead of the summary
- * --build  run `cargo build --bin talos-collect` first; it also runs when the binary is missing
+ * --build  run `cargo build --example talos-collect` first; it also runs when the binary is missing
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -29,7 +29,7 @@ import {
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TAURI_DIR = join(REPO_ROOT, "apps", "desktop", "src-tauri");
-const COLLECTOR = join(TAURI_DIR, "target", "debug", "talos-collect");
+const COLLECTOR = join(TAURI_DIR, "target", "debug", "examples", "talos-collect");
 
 interface Options {
   json: boolean;
@@ -69,12 +69,12 @@ function parseArgs(argv: readonly string[]): Options {
 
 function buildCollector(): void {
   console.error("scan-cli: building talos-collect");
-  const result = spawnSync("cargo", ["build", "--quiet", "--bin", "talos-collect"], {
+  const result = spawnSync("cargo", ["build", "--quiet", "--example", "talos-collect"], {
     cwd: TAURI_DIR,
     stdio: "inherit",
   });
   if (result.error) fail(`could not run cargo: ${result.error.message}`);
-  if (result.status !== 0) fail("cargo build --bin talos-collect failed");
+  if (result.status !== 0) fail("cargo build --example talos-collect failed");
 }
 
 /** Progress lines go to stderr; the JSON document is stdout. */

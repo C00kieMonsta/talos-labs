@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Talos Labs: plain-language security check-up for your computer"
 authors = ["Talos Labs"]
 edition = "2024"
-# tauri dev runs a bare `cargo run`; this picks the app over the talos-collect dev binary.
+# The app is the only binary; the dev tools are examples (examples/), so the bundle never copies them.
 default-run = "talos-desktop"
 
 [lib]
@@ -15,14 +15,6 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [[bin]]
 name = "talos-desktop"
 path = "src/main.rs"
-
-[[bin]]
-name = "talos-collect"
-path = "src/bin/talos-collect.rs"
-
-[[bin]]
-name = "talos-fixes"
-path = "src/bin/talos-fixes.rs"
 
 [features]
 # Prints raw command output to stderr. Development only.

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-/// Builds the fake helper once and returns its path.
+/// Builds the fake helper example once and returns its path.
 fn fake_bin() -> PathBuf {
     static PATH: OnceLock<PathBuf> = OnceLock::new();
     PATH.get_or_init(|| {
@@ -16,13 +16,13 @@ fn fake_bin() -> PathBuf {
         let exe = std::env::current_exe().unwrap();
         let profile_dir = exe.parent().unwrap().parent().unwrap().to_path_buf();
         let status = std::process::Command::new(env!("CARGO"))
-            .args(["build", "--bin", "talos-ai-fake", "--target-dir"])
+            .args(["build", "--example", "talos-ai-fake", "--target-dir"])
             .arg(profile_dir.parent().unwrap())
             .current_dir(env!("CARGO_MANIFEST_DIR"))
             .status()
             .unwrap();
         assert!(status.success(), "building talos-ai-fake");
-        let path = profile_dir.join("talos-ai-fake");
+        let path = profile_dir.join("examples").join("talos-ai-fake");
         assert!(path.exists(), "{}", path.display());
         path
     })

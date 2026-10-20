@@ -47,11 +47,11 @@ Run from the repo root unless noted.
 | `cargo test` (in `apps/desktop/src-tauri`) | parser, exec, serde round-trip, fix catalog, quoting, plan, privileged-output, batch script and marker, and sidecar protocol tests. Nothing in the default set changes a setting or shows a dialog; the batch script round-trips through `/bin/sh -c` with `echo` and `false` as the programs |
 | `cargo test -- --ignored` | smoke and capability tests that touch the real machine (the Automation probe, the real `ssh-keygen -p` on a temp key) |
 | `cargo clippy --all-targets -- -D warnings` | the crate denies `unwrap_used`, `expect_used`, `panic` and `string_slice` and warns on `indexing_slicing`; with `-D warnings` a new index site must use `get` or carry an allow with a reason |
-| `cargo run --bin talos-collect` | dev binary: runs every collector and prints the `SystemState` JSON |
-| `cargo run --bin talos-collect --features debug-raw` | same, with raw command output logged for parser work |
+| `cargo run --example talos-collect` | dev binary: runs every collector and prints the `SystemState` JSON |
+| `cargo run --example talos-collect --features debug-raw` | same, with raw command output logged for parser work |
 | `pnpm exec tsx scripts/gen-icons.ts` (in `apps/desktop`) | turns `brand/mineral/icons/*.svg` into `src/components/icons/<Name>Icon.tsx`, `SpiralMark.tsx` and `index.ts`. Generated files; never edit them by hand |
 | `pnpm exec tsx scripts/contrast.ts` (in `apps/desktop`) | measures the token pairs in `src/styles/tokens.css`, rewrites `src/styles/CONTRAST.md` and exits non-zero when a pair fails AA |
-| `cargo run --bin talos-fixes` | prints `FIX_CATALOG` as JSON: rule, lines with placeholders, privilege, recheck, and from v0.3 `batchable`. Used by the contract test and when updating `docs/RULES.md`. Runs nothing |
+| `cargo run --example talos-fixes` | prints `FIX_CATALOG` as JSON: rule, lines with placeholders, privilege, recheck, and from v0.3 `batchable`. Used by the contract test and when updating `docs/RULES.md`. Runs nothing |
 
 `cargo test` needs `apps/desktop/dist` to exist, because `tauri::generate_context!()` embeds `frontendDist` at compile time. Run `pnpm --filter @talos/desktop build` once first. CI does the same.
 
@@ -62,7 +62,7 @@ pnpm scan          # summary: score, grade, findings with evidence, unavailable 
 pnpm scan --json   # the full ScanReport
 ```
 
-The script runs `apps/desktop/src-tauri/target/debug/talos-collect` and builds it with `cargo build --bin talos-collect` when it is missing (`--build` forces a rebuild). Pass a file path to evaluate a saved `SystemState` JSON instead.
+The script runs `apps/desktop/src-tauri/target/debug/examples/talos-collect` and builds it with `cargo build --example talos-collect` when it is missing (`--build` forces a rebuild). Pass a file path to evaluate a saved `SystemState` JSON instead.
 
 While `pnpm desktop` is running, run `cargo test`, `cargo clippy` and any other cargo check with `CARGO_TARGET_DIR=apps/desktop/src-tauri/target-check` (git-ignored). A check in the default `target/` rewrites `target/debug/talos-desktop` under the running app; macOS then sees a process whose file no longer matches (authd logs a cdhash mismatch) and refuses its admin launches, so a fix reports done and changes nothing.
 
@@ -155,7 +155,7 @@ apps/desktop/src-tauri/src/
   ai/            sidecar.rs (spawn, idle kill, cancel), protocol.rs (JSON lines)
   automation.rs  AEDeterminePermissionToAutomateTarget probe
   menu.rs        app menu
-  bin/talos-fixes.rs   prints FIX_CATALOG as JSON
+apps/desktop/src-tauri/examples/   dev tools, never bundled: talos-collect (prints SystemState), talos-fixes (prints FIX_CATALOG as JSON), talos-ai-fake (the AI tests' fake helper)
 apps/desktop/src-tauri/tests/fixtures/*.txt   verbatim command outputs for parser tests
 scripts/keygen/keygen.ts   licence keygen
 scripts/scan-cli.ts        collector plus engine from the terminal (pnpm scan)
@@ -193,7 +193,7 @@ An in-app fix is a row in two tables that must agree, and a contract test that p
 
 1. Core. Set the rule's `fix.apply` to an `in_app` entry: `choice` (`none`, `share`, `ssh_key` or `all_ssh_keys`), `passphrase`, `needsPassword`, `recheck` (a subset of `requires` plus the sections the commands change; 019 to 022 add `listeners`), `confirmTitle` (a question, "Turn the firewall on?"), `confirmVerb` ("Turn on"), `confirmNote` and `reversible` (one line or `null`). The catalog test in `packages/core` checks these constraints.
 2. Rust. Add the entry to `FIX_CATALOG` in `apps/desktop/src-tauri/src/fix/catalog.rs`: the same rule id, the steps as `FixBin` (an absolute program path added to that enum, never to `exec.rs`) plus `Arg::Lit` literals or the placeholder kinds that `inputs.rs` validates, the privilege of each step, and the same `recheck`. Literal arguments must match the literal pattern; `cargo test` checks every one.
-3. Contract test. Run `pnpm --filter @talos/core fixtures:emit` to refresh `packages/core/fixtures/fix-catalog.json` (one entry per rule with `kind`, `choice`, `passphrase`, `needsPassword`, `recheck`, `pane`, `watch` and, from v0.3, `batchable`), then `cargo test`. The Rust test asserts `FIX_CATALOG` lists exactly the `in_app` rules with the same `choice`, `needsPassword`, `recheck` and `batchable`. `cargo run --bin talos-fixes` prints the Rust table, `batchable` included, for the TypeScript side of the same test; update its snapshot when the table changes. `batchable` is derived on both sides, never set by hand: true when the choice is `none` or `all_ssh_keys` and there is no passphrase. A new row that takes a path or a secret is excluded from batches by construction; a new row that takes neither joins them, so check its admin command is happy to run silenced inside a subshell (DESIGN-V03.md section 3).
+3. Contract test. Run `pnpm --filter @talos/core fixtures:emit` to refresh `packages/core/fixtures/fix-catalog.json` (one entry per rule with `kind`, `choice`, `passphrase`, `needsPassword`, `recheck`, `pane`, `watch` and, from v0.3, `batchable`), then `cargo test`. The Rust test asserts `FIX_CATALOG` lists exactly the `in_app` rules with the same `choice`, `needsPassword`, `recheck` and `batchable`. `cargo run --example talos-fixes` prints the Rust table, `batchable` included, for the TypeScript side of the same test; update its snapshot when the table changes. `batchable` is derived on both sides, never set by hand: true when the choice is `none` or `all_ssh_keys` and there is no passphrase. A new row that takes a path or a secret is excluded from batches by construction; a new row that takes neither joins them, so check its admin command is happy to run silenced inside a subshell (DESIGN-V03.md section 3).
 4. `docs/RULES.md`. Update the rule's row: fix kind, the commands as `talos-fixes` prints them, and the reversing line.
 5. Tests for the commands: a stub program for the pty path, a stderr fixture for the privileged path if the command can fail in a new way. Never apply the fix on your own Mac from a test; the real-machine check is on the "Only on a real Mac" list.
 
@@ -263,7 +263,7 @@ The v0.1 browser assistant command is gone. The fix and AI contracts, the `FixCh
 
 Two optional permissions. Denying either marks the related rule `unknown`; it never raises the score.
 
-Full Disk Access. Needed to list Chrome, Brave, Edge, Arc and Firefox extension directories (and for the capability probe). macOS attributes a command-line process to the app that launched it, so for `cargo run --bin talos-collect` and `pnpm desktop` grant Full Disk Access to the terminal you run them from (Terminal, iTerm2, or your editor) under System Settings > Privacy & Security > Full Disk Access. For a built `.app`, grant it to the app itself. Without it, the `browsers` section reports `needs_full_disk_access` for Chrome-family browsers and Firefox, and rule 028 is `unknown`. That is the expected dev-machine fixture outcome.
+Full Disk Access. Needed to list Chrome, Brave, Edge, Arc and Firefox extension directories (and for the capability probe). macOS attributes a command-line process to the app that launched it, so for `cargo run --example talos-collect` and `pnpm desktop` grant Full Disk Access to the terminal you run them from (Terminal, iTerm2, or your editor) under System Settings > Privacy & Security > Full Disk Access. For a built `.app`, grant it to the app itself. Without it, the `browsers` section reports `needs_full_disk_access` for Chrome-family browsers and Firefox, and rule 028 is `unknown`. That is the expected dev-machine fixture outcome.
 
 Automation. The login-items collector asks System Events for the list of login items through `osascript`. The first run prompts "Terminal would like to control System Events". Approve it. A denial gives error -1743, which the collector maps to `needs_automation_permission`. If the prompt is left unanswered, `osascript` is killed after 45 s and the section is `timeout` with detail `osascript: no answer to the Automation prompt`. Manage it under Privacy & Security > Automation. The built app needs `NSAppleEventsUsageDescription` in its `Info.plist` (`apps/desktop/src-tauri/Info.plist`), otherwise macOS denies without prompting.
 
