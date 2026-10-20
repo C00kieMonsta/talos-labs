@@ -3,7 +3,7 @@ import type { RuleCatalog } from "../domain/rule";
 import type { AskInput, CheckupInput, CheckupPrevious, ExplainInput, ExplainerContext, PrioritiseInput, Turn } from "../ports/explainer-port";
 import type { DayInput } from "../daily/types";
 import type { WatchContext } from "../ports/watch-port";
-import { WATCH_LIMITS } from "../ports/watch-port";
+import { MODEL_PROBE_IDS, WATCH_LIMITS } from "../ports/watch-port";
 import { MACOS_CATALOG } from "../rules/macos/index";
 import { withoutScope } from "./context";
 import { clampChatHistory, clampChatQuestion, clampHistory, clampQuestion } from "./limits";
@@ -250,6 +250,8 @@ export interface ResponsesOptions {
   readonly stream?: boolean;
   /** Default RESPONSES_MAX_OUTPUT_TOKENS. */
   readonly maxOutputTokens?: number;
+  /** Replaces the task's schema; the watch narrows its id lists per call. */
+  readonly schema?: Record<string, unknown>;
 }
 
 /** The POST body for the Responses API. */
@@ -272,13 +274,45 @@ export function responsesRequestBody(
   return {
     ...base,
     reasoning: { effort: "low" },
-    text: { format: { type: "json_schema", name: task, schema: strictSchema(SCHEMAS[task]), strict: true } },
+    text: { format: { type: "json_schema", name: task, schema: strictSchema(options.schema ?? SCHEMAS[task]), strict: true } },
+  };
+}
+
+/** Keeps the enum at `enumPath` inside `list` to the offered ids, in schema order; none offered caps the list at no items. */
+function narrowList(list: Record<string, unknown>, enumPath: readonly string[], offered: readonly string[]): Record<string, unknown> {
+  const at = (node: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> =>
+    keys.reduce<Record<string, unknown>>((n, k) => (n[k] ?? {}) as Record<string, unknown>, node);
+  const all = (at(list, enumPath).enum ?? []) as readonly string[];
+  const kept = all.filter((id) => offered.includes(id));
+  if (kept.length === 0) return { ...list, maxItems: 0 };
+  const rebuild = (node: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> => {
+    const [head, ...rest] = keys;
+    if (head === undefined) return { ...node, enum: kept };
+    return { ...node, [head]: rebuild((node[head] ?? {}) as Record<string, unknown>, rest) };
+  };
+  return rebuild(list, enumPath);
+}
+
+/** WATCH_JSON_SCHEMA with each id list narrowed to what the context offers, as Rust's offered_schema does. */
+export function offeredWatchSchema(context: WatchContext): Record<string, unknown> {
+  const props = WATCH_JSON_SCHEMA.properties as Record<string, Record<string, unknown>>;
+  const signals = context.signals.map((s) => s.signalId as string);
+  const probes = context.probesAvailable.filter((p) => (MODEL_PROBE_IDS as readonly string[]).includes(p)) as readonly string[];
+  const actions = context.actionsAvailable as readonly string[];
+  return {
+    ...WATCH_JSON_SCHEMA,
+    properties: {
+      ...props,
+      basedOn: narrowList(props.basedOn ?? {}, ["items"], signals),
+      probes: narrowList(props.probes ?? {}, ["items", "properties", "probeId"], probes),
+      actions: narrowList(props.actions ?? {}, ["items", "properties", "actionId"], actions),
+    },
   };
 }
 
 /** The non-streaming watch request Rust sends from ai/chatgpt_watch.rs; the fixture pins both bodies. */
 export function watchRequestBody(model: string, instructions: string, context: WatchContext): ResponsesRequest {
-  return responsesRequestBody("watch", model, instructions, watchTurns(context), { stream: false, maxOutputTokens: WATCH_LIMITS.maxOutputTokens });
+  return responsesRequestBody("watch", model, instructions, watchTurns(context), { stream: false, maxOutputTokens: WATCH_LIMITS.maxOutputTokens, schema: offeredWatchSchema(context) });
 }
 
 export const CHATGPT_MODEL_PATTERN = /^[a-z0-9][a-z0-9.-]{0,63}$/;

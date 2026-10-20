@@ -139,7 +139,8 @@ pub fn kind_of(signal: SignalId) -> Option<FishyKind> {
 pub enum SignalClass {
     /// Security settings, persistence, listeners, sharing, accounts, apps and the like.
     Change,
-    /// Load, power, free disk and open connections: they move with use, not with a setting.
+    /// Load, power, free disk, open connections and the network's resolvers: they move with use
+    /// or with the network joined, not with a setting.
     HostCondition,
 }
 
@@ -148,7 +149,9 @@ pub enum SignalClass {
 pub fn class_of(signal: SignalId) -> SignalClass {
     use SignalId::*;
     match signal {
-        LoadAvg | OnBattery | DiskFreePct | EstablishedCount => SignalClass::HostCondition,
+        LoadAvg | OnBattery | DiskFreePct | EstablishedCount | Resolvers => {
+            SignalClass::HostCondition
+        }
         PersistenceSet
         | PersistenceNew
         | PersistenceUnsigned
@@ -180,7 +183,6 @@ pub fn class_of(signal: SignalId) -> SignalClass {
         | DnsManual
         | ProxyOn
         | PacUrlSet
-        | Resolvers
         | HostsChanged
         | AuthorizedKeysChanged
         | SshdConfigChanged
@@ -693,7 +695,7 @@ mod tests {
     }
 
     #[test]
-    fn only_load_power_free_disk_and_open_connections_are_host_conditions() {
+    fn only_load_power_free_disk_open_connections_and_resolvers_are_host_conditions() {
         let host: Vec<SignalId> = SignalId::ALL
             .iter()
             .copied()
@@ -703,6 +705,7 @@ mod tests {
             host,
             vec![
                 SignalId::EstablishedCount,
+                SignalId::Resolvers,
                 SignalId::LoadAvg,
                 SignalId::DiskFreePct,
                 SignalId::OnBattery,
@@ -716,7 +719,8 @@ mod tests {
             SignalId::PersistenceNew,
             SignalId::ListenerNewPorts,
             SignalId::GuestShare,
-            SignalId::Resolvers,
+            SignalId::HostsChanged,
+            SignalId::DnsManual,
             SignalId::BackupAgeDays,
             SignalId::PendingUpdates,
         ] {

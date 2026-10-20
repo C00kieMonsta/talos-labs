@@ -726,6 +726,13 @@ pub fn existing_count(paths: &[&str]) -> u64 {
     paths.iter().filter(|p| Path::new(p).exists()).count() as u64
 }
 
+/// The hosts file, keyed as before, then each scoped resolver file, which steers one domain's lookups.
+pub fn hosts_members(hosts: &Path, resolver_dir: &Path) -> Vec<Member> {
+    let mut members = vec![Member::plain(stat_key(hosts))];
+    members.extend(stat_dir_members(resolver_dir));
+    members
+}
+
 /// The entries of a folder as stat members, sorted; a missing folder is empty.
 pub fn stat_dir_members(dir: &Path) -> Vec<Member> {
     let mut paths: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
@@ -1055,10 +1062,8 @@ mod live {
     }
 
     fn hosts(_cancel: &AtomicBool) -> Result<Vec<Observation>, Fail> {
-        Ok(vec![obs(
-            SignalId::HostsChanged,
-            Observed::Set(vec![Member::plain(stat_key(Path::new("/etc/hosts")))]),
-        )])
+        let members = hosts_members(Path::new("/etc/hosts"), Path::new("/etc/resolver"));
+        Ok(vec![obs(SignalId::HostsChanged, Observed::Set(members))])
     }
 
     fn profiles(cancel: &AtomicBool) -> Result<Vec<Observation>, Fail> {
@@ -1731,6 +1736,27 @@ mod tests {
         let listed = stat_dir_members(&dir);
         assert_eq!(listed.len(), 5);
         assert!(listed.windows(2).all(|w| w[0].key <= w[1].key), "sorted");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_scoped_resolver_file_changes_the_hosts_set_and_a_missing_folder_adds_nothing() {
+        let dir = std::env::temp_dir().join(format!("talos-hosts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("resolver")).unwrap();
+        let hosts = dir.join("hosts");
+        std::fs::write(&hosts, "127.0.0.1 localhost\n").unwrap();
+        let before = hosts_members(&hosts, &dir.join("absent"));
+        assert_eq!(before.len(), 1);
+        assert_eq!(before, hosts_members(&hosts, &dir.join("resolver")));
+        std::fs::write(
+            dir.join("resolver").join("corp.example"),
+            "nameserver 10.0.0.1\n",
+        )
+        .unwrap();
+        let after = hosts_members(&hosts, &dir.join("resolver"));
+        assert_eq!(after.len(), 2);
+        assert_eq!(after[0], before[0], "the hosts file keeps its old key");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

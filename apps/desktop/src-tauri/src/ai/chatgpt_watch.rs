@@ -80,7 +80,8 @@ pub fn body(model: &str, instructions: &str, context: &WatchContext) -> Value {
         "stream": false,
         "max_output_tokens": MAX_OUTPUT_TOKENS,
         "reasoning": { "effort": "low" },
-        "text": { "format": { "type": "json_schema", "name": "watch", "schema": strict_schema(), "strict": true } },
+        // Strict mode drops maxItems, so an empty offer keeps the full list and validate still refuses it.
+        "text": { "format": { "type": "json_schema", "name": "watch", "schema": walk(&crate::watch::validate::offered_schema(context)), "strict": true } },
     })
 }
 
@@ -233,6 +234,13 @@ mod tests {
         assert_eq!(body["text"]["format"]["strict"], true);
         let schema = &body["text"]["format"]["schema"];
         assert_eq!(schema["additionalProperties"], false);
+        // No signal offered: strict mode drops maxItems, so the full list stays and validate refuses any id.
+        assert!(context().signals.is_empty());
+        let full: Value = serde_json::from_str(schemas::WATCH).unwrap();
+        assert_eq!(
+            schema["properties"]["basedOn"]["items"]["enum"],
+            full["properties"]["basedOn"]["items"]["enum"]
+        );
         assert!(
             schema["properties"]["ratingReason"]
                 .get("maxLength")

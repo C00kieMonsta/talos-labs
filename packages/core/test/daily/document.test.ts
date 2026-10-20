@@ -48,6 +48,11 @@ describe("calmStreak", () => {
     expect(calmStreak(history(...rows), TODAY)).toBe(5);
   });
 
+  it("ends at a day the watch saw a real change, though the day stayed calm", () => {
+    expect(calmStreak(history(calmRow(YESTERDAY), calmRow(TODAY, { changes: 1 })), TODAY)).toBe(0);
+    expect(calmStreak(history(calmRow(shiftDayKey(TODAY, -2)), calmRow(YESTERDAY, { changes: 3 }), calmRow(TODAY)), TODAY)).toBe(1);
+  });
+
   it("is 0 after a day with appeared: 1 and 0 across a row with cycles: 0", () => {
     expect(calmStreak(history(calmRow(YESTERDAY), calmRow(TODAY, { appeared: 1 })), TODAY)).toBe(0);
     expect(calmStreak(history(calmRow(YESTERDAY), calmRow(TODAY, { cycles: 0 })), TODAY)).toBe(0);

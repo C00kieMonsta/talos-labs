@@ -1260,15 +1260,30 @@ pub enum LoginItemChange {
     Keep,
 }
 
+/// A program inside an app bundle, as an installed Talos runs; a dev build runs from target/.
+fn bundled(program: &Path) -> bool {
+    program.to_string_lossy().contains(".app/Contents/MacOS/")
+}
+
+/// A path that outlives this launch: not a mounted disk image and not a translocated download.
+fn lasting(program: &Path) -> bool {
+    let text = program.to_string_lossy();
+    !text.starts_with("/Volumes/") && !text.contains("/AppTranslocation/")
+}
+
 /// The login item follows the active flag (switched on and licensed): written when the watch is
 /// active and the agent is missing or starts another program, removed when the watch is
-/// inactive with one, left alone otherwise.
+/// inactive with one, left alone otherwise. A run from a disk image or a translocated download
+/// never touches it, and a dev build never repoints or removes an installed app's agent.
 pub fn login_item_change(
     current: &Path,
     registered: Option<&Path>,
     licensed: bool,
     enabled: bool,
 ) -> LoginItemChange {
+    if !lasting(current) || (!bundled(current) && registered.is_some_and(bundled)) {
+        return LoginItemChange::Keep;
+    }
     match (enabled && licensed, registered) {
         (true, None) => LoginItemChange::Write,
         (true, Some(program)) if program != current => LoginItemChange::Write,
@@ -2430,6 +2445,44 @@ mod tests {
                 want,
                 "{registered:?} licensed {licensed} enabled {enabled}"
             );
+        }
+    }
+
+    #[test]
+    fn a_dev_build_leaves_an_installed_apps_agent_and_a_disk_image_run_touches_nothing() {
+        let app = Path::new(APP_EXE);
+        let dev = Path::new(DEV_EXE);
+        let old_dev = Path::new("/Users/me/old/target/debug/talos-desktop");
+        // (current, registered, licensed, enabled) -> change.
+        let cases = [
+            (dev, Some(app), true, true, LoginItemChange::Keep),
+            (dev, Some(app), false, false, LoginItemChange::Keep),
+            (dev, Some(old_dev), true, true, LoginItemChange::Write),
+            (dev, None, true, true, LoginItemChange::Write),
+            (dev, Some(dev), true, false, LoginItemChange::Remove),
+            (app, Some(dev), true, true, LoginItemChange::Write),
+        ];
+        for (current, registered, licensed, enabled, want) in cases {
+            assert_eq!(
+                login_item_change(current, registered, licensed, enabled),
+                want,
+                "{current:?} over {registered:?} licensed {licensed} enabled {enabled}"
+            );
+        }
+        let image = Path::new("/Volumes/Talos Labs/Talos Labs.app/Contents/MacOS/talos-desktop");
+        let moved = Path::new(
+            "/private/var/folders/xy/T/AppTranslocation/0A1B/d/Talos Labs.app/Contents/MacOS/talos-desktop",
+        );
+        for current in [image, moved] {
+            for registered in [None, Some(app), Some(dev)] {
+                for (licensed, enabled) in [(true, true), (false, false)] {
+                    assert_eq!(
+                        login_item_change(current, registered, licensed, enabled),
+                        LoginItemChange::Keep,
+                        "{current:?} over {registered:?}"
+                    );
+                }
+            }
         }
     }
 

@@ -1610,12 +1610,23 @@ impl ClaudeCode {
         request: GenerateRequest,
         emit: &dyn Fn(StreamPayload),
     ) -> Result<(), String> {
+        self.generate_with(dirs, request, None, emit)
+    }
+
+    /// `generate` with the output schema handed in; the watch narrows its id lists per call.
+    pub fn generate_with(
+        &self,
+        dirs: &Dirs,
+        request: GenerateRequest,
+        schema: Option<&str>,
+        emit: &dyn Fn(StreamPayload),
+    ) -> Result<(), String> {
         validate(&request)?;
         if !offered() {
             return Err("not_offered".into());
         }
         let cancel = self.take_slot(request.task, &request.id)?;
-        let result = self.run(dirs, &request, &cancel, emit);
+        let result = self.run(dirs, &request, schema, &cancel, emit);
         *lock(&self.inflight) = None;
         self.busy.store(false, Ordering::SeqCst);
         result
@@ -1737,6 +1748,7 @@ impl ClaudeCode {
         &self,
         dirs: &Dirs,
         request: &GenerateRequest,
+        schema: Option<&str>,
         cancel: &AtomicBool,
         emit: &dyn Fn(StreamPayload),
     ) -> Result<(), String> {
@@ -1756,7 +1768,8 @@ impl ClaudeCode {
             emit(StreamPayload::error(id, "internal"));
             return Ok(());
         };
-        let args = generate_args(&request.instructions, schemas::for_task(request.task));
+        let schema = schema.unwrap_or_else(|| schemas::for_task(request.task));
+        let args = generate_args(&request.instructions, schema);
         let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
         let mut command = claude_command(&bin, dirs, run_dir.path(), &arg_refs);
         command.stdin(Stdio::piped());

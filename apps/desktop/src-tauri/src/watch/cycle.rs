@@ -1360,7 +1360,11 @@ impl Judge for ClaudeJudge {
             instructions: crate::ai::chatgpt_watch::INSTRUCTIONS.to_owned(),
             prompt: claude_prompt(context),
         };
-        collect_stream(&|emit| self.claude.generate(&self.dirs, request.clone(), emit))
+        let schema = super::validate::offered_schema(context).to_string();
+        collect_stream(&|emit| {
+            self.claude
+                .generate_with(&self.dirs, request.clone(), Some(&schema), emit)
+        })
     }
 }
 

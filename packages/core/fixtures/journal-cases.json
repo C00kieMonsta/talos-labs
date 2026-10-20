@@ -182,6 +182,14 @@
           "exitCode": 1
         },
         {
+          "id": "TL-MAC-008",
+          "status": "failed",
+          "error": "command_failed",
+          "step": 0,
+          "exit": "signal",
+          "exitSignal": 9
+        },
+        {
           "id": "TL-MAC-011",
           "status": "not_run"
         }
@@ -333,7 +341,8 @@
       "task": "watch",
       "provider": "chatgpt",
       "startedBy": "app",
-      "outcome": "ok",
+      "outcome": "rejected_output",
+      "reason": "based_on_not_offered",
       "durationMs": 2300
     },
     "day_started": {

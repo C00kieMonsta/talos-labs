@@ -374,6 +374,66 @@ pub fn validate_watch_verdict(
     })
 }
 
+/// WATCH with each id list narrowed to what this context offers, the same sets `validate` accepts,
+/// so a remote model can only name those; an empty offer caps that list at no items.
+pub fn offered_schema(context: &WatchContext) -> Value {
+    let mut schema: Value = serde_json::from_str(crate::ai::schemas::WATCH).unwrap_or(Value::Null);
+    let signals: Vec<&str> = context
+        .signals
+        .iter()
+        .map(|s| s.signal_id.as_str())
+        .collect();
+    let probes: Vec<&str> = context
+        .probes_available
+        .iter()
+        .filter(|p| !p.rust_only())
+        .map(|p| p.as_str())
+        .collect();
+    let actions: Vec<&str> = context
+        .actions_available
+        .iter()
+        .map(|a| a.as_str())
+        .collect();
+    narrow(&mut schema, "/properties/basedOn", "/items/enum", &signals);
+    narrow(
+        &mut schema,
+        "/properties/probes",
+        "/items/properties/probeId/enum",
+        &probes,
+    );
+    narrow(
+        &mut schema,
+        "/properties/actions",
+        "/items/properties/actionId/enum",
+        &actions,
+    );
+    schema
+}
+
+/// Keeps the entries of the enum at `list` + `enum_at` that `offered` holds, in schema order.
+fn narrow(schema: &mut Value, list: &str, enum_at: &str, offered: &[&str]) {
+    let Some(list) = schema.pointer_mut(list) else {
+        return;
+    };
+    let kept: Vec<Value> = list
+        .pointer(enum_at)
+        .and_then(Value::as_array)
+        .map(|all| {
+            all.iter()
+                .filter(|v| v.as_str().is_some_and(|id| offered.contains(&id)))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    if kept.is_empty() {
+        if let Some(object) = list.as_object_mut() {
+            object.insert("maxItems".to_owned(), Value::from(0));
+        }
+    } else if let Some(slot) = list.pointer_mut(enum_at) {
+        *slot = Value::Array(kept);
+    }
+}
+
 /// The validator over the compiled-in playbook.
 pub fn validate(raw: &Value, context: &WatchContext) -> Result<WatchVerdict, Rejected> {
     validate_watch_verdict(raw, context, &PLAYBOOK)
@@ -433,6 +493,63 @@ mod tests {
             "probes": [{ "probeId": "probe.persistence", "reason": "Read it again." }],
             "actions": [{ "actionId": "act.stop_background_program", "sentence": "Stop it for now." }]
         })
+    }
+
+    fn ids(schema: &Value, pointer: &str) -> Vec<String> {
+        schema
+            .pointer(pointer)
+            .and_then(Value::as_array)
+            .map(|all| {
+                all.iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn the_offered_schema_lists_only_what_validate_accepts() {
+        let mut ctx = context();
+        ctx.actions_available = vec![];
+        let schema = offered_schema(&ctx);
+        assert_eq!(
+            ids(&schema, "/properties/basedOn/items/enum"),
+            ["sig.persistence_new"]
+        );
+        let probes = ids(&schema, "/properties/probes/items/properties/probeId/enum");
+        let offered: Vec<&str> = ctx.probes_available.iter().map(|p| p.as_str()).collect();
+        assert_eq!(probes, offered, "schema order, Rust-only probes left out");
+        assert_eq!(
+            schema.pointer("/properties/actions/maxItems"),
+            Some(&json!(0))
+        );
+        // Every name the schema allows passes validate's offer check.
+        let answer = json!({
+            "rating": "keep_an_eye",
+            "ratingReason": "A new program appeared.",
+            "basedOn": ["sig.persistence_new"],
+            "probes": [{ "probeId": probes[0], "reason": "Read it again." }],
+            "actions": []
+        });
+        assert!(validate(&answer, &ctx).is_ok());
+    }
+
+    #[test]
+    fn the_offered_schema_keeps_the_rest_of_watch_unchanged() {
+        let full: Value = serde_json::from_str(crate::ai::schemas::WATCH).unwrap();
+        let mut ctx = context();
+        ctx.signals.clear();
+        let schema = offered_schema(&ctx);
+        assert_eq!(schema["properties"]["rating"], full["properties"]["rating"]);
+        assert_eq!(
+            schema["properties"]["ratingReason"],
+            full["properties"]["ratingReason"]
+        );
+        assert_eq!(schema["required"], full["required"]);
+        assert_eq!(
+            schema.pointer("/properties/basedOn/maxItems"),
+            Some(&json!(0))
+        );
     }
 
     #[test]

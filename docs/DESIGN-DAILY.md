@@ -64,7 +64,7 @@ Numbers, one closed enum, one date. No rule id, no signal id, no text, no digest
 interface DayDocument {
   readonly today: DayRow | null;      // the row for localDayKey(now), null before the first event of the day
   readonly previous: DayRow | null;   // the most recent earlier row with a score
-  readonly calmStreak: number;        // consecutive rows ending today (or yesterday when today has none) with cycles > 0, worst === "calm" and appeared === 0; a row with cycles === 0 ends it
+  readonly calmStreak: number;        // consecutive rows ending today (or yesterday when today has none) with cycles > 0, worst === "calm", changes === 0 and appeared === 0; a row with cycles === 0 or a real change ends it
   readonly trend7: readonly (number | null)[];   // one slot per day, oldest first, null for a day without a score
   readonly trend30: readonly (number | null)[];
   readonly fog: boolean;              // see below

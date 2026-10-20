@@ -21,13 +21,14 @@ function rowFor(history: DailyHistory, date: string): DayRow | null {
   return history.days.find((row) => row.date === date) ?? null;
 }
 
+/** A day of "nothing changed": the watch ran, stayed calm, saw no real change and no rule appeared. */
 function isCalmRow(row: DayRow): boolean {
-  return row.cycles > 0 && row.worst === "calm" && row.appeared === 0;
+  return row.cycles > 0 && row.worst === "calm" && row.changes === 0 && row.appeared === 0;
 }
 
 /**
  * Consecutive calm rows with cycles ending today, or yesterday when today has no row yet.
- * A row with cycles === 0, a row with an appeared rule or a missing day ends it.
+ * A row with cycles === 0, a real change, an appeared rule or a missing day ends it.
  */
 export function calmStreak(history: DailyHistory, todayKey: string): number {
   let key = rowFor(history, todayKey) === null ? shiftDayKey(todayKey, -1) : todayKey;

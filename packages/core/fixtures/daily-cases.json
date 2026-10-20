@@ -7215,6 +7215,132 @@
       ]
     },
     {
+      "name": "a-change-today-ends-the-streak",
+      "history": {
+        "version": 1,
+        "days": [
+          {
+            "date": "2026-10-15",
+            "score": 72,
+            "grade": "fair",
+            "checkups": 1,
+            "fixed": 0,
+            "fixedByApp": 0,
+            "appeared": 0,
+            "unreadable": 0,
+            "cycles": 24,
+            "changes": 0,
+            "worst": "calm",
+            "unavailableMax": 0
+          },
+          {
+            "date": "2026-10-16",
+            "score": 72,
+            "grade": "fair",
+            "checkups": 1,
+            "fixed": 0,
+            "fixedByApp": 0,
+            "appeared": 0,
+            "unreadable": 0,
+            "cycles": 24,
+            "changes": 0,
+            "worst": "calm",
+            "unavailableMax": 0
+          },
+          {
+            "date": "2026-10-17",
+            "score": 72,
+            "grade": "fair",
+            "checkups": 1,
+            "fixed": 0,
+            "fixedByApp": 0,
+            "appeared": 0,
+            "unreadable": 0,
+            "cycles": 24,
+            "changes": 1,
+            "worst": "calm",
+            "unavailableMax": 0
+          }
+        ]
+      },
+      "today": "2026-10-17",
+      "calmStreak": 0,
+      "fog": false,
+      "previousScore": 72,
+      "trend7": [
+        null,
+        null,
+        null,
+        null,
+        72,
+        72,
+        72
+      ]
+    },
+    {
+      "name": "a-change-yesterday-leaves-one",
+      "history": {
+        "version": 1,
+        "days": [
+          {
+            "date": "2026-10-15",
+            "score": 72,
+            "grade": "fair",
+            "checkups": 1,
+            "fixed": 0,
+            "fixedByApp": 0,
+            "appeared": 0,
+            "unreadable": 0,
+            "cycles": 24,
+            "changes": 0,
+            "worst": "calm",
+            "unavailableMax": 0
+          },
+          {
+            "date": "2026-10-16",
+            "score": 72,
+            "grade": "fair",
+            "checkups": 1,
+            "fixed": 0,
+            "fixedByApp": 0,
+            "appeared": 0,
+            "unreadable": 0,
+            "cycles": 24,
+            "changes": 2,
+            "worst": "calm",
+            "unavailableMax": 0
+          },
+          {
+            "date": "2026-10-17",
+            "score": 72,
+            "grade": "fair",
+            "checkups": 1,
+            "fixed": 0,
+            "fixedByApp": 0,
+            "appeared": 0,
+            "unreadable": 0,
+            "cycles": 24,
+            "changes": 0,
+            "worst": "calm",
+            "unavailableMax": 0
+          }
+        ]
+      },
+      "today": "2026-10-17",
+      "calmStreak": 1,
+      "fog": false,
+      "previousScore": 72,
+      "trend7": [
+        null,
+        null,
+        null,
+        null,
+        72,
+        72,
+        72
+      ]
+    },
+    {
       "name": "cycles-zero-today-is-zero",
       "history": {
         "version": 1,

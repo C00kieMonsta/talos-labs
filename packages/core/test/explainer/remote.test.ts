@@ -27,6 +27,7 @@ import {
   explainTurns,
   plainNamesBlock,
   prioritiseTurns,
+  offeredWatchSchema,
   responsesRequestBody,
   strictSchema,
   watchRequestBody,
@@ -571,7 +572,10 @@ describe("responsesRequestBody", () => {
     expect(body.stream).toBe(false);
     expect(body.max_output_tokens).toBe(1200);
     expect(body.text?.format).toEqual({ type: "json_schema", name: "watch", schema: strictSchema(WATCH_JSON_SCHEMA), strict: true });
-    expect(watchRequestBody("gpt-5", watchInstructions, watchContext)).toEqual(body);
+    // The watch body narrows its id lists to the call's own context.
+    expect(watchRequestBody("gpt-5", watchInstructions, watchContext)).toEqual(
+      responsesRequestBody("watch", "gpt-5", watchInstructions, TURNS.watch, { stream: false, maxOutputTokens: 1200, schema: offeredWatchSchema(watchContext) }),
+    );
     expect(JSON.stringify(watchRequestBody("gpt-5", "i", watchContext)).startsWith('{"model":"gpt-5","instructions":"i","input":[{"role":"user","content":"{\\"task\\":\\"watch\\"')).toBe(true);
     expect(responsesRequestBody("ask", "gpt-5", "i", [], { plainOutput: true, stream: false, maxOutputTokens: 7 })).toEqual({ model: "gpt-5", instructions: "i", input: [], store: false, stream: false, max_output_tokens: 7 });
   });
@@ -591,5 +595,28 @@ describe("ChatGPT model id", () => {
   it("the pattern accepts slugs and rejects spaces, uppercase and overlong ids", () => {
     for (const ok of ["gpt-5", "gpt-5.1-mini", "o4", "a".repeat(64)]) expect(CHATGPT_MODEL_PATTERN.test(ok), ok).toBe(true);
     for (const bad of ["GPT-5", "gpt 5", "-gpt", ".x", "a".repeat(65), "gpt_5"]) expect(CHATGPT_MODEL_PATTERN.test(bad), bad).toBe(false);
+  });
+});
+
+describe("offeredWatchSchema", () => {
+  const enumAt = (schema: Record<string, unknown>, path: readonly string[]): unknown =>
+    path.reduce<unknown>((node, key) => (node as Record<string, unknown> | undefined)?.[key], schema);
+
+  it("lists only the call's own signals, model probes and actions, in schema order", () => {
+    const schema = offeredWatchSchema(watchContext);
+    const signals = watchContext.signals.map((s) => s.signalId);
+    const based = enumAt(schema, ["properties", "basedOn", "items", "enum"]);
+    if (signals.length === 0) expect(enumAt(schema, ["properties", "basedOn", "maxItems"])).toBe(0);
+    else expect(based).toEqual(SIGNAL_IDS.filter((id) => signals.includes(id)));
+    expect(enumAt(schema, ["properties", "probes", "items", "properties", "probeId", "enum"])).toEqual(watchContext.probesAvailable);
+  });
+
+  it("caps a list nothing is offered for at no items, and the strict body drops the cap as Rust's does", () => {
+    const schema = offeredWatchSchema({ ...watchContext, signals: [], actionsAvailable: [] });
+    expect(enumAt(schema, ["properties", "basedOn", "maxItems"])).toBe(0);
+    expect(enumAt(schema, ["properties", "actions", "maxItems"])).toBe(0);
+    const body = watchRequestBody("gpt-5", watchInstructions, { ...watchContext, signals: [] });
+    expect(enumAt(body.text?.format.schema ?? {}, ["properties", "basedOn", "maxItems"])).toBeUndefined();
+    expect(enumAt(schema, ["properties", "rating"])).toEqual(enumAt(WATCH_JSON_SCHEMA, ["properties", "rating"]));
   });
 });

@@ -197,6 +197,8 @@ export const DAILY_CASES: DailyCases = {
     documentCase("thirty-calm-rows-ending-today", history(...calmRows(TODAY, 30))),
     documentCase("appeared-today-ends-the-streak", history(calmRow(TWO_AGO), calmRow(YESTERDAY), calmRow(TODAY, { appeared: 1 }))),
     documentCase("appeared-yesterday-leaves-one", history(calmRow(TWO_AGO), calmRow(YESTERDAY, { appeared: 1 }), calmRow(TODAY))),
+    documentCase("a-change-today-ends-the-streak", history(calmRow(TWO_AGO), calmRow(YESTERDAY), calmRow(TODAY, { changes: 1 }))),
+    documentCase("a-change-yesterday-leaves-one", history(calmRow(TWO_AGO), calmRow(YESTERDAY, { changes: 2 }), calmRow(TODAY))),
     documentCase("cycles-zero-today-is-zero", history(calmRow(TWO_AGO), calmRow(YESTERDAY), calmRow(TODAY, { cycles: 0 }))),
     documentCase("cycles-zero-yesterday-leaves-one", history(calmRow(TWO_AGO), calmRow(YESTERDAY, { cycles: 0 }), calmRow(TODAY))),
     documentCase("a-missing-day-ends-the-streak", history(calmRow(THREE_AGO), calmRow(YESTERDAY), calmRow(TODAY))),
