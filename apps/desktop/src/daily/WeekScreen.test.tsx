@@ -7,6 +7,7 @@ import { DEV_MACHINE, MACOS_CATALOG, calmRow, evaluate } from "@talos/core";
 import type { AppContextValue } from "../app/context";
 import { StatefulProvider, fakeAdapters, fakeContextValue, fakeDailyPort, fakeWatchState } from "../app/testing";
 import { DEFAULT_SETTINGS } from "../settings";
+import { BACK_LABELS } from "../app/labels";
 import { DAILY } from "../guided/copy";
 import { FishyContext, INERT_FISHY } from "../guided/fishy/controller";
 import { INERT_WATCH, WatchControllerContext } from "../watch/watch-controller";
@@ -60,7 +61,7 @@ describe("WeekScreen", () => {
     expect(container.querySelector(".guided-strip-title")?.textContent).toBe(DAILY.week);
     await waitFor(() => expect(container.querySelector(".daily-card")).not.toBeNull());
     const back = container.querySelector("header.guided-strip button.toolbar-back") as HTMLButtonElement;
-    expect(back.getAttribute("aria-label")).toBe("Back to Overview");
+    expect(back.getAttribute("aria-label")).toBe(`Back to ${BACK_LABELS.overview}`);
     fireEvent.click(back);
     expect(value.router.back).toHaveBeenCalledTimes(1);
     expect(container.querySelectorAll(".guided .button-primary").length).toBe(0);
