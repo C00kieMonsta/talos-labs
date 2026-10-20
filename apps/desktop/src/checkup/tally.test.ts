@@ -11,6 +11,7 @@ import { lowerFirst } from "../chat/cards";
 import { guidedFor } from "../guided/plan";
 import { closingTitle, countOf, drawnCount, resultRows, resultSeed, settledOf, stillOpen } from "./rows";
 import { chatTally, liveTally } from "./tally";
+import { asideRows } from "./aside";
 import type { ScanState } from "../scan/machine";
 import { EMPTY_BRIEF } from "../scan/machine";
 import type { GuidedPhase } from "../guided/state";
@@ -206,7 +207,12 @@ describe("the owner's state", () => {
     const laterTally = chatTally(later, report, true, PROFILE, state, NOW);
     if (laterTally === null) throw new Error("no tally");
     control.done = plan.steps.map((s) => s.id);
-    expect(closingTitle({ fixed: 0, open: stillOpen(laterTally, settledOf(later)).length, later: laterTally.setAside.later.length })).toBe("All done for now. 3 put off for later.");
+    expect(closingTitle({ fixed: 0, open: stillOpen(laterTally, settledOf(later)).length, later: laterTally.setAside.later.length })).toBe("All done for now. 3 put off for later.");    // Nothing left to fix (the owner's report of 2026-10-20): the band and the folded bar count what waits, the bar draws no ticked count and marks the critical one.
+    const waiting = panelViewOf(chatPhase(plan), state, scan, true, { fixed: 0, undone: 0, watchOn: false, tally: laterTally, aside: asideRows(laterTally, report, after, NOW) });
+    if (waiting.kind !== "result") throw new Error(waiting.kind);
+    const n = setAsideCount(laterTally);
+    expect(waiting.band.title).toBe(`Nothing for me to fix. ${n} wait on you. Your Mac: ${grade}.`);
+    expect(barText(waiting)).toEqual({ title: `${n} wait on you · ${grade}`, ticked: null, urgent: 1 });
   });
 
   it("a first check-up with empty memory never says the person put anything off", () => {

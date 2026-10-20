@@ -182,6 +182,56 @@ describe("putting a card off", () => {
   });
 });
 
+/* The home tells the truth (the owner's report of 2026-10-20): "Do it now" on a put-off row. */
+describe("bringing a put-off rule back", () => {
+  const ahead = "2099-01-01T00:00:00.000Z";
+
+  it("a rule put off before the landing loses its dates and its own step joins the plan, undone", async () => {
+    const h = await renderChat({ licensed: true, memory: { ...EMPTY_GUIDED_MEMORY, snoozed: { "TL-MAC-001": ahead }, waiting: { "TL-MAC-001": ahead }, reminders: { "TL-MAC-001": ahead } } });
+    expect(h.hook.result.current.guided.chat.undone().some((s) => s.id === "show:TL-MAC-001")).toBe(false);
+    let step: ReturnType<NonNullable<typeof h.hook.result.current.guided.chat.bringBack>> = null;
+    act(() => {
+      step = h.hook.result.current.guided.chat.bringBack?.("TL-MAC-001") ?? null;
+    });
+    expect(step).toMatchObject({ id: "show:TL-MAC-001" });
+    const saved = h.saved.at(-1);
+    expect(saved?.snoozed["TL-MAC-001"]).toBeUndefined();
+    expect(saved?.waiting["TL-MAC-001"]).toBeUndefined();
+    expect(saved?.reminders["TL-MAC-001"]).toBeUndefined();
+    expect(h.hook.result.current.guided.chat.undone().map((s) => s.id)).toContain("show:TL-MAC-001");
+    expect(h.adapters.fixes.apply).not.toHaveBeenCalled();
+  });
+
+  it("a rule put off from the batch leaves the batch and is offered once, as its own fix", async () => {
+    const h = await renderChat({ licensed: true });
+    const batch = h.hook.result.current.guided.chat.undone().find((s) => s.kind === "batch");
+    if (batch === undefined || batch.kind !== "batch") throw new Error("no batch");
+    const back = batch.ruleIds[0]!;
+    act(() => {
+      h.hook.result.current.guided.chat.later(batch);
+    });
+    act(() => {
+      h.hook.result.current.guided.chat.bringBack?.(back);
+    });
+    const plan = h.hook.result.current.guided.chat.plan;
+    const after = plan?.steps.find((s) => s.kind === "batch");
+    expect(after?.kind === "batch" ? after.ruleIds : []).not.toContain(back);
+    const undone = h.hook.result.current.guided.chat.undone();
+    expect(undone.filter((s) => s.kind !== "permission" && (s.kind === "batch" ? s.ruleIds.includes(back) : "ruleId" in s && s.ruleId === back))).toHaveLength(1);
+    expect(undone.some((s) => s.kind === "batch")).toBe(false);
+  });
+
+  it("unlicensed, a rule outside the free fixes cannot come back and memory is untouched", async () => {
+    const h = await renderChat({ licensed: false, memory: { ...EMPTY_GUIDED_MEMORY, snoozed: { "TL-MAC-022": ahead } } });
+    let step: unknown = "unset";
+    act(() => {
+      step = h.hook.result.current.guided.chat.bringBack?.("TL-MAC-022") ?? null;
+    });
+    expect(step).toBeNull();
+    expect(h.hook.result.current.guided.chat.memory().snoozed["TL-MAC-022"]).toBe(ahead);
+  });
+});
+
 /* AGENT part B region: reminders (docs/DESIGN-AGENT.md 2f). */
 describe("the chat home's reminders", () => {
   const yesterday = new Date(Date.now() - 86_400_000).toISOString();

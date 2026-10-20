@@ -580,3 +580,45 @@ describe("CheckUpPanel: no recipe JSON", () => {
     }
   });
 });
+
+/* The home tells the truth (the owner's report of 2026-10-20): everything put off, the list of what waits, Do it now, the hidden line. */
+describe("CheckUpPanel: everything set aside", () => {
+  const TO_FIX: readonly RuleId[] = ["TL-MAC-001", "TL-MAC-002", "TL-MAC-003", "TL-MAC-010", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026", "TL-MAC-032"];
+  const memory: GuidedMemory = { ...EMPTY_GUIDED_MEMORY, snoozed: Object.fromEntries(TO_FIX.map((id) => [id, "2099-01-01T00:00:00.000Z"])) };
+  const plan = planFor(true, memory);
+  const state = () => run([openedAction(plan, { resultSeed: resultSeed(plan, allowedFor(plan, true), REPORT, true) })]);
+
+  it("draws the title with the count, the nine rows with the critical mark, Do it now on the eight put off, the hidden line, and no primary", () => {
+    const { container } = draw(CHAT_PHASE(plan), chatOf(state()), { plan, memory });
+    expect(container.querySelector("h1.panel-title")?.textContent).toBe(`Nothing for me to fix. 10 wait on you. Your Mac: ${GRADE_LABELS[REPORT.score.grade ?? "poor"]}.`);
+    expect(container.querySelector(".panel-urgent")?.textContent).toBe("Still urgent: your disk is not locked.");
+    const rows = container.querySelectorAll("ul.aside-list > li.row-aside");
+    expect(rows).toHaveLength(9);
+    expect(container.querySelectorAll(".row-aside .row-link")).toHaveLength(8);
+    expect(container.querySelectorAll(".row-aside[data-sev='critical'] svg.sev")).toHaveLength(1);
+    expect(container.querySelector(".panel-note[data-note='hidden']")?.textContent).toBe(`${RESULT.hiddenOne} ${RESULT.hiddenLink}`);
+    expect(primaries(container)).toHaveLength(0);
+  });
+
+  it("Do it now reaches the controller; when it cannot run, the Full check-up opens at Set aside", () => {
+    const yes = stubController();
+    yes.doNow = vi.fn(() => true);
+    const first = draw(CHAT_PHASE(plan), chatOf(state(), yes), { plan, memory });
+    fireEvent.click(first.container.querySelector(".row-aside[data-rule-id='TL-MAC-001'] .row-link") as HTMLElement);
+    expect(yes.doNow).toHaveBeenCalledWith("TL-MAC-001");
+    expect(yes.navigate).not.toHaveBeenCalled();
+    cleanup();
+    const no = stubController();
+    no.doNow = vi.fn(() => false);
+    const second = draw(CHAT_PHASE(plan), chatOf(state(), no), { plan, memory });
+    fireEvent.click(second.container.querySelector(".row-aside[data-rule-id='TL-MAC-001'] .row-link") as HTMLElement);
+    expect(no.navigate).toHaveBeenCalledWith({ name: "overview" });
+  });
+
+  it("the hidden line's link opens Settings", () => {
+    const controller = stubController();
+    const { container } = draw(CHAT_PHASE(plan), chatOf(state(), controller), { plan, memory });
+    fireEvent.click(container.querySelector(".panel-note[data-note='hidden'] .guided-link") as HTMLElement);
+    expect(controller.navigate).toHaveBeenCalledWith({ name: "settings" });
+  });
+});

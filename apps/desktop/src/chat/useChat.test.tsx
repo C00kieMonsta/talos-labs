@@ -2424,3 +2424,43 @@ describe("useChat: the journal chip and the scope in the context", () => {
     expect("scope" in local.explainer.calls[0]!.input.context).toBe(false);
   });
 });
+
+/* The home tells the truth (the owner's report of 2026-10-20): "Do it now" on a put-off row and the list with everything set aside. */
+describe("everything set aside", () => {
+  const TO_FIX = ["TL-MAC-001", "TL-MAC-002", "TL-MAC-003", "TL-MAC-010", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026", "TL-MAC-032"] as const;
+  const ALL_PUT_OFF: GuidedMemory = { ...EMPTY_GUIDED_MEMORY, snoozed: Object.fromEntries(TO_FIX.map((id) => [id, "2099-01-01T00:00:00.000Z"])) };
+
+  it("doNow lands the brought-back step's card live in the panel slot and returns true; false without a bridge path or while a card works", () => {
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { openingStep: false });
+    expect(h.hook.result.current.controller.doNow?.("TL-MAC-001")).toBe(false);
+    const disk = h.plan.steps.find((s) => s.id === "show:TL-MAC-001")!;
+    const bringBack = vi.fn(() => disk);
+    h.hook.rerender({ ...h.bridge, bringBack });
+    let landed = false;
+    act(() => {
+      landed = h.hook.result.current.controller.doNow?.("TL-MAC-001") ?? false;
+    });
+    expect(landed).toBe(true);
+    expect(bringBack).toHaveBeenCalledWith("TL-MAC-001");
+    const live = h.hook.result.current.state.messages.find((m) => m.kind === "card" && m.id === h.hook.result.current.state.live);
+    expect(live).toMatchObject({ kind: "card", slot: "panel", state: "idle", step: { id: "show:TL-MAC-001" } });
+    // A card at work keeps the slot: nothing is brought back.
+    const firewall = h.plan.steps.find((s) => s.id === "fix:TL-MAC-002") ?? h.plan.steps.find((s) => s.kind === "batch")!;
+    act(() => h.hook.result.current.controller.promoteStep(firewall.id));
+    const card = h.hook.result.current.state.messages.find((m) => m.kind === "card" && m.step?.id === firewall.id)!;
+    act(() => h.hook.result.current.controller.primary(card.id));
+    expect(h.hook.result.current.state.working).not.toBeNull();
+    bringBack.mockClear();
+    expect(h.hook.result.current.controller.doNow?.("TL-MAC-001")).toBe(false);
+    expect(bringBack).not.toHaveBeenCalled();
+  });
+
+  it("Show me the list counts what waits on the person when everything is set aside, as the opening does", () => {
+    const h = harness({}, true, ALL_PUT_OFF, ALL_PUT_OFF, { openingStep: false });
+    h.control.memory = ALL_PUT_OFF;
+    act(() => h.hook.result.current.controller.chip("show_list"));
+    const bodies = h.hook.result.current.state.messages.filter((m) => m.kind === "app").map((m) => (m.kind === "app" ? m.body : null));
+    expect(bodies).toContain(CHAT.lines.resultAside.replace("{n}", "10"));
+    expect(bodies).not.toContain(CHAT.listEmpty);
+  });
+});

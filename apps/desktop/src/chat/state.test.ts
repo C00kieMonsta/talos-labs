@@ -119,7 +119,17 @@ describe("reduce: the opening", () => {
     const landed = reduce(asked, openedAction(PLAN_L, { resultSeed: SEED }));
     expect(kinds(landed)).toEqual(["app", "app", "person", "app", "card"]);
     expect(landed.messages[3]).toMatchObject({ kind: "app", label: "opening" });
-    expect(landed.messages.at(-1)).toMatchObject({ kind: "card", slot: "panel" });
+    expect(landed.messages.at(-1)).toMatchObject({ kind: "card", slot: "panel" });    // The diagnosing turn reads in the past once the result lands under it; the ready turn stays as it was.
+    expect(landed.messages[1]).toMatchObject({ kind: "app", label: "phase", body: CHAT.lines.diagnosed });
+    expect(landed.messages[0]).toMatchObject({ body: CHAT.lines.ready.join("\n") });
+  });
+
+  it("with nothing to fix the opening counts what is set aside (the owner's report of 2026-10-20), else it keeps the none line", () => {
+    const empty = (aside?: number) => run([openedAction(PLAN_L, { undone: [], aside })]).messages.find((m) => m.kind === "app" && m.label === "opening");
+    expect(empty(6)).toMatchObject({ body: "Nothing for me to fix now. 6 wait on you." });
+    expect(empty(1)).toMatchObject({ body: CHAT.lines.resultAsideOne });
+    expect(empty(0)).toMatchObject({ body: CHAT.lines.resultNone });
+    expect(empty()).toMatchObject({ body: CHAT.lines.resultNone });
   });
 
   it("ready after a stopped or failed check starts over; diagnosing after a landed result starts over too", () => {
