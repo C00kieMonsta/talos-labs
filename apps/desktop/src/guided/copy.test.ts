@@ -892,3 +892,40 @@ describe("honest home copy", () => {
     for (const text of links) expect(text.length, text).toBeLessThanOrEqual(28);
   });
 });
+
+/* JOURNAL region: the scope answer's watch line and source line (the owner's report of 2026-10-20). */
+describe("the scope answer's watch line", () => {
+  const { JOURNAL } = copy;
+  const NEVER = /\b(safe|secure|protected|clean|fine)\b/i;
+  const fill = (template: string, n: number, d: number, c: number) =>
+    template
+      .replace("{n}", String(n))
+      .replace("{times}", n === 1 ? "time" : "times")
+      .replace("{d}", String(d))
+      .replace("{days}", d === 1 ? "day" : "days")
+      .replace("{c}", String(c))
+      .replace("{changes}", c === 1 ? "change" : "changes");
+  const templates = [JOURNAL.watch, JOURNAL.watchNoCount, JOURNAL.watchOffRan, JOURNAL.watchOffRanNoCount];
+
+  it("pins the strings and their placeholders", () => {
+    expect(JOURNAL.watch).toBe("The menu bar watch ran {n} {times} in {d} {days} and saw {c} real {changes} today.");
+    expect(JOURNAL.watchNoCount).toBe("The menu bar watch ran {n} {times} in {d} {days}.");
+    expect(JOURNAL.watchOffRan).toBe("The menu bar watch is off now. It ran {n} {times} in {d} {days} and saw {c} real {changes} today.");
+    expect(JOURNAL.watchOffRanNoCount).toBe("The menu bar watch is off now. It ran {n} {times} in {d} {days}.");
+    expect(JOURNAL.source).toBe("I wrote this from the log on your Mac. Your AI was not asked for it.");
+    for (const token of ["{n}", "{times}", "{d}", "{days}"]) for (const template of templates) expect(template).toContain(token);
+    expect(JOURNAL.watchNoCount).not.toContain("{c}");
+    expect(JOURNAL.watchOffRanNoCount).not.toContain("{c}");
+  });
+
+  it("every one, filled as drawn, passes the banned list and the never-words with no em-dash or exclamation mark, and reads under 1.6", () => {
+    const filled = [...templates.flatMap((t) => [fill(t, 168, 8, 0), fill(t, 1, 1, 1), fill(t, 720, 30, 12)]), ...templates, JOURNAL.source];
+    for (const text of filled) {
+      expect(text, text).not.toMatch(BANNED_PATTERN);
+      expect(text, text).not.toMatch(NEVER);
+      expect(text, text).not.toContain("—");
+      expect(text, text).not.toContain("!");
+      expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
+    }
+  });
+});

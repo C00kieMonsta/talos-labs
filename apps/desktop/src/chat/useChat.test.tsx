@@ -2346,8 +2346,10 @@ describe("useChat: the journal chip and the scope in the context", () => {
     expect(message.body).toBeNull();
     expect(message.scope?.gaps).toEqual(GAPS);
     expect(message.scope?.hint).toBe(JOURNAL.exportHint);
-    expect(message.scope?.lines[0]).toMatch(/^Last full check: .+\. I read 15 of 17 areas\.$/);
-    expect(message.scope?.lines).toContain("The menu bar watch ran 168 times in 7 days and saw 2 changes.");
+    expect(message.scope?.lines[0]).toBe(JOURNAL.source);
+    expect(message.scope?.lines[1]).toMatch(/^Last full check: .+\. I read 15 of 17 areas\.$/);
+    // The fake watch state last checked on an earlier day, so its count is not today's and the line leaves it out.
+    expect(message.scope?.lines).toContain("The menu bar watch ran 168 times in 8 days.");
     expect(message.scope?.lines).toContain("Fixed in Talos in the last 30 days: 1.");
     expect(message.scope?.lines).toContain("Fix attempts that did not hold: 2.");
     expect(message.scope?.lines).toContain("Your AI was asked 31 times: 24 by the watch, 7 in the chat, 0 about the check-up.");
@@ -2367,11 +2369,11 @@ describe("useChat: the journal chip and the scope in the context", () => {
     expect(empty.hook.result.current.state.announce.text).toBe(JOURNAL.empty);
     bind(WEEK);
     invalidateScope();
-    const off = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { watch: fakeWatchState({ enabled: false }) });
+    const off = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { watch: fakeWatchState({ enabled: false, lastCheckAt: new Date().toISOString(), recentCount: 2 }) });
     act(() => off.hook.result.current.controller.chip("what_checked"));
     await waitFor(() => expect(scopeMessage(off.hook.result.current.state.messages)).not.toBeNull());
     const lines = scopeMessage(off.hook.result.current.state.messages)?.scope?.lines ?? [];
-    expect(lines).toContain("The menu bar watch is off now. It ran 168 times in 7 days and saw 2 changes.");
+    expect(lines).toContain("The menu bar watch is off now. It ran 168 times in 8 days and saw 2 real changes today.");
     expect(lines.some((l) => l.startsWith("The menu bar watch ran"))).toBe(false);
     expect(empty.explainer.calls).toHaveLength(0);
     expect(off.explainer.calls).toHaveLength(0);

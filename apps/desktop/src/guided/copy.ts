@@ -851,9 +851,15 @@ export const JOURNAL = {
   checkup: "Last full check: {when}. I read {n} of {of} areas.",
   checkupNone: "I haven't run a full check yet.",
   unreadable: "I couldn't read: {list}.",
-  watch: "The menu bar watch ran {n} {times} in {d} {days} and saw {c} {changes}.",
+  /** {c} is the watch's own count of real changes today, the one the menu bar window and the daily line read. */
+  watch: "The menu bar watch ran {n} {times} in {d} {days} and saw {c} real {changes} today.",
+  /** No count published for today: the run count alone, never a guessed change count. */
+  watchNoCount: "The menu bar watch ran {n} {times} in {d} {days}.",
   watchOff: "The menu bar watch is off, so nothing was checked in between.",
-  watchOffRan: "The menu bar watch is off now. It ran {n} {times} in {d} {days} and saw {c} {changes}.",
+  watchOffRan: "The menu bar watch is off now. It ran {n} {times} in {d} {days} and saw {c} real {changes} today.",
+  watchOffRanNoCount: "The menu bar watch is off now. It ran {n} {times} in {d} {days}.",
+  /** How the answer is made, since the owner asked "is this already generated?". */
+  source: "I wrote this from the log on your Mac. Your AI was not asked for it.",
   fixes: "Fixed in Talos in the last 30 days: {n}.",
   fixesNone: "Nothing was fixed in Talos in the last 30 days.",
   fixesNotHeld: "Fix attempts that did not hold: {n}.",

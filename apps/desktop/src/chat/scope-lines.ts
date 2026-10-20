@@ -1,4 +1,4 @@
-import type { ScopeDocument } from "@talos/core";
+import type { ScopeDocument, WatchState } from "@talos/core";
 import { JOURNAL_LIMITS, SECTION_KEYS } from "@talos/core";
 import { formatDate, formatTime } from "../app/labels";
 import { COVERAGE, JOURNAL } from "../guided/copy";
@@ -8,11 +8,15 @@ import type { ScopeLines } from "./state";
 /**
  * The lines of the "What did you check?" answer (docs/DESIGN-JOURNAL.md section 5), authored from the scope
  * document's counts and labels; never model text. The day comparison uses the document's own clock, `window.to`.
+ * The watch line counts calendar days in local time, and its change count is the watch's own count of today
+ * (WatchState.recentCount), the one the menu bar window and the daily line read.
  */
 
 export interface ScopeLinesOptions {
   /** The switch, the licence and the published watch state all say active. */
   readonly watchOn: boolean;
+  /** The published watch state; its recentCount is used only when its last check falls on the log's day. */
+  readonly watch?: Pick<WatchState, "recentCount" | "lastCheckAt"> | null;
 }
 
 export interface ScopeAnswer {
@@ -44,20 +48,37 @@ function checkupLine(doc: ScopeDocument, now: Date): string {
   return JOURNAL.checkup.replace("{when}", whenOf(last.at, now)).replace("{n}", String(last.read)).replace("{of}", String(last.of));
 }
 
+/** The local calendar days the log covers, both ends counted, from its oldest line to its clock. */
+export function calendarDays(doc: ScopeDocument): number {
+  if (doc.window.from === null) return 1;
+  const day = (iso: string) => {
+    const d = new Date(iso);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  };
+  // Rounded, so a daylight-saving day of 23 or 25 hours still counts as one.
+  return Math.round((day(doc.window.to) - day(doc.window.from)) / 86_400_000) + 1;
+}
+
+/** Today's real changes as the watch counts them, or null when its last check was not on the log's day. */
+export function changesToday(doc: ScopeDocument, watch: Pick<WatchState, "recentCount" | "lastCheckAt"> | null | undefined): number | null {
+  if (watch === null || watch === undefined || watch.lastCheckAt === null) return null;
+  return sameLocalDay(new Date(watch.lastCheckAt), new Date(doc.window.to)) ? watch.recentCount : null;
+}
+
 /** The live switch alone says whether the watch is on; the journal's flag can lag it by a cache window. */
-function watchLine(doc: ScopeDocument, watchOn: boolean): string {
+function watchLine(doc: ScopeDocument, watchOn: boolean, changes: number | null): string {
   const cycles = doc.watch?.cycles ?? 0;
-  const changes = doc.watch?.changes ?? 0;
   if (!watchOn && cycles === 0) return JOURNAL.watchOff;
-  // The cycles count the last 30 days, so the day count is clamped the way buildScope clamps runsPerDay.
-  const days = Math.min(JOURNAL_LIMITS.watchWindowDays, Math.max(1, doc.window.days));
-  return (watchOn ? JOURNAL.watch : JOURNAL.watchOffRan)
+  // The cycles count the last 30 days, so the calendar days are clamped to the same window.
+  const days = Math.min(JOURNAL_LIMITS.watchWindowDays, Math.max(1, calendarDays(doc)));
+  const template = watchOn ? (changes === null ? JOURNAL.watchNoCount : JOURNAL.watch) : changes === null ? JOURNAL.watchOffRanNoCount : JOURNAL.watchOffRan;
+  return template
     .replace("{n}", String(cycles))
     .replace("{times}", unit(cycles, JOURNAL.units.time))
     .replace("{d}", String(days))
     .replace("{days}", unit(days, JOURNAL.units.day))
-    .replace("{c}", String(changes))
-    .replace("{changes}", unit(changes, JOURNAL.units.change));
+    .replace("{c}", String(changes ?? 0))
+    .replace("{changes}", unit(changes ?? 0, JOURNAL.units.change));
 }
 
 /** The fixes that held, then one line for the attempts that did not. */
@@ -87,10 +108,10 @@ function callsLine(doc: ScopeDocument): string {
 export function scopeLines(doc: ScopeDocument, options: ScopeLinesOptions): ScopeAnswer {
   if (scopeEmpty(doc)) return { headline: null, scope: { lines: [JOURNAL.empty], gaps: [], hint: null } };
   const now = new Date(doc.window.to);
-  const lines: string[] = [checkupLine(doc, now)];
+  const lines: string[] = [JOURNAL.source, checkupLine(doc, now)];
   const unreadable = SECTION_KEYS.filter((key) => doc.sections[key].freshness === "unavailable").map((key) => JOURNAL.areas[key]);
   if (unreadable.length > 0) lines.push(JOURNAL.unreadable.replace("{list}", unreadable.join(", ")));
-  lines.push(watchLine(doc, options.watchOn));
+  lines.push(watchLine(doc, options.watchOn, changesToday(doc, options.watch)));
   lines.push(...fixLines(doc));
   lines.push(callsLine(doc));
   const gaps = doc.cannotSee.map((key) => COVERAGE.gaps[key][0]);

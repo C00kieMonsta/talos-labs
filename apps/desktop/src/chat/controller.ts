@@ -658,7 +658,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
   const whatChecked = () => {
     void readScope()
       .then((doc) => {
-        const { headline, scope } = scopeLines(doc, { watchOn: deps.watchActiveNow() });
+        const { headline, scope } = scopeLines(doc, { watchOn: deps.watchActiveNow(), watch: deps.watchState() });
         dispatch({ type: "app_answered", at: at(), answer: { headline, body: null, label: "scope", cards: [], scope } });
       })
       // A read that fails answers with the empty line rather than leaving the chip echo alone.

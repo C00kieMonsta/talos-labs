@@ -2879,6 +2879,61 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertHome(page, { primaries: 0, calls: 0 });
   });
 
+  /* The home tells the truth (the owner's report of 2026-10-20): everything put off, Do it now, the hidden line, what could not be read. */
+  const IN_THREE_DAYS = new Date(Date.now() + 3 * 86_400_000).toISOString();
+  const ALL_PUT_OFF = encodeURIComponent(JSON.stringify({ version: 1, snoozed: Object.fromEntries(["TL-MAC-001", "TL-MAC-002", "TL-MAC-003", "TL-MAC-010", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026", "TL-MAC-032"].map((id) => [id, IN_THREE_DAYS])), laterCount: { "TL-MAC-001": 9 } }));
+  const UNSIGNED = "reset=1&fixture=unsigned-build&onboarded=1&delay=0&provider=chatgpt&ai=available&licensed=1";
+  await visit({ name: "home-set-aside", ...HOME }, async () => {
+    // The owner's shape: nothing left to fix, ten set aside, the disk put off; the title counts them, the critical one is still urgent, nine rows wait with their reasons.
+    await result(`${C_LICENSED}&memory=${ALL_PUT_OFF}`);
+    await assertPanelView(page, "result", /^Nothing for me to fix\. 10 wait on you\. Your Mac: At risk\.$/);
+    await page.locator(".panel-head .panel-urgent").filter({ hasText: /^Still urgent: your disk is not locked\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel-head .eyebrow .daily-word").filter({ hasText: /Calm/ }).count()) !== 0) throw new Error("the eyebrow reads Calm over an At risk grade");
+    await page.locator(".panel-head button.panel-aside").filter({ hasText: /^10 set aside still count in the grade\./ }).waitFor({ timeout: STEP_TIMEOUT });
+    const rows = page.locator(".panel ul.aside-list > li.row-aside");
+    if ((await rows.count()) !== 9) throw new Error(`expected nine set-aside rows, found ${await rows.count()}`);
+    if ((await page.locator(".row-aside .row-link").filter({ hasText: /^Do it now$/ }).count()) !== 8) throw new Error("expected Do it now on the eight put-off rows");
+    if ((await page.locator(".row-aside[data-sev='critical'] svg.sev").count()) !== 1) throw new Error("the critical set-aside row draws no octagon");
+    if ((await page.locator(".row-aside[data-rule-id='TL-MAC-014'] .row-note").textContent())?.trim() !== "I leave this one to you") throw new Error("the left-alone row lost its reason");
+    await page.locator(".panel-note[data-note='hidden']").filter({ hasText: /^1 more is hidden for your level\./ }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator('.chat-app[data-label="opening"] .chat-app-body').filter({ hasText: /^Nothing for me to fix now\. 10 wait on you\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".msg-app .chat-app-body").filter({ hasText: /^I'm reading your Mac now/ }).count()) !== 0) throw new Error("a present-tense diagnosing line sits above the result");
+    await assertHome(page, { primaries: 0, calls: 0 });
+  });
+  await visit({ name: "home-set-aside-do-now", ...HOME }, async () => {
+    // Do it now on the disk: its card lands in the panel slot, the list counts one, the set-aside rows leave; the walk card holds the one primary.
+    await result(`${C_LICENSED}&memory=${ALL_PUT_OFF}`);
+    await page.locator(".row-aside[data-rule-id='TL-MAC-001'] .row-link").click();
+    await walkCard(page).waitFor({ timeout: STEP_TIMEOUT });
+    await assertPanelView(page, "result", /^1 thing to fix\. Your Mac: At risk\.$/);
+    if ((await page.locator(".panel ul.aside-list").count()) !== 0) throw new Error("the set-aside rows stay with something to fix");
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-hidden-level", viewport: true }, async () => {
+    // The SSH key is hidden at the default level: one line says so and opens Settings; Back returns to the result.
+    await result(C_LICENSED);
+    const note = page.locator(".panel-note[data-note='hidden']");
+    await note.filter({ hasText: /^1 more is hidden for your level\. Change it in Settings$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertHome(page, { calls: 0 });
+    await note.locator(".guided-link").click();
+    await heading(page, "Settings");
+    await page.locator("header.title-strip button.toolbar-back").click();
+    await page.locator(".panel[data-view='result']").waitFor({ timeout: STEP_TIMEOUT });
+  });
+  await visit({ name: "home-unread", ...HOME }, async () => {
+    // The unsigned dev build: no socket table and no Full Disk Access, so three areas read unknown and one line says so.
+    await result(UNSIGNED);
+    await page.locator(".panel-note[data-note='unreadable']").filter({ hasText: /^I couldn't check 3 things\. See which$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-unread-see-which", viewport: true }, async () => {
+    // See which opens the Full check-up at its Couldn't check card, the build's network card among them.
+    await result(UNSIGNED);
+    await page.locator(".panel-note[data-note='unreadable'] .guided-link").click();
+    await page.locator("#couldnt-check").waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator("#unsigned-build").filter({ hasText: "Network checks are unavailable in this build" }).waitFor({ timeout: STEP_TIMEOUT });
+  });
+
   /* The chat beside it (DESIGN-HOME-V2 section 3): the bubble, the model turn, the link form, the dots, the caret, grouping, no AI, the watch cards. */
   await visit({ name: "home-chat", ...HOME, stacked: true }, async () => {
     // A typed question: the bubble on the right, the model's turn with its hidden mark and two paragraphs, the disk's card under it with "Show me in the list" and no primary; the link scrolls the panel row and flashes it.
@@ -3669,7 +3724,8 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await sendText(page, "What did you check?");
     await assertScope({ gaps: 5, link: true, row: SCOPE_ROW });
     await page.locator(`${SCOPE} h2.chat-headline`).filter({ hasText: "Here is what I checked." }).waitFor({ timeout: STEP_TIMEOUT });
-    for (const line of [/^Last full check: /, /I read 15 of 17 areas\./, /^I couldn't read: /, /^The menu bar watch ran 168 times in 7 days and saw 2 changes\.$/, /^Fixed in Talos in the last 30 days: 1\.$/, /^Fix attempts that did not hold: 2\.$/, /^What I can't see:$/, /^You can save the whole log from Settings\.$/]) {
+    // The week seed spans eight local dates; the demo watch published today with no real change, the count the window and the daily line read.
+    for (const line of [/^I wrote this from the log on your Mac\. Your AI was not asked for it\.$/, /^Last full check: /, /I read 15 of 17 areas\./, /^I couldn't read: /, /^The menu bar watch ran 168 times in 8 days and saw 0 real changes today\.$/, /^Fixed in Talos in the last 30 days: 1\.$/, /^Fix attempts that did not hold: 2\.$/, /^What I can't see:$/, /^You can save the whole log from Settings\.$/]) {
       await page.locator(`${SCOPE} .chat-scope > p`).filter({ hasText: line }).waitFor({ timeout: STEP_TIMEOUT });
     }
     // The seed's 31 calls (24 by the watch, 7 in the chat) plus the readings the demo itself asked for on landing, which the log keeps in the check-up figure: the four figures add up.
@@ -3702,7 +3758,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await result(`${C_LICENSED}&coverage=off&journal=week`);
     await sendText(page, "What did you check?");
     await assertScope({ gaps: 5, link: true, row: SCOPE_ROW });
-    await page.locator(`${SCOPE} .chat-scope > p`).filter({ hasText: /^The menu bar watch is off now\. It ran 168 times in 7 days and saw 2 changes\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(`${SCOPE} .chat-scope > p`).filter({ hasText: /^The menu bar watch is off now\. It ran 168 times in 8 days and saw 0 real changes today\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(`${SCOPE} .chat-scope > p`).filter({ hasText: /^The menu bar watch ran/ }).count()) !== 0) throw new Error("the count line is drawn with the watch off");
   });
   await page.setViewportSize(SIZES[0] ?? { width: 1100, height: 760 });
