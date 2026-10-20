@@ -19,8 +19,8 @@ import { invalidateScope, readScope } from "../journal/scope";
 import { scopeForModel } from "@talos/core";
 import { dailyNow } from "../daily/clock";
 import type { GuidedPlan } from "@talos/core";
-import { ACTIVITY, CHAT, COVERAGE, END, EXPLAIN, FISHY, JOURNAL, LATER_FLASH, RESULT, WATCH } from "../guided/copy";
-import { guidedFor } from "../guided/plan";
+import { ACTIVITY, CHAT, COVERAGE, EXPLAIN, FISHY, JOURNAL, LATER_FLASH, RESULT, WATCH } from "../guided/copy";
+import { guidedFor, ruleIdsOf } from "../guided/plan";
 import { openingStep } from "./reduce";
 import { CHAT_PARTIAL_MS, CHAT_REDUCED_PARTIAL_MS } from "./useChat";
 import type { UseChat } from "./useChat";
@@ -227,6 +227,33 @@ describe("useChat", () => {
       expect(h.explainer.calls).toHaveLength(0);
       cleanup();
     }
+  });
+
+  it("a bare typed reminder with exactly one open card puts that card off at zero calls, even when the card's first rule can no longer be reminded", () => {
+    const batch = planFor(true).steps.find((s) => s.kind === "batch")!;
+    const [first, second] = ruleIdsOf(batch);
+    // The first rule was left alone after the plan was built, so the grammar's newest rule is not one a reminder can take.
+    const h = harness({}, true, { ...EMPTY_GUIDED_MEMORY, accepted: { [first!]: "2026-10-10T09:00:00.000Z" } }, EMPTY_GUIDED_MEMORY);
+    act(() => h.hook.result.current.controller.promoteStep(batch.id));
+    const open = cards(h.hook.result.current.state.messages).filter((c) => c.state === "idle");
+    expect(open.map((c) => c.card.kind)).toEqual(["batch"]);
+    act(() => void h.hook.result.current.controller.send("remind me on Sunday"));
+    expect(h.bridge.remind).toHaveBeenCalledWith(batch, "sunday");
+    const bodies = h.hook.result.current.state.messages.flatMap((m) => (m.kind === "app" ? [m.body] : m.kind === "card" && m.result !== null ? [m.result] : []));
+    expect(bodies).not.toContain(CHAT.remindWhich);
+    expect(second).toBeDefined();
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("a bare typed reminder after a watch card folded the step card into a row asks which one, at zero calls", () => {
+    const h = harness();
+    h.holder.watch = fakeWatchState({ rating: "act_now", items: [ACT_ITEM] });
+    h.hook.rerender();
+    expect(cards(h.hook.result.current.state.messages).filter((c) => c.state === "idle").map((c) => c.card.kind)).toEqual(["watch"]);
+    act(() => void h.hook.result.current.controller.send("remind me on Sunday"));
+    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", body: CHAT.remindWhich });
+    expect(h.bridge.remind).not.toHaveBeenCalled();
+    expect(h.explainer.calls).toHaveLength(0);
   });
 
   it("the still-waiting line fires after eight seconds with no partial and Stop keeps the turn with Send again", async () => {
@@ -564,10 +591,11 @@ describe("useChat: the fixes of the review", () => {
     h.control.done = h.plan.steps.map((s) => s.id);
     act(() => h.hook.result.current.controller.link(live.id));
     const end = h.hook.result.current.state.messages.at(-1);
-    // The closing line (DESIGN-HOME-V2 section 2): nothing fixed and nothing open reads the nothing line; the rows are the panel's, so no groups.
+    // The closing line (DESIGN-HOME-V2 section 2): nothing open with one put off reads the later form; the rows are the panel's, so no groups.
     // The closing lands as one plain body line, like the other state lines; the panel's band draws the bold title.
     expect(end?.kind === "app" && end.headline).toBeNull();
-    expect(end?.kind === "app" && end.body).toMatch(new RegExp(`^${END.nothing.replace(".", "\\.")} `));
+    expect(end?.kind === "app" && end.body).toMatch(/^All done for now\. 1 put off for later\. /);
+    expect(end?.kind === "app" && end.body?.startsWith(RESULT.closingLaterOne)).toBe(true);
     expect(end?.kind === "app" && end.groups).toEqual([]);
   });
 
@@ -1420,6 +1448,8 @@ describe("useChat: the investigation round, the closer watch and the save link",
     expect(roundOf(h.hook.result.current.state.messages)).toBeNull();
     const watchCards = cards(h.hook.result.current.state.messages).filter((c) => c.card.kind === "watch" && c.state === "idle" && c.item?.signalId === "sig.persistence_new");
     expect(watchCards).toHaveLength(1);
+    // Seeded with when it was noticed, so the card stops offering the fishy flow once that ran.
+    expect(watchCards[0]?.noticedAt).not.toBeNull();
     expect(h.hook.result.current.chips.map((c) => c.id)).toContain("look_into");
     // The person's tap is what starts the round.
     act(() => h.hook.result.current.controller.chip("look_into"));
@@ -1902,7 +1932,8 @@ describe("useChat: the readings", () => {
     const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
     h.control.done = h.plan.steps.map((s) => s.id);
     act(() => h.hook.result.current.controller.link(live.id));
-    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "end", headline: null, body: expect.stringMatching(/^All done\. Nothing left to fix\./), groups: [] });
+    // The live card's link put its rule off, so nothing is open and one waits for later.
+    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "end", headline: null, body: expect.stringMatching(/^All done for now\. 1 put off for later\./), groups: [] });
     expect(h.holder.brief).not.toHaveBeenCalled();
     const endSlot: BriefState = { ...EMPTY_BRIEF, end: { key: "e1", kind: "ready", value: { summary: "Today's fixes closed the doors.", stepLines: [] }, provider: "chatgpt", reason: null, fromFile: false } };
     h.holder.scan = { ...(h.holder.scan as Extract<ScanState, { kind: "ready" }>), brief: endSlot };

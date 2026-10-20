@@ -2,14 +2,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { DEV_MACHINE, SECTION_KEYS } from "@talos/core";
-import type { GuidedPlan } from "@talos/core";
+import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, FRESH_INSTALL, MACOS_CATALOG, SECTION_KEYS, buildAllowed, buildGuidedPlan, evaluate, freeFixRuleIds } from "@talos/core";
+import type { GuidedMemory, GuidedPlan } from "@talos/core";
+import { GRADE_LABELS } from "../../app/labels";
 import { AppContext } from "../../app/context";
 import { buildGate } from "../../app/gate";
 import { fakeAdapters, fakeContextValue } from "../../app/testing";
 import type { ChatController } from "../../chat/controller";
 import type { ChatState } from "../../chat/state";
-import { REPORT, allowedFor, openedAction, planFor, run, undoneOf } from "../../chat/testing";
+import { NOW, PROFILE, REPORT, allowedFor, openedAction, planFor, run, undoneOf } from "../../chat/testing";
 import type { UseChat } from "../../chat/useChat";
 import { resultSeed } from "../../checkup/rows";
 import { CHECKUP } from "../copy";
@@ -78,8 +79,8 @@ function chatOf(state: ChatState, controller = stubController()): UseChat {
   return { state, chips: [], controller, busy: false, extras: {}, forced: 0, promoted: 0, scrolledTo: null, reducedMotion: true, restored: false, nearLimit: vi.fn(), pacer: pacer(), noAi: false };
 }
 
-function controllerFor(phase: GuidedPhase, plan: GuidedPlan | null): GuidedController {
-  const chat = plan === null ? INERT_CHAT_BRIDGE : { ...INERT_CHAT_BRIDGE, plan, undone: () => undoneOf(plan) };
+function controllerFor(phase: GuidedPhase, plan: GuidedPlan | null, memory: GuidedMemory = EMPTY_GUIDED_MEMORY): GuidedController {
+  const chat = plan === null ? INERT_CHAT_BRIDGE : { ...INERT_CHAT_BRIDGE, plan, undone: () => undoneOf(plan), memory: () => memory };
   return { phase, start: vi.fn(), chat };
 }
 
@@ -90,12 +91,13 @@ function resultState(): { state: ChatState; plan: GuidedPlan } {
   return { state: run([openedAction(plan, { resultSeed: resultSeed(plan, allowedFor(plan, true), REPORT, true) })]), plan };
 }
 
-function draw(phase: GuidedPhase, input: { chat?: UseChat; plan?: GuidedPlan | null; scan?: ScanState } = {}) {
+function draw(phase: GuidedPhase, input: { chat?: UseChat; plan?: GuidedPlan | null; scan?: ScanState; licensed?: boolean; memory?: GuidedMemory } = {}) {
   flags.chat = input.chat ?? chatOf(run([]));
-  const licensed = input.plan !== undefined && input.plan !== null;
+  const licensed = input.licensed ?? (input.plan !== undefined && input.plan !== null);
   const gate = licensed ? { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false } : buildGate(null, { status: "none" });
-  const value = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate, scanState: input.scan ?? { kind: "idle", report: null, last: null } });
-  const controller = controllerFor(phase, input.plan ?? null);
+  const memory = input.memory ?? EMPTY_GUIDED_MEMORY;
+  const value = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate, scanState: input.scan ?? { kind: "idle", report: null, last: null }, guidedMemory: memory });
+  const controller = controllerFor(phase, input.plan ?? null, memory);
   const onStart = vi.fn();
   const { container } = render(createElement(AppContext.Provider, { value }, createElement(Home, { controller, onStart })));
   return { container, controller, onStart };
@@ -174,6 +176,38 @@ describe("Home", () => {
     act(() => observer?.fire(true));
     expect(container.querySelector(".panel-bar")).toBeNull();
     expect(container.querySelector(".panel-foot .button-primary.quiet")).toBeNull();
+  });
+
+  /* N5: the folded bar's count is the band's, locked rows included, and one item reads in the singular. */
+  it("unlicensed, the folded bar counts what the band counts, the locked rows included", () => {
+    stacked = true;
+    const plan = planFor(false);
+    const state = run([openedAction(plan, { resultSeed: resultSeed(plan, allowedFor(plan, false), REPORT, false), licensed: false })]);
+    const { container } = draw(CHAT(plan), { chat: chatOf(state), plan, scan: READY, licensed: false });
+    act(() => FakeObserver.last?.fire(false));
+    const grade = GRADE_LABELS[REPORT.score.grade ?? "poor"];
+    const rows = container.querySelectorAll(".panel li.row[data-rule-id]").length;
+    expect(container.querySelectorAll(".panel li.row-locked").length).toBeGreaterThan(0);
+    expect(container.querySelector("h1.panel-title")?.textContent).toBe(`${rows} things to fix. Your Mac: ${grade}.`);
+    expect(container.querySelector(".panel-bar-text")?.firstChild?.textContent).toBe(`${rows} things to fix · ${grade}`);
+  });
+
+  it("the owner's state (fresh-install, licensed, 001 and 002 put off, 003 left): the band and the folded bar both read 1 thing to fix", () => {
+    stacked = true;
+    const report = evaluate(FRESH_INSTALL, MACOS_CATALOG, { now: NOW, os: "macos" });
+    const memory: GuidedMemory = { ...EMPTY_GUIDED_MEMORY, snoozed: { "TL-MAC-001": "2099-01-01T00:00:00.000Z", "TL-MAC-002": "2099-01-01T00:00:00.000Z" }, accepted: { "TL-MAC-003": NOW } };
+    const gateIn = { freeFixes: freeFixRuleIds(report), licensed: true };
+    const plan = buildGuidedPlan(report, gateIn, PROFILE, memory, NOW);
+    const allowed = buildAllowed({ plan, report, gate: gateIn, scanReady: true, watchEnabled: true, memory, doneStepIds: [], watchItems: [] });
+    const state = run([openedAction(plan, { resultSeed: resultSeed(plan, allowed, report, true) })]);
+    const scan: ScanState = { kind: "ready", report, state: FRESH_INSTALL, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF };
+    const { container } = draw(CHAT(plan), { chat: chatOf(state), plan, scan, memory });
+    act(() => FakeObserver.last?.fire(false));
+    const grade = GRADE_LABELS[report.score.grade ?? "poor"];
+    expect(container.querySelectorAll(".panel li.row[data-rule-id]")).toHaveLength(1);
+    expect(container.querySelector("h1.panel-title")?.textContent).toBe(`1 thing to fix. Your Mac: ${grade}.`);
+    expect(container.querySelector(".panel-bar-text")?.firstChild?.textContent).toBe(`1 thing to fix · ${grade}`);
+    expect(container.querySelector(".panel-head .panel-aside")).not.toBeNull();
   });
 
   it("wide, the band scrolling out never folds", () => {

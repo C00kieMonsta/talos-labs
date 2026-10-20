@@ -23,6 +23,16 @@ function Row({ row, cardId, idle, flash, handlers }: { row: ResultRow; cardId: s
       </li>
     );
   }
+  if (row.added) {
+    return (
+      <li className="row row-unticked row-added" data-sev={row.severity} data-rule-id={row.ruleId} data-flash={flash ? "true" : undefined}>
+        {mark && <Icon icon={row.severity === "critical" ? SEVERITY_ICONS.critical : SEVERITY_ICONS.high} size={16} className="sev" />}
+        <span className="row-text" id={textId}>
+          {row.text}
+        </span>
+      </li>
+    );
+  }
   return (
     <li className={row.ticked ? "row" : "row row-unticked"} data-sev={row.severity} data-rule-id={row.ruleId} data-flash={flash ? "true" : undefined}>
       <input type="checkbox" className="cb" checked={row.ticked} disabled={!idle} aria-labelledby={textId} onChange={() => handlers.toggleRecipe(cardId, row.ruleId)} />

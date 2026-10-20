@@ -16,8 +16,8 @@ pub const WATCH: &str = r#"{"type":"object","additionalProperties":false,"requir
 /// a nullable signalId, a nullable `when` (tomorrow or sunday) and the fix_recipe's nullable `ruleIds` (16 at most).
 pub const CHAT: &str = r#"{"type":"object","additionalProperties":false,"required":["reply","relatedRuleIds","outsideScope","intents"],"properties":{"reply":{"type":"string"},"relatedRuleIds":{"type":"array","items":{"type":"string","minLength":1,"maxLength":32}},"outsideScope":{"type":"boolean"},"intents":{"type":"array","maxItems":3,"items":{"type":"object","additionalProperties":false,"required":["kind","ruleId","signalId","when","ruleIds"],"properties":{"kind":{"type":"string","enum":["fix_rule","fix_batch","fix_recipe","show_where","explain_rule","open_details","show_list","rescan","change_ai","snooze_rule","accept_rule","open_watch","investigate","close_watch","remind_rule","write_up","what_if"]},"ruleId":{"type":["string","null"],"minLength":1,"maxLength":32},"signalId":{"type":["string","null"],"minLength":1,"maxLength":48},"when":{"type":["string","null"],"enum":["tomorrow","sunday",null]},"ruleIds":{"type":["array","null"],"maxItems":16,"items":{"type":"string","minLength":1,"maxLength":32}}}}}}}"#;
 
-/// CHECKUP_JSON_SCHEMA in packages/core/src/explainer/schemas.ts: a 600-character summary and at most ten 160-character step lines.
-pub const CHECKUP: &str = r#"{"type":"object","additionalProperties":false,"required":["summary","stepLines"],"properties":{"summary":{"type":"string","maxLength":600},"stepLines":{"type":"array","maxItems":10,"items":{"type":"object","additionalProperties":false,"required":["ruleId","line"],"properties":{"ruleId":{"type":"string","minLength":1,"maxLength":32},"line":{"type":"string","maxLength":160}}}}}}"#;
+/// CHECKUP_JSON_SCHEMA in packages/core/src/explainer/schemas.ts: a 300-character summary and at most ten 160-character step lines.
+pub const CHECKUP: &str = r#"{"type":"object","additionalProperties":false,"required":["summary","stepLines"],"properties":{"summary":{"type":"string","maxLength":300},"stepLines":{"type":"array","maxItems":10,"items":{"type":"object","additionalProperties":false,"required":["ruleId","line"],"properties":{"ruleId":{"type":"string","minLength":1,"maxLength":32},"line":{"type":"string","maxLength":160}}}}}}"#;
 
 /// The schema text for a task, as one line of JSON.
 pub fn for_task(task: Task) -> &'static str {
@@ -59,7 +59,7 @@ mod tests {
             schema["required"],
             serde_json::json!(["summary", "stepLines"])
         );
-        assert_eq!(schema["properties"]["summary"]["maxLength"], 600);
+        assert_eq!(schema["properties"]["summary"]["maxLength"], 300);
         let lines = &schema["properties"]["stepLines"];
         assert_eq!(lines["maxItems"], 10);
         assert_eq!(lines["items"]["additionalProperties"], false);

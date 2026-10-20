@@ -65,6 +65,10 @@ describe("cards", () => {
     expect(watch.primary).toBe(FISHY.noticed.primary);
     expect(watch.link).toBe(FISHY.noticed.link);
     expect(cardContent(watchCard(ACT_ITEM), { ...FACTS, noticedTime: null }).body).toBe(CHAT.noticedNoTime);
+    // Once the fishy flow ran after the change was noticed, the act card stops offering it and keeps its link.
+    const closed = cardContent(watchCard(ACT_ITEM), { ...FACTS, fishyClosed: true });
+    expect(closed.primary).toBeNull();
+    expect(closed.link).toBe(FISHY.noticed.link);
     expect(cardContent(watchCard(null), FACTS).primary).toBe(WATCH.checkNow);
   });
 });

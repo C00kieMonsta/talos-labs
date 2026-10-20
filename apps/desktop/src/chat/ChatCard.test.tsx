@@ -5,6 +5,8 @@ import { cleanup, render } from "@testing-library/react";
 import type { ActivityEvent } from "@talos/core";
 import { DEV_MACHINE } from "@talos/core";
 import { AppContext } from "../app/context";
+import { FishyContext, INERT_FISHY } from "../guided/fishy/controller";
+import type { FishyController } from "../guided/fishy/controller";
 import { fakeAdapters, fakeBatchPlan, fakeContextValue } from "../app/testing";
 import { ACTIVITY, BATCH, CHAT, END, EXPLAIN, FISHY, FIX, PERMISSION, QUESTION, RECIPE, SHOW, WATCH } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
@@ -23,7 +25,7 @@ type Card = Extract<ChatMessage, { kind: "card" }>;
 const HANDLERS: ChatHandlers = { send: vi.fn(), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn(), toggleRecipe: vi.fn(), toggleLater: vi.fn(), leaveAloneRow: vi.fn(), unlockToggle: vi.fn(), scrollToRow: vi.fn(), permission: vi.fn(), reopen: vi.fn() };
 const PLAN = planFor(true);
 
-function mount(message: Card, options: { fixing?: FixingState | null; licensed?: boolean; aiEnabled?: boolean; extra?: readonly ActivityEvent[]; brief?: BriefState } = {}) {
+function mount(message: Card, options: { fixing?: FixingState | null; licensed?: boolean; aiEnabled?: boolean; extra?: readonly ActivityEvent[]; brief?: BriefState; fishy?: FishyController } = {}) {
   const licensed = options.licensed ?? true;
   const base = fakeContextValue({
     adapters: fakeAdapters(),
@@ -32,7 +34,8 @@ function mount(message: Card, options: { fixing?: FixingState | null; licensed?:
     scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: options.fixing ?? null, watching: null, brief: options.brief ?? EMPTY_BRIEF },
   });
   const value = { ...base, settings: { ...base.settings, explainer: { ...base.settings.explainer, aiEnabled: options.aiEnabled ?? true } }, ai: { ...base.ai, availability: "available" as const } };
-  return render(createElement(AppContext.Provider, { value }, createElement(ChatCard, { message, handlers: HANDLERS, extraRows: options.extra ?? [] })));
+  const cardEl = createElement(ChatCard, { message, handlers: HANDLERS, extraRows: options.extra ?? [] });
+  return render(createElement(AppContext.Provider, { value }, createElement(FishyContext.Provider, { value: options.fishy ?? INERT_FISHY }, cardEl)));
 }
 
 function card(seed = seedForStep(stepById(PLAN, "batch")), live = true): Card {
@@ -119,7 +122,7 @@ describe("ChatCard", () => {
     const row = w.container.querySelector(".chat-activity-row");
     expect(row?.getAttribute("data-activity")).toBe("watching");
     expect(row?.querySelector(".activity-word")?.textContent).toBe(ACTIVITY.words.watching);
-    expect(w.container.querySelector(".guided-link")?.textContent).toBe(FIX.checkAgain);
+    expect(w.container.querySelector(".guided-link")?.textContent).toBe(FIX.seeIfItWorked);
     expect(w.container.querySelectorAll(".button-primary")).toHaveLength(0);
   });
 });
@@ -207,7 +210,7 @@ describe("ChatCard: the step line", () => {
     expect(block.querySelector(".model-text p")?.textContent).toBe(LINE);
     expect(block.querySelector("p.chat-badge")).toBeNull();
     const link = container.querySelector(".guided-link") as HTMLElement;
-    expect(link.textContent).toBe(FIX.checkAgain);
+    expect(link.textContent).toBe(FIX.seeIfItWorked);
     const explain = container.querySelector(".guided-explain") as HTMLElement;
     expect(link.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(block.compareDocumentPosition(explain) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -314,6 +317,10 @@ describe("ChatCard: the link form and the look card", () => {
     expect(a.container.querySelector(".chat-headline")?.textContent).toContain("Act now:");
     expect(a.container.querySelector(".button-primary")?.textContent).toBe(WATCH.seeWhatToDo);
     expect(a.container.querySelector(".guided-link")?.textContent).toBe(FISHY.noticed.link);
+    cleanup();
+    // The person finished the flow for this signal: the act card no longer offers it.
+    const done = mount(act, { fishy: { ...INERT_FISHY, resolved: new Set([ACT_ITEM.signalId]) } });
+    expect(done.container.querySelector(".button-primary")).toBeNull();
   });
 
   it("a details card for a rule that passes now draws the done line instead of the problem's why", () => {

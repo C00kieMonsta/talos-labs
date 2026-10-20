@@ -49,6 +49,13 @@ export const RESULT = {
   closing: "{f} fixed, {o} still open.",
   closingAll: "All done. Nothing left to fix.",
   closingNone: "Nothing fixed, {o} still open.",
+  /** The closing when nothing is open but some were put off. */
+  closingLater: "All done for now. {n} put off for later.",
+  closingLaterOne: "All done for now. 1 put off for later.",
+  /** The band's aside: set-aside items still count in the grade; heldBy names the critical one that caps it. */
+  setAside: "{n} more not on this list still count in the grade.",
+  setAsideOne: "1 more not on this list still counts in the grade.",
+  heldBy: "It can't go past {grade} while {headline}.",
 } as const;
 
 export const BATCH = {
@@ -107,7 +114,7 @@ export const CHECKUP = {
   /** The since line in the eyebrow: the lead, then the parts that are not zero, joined with a comma. */
   since: { lead: "Since last time:", fixed: "{n} fixed", fixedOne: "1 fixed", appeared: "{n} new", appearedOne: "1 new" },
   /** The folded bar at 900 (the chat stage draws it). */
-  bar: { title: "{n} things to fix · {grade}", ticked: "{n} ticked", urgent: "{n} urgent", show: "Show the list" },
+  bar: { title: "{n} things to fix · {grade}", titleOne: "1 thing to fix · {grade}", titleNone: "Nothing to fix · {grade}", ticked: "{n} ticked", urgent: "{n} urgent", show: "Show the list" },
 } as const;
 
 /** The recipe card in the chat (DESIGN-ITERATION-5 section 8): the batch card with a tick per row; BATCH's button, link and password line are reused. */
@@ -115,6 +122,8 @@ export const RECIPE = {
   title: "I can fix these now.",
   /** Over the rows that follow one card at a time because they need a choice or a passphrase. */
   then: "Then I'll ask you about:",
+  /** Developer mode: the summary over the read-only recipe document. */
+  json: "What will run, as JSON",
 } as const;
 
 export const STATUS = {
@@ -136,6 +145,8 @@ export const FIX = {
   next: "Next",
   tryAgain: "Try again",
   checkAgain: "Check again",
+  /** The link under a watched pane on the walk card and the log card; the chip and the closing keep "Check again". */
+  seeIfItWorked: "See if it worked",
   couldNotCheck: "I made the change but could not check it. I'll check next time you open me.",
 } as const;
 
@@ -164,7 +175,7 @@ export const LATER_FLASH = "OK, I'll remind you another day.";
 export const PERMISSION = {
   title: "Can I check your web browser too?",
   body: "macOS needs you to flip one switch so I can read which browser add-ons you have. I read nothing else.",
-  button: "Show me where",
+  button: "Open Full Disk Access",
   /** The panel's line under the rows (DESIGN-SIMPLE section 2); title, body and notNow go with the step screens. */
   line: "I couldn't check your web browser. macOS needs one switch flipped.",
   notNow: "Not now",
@@ -255,6 +266,8 @@ export const END = {
   chosen: "Things you chose to leave",
   checkAgain: "Check again",
   details: "Details",
+  /** The panel foot's and the result card's link to the Overview route. */
+  fullCheckUp: "Full check-up",
   unreadable: "Couldn't check",
 } as const;
 
@@ -666,7 +679,7 @@ export const ACTIVITY = {
     could_not_start: "I couldn't start that. Try again in a moment.",
   },
   /** The one way out a refusal may carry (section 3). */
-  links: { settings: "Open Settings" },
+  links: { settings: "Talos Labs settings" },
   /** The recipe card's foot (DESIGN-ITERATION-5 section 8): only when a choice, a passphrase or a pane follows one card at a time. */
   recipe: { rest: "The rest come one at a time." },
   /** The agent chips, at most 25 characters; "Do it for me" and "Check again" stay CHAT.chips' alone. */
@@ -751,7 +764,8 @@ export const CHAT = {
     resultCalm: "I found {n} things.",
     resultCalmOne: "I found 1 thing.",
     resultNone: "Nothing to fix right now.",
-    tick: "Tick what you want done in the list, then tap Fix these for me.",
+    /** "{button}" is the panel's primary for the same rows. */
+    tick: "Tick what you want done in the list, then tap {button}.",
     working: "On it. I'll say when each one is done.",
     done: "{n} fixed. The rest need a tap from you, one at a time, in your check-up.",
     /** The typed "do it for me" and "fix everything": every row ticked, nothing runs; the second form when every row was ticked already. */

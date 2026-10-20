@@ -104,14 +104,19 @@ describe("GuidedShell", () => {
     const back = vi.fn();
     rerender(tree({ kind: "off" }, createElement(WantsNothing), { router: { canGoBack: true, previous: { name: "overview" }, back } }));
     const button = container.querySelector("header.guided-strip button.toolbar-back") as HTMLButtonElement;
-    expect(button.getAttribute("aria-label")).toBe("Back to Overview");
-    expect(button.textContent).toBe("Back");
+    expect(button.getAttribute("aria-label")).toBe("Back to Full check-up");
+    // The chevron is followed by where Back leads, not a bare "Back".
+    expect(button.textContent).toBe("Full check-up");
     expect(button.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
     fireEvent.click(button);
     expect(back).toHaveBeenCalledTimes(1);
     // Back from a detour names the home.
     rerender(tree({ kind: "off" }, createElement(WantsNothing), { router: { canGoBack: true, previous: { name: "home" }, back } }));
     expect(container.querySelector("header.guided-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Home");
+    expect(container.querySelector("header.guided-strip button.toolbar-back")?.textContent).toBe("Home");
+    // A finding is named for what it is.
+    rerender(tree({ kind: "off" }, createElement(WantsNothing), { router: { canGoBack: true, previous: { name: "finding", ruleId: "TL-MAC-001" }, back } }));
+    expect(container.querySelector("header.guided-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to The issue");
   });
 
   it("the writing flip is an attribute on the mounted band and its svg, never a new band", () => {

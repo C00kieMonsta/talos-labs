@@ -10,7 +10,7 @@ import { ICONS } from "./app/icons";
 import { parseWatchDemoQuery } from "./app/demo-boot";
 import { HOME, routeKey, useRouter } from "./app/router";
 import type { Route, RouteMove } from "./app/router";
-import { SCAN_ERROR_LABELS, formatDateTime } from "./app/labels";
+import { BACK_LABELS, SCAN_ERROR_LABELS, formatDateTime } from "./app/labels";
 import { useScan } from "./scan/useScan";
 import type { ScanDeps } from "./scan/useScan";
 import { useAiAvailability, REPROBE_SETTINGS_MS, limitReprobeMs } from "./scan/useAiAvailability";
@@ -382,6 +382,10 @@ export default function App() {
   // The tray, a notification tap and the small window's links: the fishy flow opens only when the watch has something to show.
   // Typed structurally so it compiles before and after the watch window's chat and connect screens land (DESIGN-WATCH-WINDOW "Commands").
   const onWatchOpen = useRef<(event: { readonly screen: string; readonly question?: string }) => void>(() => undefined);
+  // The home as the only route; a home already alone is left as it is, so nothing re-renders or moves focus.
+  const toHomeRoot = () => {
+    if (router.route.name !== "home" || router.canGoBack) router.root(HOME);
+  };
   onWatchOpen.current = (event) => {
     const { screen } = event;
     if (screen === "settings_watch") {
@@ -396,7 +400,8 @@ export default function App() {
         draftSeq.current += 1;
         setChatDraft({ text: event.question.slice(0, 500), seq: draftSeq.current });
       }
-      if (router.route.name !== "home") router.navigate(HOME);
+      // A root reset, so a notification tap leaves no stale Back on the home.
+      toHomeRoot();
     } else if (screen === "connect") {
       if (router.route.name !== "connect") connect.open(HOME);
     } else if (screen === "coverage") {
@@ -407,7 +412,9 @@ export default function App() {
     } else if (screen === "watch") {
       // CHAT LINES region: a notification tap lands the look card in the home's chat (DESIGN-HOME-V2 section 3).
       bumpWatchCard();
-      if (router.route.name !== "home") router.navigate(HOME);
+      toHomeRoot();
+    } else if (screen === "home") {
+      toHomeRoot();
     }
   };
   useEffect(() => adapters.watch.onOpen((event) => onWatchOpen.current(event)), []);
@@ -453,8 +460,8 @@ export default function App() {
     guided.start();
   };
 
-  // The gear: once onboarded, outside a scan, never on Settings (DESIGN-SIMPLE section 1).
-  const gear = settings.onboarded && !scanning && router.route.name !== "settings";
+  // The gear: once onboarded, outside a scan, never on Settings, Connect or the fishy flow (DESIGN-SIMPLE section 1).
+  const gear = settings.onboarded && !scanning && !["settings", "connect", "fishy"].includes(router.route.name);
 
   // CHAT region: one provider stack for every route, down to the live chat, so React keeps the chat mounted across route changes.
   // The outer boundary catches the chat itself; a route change resets it after a failure.
@@ -512,7 +519,7 @@ export default function App() {
   if (router.route.name === "coverage") {
     return stack(
       <ScreenErrorBoundary resetKey="coverage" onRescan={() => guided.start()} onSettings={() => router.navigate({ name: "settings" })}>
-        <CoverageRoute />
+        <CoverageRoute gear={gear} />
       </ScreenErrorBoundary>,
     );
   }
@@ -554,7 +561,7 @@ function ExpertTitlebar({ gear }: { gear: boolean }) {
       {router.canGoBack && previous !== null && (
         <button type="button" className="toolbar-back" aria-label={`Back to ${backLabelFor(previous)}`} onClick={() => router.back()}>
           <Icon icon={ICONS.chevronLeft} />
-          <span>Back</span>
+          <span>{backLabelFor(previous)}</span>
         </button>
       )}
       {gear && (
@@ -601,7 +608,7 @@ function RouteToolbar({ route }: { route: Route }) {
     case "home":
       return null;
     case "overview":
-      return <Toolbar title="Overview" subtitle={report === null ? undefined : `Last check-up ${formatDateTime(report.scannedAt)}`} />;
+      return <Toolbar title={BACK_LABELS.overview} subtitle={report === null ? undefined : `Last check-up ${formatDateTime(report.scannedAt)}`} />;
     case "findings":
       return (
         <Toolbar title="All checks">

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
-import type { BatchOutcome, Explanation, FixChoice, FixError, RuleId, ScanReport, SectionKey, SystemState } from "@talos/core";
+import type { BatchOutcome, Explanation, FixChoice, FixError, FixPlan, Prioritisation, RuleId, ScanReport, SectionKey, SystemState } from "@talos/core";
 import { awayPolling, type AwayPoller } from "./awayPolling";
-import { replaceSection, rulePasses, survivingExplanations } from "./machine";
+import { replaceSection, rulePasses, survivingExplanations, survivingPriority } from "./machine";
 import type { RecheckResult } from "./machine";
 import type { FixActions, ScanInternals } from "./useScan";
 import { DeadlineError, SCAN_BUDGET_MS, withDeadline } from "./useScan";
@@ -37,6 +37,9 @@ interface Reread {
   readonly state: SystemState;
   readonly report: ScanReport;
   readonly byRule: Record<string, Explanation>;
+  /** The suggested order kept for the rules the re-read sections do not touch. */
+  readonly order: RuleId[] | null;
+  readonly priority: Prioritisation | null;
   readonly unreadable: boolean;
 }
 
@@ -45,6 +48,7 @@ async function reread(internals: ScanInternals, from: SystemState, keys: readonl
   let state = from;
   let unreadable = false;
   let byRule = internals.cacheRef.current.byRule;
+  const read: SectionKey[] = [];
   for (const key of keys) {
     try {
       const section = await withDeadline(internals.deps.adapters.systemState.collectSection(key), SCAN_BUDGET_MS);
@@ -53,11 +57,23 @@ async function reread(internals: ScanInternals, from: SystemState, keys: readonl
       unreadable = true;
       continue;
     }
+    read.push(key);
     const partial = internals.deps.engine(state);
     byRule = survivingExplanations(byRule, partial, key);
   }
   const report = internals.deps.engine(state);
-  return { state, report, byRule, unreadable };
+  const { order, priority } = survivingPriority(internals.cacheRef.current.order, internals.cacheRef.current.priority, report, read);
+  return { state, report, byRule, order, priority, unreadable };
+}
+
+/** The recheck verdict of one fix. 017's undo passes when the app's entry is gone, though the check goes back to review. */
+export function verdictFor(plan: FixPlan, result: { readonly state: SystemState; readonly report: ScanReport; readonly unreadable: boolean }): RecheckResult {
+  if (result.unreadable) return "unreadable";
+  if (plan.policy?.direction === "remove") {
+    const section = result.state.sections.passwordPolicy;
+    return section.status === "ok" && !section.data.setByApp ? "pass" : "still_failing";
+  }
+  return rulePasses(result.report, plan.ruleId) ? "pass" : "still_failing";
 }
 
 export function useFixActions(internals: ScanInternals): FixActions {
@@ -105,9 +121,9 @@ export function useFixActions(internals: ScanInternals): FixActions {
       if (after.kind !== "ready") return;
       const result = await reread(internals, after.state, plan.recheck);
       if (generation.current !== gen || scanRef.current.kind !== "ready") return;
-      const verdict: RecheckResult = result.unreadable ? "unreadable" : rulePasses(result.report, plan.ruleId) ? "pass" : "still_failing";
-      cacheRef.current = { byRule: result.byRule, order: null, priority: null };
-      dispatch({ type: "fix_done", state: result.state, report: result.report, result: verdict, byRule: result.byRule });
+      const verdict = verdictFor(plan, result);
+      cacheRef.current = { byRule: result.byRule, order: result.order, priority: result.priority };
+      dispatch({ type: "fix_done", state: result.state, report: result.report, result: verdict, byRule: result.byRule, order: result.order, priority: result.priority });
       noteReportWhy("fix");
       await internals.saveLast(result.report);
     },
@@ -158,8 +174,8 @@ export function useFixActions(internals: ScanInternals): FixActions {
     for (const item of plan.items) {
       verdicts[item.ruleId] = result.unreadable ? "unreadable" : rulePasses(result.report, item.ruleId) ? "pass" : "still_failing";
     }
-    cacheRef.current = { byRule: result.byRule, order: null, priority: null };
-    dispatch({ type: "batch_done", state: result.state, report: result.report, outcome, byRule: result.byRule, verdicts });
+    cacheRef.current = { byRule: result.byRule, order: result.order, priority: result.priority };
+    dispatch({ type: "batch_done", state: result.state, report: result.report, outcome, byRule: result.byRule, verdicts, order: result.order, priority: result.priority });
     noteReportWhy("batch");
     await internals.saveLast(result.report);
   }, [deps, dispatch, scanRef, cacheRef, generation, internals]);
@@ -213,8 +229,8 @@ export function useFixActions(internals: ScanInternals): FixActions {
           if (generation.current !== gen || scanRef.current.kind !== "ready") return "stop";
           if (result.unreadable) return "continue";
           const at = result.report.scannedAt;
-          cacheRef.current = { byRule: result.byRule, order: null, priority: null };
-          dispatch({ type: "watch_tick", state: result.state, report: result.report, at, byRule: result.byRule });
+          cacheRef.current = { byRule: result.byRule, order: result.order, priority: result.priority };
+          dispatch({ type: "watch_tick", state: result.state, report: result.report, at, byRule: result.byRule, order: result.order, priority: result.priority });
           if (!rulePasses(result.report, ruleId)) return "continue";
           dispatch({ type: "watch_passed", at });
           noteReportWhy("recheck");

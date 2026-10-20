@@ -1,7 +1,7 @@
 import { useId } from "react";
 import type { ReactNode } from "react";
-import type { DailyReading, DailyWord, DayDocument, DayRow, GuidedPlan, RuleId, ScanReport } from "@talos/core";
-import { shiftDayKey, tallyOf, trendLabel } from "@talos/core";
+import type { DailyReading, DailyWord, DayDocument, DayRow, RuleId, ScanReport, Tally } from "@talos/core";
+import { shiftDayKey, trendLabel } from "@talos/core";
 import { ICONS, SEVERITY_ICONS } from "../app/icons";
 import type { IconComponent, LucideIcon } from "../app/icons";
 import { formatDayRow } from "../app/labels";
@@ -24,8 +24,8 @@ export interface DailyCardProps {
   readonly size: DailyCardSize;
   readonly reading: DailyReading;
   readonly doc: DayDocument;
-  /** The open line needs the plan; null omits it. */
-  readonly plan: GuidedPlan | null;
+  /** The open line needs the screen's tally; null omits it. */
+  readonly tally: Tally | null;
   readonly report: ScanReport | null;
   /** "Your week", card size only. */
   onWeek?(): void;
@@ -57,12 +57,11 @@ function headlineOf(report: ScanReport, ruleId: RuleId): string {
 }
 
 /** "Still open: {first to fix}.", "Put off: {first put off}." when nothing else is open, "All checks held.", or null. */
-export function openLine(plan: GuidedPlan | null, report: ScanReport | null): string | null {
-  if (plan === null || report === null) return null;
+export function openLine(tally: Tally | null, report: ScanReport | null): string | null {
+  if (tally === null || report === null) return null;
   // An unscored check-up (nothing read) has nothing to say about what is open.
   if (report.score.value === null) return null;
   if (report.score.counts.fail === 0) return DAILY.allHeld;
-  const tally = tallyOf(plan, report);
   const [open] = tally.toFix;
   if (open !== undefined) return DAILY.stillOpen.replace("{headline}", headlineOf(report, open));
   const [later] = tally.setAside.later;
@@ -93,14 +92,14 @@ export function DailyLine({ reading }: { reading: DailyReading }) {
   );
 }
 
-export function DailyCard({ size, reading, doc, plan, report, onWeek, onShowMe, model }: DailyCardProps) {
+export function DailyCard({ size, reading, doc, tally, report, onWeek, onShowMe, model }: DailyCardProps) {
   const labelId = useId();
   const act = reading.kind === "act";
   // Rows exist but none today: no word, so the line is nothing and the card opens on the held line.
   const wordless = reading.kind === "none";
   const icon = dailyIcon(reading.kind);
   if (size === "line") return wordless ? null : <DailyLine reading={reading} />;
-  const open = openLine(plan, report);
+  const open = openLine(tally, report);
   const score = reading.scoreLine === null ? null : reading.moveLine === null ? reading.scoreLine : `${reading.scoreLine} ${reading.moveLine}`;
   const weekRows = barRows(doc.week, doc.todayKey);
   return (

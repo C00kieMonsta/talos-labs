@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { GUIDED_BANNED_WORDS, MACOS_CATALOG, PROBE_IDS, PRODUCT_LABELS, SECTION_KEYS } from "@talos/core";
 import * as copy from "./copy";
 import { ACCEPT, ACTIVITY, CHAT, CONNECT, CONNECTING, CONNECT_FAILED, COVERAGE, DAILY, END, EXPLAIN, FIRST_RUN, FISHY, GUIDED_SECTION_LABELS, NOT_ANTIVIRUS, RECIPE, STOPPED, WATCH, WATCH_ON, WATCH_SETTINGS, chosenLine, failureCopy } from "./copy";
-import { AI_OPEN_APPLE_SETTINGS, AI_UNAVAILABLE_COPY, DECIDED_BY_APP, GRADE_LABELS, UNKNOWN_REASON_LABELS, WATCH_PROBE_LABELS } from "../app/labels";
+import { AI_OPEN_APPLE_SETTINGS, AI_UNAVAILABLE_COPY, BACK_LABELS, DECIDED_BY_APP, GRADE_LABELS, UNKNOWN_REASON_LABELS, WATCH_PROBE_LABELS } from "../app/labels";
 import { guidedFor } from "./plan";
 import { PROVIDERS } from "../settings";
 import { remoteOf, waitingKey } from "../chat/providers";
@@ -521,7 +521,7 @@ describe("chat lines copy", () => {
     expect(CHAT.lines.ready).toEqual(["Hello. Tap Check my Mac and I'll look at your settings.", "You can ask me things here at any time."]);
     expect(CHAT.lines.diagnosing).toEqual(["I'm reading your Mac now. It takes about a minute.", "Ask me things while I work."]);
     expect(CHAT.lines.result).toBe("I found {n} things. One is urgent: {headline}.");
-    expect(CHAT.lines.tick).toBe("Tick what you want done in the list, then tap Fix these for me.");
+    expect(CHAT.lines.tick).toBe("Tick what you want done in the list, then tap {button}.");
     expect(CHAT.lines.working).toBe("On it. I'll say when each one is done.");
     expect(CHAT.lines.done).toBe("{n} fixed. The rest need a tap from you, one at a time, in your check-up.");
     expect(CHAT.lines.ticked).toBe("All ticked. Tap Fix these for me when you're ready.");
@@ -778,7 +778,7 @@ describe("check-up copy", () => {
     expect(CHECKUP.toFix).toBe("{n} to fix");
     expect(CHECKUP.walkMeta).toBe("{i} of {n} · {note}");
     expect(CHECKUP.since).toEqual({ lead: "Since last time:", fixed: "{n} fixed", fixedOne: "1 fixed", appeared: "{n} new", appearedOne: "1 new" });
-    expect(CHECKUP.bar).toEqual({ title: "{n} things to fix · {grade}", ticked: "{n} ticked", urgent: "{n} urgent", show: "Show the list" });
+    expect(CHECKUP.bar).toEqual({ title: "{n} things to fix · {grade}", titleOne: "1 thing to fix · {grade}", titleNone: "Nothing to fix · {grade}", ticked: "{n} ticked", urgent: "{n} urgent", show: "Show the list" });
     expect(RESULT.title).toBe("{n} things to fix. Your Mac: {grade}.");
     expect(RESULT.titleOne).toBe("1 thing to fix. Your Mac: {grade}.");
     expect(RESULT.titleUnscored).toBe("{n} things to fix.");
@@ -797,5 +797,48 @@ describe("check-up copy", () => {
     expect(BATCH.walkTitleOne).toBe("One needs you.");
     // No key may start with "primary": the fishy count above walks that prefix.
     for (const key of [...Object.keys(CHECKUP), ...Object.keys(RESULT), ...Object.keys(BATCH)]) expect(key.startsWith("primary"), key).toBe(false);
+  });
+});
+
+/* The counts and navigation pass (the owner's report of 2026-10-19): every new string, filled the way it is drawn. */
+describe("counts and navigation copy", () => {
+  const { CHECKUP, RESULT, FIX, PERMISSION, SHOW, BATCH } = copy;
+  const NEVER = /\b(safe|secure|protected|clean|fine)\b/i;
+  const filled = [
+    RESULT.closingLater.replace("{n}", "3"),
+    RESULT.closingLaterOne,
+    RESULT.setAside.replace("{n}", "3"),
+    RESULT.setAsideOne,
+    RESULT.heldBy.replace("{grade}", GRADE_LABELS.at_risk).replace("{headline}", "your disk is not locked"),
+    CHAT.lines.tick.replace("{button}", BATCH.button),
+    CHAT.lines.tick.replace("{button}", SHOW.button),
+  ];
+  const labels = [CHECKUP.bar.titleOne.replace("{grade}", "Fair"), CHECKUP.bar.titleNone.replace("{grade}", "Fair"), END.fullCheckUp, FIX.seeIfItWorked, PERMISSION.button, ACTIVITY.links.settings, BACK_LABELS.overview, BACK_LABELS.finding];
+
+  it("pins the strings", () => {
+    expect(RESULT.closingLater).toBe("All done for now. {n} put off for later.");
+    expect(RESULT.closingLaterOne).toBe("All done for now. 1 put off for later.");
+    expect(RESULT.setAside).toBe("{n} more not on this list still count in the grade.");
+    expect(RESULT.setAsideOne).toBe("1 more not on this list still counts in the grade.");
+    expect(RESULT.heldBy).toBe("It can't go past {grade} while {headline}.");
+    expect(END.fullCheckUp).toBe("Full check-up");
+    expect(END.details).toBe("Details");
+    expect(FIX.seeIfItWorked).toBe("See if it worked");
+    expect(FIX.checkAgain).toBe("Check again");
+    expect(PERMISSION.button).toBe("Open Full Disk Access");
+    expect(ACTIVITY.links.settings).toBe("Talos Labs settings");
+    expect(BACK_LABELS.overview).toBe("Full check-up");
+    expect(BACK_LABELS.finding).toBe("The issue");
+  });
+
+  it("every one passes the banned list and the never-words, with no em-dash and no exclamation mark; the sentences read under 1.6", () => {
+    for (const text of [...filled, ...labels]) {
+      expect(text, text).not.toMatch(BANNED_PATTERN);
+      expect(text, text).not.toMatch(NEVER);
+      expect(text, text).not.toContain("\u2014");
+      expect(text, text).not.toContain("!");
+    }
+    for (const text of filled) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
+    for (const text of [FIX.seeIfItWorked, PERMISSION.button, ACTIVITY.links.settings, END.fullCheckUp]) expect(text.length, text).toBeLessThanOrEqual(28);
   });
 });

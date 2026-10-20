@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import type { AiAvailability, Checkup, CheckupInput, CollectOptions, CollectSectionOptions, ExplainOptions, ExplainerPort, ExplainerResult, Explanation, ScanReport, SystemState } from "@talos/core";
+import type { AiAvailability, Checkup, CheckupInput, CollectOptions, CollectSectionOptions, ExplainOptions, ExplainerPort, ExplainerResult, Explanation, Prioritisation, ScanReport, SystemState } from "@talos/core";
 import { DEV_MACHINE, HARDENED, MACOS_CATALOG, SECTION_KEYS, evaluate } from "@talos/core";
 import { RECHECK_TIMEOUT_NOTICE, SCAN_BUDGET_MS, SCAN_CANCELLED_NOTICE, classifyScanError, useScan } from "./useScan";
 import type { ScanDeps } from "./useScan";
@@ -868,5 +868,165 @@ describe("useScan: the Explain queue", () => {
       await Promise.resolve();
     });
     expect(queuedOf(hook)).toEqual([...ids]);
+  });
+});
+
+/* C3 (2026-10-19): person requests take turns in the webview on every provider but Claude's plan, which queues in Rust. */
+describe("useScan: person requests take turns", () => {
+  const CHECKUP: Checkup = { summary: "Your Mac goes out with you.", stepLines: [] };
+  const PLAN_KEY = "0.1.0|individual|low|false|true|80||first";
+  /** A request that holds until the test releases it, recording when it started. */
+  function heldRun(started: string[], name: string) {
+    let release: () => void = () => undefined;
+    const run = () =>
+      new Promise<string>((resolve) => {
+        started.push(name);
+        release = () => resolve(name);
+      });
+    return { run, release: () => release() };
+  }
+  async function landed(provider: "chatgpt" | "claude_plan", port: Partial<ExplainerPort> = {}) {
+    const checkup = vi.fn(async () => ({ ok: true as const, value: CHECKUP }));
+    const explainer: ExplainerPort = { ...noExplainer, id: provider, availability: async () => "available", checkup, ...port };
+    const d: ScanDeps = { ...deps(), createExplainer: async () => explainer, ...fakeBriefDeps({ ai: { availability: "available", probe: vi.fn(async () => "available" as const), report: vi.fn() }, provider: () => provider }) };
+    const hook = renderHook(() => useScan(d));
+    await act(async () => {
+      await hook.result.current.start();
+      await hook.result.current.present();
+    });
+    const input: CheckupInput = { moment: "plan", context: d.toContext(fakeEngine(DEV_MACHINE)), stepRuleIds: [], fixedRuleIds: [], nextRuleId: null, previous: null };
+    return { hook, checkup, input };
+  }
+
+  it("with ChatGPT a second request starts only after the first settles", async () => {
+    const { hook } = await landed("chatgpt");
+    const started: string[] = [];
+    const first = heldRun(started, "first");
+    const second = heldRun(started, "second");
+    let firstDone: Promise<string> = Promise.resolve("");
+    let secondDone: Promise<string> = Promise.resolve("");
+    await act(async () => {
+      firstDone = hook.result.current.withPersonRequest(first.run);
+      secondDone = hook.result.current.withPersonRequest(second.run);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(started).toEqual(["first"]));
+    await act(async () => {
+      first.release();
+      await firstDone;
+    });
+    await waitFor(() => expect(started).toEqual(["first", "second"]));
+    await act(async () => {
+      second.release();
+      await secondDone;
+    });
+  });
+
+  it("with Claude's plan both requests start at once", async () => {
+    const { hook } = await landed("claude_plan");
+    const started: string[] = [];
+    const first = heldRun(started, "first");
+    const second = heldRun(started, "second");
+    await act(async () => {
+      void hook.result.current.withPersonRequest(first.run);
+      void hook.result.current.withPersonRequest(second.run);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(started).toEqual(["first", "second"]));
+    await act(async () => {
+      first.release();
+      second.release();
+      await Promise.resolve();
+    });
+  });
+
+  it("a brief is refused while a request waits its turn, and allowed once the queue is empty", async () => {
+    const { hook, checkup, input } = await landed("chatgpt");
+    const started: string[] = [];
+    const first = heldRun(started, "first");
+    const second = heldRun(started, "second");
+    let firstDone: Promise<string> = Promise.resolve("");
+    let secondDone: Promise<string> = Promise.resolve("");
+    await act(async () => {
+      firstDone = hook.result.current.withPersonRequest(first.run);
+      secondDone = hook.result.current.withPersonRequest(second.run);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(started).toEqual(["first"]));
+    await act(async () => {
+      first.release();
+      await firstDone;
+    });
+    await waitFor(() => expect(started).toEqual(["first", "second"]));
+    await act(async () => hook.result.current.brief("plan", input, PLAN_KEY));
+    expect(checkup).not.toHaveBeenCalled();
+    await act(async () => {
+      second.release();
+      await secondDone;
+    });
+    await act(async () => hook.result.current.brief("plan", input, PLAN_KEY));
+    expect(checkup).toHaveBeenCalledTimes(1);
+  });
+
+  it("an explanation stopped while it waits makes no port call", async () => {
+    const explain = vi.fn(async () => ({ ok: true as const, value: { ruleId: "TL-MAC-001" as const, whyItMattersForYou: "why", whatCouldHappen: "what", urgency: "today" as const } }));
+    const { hook } = await landed("chatgpt", { explain });
+    const started: string[] = [];
+    const turn = heldRun(started, "chat");
+    let turnDone: Promise<string> = Promise.resolve("");
+    let explainDone: Promise<void> = Promise.resolve();
+    await act(async () => {
+      turnDone = hook.result.current.withPersonRequest(turn.run);
+      explainDone = hook.result.current.explain("TL-MAC-001");
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(started).toEqual(["chat"]));
+    await act(async () => {
+      hook.result.current.stopExplain();
+      turn.release();
+      await turnDone;
+      await explainDone;
+    });
+    expect(explain).not.toHaveBeenCalled();
+    expect(hook.result.current.scan.kind === "ready" && hook.result.current.scan.explain.kind).not.toBe("running");
+  });
+});
+
+/* AI presence moment 5: a recheck keeps the model's suggested order for the rules it did not touch. */
+describe("useScan: the suggested order across a recheck", () => {
+  it("an untouched rule keeps its rank and reason; the rechecked one goes after them", async () => {
+    const priority = {
+      order: ["TL-MAC-002", "TL-MAC-001", "TL-MAC-010"] as Prioritisation["order"],
+      reasons: [
+        { ruleId: "TL-MAC-002" as const, reason: "The firewall first." },
+        { ruleId: "TL-MAC-001" as const, reason: "Then the disk." },
+      ],
+      startWith: ["TL-MAC-002", "TL-MAC-001"] as Prioritisation["startWith"],
+    };
+    const d: ScanDeps = {
+      ...deps({ systemState: fakeSystemState(DEV_MACHINE, {}, DEV_MACHINE) }),
+      engine: (state) => evaluate(state, MACOS_CATALOG, { now: "2026-10-15T10:00:00.000Z", os: "macos" }),
+      createExplainer: async () => ({ ...noExplainer, prioritise: vi.fn(async () => ({ ok: true as const, value: priority })) }),
+    };
+    const { result } = renderHook(() => useScan(d));
+    await act(async () => {
+      await result.current.start();
+      await result.current.present();
+    });
+    await act(async () => {
+      await result.current.prioritise();
+    });
+    const failing = result.current.scan.kind === "ready" ? result.current.scan.report.findings.map((f) => f.ruleId) : [];
+    expect(failing).toEqual(expect.arrayContaining(["TL-MAC-001", "TL-MAC-002", "TL-MAC-010"]));
+    // TL-MAC-002 reads the firewall; TL-MAC-001 and TL-MAC-010 do not.
+    await act(async () => {
+      await result.current.recheck(["firewall"]);
+    });
+    const explain = result.current.scan.kind === "ready" ? result.current.scan.explain : null;
+    expect(explain?.kind).toBe("ready");
+    if (explain?.kind !== "ready") return;
+    expect(explain.order?.slice(0, 2)).toEqual(["TL-MAC-001", "TL-MAC-010"]);
+    expect(explain.order).toContain("TL-MAC-002");
+    expect(explain.priority).toEqual({ order: ["TL-MAC-001", "TL-MAC-010"], reasons: [{ ruleId: "TL-MAC-001", reason: "Then the disk." }], startWith: ["TL-MAC-001"] });
   });
 });

@@ -156,6 +156,8 @@ export interface CardFacts {
   readonly noticedTime: string | null;
   /** A details card whose rule passes now: the why gives way to the done line. */
   readonly passing?: boolean;
+  /** The fishy flow ran after the act card's change was noticed: the card stops offering "See what to do". */
+  readonly fishyClosed?: boolean;
 }
 
 export interface CardContent {
@@ -261,7 +263,7 @@ export function cardContent(seed: CardSeed, facts: CardFacts): CardContent {
         headline,
         body: facts.noticedTime === null ? CHAT.noticedNoTime : FISHY.noticed.body.replace("{time}", facts.noticedTime),
         meta: WATCH.sourceAct,
-        primary: FISHY.noticed.primary,
+        primary: facts.fishyClosed === true ? null : FISHY.noticed.primary,
         link: FISHY.noticed.link,
         urgent: true,
       };
@@ -281,7 +283,7 @@ export function cardContent(seed: CardSeed, facts: CardFacts): CardContent {
       // CHECKUP region: the panel draws the rows itself (checkup/rows.ts); this is the log's fallback, never drawn there.
       const ticked = seed.recipe?.ticked ?? [];
       const later = seed.recipe?.tickedLater ?? [];
-      return { ...EMPTY, headline, primary: ticked.length > 0 ? BATCH.button : later.length > 0 ? SHOW.button : null, link: END.details };
+      return { ...EMPTY, headline, primary: ticked.length > 0 ? BATCH.button : later.length > 0 ? SHOW.button : null, link: END.fullCheckUp };
     }
   }
 }

@@ -38,9 +38,8 @@ Signing:
 | Variable | Meaning |
 |---|---|
 | `APPLE_SIGNING_IDENTITY` | The identity name, for example `Developer ID Application: Your Name (TEAMID)`. Read by the CLI; it wins over `bundle.macOS.signingIdentity`. `-` signs ad-hoc with the hardened runtime and the entitlements. |
-| `APPLE_CERTIFICATE` | Base64 of the `.p12`. CI only. Tauri imports it into a temporary keychain and infers the identity from it. When `APPLE_SIGNING_IDENTITY` is also set, the certificate's name must contain it or the build stops. |
+| `APPLE_CERTIFICATE` | Base64 of the `.p12`. CI only. Tauri imports it into a temporary keychain with a password it generates (the 2.12.3 CLI reads no `KEYCHAIN_PASSWORD`) and infers the identity from it. When `APPLE_SIGNING_IDENTITY` is also set, the certificate's name must contain it or the build stops. |
 | `APPLE_CERTIFICATE_PASSWORD` | Password of the `.p12`. Read only together with `APPLE_CERTIFICATE`. |
-| `KEYCHAIN_PASSWORD` | Password for the temporary keychain Tauri creates on CI. |
 | `APPLE_PROVIDER_SHORT_NAME` | Only when the Apple ID belongs to more than one team. Wins over `bundle.macOS.providerShortName`. |
 
 Notarisation, with either an Apple ID or an App Store Connect API key. The Apple ID set is tried first:
@@ -126,7 +125,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin
 Release checklist, from the repository root on the build Mac:
 
 1. Open the admin panel's Licences > Revoked page, press "Copy revoked.ts" and paste it over `apps/desktop/src/license/revoked.ts`, so refunded and leaked keys stop validating in this release (docs/LICENSING.md, "Revocation").
-2. Set the version once, in `apps/desktop/package.json`, and the same value in `apps/desktop/src-tauri/Cargo.toml`. `tauri.conf.json` reads the first.
+2. Set the version in `apps/desktop/package.json` (the one version source), the root `package.json` and `apps/desktop/src-tauri/Cargo.toml`. `tauri.conf.json` reads the first. Run `cargo check` (with `CARGO_TARGET_DIR=target-check`) so `Cargo.lock` picks up the new version, then `node scripts/check-versions.mjs`. docs/RELEASE.md step 2 has the full step.
 3. Install both Rust targets: `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
 4. Export the identity and one set of notarisation credentials. With an Apple ID:
 
@@ -146,7 +145,7 @@ Release checklist, from the repository root on the build Mac:
    export APPLE_API_KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_ABCDE12345.p8"
    ```
 
-   On CI, `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD` and `KEYCHAIN_PASSWORD` replace the keychain identity.
+   On CI, `APPLE_CERTIFICATE` and `APPLE_CERTIFICATE_PASSWORD` replace the keychain identity.
 
 5. Build:
 
@@ -165,7 +164,7 @@ What Tauri does, in order:
 3. Assembles `Talos Labs.app` under `apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/`, with the helper at `Contents/MacOS/talos-ai`.
 4. Signs the helper, then the app, with `codesign --force -s <identity> --options runtime --entitlements Entitlements.plist`. Tauri 2.10.3 passes no `--timestamp` and relies on codesign's default; if notarisation rejects a signature for a missing secure timestamp, that is the cause.
 5. Zips the app with `ditto`, submits it with `xcrun notarytool submit --wait` using the Apple ID or API key variables, and staples the ticket onto the app with `xcrun stapler staple`.
-6. Builds `bundle/dmg/Talos Labs_<version>_universal.dmg` from the stapled app and signs the DMG with the same identity. The bundle script lays the window out by driving Finder through AppleScript, so the first DMG build asks to let the terminal control Finder; allow it.
+6. Builds `bundle/dmg/Talos Labs_<version>_universal.dmg` from the stapled app and signs the DMG with the same identity. The bundle script lays the window out by driving Finder through AppleScript, so the first DMG build asks to let the terminal control Finder; allow it. When `CI` is set the bundler skips that step unless `TAURI_BUNDLER_DMG_IGNORE_CI=true`; `release.yml` sets it. If a hosted runner refuses Automation (error -1743 in the log), the DMG ships with the plain layout: either accept that or build the DMG on the owner's Mac.
 7. Does not notarise or staple the DMG. Do it by hand, with the same credentials:
 
    ```sh
@@ -226,7 +225,6 @@ Repository secrets (Settings > Secrets and variables > Actions):
 |---|---|---|
 | `APPLE_CERTIFICATE` | `APPLE_CERTIFICATE` | always: base64 of the Developer ID Application `.p12` |
 | `APPLE_CERTIFICATE_PASSWORD` | `APPLE_CERTIFICATE_PASSWORD` | always |
-| `KEYCHAIN_PASSWORD` | `KEYCHAIN_PASSWORD` | always: any random string for the temporary keychain |
 | `APPLE_SIGNING_IDENTITY` | `APPLE_SIGNING_IDENTITY` | always: `Developer ID Application: Name (TEAMID)` |
 | `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | the same names | the Apple ID route |
 | `APPLE_API_ISSUER`, `APPLE_API_KEY` | the same names | the API key route |

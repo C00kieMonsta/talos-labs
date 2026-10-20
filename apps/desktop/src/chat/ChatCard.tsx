@@ -9,11 +9,14 @@ import { watchActive } from "../app/gate";
 import { GuidedModelBlock } from "../components/GuidedModelBlock";
 import { Icon } from "../components/Icon";
 import { PassphraseForm } from "../components/PassphraseSheet";
+import { RecipeJson } from "../checkup/RecipeJson";
 import { ExplainPanel } from "../guided/ExplainPanel";
 import { GuidedList } from "../guided/GuidedList";
+import { useFishyController } from "../guided/fishy/controller";
 import { CHAT, FIX, RECIPE, SHOW, failureCopy } from "../guided/copy";
 import { findingFor, guidedFor, paneFor } from "../guided/plan";
 import { rulePasses } from "../scan/machine";
+import { useWatchController } from "../watch/watch-controller";
 import { stepLineFor, useBrief } from "../scan/useBrief";
 import { ChatActivity } from "./ChatActivity";
 import { ChatWriteUp } from "./ChatWriteUp";
@@ -64,6 +67,7 @@ export function listedInPanel(message: Pick<Card, "state" | "live" | "step" | "c
 /** A paper card from the catalogue: one primary at most, one link at most, the Explain disclosure where the step has one. */
 export function ChatCard({ message, handlers, extraRows, headlineRef, panelRows = [] }: ChatCardProps) {
   const { settings, scan, gate } = useApp();
+  const watchMemory = useWatchController().memory;
   const { card, step, state } = message;
   const report = scan.scan.kind === "ready" || scan.scan.kind === "rechecking" ? scan.scan.report : null;
   const finding = report !== null && card.ruleId !== null ? findingFor(report, card.ruleId) : null;
@@ -74,7 +78,11 @@ export function ChatCard({ message, handlers, extraRows, headlineRef, panelRows 
   const noticedTime = message.noticedAt === null ? null : formatTime(message.noticedAt);
   // A details card for a rule that passes now never says a problem exists.
   const passing = card.kind === "details" && card.ruleId !== null && report !== null && rulePasses(report, card.ruleId);
-  const content = cardContent({ card, step, item: message.item, noticedAt: message.noticedAt, ...(message.recipe === null ? {} : { recipe: message.recipe }), ...(message.rating === undefined ? {} : { rating: message.rating }) }, { needsPassword, noticedTime, passing });
+  // The flow was finished for this card's signal, or ran after this change was noticed: the act card offers it no more.
+  const fishy = useFishyController();
+  const fishyRanAt = watchMemory.fishyRanAt;
+  const fishyClosed = (message.item !== null && fishy.resolved.has(message.item.signalId)) || (fishyRanAt !== null && message.noticedAt !== null && Date.parse(fishyRanAt) >= Date.parse(message.noticedAt));
+  const content = cardContent({ card, step, item: message.item, noticedAt: message.noticedAt, ...(message.recipe === null ? {} : { recipe: message.recipe }), ...(message.rating === undefined ? {} : { rating: message.rating }) }, { needsPassword, noticedTime, passing, fishyClosed });
   const fixing = scan.scan.kind === "ready" ? scan.scan.fixing : null;
   const runs = card.kind === "fix" || card.kind === "batch";
   const working = state === "working";
@@ -154,7 +162,7 @@ export function ChatCard({ message, handlers, extraRows, headlineRef, panelRows 
       )}
       {working && card.kind === "show" && message.result !== null && (
         <button type="button" className="guided-link" onClick={() => handlers.checkAgain(message.id)}>
-          {FIX.checkAgain}
+          {FIX.seeIfItWorked}
         </button>
       )}
       {(state === "resolved" || state === "stale") && message.result !== null && (
@@ -191,6 +199,7 @@ export function ChatCard({ message, handlers, extraRows, headlineRef, panelRows 
         </div>
       )}
       {state === "idle" && content.foot !== null && <p className="chat-card-meta chat-recipe-rest">{content.foot}</p>}
+      {message.recipe !== null && settings.developer.enabled && <RecipeJson document={message.recipe.document} />}
       {stepLine !== null && planBrief.kind === "ready" && <GuidedModelBlock className="chat-step-line" text={stepLine.line} provider={planBrief.provider} />}
       {wantsExplain && (state === "idle" || state === "working") && content.explainRuleId !== null && <ExplainPanel ruleId={content.explainRuleId} others={explainOthers} announce={false} onState={onExplainState} authored={card.kind === "batch"} />}
     </div>

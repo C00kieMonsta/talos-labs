@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import type { Category, RuleId, Severity } from "@talos/core";
+import type { FishyStart } from "../guided/fishy/controller";
 
 export type SeverityFilter = Severity | "all";
 export type CategoryFilter = Category | "all";
@@ -15,7 +16,7 @@ export type Route =
   /** The AI connect screen in the guided shell. returnTo records where it was opened from (chat included); leaving is router.back(). */
   | { name: "connect"; returnTo: Route }
   /** The "something seems fishy" flow in the guided shell. start picks the gate or the noticed screen; leaving is router.back(). */
-  | { name: "fishy"; returnTo: Route; start?: "gate" | "noticed" }
+  | { name: "fishy"; returnTo: Route; start?: FishyStart }
   /** "What I watch" in the guided shell (DESIGN-THREATS-V2 section 4). returnTo records where it was opened from; leaving is router.back(). */
   | { name: "coverage"; returnTo: Route }
   /** "Your week" in the guided shell (DESIGN-DAILY section 3). returnTo records where it was opened from; leaving is router.back(). */

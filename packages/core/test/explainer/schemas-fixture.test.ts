@@ -28,12 +28,12 @@ describe("packages/core/fixtures/explainer-schemas.json", () => {
     expect(Object.keys(JSON.parse(text) as object)).toEqual(["explain", "prioritise", "ask", "watch", "chat", "checkup"]);
   });
 
-  it("the checkup schema is the contract: two required keys, a 600-character summary, ten 160-character lines at most; strict mode drops the caps only", () => {
+  it("the checkup schema is the contract: two required keys, a 300-character summary, ten 160-character lines at most; strict mode drops the caps only", () => {
     const props = CHECKUP_JSON_SCHEMA["properties"] as Record<string, Record<string, unknown>>;
     expect(CHECKUP_JSON_SCHEMA["required"]).toEqual(["summary", "stepLines"]);
     expect(CHECKUP_JSON_SCHEMA["additionalProperties"]).toBe(false);
     expect(Object.keys(props)).toEqual(["summary", "stepLines"]);
-    expect(props["summary"]).toEqual({ type: "string", maxLength: 600 });
+    expect(props["summary"]).toEqual({ type: "string", maxLength: 300 });
     expect(props["stepLines"]?.["maxItems"]).toBe(10);
     const line = props["stepLines"]?.["items"] as { required: string[]; additionalProperties: boolean; properties: Record<string, unknown> };
     expect(line.required).toEqual(["ruleId", "line"]);

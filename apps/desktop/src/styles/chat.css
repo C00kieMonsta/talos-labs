@@ -89,15 +89,9 @@
   min-height: 0;
   margin: 0;
   padding: 4px 0;
-  color: var(--accent);
   font: var(--text-guided-meta);
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
-.guided-chat .guided-link:hover:not(:disabled) {
-  color: var(--accent-hover);
-}
 
 /* The day divider. */
 .chat-day {
@@ -827,7 +821,7 @@
 }
 
 .chat-app[data-label="round"] .guided-model-line {
-  flex: 0 0 100%;
+  flex: 0 0 calc(100% - 32px);
   margin: 4px 0 6px 32px;
   padding-left: 12px;
   border-left: 2px solid var(--border);

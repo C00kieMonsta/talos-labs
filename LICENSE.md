@@ -10,13 +10,13 @@ This licence is between you and [SELLER LEGAL NAME], [ADDRESS], [CONTACT EMAIL] 
 
 ## 1. A licence, not a sale
 
-We licence the app to you. We do not sell it. We and our licensors keep every right in the app that this licence does not give you.
+We license the app to you. We do not sell it. We and our licensors keep every right in the app that this licence does not give you.
 
 ## 2. What you may do
 
 Without a licence key, you may use the free version of the app: the full check-up and three fixes, as the app describes them at the time.
 
-With a licence key bought from us, you may also use the paid features: every fix, Check again and the menu bar watch.
+With a licence key bought through the Talos Labs shop (sold by Creem, our merchant of record), you may also use the paid features: every fix, Check again and the menu bar watch.
 
 [OWNER DECISION: seats and devices. Today a key bought in the shop carries one seat unless the buyer orders more (the shop issues `seats` = the quantity ordered, 1 by default), and the app does not count seats or devices. Write here who may use one key and on how many Macs.]
 

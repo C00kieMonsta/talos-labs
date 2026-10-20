@@ -14,12 +14,19 @@ export interface HomeBarProps {
   onShowList(): void;
 }
 
+/** The bar's title: the band's count (the locked rows included) and the grade. */
+function barTitle(count: number, grade: string): string {
+  if (count === 0) return CHECKUP.bar.titleNone.replace("{grade}", grade);
+  if (count === 1) return CHECKUP.bar.titleOne.replace("{grade}", grade);
+  return CHECKUP.bar.title.replace("{n}", String(count)).replace("{grade}", grade);
+}
+
 /** The bar's lines from the panel's view: the result's count and grade with the ticked and urgent counts, else the band's title alone. */
 export function barText(view: PanelView): { title: string; ticked: number | null; urgent: number } {
   if (view.kind !== "result") return { title: view.band.title, ticked: null, urgent: 0 };
   const rows = view.rows.filter((r) => !r.locked);
   const right = view.band.right;
-  const title = right !== null && right.kind === "ring" ? CHECKUP.bar.title.replace("{n}", String(rows.length)).replace("{grade}", GRADE_LABELS[right.grade]) : view.band.title;
+  const title = right !== null && right.kind === "ring" ? barTitle(view.count, GRADE_LABELS[right.grade]) : view.band.title;
   return { title, ticked: rows.filter((r) => r.ticked).length, urgent: rows.filter((r) => r.severity === "critical").length };
 }
 

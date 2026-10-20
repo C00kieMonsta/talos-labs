@@ -27,6 +27,7 @@ export const INERT_CHAT_BRIDGE: ChatBridge = {
   nextUndone: () => null,
   atEnd: () => true,
   endPlan: () => null,
+  memory: () => EMPTY_GUIDED_MEMORY,
   run: () => undefined,
   checkAgain: async () => null,
   settle: () => null,

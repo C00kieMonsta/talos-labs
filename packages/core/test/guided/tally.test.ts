@@ -8,7 +8,7 @@ import { FRESH_INSTALL } from "../../src/fixtures/fresh-install";
 import { HARDENED } from "../../src/fixtures/hardened";
 import { EMPTY_GUIDED_MEMORY, type GuidedMemory } from "../../src/guided/memory";
 import { buildGuidedPlan } from "../../src/guided/plan";
-import { setAsideCount, tallyOf } from "../../src/guided/tally";
+import { bySeverity, setAsideCount, tallyOf } from "../../src/guided/tally";
 import { freeFixRuleIds } from "../../src/license/entitled";
 import type { ExplainerProfile } from "../../src/ports/explainer-port";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
@@ -118,23 +118,23 @@ describe("tallyOf: memory, locks and order", () => {
     expect(tally.toFix.length + setAsideCount(tally)).toBe(report.score.counts.fail);
   });
 
-  it("puts the locked rules last, after the step rules in plan order, when unlicensed", () => {
+  it("puts the locked rules last, after the step rules, each part most severe first, when unlicensed", () => {
     for (const name of ["dev-machine", "fresh-install"]) {
       const report = reportOf(name);
       const plan = buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed: false }, LOW, EMPTY_GUIDED_MEMORY, NOW);
       expect(plan.locked.length).toBeGreaterThan(0);
       const tally = tallyOf(plan, report);
-      expect(tally.toFix).toEqual([...stepRuleIds(plan), ...plan.locked]);
-      expect(tally.toFix.slice(-plan.locked.length)).toEqual(plan.locked);
+      expect(tally.toFix).toEqual([...bySeverity(stepRuleIds(plan)), ...bySeverity(plan.locked)]);
+      expect(tally.toFix.slice(-plan.locked.length)).toEqual(bySeverity(plan.locked));
     }
   });
 
-  it("follows the step order then the locked rules for every fixture, licence and profile", () => {
+  it("orders the step rules then the locked rules most severe first for every fixture, licence and profile", () => {
     for (const [, report] of REPORTS) {
       for (const licensed of [true, false]) {
         for (const profile of [LOW, HIGH]) {
           const plan = buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed }, profile, memoryWith(report), NOW);
-          expect(tallyOf(plan, report).toFix).toEqual([...stepRuleIds(plan), ...plan.locked]);
+          expect(tallyOf(plan, report).toFix).toEqual([...bySeverity(stepRuleIds(plan)), ...bySeverity(plan.locked)]);
         }
       }
     }
@@ -158,7 +158,7 @@ describe("tallyOf: memory, locks and order", () => {
     expect(licensed.locked).toEqual([]);
     const tally = tallyOf(licensed, report);
     expect([...tally.toFix].sort()).toEqual([...tallyOf(landing, report).toFix].sort());
-    expect(tally.toFix).toEqual(stepRuleIds(licensed));
+    expect(tally.toFix).toEqual(bySeverity(stepRuleIds(licensed)));
   });
 
   it("keeps the frozen free fixes when a free rule passes on a recheck, and promotes no fourth rule", () => {
@@ -178,5 +178,14 @@ describe("tallyOf: memory, locks and order", () => {
     // The steps only shrink: no rule outside the landing steps joins them.
     for (const id of stepRuleIds(plan2)) expect(stepRuleIds(plan1)).toContain(id);
     expect(plan2.locked).toEqual(plan1.locked);
+  });
+});
+
+describe("tallyOf: one order with the home panel", () => {
+  it("puts a critical item first even when the plan runs the batch first (the dev machine's disk)", () => {
+    const report = reportOf("dev-machine");
+    const plan = buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed: true }, LOW, EMPTY_GUIDED_MEMORY, NOW);
+    const [first] = tallyOf(plan, report).toFix;
+    expect(MACOS_CATALOG.rules.find((r) => r.id === first)?.severity).toBe("critical");
   });
 });

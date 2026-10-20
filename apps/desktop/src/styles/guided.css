@@ -268,16 +268,18 @@
   padding: 8px 0;
   border: 0;
   background: none;
-  color: var(--fg-secondary);
+  /* A link reads as one everywhere: the accent and a permanent underline. */
+  color: var(--accent);
   font: var(--text-guided-meta);
   font-weight: 400;
   text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
   cursor: pointer;
 }
 
 .guided-link:hover:not(:disabled) {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  color: var(--accent-hover);
 }
 
 .guided-link:disabled {
@@ -428,6 +430,10 @@
 /* The authored why above the model's text while it is written (busy slots and "later", 2026-10-18). */
 .guided-explain-why {
   margin: 0 0 var(--space-2);
+}
+
+.guided-explain-what {
+  margin-top: var(--space-2);
 }
 
 .guided-explain-others .link-button {

@@ -394,3 +394,29 @@ describe("ExplainPanel: the authored why first, the queue, and the chat's turn",
     expect(value.scan.explain).toHaveBeenCalledWith(RULE);
   });
 });
+
+/* AI presence moment 6: what could happen, one short paragraph under the why. */
+describe("ExplainPanel: what could happen", () => {
+  const paragraphs = () => Array.from(document.querySelectorAll(".guided-explain-body .model-text")).map((node) => ({ what: node.classList.contains("guided-explain-what"), text: node.textContent ?? "" }));
+
+  it("a ready explanation draws the why, then what could happen", () => {
+    renderPanel({ explain: { kind: "ready", byRule: { [RULE]: EXPLANATION }, order: null, priority: null } });
+    expect(paragraphs()).toEqual([
+      { what: false, text: EXPLANATION.whyItMattersForYou },
+      { what: true, text: EXPLANATION.whatCouldHappen },
+    ]);
+  });
+
+  it("a partial draws the why only, with one caret", () => {
+    renderPanel({ explain: { kind: "running", target: RULE, partial: { whyItMattersForYou: "Anyone on", whatCouldHappen: "They could" }, from: { byRule: {}, order: null, priority: null } } });
+    open();
+    expect(paragraphs()).toEqual([{ what: false, text: "Anyone on" }]);
+    expect(document.querySelectorAll(".guided-explain-body .caret")).toHaveLength(1);
+  });
+
+  it("an empty what could happen draws nothing under the why", () => {
+    renderPanel({ explain: { kind: "ready", byRule: { [RULE]: { ...EXPLANATION, whatCouldHappen: "  " } }, order: null, priority: null } });
+    expect(paragraphs()).toEqual([{ what: false, text: EXPLANATION.whyItMattersForYou }]);
+    expect(document.querySelector(".guided-explain-what")).toBeNull();
+  });
+});

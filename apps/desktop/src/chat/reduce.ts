@@ -8,6 +8,7 @@ import { cardHeadline, lowerFirst, seedForStep, severityOf, things, watchCard } 
 import { remoteOf, waitingKey } from "./providers";
 import type { AppAnswer, CardSeed, ChatAction, ChatAppRow, ChatMessage, ChatState, RecipeCardState, RoundRefusal, WayOut } from "./state";
 import { sameChecklist, syncWalk } from "./walk";
+import { primaryLabel, resultRows } from "../checkup/rows";
 
 /** The pure reducer of docs/DESIGN-CHAT-UI.md section 4. An event that does not apply is ignored, never thrown. */
 
@@ -171,14 +172,14 @@ export function openingStep(undone: readonly GuidedStep[], reminders: readonly R
 
 /* CHAT LINES region (DESIGN-HOME-V2 section 3): the opening is two lines under the day divider; the turns before it stay above. */
 
-/** The opening's first line: the count (the locked rows included, as the band counts), and the urgent row's headline when one is critical; the tick line follows unless nothing is to fix. */
-export function openingLines(ruleIds: readonly RuleId[], count: number = ruleIds.length): string[] {
+/** The opening's first line: the count (the locked rows included, as the band counts), and the urgent row's headline when one is critical; the tick line naming the panel's primary follows when there is one. */
+export function openingLines(ruleIds: readonly RuleId[], count: number = ruleIds.length, button: string | null = null): string[] {
   const n = count;
   if (n === 0) return [CHAT.lines.resultNone];
   const critical = ruleIds.find((id) => severityFor(id) === "critical");
   const headline = critical === undefined ? null : lowerFirst(guidedFor(critical).headline);
   const first = headline === null ? (n === 1 ? CHAT.lines.resultCalmOne : CHAT.lines.resultCalm.replace("{n}", String(n))) : (n === 1 ? CHAT.lines.resultOne : CHAT.lines.result.replace("{n}", String(n))).replace("{headline}", headline);
-  return [first, CHAT.lines.tick];
+  return button === null ? [first] : [first, CHAT.lines.tick.replace("{button}", button)];
 }
 
 /** The ready or diagnosing turn: ready starts the transcript over; diagnosing after a landed result starts over too, else it groups under the ready turn. */
@@ -206,7 +207,9 @@ function opened(state: ChatState, action: Extract<ChatAction, { type: "opened" }
   const ruleIds = seed === null ? undone.flatMap(ruleIdsOf) : seed.card.ruleIds;
   // The seed's locked rows count with the band's (resultSeed empties them when licensed); the urgent headline is searched over the unlocked rows.
   const locked = seed?.recipe === undefined ? 0 : seed.recipe.document.locked.filter((id) => !ruleIds.includes(id)).length;
-  const lines = openingLines(ruleIds, ruleIds.length + locked);
+  // The tick line names the primary the panel draws for the same rows and licence.
+  const button = seed?.recipe === undefined ? null : primaryLabel(resultRows(ruleIds, seed.recipe, action.licensed ?? true));
+  const lines = openingLines(ruleIds, ruleIds.length + locked, button);
   const [id, s1] = alloc(base);
   // A due reminder is one line before the sentence, one per id (2f).
   const reminders = action.reminders ?? [];

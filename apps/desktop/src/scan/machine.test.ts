@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { Explanation, RuleId, ScanReport, SystemState } from "@talos/core";
+import type { Explanation, Prioritisation, RuleId, ScanReport, SystemState } from "@talos/core";
 import { DEV_MACHINE, HARDENED, SECTION_KEYS } from "@talos/core";
 import type { Checkup } from "@talos/core";
-import { BRIEF_CAPS, briefCallAllowed, explainFrom, heldState, initialScanState, lastReport, reduce, replaceSection, survivingExplanations, survivingStepLines } from "./machine";
+import { BRIEF_CAPS, briefCallAllowed, explainFrom, heldState, initialScanState, lastReport, reduce, replaceSection, survivingExplanations, survivingPriority, survivingStepLines } from "./machine";
 import { EMPTY_BRIEF } from "./machine";
+import { fakeBatchPlan } from "../app/testing";
 import type { BriefState, ScanState } from "./machine";
 
 function fakeReport(id: string): ScanReport {
@@ -471,5 +472,92 @@ describe("scan reducer: the Explain queue", () => {
     expect(rescanned.kind === "collecting" && rescanned.previous?.explain).toEqual({ kind: "off" });
     const landed = reduce(reduce(reduce(rescanned, { type: "collected", state: DEV_MACHINE }), { type: "evaluated", report: REPORT_B }), { type: "presented" });
     expect(landed.kind === "ready" && landed.explain).toEqual({ kind: "off" });
+  });
+});
+
+/* AI presence moment 5: the suggested order survives a recheck for the rules it did not touch. */
+describe("survivingPriority", () => {
+  type Key = (typeof SECTION_KEYS)[number];
+  const finding = (ruleId: RuleId, requires: readonly Key[], status: "fail" | "review" | "unknown" = "fail") => ({
+    ruleId,
+    title: "t",
+    headline: "h",
+    severity: "high" as const,
+    category: "network" as const,
+    cis: null,
+    requires,
+    status,
+    evidence: [],
+    unknownReason: null,
+    points: 8,
+    explanation: "x",
+    guided: { headline: "Fix this", why: "It matters.", verb: "Fix it for me", done: "Done. Fixed.", where: null },
+    fix: { summary: "x", settingsPath: null, settingsPane: null, commands: [], steps: [], verify: null, effort: "two_minutes" as const, sideEffects: "none" as const, apply: { kind: "manual" as const, watch: [], watchEvery: 0, reveal: null } },
+  });
+  const priority: Prioritisation = {
+    order: ["TL-MAC-002", "TL-MAC-001", "TL-MAC-003"],
+    reasons: [
+      { ruleId: "TL-MAC-002", reason: "Two first." },
+      { ruleId: "TL-MAC-001", reason: "One second." },
+      { ruleId: "TL-MAC-003", reason: "Three third." },
+    ],
+    startWith: ["TL-MAC-002", "TL-MAC-001"],
+  };
+  const order: RuleId[] = ["TL-MAC-002", "TL-MAC-001", "TL-MAC-003", "TL-MAC-004"];
+
+  it("keeps an untouched rule's rank and reason and drops a touched one", () => {
+    const report: ScanReport = {
+      ...REPORT_A,
+      findings: [finding("TL-MAC-001", ["diskEncryption"]), finding("TL-MAC-002", ["firewall"]), finding("TL-MAC-003", ["ssh"]), finding("TL-MAC-004", ["fileSharing"])],
+    };
+    const kept = survivingPriority(order, priority, report, ["firewall"]);
+    // 002 depends on the re-read section, so it loses its rank and goes to the end with the omitted findings.
+    expect(kept.order).toEqual(["TL-MAC-001", "TL-MAC-003", "TL-MAC-004", "TL-MAC-002"]);
+    expect(kept.priority).toEqual({
+      order: ["TL-MAC-001", "TL-MAC-003"],
+      reasons: [
+        { ruleId: "TL-MAC-001", reason: "One second." },
+        { ruleId: "TL-MAC-003", reason: "Three third." },
+      ],
+      startWith: ["TL-MAC-001"],
+    });
+  });
+
+  it("drops a fixed rule and appends a new failing rule from the touched section", () => {
+    const report: ScanReport = {
+      ...REPORT_A,
+      findings: [finding("TL-MAC-001", ["diskEncryption"]), finding("TL-MAC-003", ["ssh"]), finding("TL-MAC-009", ["firewall"]), finding("TL-MAC-010", ["firewall"], "unknown")],
+    };
+    const kept = survivingPriority(order, priority, report, ["firewall"]);
+    expect(kept.order).toEqual(["TL-MAC-001", "TL-MAC-003", "TL-MAC-009"]);
+    expect(kept.priority?.order).toEqual(["TL-MAC-001", "TL-MAC-003"]);
+    expect(kept.priority?.startWith).toEqual(["TL-MAC-001"]);
+  });
+
+  it("gives null when no model id survives, or when there was no order", () => {
+    const report: ScanReport = { ...REPORT_A, findings: [finding("TL-MAC-001", ["firewall"]), finding("TL-MAC-004", ["fileSharing"])] };
+    expect(survivingPriority(order, priority, report, ["firewall"])).toEqual({ order: null, priority: null });
+    expect(survivingPriority(null, null, report, ["firewall"])).toEqual({ order: null, priority: null });
+  });
+
+  it("recheck_done, fix_done, batch_done and watch_tick carry the kept order", () => {
+    const kept = { order: ["TL-MAC-001"] as RuleId[], priority: { order: ["TL-MAC-001"] as RuleId[], reasons: [], startWith: [] } };
+    const rechecking = reduce(ready(), { type: "recheck_started", key: "ssh" });
+    const done = reduce(rechecking, { type: "recheck_done", state: DEV_MACHINE, report: REPORT_B, byRule: {}, ...kept });
+    expect(done.kind === "ready" && done.explain).toEqual({ kind: "ready", byRule: {}, ...kept });
+    const plan = { planId: "p", ruleId: "TL-MAC-001" as RuleId, lines: [], needsPassword: false, needsPassphrase: false, recheck: [], reversible: null, previous: null, expiresAt: "" };
+    const fixing = reduce(ready(), { type: "fix_previewed", plan });
+    const fixed = reduce(fixing, { type: "fix_done", state: DEV_MACHINE, report: REPORT_B, result: "pass", byRule: {}, ...kept });
+    expect(fixed.kind === "ready" && fixed.explain).toEqual({ kind: "ready", byRule: {}, ...kept });
+    const watching = reduce(ready(), { type: "watch_started", ruleId: "TL-MAC-001", sections: ["ssh"], everyMs: 1000, startedAt: STARTED });
+    const ticked = reduce(watching, { type: "watch_tick", state: DEV_MACHINE, report: REPORT_B, at: STARTED, byRule: {}, ...kept });
+    expect(ticked.kind === "ready" && ticked.explain).toEqual({ kind: "ready", byRule: {}, ...kept });
+    const batching = reduce(ready(), { type: "batch_previewed", plan: fakeBatchPlan() });
+    const outcome = { ok: true, items: [], error: null };
+    const batched = reduce(batching, { type: "batch_done", state: DEV_MACHINE, report: REPORT_B, outcome, byRule: {}, verdicts: {}, ...kept });
+    expect(batched.kind === "ready" && batched.explain).toEqual({ kind: "ready", byRule: {}, ...kept });
+    // Without the fields the order is dropped, as before.
+    const plain = reduce(watching, { type: "watch_tick", state: DEV_MACHINE, report: REPORT_B, at: STARTED, byRule: {} });
+    expect(plain.kind === "ready" && plain.explain).toEqual({ kind: "off" });
   });
 });

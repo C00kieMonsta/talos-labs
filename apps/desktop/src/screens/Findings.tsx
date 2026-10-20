@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Category, Finding, Rule, RuleId, ScanReport, Severity } from "@talos/core";
@@ -14,7 +14,8 @@ import { hiddenBySocketTable } from "../app/network-checks";
 import { lastReport } from "../scan/machine";
 import type { ExplainState } from "../scan/machine";
 import { SuggestedOrderBody } from "./Overview";
-import { CountTitle, TALLY_COPY, expertTally, setAsideRows, toFixFindings } from "./SetAside";
+import { CountTitle, TALLY_COPY, screenTally, setAsideRows, toFixFindings } from "./SetAside";
+import { ChatLiveContext } from "../chat/ChatLive";
 
 /** The filter selects live in the toolbar when it offers a slot, else inline. */
 function ToolbarSlot({ children }: { children: ReactNode }) {
@@ -31,6 +32,7 @@ function bySeverity(a: Finding, b: Finding): number {
 
 export function Findings() {
   const { scan, router, catalog, settings, guidedMemory, gate } = useApp();
+  const chatLive = useContext(ChatLiveContext);
   const report = lastReport(scan.scan);
   // The filters live on the route, so Back from a finding restores them; local state keeps the selects responsive.
   const routed = router.route.name === "findings" ? router.route : null;
@@ -61,8 +63,8 @@ export function Findings() {
   const order = explain.kind === "ready" || explain.kind === "failed" ? explain.order : null;
   // The Overview's tally: To fix in plan order, every other failing item under Set aside with its reason, never an AI rank.
   const now = new Date().toISOString();
-  const { tally } = expertTally(report, { gate, settings, guidedMemory }, now);
-  const asideRows = setAsideRows(tally, report, guidedMemory, now);
+  const { tally, memory } = screenTally(report, { gate, settings, guidedMemory }, chatLive, now);
+  const asideRows = setAsideRows(tally, report, memory, now);
   const aside = new Set<RuleId>(asideRows.map((row) => row.finding.ruleId));
   const rankOf = new Map<RuleId, number>();
   if (order !== null) {

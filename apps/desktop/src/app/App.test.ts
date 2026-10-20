@@ -124,15 +124,15 @@ async function boot(): Promise<void> {
   render(createElement(App));
 }
 
-/** The panel foot's "Details" link is the way into the Overview (DESIGN-HOME-V2 section 2); the panel lands once the launch check-up has. Red until the layout stage draws the panel in Home.tsx. */
+/** The panel foot's "Full check-up" link is the way into the Overview (DESIGN-HOME-V2 section 2); the panel lands once the launch check-up has. */
 function detailsLink(): HTMLButtonElement | null {
-  return [...document.querySelectorAll<HTMLButtonElement>(".panel button.guided-link")].find((b) => b.textContent === "Details") ?? null;
+  return [...document.querySelectorAll<HTMLButtonElement>(".panel button.guided-link")].find((b) => b.textContent === "Full check-up") ?? null;
 }
 
 async function openOverview(): Promise<void> {
   await waitFor(() => expect(detailsLink()).toBeTruthy(), { timeout: 5000 });
   fireEvent.click(detailsLink() as HTMLButtonElement);
-  await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+  await waitFor(() => expect(document.querySelector(".screen.overview")).toBeTruthy());
 }
 
 /** The strip's gear, named Settings; absent on Settings itself and while a check runs. */
@@ -168,6 +168,7 @@ describe("App", () => {
     await waitFor(() => expect(document.querySelector(".panel[data-view='result']")).toBeTruthy(), { timeout: 5000 });
     expect(document.querySelector(".guided-chat")).toBeTruthy();
     expect(adapters.systemState.collect).toHaveBeenCalledTimes(1);
+    const panelIds = Array.from(document.querySelectorAll(".panel .rows li[data-rule-id]")).map((n) => n.getAttribute("data-rule-id"));
     await openOverview();
     expect(adapters.reports.loadLast).toHaveBeenCalled();
     expect(adapters.license.current).toHaveBeenCalled();
@@ -177,9 +178,10 @@ describe("App", () => {
     expect(screen.queryByRole("button", { name: "Chat" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Rescan" })).toBeNull();
     expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Home");
-    const titles = Array.from(document.querySelectorAll(".finding-card-title")).map((n) => n.textContent);
-    expect(titles.length).toBe(3);
-    expect(titles[0]).toBe("Your disk is not locked");
+    // The Overview's To fix holds the panel's items, locked ones included (the tally, rule 3 of the counts pass).
+    const toFixIds = Array.from(document.querySelectorAll('section[aria-labelledby="to-fix"] .finding-card')).map((n) => n.getAttribute("data-rule-id"));
+    expect(panelIds.length).toBeGreaterThan(3);
+    expect(toFixIds).toEqual(panelIds);
   });
 
   /* DESIGN-HOME-V2 section 1: the first run, the diagnosing and the stopped panels are the home's own phases; the chat sits beside them from the start. */
@@ -214,7 +216,7 @@ describe("App", () => {
   });
 
   it("Stop lands the stopped panel with Check again, and the gear comes back", async () => {
-    vi.mocked(adapters.systemState.collect).mockImplementationOnce(() => new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error("cancelled"), { kind: "cancelled" })), 50)));
+    vi.mocked(adapters.systemState.collect).mockImplementationOnce(() => new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error("cancelled"), { kind: "cancelled" })), 400)));
     await boot();
     await waitFor(() => expect(document.querySelector(".guided-strip-actions button[title='Stop']")).toBeTruthy());
     fireEvent.click(document.querySelector(".guided-strip-actions button[title='Stop']") as HTMLButtonElement);
@@ -237,16 +239,17 @@ describe("App", () => {
     const card = document.querySelector(".finding-card") as HTMLElement;
     const ruleId = card.getAttribute("data-rule-id");
     const link = card.querySelector("a.finding-card-title") as HTMLAnchorElement;
+    const title = link.textContent;
     link.focus();
     fireEvent.click(link);
     await waitFor(() => expect(document.querySelector("button.toolbar-back")).toBeTruthy());
     // The strip's Back names where it leads; the page head draws none of its own.
-    expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Overview");
+    expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Full check-up");
     expect(document.querySelector("main .toolbar-back")).toBeNull();
     expect(document.activeElement?.tagName).toBe("H1");
-    expect(document.activeElement?.textContent).toBe("Your disk is not locked");
+    expect(document.activeElement?.textContent).toBe(title);
     fireEvent.click(document.querySelector("button.toolbar-back") as HTMLButtonElement);
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    await waitFor(() => expect(document.querySelector(".screen.overview")).toBeTruthy());
     expect(document.activeElement?.classList.contains("finding-card-title")).toBe(true);
     expect(document.activeElement?.closest(".finding-card")?.getAttribute("data-rule-id")).toBe(ruleId);
   });
@@ -266,7 +269,7 @@ describe("App", () => {
     await openSettings();
     expect(gear()).toBeNull();
     expect(document.querySelector("aside.sidebar")).toBeNull();
-    expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Details");
+    expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to The issue");
     fireEvent.click(document.querySelector("header.title-strip button.toolbar-back") as HTMLButtonElement);
     await waitFor(() => expect(gear()).toBeTruthy());
   });
@@ -380,7 +383,7 @@ describe("App", () => {
     fireEvent.click(document.querySelector("button.toolbar-back") as HTMLButtonElement);
     await waitFor(() => expect(screen.getByRole("heading", { name: "All checks" })).toBeTruthy());
     fireEvent.click(document.querySelector("button.toolbar-back") as HTMLButtonElement);
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    await waitFor(() => expect(document.querySelector(".screen.overview")).toBeTruthy());
     await openList();
     expect(document.activeElement?.tagName).toBe("H1");
   });
@@ -394,7 +397,7 @@ describe("App", () => {
     await openList();
     expect(screen.queryByRole("button", { name: "Rescan" })).toBeNull();
     fireEvent.click(document.querySelector("header.title-strip button.toolbar-back") as HTMLButtonElement);
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    await waitFor(() => expect(document.querySelector(".screen.overview")).toBeTruthy());
     fireEvent.click(document.querySelector("header.title-strip button.toolbar-back") as HTMLButtonElement);
     await waitFor(() => expect(document.querySelector(".guided-shell .guided-chat")).toBeTruthy());
     expect(detailsLink()).toBeTruthy();
@@ -420,7 +423,7 @@ describe("App", () => {
     expect((screen.getByLabelText("Category") as HTMLSelectElement).value).toBe("network");
     expect(document.querySelectorAll(".finding-card").length).toBe(filtered);
     fireEvent.click(document.querySelector("header.title-strip button.toolbar-back") as HTMLButtonElement);
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    await waitFor(() => expect(document.querySelector(".screen.overview")).toBeTruthy());
     await openList();
     expect((screen.getByLabelText("Severity") as HTMLSelectElement).value).toBe("all");
     expect(document.querySelectorAll(".finding-card").length).toBe(all);
@@ -544,16 +547,16 @@ describe("App", () => {
     act(() => openListener?.({ screen: "noticed" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: FISHY.noticed.headline.persistence })).toBeTruthy());
     expect(document.querySelectorAll(".button-primary").length).toBe(1);
-    // The guided shell draws no sidebar and the gear; the flow sits over the Overview, so the strip's Back leads there.
+    // The guided shell draws no sidebar and no gear (the flow is a task to finish); it sits over the Overview, so the strip's Back leads there.
     expect(document.querySelector("aside.sidebar")).toBeNull();
-    expect(gear()).toBeTruthy();
-    expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Overview");
+    expect(gear()).toBeNull();
+    expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Full check-up");
     // A second noticed while the flow is on screen (the window's button pressed again, a tap on the banner) adds no second entry.
     act(() => openListener?.({ screen: "noticed" }));
     await act(async () => undefined);
     expect(screen.getByRole("heading", { name: FISHY.noticed.headline.persistence })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: FISHY.noticed.link }));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    await waitFor(() => expect(document.querySelector(".screen.overview")).toBeTruthy());
     expect(screen.queryByRole("heading", { name: FISHY.noticed.headline.persistence })).toBeNull();
     expect(watch.acknowledge).toHaveBeenCalledWith("sig.persistence_new");
   });
@@ -566,20 +569,33 @@ describe("App", () => {
     await act(async () => undefined);
     act(() => openListener?.({ screen: "noticed" }));
     await act(async () => undefined);
-    expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy();
+    expect(document.querySelector(".screen.overview")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: FISHY.noticed.headline.persistence })).toBeNull();
   });
 
-  it("leaves the screen alone on watch:open noticed with no item, and on home", async () => {
+  it("leaves the screen alone on watch:open noticed with no item; watch:open home lands the home with no Back", async () => {
     await boot();
     await openOverview();
     await waitFor(() => expect(openListener).not.toBeNull());
     await act(async () => undefined);
     act(() => openListener?.({ screen: "noticed" }));
-    act(() => openListener?.({ screen: "home" }));
     await act(async () => undefined);
-    expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy();
+    expect(document.querySelector(".screen.overview")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: FISHY.noticed.headline.persistence })).toBeNull();
+    act(() => openListener?.({ screen: "home" }));
+    await waitFor(() => expect(document.querySelector(".guided-shell .guided-chat")).toBeTruthy());
+    expect(document.querySelector(".screen.overview")).toBeNull();
+    expect(document.querySelector("header.title-strip button.toolbar-back")).toBeNull();
+  });
+
+  it("a notification tap (watch:open watch) from the Full check-up lands the home as a root: no stale Back", async () => {
+    await boot();
+    await openOverview();
+    await waitFor(() => expect(openListener).not.toBeNull());
+    act(() => openListener?.({ screen: "watch" }));
+    await waitFor(() => expect(document.querySelector(".guided-shell .guided-chat")).toBeTruthy());
+    expect(document.querySelector(".screen.overview")).toBeNull();
+    expect(document.querySelector("header.title-strip button.toolbar-back")).toBeNull();
   });
 
   it("holds the launch check-up on a hidden --watch launch until the window is shown on home", async () => {
@@ -623,7 +639,7 @@ describe("App", () => {
     await waitFor(() => expect(adapters.systemState.collect).toHaveBeenCalledTimes(2));
   });
 
-  it("lands the home on watch:open chat from the Overview, over it; connect opens the Connect screen", async () => {
+  it("lands the home on watch:open chat from the Overview as a root, with no Back; connect opens the Connect screen", async () => {
     await boot();
     await openOverview();
     await waitFor(() => expect(openListener).not.toBeNull());
@@ -631,7 +647,7 @@ describe("App", () => {
     await waitFor(() => expect(document.querySelector(".guided-shell .guided-chat")).toBeTruthy());
     expect(document.querySelector("aside.sidebar")).toBeNull();
     expect(screen.queryByRole("navigation")).toBeNull();
-    expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Overview");
+    expect(document.querySelector("header.title-strip button.toolbar-back")).toBeNull();
     expect(document.querySelector(".chat-composer")).toBeTruthy();
     act(() => openListener?.({ screen: "connect" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: "Which AI do you use?" })).toBeTruthy());
@@ -647,13 +663,13 @@ describe("App", () => {
     await waitFor(() => expect(openListener).not.toBeNull());
     act(() => openListener?.({ screen: "week" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: "Your week" })).toBeTruthy());
-    expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Overview");
+    expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Full check-up");
     act(() => openListener?.({ screen: "week" }));
     await act(async () => undefined);
     expect(screen.getAllByRole("heading", { name: "Your week" }).length).toBe(1);
     // The detour pushed once, so one Back lands on the Overview.
-    fireEvent.click(screen.getByRole("button", { name: "Back to Overview" }));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Next three fixes" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Back to Full check-up" }));
+    await waitFor(() => expect(document.querySelector(".screen.overview")).toBeTruthy());
     expect(screen.queryByRole("heading", { name: "Your week" })).toBeNull();
   });
 

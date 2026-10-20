@@ -1,4 +1,4 @@
-import { buildGuidedPlan } from "@talos/core";
+import { useContext } from "react";
 import { useApp } from "../app/context";
 import type { Route } from "../app/router";
 import { HOME } from "../app/router";
@@ -8,6 +8,8 @@ import { useFishyController } from "../guided/fishy/controller";
 import { DAILY } from "../guided/copy";
 import { GuidedShell } from "../guided/GuidedShell";
 import { DailyCard } from "./DailyCard";
+import { ChatLiveContext } from "../chat/ChatLive";
+import { screenTally } from "../screens/SetAside";
 import { useDaily } from "./useDaily";
 
 /**
@@ -19,7 +21,8 @@ export function WeekScreen({ returnTo }: { returnTo: Route }) {
   const { router, gate, settings, guidedMemory, scan } = useApp();
   const fishy = useFishyController();
   const { doc, reading, report } = useDaily();
-  const plan = report === null ? null : buildGuidedPlan(report, { freeFixes: gate.freeFixes, licensed: gate.licensed }, settings.profile, guidedMemory, new Date().toISOString());
+  const live = useContext(ChatLiveContext);
+  const tally = report === null ? null : screenTally(report, { gate, settings, guidedMemory }, live, new Date().toISOString()).tally;
   // DESIGN-DAILY section 4: the paragraph only when the daily slot holds today's key.
   const daily = useBrief("daily");
   const model = daily.kind === "ready" && daily.key === doc.todayKey && daily.value.summary !== null ? <GuidedModelBlock className="daily-brief" text={daily.value.summary} provider={daily.provider} /> : undefined;
@@ -32,7 +35,7 @@ export function WeekScreen({ returnTo }: { returnTo: Route }) {
   const gear = settings.onboarded && !scanning;
   return (
     <GuidedShell inactive={false} title={DAILY.week} gear={gear}>
-      {reading !== null && <DailyCard size="full" reading={reading} doc={doc} plan={plan} report={report} onShowMe={onShowMe} model={model} />}
+      {reading !== null && <DailyCard size="full" reading={reading} doc={doc} tally={tally} report={report} onShowMe={onShowMe} model={model} />}
     </GuidedShell>
   );
 }

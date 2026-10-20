@@ -21,7 +21,10 @@ import { EMPTY_BRIEF } from "../scan/machine";
 import { WatchControllerContext } from "../watch/watch-controller";
 import { ChatDraftContext } from "./draft";
 import type { ChatMessage } from "./state";
-import { NOW, REPORT, allowedFor, fakeBridge, planFor, scriptedExplainer } from "./testing";
+import { NOW, PROFILE, REPORT, allowedFor, fakeBridge, planFor, scriptedExplainer } from "./testing";
+import { panelViewOf } from "../checkup/derive";
+import { settledOf } from "../checkup/rows";
+import { chatTally } from "../checkup/tally";
 import type { ScriptedChat } from "./testing";
 import { useChat } from "./useChat";
 
@@ -619,9 +622,9 @@ describe("the walk on the panel", () => {
       expect(cards(h.hook.result.current.state.messages).find((c) => c.id === live.id)?.outcome).toBe("snoozed");
     }
     await tick();
-    // A deferred step is settled for the bridge, so only the permission step is still open.
+    // Every noted row was put off and the permission step is not an item: nothing is open, four wait for later.
     expect(h.bridge.undone().map((s) => s.kind)).toEqual(["permission"]);
-    expect(lastApp(h)).toMatchObject({ label: "end", headline: null, body: expect.stringMatching(/^4 fixed, 1 still open\. /) });
+    expect(lastApp(h)).toMatchObject({ label: "end", headline: null, body: expect.stringMatching(/^All done for now\. 4 put off for later\. /) });
     expect(h.hook.result.current.state.walking).toBe(false);
     expect(h.hook.result.current.state.walkFilter).toBeNull();
     expect(h.bridge.run).toHaveBeenCalledTimes(1);
@@ -686,7 +689,11 @@ describe("the walk on the panel", () => {
     vi.useFakeTimers();
     const h = harness();
     // The real bridge returns the rule once laterCount reaches the ask threshold; the chat no longer lands the accept card for it.
-    vi.mocked(h.bridge.later).mockImplementation((step) => (step.kind === "fix" || step.kind === "show" ? [step.ruleId] : []));
+    const snooze = vi.mocked(h.bridge.later).getMockImplementation();
+    vi.mocked(h.bridge.later).mockImplementation((step) => {
+      snooze?.(step);
+      return step.kind === "fix" || step.kind === "show" ? [step.ruleId] : [];
+    });
     await runBatch(h);
     await tick();
     const first = panelCards(h).at(-1)!;
@@ -714,7 +721,8 @@ describe("the walk on the panel", () => {
       act(() => h.hook.result.current.controller.link(card.id));
       await tick();
     }
-    expect(lastApp(h)).toMatchObject({ label: "end", headline: null, body: expect.stringMatching(/^4 fixed, \d still open\. /) });
+    // Every noted row was put off (the backup question's No included), so the closing is the later form.
+    expect(lastApp(h)).toMatchObject({ label: "end", headline: null, body: expect.stringMatching(/^All done for now\. \d put off for later\. /) });
     expect(h.hook.result.current.state.walking).toBe(false);
   });
 
@@ -758,9 +766,14 @@ describe("the walk on the panel", () => {
     act(() => h.hook.result.current.controller.link(panelCards(h)[0]!.id));
     await tick();
     expect(panelCards(h)).toHaveLength(1);
-    // The three unticked rows' steps and the permission step stay open.
-    expect(lastApp(h)).toMatchObject({ label: "end", headline: null, body: expect.stringMatching(new RegExp(`^4 fixed, ${h.bridge.undone().length} still open\\. `)) });
+    // The three unticked rows stay open; the permission step is still undone but is not an item, so it does not count.
+    expect(lastApp(h)).toMatchObject({ label: "end", headline: null, body: expect.stringMatching(/^4 fixed, 3 still open\. /) });
     expect(h.bridge.undone().length).toBe(4);
+    // The band reads the same title from the same state (N4: both files use the same forms).
+    const tally = chatTally(h.bridge, REPORT, true, PROFILE, h.hook.result.current.state, NOW);
+    const band = panelViewOf({ kind: "chat", plan: h.plan, diff: null, active: null, walking: false, reminders: [] }, h.hook.result.current.state, h.holder.scan, true, { fixed: 4, undone: 4, watchOn: true, tally, settledIds: settledOf(h.bridge) });
+    expect(band.kind).toBe("closing");
+    expect(lastApp(h)?.body?.startsWith(band.band.title)).toBe(true);
   });
 
   it("a batch row that did not change and has a pane becomes a show card first in the walk, even with nothing else ticked; a left-alone row is removed and not counted", async () => {
@@ -788,8 +801,8 @@ describe("the walk on the panel", () => {
     h.control.done = [...h.control.done, "batch", show.step!.id];
     act(() => h.hook.result.current.controller.link(show.id));
     await tick();
-    // 3 fixed; the three unticked noted rows stay open, the deferred pane too; the left-alone row is not counted.
-    expect(lastApp(h)).toMatchObject({ label: "end", headline: null, body: expect.stringMatching(new RegExp(`^3 fixed, ${h.bridge.undone().length} still open\\. `)) });
+    // 3 fixed; the three unticked noted rows stay open; the pane put off and the left-alone row are not counted, nor is the permission step.
+    expect(lastApp(h)).toMatchObject({ label: "end", headline: null, body: expect.stringMatching(/^3 fixed, 3 still open\. /) });
     expect(h.bridge.undone().some((s) => (s.kind === "fix" || s.kind === "show") && s.ruleId === later[0])).toBe(false);
   });
 });

@@ -168,8 +168,8 @@ export type ScanAction =
   | { type: "presented" }
   | { type: "presentation_cancelled" }
   | { type: "recheck_started"; key: SectionKey }
-  /** `byRule` holds the explanations that survive the new report; the order is always stale. */
-  | { type: "recheck_done"; state: SystemState; report: ScanReport; byRule: Record<string, Explanation> }
+  /** `byRule` holds the explanations that survive the new report; `order` and `priority` what survivingPriority kept. */
+  | { type: "recheck_done"; state: SystemState; report: ScanReport; byRule: Record<string, Explanation>; order?: RuleId[] | null; priority?: Prioritisation | null }
   /** The report is unchanged, so everything cached is handed back. */
   | { type: "recheck_failed"; byRule: Record<string, Explanation>; order: RuleId[] | null; priority?: Prioritisation | null }
   | { type: "explain_started"; target: ExplainTarget; queued?: readonly ExplainTarget[] }
@@ -193,7 +193,15 @@ export type ScanAction =
   /** `item` lands on the batch variant and is ignored on the single one. */
   | { type: "fix_progress"; phase: "waiting_for_password" | "running"; step: number; of: number; item?: number }
   | { type: "fix_rechecking"; outcome?: BatchOutcome }
-  | { type: "fix_done"; state: SystemState; report: ScanReport; result: RecheckResult; byRule: Record<string, Explanation> }
+  | {
+      type: "fix_done";
+      state: SystemState;
+      report: ScanReport;
+      result: RecheckResult;
+      byRule: Record<string, Explanation>;
+      order?: RuleId[] | null;
+      priority?: Prioritisation | null;
+    }
   | { type: "fix_failed"; error: FixError; step: number | null }
   | { type: "fix_dismissed" }
   | { type: "batch_previewed"; plan: BatchPlan }
@@ -205,9 +213,19 @@ export type ScanAction =
       outcome: BatchOutcome;
       byRule: Record<string, Explanation>;
       verdicts: Readonly<Record<string, RecheckResult>>;
+      order?: RuleId[] | null;
+      priority?: Prioritisation | null;
     }
   | { type: "watch_started"; ruleId: RuleId; sections: readonly SectionKey[]; everyMs: number; startedAt: string }
-  | { type: "watch_tick"; state: SystemState; report: ScanReport; at: string; byRule: Record<string, Explanation> }
+  | {
+      type: "watch_tick";
+      state: SystemState;
+      report: ScanReport;
+      at: string;
+      byRule: Record<string, Explanation>;
+      order?: RuleId[] | null;
+      priority?: Prioritisation | null;
+    }
   | { type: "watch_passed"; at: string }
   | { type: "watch_stopped" }
   /** Kind writing, calls[moment] + 1. */
@@ -282,6 +300,34 @@ export function survivingExplanations(
     if (finding !== undefined && !finding.requires.includes(key)) kept[ruleId] = explanation;
   }
   return kept;
+}
+
+/** The suggested order after `keys` were re-read: untouched model ids keep their rank, then the other fail and review findings in report order. */
+export function survivingPriority(
+  order: readonly RuleId[] | null,
+  priority: Prioritisation | null,
+  report: ScanReport,
+  keys: readonly SectionKey[],
+): { readonly order: RuleId[] | null; readonly priority: Prioritisation | null } {
+  if (order === null) return { order: null, priority: null };
+  const keeps = (ruleId: RuleId): boolean => {
+    const finding = report.findings.find((f) => f.ruleId === ruleId);
+    return finding !== undefined && !finding.requires.some((key) => keys.includes(key));
+  };
+  const modelIds = priority?.order ?? order;
+  const kept = order.filter(keeps);
+  if (!kept.some((ruleId) => modelIds.includes(ruleId))) return { order: null, priority: null };
+  const named = new Set<string>(kept);
+  const omitted = report.findings.filter((f) => f.status !== "unknown" && !named.has(f.ruleId)).map((f) => f.ruleId);
+  const next: Prioritisation | null =
+    priority === null
+      ? null
+      : {
+          order: priority.order.filter((ruleId) => named.has(ruleId)),
+          reasons: priority.reasons.filter((r) => named.has(r.ruleId)),
+          startWith: priority.startWith.filter((ruleId) => named.has(ruleId)),
+        };
+  return { order: [...kept, ...omitted], priority: next };
 }
 
 /** Step lines still worth showing after `key` was re-read: the rule is still in the report and does not depend on that section. */
@@ -393,7 +439,7 @@ function reduceScan(state: ScanState, action: ScanAction): ScanState | null {
       if (state.kind !== "rechecking") return state;
       return {
         ...freshReady(action.report, action.state),
-        explain: explainFrom(action.byRule, null),
+        explain: explainFrom(action.byRule, action.order ?? null, action.priority ?? null),
         lastRecheck: { key: state.key, at: action.report.scannedAt },
         watching: state.watching,
         brief: briefAfterRecheck(state.brief, action.report, state.key),
@@ -495,7 +541,7 @@ function reduceFix(state: ReadyState, action: ScanAction): ReadyState | null {
         ...state,
         report: action.report,
         state: action.state,
-        explain: explainFrom(action.byRule, null),
+        explain: explainFrom(action.byRule, action.order ?? null, action.priority ?? null),
         fixing: { ...fixing, phase: "done", result: action.result, error: null },
       };
 
@@ -505,7 +551,7 @@ function reduceFix(state: ReadyState, action: ScanAction): ReadyState | null {
         ...state,
         report: action.report,
         state: action.state,
-        explain: explainFrom(action.byRule, null),
+        explain: explainFrom(action.byRule, action.order ?? null, action.priority ?? null),
         fixing: {
           ...fixing,
           phase: action.outcome.ok ? "done" : "failed",
@@ -541,7 +587,7 @@ function reduceFix(state: ReadyState, action: ScanAction): ReadyState | null {
         ...state,
         report: action.report,
         state: action.state,
-        explain: explainFrom(action.byRule, null),
+        explain: explainFrom(action.byRule, action.order ?? null, action.priority ?? null),
         watching: { ...state.watching, lastPollAt: action.at },
       };
 

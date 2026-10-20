@@ -2,24 +2,24 @@ import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react
 import type { Ref, UIEvent } from "react";
 import type { RuleId } from "@talos/core";
 import { useApp } from "../app/context";
-import { watchActive } from "../app/gate";
 import { motionOff } from "../app/motion";
 import type { ChatHandlers } from "../chat/handlers";
 import type { UseChat } from "../chat/useChat";
 import { BATCH, CHECKUP } from "../guided/copy";
-import { ruleIdsOf } from "../guided/plan";
 import type { GuidedController } from "../guided/state";
 import { ClosingBody } from "./ClosingBody";
 import { panelViewOf } from "./derive";
-import type { PanelExtra, PanelView, PermissionLine } from "./derive";
+import type { PanelView, PermissionLine } from "./derive";
 import { hasPermissionStep, permissionLine } from "./derive";
 import { Diagnosing } from "./DiagnosingBody";
 import { DoneBody } from "./DoneBody";
-import { PanelBand } from "./PanelBand";
+import { PanelBand, openSetAside } from "./PanelBand";
 import { ClosingFoot, PanelFoot, PanelFootDisabled } from "./PanelFoot";
 import { ReadyBody } from "./ReadyBody";
+import { RecipeJson } from "./RecipeJson";
 import { ResultRows } from "./ResultRows";
 import { WalkCard } from "./WalkCard";
+import { usePanelExtra } from "./usePanelExtra";
 import { WorkingBody } from "./WorkingBody";
 
 /** What Home reaches into: the chat's "Show me in the list" scrolls a row into view and flashes it. */
@@ -46,7 +46,6 @@ export function CheckUpPanel({ chat, controller, onStart, folded = false, bandRe
   const bridge = controller.chat;
   const { phase } = controller;
   const licensed = gate.licensed;
-  const watchOn = watchActive(settings, gate);
   const plan = bridge.plan;
   // The permission line draws when the step is in the plan and the grant was missing at landing; marked asked once per report, no recheck (useCapabilityPoll re-reads the browsers on a grant).
   const landed = phase.kind === "chat" && hasPermissionStep(plan);
@@ -58,11 +57,7 @@ export function CheckUpPanel({ chat, controller, onStart, folded = false, bandRe
     bridge.markPermissionAsked();
   }, [landed, plan, asked, bridge]);
   const permission = landed && (asked || bridge.permission !== "granted") ? permissionLine(plan, bridge.permission, capabilities?.bundled !== false) : null;
-  const extra = useMemo((): PanelExtra => {
-    const undone = bridge.undone();
-    const locked = licensed ? [] : (plan?.locked ?? []);
-    return { fixed: bridge.fixed.length, undone: undone.length + locked.length, openIds: [...undone.filter((s) => s.kind !== "permission").flatMap(ruleIdsOf), ...locked], order: (plan?.steps ?? []).flatMap(ruleIdsOf), watchOn };
-  }, [bridge, licensed, watchOn, plan]);
+  const extra = usePanelExtra(controller, chat);
   const view = useMemo(() => panelViewOf(phase, chat.state, scan.scan, licensed, extra), [phase, chat.state, scan.scan, licensed, extra]);
   const body = useRef<HTMLDivElement | null>(null);
   const title = useRef<HTMLHeadingElement | null>(null);
@@ -105,7 +100,7 @@ export function CheckUpPanel({ chat, controller, onStart, folded = false, bandRe
   const bodyClass = `panel-body${scrolled ? " scrolled" : ""}${entrance}`;
   return (
     <section className="panel" data-view={view.kind} aria-label={CHECKUP.eyebrow}>
-      {view.kind === "diagnosing" ? <Diagnosing pacer={chat.pacer} handlers={handlers} bandRef={bandRef} titleRef={title} /> : <PanelBand band={view.band} busy={chat.busy} bandRef={bandRef} titleRef={title} />}
+      {view.kind === "diagnosing" ? <Diagnosing pacer={chat.pacer} handlers={handlers} bandRef={bandRef} titleRef={title} /> : <PanelBand band={view.band} busy={chat.busy} bandRef={bandRef} titleRef={title} onAside={() => openSetAside(handlers.navigate)} />}
       {view.kind === "ready" && <ReadyBody key="ready" variant={view.variant} error={view.error} button={view.button} quiet={quiet} onStart={view.variant === "first_run" ? onStart : controller.start} />}
       {view.kind === "result" && (
         <>
@@ -117,6 +112,7 @@ export function CheckUpPanel({ chat, controller, onStart, folded = false, bandRe
               </p>
             )}
             <ResultRows cardId={view.cardId} rows={view.rows} idle={view.failure === null} unlockOpen={view.unlockOpen} flash={flash} handlers={handlers} />
+            {settings.developer.enabled && <RecipeJson document={view.recipe.document} />}
             {view.walk !== null && <WalkCard card={view.walk} index={null} extra={chat.extras[view.walk.id] ?? []} handlers={handlers} />}
           </div>
           {permission !== null && <PermissionNotice line={permission} handlers={handlers} />}

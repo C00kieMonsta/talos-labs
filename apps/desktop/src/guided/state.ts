@@ -82,6 +82,8 @@ export interface ChatBridge {
   atEnd(): boolean;
   /** The plan with the latest memory folded in (finalPlan), for the end message's title and rows; null outside the chat phase. */
   endPlan(): GuidedPlan | null;
+  /** The guided memory as last written, ahead of the app's copy until the next render; the counts read it. */
+  memory(): GuidedMemory;
   /**
    * Makes `step` the live card (appending it to the plan when it is not there, as "Do this next" does) and runs
    * it as the step's primary would: fix and batch preview then apply, show opens the pane and watches, permission

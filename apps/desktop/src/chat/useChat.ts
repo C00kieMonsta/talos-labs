@@ -32,6 +32,7 @@ import { ChatDraftContext, consumeWatchCard, useWatchCardSeq } from "./draft";
 import type { ActivityExtras } from "./handlers";
 import { severityOf, watchCard } from "./cards";
 import { resultSeed } from "../checkup/rows";
+import { chatTally } from "../checkup/tally";
 import { paneFor, ruleIdsOf } from "../guided/plan";
 import type { ExplainerProvider, ExplainerSettings } from "../settings";
 import type { ChatMessage, ChatState, WatchCardRating } from "./state";
@@ -84,7 +85,9 @@ function briefOf(view: BriefView): { key: string; text: string; provider: Explai
 function personFirst(port: ExplainerPort, scan: Pick<ScanController, "withPersonRequest">): ExplainerPort {
   return new Proxy(port, {
     get(target, key) {
-      if (key === "chat") return (call: Parameters<ExplainerPort["chat"]>[0], options?: Parameters<ExplainerPort["chat"]>[1]) => scan.withPersonRequest(() => target.chat(call, options));
+      if (key === "chat")
+        return (call: Parameters<ExplainerPort["chat"]>[0], options?: Parameters<ExplainerPort["chat"]>[1]) =>
+          scan.withPersonRequest(async () => (options?.signal?.aborted === true ? { ok: false, reason: "cancelled" } : target.chat(call, options)));
       const value: unknown = Reflect.get(target, key, target);
       return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
     },
@@ -425,6 +428,7 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
         if (message !== undefined) setScrolledTo((prev) => ({ id: message.id, seq: (prev?.seq ?? 0) + 1 }));
       },
       scrollToRow: (ruleId) => hooksRef.current.scrollToRow?.(ruleId),
+      tally: () => chatTally(live.current.bridge, lastReport(live.current.scan.scan), live.current.gate.licensed, live.current.settings.profile, stateRef.current, new Date().toISOString()),
     });
   }, [allowed, setRow, liveBridge, watchActiveNow, loadScope, walkTick]);
   const controllerRef = useRef<ChatController | null>(null);
@@ -486,6 +490,7 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
       reminders: bridge.reminders,
       // CHECKUP region: the result card for the panel (DESIGN-SIMPLE section 3); nothing lands in the log without a report.
       resultSeed: report === null ? null : resultSeed(plan, allowed(), report, gate.licensed),
+      licensed: gate.licensed,
     });
     // Demo only: writeup=1 opens the write-up card on the opening, once.
     if (window.__talosDemoChat?.openWriteUp === true && !openedWriteUp.current) {

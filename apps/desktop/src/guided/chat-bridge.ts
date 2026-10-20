@@ -294,6 +294,7 @@ export function buildChatBridge(core: Core, bump: () => void, openPermission: ()
       const phase = chatPhase(core);
       return phase === null ? null : finalPlan(core, phase.plan);
     },
+    memory: () => core.memory,
     run: (step, passphrase) => run(core, bump, openPermission, step, passphrase),
     checkAgain: (step) => checkAgain(core, step),
     settle: () => settle(core, permission()),

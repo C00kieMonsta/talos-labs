@@ -5,6 +5,7 @@ import type { ReactElement } from "react";
 import { vi } from "vitest";
 import { noExplainer } from "../app/testing";
 import type { ChatBridge, ChatSettled, GuidedPhase } from "../guided/state";
+import { ruleIdsOf } from "../guided/plan";
 import { ChatScreen } from "./ChatScreen";
 import { useChat } from "./useChat";
 import type { ChatAction, ChatState } from "./state";
@@ -127,11 +128,12 @@ export function scriptedExplainer(script: ScriptedChat = {}) {
  * transcript and the same vi.fn instances; `rescan` clears the transcript as the real bridge does.
  */
 export function fakeBridge(plan: GuidedPlan, overrides: Partial<ChatBridge> = {}) {
-  const control = { settled: null as ChatSettled | null, done: [] as string[], fixed: [] as RuleId[], watchingSince: null as string | null, rebuild: () => bridge };
+  const control = { settled: null as ChatSettled | null, done: [] as string[], fixed: [] as RuleId[], watchingSince: null as string | null, memory: EMPTY_GUIDED_MEMORY as GuidedMemory, rebuild: () => bridge };
   const transcript = createChatStore();
   const undone = () => plan.steps.filter((s) => s.kind !== "paywall" && !control.done.includes(s.id));
   const fns = {
     endPlan: vi.fn(() => plan),
+    memory: vi.fn(() => control.memory),
     run: vi.fn(),
     checkAgain: vi.fn(async () => null),
     settle: vi.fn(() => {
@@ -140,11 +142,22 @@ export function fakeBridge(plan: GuidedPlan, overrides: Partial<ChatBridge> = {}
       return s;
     }),
     observeShow: vi.fn(() => null),
-    later: vi.fn(() => []),
+    // Writes the week's snooze, as the real bridge does, so the closing counts the step as put off.
+    later: vi.fn((step: GuidedStep): readonly RuleId[] => {
+      const snoozed = { ...control.memory.snoozed };
+      for (const id of ruleIdsOf(step)) snoozed[id] = "2099-01-01T00:00:00.000Z";
+      control.memory = { ...control.memory, snoozed };
+      return [];
+    }),
     remind: vi.fn(),
     remindRules: vi.fn(),
     accept: vi.fn(),
-    answerNo: vi.fn(),
+    // The 026 question's No is a 30 day snooze in the real bridge.
+    answerNo: vi.fn((step: GuidedStep) => {
+      const snoozed = { ...control.memory.snoozed };
+      for (const id of ruleIdsOf(step)) snoozed[id] = "2099-01-01T00:00:00.000Z";
+      control.memory = { ...control.memory, snoozed };
+    }),
     leaveAlone: vi.fn(),
     unlock: vi.fn(() => []),
     setWalking: vi.fn(),

@@ -90,6 +90,14 @@
   color: var(--fg);
 }
 
+/* The set-aside line under the title: a link to the Full check-up, on its own line. */
+.panel .panel-aside {
+  display: block;
+  margin: 6px 0 0;
+  max-width: 46ch;
+  text-align: left;
+}
+
 .panel-urgent {
   display: flex;
   align-items: center;
@@ -811,10 +819,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--accent);
   font: var(--text-guided-meta);
-  text-decoration: underline;
-  text-underline-offset: 3px;
   cursor: pointer;
 }
 
@@ -878,4 +883,20 @@
   .panel .row .spin {
     animation: none;
   }
+}
+
+/* Developer mode: the recipe document, read-only, under the rows and under a recipe card in the chat. */
+.recipe-json {
+  margin-top: var(--space-2);
+}
+
+.recipe-json summary {
+  cursor: pointer;
+  color: var(--fg-secondary);
+  font: var(--text-meta);
+}
+
+.recipe-json pre {
+  max-height: 240px;
+  overflow: auto;
 }

@@ -11,7 +11,7 @@ export type SetAsideReason = "later" | "accepted" | "leftAlone" | "technical";
  * setAside is every other failing item grouped by why; together they are every failing item.
  */
 export interface Tally {
-  /** The panel's rows: the rules of the plan's batch, fix and show steps, then the locked rules. */
+  /** The panel's rows in the panel's order: the step rules most severe first, then the locked rules the same way. */
   readonly toFix: readonly RuleId[];
   readonly setAside: Readonly<Record<SetAsideReason, readonly RuleId[]>>;
   /** Every rule whose result is fail; toFix plus every setAside group equals it. */
@@ -21,18 +21,24 @@ export interface Tally {
 }
 
 const SEVERITY = new Map(MACOS_CATALOG.rules.map((rule) => [rule.id, rule.severity]));
+const RANK = { critical: 4, high: 3, medium: 2, low: 1, info: 0 } as const;
+const INDEX = new Map(MACOS_CATALOG.rules.map((rule, index) => [rule.id, index]));
+
+/** The one order for a list of things to fix: most severe first, the catalogue's order inside a severity. */
+export function bySeverity(ids: readonly RuleId[]): RuleId[] {
+  const rank = (id: RuleId) => RANK[SEVERITY.get(id) ?? "info"];
+  return [...ids].sort((a, b) => rank(b) - rank(a) || (INDEX.get(a) ?? 0) - (INDEX.get(b) ?? 0));
+}
 
 /** Builds the tally from the plan the panel was drawn from and the report it was built over. */
 export function tallyOf(plan: GuidedPlan, report: ScanReport): Tally {
-  const toFix: RuleId[] = [];
-  const add = (id: RuleId) => {
-    if (!toFix.includes(id)) toFix.push(id);
-  };
+  const stepIds: RuleId[] = [];
   for (const step of plan.steps) {
-    if (step.kind === "batch") step.ruleIds.forEach(add);
-    else if (step.kind === "fix" || step.kind === "show") add(step.ruleId);
+    if (step.kind === "batch") stepIds.push(...step.ruleIds);
+    else if (step.kind === "fix" || step.kind === "show") stepIds.push(step.ruleId);
   }
-  plan.locked.forEach(add);
+  const open = bySeverity([...new Set(stepIds)]);
+  const toFix: RuleId[] = [...open, ...bySeverity(plan.locked.filter((id) => !open.includes(id)))];
   const failing = report.results.filter((result) => result.status === "fail").map((result) => result.ruleId);
   const failingSet = new Set(failing);
   const only = (ids: readonly RuleId[]) => ids.filter((id) => failingSet.has(id) && !toFix.includes(id));

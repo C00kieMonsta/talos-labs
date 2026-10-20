@@ -111,7 +111,7 @@ export function WalkCard({ card, index, extra = [], handlers }: WalkCardProps) {
       )}
       {working && card.card.kind === "show" && card.result !== null && (
         <button type="button" className="guided-link" onClick={() => handlers.checkAgain(card.id)}>
-          {FIX.checkAgain}
+          {FIX.seeIfItWorked}
         </button>
       )}
       {idle && content.passphrase && <PassphraseForm keyPath={content.keyPath} submitLabel={FIX.passphrase} autoFocus={false} onSubmit={(passphrase) => handlers.primary(card.id, passphrase)} />}

@@ -24,6 +24,11 @@ import { TALLY_COPY } from "./SetAside";
 import { AI_UNAVAILABLE_COPY } from "../components/AiCard";
 import { PASSWORD_SENTENCE, NO_PASSWORD_SENTENCE, POLICY_KEPT, POLICY_REFUSED, POLICY_UNDO, fixErrorCopy } from "../components/fix-copy";
 import { POLICY_UNDO_HEADING } from "../components/PolicyUndo";
+import { ChatLiveContext } from "../chat/ChatLive";
+import type { ChatLive } from "../chat/ChatLive";
+import type { UseChat } from "../chat/useChat";
+import { initialChatState } from "../chat/state";
+import { buildGuidedPlan } from "@talos/core";
 import { DEV_BUILD_FDA_COPY, FREE_LINE, PAID_LINE, Settings, chatgptClientLine, claudeCodeLine } from "./Settings";
 import type { SettingsProps } from "./Settings";
 import { AI_ACTIONS, PRIVACY_NEVER_READS, PRIVACY_READS, PRIVACY_SENTENCE, PRIVACY_SENTENCE_REMOTE, PRIVACY_SETTINGS, PROVIDER_NAMES, YOUR_AI, aiPillWord, journalDevLine, providerLines } from "../app/labels";
@@ -1785,5 +1790,44 @@ describe("TL-MAC-017, the password minimum", () => {
   it("a refusal at preview says the rules are someone else's and offers only Close", () => {
     expect(fixErrorCopy("precondition_changed", null, false, false, { ruleId: "TL-MAC-017", atPreview: true })).toEqual({ text: POLICY_REFUSED, actions: ["close"] });
     expect(fixErrorCopy("precondition_changed", null, false, false, { ruleId: "TL-MAC-017", atPreview: false }).text).not.toBe(POLICY_REFUSED);
+  });
+});
+
+describe("the expert screens count with the panel", () => {
+  const live = (leftAlone: readonly RuleId[]): ChatLive => {
+    const report = evaluate(DEV_MACHINE, MACOS_CATALOG, { now: NOW, os: "macos" });
+    const plan = buildGuidedPlan(report, { freeFixes: buildGate(report, VALID).freeFixes, licensed: true }, DEFAULT_SETTINGS.profile, EMPTY_GUIDED_MEMORY, NOW);
+    const chat = { ...INERT_CHAT_BRIDGE, plan, leftAlone };
+    return {
+      chat: { state: initialChatState("apple") } as unknown as UseChat,
+      guided: { phase: { kind: "chat", plan, diff: null, active: null, walking: false, reminders: [] }, start: () => undefined, chat },
+      setScrollToRow: () => undefined,
+    };
+  };
+  const overview = (chatLive: ChatLive | null) =>
+    render(
+      createElement(
+        AppContext.Provider,
+        { value: readyContext({ state: DEV_MACHINE, license: VALID }) },
+        createElement(ChatLiveContext.Provider, { value: chatLive }, createElement(Overview)),
+      ),
+    );
+  const toFixIds = () => Array.from(document.querySelectorAll("section[aria-labelledby='to-fix'] [data-rule-id]")).map((n) => n.getAttribute("data-rule-id"));
+
+  it("a rule left alone in this check-up moves to Set aside on the Overview, as on the panel", () => {
+    overview(null);
+    expect(toFixIds()).toContain("TL-MAC-002");
+    cleanup();
+    overview(live(["TL-MAC-002"]));
+    expect(toFixIds()).not.toContain("TL-MAC-002");
+    const aside = document.getElementById("set-aside") as HTMLElement;
+    const row = aside.querySelector('[data-rule-id="TL-MAC-002"]') as HTMLElement;
+    expect(row.textContent).toContain(TALLY_COPY.reason.leftAlone);
+  });
+
+  it("outside the chat phase the Overview falls back to its own rebuild", () => {
+    const chatLive = live(["TL-MAC-002"]);
+    overview({ ...chatLive, guided: { ...chatLive.guided!, phase: { kind: "first_run" } as never } });
+    expect(toFixIds()).toContain("TL-MAC-002");
   });
 });

@@ -9,6 +9,8 @@ import type { ChatHooks, UseChat } from "./useChat";
 /** The chat's live state for every route: the hook's value and the home's row scroll, set while the home is mounted. */
 export interface ChatLive {
   readonly chat: UseChat;
+  /** The controller the chat runs on, so the expert screens count with the panel's tally. */
+  readonly guided?: GuidedController;
   setScrollToRow(scroll: ((ruleId: RuleId) => void) | null): void;
 }
 
@@ -25,7 +27,7 @@ export function ChatLiveProvider({ guided, children }: { guided: GuidedControlle
   const setScrollToRow = useCallback((scroll: ((ruleId: RuleId) => void) | null) => {
     scrollRef.current = scroll;
   }, []);
-  const value = useMemo<ChatLive>(() => ({ chat, setScrollToRow }), [chat, setScrollToRow]);
+  const value = useMemo<ChatLive>(() => ({ chat, guided, setScrollToRow }), [chat, guided, setScrollToRow]);
   return (
     <ChatLiveContext.Provider value={value}>
       <ChatStreamContext.Provider value={chat.busy}>{children}</ChatStreamContext.Provider>

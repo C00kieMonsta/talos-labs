@@ -297,7 +297,7 @@
     "properties": {
       "summary": {
         "type": "string",
-        "maxLength": 600
+        "maxLength": 300
       },
       "stepLines": {
         "type": "array",

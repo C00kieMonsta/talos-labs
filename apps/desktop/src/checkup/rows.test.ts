@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { REPORT, allowedFor, planFor } from "../chat/testing";
 import { BATCH, RESULT, SHOW } from "../guided/copy";
-import { countOf, laterRowIds, needsPassword, primaryLabel, resultRows, resultSeed, urgentOf } from "./rows";
+import { drawnCount, laterRowIds, needsPassword, primaryLabel, resultRows, resultSeed, urgentOf } from "./rows";
 
 /* DESIGN-SIMPLE section 3, re-targeted on the panel: the result card's rows on the dev-machine fixture, licensed and free. */
 
@@ -28,7 +28,7 @@ describe("resultSeed and resultRows", () => {
     // The permission step's ids are never a row.
     expect(laterRowIds(recipe.document)).not.toContain("TL-MAC-028");
     expect(seed.step).toMatchObject({ kind: "batch", ruleIds: recipe.document.run });
-    expect(countOf(seed.card.ruleIds, recipe, true)).toBe(8);
+    expect(drawnCount(seed.card.ruleIds, recipe, true)).toBe(8);
     expect(urgentOf(rows)).toBe(RESULT.urgent);
   });
 
@@ -49,7 +49,7 @@ describe("resultSeed and resultRows", () => {
     expect(recipe.document.run).toEqual([]);
     expect(recipe.tickedLater).toEqual(["TL-MAC-001", "TL-MAC-010", "TL-MAC-002"]);
     expect(seed.step).toBeNull();
-    expect(countOf(seed.card.ruleIds, recipe, false)).toBe(8);
+    expect(drawnCount(seed.card.ruleIds, recipe, false)).toBe(8);
     // Licensed, the same document draws no lock.
     expect(resultRows(seed.card.ruleIds, recipe, true)).toHaveLength(3);
   });

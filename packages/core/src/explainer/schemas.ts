@@ -121,7 +121,7 @@ export const CHECKUP_JSON_SCHEMA: Record<string, unknown> = {
   additionalProperties: false,
   required: ["summary", "stepLines"],
   properties: {
-    summary: { type: "string", maxLength: 600 },
+    summary: { type: "string", maxLength: 300 },
     stepLines: {
       type: "array",
       maxItems: 10,

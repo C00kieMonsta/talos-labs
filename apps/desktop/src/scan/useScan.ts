@@ -21,7 +21,7 @@ import type { Adapters } from "../adapters";
 import type { BriefStore, StoredBrief } from "../adapters/brief-store";
 import { dailyNow } from "../daily/clock";
 import { runCheckup } from "./checkup";
-import { briefCallAllowed, initialScanState, lastReport, reduce, replaceSection, survivingExplanations } from "./machine";
+import { briefCallAllowed, initialScanState, lastReport, reduce, replaceSection, survivingExplanations, survivingPriority } from "./machine";
 import type { BriefMoment, BriefProvider, ExplainCache, ExplainTarget, ScanAction, ScanError, ScanState } from "./machine";
 import type { AiController } from "./useAiAvailability";
 import { useFixActions } from "./useFix";
@@ -188,6 +188,7 @@ export function useScan(deps: ScanDeps): ScanController {
   const briefLoadRef = useRef<{ report: ScanReport; promise: Promise<void> } | null>(null);
   const storedRef = useRef<StoredBrief | null>(null);
   const personBusyRef = useRef(0);
+  const personChainRef = useRef<Promise<void>>(Promise.resolve());
   const probeRef = useRef<Promise<AiAvailability> | null>(null);
 
   const dismissNotice = useCallback(() => setNotice(null), []);
@@ -288,10 +289,11 @@ export function useScan(deps: ScanDeps): ScanController {
           if (generation.current !== gen) return;
           const state = replaceSection(current.state, key, section);
           const report = deps.engine(state);
-          // The order was made for the old report; explanations that do not depend on this section still hold.
+          // Explanations and the suggested order for rules that do not depend on this section still hold.
           const byRule = survivingExplanations(cacheRef.current.byRule, report, key);
-          cacheRef.current = { byRule, order: null, priority: null };
-          dispatch({ type: "recheck_done", state, report, byRule });
+          const kept = survivingPriority(cacheRef.current.order, cacheRef.current.priority, report, [key]);
+          cacheRef.current = { byRule, ...kept };
+          dispatch({ type: "recheck_done", state, report, byRule, ...kept });
           noteReportWhy("recheck");
           await saveLast(report);
         } catch (error) {
@@ -312,19 +314,34 @@ export function useScan(deps: ScanDeps): ScanController {
     explainAbortRef.current?.abort();
   }, []);
 
-  const withPersonRequest = useCallback(async <T,>(run: () => Promise<T>): Promise<T> => {
-    const running = briefRunRef.current;
-    if (running !== null) {
-      running.controller.abort();
-      await running.promise;
-    }
-    personBusyRef.current += 1;
-    try {
-      return await run();
-    } finally {
-      personBusyRef.current -= 1;
-    }
-  }, []);
+  const withPersonRequest = useCallback(
+    async <T,>(run: () => Promise<T>): Promise<T> => {
+      // Counted before any wait, so no brief starts while a request is queued.
+      personBusyRef.current += 1;
+      let release: () => void = () => undefined;
+      try {
+        // Claude's plan has a queue in Rust; every other provider takes one person request at a time here.
+        if (deps.provider() !== "claude_plan") {
+          const prev = personChainRef.current;
+          const gate = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          personChainRef.current = prev.then(() => gate);
+          await prev;
+        }
+        const running = briefRunRef.current;
+        if (running !== null) {
+          running.controller.abort();
+          await running.promise;
+        }
+        return await run();
+      } finally {
+        release();
+        personBusyRef.current -= 1;
+      }
+    },
+    [deps],
+  );
 
   // The next waiting explanation is started by runExplain after a settle; the function is set once explain() exists.
   const drainRef = useRef<(target: RuleId, rest: readonly ExplainTarget[]) => void>(() => undefined);
@@ -344,7 +361,9 @@ export function useScan(deps: ScanDeps): ScanController {
         const controller = new AbortController();
         explainAbortRef.current = controller;
         try {
-          return await withPersonRequest(async () => call(await deps.createExplainer(), controller.signal, () => undefined));
+          return await withPersonRequest(async () =>
+            controller.signal.aborted ? { ok: false, reason: "cancelled" } : call(await deps.createExplainer(), controller.signal, () => undefined),
+          );
         } catch {
           return { ok: false, reason: "unknown" };
         } finally {
@@ -361,7 +380,10 @@ export function useScan(deps: ScanDeps): ScanController {
       };
       let result: ExplainerResult<T>;
       try {
-        result = await withPersonRequest(async () => call(await deps.createExplainer(), controller.signal, onPartial));
+        // A Stop while queued settles here without a port call.
+        result = await withPersonRequest(async () =>
+          controller.signal.aborted ? { ok: false, reason: "cancelled" } : call(await deps.createExplainer(), controller.signal, onPartial),
+        );
       } catch {
         result = { ok: false, reason: "unknown" };
       } finally {

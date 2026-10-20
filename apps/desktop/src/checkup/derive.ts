@@ -1,4 +1,4 @@
-import type { DailyReading, Grade, GuidedPlan, ReportDiff, RuleId, Severity } from "@talos/core";
+import type { DailyReading, Grade, GuidedPlan, ReportDiff, RuleId, Severity, Tally } from "@talos/core";
 import { GRADE_LABELS } from "../app/labels";
 import type { ChatMessage, ChatState, RecipeCardState } from "../chat/state";
 import { BATCH, CHECKUP, END, FAILED, FIRST_RUN, FIX, PERMISSION, RESULT, STOPPED, WATCH_ON, failureCopy } from "../guided/copy";
@@ -8,7 +8,7 @@ import type { FixingState, ScanError, ScanState } from "../scan/machine";
 import { lastReport } from "../scan/machine";
 import type { PermissionCardState } from "../scan/useCapabilityPoll";
 import { DEV_BUILD_FDA_COPY } from "../screens/Settings";
-import { countOf, needsPassword, orderRows, primaryLabel, resultRows, urgentOf } from "./rows";
+import { asideOf, closingTitle, countOf, drawnCount, needsPassword, orderRows, primaryLabel, resultRows, stillOpen, urgentOf, withAddedRows } from "./rows";
 import type { ResultRow, RowNote } from "./rows";
 
 /** The check-up panel's view (DESIGN-HOME-V2 section 2), derived from the phase, the chat state and the scan machine. Pure; the components only draw it. */
@@ -30,6 +30,8 @@ export interface PanelBandView {
   readonly eyebrow: BandEyebrow;
   readonly title: string;
   readonly lead: string | null;
+  /** The set-aside line under the title on the result and closing bands, a link to the Full check-up; null with nothing set aside. */
+  readonly aside: string | null;
   readonly urgent: string | null;
   /** The password line as the band's lead (the working band). */
   readonly password: boolean;
@@ -60,6 +62,8 @@ export type PanelView =
       readonly cardId: string;
       readonly recipe: RecipeCardState;
       readonly rows: readonly ResultRow[];
+      /** The band's count: tally.toFix, the locked rows included. */
+      readonly count: number;
       /** BATCH.button, SHOW.button, the failure's Try again, or null with nothing ticked. */
       readonly primary: string | null;
       readonly quiet: boolean;
@@ -100,12 +104,16 @@ export type PanelView =
 /** What the panel needs beyond the chat state: the bridge's counts, the still-open ids, the plan's order and the watch switch. */
 export interface PanelExtra {
   readonly fixed: number;
+  /** The rules settled this check-up (rows.ts settledOf), taken off the tally's toFix at the closing. */
+  readonly settledIds?: readonly RuleId[];
   readonly undone: number;
   /** The still-open rule ids: the undone steps' rules (the permission step aside) and the locked ids while unlicensed. */
   readonly openIds?: readonly RuleId[];
   /** The plan's rule ids in step order, for the noted rows. */
   readonly order?: readonly RuleId[];
   readonly watchOn: boolean;
+  /** The live tally (checkup/tally.ts); every count and the closing's rows follow it; null falls back to the drawn rows and the steps. */
+  readonly tally?: Tally | null;
 }
 
 const NO_EXTRA: PanelExtra = { fixed: 0, undone: 0, watchOn: false };
@@ -164,7 +172,7 @@ function eyebrowOf(chat: ChatState, urgent: boolean): BandEyebrow {
 const PLAIN_EYEBROW: BandEyebrow = { since: null, reading: null, dropWord: false };
 
 function band(partial: Partial<PanelBandView> & { readonly title: string }): PanelBandView {
-  return { eyebrow: PLAIN_EYEBROW, lead: null, urgent: null, password: false, right: null, bar: null, ...partial };
+  return { eyebrow: PLAIN_EYEBROW, lead: null, aside: null, urgent: null, password: false, right: null, bar: null, ...partial };
 }
 
 export function resultCardOf(chat: ChatState): Card | null {
@@ -300,24 +308,31 @@ export function panelViewOf(phase: GuidedPhase, chat: ChatState, scan: ScanState
   const card = resultCardOf(chat);
   const quiet = chat.live !== null && chat.live !== card?.id;
   const walk = walkCardOf(chat);
-  // The same four forms as the controller's close(), so the band and the chat's closing line agree.
-  const closingTitle = extra.fixed === 0 && extra.undone === 0 ? END.nothing : extra.fixed === 0 ? RESULT.closingNone.replace("{o}", String(extra.undone)) : extra.undone === 0 ? RESULT.closingAll : RESULT.closing.replace("{f}", String(extra.fixed)).replace("{o}", String(extra.undone));
+  const tally = extra.tally ?? null;
+  const aside = asideOf(tally, grade);
+  // The still-open items: the tally's toFix less what was fixed (a batch of four is four, the permission step never counts); the steps without a tally.
+  const openIds = tally === null ? (extra.openIds ?? []) : stillOpen(tally, extra.settledIds ?? []);
+  const open = tally === null ? extra.undone : openIds.length;
+  // The same forms as the controller's close(), so the band and the chat's closing line agree.
+  const endTitle = closingTitle({ fixed: extra.fixed, open, later: tally?.setAside.later.length ?? 0 });
   const nextTime = extra.watchOn ? WATCH_ON.nextTime : END.nextTime;
-  const closing = (title: string, nothing: boolean): PanelView => ({ kind: "closing", band: band({ eyebrow: eyebrowOf(chat, false), title, lead: nextTime, right: ring }), fixed: extra.fixed, open: extra.undone, rows: nothing ? [] : openRows(extra.openIds ?? []), nothing, quiet });
+  const closing = (title: string, nothing: boolean): PanelView => ({ kind: "closing", band: band({ eyebrow: eyebrowOf(chat, false), title, lead: nextTime, aside, right: ring }), fixed: extra.fixed, open, rows: nothing ? [] : openRows(openIds), nothing, quiet });
   if (card === null || card.recipe === null) return closing(titleOf(0, grade, scored), true);
   const recipe = card.recipe;
-  const rows = resultRows(card.card.ruleIds, recipe, licensed);
+  // The rows are the tally's toFix: a row set aside since the landing leaves, a rule failing since the landing joins.
+  const rows = withAddedRows(resultRows(card.card.ruleIds, recipe, licensed), tally?.toFix ?? null);
   if (card.state === "idle" || card.state === "failed") {
-    const count = countOf(card.card.ruleIds, recipe, licensed);
+    const count = countOf(tally, drawnCount(card.card.ruleIds, recipe, licensed));
     const urgent = urgentOf(rows);
     const failure = card.state === "failed" && card.failure !== null ? failureCopy(card.failure.error, card.failure.batch, card.card.ruleId !== null && paneFor(card.card.ruleId) !== null, extra.watchOn) : null;
     const primary = failure !== null && failure.primary === "try_again" ? FIX.tryAgain : primaryLabel(rows);
     return {
       kind: "result",
-      band: band({ eyebrow: eyebrowOf(chat, urgent !== null), title: titleOf(count, grade, scored), urgent, right: ring }),
+      band: band({ eyebrow: eyebrowOf(chat, urgent !== null), title: titleOf(count, grade, scored), aside, urgent, right: ring }),
       cardId: card.id,
       recipe,
       rows,
+      count,
       primary,
       quiet,
       // Every ticked row that runs something asks: the batch rows, a plain fix, a choice, a passphrase; a pane row never does.
@@ -349,7 +364,7 @@ export function panelViewOf(phase: GuidedPhase, chat: ChatState, scan: ScanState
   const fixedRows = card.rows.filter((r) => r.ok).length;
   const index = walkIndexOf(chat, card, recipe);
   const ended = chat.messages.some((m, i) => m.kind === "app" && m.label === "end" && i > chat.messages.indexOf(card));
-  if (ended || (walk === null && (extra.undone === 0 || index === null))) return closing(closingTitle, false);
+  if (ended || (walk === null && (extra.undone === 0 || index === null))) return closing(endTitle, false);
   const n = index?.n ?? 0;
   const i = index?.i ?? 1;
   const lead = n === 1 ? BATCH.walkLeadOne : BATCH.walkLead.replace("{n}", String(n));
@@ -360,7 +375,8 @@ export function panelViewOf(phase: GuidedPhase, chat: ChatState, scan: ScanState
     band: band({
       title: fixedRows === 0 ? walkTitle : fixedRows === 1 ? BATCH.doneOne : BATCH.done.replace("{n}", String(fixedRows)),
       lead,
-      right: { kind: "count", value: i, of: n, word: CHECKUP.leftWithYou, critical: false },
+      // Counts down: the rows still left with the person, this one included.
+      right: { kind: "count", value: n - i + 1, of: null, word: CHECKUP.leftWithYou, critical: false },
       bar: { fraction: Math.min(1, (card.rows.length + i - 1) / Math.max(1, card.rows.length + n)), shimmer: false },
     }),
     record: recordRowsOf(chat),

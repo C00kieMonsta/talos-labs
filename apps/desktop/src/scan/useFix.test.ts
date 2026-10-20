@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
-import type { FixError, FixOutcome, FixPlan, ScanReport, SystemState } from "@talos/core";
+import type { ExplainerPort, FixError, FixOutcome, FixPlan, Prioritisation, ScanReport, SystemState } from "@talos/core";
 import { DEV_MACHINE, HARDENED, MACOS_CATALOG, evaluate } from "@talos/core";
 import { fakeAdapters, fakeFixPort, fakePlan, fakeSystemState, fakeBriefDeps, noExplainer } from "../app/testing";
 import { AWAY_GRACE_MS } from "./awayPolling";
@@ -17,12 +17,12 @@ function engine(state: SystemState): ScanReport {
 }
 
 /** A hook at ready on the dev machine; rechecks read from `after`. */
-async function readyHook(options: { apply?: (planId: string, input: unknown, opts?: { signal?: AbortSignal }) => Promise<FixOutcome>; after?: SystemState; unreadable?: boolean } = {}) {
+async function readyHook(options: { apply?: (planId: string, input: unknown, opts?: { signal?: AbortSignal }) => Promise<FixOutcome>; after?: SystemState; unreadable?: boolean; explainer?: ExplainerPort } = {}) {
   const after = options.after ?? DEV_MACHINE;
   const systemState = fakeSystemState(DEV_MACHINE, options.unreadable === true ? { collectSection: vi.fn(async () => { throw new Error("boom"); }) } : {}, after);
   const fixes = fakeFixPort(PLAN, options.apply === undefined ? {} : { apply: vi.fn(options.apply) as never });
   const adapters = fakeAdapters({ systemState, fixes });
-  const deps: ScanDeps = { adapters, engine, createExplainer: async () => noExplainer, ...fakeBriefDeps(), toContext: () => ({ schemaVersion: 1, os: "macos", osVersion: "27", profile: { role: "individual", technical: "low", handlesClientData: false, laptopLeavesHome: true }, score: 0, counts: { pass: 0, fail: 0, review: 0, unknown: 0, not_applicable: 0 }, findings: [] }) };
+  const deps: ScanDeps = { adapters, engine, createExplainer: async () => options.explainer ?? noExplainer, ...fakeBriefDeps(), toContext: () => ({ schemaVersion: 1, os: "macos", osVersion: "27", profile: { role: "individual", technical: "low", handlesClientData: false, laptopLeavesHome: true }, score: 0, counts: { pass: 0, fail: 0, review: 0, unknown: 0, not_applicable: 0 }, findings: [] }) };
   const hook = renderHook(() => useScan(deps));
   await act(async () => {
     await hook.result.current.start();
@@ -74,6 +74,37 @@ describe("useScan fix actions", () => {
     expect(s.report.findings.some((f) => f.ruleId === "TL-MAC-002")).toBe(false);
     expect(adapters.reports.saveLast).toHaveBeenLastCalledWith(s.report);
     expect(adapters.systemState.collectSection).toHaveBeenCalledWith("firewall");
+  });
+
+  it("fix_done keeps the suggested order for the rules the fix did not touch and drops the fixed one", async () => {
+    const priority: Prioritisation = {
+      order: ["TL-MAC-002", "TL-MAC-001", "TL-MAC-010"],
+      reasons: [
+        { ruleId: "TL-MAC-002", reason: "The firewall first." },
+        { ruleId: "TL-MAC-001", reason: "Then the disk." },
+      ],
+      startWith: ["TL-MAC-002"],
+    };
+    const explainer: ExplainerPort = { ...noExplainer, prioritise: vi.fn(async () => ({ ok: true as const, value: priority })) };
+    const { hook } = await readyHook({ apply: async () => ({ ok: true as const }), after: FIXED, explainer });
+    await act(async () => {
+      await hook.result.current.prioritise();
+    });
+    await act(async () => {
+      await hook.result.current.previewFix("TL-MAC-002", { kind: "none" });
+    });
+    await act(async () => {
+      await hook.result.current.applyFix();
+    });
+    const s = hook.result.current.scan;
+    expect(s.kind === "ready" ? s.fixing : null).toMatchObject({ phase: "done", result: "pass" });
+    const explain = s.kind === "ready" ? s.explain : null;
+    expect(explain?.kind).toBe("ready");
+    if (explain?.kind !== "ready") return;
+    expect(explain.order?.slice(0, 2)).toEqual(["TL-MAC-001", "TL-MAC-010"]);
+    expect(explain.order).not.toContain("TL-MAC-002");
+    // No model id was a starting point any more, so startWith is empty.
+    expect(explain.priority).toEqual({ order: ["TL-MAC-001", "TL-MAC-010"], reasons: [{ ruleId: "TL-MAC-001", reason: "Then the disk." }], startWith: [] });
   });
 
   it("reports still_failing when the recheck keeps the finding, and unreadable when the section cannot be read", async () => {

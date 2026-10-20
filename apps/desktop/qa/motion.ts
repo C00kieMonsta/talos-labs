@@ -100,11 +100,11 @@ async function animationOf(page: Page, selector: string, pseudo: string | null =
   };
 }
 
-/** The home runs the paced launch check-up; the panel foot's "Details" opens the Overview, which draws the ring (DESIGN-HOME-V2 section 2). */
+/** The home runs the paced launch check-up; the panel foot's "Full check-up" opens the Overview route, which draws the ring (DESIGN-HOME-V2 section 2). */
 async function reachRing(page: Page, baseUrl: string): Promise<number> {
   await goto(page, baseUrl, DEV);
   await page.locator(OPENING).first().waitFor({ timeout: 40_000 });
-  await page.locator(".panel-foot button.guided-link").filter({ hasText: "Details" }).click({ timeout: STEP_TIMEOUT });
+  await page.locator(".panel-foot button.guided-link").filter({ hasText: "Full check-up" }).click({ timeout: STEP_TIMEOUT });
   await page.locator("[role='meter']").waitFor({ timeout: 40_000 });
   return Number(await page.locator("[role='meter']").getAttribute("aria-valuenow"));
 }
@@ -254,7 +254,7 @@ const reading: Moment = {
     // The bars on the Overview's card: each rect is drawn at its final height and grows once; polled from the click for the same reason.
     await goto(page, baseUrl, DEV);
     await page.locator(OPENING).first().waitFor({ timeout: 40_000 });
-    await page.locator(".panel-foot button.guided-link").filter({ hasText: "Details" }).click({ timeout: STEP_TIMEOUT });
+    await page.locator(".panel-foot button.guided-link").filter({ hasText: "Full check-up" }).click({ timeout: STEP_TIMEOUT });
     const bar = ".expert-grid .daily-card svg.daily-bars rect.daily-bar";
     const grow = await firstSight(page, bar, "transform", null, 40_000);
     const barAnim = await animationOf(page, bar);

@@ -4,11 +4,11 @@ import type { ChatHandlers } from "../chat/handlers";
 import { CHECKUP, END } from "../guided/copy";
 import { PasswordLine } from "./PanelBand";
 
-/** Details: the Overview with Back (DESIGN-SIMPLE section 5). */
+/** Full check-up: the Overview with Back (DESIGN-SIMPLE section 5). */
 function DetailsLink({ handlers }: { handlers: Pick<ChatHandlers, "navigate"> }) {
   return (
     <button type="button" className="guided-link" onClick={() => handlers.navigate({ name: "overview" })}>
-      {END.details}
+      {END.fullCheckUp}
     </button>
   );
 }

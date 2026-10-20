@@ -1,18 +1,18 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { DEV_MACHINE, SECTION_KEYS } from "@talos/core";
-import type { GuidedPlan, RuleId } from "@talos/core";
+import type { GuidedMemory, GuidedPlan, RuleId } from "@talos/core";
 import { AppContext } from "../app/context";
-import { SCAN_ERROR_LABELS } from "../app/labels";
+import { GRADE_LABELS, SCAN_ERROR_LABELS } from "../app/labels";
 import { fakeAdapters, fakeContextValue } from "../app/testing";
 import type { ChatController } from "../chat/controller";
 import { reduce } from "../chat/reduce";
 import type { ChatState } from "../chat/state";
-import { AT, REPORT, allowedFor, openedAction, planFor, run, stepById, undoneOf } from "../chat/testing";
+import { AT, READING, REPORT, allowedFor, openedAction, planFor, run, stepById, undoneOf } from "../chat/testing";
 import type { UseChat } from "../chat/useChat";
-import { ACCEPT, ACTIVITY, BATCH, CHAT, CHECKUP, END, FAILED, FIRST_RUN, PERMISSION, QUESTION, RESULT, STOPPED, WATCH_ON } from "../guided/copy";
+import { ACCEPT, ACTIVITY, BATCH, CHAT, CHECKUP, DAILY, END, FAILED, FIRST_RUN, PERMISSION, QUESTION, RECIPE, RESULT, STOPPED, WATCH_ON } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
 import type { GuidedController, GuidedPhase } from "../guided/state";
 import { INERT_CHAT_BRIDGE } from "../guided/testing";
@@ -46,21 +46,22 @@ function chatOf(state: ChatState, controller = stubController(), view: PacerView
   return { state, chips: [], controller, busy: false, extras: {}, forced: 0, promoted: 0, scrolledTo: null, reducedMotion: true, restored: false, nearLimit: vi.fn(), pacer: view, noAi: false };
 }
 
-function guided(phase: GuidedPhase, plan: GuidedPlan | null, done: readonly string[] = [], fixed: readonly RuleId[] = [], permission: PermissionCardState = "not_granted"): GuidedController {
-  const chat = plan === null ? INERT_CHAT_BRIDGE : { ...INERT_CHAT_BRIDGE, plan, fixed, doneStepIds: done, undone: () => undoneOf(plan, done), permission, markPermissionAsked: vi.fn(), run: vi.fn(), reopen: vi.fn() };
+function guided(phase: GuidedPhase, plan: GuidedPlan | null, done: readonly string[] = [], fixed: readonly RuleId[] = [], permission: PermissionCardState = "not_granted", memory: GuidedMemory = EMPTY_GUIDED_MEMORY, leftAlone: readonly RuleId[] = []): GuidedController {
+  const chat = plan === null ? INERT_CHAT_BRIDGE : { ...INERT_CHAT_BRIDGE, plan, fixed, leftAlone, memory: () => memory, doneStepIds: done, undone: () => undoneOf(plan, done), permission, markPermissionAsked: vi.fn(), run: vi.fn(), reopen: vi.fn() };
   return { phase, start: vi.fn(), chat };
 }
 
-type DrawOptions = { licensed?: boolean; scan?: ScanState; developer?: boolean; plan?: GuidedPlan | null; folded?: boolean; done?: readonly string[]; fixed?: readonly RuleId[]; bar?: boolean; permission?: PermissionCardState; bundled?: boolean; asked?: boolean };
+type DrawOptions = { licensed?: boolean; scan?: ScanState; developer?: boolean; plan?: GuidedPlan | null; folded?: boolean; done?: readonly string[]; fixed?: readonly RuleId[]; bar?: boolean; permission?: PermissionCardState; bundled?: boolean; asked?: boolean; memory?: GuidedMemory; leftAlone?: readonly RuleId[] };
 
 /** The panel's tree for a phase and a chat state; `draw` renders it and `redraw` re-renders the same root with another. */
 function tree(phase: GuidedPhase, chat: UseChat, options: DrawOptions = {}) {
   const licensed = options.licensed ?? true;
   const settings = { ...DEFAULT_SETTINGS, onboarded: true, developer: { ...DEFAULT_SETTINGS.developer, enabled: options.developer === true } };
-  const guidedMemory = options.asked === true ? { ...EMPTY_GUIDED_MEMORY, permissionAskedAt: { full_disk_access: "2026-10-18T10:00:00.000Z" } } : EMPTY_GUIDED_MEMORY;
+  const memory = options.memory ?? EMPTY_GUIDED_MEMORY;
+  const guidedMemory = options.asked === true ? { ...memory, permissionAskedAt: { full_disk_access: "2026-10-18T10:00:00.000Z" } } : memory;
   const base = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: { licensed, freeFixes: [], has: () => licensed, fixLocked: () => !licensed, explainLocked: () => false, watchLocked: !licensed }, scanState: options.scan ?? READY, settings, guidedMemory });
   const value = options.bundled === undefined ? base : { ...base, capabilities: { fullDiskAccess: false, automation: "granted" as const, bundled: options.bundled } };
-  const controller = guided(phase, options.plan === undefined ? planFor(licensed) : options.plan, options.done, options.fixed, options.permission);
+  const controller = guided(phase, options.plan === undefined ? planFor(licensed) : options.plan, options.done, options.fixed, options.permission, guidedMemory, options.leftAlone);
   const onStart = vi.fn();
   const onShowList = vi.fn();
   // The folded bar is Home's to draw at the top of the chat pane; here it sits beside the panel so the window's one-primary rule can be read.
@@ -228,7 +229,7 @@ describe("CheckUpPanel: result", () => {
     expect(container.querySelectorAll("[role='status']")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: BATCH.button }));
     expect(controller.primary).toHaveBeenCalledWith(id);
-    fireEvent.click(screen.getByRole("button", { name: END.details }));
+    fireEvent.click(screen.getByRole("button", { name: END.fullCheckUp }));
     expect(controller.navigate).toHaveBeenCalledWith({ name: "overview" });
     fireEvent.click(container.querySelectorAll("li.row input")[1] as HTMLInputElement);
     expect(controller.toggleRecipe).toHaveBeenCalledWith(id, "TL-MAC-002");
@@ -298,15 +299,61 @@ describe("CheckUpPanel: result", () => {
     cleanup();
     const seed = resultSeed(plan, allowedFor(plan, true), REPORT, true);
     const nothing = run([openedAction(plan, { resultSeed: { ...seed, card: { ...seed.card, ruleIds: [] }, recipe: { document: { ...seed.recipe!.document, run: [], later: [] }, ticked: [], tickedLater: [] } } })]);
-    const empty = draw(CHAT_PHASE(plan), chatOf(nothing));
+    // The live report fails nothing, so the tally agrees with the empty card.
+    const passed: ScanState = { ...READY, report: { ...REPORT, results: REPORT.results.map((r) => (r.status === "fail" ? { ...r, status: "pass" as const } : r)), findings: [] } };
+    const empty = draw(CHAT_PHASE(plan), chatOf(nothing), { scan: passed });
     expect(empty.container.querySelector("h1.panel-title")?.textContent).toMatch(/^Nothing to fix\. Your Mac: /);
     expect(empty.container.querySelectorAll("li.row")).toHaveLength(0);
     expect(empty.container.querySelector(".button-primary")).toBeNull();
-    expect(empty.container.querySelector(".panel-foot .guided-link")?.textContent).toBe(END.details);
+    expect(empty.container.querySelector(".panel-foot .guided-link")?.textContent).toBe(END.fullCheckUp);
   });
 });
 
 /* Stage 3 (DESIGN-HOME-V2 section 2): the working, done and closing views and the folded bar. */
+/* N7 and N3: the eyebrow's lead word, and the set-aside line under the title that leads to the Full check-up. */
+describe("CheckUpPanel: the eyebrow and the aside", () => {
+  it("reads Today: before the daily line, Your check-up before the since line, and Your check-up alone otherwise", () => {
+    const plan = planFor(true);
+    const seed = resultSeed(plan, allowedFor(plan, true), REPORT, true);
+    const daily = draw(CHAT_PHASE(plan), chatOf(run([openedAction(plan, { resultSeed: seed, reading: READING })])));
+    const eyebrow = daily.container.querySelector(".eyebrow");
+    expect(eyebrow?.textContent?.startsWith(`${DAILY.label} `)).toBe(true);
+    expect(eyebrow?.textContent).not.toContain(CHECKUP.eyebrow);
+    cleanup();
+    const diff = { fixed: ["TL-MAC-002"] as never, appeared: [] as never, unreadable: [] };
+    const since = draw(CHAT_PHASE(plan), chatOf(run([openedAction(plan, { resultSeed: seed, reading: READING, diff })])));
+    expect(since.container.querySelector(".eyebrow")?.textContent).toBe(`${CHECKUP.eyebrow} · Since last time: 1 fixed.`);
+    cleanup();
+    const plain = draw(CHAT_PHASE(plan), chatOf(run([openedAction(plan, { resultSeed: seed })])));
+    expect(plain.container.querySelector(".eyebrow")?.textContent).toBe(CHECKUP.eyebrow);
+  });
+
+  it("a put-off row leaves the list and the count, and the aside says it still counts; the aside opens the Full check-up at Set aside", async () => {
+    const plan = planFor(true);
+    const seed = resultSeed(plan, allowedFor(plan, true), REPORT, true);
+    const controller = stubController();
+    const memory = { ...EMPTY_GUIDED_MEMORY, snoozed: { "TL-MAC-010": "2099-01-01T00:00:00.000Z" } };
+    const { container } = draw(CHAT_PHASE(plan), chatOf(run([openedAction(plan, { resultSeed: seed })]), controller), { memory });
+    expect(container.querySelectorAll("li.row")).toHaveLength(7);
+    expect(container.querySelector("li.row[data-rule-id='TL-MAC-010']")).toBeNull();
+    expect(container.querySelector("h1.panel-title")?.textContent).toBe(RESULT.title.replace("{n}", "7").replace("{grade}", GRADE_LABELS[REPORT.score.grade ?? "poor"]));
+    const aside = container.querySelector(".panel-head button.panel-aside");
+    expect(aside?.classList.contains("guided-link")).toBe(true);
+    expect(aside?.textContent).toMatch(/^\d+ more not on this list still count in the grade\.( It can't go past .+\.)?$/);
+    const target = document.createElement("section");
+    target.id = "set-aside";
+    target.scrollIntoView = vi.fn();
+    document.body.appendChild(target);
+    fireEvent.click(aside as HTMLElement);
+    expect(controller.navigate).toHaveBeenCalledWith({ name: "overview" });
+    await act(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    });
+    expect(target.scrollIntoView).toHaveBeenCalledWith({ block: "start" });
+    target.remove();
+  });
+});
+
 describe("CheckUpPanel: working, done, closing, the bar", () => {
   const RUN = ["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"] as RuleId[];
   const batchPlan = fakeBatchPlan({ items: RUN.map((ruleId, i) => ({ ruleId, lines: [{ text: "x", privilege: i < 2 ? ("admin" as const) : ("user" as const) }], recheck: [], previous: null })) });
@@ -381,17 +428,18 @@ describe("CheckUpPanel: working, done, closing, the bar", () => {
     expect(document.activeElement?.classList.contains("walk-headline")).toBe(true);
   });
 
-  it("closing: the still-open rows with their word and the left-alone row absent; Check again licensed only, quiet while a chat card is live; nothing to fix draws Details alone", () => {
+  it("closing: the still-open rows with their word and the left-alone row absent; Check again licensed only, quiet while a chat card is live; nothing to fix draws Full check-up alone", () => {
     const { state, plan, id } = resultState(true);
     const controller = stubController();
     const rows = RUN.map((ruleId) => ({ ruleId, ok: true, text: "" }));
     const resolved = reduce(reduce(state, { type: "card_started", cardId: id }), { type: "card_result", at: AT, cardId: id, outcome: "fixed", line: "Done.", rows });
     const ended = reduce(resolved, { type: "end_reached", at: AT, title: "x", body: null, groups: [], brief: null });
-    // 022 was left alone (its step settled), 001 was deferred; 026 and 010 stay open with the permission step.
+    // 022 was left alone (its step settled), 001 was put off a week; 026 and 010 stay open. The permission step is not an item, so it never counts.
     const done = ["batch", plan.steps.find((s) => s.kind === "fix" && s.ruleId === "TL-MAC-022")!.id, "show:TL-MAC-001"];
-    const { container } = draw(CHAT_PHASE(plan), chatOf(ended, controller), { done, fixed: RUN });
+    const closingOptions = { done, fixed: RUN, leftAlone: ["TL-MAC-022" as const], memory: { ...EMPTY_GUIDED_MEMORY, snoozed: { "TL-MAC-001": "2099-01-01T00:00:00.000Z" } } };
+    const { container } = draw(CHAT_PHASE(plan), chatOf(ended, controller), closingOptions);
     expect(container.querySelector(".panel")?.getAttribute("data-view")).toBe("closing");
-    expect(container.querySelector("h1.panel-title")?.textContent).toBe("4 fixed, 3 still open.");
+    expect(container.querySelector("h1.panel-title")?.textContent).toBe("4 fixed, 2 still open.");
     // The test settings keep the watch on, so the next-time line is the watch's.
     expect(container.querySelector(".panel-lead")?.textContent).toBe(WATCH_ON.nextTime);
     expect(container.querySelector(".ring")).not.toBeNull();
@@ -403,20 +451,20 @@ describe("CheckUpPanel: working, done, closing, the bar", () => {
     expect(primaries(container)[0]?.textContent).toBe(CHECKUP.checkAgain);
     fireEvent.click(screen.getByRole("button", { name: CHECKUP.checkAgain }));
     expect(controller.chip).toHaveBeenCalledWith("check_again");
-    expect(container.querySelector(".panel-foot .guided-link")?.textContent).toBe(END.details);
+    expect(container.querySelector(".panel-foot .guided-link")?.textContent).toBe(END.fullCheckUp);
     cleanup();
-    const quiet = draw(CHAT_PHASE(plan), chatOf({ ...ended, live: "elsewhere" }, controller), { done, fixed: RUN });
+    const quiet = draw(CHAT_PHASE(plan), chatOf({ ...ended, live: "elsewhere" }, controller), closingOptions);
     expect(quiet.container.querySelector(".panel-foot .button-primary")?.classList.contains("quiet")).toBe(true);
     cleanup();
-    const free = draw(CHAT_PHASE(plan), chatOf(ended, controller), { licensed: false, done, fixed: RUN });
+    const free = draw(CHAT_PHASE(plan), chatOf(ended, controller), { ...closingOptions, licensed: false });
     expect(free.container.querySelector(".button-primary")).toBeNull();
-    expect(free.container.querySelector(".panel-foot .guided-link")?.textContent).toBe(END.details);
+    expect(free.container.querySelector(".panel-foot .guided-link")?.textContent).toBe(END.fullCheckUp);
     cleanup();
     const nothing = draw(CHAT_PHASE(plan), chatOf(run([openedAction(plan)]), controller), { done: plan.steps.map((s) => s.id) });
     expect(nothing.container.querySelector(".panel")?.getAttribute("data-view")).toBe("closing");
     expect(nothing.container.querySelectorAll("li.row")).toHaveLength(0);
     expect(nothing.container.querySelector(".button-primary")).toBeNull();
-    expect(nothing.container.querySelector(".panel-foot .guided-link")?.textContent).toBe(END.details);
+    expect(nothing.container.querySelector(".panel-foot .guided-link")?.textContent).toBe(END.fullCheckUp);
   });
 
   it("the folded bar: the count and grade, the ticked and urgent counts, a small primary that is the window's one while the foot's is quiet, and the chevron", () => {
@@ -516,5 +564,40 @@ describe("CheckUpPanel: the permission line", () => {
     expect(closing.container.querySelector(".panel")?.getAttribute("data-view")).toBe("closing");
     expect(notice(closing.container)?.getAttribute("data-permission")).toBe("ask");
     expect(primaries(closing.container).length).toBeLessThanOrEqual(1);
+  });
+});
+
+/* Ledger row 34: the recipe document, read-only JSON with one Copy button, in Developer mode only. */
+describe("CheckUpPanel: the recipe as JSON", () => {
+  it("developer on: the summary and one pre holding the document; Copy writes the same text", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const { state, plan } = resultState(true);
+    const { container } = draw(CHAT_PHASE(plan), chatOf(state), { developer: true });
+    const block = container.querySelector("details.recipe-json");
+    expect(block).not.toBeNull();
+    expect(block?.querySelector("summary")?.textContent).toBe(RECIPE.json);
+    const pres = block?.querySelectorAll("pre") ?? [];
+    expect(pres).toHaveLength(1);
+    const text = pres[0]?.textContent ?? "";
+    expect(text).toContain(`"reportId": "${REPORT.reportId}"`);
+    expect(JSON.parse(text)).toMatchObject({ version: 1, reportId: REPORT.reportId });
+    expect(block?.querySelectorAll("button")).toHaveLength(1);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy recipe" }));
+    });
+    expect(writeText).toHaveBeenCalledWith(text);
+    expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+    // The home keeps one live region, so the block adds none.
+    expect(block?.querySelectorAll('[role="status"], [aria-live]:not([aria-live="off"])')).toHaveLength(0);
+    // The block draws no primary, so the panel keeps one.
+    expect(primaries(container)).toHaveLength(1);
+  });
+
+  it("developer off: no block", () => {
+    const { state, plan } = resultState(true);
+    const { container } = draw(CHAT_PHASE(plan), chatOf(state));
+    expect(container.querySelector(".recipe-json")).toBeNull();
+    expect(container.textContent).not.toContain(RECIPE.json);
   });
 });

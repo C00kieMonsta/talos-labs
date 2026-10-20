@@ -1,3 +1,4 @@
+import { useContext } from "react";
 import type { Finding, Prioritisation, RuleId, ScanReport, UnknownReason } from "@talos/core";
 import { setAsideCount } from "@talos/core";
 import { AiCard, useAiCardFlow } from "../components/AiCard";
@@ -17,7 +18,8 @@ import { hiddenBySocketTable } from "../app/network-checks";
 import { chosenLine } from "../guided/copy";
 import { lastReport } from "../scan/machine";
 import type { PermissionKind } from "../scan/useCapabilityPoll";
-import { CountTitle, TALLY_COPY, expertTally, setAsideRows, toFixFindings } from "./SetAside";
+import { CountTitle, TALLY_COPY, screenTally, setAsideRows, toFixFindings } from "./SetAside";
+import { ChatLiveContext } from "../chat/ChatLive";
 
 function groupByPermission(findings: readonly Finding[]): Map<PermissionKind, Finding[]> {
   const groups = new Map<PermissionKind, Finding[]>();
@@ -175,12 +177,13 @@ function OverviewBody({
   const { score } = report;
   // The daily card (DESIGN-DAILY section 3): before the score card, spanning the row, drawn from the first row ever.
   const { router, gate, settings, guidedMemory } = useApp();
+  const live = useContext(ChatLiveContext);
   const daily = useDaily();
   const now = new Date().toISOString();
   // One count everywhere: the panel's rows are To fix, every other failing item is Set aside with its reason.
-  const { plan, tally } = expertTally(report, { gate, settings, guidedMemory }, now);
+  const { tally, memory } = screenTally(report, { gate, settings, guidedMemory }, live, now);
   const toFix = toFixFindings(tally, report);
-  const setAside = setAsideRows(tally, report, guidedMemory, now);
+  const setAside = setAsideRows(tally, report, memory, now);
   const setAsideIds = setAside.map((row) => row.finding.ruleId);
   const accepted = tally.setAside.accepted;
   const tiles = [
@@ -196,7 +199,7 @@ function OverviewBody({
   return (
     <div className="screen overview">
       <div className="expert-grid">
-        {daily.reading !== null && <DailyCard size="card" reading={daily.reading} doc={daily.doc} plan={plan} report={report} onWeek={() => router.navigate({ name: "week", returnTo: { name: "overview" } })} model={dailyModel} />}
+        {daily.reading !== null && <DailyCard size="card" reading={daily.reading} doc={daily.doc} tally={tally} report={report} onWeek={() => router.navigate({ name: "week", returnTo: { name: "overview" } })} model={dailyModel} />}
         <section className="card score-card" aria-labelledby={score.value === null || score.grade === null ? "no-score" : "score-heading"}>
           {score.value === null || score.grade === null ? (
             <>

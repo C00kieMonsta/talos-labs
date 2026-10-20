@@ -1,9 +1,11 @@
-import type { Allowed, GuidedPlan, RecipeDocument, RuleId, ScanReport, Severity } from "@talos/core";
-import { MACOS_CATALOG, buildRecipe } from "@talos/core";
-import { narrowedBatch, severityOf } from "../chat/cards";
+import type { Allowed, Grade, GuidedPlan, RecipeDocument, RuleId, ScanReport, Severity, Tally } from "@talos/core";
+import { MACOS_CATALOG, buildRecipe, setAsideCount } from "@talos/core";
+import { GRADE_LABELS } from "../app/labels";
+import { lowerFirst, narrowedBatch, severityOf } from "../chat/cards";
 import type { CardSeed, RecipeCardState } from "../chat/state";
-import { BATCH, RESULT, SHOW } from "../guided/copy";
-import { findingFor, guidedFor, severityFor } from "../guided/plan";
+import { BATCH, END, RESULT, SHOW } from "../guided/copy";
+import { findingFor, guidedFor, ruleIdsOf, severityFor } from "../guided/plan";
+import type { ChatBridge } from "../guided/state";
 
 /** The result card's rows (DESIGN-SIMPLE section 3): one list, built from the recipe document and the card's ids, never from the model. */
 
@@ -17,6 +19,8 @@ export interface ResultRow {
   readonly note: RowNote;
   readonly locked: boolean;
   readonly ticked: boolean;
+  /** A rule that started failing after the card landed: drawn and counted, with no tick, since the card's recipe does not hold it. */
+  readonly added: boolean;
 }
 
 const SEVERITY_RANK: Readonly<Record<Severity, number>> = { critical: 4, high: 3, medium: 2, low: 1, info: 0 };
@@ -61,10 +65,20 @@ export function resultRows(ruleIds: readonly RuleId[], recipe: RecipeCardState, 
   for (const entry of document.later) if (!reasons.has(entry.ruleId)) reasons.set(entry.ruleId, entry.reason);
   const open = orderRows(ruleIds).map((ruleId): ResultRow => {
     const run = document.run.includes(ruleId);
-    return { ruleId, text: guidedFor(ruleId).headline, severity: severityFor(ruleId), note: run ? null : noteFor(reasons.get(ruleId)), locked: false, ticked: run ? ticked.includes(ruleId) : tickedLater.includes(ruleId) };
+    return { ruleId, text: guidedFor(ruleId).headline, severity: severityFor(ruleId), note: run ? null : noteFor(reasons.get(ruleId)), locked: false, ticked: run ? ticked.includes(ruleId) : tickedLater.includes(ruleId), added: false };
   });
-  const locked = licensed ? [] : orderRows(document.locked.filter((id) => !ruleIds.includes(id))).map((ruleId): ResultRow => ({ ruleId, text: guidedFor(ruleId).headline, severity: severityFor(ruleId), note: null, locked: true, ticked: false }));
+  const locked = licensed ? [] : orderRows(document.locked.filter((id) => !ruleIds.includes(id))).map((ruleId): ResultRow => ({ ruleId, text: guidedFor(ruleId).headline, severity: severityFor(ruleId), note: null, locked: true, ticked: false, added: false }));
   return [...open, ...locked];
+}
+
+/** The drawn rows the tally still counts, then its toFix ids the card does not hold, before the locked rows, so the rows equal toFix. */
+export function withAddedRows(rows: readonly ResultRow[], toFix: readonly RuleId[] | null): ResultRow[] {
+  if (toFix === null) return [...rows];
+  const keep = new Set(toFix);
+  const kept = rows.filter((r) => keep.has(r.ruleId));
+  const drawn = new Set(kept.map((r) => r.ruleId));
+  const added = toFix.filter((id) => !drawn.has(id)).map((ruleId): ResultRow => ({ ruleId, text: guidedFor(ruleId).headline, severity: severityFor(ruleId), note: null, locked: false, ticked: false, added: true }));
+  return [...kept.filter((r) => !r.locked), ...added, ...kept.filter((r) => r.locked)];
 }
 
 /** The result card for the panel: the app's own recipe over every batchable row, the later rows and the locks, every row ticked. */
@@ -99,9 +113,49 @@ export function primaryLabel(rows: readonly ResultRow[]): string | null {
   return ticked.every((r) => r.note === "show") ? SHOW.button : BATCH.button;
 }
 
-/** The band's count: every row drawn, the locked ones included while unlicensed. */
-export function countOf(ruleIds: readonly RuleId[], recipe: RecipeCardState, licensed: boolean): number {
+/** Every row resultRows draws, the locked ones included while unlicensed. */
+export function drawnCount(ruleIds: readonly RuleId[], recipe: RecipeCardState, licensed: boolean): number {
   return ruleIds.length + (licensed ? 0 : recipe.document.locked.filter((id) => !ruleIds.includes(id)).length);
+}
+
+/** The number beside "to fix" everywhere: tally.toFix in items, never steps; the fallback before a tally exists. */
+export function countOf(tally: Tally | null, fallback: number): number {
+  return tally === null ? fallback : tally.toFix.length;
+}
+
+/** The still-open items at the closing: toFix not settled this check-up, the locked ones included, a batch of four counted as four. */
+export function stillOpen(tally: Tally, settled: readonly RuleId[]): RuleId[] {
+  return tally.toFix.filter((id) => !settled.includes(id));
+}
+
+/** The rules settled this check-up: fixed, or only in settled steps; a rule routed on to an open step stays open. Covers a report or memory not yet caught up. */
+export function settledOf(bridge: Pick<ChatBridge, "plan" | "fixed" | "undone">): RuleId[] {
+  const undone = bridge.undone();
+  const open = new Set(undone.flatMap(ruleIdsOf));
+  const undoneIds = new Set(undone.map((s) => s.id));
+  const done = (bridge.plan?.steps ?? []).filter((s) => s.kind !== "paywall" && !undoneIds.has(s.id)).flatMap(ruleIdsOf);
+  return [...new Set([...bridge.fixed, ...done.filter((id) => !open.has(id))])];
+}
+
+/** The closing title the band and the chat's end line share: fixed and open items, and what was put off when nothing is open. */
+export function closingTitle({ fixed, open, later }: { readonly fixed: number; readonly open: number; readonly later: number }): string {
+  if (open === 0) {
+    if (later === 1) return RESULT.closingLaterOne;
+    if (later > 1) return RESULT.closingLater.replace("{n}", String(later));
+    return fixed === 0 ? END.nothing : RESULT.closingAll;
+  }
+  return fixed === 0 ? RESULT.closingNone.replace("{o}", String(open)) : RESULT.closing.replace("{f}", String(fixed)).replace("{o}", String(open));
+}
+
+/** The band's aside under the title: how many set-aside items still count, then the critical item holding the grade; null with neither. */
+export function asideOf(tally: Tally | null, grade: Grade | null): string | null {
+  if (tally === null) return null;
+  const n = setAsideCount(tally);
+  const count = n === 0 ? null : n === 1 ? RESULT.setAsideOne : RESULT.setAside.replace("{n}", String(n));
+  const held = tally.capHeldBy[0];
+  const cap = held !== undefined && grade !== null ? RESULT.heldBy.replace("{grade}", GRADE_LABELS[grade]).replace("{headline}", lowerFirst(guidedFor(held).headline)) : null;
+  const parts = [count, cap].filter((p): p is string => p !== null);
+  return parts.length === 0 ? null : parts.join(" ");
 }
 
 /** The urgent line when any row is critical; singular for a one-row list; null otherwise. */

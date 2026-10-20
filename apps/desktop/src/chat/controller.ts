@@ -1,12 +1,12 @@
 import type { Dispatch } from "react";
-import type { Allowed, ChatCall, ChatCardKind, ChatEventInput, ChatInput, ChatIntent, ChatOutcome, ChatResult, ExplainerContext, ExplainerPort, GuidedStep, IntentKind, InvestigateAck, RemindWhen, RuleId, ScanReport, SignalId, WatchState, WriteUpStrings } from "@talos/core";
+import type { Allowed, ChatCall, ChatCardKind, ChatEventInput, ChatInput, ChatIntent, ChatOutcome, ChatResult, ExplainerContext, ExplainerPort, GuidedStep, IntentKind, InvestigateAck, RemindWhen, RuleId, ScanReport, SignalId, Tally, WatchState, WriteUpStrings } from "@talos/core";
 import { CHAT_LIMITS, askWhyQuestion, buildRecipe, buildWriteUp, cardsFromRelated, clampChatHistory, clampChatQuestion, historyFor, lockedFor, stillAllowed, toAllowedInput, whatIfFor } from "@talos/core";
 import { GRADE_LABELS, formatTime } from "../app/labels";
 import { HOME } from "../app/router";
 import type { Route } from "../app/router";
 import { rulePasses } from "../scan/machine";
 import type { ChatBridge, ChatSettled, DoneRow } from "../guided/state";
-import { ACTIVITY, CHAT, END, FIRST_RUN, JOURNAL, LATER_FLASH, QUESTION, RESULT, SHOW, WATCH, WATCH_ON, failureCopy } from "../guided/copy";
+import { ACTIVITY, CHAT, END, FIRST_RUN, JOURNAL, LATER_FLASH, QUESTION, SHOW, WATCH, WATCH_ON, failureCopy } from "../guided/copy";
 import { findingFor, guidedFor, paneFor, ruleIdsOf, severityFor } from "../guided/plan";
 import { acceptMatches } from "./accept-grammar";
 import { cardFor, recipeSeed, seedForStep, severityOf, watchCard, writeUpCard } from "./cards";
@@ -19,7 +19,7 @@ import { readScope } from "../journal/scope";
 import { scopeLines } from "./scope-lines";
 import type { CardFailure, CardSeed, ChatAction, ChatMessage, ChatState, ChipId, RecipeCardState, RoundRefusal } from "./state";
 import { nextWalkStep, walkChecklist } from "./walk";
-import { laterRowIds, orderRows, plainFixIds } from "../checkup/rows";
+import { closingTitle, laterRowIds, orderRows, plainFixIds, settledOf, stillOpen } from "../checkup/rows";
 
 type Card = Extract<ChatMessage, { kind: "card" }>;
 type Person = Extract<ChatMessage, { kind: "person" }>;
@@ -81,6 +81,8 @@ export interface ControllerDeps {
   scrollToRound(roundId: string): void;
   /** The panel scrolls the row into view and flashes it (the typed "do it for me", "Show me in the list"). */
   scrollToRow(ruleId: RuleId): void;
+  /** The panel's live tally (checkup/tally.ts chatTally), so the closing line counts what the band counts; null falls back to the steps. */
+  tally(): Tally | null;
 }
 
 const ALL_CHIPS: readonly ChipId[] = ["do_it_for_me", "what_is_urgent", "what_first", "whats_next", "show_list", "check_again", "leave_alone", "why", "try_again", "send_again", "remind_tomorrow", "remind_sunday", "what_if", "write_up", "look_into", "watch_closer", "what_checked", "your_week", "what_read", "leaves_mac", "what_reading"];
@@ -404,8 +406,10 @@ export function createChatController(deps: ControllerDeps): ChatController {
     if (bridge.plan === null) return;
     const plan = bridge.endPlan() ?? bridge.plan;
     const fixed = bridge.fixed.length;
-    const open = bridge.undone().length + (deps.licensed() ? 0 : plan.locked.length);
-    const title = fixed === 0 && open === 0 ? END.nothing : fixed === 0 ? RESULT.closingNone.replace("{o}", String(open)) : open === 0 ? RESULT.closingAll : RESULT.closing.replace("{f}", String(fixed)).replace("{o}", String(open));
+    const tally = deps.tally();
+    // Items, never steps: a batch of four left undone is four; the permission step never counts.
+    const open = tally === null ? bridge.undone().length + (deps.licensed() ? 0 : plan.locked.length) : stillOpen(tally, settledOf(bridge)).length;
+    const title = closingTitle({ fixed, open, later: tally?.setAside.later.length ?? 0 });
     dispatch({ type: "end_reached", at: at(), title, body: deps.watchOn() ? WATCH_ON.nextTime : END.nextTime, groups: [], brief: null });
     bridge.setWalking(false);
     dispatch({ type: "walk_ended" });
@@ -763,8 +767,10 @@ export function createChatController(deps: ControllerDeps): ChatController {
     else if (intent.kind === "write_up") writeUp();
     else if (intent.kind === "investigate" && typeof intent.signalId === "string") {
       const signalId = intent.signalId;
-      const item = deps.watchState()?.items.find((i) => i.signalId === signalId) ?? null;
-      if (item !== null) dispatch({ type: "card_appended", at: at(), seed: watchCard(item) });
+      const watch = deps.watchState();
+      const item = watch?.items.find((i) => i.signalId === signalId) ?? null;
+      // Seeded with when it was noticed, as useChat's round path does, so the card stops offering the fishy flow once it ran.
+      if (item !== null) dispatch({ type: "card_appended", at: at(), seed: { ...watchCard(item), noticedAt: item.changedAt ?? watch?.lastCheckAt ?? null } });
     } else if (intent.kind === "investigate" && intent.ruleId !== null) {
       const step = stepForRule(intent.ruleId);
       const seed: CardSeed = step === null ? { card: { kind: "details", ruleId: intent.ruleId, ruleIds: [intent.ruleId], severity: severityOf([intent.ruleId]) }, step: null, item: null } : seedForStep(step);

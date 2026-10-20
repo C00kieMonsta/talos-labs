@@ -250,7 +250,7 @@ export interface AppAnswer {
 
 /** The events of docs/DESIGN-CHAT-UI.md section 4, every payload. `at` is Date.now() so the reducer stays pure. */
 export type ChatAction =
-  | { readonly type: "opened"; readonly at: number; readonly plan: GuidedPlan; readonly undone: readonly GuidedStep[]; readonly diff: ReportDiff | null; readonly same: boolean; readonly brief: { readonly text: string; readonly provider: ExplainerProvider } | null; readonly provider: ExplainerProvider; readonly reading: DailyReading | null; readonly licensedMeta: string | null; readonly watchOn?: boolean; readonly reminders?: readonly RuleId[]; /** CHECKUP region: the result card for the panel; null lands the opening step's card instead. */ readonly resultSeed: CardSeed | null }
+  | { readonly type: "opened"; readonly at: number; readonly plan: GuidedPlan; readonly undone: readonly GuidedStep[]; readonly diff: ReportDiff | null; readonly same: boolean; readonly brief: { readonly text: string; readonly provider: ExplainerProvider } | null; readonly provider: ExplainerProvider; readonly reading: DailyReading | null; readonly licensedMeta: string | null; readonly watchOn?: boolean; readonly reminders?: readonly RuleId[]; /** CHECKUP region: the result card for the panel; null lands the opening step's card instead. */ readonly resultSeed: CardSeed | null; /** The licence as the panel reads it, so the tick line names the primary it draws; absent reads licensed. */ readonly licensed?: boolean }
   | { readonly type: "reading_changed"; readonly reading: DailyReading }
   | { readonly type: "step_appended"; readonly at: number; readonly seed: CardSeed }
   /** The plan reading under the opening ("brief", once) or the end reading under the last end message ("end", once per slot key). */

@@ -1725,6 +1725,58 @@ Seen on the shots: `home-result-dark-1100` is the same card in the dark scheme, 
 Nothing is left open in either lane. What only the owner can check on a real Mac: the one password ask per session (and the second ask after five minutes); the quiet notification on worth a look and its tap opening the watch card; the login item written by the watch switch; the journal export; the new home on the live app.
 
 
+## V1, chat lane, track chat1: C1, C2, C4 to C8 (2026-10-20)
+
+The code for C1, C2, C4, C5, C6, C7 and C8 is in 9196f0b with its tests. This pass checked it against the brief, made the tests green on the tree as it stands, and ran the chat walk on a static demo build (port 1630).
+
+| check | result |
+|---|---|
+| `pnpm --filter @talos/desktop typecheck` | clean |
+| desktop vitest | 134 files, 1683 passed |
+| `qa/snap.ts --only chat` | 356 shots, exit 0, no layout warning (`qa/screenshots/v1-chat1`) |
+
+As built:
+- C1: `chat/ChatLive.tsx` calls useChat once above the routes; `App.tsx` gives every route the same provider stack, so a turn streams on while Settings or the Overview is open. The act-now card, the notification tap and the walk wait for the home; a round still rates while the person is away. Harness `chat-details-round-trip`: the reply is whole after Settings and Back, no stopped line, one call.
+- C2: a model reply naming a passing rule for Details or Explain draws no card (`controller.ts`); a details card already on screen whose rule passes later reads "That one is done." instead of the why. The catalogue title is not used: several carry guided banned words.
+- C4: a bare "remind me on Sunday" puts off the one open card when there is exactly one, else answers `CHAT.remindWhich`, at zero calls.
+- C5: a round rated look lands the look card (Show me, I know, leave it). Harness `chat-investigate-done`.
+- C6: a rule already explained mounts open with its text; the pressed headline reads at weight 600 with no underline (harness probe in `home-result`).
+- C7: Disconnect, the AI switch off and the provider switch each clear the readings once and end the chat process (`app/App.test.ts`).
+- C8: HomeChat is gone; the tests render through `renderChat` in `chat/testing.ts`.
+
+Fixed in this pass:
+- `app/App.test.ts`: the Overview helpers waited on the "Next three fixes" heading, which the watch side's uncommitted Overview replaced with the tally's To fix. They now wait on `.screen.overview`; the boot test compares the Overview's To fix with the panel's rows as a set; the focus test reads the first card's own title. The Stop test's fake collect now rejects after 400 ms instead of 50 ms, which was flaky under the full suite.
+- `qa/harness.ts` `home-done-partial`: the demo's partial batch fixes one item since 101be00, so the title is "Done. 1 thing fixed."
+- `styles/chat.css`: a round's grey reason line ran 32 px past the chat column at 1100; it now ends at its row's edge.
+
+Open: the Overview's To fix and the panel list the same items in different orders on the dev-machine fixture (Overview 002, 001, 010, 003, 011, 022, 026, 032; panel 001, 002, 010, 022, 026, 032, 003, 011). Rule (3) of the counts pass wants plan order on both; the panel side is chat2 (N2), the Overview the watch side.
+
+
+## V1, chat lane, track chat2: C3, C9, C10, C11, C12 (2026-10-20)
+
+The code for the five items was already in the working tree from an earlier run, uncommitted. This pass checked each against the brief, fixed what failed, and ran the chat walk on a static demo build (port 1640).
+
+| check | result |
+|---|---|
+| `pnpm --filter @talos/desktop typecheck`, `pnpm --filter @talos/core typecheck` | clean |
+| desktop vitest | 137 files, 1719 passed |
+| core vitest | 1099 passed |
+| `pnpm --filter @talos/core fixtures:emit` | no fixture changed: `explainer-schemas.json` already matched the 300 cap |
+| `cargo test --test explainer_schemas_contract`, `cargo test --lib ai::schemas` (CARGO_TARGET_DIR=target-check) | 1 and 3 passed |
+| `qa/snap.ts --only chat` | 356 shots, exit 0, no layout warning |
+| `qa/snap.ts --only guided` | stops in walkDaily on the watch side's daily clause ("The watch flagged one thing." against the harness's "One thing to look at."); the shots before it pass |
+
+As built:
+- C3: `scan/useScan.ts` `withPersonRequest` chains person requests one at a time for every provider but Claude's plan, which keeps its Rust queue. The busy count goes up before the wait, so no brief starts while a request is queued. An explanation or chat turn stopped while queued settles as cancelled with no port call.
+- C9: the checkup summary schema is 300 characters in `ai/schemas.rs` (doc comment, const, test) and `explainer/schemas.ts`, matching `CHECKUP_LIMITS.maxSummaryChars`.
+- C10: `scan/machine.ts` `survivingPriority` keeps the model's order and reasons for rules the re-read sections do not touch, then the other fail and review findings in report order; null when no model id survives. Recheck, fix, batch and the away watch carry it.
+- C11: `guided/ExplainPanel.tsx` draws what could happen under the why, from the finished explanation only.
+- C12: `checkup/RecipeJson.tsx`, Developer mode only: "What will run, as JSON" opens the recipe document read-only with one Copy button. It sits in the panel's result body under the rows and under a recipe card in the chat, not in the fix sheet that DESIGN-ITERATION-5 line 491 names, because the fix sheet is not drawn on the home.
+
+Fixed in this pass:
+- `scan/useFix.test.ts`: the fix_done order test read `fixing.result` off the union type and failed tsc.
+- `checkup/RecipeJson.tsx`: the block used CopyButton, whose status span made a second live region on the home with Developer mode on (harness `chat-dev-calls`: "expected one live region, found 2"). The block now draws its own Copy button whose name turns to "Copied", and the panel test asserts it adds no live region.
+
 ## V1, watch lane: the last fixes, the removal and one count (2026-10-20)
 
 Run by the watch side on HEAD d52304d. The static demo build was made after that commit and served on port 1441; cargo ran under target-check. The chat side's builder was editing `src/chat/**`, `src/checkup/**`, `src/scan/**`, `guided/copy.ts` and `app/labels.ts` during the run, so the unit suites were read twice: whole, and on this lane's folders.
@@ -1747,3 +1799,119 @@ The first whole-walk run stopped after 257 shots at `qa/harness.ts:910`, which w
 What this round built, all in this lane: TL-MAC-017 at 15 characters, expert only (54d89a8, docs/DESIGN-FIX-017.md section 12); "Remove Talos from this Mac" in Settings, Privacy, the dead autostart commands removed, the third-party notices in About (54d89a8); To fix and Set aside on the Overview and Findings, the daily open line on the tally (277f02d, fbd653b); the 022 verb "Ask for a password" (90ba4ab); the fix sheet's done line without "+N points" (d52304d).
 
 What only the owner can check on a real Mac: DESIGN-FIX-017 section 9 for 017 (the socket on root pwpolicy's stdin first); the 024 and 025 checks of DESIGN-ITERATION-5 section 8; the removal on a Mac with the watch on and an AI connected, then a fresh install; the third-party notices sheet in the bundled app.
+
+## V1, chat lane, chat3: one count and the navigation (2026-10-20)
+
+Run by the chat side after chat1 and chat2, on HEAD d52304d plus the working tree. Static demo build at /tmp/talos-demo-dist-v1, served on port 1633; the preview was stopped afterwards.
+
+| check | result |
+|---|---|
+| `pnpm --filter @talos/desktop typecheck` | clean |
+| desktop vitest, whole | 138 files, 1746 tests: 1745 passed. `screens/RemoveTalos.test.tsx` failed once on a focus check under full-suite load and passed 7 of 7 alone (watch side's file) |
+| `qa/snap.ts --only chat` | 356 shots, exit 0, no layout warning |
+| `qa/snap.ts --only guided` | the HOME region passes (57 shots, `finding-back-from-overview` included); the walk stops in `walkDaily` at `harness.ts:3878`, which waits for the heading "Overview" that is now "Full check-up" |
+
+As built:
+- One tally behind every count: `checkup/tally.ts` `liveTally` rebuilds the plan from the live report and memory with the landing's frozen free set, moves this check-up's left-alone rules to leftAlone, and keeps toFix to the panel's own rows (`listedOf`), so a rule that starts failing after the landing is not counted where it is not drawn. `chatTally` feeds the panel, the folded bar and the chat's closing line; `usePanelTally` and `checkup/usePanelExtra.ts` give the panel and Home one PanelExtra. The bridge gained `memory()`, so the closing reads a put-off written in the same tick.
+- The band's count is `tally.toFix.length`, and the rows drawn are the same ids in the same order. A row put off or left alone since the landing leaves the list and the count.
+- The band's aside under the title: "It can't go past {grade} while {headline}." when a set-aside critical holds the cap, else "{n} more you put off or left still count in the grade." It is a link to the Full check-up and scrolls to `#set-aside` two frames later.
+- The closing counts items: toFix less what was fixed or settled this check-up, a batch of four as four, never the permission step. "All done for now. {n} put off for later." when nothing is open but some were put off. `checkup/rows.ts` `closingTitle` is the one form for the band and `chat/controller.ts` close().
+- The folded bar uses the band's count, locked rows included, with "1 thing to fix · {grade}" and "Nothing to fix · {grade}".
+- The opening's tick line names the panel's primary for the same rows and licence; without a result card there is no list and no tick line.
+- The eyebrow reads "Today:" before the daily line; "Your check-up ·" stays only before the since line.
+- The done band counts down: 3, 2, 1 "left with you".
+- Navigation: the panel foot and the result card link read "Full check-up"; the Overview route's title and Back label are "Full check-up", a finding's Back label "The issue". Back shows its label beside the chevron in both shells. watch:open chat, watch and home land the home as the only route, so no stale Back. The gear is hidden on Connect and the fishy flow and drawn on "What I watch". The Full Disk Access way out reads "Open Full Disk Access", the walk and log cards' pane link "See if it worked", the refusal's link "Talos Labs settings". `.guided-link` is the accent with a permanent underline everywhere (guided.css); the chat and panel overrides no longer set colour or underline.
+- The act card drops "See what to do" once the watch memory's `fishyRanAt` is at or after the card's `noticedAt`.
+
+The owner's state (fresh-install, licensed, 001 and 002 put off, 003 left by choice) reads 1 everywhere: the band "1 thing to fix", the folded bar, the opening "I found 1 thing.", and the closing; pinned in `checkup/tally.test.ts` and `guided/screens/Home.test.tsx`.
+
+Harness lines re-pinned: `openOverview` (the P0 helper, lines 175 and 176), `finding-back-from-overview` in the HOME region, the chat region's foot link, the walk card's link, the refusal link and the eyebrow; `home-watch-look` now asserts no Back after the notification tap. Lines that still wait for the heading "Overview", in other regions: 645 (expert, wide window), 1207 (ai), 3878 and 3894 (daily).
+
+## V1 finalise: integration (2026-10-20)
+
+Run after the chat lane's tracks (tally, chat1, chat2, chat3, docs, release, site, research), on HEAD 0fbffa4 plus the working tree. Static demo build at /tmp/talos-demo-dist-v1, served on port 1631; the preview was stopped afterwards and the port is free.
+
+| check | result |
+|---|---|
+| `pnpm -r typecheck` | clean, core and desktop (the qa tsconfig included) |
+| `pnpm -r test` | core 94 files, 1099 passed; desktop 138 files, 1746 passed |
+| `qa/snap.ts --port 1631 --out qa/screenshots/v1-final`, every walk | 996 shots, exit 0, no layout warning (chat 216, home 161, guided 160, fix 80, settings 76, overview 72, daily 61, the rest under 50 each) |
+| `qa/axe.ts --port 1631` | 0 violations, 0 serious or critical |
+| `qa/motion.ts --port 1631` | every moment measured in both modes; `motion-done-disc`, `motion-cue-bar`, `motion-cue-bar-act` and `motion-fixed-count` skipped with their logged reasons |
+| `qa/webkit.ts --port 1631` | 2 shots, exit 0 |
+| site: `pnpm --filter @ventures/taloslabs-site build` in aboxho | green, the dist check included, twice (before and after the download page's removal block) |
+| `ruby -ryaml` over `.github/workflows/*.yml` | ci.yml: check, versions, killswitch on push and pull_request; release.yml: release on push and workflow_dispatch; every step has `run` or `uses` |
+| `node scripts/check-versions.mjs` | "versions agree: 0.1.0 (tauri.conf.json: ../package.json)"; with `GITHUB_REF=refs/tags/v9.9.9` it exits 1 |
+| `CARGO_TARGET_DIR=target-check node scripts/third-party-notices.mjs` | 294 components, 186 distinct texts; the only change was the generated date, so the committed file was put back |
+
+Fixed in this pass:
+- The rename of the Overview route to "Full check-up" (N9) left four waits on the heading "Overview" in `qa/harness.ts` (lines 645, 1207, 3878 and 3894) and two clicks on the old "Details" link in `qa/motion.ts` (lines 107 and 257). All six now use "Full check-up"; the comments at `harness.ts:278` and `motion.ts:103` follow. With them the whole walk runs to the end.
+- docs/DESIGN-AI-PRESENCE.md: the guided half of moments 5 and 6 now reads as built (survivingPriority on every recheck path; whatCouldHappen under the why), where the docs track had recorded it as pending.
+- The site's download page gained "Remove Talos Labs", pointing at Settings, Privacy, "Remove Talos from this Mac", now that the watch lane built the row (54d89a8).
+
+Read on screen: the home result and the Full check-up agree on dev-machine (8 to fix, 2 set aside on both, the aside line under the band title links to the Set aside card); the free result draws 3 ticked rows and 5 locked under the same count of 8; the finding's Back reads "Home" from the Full check-up and "Full check-up" from a finding.
+
+Site claims checked against the app once more: 36 rule files and the per-area counts; the put-off week (`daysAfter(now, 7)` in `guided/chat-bridge.ts`); the watch intervals 15, 60 and 240 minutes (`screens/WatchSection.tsx`); one look notification a day (`src-tauri/src/watch/notify.rs`, `DAY_MS`); three free fixes plus every review finding (`license/entitled.ts`); the figure's strings against `RESULT` and `CHAT.lines` in `guided/copy.ts`; the removal row's wording against `screens/RemoveTalos.tsx`; the journal's export and clear in Settings.
+
+## V1 finalise: review fixes (2026-10-20)
+
+The verified review findings over the V1 pass, fixed in the working tree. Not committed.
+
+- One count, kept whole: `liveTally` no longer filters `toFix` to the result card's ids, so a rule that starts failing after the landing stays in `toFix` and the Full check-up shows it. The panel draws it as an added row with no tick (`withAddedRows` in `checkup/rows.ts`). `checkup/tally.test.ts` checks that `toFix` plus every set-aside group equals `failing` after such a recheck.
+- The band's aside draws the set-aside count and then the cap line. The words changed to "{n} more not on this list still count in the grade.", because the leftAlone and technical groups hold rules the person never touched. The owner's state is pinned as "4 more not on this list still count in the grade. It can't go past Poor while your disk is not locked."
+- An act card landed by the model's investigate intent is seeded with `noticedAt`, so it stops offering "See what to do" once the fishy flow has run (`chat/controller.ts`, pinned in `useChat.test.tsx`).
+- `release.yml`: the actions are pinned to commit SHAs, checkout keeps no credentials, the Rust cache is gone, `TAURI_BUNDLER_DMG_IGNORE_CI` keeps the DMG layout, and the bundle may hold only the app executable and `talos-ai`.
+- `scripts/third-party-notices.mjs` writes no date and falls back to the standard licence text (MIT, BSD-3-Clause, Zlib, or a copy of MPL-2.0 or Apache-2.0 from another package) for the 24 packages that ship no licence file. Two runs give the same file.
+- Docs: RELEASE.md (the download/* exclude, the upload command, the notices diff, the DMG layout check), SIGNING.md (the root package.json, the CI DMG layout), LICENSE.md, DESIGN-ADMIN-HELPER.md (citations by name), TASKS.md (rows 25, 30, 34, 41, 46 and "Not yet verified"), readme.md (what is sent, the journal, the badge, the 017 and 024 wording), SECURITY-MODEL.md (the About you form), DESIGN-CHAT.md (the lock card superseded, C1), DESIGN-AI-PRESENCE.md, DESIGN-HOME-V2.md (the V1 count rule as built), DESIGN-SIMPLE.md.
+- Site: privacy gains the legal basis, retention, processors and the right to complain, and is marked a draft; terms and buy carry the VAT owner decision; download says moved-aside start-up files stay.
+
+Gates: `pnpm --filter @talos/desktop typecheck`, desktop vitest 1748 tests, `pnpm --filter @ventures/taloslabs-site build` from aboxho.
+
+## V1 finalise: final check (2026-10-20)
+
+Run on HEAD ba34089 plus the working tree; the watch side committed a8833c9 (the dev tools as cargo examples) during the run, and the Rust checks below ran on that content. Static demo build at /tmp/talos-demo-dist-v1, served on port 1632; the preview was stopped afterwards and the port is free. No source file changed in this check.
+
+| check | result |
+|---|---|
+| `pnpm -r typecheck` | clean, core and desktop (the qa tsconfig included) |
+| `pnpm -r test` | core 94 files, 1099 passed; desktop 138 files, 1748 passed |
+| `CARGO_TARGET_DIR=target-check cargo test` | 690 passed, 0 failed, 15 ignored, 18 suites. The first run failed on `src/bin/talos-*.rs` missing while the watch side moved them to `examples/`; the run after the move (a8833c9) is green |
+| `CARGO_TARGET_DIR=target-check cargo clippy --all-targets -- -D warnings` | clean |
+| `cargo fmt --check` | clean |
+| `pnpm --filter @talos/desktop build` | built; the usual chunk-size warning for `main` and `components` |
+| `qa/snap.ts --port 1632 --out qa/screenshots/v1-final-check`, every walk | 996 shots, exit 0, no layout warning |
+| `qa/axe.ts --port 1632` | 0 violations, 0 serious or critical |
+| `qa/motion.ts --port 1632` | every moment measured in both modes; `motion-done-disc`, `motion-cue-bar`, `motion-cue-bar-act` and `motion-fixed-count` skipped with their logged reasons |
+| `qa/webkit.ts --port 1632` | `home-result-webkit` and `chat-model-waiting-webkit` written, exit 0 |
+| `scripts/contrast.ts` | all pairs pass; `src/styles/CONTRAST.md` unchanged |
+| site: `pnpm --filter @ventures/taloslabs-site build` in aboxho | green, the dist check included |
+| `node scripts/check-versions.mjs` | "versions agree: 0.1.0 (tauri.conf.json: ../package.json)"; with `GITHUB_REF=refs/tags/v9.9.9` it exits 1 |
+| `ruby -ryaml` over `.github/workflows/*.yml` | ci.yml: check, versions, killswitch on push and pull_request; release.yml: release on push and workflow_dispatch; every step has `run` or `uses` |
+| `CARGO_TARGET_DIR=target-check node scripts/third-party-notices.mjs` | 294 components, 206 distinct texts; byte-identical to the file in the tree |
+
+With a8833c9 the bundle holds only the app and `talos-ai`, so the `release.yml` guard on `Contents/MacOS` no longer blocks a release. The release workflow has never run; the first tag is its first test.
+
+What only a real Mac can verify:
+- C1: stream a chat answer, open Settings, come back. The whole reply is there with no "Stopped when you left." line.
+- C3, with ChatGPT connected: tap Explain while a chat answer streams. The explanation starts after the answer ends, with no "busy" failure.
+- The count rule, with three items put off or left: the band, the folded bar at 900 px, the chat opening and the closing read the same number; the aside line lands on the Full check-up's Set aside card.
+- Tap a watch notification while the Full check-up is open: the home shows no Back.
+- Row 40: after the free steps, no lock card lands in the chat log.
+- On a signed and notarised build: Gatekeeper opens the DMG and the app with no warning; the password is asked once per app session; DESIGN-FIX-017 section 9; the 024 and 025 checks of DESIGN-ITERATION-5 section 8; the probes that read `unsigned_build` in the demo; Remove Talos from this Mac with the watch on and an AI connected, then a fresh install; the third-party notices sheet in the bundled app; how often a second password dialog appears (the input to the admin helper decision).
+
+Owner-only, in the order to do them:
+1. Back up `~/.talos/signing.key`. It is the only copy of the licence signing key.
+2. Commit the working tree by file, not by folder: both sessions' work shares folders. The chat lane's files are listed in the chat1, chat2, chat3, integration and review-fix sections above.
+3. Run the real-Mac checks above that need no signed build (C1, C3, the count rule, the notification Back, row 40).
+4. Decide the product terms: what the key does after its year (day 366, docs/LICENSING.md line 3), seats and devices per key, the voluntary refund period (refund.html proposes [14] days), cancelling a key for a reversed payment or a public share, VAT-inclusive pricing, the shop records retention years on privacy.html. Then make buy, faq, terms, refund and LICENSE.md agree.
+5. Decide the distribution channel (docs/DISTRIBUTION.md recommends direct download: Developer ID, a notarised DMG on taloslabs.si/download, Creem), and whether to add a Homebrew tap or Setapp.
+6. Decide the two legal questions in docs/DISTRIBUTION.md: the CIS name and content in a paid closed-source app (join SecureSuite as a vendor, drop the name and credit the NIST mSCP, or ask CIS Legal first), and Sign in with ChatGPT (fill in OpenAI's interest form; whether the first release is built with `TALOS_CHATGPT_OFF` until OpenAI answers). Read the CIS membership agreement and the SIWC terms in a browser.
+7. Fill [SELLER LEGAL NAME], [ADDRESS], [CONTACT EMAIL], [COUNTRY], [VENUE] and [DATE] on LICENSE.md, privacy.html, terms.html and refund.html, and have a lawyer review LICENSE.md, terms, refund and both legal questions. None of the drafts is legal advice.
+8. Enrol in the Apple Developer Program, create the Developer ID Application certificate and export the .p12 (docs/RELEASE.md, Once 1 to 3).
+9. Pick a notarisation route and add the repository secrets: APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, then either APPLE_API_ISSUER, APPLE_API_KEY and APPLE_API_PRIVATE_KEY, or APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID.
+10. Finish the aboxho go-live list (aboxho docs/taloslabs-go-live.md): Creem products and webhook, the SSM key, DKIM, SES production access, the mailbox. Confirm Creem's checkout collects the request for immediate delivery and the acknowledgement of losing the 14-day withdrawal right (Directive 2011/83/EU Art. 16(m)), and that the key email confirms it.
+11. For each release: choose ChatGPT on or off (the repository variable `TALOS_RELEASE_CHATGPT_<version with underscores>` before the tag, or the manual dispatch input); paste revoked.ts from the admin panel; set the version in apps/desktop/package.json, the root package.json and Cargo.toml; date the CHANGELOG entry (1.0.0 is the proposal); push the tag.
+12. Review the draft GitHub release: the revoked count, the ChatGPT choice, the spctl and codesign output. Publish it by hand.
+13. Run the signed-build checks above on a real Mac.
+14. Upload the DMG to taloslabs.si/download/<version>/. Replace REPLACE_ME in download.html and prod_REPLACE_ME in buy.html, strip the [OWNER DECISION] comments, check the site deploy (BucketDeployment prune: true) keeps the DMG, then commit and deploy the site from aboxho.
+15. Review docs/DESIGN-ADMIN-HELPER.md after measuring the second password dialog on a signed build: build the helper or reorder the walk inside the five minutes; if built, decide the per-fix macOS dialog, Touch ID per fix, the phase 1 scope and whether the seven days count from last use or from approval.

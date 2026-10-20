@@ -34,7 +34,7 @@ export function backLabelFor(route: Route): string {
   return BACK_LABELS[route.name];
 }
 
-/** The strip's Back: visible text "Back", the aria-label names where it leads. */
+/** The strip's Back: the chevron and where it leads, and "Back to {label}" as the aria-label. */
 export interface GuidedBack {
   readonly label: string;
   onClick(): void;
@@ -60,7 +60,7 @@ export function GuidedShell({ title, actions = [], inactive, hero, back, gear = 
         {strip !== null && (
           <button type="button" className="toolbar-back" aria-label={`Back to ${strip.label}`} onClick={strip.onClick}>
             <Icon icon={ICONS.chevronLeft} />
-            <span>Back</span>
+            <span>{strip.label}</span>
           </button>
         )}
         {title !== undefined && <h1 className="guided-strip-title">{title}</h1>}

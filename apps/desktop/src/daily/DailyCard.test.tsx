@@ -27,6 +27,11 @@ function calmHistory(days = 30): DailyHistory {
   return { version: 1, days: Array.from({ length: days }, (_, i) => calmRow(new Date(Date.UTC(2026, 9, 17 - (days - 1) + i)).toISOString().slice(0, 10))) };
 }
 
+/** openLine over the tally of a plan, as the screens pass it. */
+function lineOf(plan: GuidedPlan | null, report: ScanReport): string | null {
+  return openLine(plan === null ? null : tallyOf(plan, report), report);
+}
+
 function renderCard(input: { size: DailyCardSize; history?: DailyHistory; watch?: WatchState | null; report?: ScanReport | null; plan?: GuidedPlan | null; onWeek?(): void; onShowMe?(kind: "act" | "look"): void; model?: string }) {
   const history = input.history ?? calmHistory();
   const doc = buildDayDocument(history, NOON);
@@ -35,7 +40,8 @@ function renderCard(input: { size: DailyCardSize; history?: DailyHistory; watch?
   const reading = readingFor(doc, watch, report, DAILY);
   if (reading === null) throw new Error("no reading");
   const plan = input.plan === undefined ? (report === null ? null : planFor(report)) : input.plan;
-  const view = render(createElement(DailyCard, { size: input.size, reading, doc, plan, report, onWeek: input.onWeek, onShowMe: input.onShowMe, model: input.model }));
+  const tally = plan === null || report === null ? null : tallyOf(plan, report);
+  const view = render(createElement(DailyCard, { size: input.size, reading, doc, tally, report, onWeek: input.onWeek, onShowMe: input.onShowMe, model: input.model }));
   return { ...view, reading, doc };
 }
 
@@ -91,7 +97,7 @@ describe("DailyCard", () => {
     const tally = tallyOf(plan, REPORT);
     expect(tally.toFix.length).toBeGreaterThan(0);
     const still = `Still open: ${headline(tally.toFix[0])}.`;
-    expect(openLine(plan, REPORT)).toBe(still);
+    expect(lineOf(plan, REPORT)).toBe(still);
     // Never a set-aside item, even one nextAction would raise.
     for (const id of Object.values(tally.setAside).flat()) expect(still).not.toContain(headline(id));
     const { container } = renderCard({ size: "card", plan });
@@ -102,18 +108,18 @@ describe("DailyCard", () => {
     const putOff = buildGuidedPlan(REPORT, { freeFixes: [], licensed: true }, DEFAULT_SETTINGS.profile, memory("snoozed"), NOW);
     const later = tallyOf(putOff, REPORT);
     expect(later.toFix).toEqual([]);
-    expect(openLine(putOff, REPORT)).toBe(DAILY.putOff.replace("{headline}", headline(later.setAside.later[0])));
-    expect(openLine(putOff, REPORT)).toMatch(/^Put off: .+\.$/);
+    expect(lineOf(putOff, REPORT)).toBe(DAILY.putOff.replace("{headline}", headline(later.setAside.later[0])));
+    expect(lineOf(putOff, REPORT)).toMatch(/^Put off: .+\.$/);
     // Everything chosen or left alone: nothing open and nothing put off, so no line.
-    expect(openLine(buildGuidedPlan(REPORT, { freeFixes: [], licensed: true }, DEFAULT_SETTINGS.profile, memory("accepted"), NOW), REPORT)).toBeNull();
-    expect(openLine(planFor(CLEAN), CLEAN)).toBe(DAILY.allHeld);
+    expect(lineOf(buildGuidedPlan(REPORT, { freeFixes: [], licensed: true }, DEFAULT_SETTINGS.profile, memory("accepted"), NOW), REPORT)).toBeNull();
+    expect(lineOf(planFor(CLEAN), CLEAN)).toBe(DAILY.allHeld);
     expect(renderCard({ size: "card", report: CLEAN }).container.querySelector(".daily-open")?.textContent).toBe(DAILY.allHeld);
     cleanup();
     // An unscored check-up (nothing read) never reads allHeld: its counts.fail is 0 only because every check is unknown.
     const unscored = evaluate(ALL_UNAVAILABLE, MACOS_CATALOG, { now: NOW, os: "macos" });
     expect(unscored.score.value).toBeNull();
-    expect(openLine(planFor(unscored), unscored)).toBeNull();
-    expect(openLine(null, REPORT)).toBeNull();
+    expect(lineOf(planFor(unscored), unscored)).toBeNull();
+    expect(lineOf(null, REPORT)).toBeNull();
     expect(renderCard({ size: "card", plan: null }).container.querySelector(".daily-open")).toBeNull();
   });
 

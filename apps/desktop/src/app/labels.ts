@@ -324,12 +324,12 @@ export const MODEL_MARK_NAMES: Readonly<Record<ExplainerProvider, string>> = {
   ollama: "a local model",
 };
 
-/** The strip's Back names where it leads: "Back to {label}" on the aria-label; the visible text is always "Back". */
+/** The strip's Back names where it leads: the label beside the chevron, "Back to {label}" on the aria-label. */
 export const BACK_LABELS: Readonly<Record<RouteName, string>> = {
   home: "Home",
-  overview: "Overview",
+  overview: "Full check-up",
   findings: "All checks",
-  finding: "Details",
+  finding: "The issue",
   settings: "Settings",
   connect: "Connect",
   fishy: "Something seems fishy",

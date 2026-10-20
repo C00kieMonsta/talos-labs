@@ -104,6 +104,8 @@ export function ExplainPanel({ ruleId, others = [], announce = true, onState, au
     void probe();
   }, [stateFailure, failed, probe]);
   const text = ready?.whyItMattersForYou ?? partial?.whyItMattersForYou ?? null;
+  // Read from the finished explanation only, so the caret stays on the why.
+  const what = ready?.whatCouldHappen?.trim() ?? "";
   const provider = settings.explainer.provider;
   const remote = remoteOf(provider);
   const status = announce ? "status" : undefined;
@@ -211,6 +213,7 @@ export function ExplainPanel({ ruleId, others = [], announce = true, onState, au
       <>
         {authored && text === null && <p className="guided-explain-why">{guidedFor(target).why}</p>}
         {text !== null && <ModelText text={text} caret={streaming} />}
+        {what !== "" && what !== text && <ModelText className="guided-explain-what" text={what} />}
         {writing && (
           <p className="guided-meta" role={status}>
             {CHAT.writing}

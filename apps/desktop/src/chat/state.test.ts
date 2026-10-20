@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ExplainerFailure } from "@talos/core";
 import { AI_UNAVAILABLE_COPY } from "../app/labels";
-import { ACTIVITY, CHAT, END, EXPLAIN, FISHY, SHOW } from "../guided/copy";
+import { ACTIVITY, BATCH, CHAT, END, EXPLAIN, FISHY, SHOW } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
 import { seedForStep } from "./cards";
 import { walkChecklist } from "./walk";
@@ -44,12 +44,27 @@ describe("reduce: the opening", () => {
     const lines = app.body?.split("\n") ?? [];
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe(CHAT.lines.result.replace("{n}", String(SEED.card.ruleIds.length)).replace("{headline}", "your disk is not locked"));
-    expect(lines[1]).toBe(CHAT.lines.tick);
+    expect(lines[1]).toBe("Tick what you want done in the list, then tap Fix these for me.");
+    expect(lines[1]).toBe(CHAT.lines.tick.replace("{button}", BATCH.button));
     const result = cards(state).find((c) => c.card.kind === "result");
     expect(result?.slot).toBe("panel");
     expect(state.live).toBe(result?.id);
     expect(state.announce.text).toBe(lines[0]);
     expect(app.rows).toEqual([]);
+  });
+
+  it("the tick line names the panel's primary: Show me where for a pane-only seed, Fix these for me unlicensed; no tick line without a seed", () => {
+    const recipe = SEED.recipe;
+    if (recipe === undefined) throw new Error("no recipe");
+    const panes = { ...SEED, recipe: { ...recipe, ticked: [], tickedLater: ["TL-MAC-001", "TL-MAC-010", "TL-MAC-026"] as const } };
+    const paneLines = (run([openedAction(PLAN_L, { resultSeed: panes })]).messages[0] as Extract<ChatMessage, { kind: "app" }>).body?.split("\n") ?? [];
+    expect(paneLines[1]).toBe("Tick what you want done in the list, then tap Show me where.");
+    expect(paneLines[1]).toBe(CHAT.lines.tick.replace("{button}", SHOW.button));
+    const free = resultSeed(PLAN_F, allowedFor(PLAN_F, false), REPORT, false);
+    const freeLines = (run([openedAction(PLAN_F, { resultSeed: free, licensed: false })]).messages[0] as Extract<ChatMessage, { kind: "app" }>).body?.split("\n") ?? [];
+    expect(freeLines[1]).toBe(CHAT.lines.tick.replace("{button}", BATCH.button));
+    // The log path has no list to tick in.
+    expect((run([openedAction(PLAN_L)]).messages[0] as Extract<ChatMessage, { kind: "app" }>).body?.split("\n")).toHaveLength(1);
   });
 
   it("without a result seed the critical step's card lands in the log as live; the batch, then the first step, when nothing is critical", () => {

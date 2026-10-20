@@ -168,9 +168,9 @@ export function CoverageScreen() {
 }
 
 /** The route: the shell with the title; Back comes from the strip through the router and pops to where it was opened from. */
-export function CoverageRoute() {
+export function CoverageRoute({ gear = false }: { gear?: boolean }) {
   return (
-    <GuidedShell title={COVERAGE.title} inactive={false}>
+    <GuidedShell title={COVERAGE.title} inactive={false} gear={gear}>
       <CoverageScreen />
     </GuidedShell>
   );

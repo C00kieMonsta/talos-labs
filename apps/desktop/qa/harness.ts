@@ -157,7 +157,7 @@ export type Visit = (shot: Shot, reach: () => Promise<void>) => Promise<void>;
 
 const STEP_TIMEOUT = 20_000;
 
-/* P0 (DESIGN-SIMPLE section 1): no sidebar. The home is the one root; the expert screens are reached through the opening's "Details" link and Settings through the strip's gear. */
+/* P0 (DESIGN-SIMPLE section 1): no sidebar. The home is the one root; the expert screens are reached through the panel's "Full check-up" link and Settings through the strip's gear. */
 
 /** Presses the strip's Back until none remains: the home. */
 async function goHome(page: Page): Promise<void> {
@@ -168,12 +168,12 @@ async function goHome(page: Page): Promise<void> {
   }
 }
 
-/** Home, then the panel foot's "Details" link (DESIGN-HOME-V2 section 2), then the Overview with its score settled. */
+/** Home, then the panel foot's "Full check-up" link (DESIGN-HOME-V2 section 2), then the Overview route, titled "Full check-up", with its score settled. */
 async function openOverview(page: Page): Promise<void> {
   await goHome(page);
   await page.locator('.chat-app[data-label="opening"]').first().waitFor({ timeout: STEP_TIMEOUT });
-  await page.locator(".panel-foot button.guided-link", { hasText: "Details" }).click();
-  await heading(page, "Overview");
+  await page.locator(".panel-foot button.guided-link", { hasText: "Full check-up" }).click();
+  await heading(page, "Full check-up");
   await settleScore(page);
 }
 
@@ -275,7 +275,7 @@ async function assertCodeBlocks(scope: ReturnType<Page["locator"]>, figures: num
 /** Every screen the QA scripts cover, in order. The walk keeps SPA state between shots. */
 export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<void> {
   // Every shot that is not about pacing collapses the scan schedule. The expert screens sit over the home (DESIGN-SIMPLE section 1):
-  // every shot boots the home, lets the launch check-up land, and reaches the Overview through the opening's "Details" link.
+  // every shot boots the home, lets the launch check-up land, and reaches the Overview through the panel foot's "Full check-up" link.
   const url = (query: string, options: { paced?: boolean } = {}) => `${baseUrl}/?${query}${options.paced === true ? "" : "&pace=0"}`;
   const goto = async (query: string, options: { paced?: boolean; reducedMotion?: boolean } = {}) => {
     await page.emulateMedia({ reducedMotion: options.reducedMotion === true ? "reduce" : "no-preference" });
@@ -642,7 +642,7 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await heading(page, "Settings");
     await assertWide(page, WIDE.width, "expert");
     await openOverview(page);
-    await heading(page, "Overview");
+    await heading(page, "Full check-up");
     await assertWide(page, WIDE.width, "expert");
     await page.setViewportSize(WIDE_END);
     await assertWide(page, WIDE_END.width, "expert");
@@ -904,15 +904,17 @@ export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Pro
     await page.locator(".panel-foot .meta").filter({ hasText: /\S/ }).waitFor({ timeout: STEP_TIMEOUT });
   });
   await visit({ name: "finding-back-from-overview" }, async () => {
-    // A finding opened from the Overview: the strip's Back names the Overview and returns focus to the card it came from.
+    // A finding opened from the Full check-up: the strip's Back names it beside the chevron and returns focus to the card it came from.
     await goto(DEV);
     await openOverview(page);
-    await openCard(page, /Your disk is not encrypted/);
+    await openCard(page, /Your disk is not locked/);
     const label = await page.locator("header.title-strip button.toolbar-back").getAttribute("aria-label");
-    if (label !== "Back to Overview") throw new Error(`the finding's Back reads "${label}"`);
+    if (label !== "Back to Full check-up") throw new Error(`the finding's Back reads "${label}"`);
+    const shown = (await page.locator("header.title-strip button.toolbar-back").textContent())?.trim();
+    if (shown !== "Full check-up") throw new Error(`the finding's Back shows "${shown}"`);
     if ((await page.locator("main .toolbar-back").count()) !== 0) throw new Error("the finding draws a Back of its own in the page head");
     await back(page);
-    await heading(page, "Overview");
+    await heading(page, "Full check-up");
     const focused = await page.evaluate(() => ({ cls: document.activeElement?.className ?? "", tag: document.activeElement?.tagName ?? "" }));
     if (focused.tag !== "A" || !focused.cls.includes("finding-card-title")) throw new Error(`focus after Back is on ${focused.tag}.${focused.cls}, not the card's title`);
   });
@@ -1202,7 +1204,7 @@ export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise
         await buttons.first().click();
         await guidedTitle(page, "Which AI do you use?");
         await link(page, "Not now");
-        await heading(page, "Overview");
+        await heading(page, "Full check-up");
         await card.waitFor({ timeout: STEP_TIMEOUT });
         await settleScore(page);
       }
@@ -2255,7 +2257,9 @@ const LEAVE_ALONE = "Leave it alone";
 const KEEP_ASKING = "No, keep asking";
 const DO_LATER = "Do this later";
 const CHECK_AGAIN = "Check again";
-const DETAILS = "Details";
+/** The walk card's and the log card's link under a watched pane; the chip and the closing keep "Check again". */
+const SEE_IF_IT_WORKED = "See if it worked";
+const FULL_CHECK_UP = "Full check-up";
 const THEN_LABEL = "Then, one at a time";
 const RESULT_CHIPS = "What is urgent? · What did you check? · Your week";
 // While the walk's card waits in the panel, What's next? is not offered: the card is the next step.
@@ -2540,7 +2544,8 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertPanelView(page, "result", RESULT_TITLE);
     await page.locator(".panel-head .panel-urgent").filter({ hasText: RESULT_URGENT }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".panel-head .ring .ring-value").count()) !== 1) throw new Error("the band draws no grade ring");
-    if ((await page.locator(".panel-head .eyebrow").filter({ hasText: /^Your check-up/ }).count()) !== 1) throw new Error("the eyebrow is missing");
+    // N7: "Your check-up" alone or before the since line; "Today:" before the daily line.
+    if ((await page.locator(".panel-head .eyebrow").filter({ hasText: /^(Your check-up|Today: )/ }).count()) !== 1) throw new Error("the eyebrow is missing");
     if ((await resultRows(page).count()) !== 8) throw new Error(`expected eight rows, found ${await resultRows(page).count()}`);
     if ((await tickedCount(page)) !== 8) throw new Error(`expected every row ticked, found ${await tickedCount(page)}`);
     if ((await page.locator(".panel .row-locked, .panel .unlock").count()) !== 0) throw new Error("the licensed result draws a lock");
@@ -2549,7 +2554,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     if ((await page.locator(".panel .row[data-rule-id='TL-MAC-022'] .row-note").filter({ hasText: "needs a choice" }).count()) !== 1) throw new Error("the shared folder row has no choice note");
     await page.locator(".panel-foot .password").filter({ hasText: RESULT_PASSWORD }).waitFor({ timeout: STEP_TIMEOUT });
     await footPrimary(page).filter({ hasText: BATCH_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".panel-foot .guided-link").filter({ hasText: DETAILS }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".panel-foot .guided-link").filter({ hasText: FULL_CHECK_UP }).waitFor({ timeout: STEP_TIMEOUT });
     const text = (await page.locator(".panel").textContent()) ?? "";
     if (/\b(policy|command)\b/i.test(text) || text.includes("TL-MAC-")) throw new Error("the panel says policy, command or a rule id");
     if ((await chipRow(page)) !== RESULT_CHIPS) throw new Error(`the result chips are ${await chipRow(page)}`);
@@ -2691,7 +2696,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await result(HARDENED);
     await bandTitleOf(page).filter({ hasText: RESULT_NOTHING }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".panel .row, .panel .unlock").count()) !== 0) throw new Error("a row is drawn with nothing to fix");
-    await page.locator(".panel-foot.plain .guided-link").filter({ hasText: DETAILS }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".panel-foot.plain .guided-link").filter({ hasText: FULL_CHECK_UP }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await chipRow(page)) !== "What did you check? · Your week") throw new Error(`the nothing chips are ${await chipRow(page)}`);
     await page.locator('.chat-app[data-label="opening"] .chat-app-body').filter({ hasText: /^Nothing to fix right now\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
     await assertHome(page, { primaries: 0, calls: 0 });
@@ -2794,7 +2799,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertHome(page, { calls: 0 });
   });
   await visit({ name: "home-walk-watching", volatile: true, viewport: true, reveal: WALK }, async () => {
-    // "Show me where" on the disk's pane step opens the pane: the card works with the watching row and keeps a "Check again" link; no primary in the window. Volatile, so the walk is reached again before every capture.
+    // "Show me where" on the disk's pane step opens the pane: the card works with the watching row and keeps a "See if it worked" link; no primary in the window. Volatile, so the walk is reached again before every capture.
     await batchDone();
     await later();
     await later();
@@ -2802,7 +2807,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await page.locator(".panel .walk[data-state='working']").waitFor({ timeout: STEP_TIMEOUT });
     if (!(await demoCalls(page)).some((c) => c.kind === "openSettingsPane")) throw new Error("no pane was opened");
     await walkCard(page).locator(".activity > li").filter({ hasText: "Watching for the change" }).waitFor({ timeout: STEP_TIMEOUT });
-    await walkCard(page).locator(".guided-link").filter({ hasText: CHECK_AGAIN }).waitFor({ timeout: STEP_TIMEOUT });
+    await walkCard(page).locator(".guided-link").filter({ hasText: SEE_IF_IT_WORKED }).waitFor({ timeout: STEP_TIMEOUT });
     await assertHome(page, { primaries: 0, calls: 0 });
   });
   await visit({ name: "home-later-typed", viewport: true }, async () => {
@@ -2842,7 +2847,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     if ((await page.locator(".panel .rows li[data-rule-id='TL-MAC-022'][data-s='still_open'], .panel .rows li[data-rule-id='TL-MAC-026'][data-s='still_open']").count()) !== 2) throw new Error("the unticked rows are not the still-open ones");
     if ((await page.locator(".panel .walk, .panel input.cb").count()) !== 0) throw new Error("the closing panel keeps a card or a checkbox");
     await footPrimary(page).filter({ hasText: CHECK_AGAIN }).waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".panel-foot .guided-link").filter({ hasText: DETAILS }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".panel-foot .guided-link").filter({ hasText: FULL_CHECK_UP }).waitFor({ timeout: STEP_TIMEOUT });
     // The closing is one plain body line (the band draws the bold title): the counts, then the next-time line.
     await page.locator('.chat-app[data-label="end"] .chat-app-body').filter({ hasText: /^4 fixed, \d still open\. I'll / }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator('.chat-app[data-label="end"] .chat-headline').count()) !== 0) throw new Error("the closing line is drawn as a headline");
@@ -2868,7 +2873,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await result(`${HARDENED}&licensed=1`);
     await bandTitleOf(page).filter({ hasText: RESULT_NOTHING }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".panel .row").count()) !== 0) throw new Error("a row is drawn with nothing to fix");
-    await page.locator(".panel-foot.plain .guided-link").filter({ hasText: DETAILS }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".panel-foot.plain .guided-link").filter({ hasText: FULL_CHECK_UP }).waitFor({ timeout: STEP_TIMEOUT });
     await assertHome(page, { primaries: 0, calls: 0 });
   });
 
@@ -2990,6 +2995,8 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     if ((await page.locator(".chat-day").filter({ hasText: /^Today, \d{2}:\d{2}$/ }).count()) !== 1) throw new Error("the time divider is missing before the watch exchange");
     await page.locator('.chat-app[data-label="watch"] .chat-app-body').filter({ hasText: CHAT_LOOK_LEAD }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await look.getAttribute("data-cue")) !== "high") throw new Error("the look card has no high cue");
+    // The tap lands the home as a root: no stale Back in the strip.
+    if ((await page.locator("header.title-strip button.toolbar-back").count()) !== 0) throw new Error("the notification tap left a Back on the home");
     await look.locator(".button-primary").filter({ hasText: new RegExp(`^${CHAT_LOOK_PRIMARY}$`) }).waitFor({ timeout: STEP_TIMEOUT });
     await look.locator(".guided-link").filter({ hasText: CHAT_LOOK_LINK }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".panel-foot .button-primary.quiet").count()) !== 1) throw new Error("the panel's primary is not quiet behind the look card");
@@ -3532,7 +3539,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   await visit({ name: "chat-investigate-watch-off", viewport: true }, async () => {
     // The watch switch off while licensed: the refusal with its one way out, and the port is never asked.
     await typedOnWriteUp(`${C_LICENSED}&coverage=off`, "look into this");
-    await assertRefusal(REFUSE_WATCH_OFF, "Open Settings");
+    await assertRefusal(REFUSE_WATCH_OFF, "Talos Labs settings");
     await assertNotRecorded(page, "watch_investigate");
     if ((await page.locator(ROUND).count()) !== 0) throw new Error("a round message landed with the watch off");
     await assertHome(page, { calls: 0 });
@@ -3835,7 +3842,7 @@ export async function walkDaily(page: Page, baseUrl: string, visit: Visit): Prom
   });
   await visit({ name: "daily-plan-look" }, async () => {
     await plan("watch=look");
-    await assertDailyWord(page, EYEBROW, "Worth a look.", "One thing to look at.");
+    await assertDailyWord(page, EYEBROW, "Worth a look.", "The watch flagged one thing.");
   });
   await visit({ name: "daily-plan-act" }, async () => {
     await plan("watch=act");
@@ -3868,7 +3875,7 @@ export async function walkDaily(page: Page, baseUrl: string, visit: Visit): Prom
   });
   // After the shot: the strip's Back returns to the Overview.
   await back(page);
-  await heading(page, "Overview");
+  await heading(page, "Full check-up");
   await visit({ name: "daily-week-fix" }, async () => {
     await goto("daily=fix");
     await openWeek(page);
@@ -3884,7 +3891,7 @@ export async function walkDaily(page: Page, baseUrl: string, visit: Visit): Prom
     await assertWeekScreen(page);
   });
   await back(page);
-  await heading(page, "Overview");
+  await heading(page, "Full check-up");
   await visit({ name: "daily-overview-reading" }, async () => {
     await goto("daily=fix&daily_reading=1&provider=chatgpt&ai=available");
     await openOverview(page);

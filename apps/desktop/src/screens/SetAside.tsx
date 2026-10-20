@@ -2,6 +2,8 @@ import type { Finding, GuidedMemory, GuidedPlan, RuleId, ScanReport, SetAsideRea
 import { buildGuidedPlan, tallyOf } from "@talos/core";
 import type { AppContextValue } from "../app/context";
 import { formatDate } from "../app/labels";
+import type { ChatLive } from "../chat/ChatLive";
+import { chatTally } from "../checkup/tally";
 
 /** The expert screens' words for the one count (docs/TASKS.md, the owner's report of 2026-10-19). */
 export const TALLY_COPY = {
@@ -31,6 +33,16 @@ const REASONS: readonly SetAsideReason[] = ["later", "accepted", "leftAlone", "t
 export function expertTally(report: ScanReport, app: Pick<AppContextValue, "gate" | "settings" | "guidedMemory">, now: string): { plan: GuidedPlan; tally: Tally } {
   const plan = buildGuidedPlan(report, { freeFixes: app.gate.freeFixes, licensed: app.gate.licensed }, app.settings.profile, app.guidedMemory, now);
   return { plan, tally: tallyOf(plan, report) };
+}
+
+/** The expert screens' count: the panel's own tally while a check-up is on the home, else expertTally's rebuild. */
+export function screenTally(report: ScanReport, app: Pick<AppContextValue, "gate" | "settings" | "guidedMemory">, live: ChatLive | null, now: string): { tally: Tally; memory: GuidedMemory } {
+  const guided = live?.guided;
+  if (live !== null && guided !== undefined && guided.phase.kind === "chat") {
+    const panel = chatTally(guided.chat, report, app.gate.licensed, app.settings.profile, live.chat.state, now);
+    if (panel !== null) return { tally: panel, memory: guided.chat.memory() };
+  }
+  return { tally: expertTally(report, app, now).tally, memory: app.guidedMemory };
 }
 
 /** When a put-off rule comes back: the later of its snooze and its watch wait still ahead of now. */

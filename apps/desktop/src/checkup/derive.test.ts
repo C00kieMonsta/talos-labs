@@ -92,7 +92,7 @@ describe("panelViewOf", () => {
     expect(w).toMatchObject({ kind: "working", band: { title: BATCH.title.replace("{n}", "4"), password: true, right: { kind: "count", of: 4, word: CHECKUP.doneWord }, bar: { shimmer: true } } });
     const resolved = reduce(working, { type: "card_result", at: AT, cardId: id, outcome: "fixed", line: "Done. 4 things fixed.", rows: SEED.recipe!.document.run.map((ruleId) => ({ ruleId, ok: true, text: "" })) });
     const done = panelViewOf(CHAT_PHASE, resolved, READY, true, { fixed: 4, undone: 4, watchOn: false });
-    expect(done).toMatchObject({ kind: "done", band: { title: BATCH.done.replace("{n}", "4"), lead: BATCH.walkLead.replace("{n}", "4"), right: { kind: "count", of: 4, word: CHECKUP.leftWithYou } } });
+    expect(done).toMatchObject({ kind: "done", band: { title: BATCH.done.replace("{n}", "4"), lead: BATCH.walkLead.replace("{n}", "4"), right: { kind: "count", value: 4, of: null, word: CHECKUP.leftWithYou } } });
     const closing = panelViewOf(CHAT_PHASE, resolved, READY, true, { fixed: 6, undone: 0, watchOn: true });
     expect(closing).toMatchObject({ kind: "closing", band: { title: RESULT.closingAll, lead: WATCH_ON.nextTime }, nothing: false });
     const ended = reduce(resolved, { type: "end_reached", at: AT, title: "x", body: null, groups: [], brief: null });
@@ -164,7 +164,7 @@ describe("the working, done and closing views", () => {
     expect(walkIndexOf(resolved, card, card.recipe!)).toEqual({ i: 1, n: 5 });
     const landed = reduce(resolved, { type: "card_appended", at: AT, seed: { ...seedForStep(stepById(PLAN, "show:TL-MAC-026")), slot: "panel" } });
     const done = panelViewOf(CHAT_PHASE, landed, READY, true, { fixed: 3, undone: 5, watchOn: false });
-    expect(done).toMatchObject({ kind: "done", index: { i: 1, n: 5 }, band: { title: "Done. 3 things fixed.", lead: BATCH.walkLead.replace("{n}", "5"), right: { kind: "count", value: 1, of: 5, word: CHECKUP.leftWithYou } } });
+    expect(done).toMatchObject({ kind: "done", index: { i: 1, n: 5 }, band: { title: "Done. 3 things fixed.", lead: BATCH.walkLead.replace("{n}", "5"), right: { kind: "count", value: 5, of: null, word: CHECKUP.leftWithYou } } });
     if (done.kind !== "done") return;
     expect(done.walk?.card.ruleId).toBe("TL-MAC-026");
     expect(done.record).toHaveLength(4);
@@ -191,6 +191,32 @@ describe("the working, done and closing views", () => {
     if (closing.kind !== "closing") return;
     expect(closing.rows.map((r) => [r.ruleId, r.word])).toEqual([["TL-MAC-001", "still_open"], ["TL-MAC-010", "still_open"]]);
     expect(panelViewOf(CHAT_PHASE, run([openedAction(PLAN)]), READY, true, { fixed: 0, undone: 0, openIds: ["TL-MAC-001"], watchOn: false })).toMatchObject({ kind: "closing", nothing: true, rows: [] });
+  });
+});
+
+/* N8: the done band's counter counts down what is left with the person. */
+describe("the done band counts down", () => {
+  it("walking from 1 of 3 to 3 of 3 reads 3, 2, 1 left with you", () => {
+    const panes = ["TL-MAC-026", "TL-MAC-001", "TL-MAC-010"] as const;
+    const seed = { ...SEED, recipe: { ...SEED.recipe!, ticked: [], tickedLater: [...panes] } };
+    let s = run([openedAction(PLAN, { resultSeed: seed })]);
+    const id = resultId(s);
+    s = reduce(s, { type: "card_result", at: AT, cardId: id, outcome: "checked", line: "", rows: [] });
+    s = { ...s, walkFilter: [...panes], walking: true };
+    const read: [number, string][] = [];
+    for (const ruleId of panes) {
+      s = reduce(s, { type: "card_appended", at: AT, seed: { ...seedForStep(stepById(PLAN, `show:${ruleId}`)), slot: "panel" } });
+      const view = panelViewOf(CHAT_PHASE, s, READY, true, { fixed: 0, undone: 3, watchOn: false });
+      if (view.kind !== "done" || view.band.right?.kind !== "count") throw new Error(view.kind);
+      read.push([view.band.right.value, view.band.right.word]);
+      const live = s.live as string;
+      s = reduce(reduce(s, { type: "card_started", cardId: live }), { type: "card_result", at: AT, cardId: live, outcome: "watch_passed", line: "Done.", rows: [] });
+    }
+    expect(read).toEqual([
+      [3, CHECKUP.leftWithYou],
+      [2, CHECKUP.leftWithYou],
+      [1, CHECKUP.leftWithYou],
+    ]);
   });
 });
 

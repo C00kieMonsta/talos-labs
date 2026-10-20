@@ -3,18 +3,22 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { cleanup, render } from "@testing-library/react";
 import type { ActivityEvent, DailyReading } from "@talos/core";
-import { ACTIVITY, CHAT } from "../guided/copy";
+import { ACTIVITY, BATCH, CHAT } from "../guided/copy";
+import { resultSeed } from "../checkup/rows";
 import { ChatApp } from "./ChatApp";
 import { reduce } from "./reduce";
 import type { ChatMessage } from "./state";
-import { ACT_ITEM, AT, READING, openedAction, planFor, run } from "./testing";
+import { ACT_ITEM, AT, READING, REPORT, allowedFor, openedAction, planFor, run } from "./testing";
 
 afterEach(cleanup);
 
 type App = Extract<ChatMessage, { kind: "app" }>;
 
+const PLAN = planFor(true);
+const SEED = resultSeed(PLAN, allowedFor(PLAN, true), REPORT, true);
+
 function opening(reading: DailyReading | null): App {
-  return run([openedAction(planFor(true), { reading })]).messages[0] as App;
+  return run([openedAction(PLAN, { reading, resultSeed: SEED })]).messages[0] as App;
 }
 
 function draw(message: App) {
@@ -33,7 +37,7 @@ describe("ChatApp", () => {
       const paragraphs = [...app.querySelectorAll("p.chat-app-body")].map((p) => p.textContent);
       expect(paragraphs).toHaveLength(2);
       expect(paragraphs[0]).toMatch(/^I found \d+ things\. One is urgent: /);
-      expect(paragraphs[1]).toBe(CHAT.lines.tick);
+      expect(paragraphs[1]).toBe(CHAT.lines.tick.replace("{button}", BATCH.button));
       expect(app.querySelectorAll("button, a, .guided-urgent, .guided-list, .chat-details")).toHaveLength(0);
       expect(app.classList.contains("msg-body")).toBe(true);
       cleanup();
@@ -41,7 +45,7 @@ describe("ChatApp", () => {
   });
 
   it("keeps the since diff and the reading on the message for the panel's eyebrow without drawing them", () => {
-    const message = run([openedAction(planFor(true), { reading: READING, diff: { fixed: ["TL-MAC-002"], appeared: [], regressed: [], unchanged: [] } as never })]).messages[0] as App;
+    const message = run([openedAction(PLAN, { resultSeed: SEED, reading: READING, diff: { fixed: ["TL-MAC-002"], appeared: [], regressed: [], unchanged: [] } as never })]).messages[0] as App;
     expect(message.reading).toEqual(READING);
     expect(message.since).not.toBeNull();
     const { app } = draw(message);
