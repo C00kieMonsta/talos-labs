@@ -39,6 +39,18 @@ describe("Sheet", () => {
     expect(lockedClose).not.toHaveBeenCalled();
   });
 
+  it("focuses a [data-autofocus] element first when the body has one", () => {
+    render(
+      createElement(Sheet, {
+        title: "Remove it?",
+        onClose: vi.fn(),
+        actions: [createElement("button", { key: "c", type: "button", "data-autofocus": "" }, "Cancel"), createElement("button", { key: "r", type: "button" }, "Remove")],
+        children: createElement("p", null, "Body"),
+      }),
+    );
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
+  });
+
   it("keeps Tab inside the sheet", () => {
     mount();
     const close = screen.getByRole("button", { name: "Close" });

@@ -11,18 +11,27 @@ use crate::exec::Bin;
 use crate::state::{PasswordPolicy, Section};
 
 static MIN_LENGTH_RE: LazyLock<Regex> = LazyLock::new(|| lit(r"\.\{(\d+),\}"));
+/// The identifier of the entry the 017 fix adds; a test pins it to `fix::account_policy::IDENTIFIER`.
+const APP_IDENTIFIER: &str = "com.taloslabs.minimumlength";
 static MAX_FAILED_RE: LazyLock<Regex> =
     LazyLock::new(|| lit(r"policyAttributeFailedAuthentications\s*<\s*(\d+)"));
 
-fn policy_contents<'a>(
+fn policy_entries<'a>(
     dict: &'a plist::Dictionary,
     category: &str,
-) -> impl Iterator<Item = &'a str> + 'a {
+) -> impl Iterator<Item = &'a plist::Dictionary> + 'a {
     dict.get(category)
         .and_then(plist::Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(plist::Value::as_dictionary)
+}
+
+fn policy_contents<'a>(
+    dict: &'a plist::Dictionary,
+    category: &str,
+) -> impl Iterator<Item = &'a str> + 'a {
+    policy_entries(dict, category)
         .filter_map(|d| d.get("policyContent"))
         .filter_map(plist::Value::as_string)
 }
@@ -36,6 +45,7 @@ pub fn parse_pwpolicy(text: &str) -> Result<PasswordPolicy, Fail> {
         return Ok(PasswordPolicy {
             min_length: None,
             max_failed_attempts: None,
+            set_by_app: false,
         });
     };
     let xml: Vec<&str> = text.lines().skip(start).collect();
@@ -45,15 +55,21 @@ pub fn parse_pwpolicy(text: &str) -> Result<PasswordPolicy, Fail> {
     let dict = value
         .as_dictionary()
         .ok_or_else(|| Fail::parse("pwpolicy"))?;
+    // Every entry must pass, so the largest length is the real minimum, whatever the order.
     let min_length = policy_contents(dict, "policyCategoryPasswordContent")
-        .find_map(|c| MIN_LENGTH_RE.captures(c))
-        .and_then(|caps| caps.get(1).and_then(|m| m.as_str().parse().ok()));
+        .filter_map(|c| MIN_LENGTH_RE.captures(c))
+        .filter_map(|caps| caps.get(1).and_then(|m| m.as_str().parse::<u64>().ok()))
+        .max();
+    let set_by_app = policy_entries(dict, "policyCategoryPasswordContent").any(|d| {
+        d.get("policyIdentifier").and_then(plist::Value::as_string) == Some(APP_IDENTIFIER)
+    });
     let max_failed_attempts = policy_contents(dict, "policyCategoryAuthentication")
         .find_map(|c| MAX_FAILED_RE.captures(c))
         .and_then(|caps| caps.get(1).and_then(|m| m.as_str().parse().ok()));
     Ok(PasswordPolicy {
         min_length,
         max_failed_attempts,
+        set_by_app,
     })
 }
 
@@ -81,7 +97,8 @@ mod tests {
             policy,
             PasswordPolicy {
                 min_length: Some(4),
-                max_failed_attempts: None
+                max_failed_attempts: None,
+                set_by_app: false
             }
         );
     }
@@ -119,7 +136,8 @@ mod tests {
             policy,
             PasswordPolicy {
                 min_length: Some(15),
-                max_failed_attempts: Some(10)
+                max_failed_attempts: Some(10),
+                set_by_app: false
             }
         );
     }
@@ -130,7 +148,8 @@ mod tests {
             parse_pwpolicy("Getting global account policies\n").unwrap(),
             PasswordPolicy {
                 min_length: None,
-                max_failed_attempts: None
+                max_failed_attempts: None,
+                set_by_app: false
             }
         );
         assert!(
@@ -139,5 +158,39 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn the_largest_length_wins_and_the_app_entry_is_named() {
+        let text = r#"Getting global account policies
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+	<key>policyCategoryPasswordContent</key>
+	<array>
+		<dict>
+			<key>policyContent</key>
+			<string>policyAttributePassword matches '^$|.{4,}+'</string>
+			<key>policyIdentifier</key>
+			<string>com.apple.defaultpasswordpolicy</string>
+		</dict>
+		<dict>
+			<key>policyContent</key>
+			<string>policyAttributePassword matches '.{15,}+'</string>
+			<key>policyIdentifier</key>
+			<string>com.taloslabs.minimumlength</string>
+		</dict>
+	</array>
+</dict>
+</plist>
+"#;
+        let policy = parse_pwpolicy(text).unwrap();
+        assert_eq!(
+            policy.min_length,
+            Some(15),
+            "second in the array, still read"
+        );
+        assert!(policy.set_by_app);
+        assert_eq!(APP_IDENTIFIER, crate::fix::account_policy::IDENTIFIER);
     }
 }

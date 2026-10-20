@@ -52,7 +52,7 @@ Download the DMG from https://taloslabs.si/download, open it and drag Talos Labs
 
 ## Remove
 
-Quit Talos Labs from its menu, turn the menu bar watch off first if it is on (that removes its login item), then delete the app from Applications. To clear what the app keeps on this Mac, use Settings, Privacy before you delete it. <!-- TODO: name the Settings row once the other session lands it -->
+Open Settings, Privacy and choose "Remove Talos from this Mac". It stops the menu bar watch and removes its login item, signs out of ChatGPT and Claude, deletes its Keychain items and its folders in Application Support, Caches and Logs (the log, the licence, the last report, the watch's files), and clears the settings and memory the window keeps. Start-up files a fix moved aside stay where they are, and the last screen shows the folder. Then quit and drag Talos Labs from Applications to the Bin.
 
 ## What it reads
 
@@ -96,7 +96,7 @@ The menu bar watch reads the same areas through its own probes plus a few the ch
 
 Most failing findings have an Apply button. The app shows a sheet with the plain-words change, the commands it will run, and the line that reverses it. User-level changes run straight away. Administrator changes run through macOS's own password dialog, asked once for a single fix or a whole batch; macOS's answer holds for about five minutes from the ask, so a fix after that asks once more; each step is one launch through Authorization Services, no script, no shell; then the affected sections are rechecked and the finding turns green or tells you what happened. A fix for an SSH key without a passphrase asks for the new passphrase in the app and runs `ssh-keygen -p` on that key only.
 
-The check-up groups the fixes that need no choice and no secret (16 of the 18 in-app rules; never the shared folder or the SSH key) into one batch behind the same one ask. Each item is the same catalog command line as the single fix, rechecked one by one afterwards, and an item that fails does not stop the others. The batch engine is described in DESIGN-V03.md section 3 and [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md).
+The check-up groups the fixes that need no choice and no secret (16 of the 21 in-app rules; never the shared folder, the SSH key, a background program, a login item or the password length) into one batch behind the same one ask. Each item is the same catalog command line as the single fix, rechecked one by one afterwards, and an item that fails does not stop the others. The batch engine is described in DESIGN-V03.md section 3 and [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md).
 
 Settings the app will not change for you (FileVault, SIP, password policy, account changes, deleting launch items) get a button that opens the right System Settings pane. The app then watches the setting while you are away and rechecks on its own when you come back.
 

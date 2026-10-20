@@ -104,7 +104,8 @@ pub fn resolve(rule: &str, choice: &FixChoice) -> Result<PathBuf, FixError> {
         FixChoice::None
         | FixChoice::Share { .. }
         | FixChoice::SshKey { .. }
-        | FixChoice::LoginItem { .. } => {
+        | FixChoice::LoginItem { .. }
+        | FixChoice::Revert => {
             if PLIST_RULES.contains(&rule)
                 || FILE_RULES.contains(&rule)
                 || BUNDLE_RULES.contains(&rule)

@@ -67,7 +67,7 @@ export const HARDENED: SystemState = {
     },
     passwordPolicy: {
       status: "ok",
-      data: { minLength: 15, maxFailedAttempts: 10 },
+      data: { minLength: 15, maxFailedAttempts: 10, setByApp: false },
     },
     listeners: {
       status: "ok",

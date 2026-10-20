@@ -266,7 +266,7 @@ pub fn apply_batch_with(
     let mut slots: Vec<Option<BatchItemOutcome>> = vec![None; plan.items.len()];
     for (i, item) in plan.items.iter().enumerate() {
         if let Some(pre) = item.spec.precondition
-            && !run::precondition_holds(pre)
+            && !run::precondition_holds(pre, &item.bound)
         {
             set(
                 &mut slots,

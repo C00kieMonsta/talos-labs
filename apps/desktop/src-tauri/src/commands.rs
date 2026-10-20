@@ -130,7 +130,11 @@ struct ProgressPayload {
 
 pub const PROGRESS_EVENT: &str = "scan:progress";
 
+/// Refuses once the removal ran, so nothing writes the folder again before Quit.
 pub(crate) fn app_data_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    if crate::removal::removed() {
+        return Err("removed".to_owned());
+    }
     app.path().app_data_dir().map_err(|e| e.to_string())
 }
 
@@ -584,6 +588,11 @@ async fn apply_single(
 ) -> Result<(FixOutcome, &'static str), String> {
     let passphrase = passphrase.map(zeroize::Zeroizing::new);
     let (single, running) = take_single(state, plan, table)?;
+    // Checked after the plan counts as running, so the removal sees it busy or this sees it removed.
+    if crate::removal::removed() {
+        state.finish(plan);
+        return Err("removed".to_owned());
+    }
     let spec = single.spec;
     let rule = spec.rule;
     let emitter = app.clone();
@@ -646,6 +655,10 @@ pub async fn fix_apply_batch(
 ) -> Result<BatchOutcome, String> {
     main_only(&window)?;
     let (stored, running) = state.start(&plan).map_err(String::from)?;
+    if crate::removal::removed() {
+        state.finish(&plan);
+        return Err("removed".to_owned());
+    }
     let batch_plan = match stored.into_batch() {
         Ok(batch_plan) => batch_plan,
         Err(err) => {
@@ -1227,27 +1240,6 @@ pub fn writeup_save(window: Window, text: String) -> Result<&'static str, String
     Ok("saved")
 }
 
-#[tauri::command]
-pub fn autostart_enable(window: Window, app: AppHandle) -> Result<(), String> {
-    main_only(&window)?;
-    use tauri_plugin_autostart::ManagerExt;
-    app.autolaunch().enable().map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub fn autostart_disable(window: Window, app: AppHandle) -> Result<(), String> {
-    main_only(&window)?;
-    use tauri_plugin_autostart::ManagerExt;
-    app.autolaunch().disable().map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub fn autostart_is_enabled(window: Window, app: AppHandle) -> Result<bool, String> {
-    main_only(&window)?;
-    use tauri_plugin_autostart::ManagerExt;
-    app.autolaunch().is_enabled().map_err(|e| e.to_string())
-}
-
 // The daily history (docs/DESIGN-DAILY.md section 5): numbers and enums in, Rust stamps the date.
 
 #[tauri::command]
@@ -1379,6 +1371,37 @@ pub fn journal_export(
 pub fn journal_clear(window: Window) -> Result<(), String> {
     main_only(&window)?;
     journal::clear(&app_data_dir(window.app_handle())?)
+}
+
+// ---------- removal (Settings, Privacy) ----------
+
+/// "Remove Talos from this Mac". Takes nothing from the webview; `busy` while a fix runs, and
+/// then nothing is removed. Every later write through `app_data_dir` refuses.
+#[tauri::command]
+pub async fn remove_talos_data(
+    window: Window,
+    app: AppHandle,
+    plans: State<'_, PlanStore>,
+) -> Result<crate::removal::RemovalSummary, String> {
+    main_only(&window)?;
+    let bases = crate::removal::Bases::from_app(&app)?;
+    crate::removal::set_removed(true);
+    if plans.is_busy() {
+        crate::removal::set_removed(false);
+        return Err("busy".to_owned());
+    }
+    let live = crate::removal::Live::new(app.clone(), &bases.data);
+    tauri::async_runtime::spawn_blocking(move || crate::removal::run(&bases, &live))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Quit after a removal: the same exit as the menu's Quit.
+#[tauri::command]
+pub fn app_quit(window: Window, app: AppHandle) -> Result<(), String> {
+    main_only(&window)?;
+    app.exit(0);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1616,6 +1639,45 @@ mod tests {
             !declaration.contains("app:"),
             "the panel needs no app handle"
         );
+    }
+
+    #[test]
+    fn remove_talos_data_takes_no_argument_from_the_webview_and_the_data_dir_refuses_after_it() {
+        let source =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/commands.rs"))
+                .unwrap();
+        let signature = source
+            .split("pub async fn remove_talos_data(")
+            .nth(1)
+            .unwrap()
+            .split(") ->")
+            .next()
+            .unwrap();
+        let params: Vec<&str> = signature
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect();
+        assert_eq!(
+            params,
+            [
+                "window: Window,",
+                "app: AppHandle,",
+                "plans: State<'_, PlanStore>,"
+            ]
+        );
+        let body = source
+            .split("fn app_data_dir(")
+            .nth(1)
+            .unwrap()
+            .split("\n}\n")
+            .next()
+            .unwrap();
+        let gate = body.find("crate::removal::removed()").unwrap();
+        assert!(gate < body.find("app.path()").unwrap(), "{body}");
+        // The first occurrence is the command itself; the test's own text comes later.
+        let quit = source.split("pub fn app_quit(").nth(1).unwrap();
+        assert!(quit.starts_with("window: Window, app: AppHandle) -> Result<(), String> {"));
     }
 
     #[test]

@@ -214,6 +214,14 @@ impl OsascriptBackend {
 
 impl AdminBackend for OsascriptBackend {
     fn run(&self, job: &AdminJob<'_>, running: &Arc<Running>) -> AdminReport {
+        // `do shell script` gives the tool no stdin the app can feed, so 017 never runs here.
+        if job
+            .items
+            .iter()
+            .any(|item| item.steps.iter().any(|s| s.stdin.is_some()))
+        {
+            return AdminReport::nothing_ran(job.items.len(), FixError::CommandFailed);
+        }
         match job.items {
             [] => AdminReport {
                 items: Vec::new(),

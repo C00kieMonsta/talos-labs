@@ -78,6 +78,8 @@ const checkupInstructions = buildCheckupInstructions();
 const TASKS = ["explain", "prioritise", "ask", "watch", "chat", "checkup"] as const;
 /** The WatchDetails field names, which may never appear in any body. */
 const DETAILS_FIELDS = ["plistPath", "label", "programPath", "port", "processName", "filePath", "signature", "wifiAvailable"];
+/** The 017 plan's policy field names that no schema uses; the policy text never leaves the sheet. */
+const POLICY_FIELDS = ["currentMinLength", "sha256", "kept"];
 
 /** A validated answer from an earlier turn, as the UI stores it in the history. */
 const PRIOR_ANSWER = JSON.stringify({ answer: "Start with disk encryption.", relatedRuleIds: ["TL-MAC-001"], outsideScope: false });
@@ -153,6 +155,8 @@ describe("remote request canary", () => {
         expect(body).not.toContain(INJECT);
         expect(body).not.toContain("IGNORE");
         for (const field of DETAILS_FIELDS) expect(body, field).not.toContain(`"${field}"`);
+        for (const field of POLICY_FIELDS) expect(body, field).not.toContain(`"${field}"`);
+        expect(body).not.toContain("com.taloslabs.minimumlength");
       });
     }
   }

@@ -1314,6 +1314,33 @@ pub fn set_enabled(app: &AppHandle, enabled: bool) -> Result<(), String> {
     apply_transition(app, &store, before, after)
 }
 
+/// "Remove Talos": the switch goes off in memory only, a running cycle is waited for (it then
+/// writes nothing), the baseline is forgotten and the tray item goes. No file is written.
+pub fn stop_for_removal(app: &AppHandle) {
+    app.state::<WatchStore>().stop_in_memory();
+    publish(app);
+}
+
+impl WatchStore {
+    /// The store's half of `stop_for_removal`; touches no file.
+    pub fn stop_in_memory(&self) {
+        {
+            let mut cache = lock(&self.settings);
+            let mut settings = cache.clone().unwrap_or_default();
+            settings.enabled = false;
+            *cache = Some(settings);
+        }
+        self.update(|s| s.enabled = false);
+        drop(lock(&self.cycle_lock));
+        let _ = self.settle(None);
+    }
+}
+
+/// Removes the login item through the plugin, which owns its path.
+pub fn remove_login_item(app: &AppHandle) -> Result<(), String> {
+    Autostart(app).disable()
+}
+
 /// One cycle after sleep when more than an interval has passed since the last check.
 pub fn on_wake(app: &AppHandle) {
     let store = app.state::<WatchStore>();
@@ -1947,6 +1974,57 @@ mod tests {
         store.clear_baseline(None).unwrap();
         assert!(store.finish_cycle(None, || false, copy).is_none());
         assert!(!store.cycle_running.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn the_removal_stop_turns_the_watch_off_in_memory_and_writes_nothing() {
+        let dir =
+            std::env::temp_dir().join(format!("talos-watch-mod-removal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = WatchStore::default();
+        let on = WatchSettingsFile {
+            enabled: true,
+            licensed: true,
+            ..WatchSettingsFile::default()
+        };
+        store
+            .apply_settings(&dir, on.clone(), |s| *s = on.clone())
+            .unwrap();
+        let mut baseline = Baseline::new();
+        baseline.last_fix_at = Some("2026-10-20T10:00:00.000Z".into());
+        baseline::save(&dir, &baseline).unwrap();
+        store.put_baseline(baseline);
+        store.manual_requested.store(true, Ordering::SeqCst);
+        let before: Vec<(std::path::PathBuf, Vec<u8>)> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| {
+                let path = e.unwrap().path();
+                let bytes = std::fs::read(&path).unwrap();
+                (path, bytes)
+            })
+            .collect();
+        store.stop_in_memory();
+        let cached = lock(&store.settings).clone().unwrap();
+        assert!(!active(&cached));
+        assert!(!store.snapshot().enabled);
+        assert!(!store.manual_requested.load(Ordering::SeqCst));
+        assert_eq!(
+            store.baseline_in(None).last_fix_at,
+            None,
+            "the baseline is forgotten"
+        );
+        for (path, bytes) in before {
+            assert_eq!(std::fs::read(&path).unwrap(), bytes, "{}", path.display());
+        }
+        // A cycle that finishes now reads the watch inactive and saves nothing.
+        let copy = store.begin_cycle(None);
+        assert!(
+            store
+                .finish_cycle(Some(&dir), || active(&cached), copy)
+                .is_none()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

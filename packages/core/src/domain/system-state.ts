@@ -159,11 +159,13 @@ export interface Accounts {
 
 export interface PasswordPolicy {
   /**
-   * macOS: N from the first policyAttributePassword content matching `.{N,}`
+   * macOS: the largest N among the policyAttributePassword contents matching `.{N,}`
    * under policyCategoryPasswordContent. null when no such policy is set.
    */
   readonly minLength: number | null;
   readonly maxFailedAttempts: number | null;
+  /** The content category holds Talos Labs' own minimum entry, com.taloslabs.minimumlength (017). */
+  readonly setByApp: boolean;
 }
 
 export type ListenerBind = "all" | "loopback" | "link_local" | "specific";

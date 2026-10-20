@@ -56,7 +56,7 @@ TL-MAC-016 | Nobody is logged in automatically | severity high | category access
   Fix shown in the app: Ask for a password when the Mac starts.
 TL-MAC-017 | Short passwords are not allowed | severity info | category access_control
   Why it matters: This checks the password rule set on the Mac itself, not your actual password. The benchmark asks for at least 15 characters, and your Mac does not enforce that, so a short password is allowed.
-  Fix shown in the app: Use a login password of 15 or more characters.
+  Fix shown in the app: Require 15 or more characters for new passwords.
 TL-MAC-018 | No program is listening for connections from the network | severity medium | category network
   Why it matters: A program on your Mac is accepting connections from other computers on the network, not only from the Mac itself. On a cafe or hotel network anyone nearby can try to talk to it.
   Fix shown in the app: Quit the program, or block all incoming traffic in the firewall.

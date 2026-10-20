@@ -40,6 +40,10 @@ export const DEMO_FIX_EFFECTS: Readonly<Partial<Record<RuleId, Effect>>> = {
   "TL-MAC-013": on("screenLock", (d) => ({ ...d, screensaverIdleSeconds: 1200 })),
   "TL-MAC-015": on("accounts", (d) => ({ ...d, guestEnabled: false })),
   "TL-MAC-016": on("accounts", (d) => ({ ...d, autoLoginEnabled: false })),
+  // The undo takes the app's entry out; the demo's stock rules then read 4 again.
+  "TL-MAC-017": on("passwordPolicy", (d, choice) =>
+    choice.kind === "revert" ? { ...d, minLength: 4, setByApp: false } : { ...d, minLength: Math.max(d.minLength ?? 0, 15), setByApp: true },
+  ),
   "TL-MAC-019": on("remoteAccess", (d) => ({ ...d, ssh: OFF })),
   "TL-MAC-020": on("remoteAccess", (d) => ({ ...d, screenSharing: OFF })),
   "TL-MAC-021": on("remoteAccess", (d) => ({ ...d, remoteManagement: d.remoteManagement === null ? null : OFF })),

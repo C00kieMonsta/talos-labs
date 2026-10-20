@@ -70,7 +70,7 @@ export const FRESH_INSTALL: SystemState = {
     },
     passwordPolicy: {
       status: "ok",
-      data: { minLength: null, maxFailedAttempts: null },
+      data: { minLength: null, maxFailedAttempts: null, setByApp: false },
     },
     listeners: {
       status: "ok",

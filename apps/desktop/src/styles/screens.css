@@ -576,3 +576,27 @@
   color: var(--fg-secondary);
   font: 400 12px/1.5 var(--font);
 }
+
+/* Settings sheets open far down the page: the scrim covers the window, not the scrolled column. */
+.scrim:has(> .settings-sheet) {
+  position: fixed;
+}
+
+.remove-sheet code {
+  overflow-wrap: anywhere;
+}
+
+/* The notices are long: they scroll inside the sheet, so its head stays in view. */
+.notices-sheet {
+  width: 640px;
+}
+
+.notices-text {
+  max-height: 60vh;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--text-mono);
+  color: var(--fg-secondary);
+}

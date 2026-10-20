@@ -37,6 +37,8 @@ fn choice_name(choice: Choice) -> &'static str {
         Choice::WifiDevice => "wifi_device",
         Choice::LoginItem => "login_item",
         Choice::Quarantined => "quarantined",
+        Choice::AccountPolicy => "account_policy",
+        Choice::AccountPolicyRevert => "account_policy_revert",
     }
 }
 

@@ -74,7 +74,8 @@ export function choiceOptions(finding: Finding): readonly ChoiceOption[] {
 export function choiceFor(finding: Finding, value: string | null): FixChoice | null {
   const apply = finding.fix.apply;
   if (apply.kind === "in_app") {
-    if (apply.choice === "none" || apply.choice === "all_ssh_keys") return { kind: "none" };
+    // 017 takes nothing from the webview: Rust reads the rules itself.
+    if (apply.choice === "none" || apply.choice === "all_ssh_keys" || apply.choice === "account_policy") return { kind: "none" };
     if (value === null) return null;
     switch (apply.choice) {
       case "login_item":
@@ -95,7 +96,13 @@ export function choiceFor(finding: Finding, value: string | null): FixChoice | n
 function needsPick(finding: Finding): boolean {
   const apply = finding.fix.apply;
   if (apply.kind !== "in_app") return apply.reveal !== null;
-  return apply.choice !== "none" && apply.choice !== "all_ssh_keys";
+  return apply.choice !== "none" && apply.choice !== "all_ssh_keys" && apply.choice !== "account_policy";
+}
+
+/** The fold's one line: the app the manual route starts in, Terminal for lines only, else plain steps. */
+export function manualSummary(firstApp: string | null, hasLines: boolean): string {
+  if (firstApp !== null) return `Do it in ${firstApp} instead`;
+  return hasLines ? "Do it in Terminal instead" : "Do it yourself instead";
 }
 
 export interface FixCardProps {
@@ -127,7 +134,9 @@ export function FixCard({ finding, fixing, watching, busy = false, onApply, onOp
   useEffect(() => {
     if (passedAt !== null) strip.current?.focus();
   }, [passedAt]);
-  const donePass = fixing?.kind === "single" && fixing.plan.ruleId === finding.ruleId && fixing.phase === "done" && fixing.result === "pass";
+  // 017's undo passing takes the check back to worth a look, so it never says "Now passes".
+  const donePass =
+    fixing?.kind === "single" && fixing.plan.ruleId === finding.ruleId && fixing.phase === "done" && fixing.result === "pass" && fixing.plan.policy?.direction !== "remove";
 
   // The button opens a deep-link pane itself, so the path is not repeated; the steps say what to do inside it.
   const breadcrumb = fix.settingsPath !== null && apply.kind !== "deep_link" && (
@@ -184,7 +193,7 @@ export function FixCard({ finding, fixing, watching, busy = false, onApply, onOp
   // An in-app fix leads with its button; the manual route folds away under one line instead of repeating it.
   const manualRoute = !hasManual ? null : apply.kind === "in_app" ? (
     <details className="fix-manual">
-      <summary>Do it in {fix.settingsPath?.[0] ?? (byStep.size > 0 || rest.length > 0 ? "Terminal" : "System Settings")} instead</summary>
+      <summary>{manualSummary(fix.settingsPath?.[0] ?? null, byStep.size > 0 || rest.length > 0)}</summary>
       {breadcrumb}
       {steps}
       {commands}

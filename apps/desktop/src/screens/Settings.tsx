@@ -17,6 +17,8 @@ import { APP_VERSION } from "../app/version";
 import { MAX_MODEL_ID_LENGTH, PROVIDERS, isDeveloperProvider } from "../settings";
 import type { DeveloperSettings, ExplainerProvider } from "../settings";
 import { MovedAside } from "./MovedAside";
+import { RemoveTalos } from "./RemoveTalos";
+import { ThirdPartyNotices } from "./ThirdPartyNotices";
 import { WatchSection } from "./WatchSection";
 import { Section, Switch, YourAiSection } from "./YourAiSection";
 
@@ -266,6 +268,7 @@ type ExportState = "idle" | "pending" | "saved" | "failed";
  * shows, the two permission rows, the rows the person chose to leave, then the JOURNAL region
  * (docs/DESIGN-JOURNAL.md section 7): what the log holds and never holds, "Export the log" through
  * macOS's own panel and "Clear the log" with no sheet; Developer mode adds the line count and size.
+ * The last row is "Remove Talos from this Mac".
  */
 function PrivacySection({ capabilities, onPermission }: Pick<SettingsProps, "capabilities" | "onPermission">) {
   const { adapters, settings } = useApp();
@@ -370,6 +373,7 @@ function PrivacySection({ capabilities, onPermission }: Pick<SettingsProps, "cap
         </small>
       </div>
       {developer && counts !== null && <p className="muted small">{journalDevLine(counts.lines, counts.bytes)}</p>}
+      <RemoveTalos />
     </Section>
   );
 }
@@ -653,6 +657,7 @@ function AboutSection() {
         ))}
       </dl>
       <p className="muted small">{privacySentence(settings.explainer.provider)}</p>
+      <ThirdPartyNotices />
     </Section>
   );
 }

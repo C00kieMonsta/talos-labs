@@ -52,7 +52,11 @@ pub fn get(name: &str) -> Result<Option<String>, String> {
     }
 }
 
+/// Refuses once the removal ran, so no item comes back before Quit.
 pub fn set(name: &str, value: &str) -> Result<(), String> {
+    if crate::removal::removed() {
+        return Err("removed".to_owned());
+    }
     entry(name)?.set_password(value).map_err(|e| e.to_string())
 }
 

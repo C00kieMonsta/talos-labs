@@ -121,6 +121,7 @@ fn a_job_of_one_item_takes_the_plain_script_and_two_take_the_marker_script() {
             step: 0,
             tokens: vec!["/bin/launchctl".into(), "bootout".into()],
             tolerate_exit: None,
+            stdin: None,
         }],
     };
     let single = job_source(std::slice::from_ref(&one), "p");

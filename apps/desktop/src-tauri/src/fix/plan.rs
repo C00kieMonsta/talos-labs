@@ -36,6 +36,8 @@ pub struct Bound {
     pub launch_folder: Option<PathBuf>,
     /// 025: the login item name bound from the fresh System Events listing.
     pub login_item: Option<String>,
+    /// 017: the policy document and its digests, built from Rust's own read of the rules.
+    pub account_policy: Option<super::account_policy::PolicyInput>,
 }
 
 fn path_text(path: Option<&PathBuf>) -> String {
@@ -88,10 +90,22 @@ impl Bound {
         out
     }
 
-    /// What a step writes to stdin, with its slot filled; `None` when the step reads nothing.
+    /// The script a user-level step writes to stdin; `None` when the step reads no script.
     pub fn stdin(&self, step: &Step) -> Option<String> {
         match step.stdin? {
             Stdin::DeleteLoginItem => super::login_item::delete_script(self.login_item.as_ref()?),
+            Stdin::AccountPolicy => None,
+        }
+    }
+
+    /// The bytes an admin step writes on the launch's socket; only the 017 step has any.
+    pub fn stdin_bytes(&self, step: &Step) -> Option<std::sync::Arc<[u8]>> {
+        match step.stdin? {
+            Stdin::AccountPolicy => self
+                .account_policy
+                .as_ref()
+                .map(|p| std::sync::Arc::clone(&p.payload)),
+            Stdin::DeleteLoginItem => None,
         }
     }
 
@@ -132,6 +146,8 @@ pub struct FixPlan {
     pub reversible: Option<&'static str>,
     /// 013: the idle time before the fix, digits only; null when unset.
     pub previous: Option<String>,
+    /// 017: the minimums, the kept count and the exact document; null on every other row.
+    pub policy: Option<super::account_policy::PolicyPlan>,
     /// ISO 8601, five minutes after preview.
     pub expires_at: String,
 }
@@ -194,6 +210,7 @@ impl Plan {
             recheck: self.spec.recheck.iter().map(|k| k.as_str()).collect(),
             reversible: self.spec.reversible_text(),
             previous: self.previous.clone(),
+            policy: self.bound.account_policy.as_ref().map(|p| p.wire()),
             expires_at: expires.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
         }
     }

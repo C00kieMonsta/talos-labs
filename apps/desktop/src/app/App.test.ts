@@ -457,7 +457,6 @@ describe("App", () => {
     expect(watch.setInterval).not.toHaveBeenCalled();
     expect(watch.setNotify).not.toHaveBeenCalled();
     expect(watch.requestNotifyPermission).not.toHaveBeenCalled();
-    expect(watch.autostartEnable).not.toHaveBeenCalled();
     expect(openListener).not.toBeNull();
   });
 

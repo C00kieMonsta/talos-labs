@@ -72,14 +72,15 @@ describe("useWatch on mount", () => {
     const h = mount({ state, settings: { enabled: true, everyMinutes: 60, notify: true } });
     await flush();
     expect(h.port.status).toHaveBeenCalledTimes(1);
-    expect(h.port.autostartIsEnabled).not.toHaveBeenCalled();
+    // The port has no login item method: Rust owns it.
+    expect(Object.keys(h.port).filter((key) => key.startsWith("autostart"))).toEqual([]);
     expect(h.updateSettings).toHaveBeenCalledTimes(1);
     expect(h.updateSettings).toHaveBeenCalledWith({ enabled: false, everyMinutes: 240, notify: false });
     expect(h.hook.result.current.state).toEqual(state);
     expect("startAtLogin" in h.hook.result.current).toBe(false);
   });
 
-  it("writes nothing when settings already match, and never calls setEnabled, setInterval, setNotify, requestNotifyPermission or the autostart commands", async () => {
+  it("writes nothing when settings already match, and never calls setEnabled, setInterval, setNotify or requestNotifyPermission", async () => {
     const h = mount();
     await flush();
     expect(h.updateSettings).not.toHaveBeenCalled();
@@ -87,9 +88,6 @@ describe("useWatch on mount", () => {
     expect(h.port.setInterval).not.toHaveBeenCalled();
     expect(h.port.setNotify).not.toHaveBeenCalled();
     expect(h.port.requestNotifyPermission).not.toHaveBeenCalled();
-    expect(h.port.autostartEnable).not.toHaveBeenCalled();
-    expect(h.port.autostartDisable).not.toHaveBeenCalled();
-    expect(h.port.autostartIsEnabled).not.toHaveBeenCalled();
   });
 
   it("pushes setProfile once on mount, again when a profile field changes, and not on an unrelated re-render", async () => {
@@ -194,9 +192,6 @@ describe("useWatch on mount", () => {
     h.emit(fakeWatchState({ licensed: true }));
     h.emit(fakeWatchState({ licensed: false }));
     await flush();
-    expect(h.port.autostartIsEnabled).not.toHaveBeenCalled();
-    expect(h.port.autostartEnable).not.toHaveBeenCalled();
-    expect(h.port.autostartDisable).not.toHaveBeenCalled();
     expect(h.updateSettings).not.toHaveBeenCalled();
   });
 
@@ -258,12 +253,6 @@ describe("useWatch setters", () => {
         setEnabled: vi.fn(async (v: boolean) => {
           calls.push(`watch_set_enabled:${v}`);
         }),
-        autostartEnable: vi.fn(async () => {
-          calls.push("autostart_enable");
-        }),
-        autostartDisable: vi.fn(async () => {
-          calls.push("autostart_disable");
-        }),
       },
     });
     await flush();
@@ -274,13 +263,11 @@ describe("useWatch setters", () => {
     await act(() => h.hook.result.current.setEnabled(false));
     expect(calls).toEqual(["watch_set_enabled:false"]);
     expect(h.updateSettings).toHaveBeenLastCalledWith({ enabled: false });
-    expect(h.port.autostartIsEnabled).not.toHaveBeenCalled();
 
     // A refused watch_set_enabled leaves the setting alone.
     const refused = mount({ port: { setEnabled: vi.fn(async () => { throw "busy"; }) } });
     await flush();
     await act(() => refused.hook.result.current.setEnabled(true));
-    expect(refused.port.autostartEnable).not.toHaveBeenCalled();
     expect(refused.updateSettings).not.toHaveBeenCalled();
   });
 

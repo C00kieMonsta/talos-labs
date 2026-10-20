@@ -21,6 +21,7 @@ pub mod fix;
 pub mod journal;
 pub mod license_store;
 pub mod menu;
+pub mod removal;
 pub mod report_store;
 pub mod secret;
 pub mod settings_pane;
@@ -159,9 +160,6 @@ pub fn run() {
             commands::watch_investigate,
             commands::watch_close_watch,
             commands::writeup_save,
-            commands::autostart_enable,
-            commands::autostart_disable,
-            commands::autostart_is_enabled,
             commands::daily_record_landing,
             commands::daily_record_score,
             commands::daily_record_fix,
@@ -174,6 +172,8 @@ pub fn run() {
             commands::quarantine_list,
             commands::quarantine_restore_preview,
             commands::quarantine_restore_apply,
+            commands::remove_talos_data,
+            commands::app_quit,
         ])
         .build(tauri::generate_context!());
     let app = match built {

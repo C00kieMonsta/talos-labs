@@ -39,7 +39,7 @@ export const CANARY: SystemState = {
     },
     screenLock: { status: "ok", data: { requirePassword: false, delaySeconds: null, screensaverIdleSeconds: 0 } },
     accounts: { status: "ok", data: { currentUserIsAdmin: true, humanAdminCount: 3, guestEnabled: true, autoLoginEnabled: true } },
-    passwordPolicy: { status: "ok", data: { minLength: 4, maxFailedAttempts: null } },
+    passwordPolicy: { status: "ok", data: { minLength: 4, maxFailedAttempts: null, setByApp: false } },
     listeners: {
       status: "ok",
       data: {

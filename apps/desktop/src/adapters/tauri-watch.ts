@@ -694,21 +694,6 @@ export class TauriWatchAdapter implements WatchPort {
     }
   }
 
-  async autostartEnable(): Promise<void> {
-    this.full();
-    await this.invoke("autostart_enable", {});
-  }
-
-  async autostartDisable(): Promise<void> {
-    this.full();
-    await this.invoke("autostart_disable", {});
-  }
-
-  async autostartIsEnabled(): Promise<boolean> {
-    this.full();
-    return (await this.invoke("autostart_is_enabled", {})) === true;
-  }
-
   onState(listener: (state: WatchState) => void): () => void {
     return this.subscribe("watch:state", toWatchState, listener);
   }

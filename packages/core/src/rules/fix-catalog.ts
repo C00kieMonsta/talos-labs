@@ -16,7 +16,7 @@ export interface FixCatalogEntry {
   readonly pane: SettingsPane | null;
   /** deep_link and manual only; empty otherwise. */
   readonly watch: readonly SectionKey[];
-  /** in_app with choice none or all_ssh_keys and no passphrase; never share, ssh_key, plist or login_item. Rust's batchable(spec) must agree. */
+  /** in_app with choice none or all_ssh_keys and no passphrase; never share, ssh_key, plist, login_item or account_policy. Rust's batchable(spec) must agree. */
   readonly batchable: boolean;
 }
 

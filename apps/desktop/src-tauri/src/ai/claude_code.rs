@@ -1626,6 +1626,24 @@ impl ClaudeCode {
         self.busy.load(Ordering::SeqCst)
     }
 
+    /// The removal: cancels the waiting and running explanations and waits for the slot, at
+    /// most `within`, so no child writes the config folder after it goes. True once it is free.
+    pub fn stop_all(&self, within: Duration) -> bool {
+        for slot in [&self.waiting, &self.inflight] {
+            if let Some(holder) = lock(slot).as_ref() {
+                holder.cancel.store(true, Ordering::SeqCst);
+            }
+        }
+        let deadline = Instant::now() + within;
+        while self.is_busy() {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
+
     /// Takes the busy slot, registers the holder and returns its cancel flag. The person's
     /// request wins over the watch's: an in-flight watch call is cancelled and the slot waited
     /// for, briefly. A holder already cancelled (Stop, then Send before its poll saw the flag)
@@ -2309,6 +2327,25 @@ fn kill(child: &mut Child) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stop_all_cancels_the_holder_and_waits_for_the_slot() {
+        let claude = ClaudeCode::default();
+        assert!(
+            claude.stop_all(Duration::ZERO),
+            "an idle slot is free at once"
+        );
+        let cancel = Arc::new(AtomicBool::new(false));
+        claude.busy.store(true, Ordering::SeqCst);
+        claude.register(Task::Explain, "abc", &cancel);
+        assert!(!claude.stop_all(Duration::from_millis(40)));
+        assert!(
+            cancel.load(Ordering::SeqCst),
+            "the running explanation is told to stop"
+        );
+        claude.busy.store(false, Ordering::SeqCst);
+        assert!(claude.stop_all(Duration::from_millis(40)));
+    }
 
     /// The chat turn tells the webview the answer has started before any text exists, then
     /// streams the reply as it grows; the per-call path announces nothing.

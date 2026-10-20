@@ -5,9 +5,10 @@
 //! `kAuthorizationFlagDestroyRights` when the exit path calls `end_session`, when its credential
 //! clock runs out, or when a launch reports that macOS refuses it. It never reaches `Running` or
 //! the `PlanStore`. The child each launch forks is named by a diff of this process's children and
-//! reaped after EOF for its exit status.
+//! reaped after EOF for its exit status. The pipe is a socket and is the tool's stdin as well as
+//! its stdout: the 017 step writes its plan's document there and nothing else ever does.
 
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -19,6 +20,7 @@ use security_framework::authorization::{
 };
 
 use super::FixError;
+use super::account_policy::MAX_DOCUMENT;
 use super::admin::{
     AdminBackend, AdminItem, AdminItemResult, AdminJob, AdminReport, STATUS_CANCELLED,
     STATUS_DENIED, STATUS_INVALID_REF, STATUS_TOOL_EXECUTE_FAILURE, classify_status,
@@ -40,6 +42,10 @@ const WORKER_SLACK: Duration = Duration::from_secs(5);
 const END_BUDGET: Duration = Duration::from_secs(2);
 /// The right's 300 s credential, minus a margin, counted from the session's ask.
 pub const CREDENTIAL_TTL: Duration = Duration::from_secs(290);
+/// How long the 017 document may take to go into the launch's socket.
+pub const FEED_BUDGET: Duration = Duration::from_secs(2);
+/// The launch's send buffer, so the whole document is queued before the tool sizes its read.
+const SEND_BUFFER: libc::c_int = 64 * 1024;
 
 /// The dialog is still open, or the kept session is about to be reused.
 const WAITING: u8 = 0;
@@ -53,6 +59,8 @@ const ABANDONED: u8 = 2;
 pub struct Launched {
     pub pipe: OwnedFd,
     pub pid: Option<libc::pid_t>,
+    /// Every byte the step owed its stdin went in; true for a step that owes none.
+    pub fed: bool,
 }
 
 /// What `waitpid` said about a launched child.
@@ -72,12 +80,13 @@ pub trait Launcher: Send + Sync + 'static {
     type Session;
     /// Raises the dialog. `Err` carries the `OSStatus`.
     fn authorize(&self, prompt: &str) -> Result<Self::Session, i32>;
-    /// Launches one program with its literal argv and returns the read end of its pipe.
+    /// Launches one program with its literal argv, writes `stdin` on its pipe, and returns the pipe.
     fn launch(
         &self,
         session: &Self::Session,
         program: &str,
         args: &[String],
+        stdin: Option<&[u8]>,
     ) -> Result<Launched, i32>;
     /// Reaps the child `launch` named, waiting up to `budget` for it to exit.
     fn wait(&self, pid: libc::pid_t, budget: Duration) -> Exit {
@@ -110,6 +119,89 @@ pub fn check_step(program: &str, args: &[String]) -> Result<(), i32> {
     }
 }
 
+/// Only pwpolicy may receive bytes, and at most one 017 document's worth.
+pub fn check_stdin(program: &str, stdin: Option<&[u8]>) -> Result<(), i32> {
+    match stdin {
+        None => Ok(()),
+        Some(bytes) if program == FixBin::Pwpolicy.path() && bytes.len() <= MAX_DOCUMENT => Ok(()),
+        Some(_) => Err(STATUS_TOOL_EXECUTE_FAILURE),
+    }
+}
+
+/// Sets one int socket option; false when the descriptor refused it.
+fn set_option(fd: BorrowedFd<'_>, name: libc::c_int, value: libc::c_int) -> bool {
+    // SAFETY: setsockopt on an open descriptor with a pointer to an int and its size.
+    unsafe {
+        libc::setsockopt(
+            fd.as_raw_fd(),
+            libc::SOL_SOCKET,
+            name,
+            (&value as *const libc::c_int).cast(),
+            size_of::<libc::c_int>() as libc::socklen_t,
+        ) == 0
+    }
+}
+
+/// Writes `bytes` into the launch's socket within `budget`; false when any byte is left.
+/// A late write comes back as `EPIPE`, never as a signal.
+pub fn feed(fd: BorrowedFd<'_>, bytes: &[u8], budget: Duration) -> bool {
+    if !set_option(fd, libc::SO_SNDBUF, SEND_BUFFER) || !set_option(fd, libc::SO_NOSIGPIPE, 1) {
+        return false;
+    }
+    let raw = fd.as_raw_fd();
+    // SAFETY: fcntl F_GETFL and F_SETFL on an open descriptor.
+    let blocking = unsafe {
+        let flags = libc::fcntl(raw, libc::F_GETFL);
+        flags < 0 || libc::fcntl(raw, libc::F_SETFL, flags | libc::O_NONBLOCK) < 0
+    };
+    if blocking {
+        return false;
+    }
+    let deadline = Instant::now() + budget;
+    let mut sent = 0;
+    while let Some(rest) = bytes.get(sent..).filter(|r| !r.is_empty()) {
+        // SAFETY: the slice is valid for its length and the descriptor is open.
+        let n = unsafe { libc::write(raw, rest.as_ptr().cast(), rest.len()) };
+        if n > 0 {
+            sent += n as usize;
+            continue;
+        }
+        let err = std::io::Error::last_os_error();
+        match err.kind() {
+            std::io::ErrorKind::Interrupted if n < 0 => continue,
+            std::io::ErrorKind::WouldBlock if n < 0 => {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return false;
+                }
+                let mut fds = libc::pollfd {
+                    fd: raw,
+                    events: libc::POLLOUT,
+                    revents: 0,
+                };
+                // SAFETY: one valid pollfd for an open descriptor; the timeout is bounded.
+                unsafe {
+                    libc::poll(
+                        &mut fds,
+                        1,
+                        remaining.min(POLL).as_millis().min(i32::MAX as u128) as i32,
+                    );
+                }
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// Closes the write side, so the tool reads EOF after the bytes it was fed.
+pub fn close_write(fd: BorrowedFd<'_>) {
+    // SAFETY: shutdown(2) on a descriptor this process owns; ENOTSOCK is harmless and ignored.
+    unsafe {
+        libc::shutdown(fd.as_raw_fd(), libc::SHUT_WR);
+    }
+}
+
 /// The real thing: `AuthorizationCreate` with the right and both flags, then one launch per step.
 pub struct SecurityLauncher;
 
@@ -134,19 +226,27 @@ impl Launcher for SecurityLauncher {
         Ok(Held(Some(auth)))
     }
 
-    fn launch(&self, session: &Held, program: &str, args: &[String]) -> Result<Launched, i32> {
+    fn launch(
+        &self,
+        session: &Held,
+        program: &str,
+        args: &[String],
+        stdin: Option<&[u8]>,
+    ) -> Result<Launched, i32> {
         check_step(program, args)?;
+        check_stdin(program, stdin)?;
         let auth = session.0.as_ref().ok_or(STATUS_TOOL_EXECUTE_FAILURE)?;
-        let (file, pid) = spawn_tracked(|| {
-            auth.execute_with_privileges_piped(program, args, Flags::DEFAULTS)
-                .map_err(|e| e.code())
+        let ((fd, fed), pid) = spawn_tracked(|| {
+            let file = auth
+                .execute_with_privileges_piped(program, args, Flags::DEFAULTS)
+                .map_err(|e| e.code())?;
+            let fd = OwnedFd::from(file);
+            // The tool is already starting, so its bytes go before the second child listing.
+            let fed = stdin.is_none_or(|bytes| feed(fd.as_fd(), bytes, FEED_BUDGET));
+            Ok::<_, i32>((fd, fed))
         })?;
-        let fd = OwnedFd::from(file);
-        // SAFETY: shutdown(2) on a descriptor this process owns; ENOTSOCK is harmless and ignored.
-        unsafe {
-            libc::shutdown(fd.as_raw_fd(), libc::SHUT_WR);
-        }
-        Ok(Launched { pipe: fd, pid })
+        close_write(fd.as_fd());
+        Ok(Launched { pipe: fd, pid, fed })
     }
 }
 
@@ -395,7 +495,7 @@ fn work<L: Launcher>(
                 result = AdminItemResult::Failed(Some(step.step), Exit::Unknown);
                 break;
             };
-            match launcher.launch(&session.session, program, args) {
+            match launcher.launch(&session.session, program, args, step.stdin.as_deref()) {
                 Ok(launched) => {
                     let (passed, exit) = match read_to_eof(&launched.pipe, job.work.step_timeout) {
                         Read::Eof => match launched.pid {
@@ -418,7 +518,8 @@ fn work<L: Launcher>(
                         Read::Timeout => (false, Exit::Pending),
                         Read::Error => (false, Exit::Unknown),
                     };
-                    if !passed {
+                    // A tool that got less than its whole document fails, whatever it exited with.
+                    if !passed || !launched.fed {
                         result = AdminItemResult::Failed(Some(step.step), exit);
                         break;
                     }

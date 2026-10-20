@@ -212,7 +212,7 @@ const SECTION_CHECKS: Readonly<Record<(typeof SECTION_KEYS)[number], Check>> = {
   accounts: section(
     shape({ currentUserIsAdmin: bool, humanAdminCount: num, guestEnabled: tri, autoLoginEnabled: bool }),
   ),
-  passwordPolicy: section(shape({ minLength: nullable(num), maxFailedAttempts: nullable(num) })),
+  passwordPolicy: section(shape({ minLength: nullable(num), maxFailedAttempts: nullable(num), setByApp: bool })),
   listeners: section(
     shape({
       entries: list(

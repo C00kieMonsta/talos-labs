@@ -13,7 +13,9 @@ export type FixChoice =
   | { readonly kind: "plist"; readonly path: string }
   | { readonly kind: "file"; readonly path: string }
   /** 025: a login item name; bound only when Rust's own listing has it exactly once. */
-  | { readonly kind: "login_item"; readonly name: string };
+  | { readonly kind: "login_item"; readonly name: string }
+  /** 017 undo: takes the app's own password minimum out again. Rust reads the rules itself. */
+  | { readonly kind: "revert" };
 
 /**
  * One plist 024 moved into the app's quarantine folder, for Developer mode only. The path and the
@@ -33,6 +35,22 @@ export interface FixPlanLine {
   readonly privilege: "user" | "admin";
 }
 
+/**
+ * 017 only: what the plan will write, from Rust's own read of the password rules. `text` is the
+ * exact document with its `sha256`: machine text, shown in the sheet, never stored or sent to a model.
+ */
+export interface FixPlanPolicy {
+  readonly direction: "add" | "remove";
+  /** The minimum after the change; null when no length rule is left. */
+  readonly minLength: number | null;
+  /** The minimum now; null when none is set. */
+  readonly currentMinLength: number | null;
+  /** Rules other than Apple's default and the app's own, kept as they are. */
+  readonly kept: number;
+  readonly sha256: string;
+  readonly text: string;
+}
+
 /** What fix_preview returns. What is shown here is what fix_apply runs. */
 export interface FixPlan {
   readonly planId: string;
@@ -44,6 +62,8 @@ export interface FixPlan {
   readonly reversible: string | null;
   /** 013: the idle time before the fix, read at preview; null when unset or when the rule records nothing. */
   readonly previous: string | null;
+  /** 017: the document and its numbers; null or absent on every other rule. */
+  readonly policy?: FixPlanPolicy | null;
   /** ISO 8601. Five minutes after preview. */
   readonly expiresAt: string;
 }

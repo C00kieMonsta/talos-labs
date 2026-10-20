@@ -1,5 +1,6 @@
 //! In-app fix engine. The webview picks a catalog row; Rust binds every argument from its own listings.
 
+pub mod account_policy;
 pub mod admin;
 pub mod admin_authorization;
 #[cfg(any(test, feature = "admin-osascript"))]
@@ -15,6 +16,8 @@ pub mod quarantine;
 pub mod reveal;
 pub mod run;
 
+#[cfg(test)]
+mod tests_account_policy;
 #[cfg(test)]
 mod tests_admin;
 #[cfg(test)]
@@ -94,12 +97,14 @@ pub enum FixChoice {
     LoginItem {
         name: String,
     },
+    /// 017 undo: no payload. Only `fix_preview` serves it, through `revert_spec_for`.
+    Revert,
 }
 
 impl FixChoice {
     pub fn path(&self) -> Option<&str> {
         match self {
-            FixChoice::None | FixChoice::LoginItem { .. } => None,
+            FixChoice::None | FixChoice::LoginItem { .. } | FixChoice::Revert => None,
             FixChoice::Share { path }
             | FixChoice::SshKey { path }
             | FixChoice::Plist { path }
@@ -194,6 +199,14 @@ mod tests {
             )
             .is_err()
         );
+        let revert: FixChoice =
+            serde_json::from_value(serde_json::json!({ "kind": "revert" })).unwrap();
+        assert_eq!(revert, FixChoice::Revert);
+        assert_eq!(
+            serde_json::to_value(&revert).unwrap(),
+            serde_json::json!({ "kind": "revert" })
+        );
+        assert_eq!(revert.path(), None);
         let plist =
             serde_json::json!({ "kind": "plist", "path": "/Library/LaunchDaemons/com.old.plist" });
         let choice: FixChoice = serde_json::from_value(plist.clone()).unwrap();

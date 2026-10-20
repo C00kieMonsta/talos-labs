@@ -429,7 +429,13 @@ impl Launcher for Recording {
         Ok(())
     }
 
-    fn launch(&self, _session: &(), program: &str, args: &[String]) -> Result<Launched, i32> {
+    fn launch(
+        &self,
+        _session: &(),
+        program: &str,
+        args: &[String],
+        _stdin: Option<&[u8]>,
+    ) -> Result<Launched, i32> {
         check_step(program, args)?;
         let mut line = vec![program.to_owned()];
         line.extend(args.iter().cloned());
@@ -445,6 +451,7 @@ impl Launcher for Recording {
         Ok(Launched {
             pipe: OwnedFd::from(pipe),
             pid: None,
+            fed: true,
         })
     }
 }

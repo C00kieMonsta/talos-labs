@@ -295,6 +295,8 @@ pub struct Accounts {
 pub struct PasswordPolicy {
     pub min_length: Option<u64>,
     pub max_failed_attempts: Option<u64>,
+    /// The content category holds Talos Labs' own minimum entry (017).
+    pub set_by_app: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

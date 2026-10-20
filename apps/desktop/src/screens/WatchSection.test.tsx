@@ -111,24 +111,17 @@ describe("WatchSection", () => {
       setEnabled: vi.fn(async (v: boolean) => {
         calls.push(`watch_set_enabled:${v}`);
       }),
-      autostartEnable: vi.fn(async () => {
-        calls.push("autostart_enable");
-      }),
-      autostartDisable: vi.fn(async () => {
-        calls.push("autostart_disable");
-      }),
     });
+    // The port has no login item method at all.
+    expect(Object.keys(port).filter((key) => key.startsWith("autostart"))).toEqual([]);
     renderLive({ enabled: false }, port);
     fireEvent.click(screen.getByRole("switch", { name: WATCH_SETTINGS.enabled }));
     await waitFor(() => expect(calls).toEqual(["watch_set_enabled:true"]));
-    expect(port.autostartEnable).not.toHaveBeenCalled();
     cleanup();
     calls.length = 0;
     renderLive({ enabled: true }, port);
     fireEvent.click(screen.getByRole("switch", { name: WATCH_SETTINGS.enabled }));
     await waitFor(() => expect(calls).toEqual(["watch_set_enabled:false"]));
-    expect(port.autostartDisable).not.toHaveBeenCalled();
-    expect(port.autostartIsEnabled).not.toHaveBeenCalled();
   });
 
   it("asks for the notification permission exactly once when the notify switch turns on, then records the flag; turning off records only", async () => {

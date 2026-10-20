@@ -107,7 +107,7 @@ The chat (docs/DESIGN-CHAT.md section 7, docs/DESIGN-CHAT-UI.md section 5, docs/
 
 The watch params the chat walk reuses: `watch_flip=act_now&watch_flip_after=<ms>` flips the rating while the chat is on screen (`chat-watch-act-now-mid-chat`) and `check_delay=<ms>` holds `checking: true` after "Check now" (`chat-activity-watch-check`, run at real pace so the 20 s fallback stays away). Calls are recorded as `{ kind: "chat", ... }` with the question as `prompt` and never the context.
 
-`DemoWatch` (`src/adapters/demo-watch.ts`) records `{ kind, arg }` on `window.__talosDemoCalls` for `watch_check_now`, `watch_pause`, `watch_acknowledge`, `watch_answer_gate`, `watch_snooze`, `watch_set_enabled`, `watch_set_interval`, `watch_set_notify`, `watch_set_profile`, `watch_request_notify_permission`, `watch_action_preview` and `watch_action_apply` (with the `watch.*` id), `watch_open_source` (the action id, never a URL), `watch_open_main` (the screen word, never the question typed in the window), `autostart_enable`, `autostart_disable`, and the `watch:notified` event. `arg` is an id, a boolean or a number; a URL, a path or profile text is never recorded. Plans expire after five minutes like `DemoFixPort`'s.
+`DemoWatch` (`src/adapters/demo-watch.ts`) records `{ kind, arg }` on `window.__talosDemoCalls` for `watch_check_now`, `watch_pause`, `watch_acknowledge`, `watch_answer_gate`, `watch_snooze`, `watch_set_enabled`, `watch_set_interval`, `watch_set_notify`, `watch_set_profile`, `watch_request_notify_permission`, `watch_action_preview` and `watch_action_apply` (with the `watch.*` id), `watch_open_source` (the action id, never a URL), `watch_open_main` (the screen word, never the question typed in the window), and the `watch:notified` event. It has no autostart method; `autostartIsEnabled()` stays on `DemoWatch` only, so the harness reads the demo's login item. `arg` is an id, a boolean or a number; a URL, a path or profile text is never recorded. Plans expire after five minutes like `DemoFixPort`'s.
 
 Daily reading (DESIGN-DAILY.md section 5, "Demo"):
 
@@ -145,6 +145,7 @@ What the demo adapters do (`src/adapters/demo.ts`):
 - The licence accepts two keys: `TL1.DEMO` for typed entry (plan personal, 1 seat, id `demo`, tag `deadbeef`), and `DEMO_LICENSE_KEY_PASTED` (`TL1.` + `DEMO` five times + `.` + 64 `D` characters), which matches the paste regex so the `lock-licence-pasted` shot exercises auto-verify. Any other key is rejected as unsigned. Remove clears it.
 - Secrets and the last report live in memory and vanish on reload. Settings use localStorage as in the real app.
 - Opening a System Settings pane, the buy page and restart open nothing. Each call is pushed onto `window.__talosDemoCalls` as `{ kind: "openSettingsPane", arg: pane }`, `{ kind: "openBuyPage" }` or `{ kind: "restart" }`, so a script can assert on it.
+- "Remove Talos from this Mac" (Settings, Privacy) removes nothing: `DemoRemoval` records `{ kind: "remove_talos_data" }`, answers a summary with nothing failed and nothing kept, and Quit records `{ kind: "app_quit" }`.
 
 ## Screenshots
 

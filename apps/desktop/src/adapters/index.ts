@@ -39,6 +39,8 @@ import { TauriSystemStateAdapter } from "./tauri-system-state";
 import { TauriWatchAdapter } from "./tauri-watch";
 import { TauriWriteUp } from "./writeup";
 import type { WriteUpPort } from "./writeup";
+import { TauriRemoval } from "./removal";
+import type { RemovalPort } from "./removal";
 
 export { AppleExplainerAdapter } from "./apple-explainer";
 export { ChatGptExplainerAdapter, CHATGPT_RESPONSES_URL } from "./chatgpt-explainer";
@@ -60,6 +62,7 @@ export { TauriWatchAdapter, FORBIDDEN_WINDOW, type TauriWatchOptions, type Watch
 export { TauriDailyAdapter } from "./tauri-daily";
 export { DemoJournal, TauriJournal, JOURNAL_DEMO_SEEDS, JOURNAL_EXPORT_OUTCOMES, type JournalDemoSeed, type JournalExportOutcome } from "./journal";
 export { DemoWriteUp, TauriWriteUp, WRITEUP_SAVE_OUTCOMES, type WriteUpPort, type WriteUpSaveOutcome } from "./writeup";
+export { DemoRemoval, TauriRemoval, REMOVAL_ITEMS, type RemovalItem, type RemovalPort, type RemovalSummary } from "./removal";
 export type { ReportSource } from "./explainer-shared";
 
 export interface Adapters {
@@ -85,6 +88,8 @@ export interface Adapters {
   briefs: BriefStore;
   /** journal.jsonl: what the app did and looked at, in ids and counts; Rust stamps every line (DESIGN-JOURNAL section 3). */
   journal: JournalPort;
+  /** "Remove Talos from this Mac" and the Quit after it (Settings, Privacy). */
+  removal: RemovalPort;
 }
 
 export interface ExplainerDeps {
@@ -141,5 +146,6 @@ export function createAdapters(): Adapters {
     writeUp: new TauriWriteUp(),
     briefs: new FileBriefStore(),
     journal,
+    removal: new TauriRemoval(),
   };
 }

@@ -105,8 +105,9 @@ export interface FixCommand {
 /**
  * What the webview must pick before an in-app fix can be planned. all_ssh_keys means Rust binds every key itself.
  * plist (024) is an orphanPlist path; login_item (025) is a loginItemName. Rust re-binds both from its own listing.
+ * account_policy (017) takes nothing from the webview: Rust reads the password rules and adds its one entry.
  */
-export type FixApplyChoice = "none" | "share" | "ssh_key" | "all_ssh_keys" | "plist" | "login_item";
+export type FixApplyChoice = "none" | "share" | "ssh_key" | "all_ssh_keys" | "plist" | "login_item" | "account_policy";
 
 /** How the app can act on this fix. Catalog-owned; the Rust FIX_CATALOG mirrors every in_app entry. */
 export type FixApply =

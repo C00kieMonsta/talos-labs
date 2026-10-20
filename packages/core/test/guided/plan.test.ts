@@ -103,6 +103,18 @@ describe("LEFT_ALONE and the reveal-only rules 035 and 036", () => {
     expect(LEFT_ALONE).toEqual(["TL-MAC-005", "TL-MAC-014", "TL-MAC-017", "TL-MAC-018", "TL-MAC-024", "TL-MAC-028", "TL-MAC-031", "TL-MAC-035", "TL-MAC-036"]);
   });
 
+  it("017 at review is only worth a look, and a failing 017 is never a step or a batch item", () => {
+    const review = buildGuidedPlan(DEV, gateFor(DEV, true), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    expect(review.worthALook).toContain("TL-MAC-017");
+    expect(JSON.stringify(review.steps)).not.toContain("TL-MAC-017");
+    const report = failing("TL-MAC-017");
+    for (const licensed of [true, false]) {
+      const plan = buildGuidedPlan(report, gateFor(report, licensed), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+      expect(plan.leftAlone, `${licensed}`).toEqual(["TL-MAC-017"]);
+      expect(JSON.stringify(plan.steps), `${licensed}`).not.toContain("TL-MAC-017");
+    }
+  });
+
   it("a failing 035 or 036 lands in leftAlone and never becomes a step, licensed or not", () => {
     for (const ruleId of ["TL-MAC-035", "TL-MAC-036"] as const) {
       const report = failing(ruleId);

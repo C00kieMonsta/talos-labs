@@ -2,7 +2,8 @@
 //! launcher that spawns unprivileged. Only the two `#[ignore]` probes raise the real dialog.
 
 use std::collections::HashMap;
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -15,8 +16,8 @@ use super::admin::{
     STATUS_DENIED, STATUS_INVALID_REF, STATUS_TOOL_EXECUTE_FAILURE, classify_status,
 };
 use super::admin_authorization::{
-    AuthorizationBackend, Exit, Held, Launched, Launcher, SecurityLauncher, check_step, reap,
-    spawn_tracked,
+    AuthorizationBackend, Exit, FEED_BUDGET, Held, Launched, Launcher, SecurityLauncher,
+    check_stdin, check_step, close_write, feed, reap, spawn_tracked,
 };
 use super::plan::Running;
 
@@ -62,6 +63,8 @@ struct UnprivilegedLauncher {
     panic_on_launch: Option<usize>,
     /// Hand back a descriptor whose read fails, to model a broken pipe.
     broken_pipe: bool,
+    /// A step with stdin gets a socket whose peer is already gone, to model a tool that left early.
+    closed_peer: bool,
     /// Scripts by 0-based launch count.
     scripts: Mutex<HashMap<usize, Script>>,
     /// Scripted statuses by the pid `launch` handed out.
@@ -87,10 +90,52 @@ impl UnprivilegedLauncher {
             authorize_delay: Duration::ZERO,
             panic_on_launch: None,
             broken_pipe: false,
+            closed_peer: false,
             scripts: Mutex::new(HashMap::new()),
             statuses: Mutex::new(HashMap::new()),
             children: Mutex::new(Vec::new()),
         }
+    }
+}
+
+impl UnprivilegedLauncher {
+    /// Apple's layout: one end of a socketpair is the tool's fd 0 and fd 1; the bytes go through `feed`.
+    fn launch_on_socket(
+        &self,
+        program: &str,
+        args: &[String],
+        bytes: &[u8],
+    ) -> Result<Launched, i32> {
+        let (ours, theirs) = UnixStream::pair().map_err(|_| STATUS_TOOL_EXECUTE_FAILURE)?;
+        if self.closed_peer {
+            drop(theirs);
+            let fed = feed(ours.as_fd(), bytes, FEED_BUDGET);
+            close_write(ours.as_fd());
+            return Ok(Launched {
+                pipe: OwnedFd::from(ours),
+                pid: None,
+                fed,
+            });
+        }
+        let out = theirs
+            .try_clone()
+            .map_err(|_| STATUS_TOOL_EXECUTE_FAILURE)?;
+        let child = Command::new(program)
+            .args(args)
+            .stdin(Stdio::from(OwnedFd::from(theirs)))
+            .stdout(Stdio::from(OwnedFd::from(out)))
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| STATUS_TOOL_EXECUTE_FAILURE)?;
+        let pid = child.id() as libc::pid_t;
+        self.children.lock().unwrap().push(child);
+        let fed = feed(ours.as_fd(), bytes, FEED_BUDGET);
+        close_write(ours.as_fd());
+        Ok(Launched {
+            pipe: OwnedFd::from(ours),
+            pid: Some(pid),
+            fed,
+        })
     }
 }
 
@@ -117,7 +162,13 @@ impl Launcher for UnprivilegedLauncher {
         })
     }
 
-    fn launch(&self, _s: &FakeSession, program: &str, args: &[String]) -> Result<Launched, i32> {
+    fn launch(
+        &self,
+        _s: &FakeSession,
+        program: &str,
+        args: &[String],
+        stdin: Option<&[u8]>,
+    ) -> Result<Launched, i32> {
         let n = self.counts.launches.fetch_add(1, Ordering::SeqCst);
         if self.panic_on_launch == Some(n) {
             panic!("scripted worker crash");
@@ -133,7 +184,11 @@ impl Launcher for UnprivilegedLauncher {
             return Ok(Launched {
                 pipe: OwnedFd::from(writer),
                 pid: None,
+                fed: true,
             });
+        }
+        if let Some(bytes) = stdin {
+            return self.launch_on_socket(program, args, bytes);
         }
         let mut child = Command::new(program)
             .args(args)
@@ -156,6 +211,7 @@ impl Launcher for UnprivilegedLauncher {
         Ok(Launched {
             pipe: OwnedFd::from(out),
             pid,
+            fed: true,
         })
     }
 
@@ -194,6 +250,7 @@ fn step(index: usize, parts: &[&str]) -> AdminStep {
         step: index,
         tokens: parts.iter().map(|s| (*s).to_owned()).collect(),
         tolerate_exit: None,
+        stdin: None,
     }
 }
 
@@ -989,6 +1046,152 @@ fn only_catalogue_programs_with_clean_argv_may_launch() {
     assert_eq!(ok("/bin/launchctl", &["a\0b"]), Err(-60031));
 }
 
+/// One step that writes these bytes on its launch's socket.
+fn fed_step(index: usize, parts: &[&str], bytes: &Arc<[u8]>) -> AdminStep {
+    AdminStep {
+        stdin: Some(Arc::clone(bytes)),
+        ..step(index, parts)
+    }
+}
+
+/// Everything the tool wrote back, waiting out the non-blocking socket for up to 10 s.
+fn read_all(pipe: OwnedFd) -> String {
+    use std::io::Read;
+    let mut file = std::fs::File::from(pipe);
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 1024];
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        match file.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => out.extend_from_slice(&chunk[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[test]
+fn stdin_bytes_reach_the_tool() {
+    let input = super::tests_account_policy::stock_input(super::account_policy::Direction::Add);
+    let counts = Arc::new(Counts::default());
+    let launcher = UnprivilegedLauncher::new(&counts);
+    let session = launcher.authorize("p").unwrap();
+    let args: Vec<String> = ["-a", "256", "/dev/stdin"]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+    let launched = launcher
+        .launch(&session, "/usr/bin/shasum", &args, Some(&input.payload))
+        .unwrap();
+    assert!(launched.fed);
+    let text = read_all(launched.pipe);
+    assert_eq!(
+        text.split_whitespace().next(),
+        Some(input.payload_sha256.as_str()),
+        "the tool read exactly the plan's bytes on its stdin: {text:?}"
+    );
+    let backend = backend(&counts);
+    let running = Arc::new(Running::default());
+    let items = [item(vec![fed_step(
+        0,
+        &["/usr/bin/shasum", "-a", "256", "/dev/stdin"],
+        &input.payload,
+    )])];
+    let report = run(&backend, &items, &running, DIALOG, STEP);
+    assert_eq!(report.items, [AdminItemResult::Done]);
+    assert_eq!(report.error, None);
+}
+
+#[test]
+fn a_late_or_short_feed_fails_the_step() {
+    let bytes: Arc<[u8]> = Arc::from(&b"<?xml version=\"1.0\"?>"[..]);
+    let counts = Arc::new(Counts::default());
+    let mut launcher = UnprivilegedLauncher::new(&counts);
+    launcher.closed_peer = true;
+    let backend = AuthorizationBackend::with(launcher);
+    let running = Arc::new(Running::default());
+    let items = [
+        item(vec![fed_step(
+            0,
+            &["/usr/bin/pwpolicy", "-n", "/Local/Default"],
+            &bytes,
+        )]),
+        item(vec![step(0, &["/bin/echo", "b"])]),
+    ];
+    let report = run(&backend, &items, &running, DIALOG, STEP);
+    assert_eq!(
+        report.items,
+        [
+            AdminItemResult::Failed(Some(0), Exit::Unknown),
+            AdminItemResult::Done
+        ],
+        "EPIPE on the feed fails the step, and the job goes on"
+    );
+    assert_eq!(report.error, None);
+    // A peer that never reads: more bytes than the buffer holds, and the budget runs out.
+    let (ours, _theirs) = UnixStream::pair().unwrap();
+    let started = Instant::now();
+    assert!(!feed(
+        ours.as_fd(),
+        &vec![b'x'; 1024 * 1024],
+        Duration::from_millis(200)
+    ));
+    assert!(started.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
+fn only_pwpolicy_takes_pipe_bytes_and_only_one_document() {
+    let max = super::account_policy::MAX_DOCUMENT;
+    assert_eq!(check_stdin("/bin/launchctl", None), Ok(()));
+    assert_eq!(check_stdin("/usr/bin/pwpolicy", None), Ok(()));
+    assert_eq!(check_stdin("/usr/bin/pwpolicy", Some(b"x")), Ok(()));
+    assert_eq!(
+        check_stdin("/usr/bin/pwpolicy", Some(&vec![b'x'; max])),
+        Ok(())
+    );
+    assert_eq!(
+        check_stdin("/usr/bin/pwpolicy", Some(&vec![b'x'; max + 1])),
+        Err(STATUS_TOOL_EXECUTE_FAILURE)
+    );
+    assert_eq!(
+        check_stdin("/bin/launchctl", Some(b"x")),
+        Err(STATUS_TOOL_EXECUTE_FAILURE)
+    );
+    assert_eq!(
+        check_stdin("/usr/bin/osascript", Some(b"x")),
+        Err(STATUS_TOOL_EXECUTE_FAILURE)
+    );
+}
+
+/// The macOS behaviour the 017 route rests on: a socket's size is the bytes queued on it.
+#[test]
+fn a_socket_stdin_reports_the_buffered_size() {
+    use std::io::Write;
+    use std::os::fd::AsRawFd;
+    let (mut ours, theirs) = UnixStream::pair().unwrap();
+    let size: libc::c_int = 64 * 1024;
+    // SAFETY: setsockopt on an open socket with a pointer to an int and its size.
+    let set = unsafe {
+        libc::setsockopt(
+            ours.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_SNDBUF,
+            (&size as *const libc::c_int).cast(),
+            size_of::<libc::c_int>() as libc::socklen_t,
+        )
+    };
+    assert_eq!(set, 0);
+    ours.write_all(&vec![b'x'; 32 * 1024]).unwrap();
+    ours.shutdown(std::net::Shutdown::Write).unwrap();
+    let meta = std::fs::metadata(format!("/dev/fd/{}", theirs.as_raw_fd())).unwrap();
+    assert_eq!(meta.len(), 32 * 1024);
+}
+
 /// Per launch: the pid the diff named, and what its wait returned.
 type Seen = Arc<Mutex<Vec<(Option<libc::pid_t>, Option<Exit>)>>>;
 
@@ -1005,8 +1208,14 @@ impl Launcher for Recording {
         self.inner.authorize(prompt)
     }
 
-    fn launch(&self, session: &Held, program: &str, args: &[String]) -> Result<Launched, i32> {
-        let launched = self.inner.launch(session, program, args)?;
+    fn launch(
+        &self,
+        session: &Held,
+        program: &str,
+        args: &[String],
+        stdin: Option<&[u8]>,
+    ) -> Result<Launched, i32> {
+        let launched = self.inner.launch(session, program, args, stdin)?;
         self.seen.lock().unwrap().push((launched.pid, None));
         Ok(launched)
     }
@@ -1087,5 +1296,81 @@ fn probe_root_environment() {
         "probe_root_environment: {} variables: {names:?}",
         names.len()
     );
+    auth.destroy_rights();
+}
+
+/// Section 9 step 3 of docs/DESIGN-FIX-017.md: writes the current rules back unchanged as root,
+/// through the launch socket and `feed`, then reads them back. Raises the real dialog. Never run in CI.
+/// `TALOS_PROBE_RUNS=20 cargo test -p talos-desktop probe_policy_identity -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn probe_policy_identity() {
+    use super::account_policy::{CAPTURE, Capture, parse, same_rules, to_xml, unmanaged};
+    use security_framework::authorization::{Authorization, AuthorizationItemSetBuilder, Flags};
+    let read = || {
+        let tokens: Vec<String> = CAPTURE.iter().map(|t| (*t).to_owned()).collect();
+        let out = super::privileged::read_user(&tokens).unwrap();
+        parse(&Capture {
+            status: out.status,
+            stdout: out.stdout,
+        })
+        .expect("a capture in the known shape")
+    };
+    let enrollment = Command::new("/usr/bin/profiles")
+        .args(["status", "-type", "enrollment"])
+        .output()
+        .unwrap();
+    assert!(
+        unmanaged(Some(&String::from_utf8_lossy(&enrollment.stdout))),
+        "an enrolled Mac is refused"
+    );
+    let runs: usize = std::env::var("TALOS_PROBE_RUNS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1);
+    let rights = AuthorizationItemSetBuilder::new()
+        .add_right("system.privilege.admin")
+        .unwrap()
+        .build();
+    let auth = Authorization::new(
+        Some(rights),
+        None,
+        Flags::INTERACTION_ALLOWED | Flags::EXTEND_RIGHTS,
+    )
+    .unwrap();
+    let program = "/usr/bin/pwpolicy";
+    let args: Vec<String> = ["-n", "/Local/Default", "-setaccountpolicies", "/dev/stdin"]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+    for run in 0..runs {
+        let before = read();
+        let bytes = to_xml(&before).unwrap();
+        check_step(program, &args).unwrap();
+        check_stdin(program, Some(&bytes)).unwrap();
+        let ((fd, fed, gap), pid) = spawn_tracked(|| {
+            let file = auth
+                .execute_with_privileges_piped(program, &args, Flags::DEFAULTS)
+                .map_err(|e| e.code())?;
+            let returned = Instant::now();
+            let fd = OwnedFd::from(file);
+            let fed = feed(fd.as_fd(), &bytes, FEED_BUDGET);
+            Ok::<_, i32>((fd, fed, returned.elapsed()))
+        })
+        .unwrap();
+        close_write(fd.as_fd());
+        let said = read_all(fd);
+        let exit = pid.map(|p| reap(p, Duration::from_secs(2)));
+        let after = read();
+        let same = same_rules(&before, &after);
+        println!(
+            "probe_policy_identity run {run}: fed {fed}, {} us from return to written, exit {exit:?}, said {said:?}, {}",
+            gap.as_micros(),
+            if same { "identity ok" } else { "CHANGED" }
+        );
+        assert!(fed && same, "run {run}");
+        assert!(!said.contains("Failed to read policies"), "run {run}");
+        assert!(!said.contains("no controlling tty"), "run {run}");
+    }
     auth.destroy_rights();
 }

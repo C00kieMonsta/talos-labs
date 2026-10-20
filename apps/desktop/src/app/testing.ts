@@ -28,6 +28,7 @@ import type {
 import { DEV_MACHINE, EMPTY_DAILY_HISTORY, EMPTY_GUIDED_MEMORY, EMPTY_WATCH_MEMORY, MACOS_CATALOG, SECTION_KEYS } from "@talos/core";
 import type { Adapters } from "../adapters";
 import type { BriefStore, StoredBrief } from "../adapters/brief-store";
+import type { RemovalPort, RemovalSummary } from "../adapters/removal";
 import { DEFAULT_SETTINGS } from "../settings";
 import type { AppSettings } from "../settings";
 import type { AppContextValue } from "./context";
@@ -123,6 +124,16 @@ export function fakeAdapters(overrides: Partial<Adapters> = {}, state: SystemSta
     writeUp: { save: vi.fn(async () => "saved" as const) },
     briefs: fakeBriefStore(),
     journal: fakeJournalPort(),
+    removal: fakeRemovalPort(),
+    ...overrides,
+  };
+}
+
+/** A removal that answers a full summary; every method is a vi.fn. */
+export function fakeRemovalPort(overrides: Partial<RemovalPort> = {}): RemovalPort {
+  return {
+    remove: vi.fn(async (): Promise<RemovalSummary> => ({ removed: ["login_item", "keychain", "app_data", "webview_data"], failed: [], kept: null, keptFiles: 0 })),
+    quit: vi.fn(async () => undefined),
     ...overrides,
   };
 }
@@ -205,9 +216,6 @@ export function fakeWatchPort(overrides: Partial<WatchPort> = {}, state: WatchSt
       throw "not_in_catalog";
     }),
     actionApply: vi.fn(async () => ({ ok: true as const })),
-    autostartEnable: vi.fn(async () => undefined),
-    autostartDisable: vi.fn(async () => undefined),
-    autostartIsEnabled: vi.fn(async () => false),
     onState: vi.fn(() => () => undefined),
     onNotified: vi.fn(() => () => undefined),
     onOpen: vi.fn(() => () => undefined),

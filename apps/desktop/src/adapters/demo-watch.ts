@@ -262,7 +262,7 @@ export class DemoWatch implements WatchPort {
   private readonly withVerdict: boolean;
   private readonly wifiAvailable: boolean;
   private readonly kind: FishyKind;
-  private autostart = false;
+  private loginItem = false;
   private readonly snoozed = new Map<SignalId, string>();
   private readonly plans = new Map<string, WatchPlan>();
   private counter = 0;
@@ -420,9 +420,9 @@ export class DemoWatch implements WatchPort {
     this.syncLoginItem();
   }
 
-  /** Rust's watch::sync_login_item: the login item follows switched on and licensed, with no autostart call recorded. */
+  /** Rust's watch::sync_login_item: the login item follows switched on and licensed, with nothing recorded. */
   private syncLoginItem(): void {
-    this.autostart = this.state.enabled && this.state.licensed;
+    this.loginItem = this.state.enabled && this.state.licensed;
   }
 
   async setInterval(minutes: WatchInterval): Promise<void> {
@@ -633,18 +633,9 @@ export class DemoWatch implements WatchPort {
     return () => this.activityListeners.delete(listener);
   }
 
-  async autostartEnable(): Promise<void> {
-    recordDemoCall({ kind: "autostart_enable" });
-    this.autostart = true;
-  }
-
-  async autostartDisable(): Promise<void> {
-    recordDemoCall({ kind: "autostart_disable" });
-    this.autostart = false;
-  }
-
+  /** Not on the port: the QA harness reads the demo's login item through window.__talosDemoWatch. */
   async autostartIsEnabled(): Promise<boolean> {
-    return this.autostart;
+    return this.loginItem;
   }
 
   onState(listener: (state: WatchState) => void): () => void {

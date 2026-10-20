@@ -7,9 +7,11 @@ use std::sync::atomic::AtomicBool;
 use serde::Serialize;
 use zeroize::Zeroizing;
 
+use super::account_policy::{self, Direction};
 use super::admin::{AdminBackend, AdminItem, AdminItemResult, AdminJob};
 use super::catalog::{
-    Arg, Choice, FixSpec, LaunchFolder, Precondition, Secret, spec_for, watch_spec_for,
+    Arg, Choice, FixSpec, LaunchFolder, Precondition, Privilege, Secret, Stdin, revert_spec_for,
+    spec_for, watch_spec_for,
 };
 use super::plan::{Bound, Plan, Running, gui_domain};
 use super::privileged::{ADMIN_TIMEOUT, AUTOMATION_TIMEOUT, STEP_TIMEOUT};
@@ -76,7 +78,14 @@ thread_local! {
 }
 
 /// True when the precondition still holds. A section that cannot be read counts as changed.
-pub(super) fn precondition_holds(pre: Precondition) -> bool {
+pub(super) fn precondition_holds(pre: Precondition, bound: &Bound) -> bool {
+    // 017 compares Rust's own reads, which the tests stub in `account_policy`.
+    if pre == Precondition::PolicyUnchanged {
+        return bound
+            .account_policy
+            .as_ref()
+            .is_some_and(account_policy::unchanged);
+    }
     #[cfg(test)]
     if let Some(stubbed) = PRECONDITION_STUB.with(|s| s.get()) {
         return stubbed;
@@ -96,6 +105,7 @@ fn precondition_holds_real(pre: Precondition) -> bool {
                     r.remote_management.as_ref().and_then(|m| m.service_loaded) != Some(true)
                 })
         ),
+        Precondition::PolicyUnchanged => false,
     }
 }
 
@@ -216,6 +226,12 @@ fn bind(spec: &FixSpec, choice: &FixChoice) -> Result<Bound, FixError> {
         (Choice::LoginItem, FixChoice::LoginItem { name }) => {
             bound.login_item = Some(login_item::bind_name(name, &fresh_login_items()?)?);
         }
+        (Choice::AccountPolicy, FixChoice::None) => {
+            bound.account_policy = Some(account_policy::bind(Direction::Add)?);
+        }
+        (Choice::AccountPolicyRevert, FixChoice::Revert) => {
+            bound.account_policy = Some(account_policy::bind(Direction::Remove)?);
+        }
         (Choice::SshKey, FixChoice::SshKey { path }) => {
             let dir = ssh_dir()?;
             let (key, flags) = inputs::bind_unencrypted_key(path, &fresh_keys(&dir)?, &dir)?;
@@ -254,6 +270,12 @@ pub fn preview(rule: &str, choice: &FixChoice) -> Result<Plan, FixError> {
 /// `preview` with the app data folder, which 024's quarantine needs; without it 024 is `invalid_choice`.
 pub fn preview_in(rule: &str, choice: &FixChoice, data: Option<&Path>) -> Result<Plan, FixError> {
     let spec = spec_for(rule).ok_or(FixError::NotInCatalog)?;
+    if *choice == FixChoice::Revert {
+        return preview_spec(
+            revert_spec_for(rule).ok_or(FixError::InvalidChoice)?,
+            choice,
+        );
+    }
     if let (Choice::OrphanPlist, FixChoice::Plist { path }) = (spec.choice, choice) {
         let data = data.ok_or(FixError::InvalidChoice)?;
         let (variant, bound) = bind_orphan(
@@ -290,8 +312,10 @@ pub fn preview_restore(choice: &FixChoice, data: &Path) -> Result<Plan, FixError
 
 fn preview_spec(spec: &'static FixSpec, choice: &FixChoice) -> Result<Plan, FixError> {
     let bound = bind(spec, choice)?;
+    // The bind just read the 017 rules; the comparison waits for apply.
     if let Some(pre) = spec.precondition
-        && !precondition_holds(pre)
+        && pre != Precondition::PolicyUnchanged
+        && !precondition_holds(pre, &bound)
     {
         return Err(FixError::PreconditionChanged);
     }
@@ -329,8 +353,16 @@ pub fn apply_with(
             Some(value)
         }
     };
+    // An admin step that owes the 017 document needs it bound; nothing else may owe one.
+    for step in spec.steps {
+        if step.stdin == Some(Stdin::AccountPolicy)
+            && (step.privilege != Privilege::Admin || plan.bound.account_policy.is_none())
+        {
+            return Err(FixError::InvalidChoice);
+        }
+    }
     if let Some(pre) = spec.precondition
-        && !precondition_holds(pre)
+        && !precondition_holds(pre, &plan.bound)
     {
         return Err(FixError::PreconditionChanged);
     }
@@ -346,8 +378,10 @@ pub fn apply_with(
     let mut steps: Vec<Invocation> = Vec::new();
     for (i, step) in spec.steps.iter().enumerate() {
         let stdin = match step.stdin {
-            Some(_) => Some(plan.bound.stdin(step).ok_or(FixError::InvalidChoice)?),
-            None => None,
+            Some(Stdin::DeleteLoginItem) => {
+                Some(plan.bound.stdin(step).ok_or(FixError::InvalidChoice)?)
+            }
+            Some(Stdin::AccountPolicy) | None => None,
         };
         for tokens in plan.bound.commands(step) {
             steps.push(Invocation {
@@ -363,8 +397,12 @@ pub fn apply_with(
         if running.cancelled() {
             return Ok(FixOutcome::failed(FixError::Cancelled, None));
         }
-        // A stdin step is user level by the catalogue's own test; the admin path never carries one.
-        if spec.steps.iter().any(|s| s.stdin.is_some()) {
+        // A script step is user level by the catalogue's own test; the admin path never carries one.
+        if spec
+            .steps
+            .iter()
+            .any(|s| s.stdin == Some(Stdin::DeleteLoginItem))
+        {
             return Err(FixError::NotInCatalog);
         }
         if let Some(dir) = &plan.bound.quarantine_dir {
@@ -383,6 +421,16 @@ pub fn apply_with(
             running,
         );
         let outcome = match report.items.first() {
+            // 017: Rust reads the rules back; anything but the document it sent fails the step.
+            Some(AdminItemResult::Done)
+                if plan
+                    .bound
+                    .account_policy
+                    .as_ref()
+                    .is_some_and(|p| !account_policy::read_back_matches(p)) =>
+            {
+                FixOutcome::failed(FixError::CommandFailed, Some(0))
+            }
             Some(AdminItemResult::Done) => FixOutcome::ok(),
             Some(AdminItemResult::Failed(step, exit)) => {
                 FixOutcome::failed_with_exit(FixError::CommandFailed, *step, (*exit).into())
@@ -475,6 +523,9 @@ pub fn prompt_for(spec: &FixSpec) -> String {
     if spec.choice == Choice::Quarantined {
         return "Talos Labs wants to put a start-up item back.".to_owned();
     }
+    if spec.choice == Choice::AccountPolicyRevert {
+        return "Talos Labs wants to remove the password minimum it set.".to_owned();
+    }
     let what = match spec.rule {
         "TL-MAC-002" => "turn the firewall on",
         "TL-MAC-003" => "turn stealth mode on",
@@ -482,6 +533,7 @@ pub fn prompt_for(spec: &FixSpec) -> String {
         "TL-MAC-011" => "turn App Store updates on",
         "TL-MAC-015" => "turn the Guest account off",
         "TL-MAC-016" => "turn automatic login off",
+        "TL-MAC-017" => "require long passwords on this Mac",
         "TL-MAC-019" => "turn Remote Login off",
         "TL-MAC-020" => "turn Screen Sharing off",
         "TL-MAC-021" => "turn Remote Management off",

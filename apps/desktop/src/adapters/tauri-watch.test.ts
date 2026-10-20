@@ -289,7 +289,6 @@ function fakeInvoke(answers: Record<string, unknown> = {}) {
     if (cmd === "watch_details") return DETAILS;
     if (cmd === "watch_action_preview") return PLAN;
     if (cmd === "watch_action_apply") return { ok: true };
-    if (cmd === "autostart_is_enabled") return true;
     return undefined;
   });
 }
@@ -317,9 +316,6 @@ describe("TauriWatchAdapter", () => {
     await port.openSource("act.report");
     expect((await port.actionPreview("watch.stop_user_agent", { kind: "plist", path: "/Users/x/Library/LaunchAgents/a.plist" })).actionId).toBe("watch.wifi_off");
     expect(await port.actionApply("w1")).toEqual({ ok: true });
-    await port.autostartEnable();
-    await port.autostartDisable();
-    expect(await port.autostartIsEnabled()).toBe(true);
     expect(invoke.mock.calls).toEqual([
       ["watch_status", {}],
       ["watch_check_now", {}],
@@ -339,9 +335,6 @@ describe("TauriWatchAdapter", () => {
       ["watch_open_source", { action: "act.report" }],
       ["watch_action_preview", { action: "watch.stop_user_agent", choice: { kind: "plist", path: "/Users/x/Library/LaunchAgents/a.plist" } }],
       ["watch_action_apply", { plan: "w1" }],
-      ["autostart_enable", {}],
-      ["autostart_disable", {}],
-      ["autostart_is_enabled", {}],
     ]);
     // No URL ever crosses the wire; the one path is the plist choice Rust re-binds against its own listing.
     expect(JSON.stringify(invoke.mock.calls)).not.toMatch(/https?:/);
@@ -558,9 +551,6 @@ describe("TauriWatchAdapter", () => {
       port.details(),
       port.openSource("act.report"),
       port.actionPreview("watch.wifi_off", { kind: "none" }),
-      port.autostartEnable(),
-      port.autostartDisable(),
-      port.autostartIsEnabled(),
     ];
     for (const call of forbidden) await expect(call).rejects.toBe(FORBIDDEN_WINDOW);
     expect(await port.actionApply("w1")).toEqual({ ok: false, error: "command_failed", step: null });

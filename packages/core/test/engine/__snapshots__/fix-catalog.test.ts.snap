@@ -210,12 +210,14 @@ exports[`packages/core/fixtures/fix-catalog.json > matches the snapshot 1`] = `
   },
   {
     "batchable": false,
-    "choice": null,
-    "kind": "manual",
-    "needsPassword": false,
+    "choice": "account_policy",
+    "kind": "in_app",
+    "needsPassword": true,
     "pane": null,
     "passphrase": false,
-    "recheck": [],
+    "recheck": [
+      "passwordPolicy",
+    ],
     "ruleId": "TL-MAC-017",
     "watch": [],
   },

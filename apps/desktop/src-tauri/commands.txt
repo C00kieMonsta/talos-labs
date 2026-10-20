@@ -60,9 +60,6 @@ watch_action_apply
 watch_investigate
 watch_close_watch
 writeup_save
-autostart_enable
-autostart_disable
-autostart_is_enabled
 daily_record_landing
 daily_record_score
 daily_record_fix
@@ -75,3 +72,5 @@ journal_clear
 quarantine_list
 quarantine_restore_preview
 quarantine_restore_apply
+remove_talos_data
+app_quit

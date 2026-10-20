@@ -207,11 +207,13 @@
   },
   {
     "ruleId": "TL-MAC-017",
-    "kind": "manual",
-    "choice": null,
+    "kind": "in_app",
+    "choice": "account_policy",
     "passphrase": false,
-    "needsPassword": false,
-    "recheck": [],
+    "needsPassword": true,
+    "recheck": [
+      "passwordPolicy"
+    ],
     "pane": null,
     "watch": [],
     "batchable": false

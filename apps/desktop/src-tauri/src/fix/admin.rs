@@ -24,6 +24,8 @@ pub struct AdminStep {
     pub tokens: Vec<String>,
     /// Honoured by the osascript shell line and by the reaped status of a launch.
     pub tolerate_exit: Option<i32>,
+    /// 017 only: the plan's document, written on the launch's socket and nowhere else.
+    pub stdin: Option<Arc<[u8]>>,
 }
 
 /// One plan in a batch, or the whole plan on the single path.
@@ -48,6 +50,7 @@ impl AdminItem {
                         step: i,
                         tokens,
                         tolerate_exit: step.tolerate_exit,
+                        stdin: plan.bound.stdin_bytes(step),
                     })
             })
             .collect();

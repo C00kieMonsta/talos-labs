@@ -614,9 +614,6 @@ export interface WatchPort {
   openSource(actionId: ActionId): Promise<void>;
   actionPreview(actionId: WatchActionId, choice: FixChoice): Promise<WatchPlan>;
   actionApply(planId: string, options?: FixApplyOptions): Promise<FixOutcome>;
-  autostartEnable(): Promise<void>;
-  autostartDisable(): Promise<void>;
-  autostartIsEnabled(): Promise<boolean>;
   onState(listener: (state: WatchState) => void): () => void;
   onNotified(listener: (event: WatchNotifiedEvent) => void): () => void;
   onOpen(listener: (event: WatchOpenEvent) => void): () => void;

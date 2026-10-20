@@ -33,10 +33,10 @@ export function Sheet({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  // Move focus in on open and give it back on close.
+  // Move focus in on open, to a [data-autofocus] element when there is one, and give it back on close.
   useEffect(() => {
     const opener = document.activeElement;
-    const first = panel.current?.querySelector<HTMLElement>(FOCUSABLE);
+    const first = panel.current?.querySelector<HTMLElement>("[data-autofocus]") ?? panel.current?.querySelector<HTMLElement>(FOCUSABLE);
     (first ?? panel.current)?.focus();
     return () => {
       if (opener instanceof HTMLElement) opener.focus();

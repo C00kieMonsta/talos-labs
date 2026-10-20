@@ -41,8 +41,6 @@ interface TalosDemoCall {
     | "watch_action_apply"
     | "watch_open_source"
     | "watch_open_main"
-    | "autostart_enable"
-    | "autostart_disable"
     | "watch:notified"
     | "watch_investigate"
     | "watch_close_watch"
@@ -59,7 +57,10 @@ interface TalosDemoCall {
     /* JOURNAL region: the appended kind word, the export's byte count and the clear; never a line's body or a path. */
     | "journal_append"
     | "journal_export"
-    | "journal_clear";
+    | "journal_clear"
+    /* The removal (Settings, Privacy) and the Quit after it. */
+    | "remove_talos_data"
+    | "app_quit";
   /** A rule, signal, action or watch.* id, a boolean or a number; never a URL, a path or profile text. */
   readonly arg?: string | number | boolean | readonly string[];
   readonly prompt?: string;

@@ -132,7 +132,8 @@
     "passwordPolicy": {
       "data": {
         "maxFailedAttempts": 10,
-        "minLength": 15
+        "minLength": 15,
+        "setByApp": false
       },
       "status": "ok"
     },

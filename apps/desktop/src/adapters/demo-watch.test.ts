@@ -385,10 +385,6 @@ describe("DemoWatch recorded calls", () => {
     await port.openSource("act.report");
     const plan = await port.actionPreview("watch.wifi_off", { kind: "none" });
     expect(await port.actionApply(plan.planId)).toEqual({ ok: true });
-    await port.autostartEnable();
-    expect(await port.autostartIsEnabled()).toBe(true);
-    await port.autostartDisable();
-    expect(await port.autostartIsEnabled()).toBe(false);
     expect((await port.investigate("sig.persistence_new")).reason).toBe("watch_off");
     await port.closeWatch(60);
     expect(window.__talosDemoCalls).toEqual([
@@ -404,8 +400,6 @@ describe("DemoWatch recorded calls", () => {
       { kind: "watch_open_source", arg: "act.report" },
       { kind: "watch_action_preview", arg: "watch.wifi_off" },
       { kind: "watch_action_apply", arg: "watch.wifi_off" },
-      { kind: "autostart_enable" },
-      { kind: "autostart_disable" },
       { kind: "watch_investigate", arg: "sig.persistence_new" },
       { kind: "watch_close_watch", arg: 60 },
     ]);

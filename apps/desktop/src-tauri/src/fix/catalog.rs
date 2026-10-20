@@ -28,10 +28,12 @@ pub enum FixBin {
     Mv,
     /// 025: the one System Events statement, on stdin, at user level only.
     Osascript,
+    /// 017: `-n /Local/Default -setaccountpolicies /dev/stdin`, admin only.
+    Pwpolicy,
 }
 
 impl FixBin {
-    pub const ALL: [FixBin; 11] = [
+    pub const ALL: [FixBin; 12] = [
         FixBin::Socketfilterfw,
         FixBin::Defaults,
         FixBin::Sysadminctl,
@@ -43,6 +45,7 @@ impl FixBin {
         FixBin::Networksetup,
         FixBin::Mv,
         FixBin::Osascript,
+        FixBin::Pwpolicy,
     ];
 
     /// What the admin engine may launch: every fix binary but osascript.
@@ -65,6 +68,7 @@ impl FixBin {
             FixBin::Networksetup => "/usr/sbin/networksetup",
             FixBin::Mv => "/bin/mv",
             FixBin::Osascript => "/usr/bin/osascript",
+            FixBin::Pwpolicy => "/usr/bin/pwpolicy",
         }
     }
 }
@@ -121,6 +125,8 @@ impl Arg {
 pub enum Stdin {
     /// 025: `tell application "System Events" to delete login item "<name>"`, from `login_item`.
     DeleteLoginItem,
+    /// 017: the policy document the plan holds, written on the admin launch's socket.
+    AccountPolicy,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,7 +138,7 @@ pub struct Step {
     pub tolerate_exit: Option<i32>,
     /// Run once per bound path (chmod 600 per key) rather than once.
     pub per_key: bool,
-    /// 025: a script on stdin; every other step's stdin is null.
+    /// 025: a script on stdin; 017: the plan's policy document; every other step's stdin is null.
     pub stdin: Option<Stdin>,
 }
 
@@ -177,6 +183,10 @@ pub enum Choice {
     LoginItem,
     /// 024 put back: a plist path as it was before the move, matched against the quarantine listing.
     Quarantined,
+    /// 017: no webview choice. Rust reads the rules and binds the bytes itself.
+    AccountPolicy,
+    /// 017 undo: no webview choice. Rust reads the rules and takes its own entry out.
+    AccountPolicyRevert,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,6 +205,8 @@ pub enum Reversible {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Precondition {
     RemoteManagementOff,
+    /// 017: the rules read again at apply equal the ones the plan was built from.
+    PolicyUnchanged,
 }
 
 /// A read-only command run at preview time. Never admin.
@@ -249,6 +261,21 @@ const REMOTE_ONLY: &[SectionKey] = &[SectionKey::RemoteAccess];
 const NAT: &str = "/Library/Preferences/SystemConfiguration/com.apple.nat";
 const SHARINGD: &str = "com.apple.sharingd";
 const SSH: &[SectionKey] = &[SectionKey::Ssh];
+const PASSWORD: &[SectionKey] = &[SectionKey::PasswordPolicy];
+
+/// 017: the document goes on the tool's stdin from the plan; no file is written.
+const SET_ACCOUNT_POLICIES: &[Step] = &[Step {
+    stdin: Some(Stdin::AccountPolicy),
+    ..admin(
+        FixBin::Pwpolicy,
+        &[
+            Arg::Lit("-n"),
+            Arg::Lit("/Local/Default"),
+            Arg::Lit("-setaccountpolicies"),
+            Arg::Lit("/dev/stdin"),
+        ],
+    )
+}];
 
 const fn plain(
     rule: &'static str,
@@ -432,6 +459,18 @@ pub static FIX_CATALOG: &[FixSpec] = &[
         ACCOUNTS,
         "accounts.autoLoginUser == null",
     ),
+    // Expert only: never a guided step, never in a batch. The undo row is in REVERT_CATALOG.
+    FixSpec {
+        choice: Choice::AccountPolicy,
+        precondition: Some(Precondition::PolicyUnchanged),
+        ..plain(
+            "TL-MAC-017",
+            SET_ACCOUNT_POLICIES,
+            Reversible::InApp("Undo it on this check's page."),
+            PASSWORD,
+            "passwordPolicy.minLength >= 15 && passwordPolicy.setByApp == true",
+        )
+    },
     plain(
         "TL-MAC-019",
         &[
@@ -661,6 +700,24 @@ pub static FIX_CATALOG: &[FixSpec] = &[
 
 pub fn spec_for(rule: &str) -> Option<&'static FixSpec> {
     FIX_CATALOG.iter().find(|spec| spec.rule == rule)
+}
+
+/// The 017 undo, reached only by `FixChoice::Revert`.
+pub static REVERT_CATALOG: &[FixSpec] = &[FixSpec {
+    choice: Choice::AccountPolicyRevert,
+    precondition: Some(Precondition::PolicyUnchanged),
+    ..plain(
+        "TL-MAC-017",
+        SET_ACCOUNT_POLICIES,
+        Reversible::InApp("Set the minimum again on this check's page."),
+        PASSWORD,
+        "passwordPolicy.setByApp == false",
+    )
+}];
+
+/// The undo row of a rule, when it has one.
+pub fn revert_spec_for(rule: &str) -> Option<&'static FixSpec> {
+    REVERT_CATALOG.iter().find(|spec| spec.rule == rule)
 }
 
 const PERSISTENCE: &[SectionKey] = &[SectionKey::Persistence];
@@ -922,7 +979,8 @@ pub fn watch_spec_for(id: &str) -> Option<&'static FixSpec> {
 
 /// Which catalog rows may join a batch: a FIX_CATALOG rule with no choice to make, no secret,
 /// no pty. 002, 003, 007, 008, 009, 011, 013, 015, 016, 019, 020, 021, 032, 033, 034, 030. A test
-/// pins the set; no WATCH_CATALOG or RESTORE_CATALOG row ever qualifies, nor 022, 024, 025 or 029.
+/// pins the set; no WATCH_CATALOG, RESTORE_CATALOG or REVERT_CATALOG row ever qualifies, nor 017,
+/// 022, 024, 025 or 029.
 pub fn batchable(spec: &FixSpec) -> bool {
     FIX_CATALOG.iter().any(|s| s.rule == spec.rule)
         && matches!(spec.choice, Choice::None | Choice::AllSshKeys)
@@ -956,7 +1014,8 @@ pub fn placeholder_line(step: &Step) -> String {
         Some(Stdin::DeleteLoginItem) => {
             super::login_item::with_stdin(&argv, &super::login_item::placeholder_script())
         }
-        None => argv,
+        // The argv names /dev/stdin; the document itself is shown from the plan.
+        Some(Stdin::AccountPolicy) | None => argv,
     }
 }
 
@@ -1008,6 +1067,7 @@ mod tests {
             .chain(ORPHAN_VARIANTS.iter())
             .chain(WATCH_CATALOG)
             .chain(RESTORE_CATALOG.iter())
+            .chain(REVERT_CATALOG)
             .collect()
     }
 
@@ -1092,6 +1152,13 @@ mod tests {
                 Choice::LoginItem => {
                     assert_eq!(spec.steps.len(), 1, "{}", spec.rule);
                     assert_eq!(spec.steps[0].stdin, Some(Stdin::DeleteLoginItem));
+                }
+                Choice::AccountPolicy => {
+                    assert_eq!(spec.steps, SET_ACCOUNT_POLICIES, "{}", spec.rule);
+                    assert_eq!(spec.precondition, Some(Precondition::PolicyUnchanged));
+                }
+                Choice::AccountPolicyRevert => {
+                    panic!("{}: the undo lives in REVERT_CATALOG", spec.rule)
                 }
                 Choice::Plist | Choice::WifiDevice => {
                     panic!("{}: the watch choices live in WATCH_CATALOG", spec.rule)
@@ -1187,7 +1254,12 @@ mod tests {
         assert!(!batchable(spec_for("TL-MAC-029").unwrap()));
         assert!(!batchable(spec_for("TL-MAC-024").unwrap()));
         assert!(!batchable(spec_for("TL-MAC-025").unwrap()));
-        for spec in ORPHAN_VARIANTS.iter().chain(RESTORE_CATALOG.iter()) {
+        assert!(!batchable(spec_for("TL-MAC-017").unwrap()));
+        for spec in ORPHAN_VARIANTS
+            .iter()
+            .chain(RESTORE_CATALOG.iter())
+            .chain(REVERT_CATALOG)
+        {
             assert!(
                 !batchable(spec),
                 "a variant or a put-back row never batches"
@@ -1254,7 +1326,7 @@ mod tests {
             "/bin/launchctl bootout gui/<uid> <plist>"
         );
         assert_eq!(dump[4]["batchable"], false);
-        assert_eq!(FixBin::ALL.len(), 11);
+        assert_eq!(FixBin::ALL.len(), 12);
     }
 
     #[test]
@@ -1309,7 +1381,7 @@ mod tests {
         let mut found = Vec::new();
         for spec in every_row() {
             for step in spec.steps {
-                if step.bin == FixBin::Osascript || step.stdin.is_some() {
+                if step.bin == FixBin::Osascript || step.stdin == Some(Stdin::DeleteLoginItem) {
                     assert_eq!(step.bin, FixBin::Osascript, "{}", spec.rule);
                     assert_eq!(step.stdin, Some(Stdin::DeleteLoginItem), "{}", spec.rule);
                     assert_eq!(step.privilege, Privilege::User, "{}", spec.rule);
@@ -1410,5 +1482,86 @@ mod tests {
             row["variants"][2]["lines"][1]["text"],
             "/bin/mv -n <plist> <quarantine>"
         );
+    }
+
+    #[test]
+    fn only_the_017_rows_carry_the_policy_document() {
+        let mut found = Vec::new();
+        for spec in every_row() {
+            for step in spec.steps {
+                if step.stdin == Some(Stdin::AccountPolicy) || step.bin == FixBin::Pwpolicy {
+                    assert_eq!(step.bin, FixBin::Pwpolicy, "{}", spec.rule);
+                    assert_eq!(step.stdin, Some(Stdin::AccountPolicy), "{}", spec.rule);
+                    assert_eq!(step.privilege, Privilege::Admin, "{}", spec.rule);
+                    assert!(!step.per_key && step.tolerate_exit.is_none());
+                    assert_eq!(
+                        step.args,
+                        [
+                            Arg::Lit("-n"),
+                            Arg::Lit("/Local/Default"),
+                            Arg::Lit("-setaccountpolicies"),
+                            Arg::Lit("/dev/stdin"),
+                        ],
+                        "{}: no bound argv slot",
+                        spec.rule
+                    );
+                    assert_eq!(spec.steps.len(), 1, "{}", spec.rule);
+                    found.push((spec.rule, spec.choice));
+                }
+            }
+        }
+        assert_eq!(
+            found,
+            [
+                ("TL-MAC-017", Choice::AccountPolicy),
+                ("TL-MAC-017", Choice::AccountPolicyRevert),
+            ]
+        );
+        assert!(FixBin::Pwpolicy.admin_allowed());
+        assert_eq!(FixBin::Pwpolicy.path(), "/usr/bin/pwpolicy");
+        let row = spec_for("TL-MAC-017").unwrap();
+        assert!(row.needs_password() && !row.needs_passphrase());
+        assert_eq!(row.recheck, [SectionKey::PasswordPolicy]);
+        assert_eq!(
+            placeholder_line(&row.steps[0]),
+            "/usr/bin/pwpolicy -n /Local/Default -setaccountpolicies /dev/stdin"
+        );
+        assert_eq!(
+            crate::fix::run::prompt_for(row),
+            "Talos Labs wants to require long passwords on this Mac."
+        );
+    }
+
+    #[test]
+    fn the_017_undo_is_found_only_by_revert_spec_for() {
+        let undo = revert_spec_for("TL-MAC-017").unwrap();
+        assert_eq!(undo.choice, Choice::AccountPolicyRevert);
+        assert!(!std::ptr::eq(undo, spec_for("TL-MAC-017").unwrap()));
+        assert!(
+            FIX_CATALOG
+                .iter()
+                .all(|s| s.choice != Choice::AccountPolicyRevert)
+        );
+        assert!(WATCH_CATALOG.iter().all(|s| s.rule != "TL-MAC-017"));
+        assert!(revert_spec_for("TL-MAC-002").is_none());
+        assert_eq!(REVERT_CATALOG.len(), 1);
+        assert_eq!(
+            undo.reversible_text(),
+            Some("Set the minimum again on this check's page.")
+        );
+        assert_eq!(
+            crate::fix::run::prompt_for(undo),
+            "Talos Labs wants to remove the password minimum it set."
+        );
+        let dump: serde_json::Value = serde_json::from_str(&dump_json()).unwrap();
+        let row = dump
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["rule"] == "TL-MAC-017")
+            .unwrap();
+        assert_eq!(row["choice"], "account_policy");
+        assert_eq!(row["batchable"], false);
+        assert_eq!(row["recheck"], serde_json::json!(["passwordPolicy"]));
     }
 }

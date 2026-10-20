@@ -577,6 +577,7 @@ export const ACTIVITY = {
     Details: "Showing the details",
     "Move it aside": "Moving it aside",
     "Remove it": "Removing it",
+    "Set it to 15": "Setting it to 15",
   },
   /** The state words on a row, always lower-case. */
   words: {

@@ -72,9 +72,6 @@
     "allow-watch-investigate",
     "allow-watch-close-watch",
     "allow-writeup-save",
-    "allow-autostart-enable",
-    "allow-autostart-disable",
-    "allow-autostart-is-enabled",
     "allow-daily-record-landing",
     "allow-daily-record-score",
     "allow-daily-record-fix",
@@ -86,6 +83,8 @@
     "allow-journal-clear",
     "allow-quarantine-list",
     "allow-quarantine-restore-preview",
-    "allow-quarantine-restore-apply"
+    "allow-quarantine-restore-apply",
+    "allow-remove-talos-data",
+    "allow-app-quit"
   ]
 }

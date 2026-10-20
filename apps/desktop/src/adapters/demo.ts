@@ -39,6 +39,7 @@ import { DemoJournal, type JournalDemoSeed, type JournalExportOutcome } from "./
 import { cancelled, recordDemoCall, wait } from "./demo-shared";
 import { NoExplainer } from "./no-explainer";
 import { DemoWriteUp } from "./writeup";
+import { DemoRemoval } from "./removal";
 import type { WriteUpSaveOutcome } from "./writeup";
 
 export { DemoAiConnect, DEFAULT_CONNECT_DELAY_MS, DEMO_CONNECT_OUTCOMES, type DemoConnectOutcome } from "./demo-ai-connect";
@@ -375,5 +376,6 @@ export function createDemoAdapters(options: DemoOptions): Adapters {
     /* AI presence region: in memory; the seeded daily slot names the URL's provider. */
     briefs: new DemoBriefStore({ dailyReading: options.dailyReading === true, provider: options.provider ?? "chatgpt" }),
     journal,
+    removal: new DemoRemoval(),
   };
 }

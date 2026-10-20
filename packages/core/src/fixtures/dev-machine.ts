@@ -70,7 +70,7 @@ export const DEV_MACHINE: SystemState = {
     },
     passwordPolicy: {
       status: "ok",
-      data: { minLength: 4, maxFailedAttempts: null },
+      data: { minLength: 4, maxFailedAttempts: null, setByApp: false },
     },
     listeners: {
       status: "ok",
