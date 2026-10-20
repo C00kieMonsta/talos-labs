@@ -1724,3 +1724,26 @@ Seen on the shots: `home-result-dark-1100` is the same card in the dark scheme, 
 
 Nothing is left open in either lane. What only the owner can check on a real Mac: the one password ask per session (and the second ask after five minutes); the quiet notification on worth a look and its tap opening the watch card; the login item written by the watch switch; the journal export; the new home on the live app.
 
+
+## V1, watch lane: the last fixes, the removal and one count (2026-10-20)
+
+Run by the watch side on HEAD d52304d. The static demo build was made after that commit and served on port 1441; cargo ran under target-check. The chat side's builder was editing `src/chat/**`, `src/checkup/**`, `src/scan/**`, `guided/copy.ts` and `app/labels.ts` during the run, so the unit suites were read twice: whole, and on this lane's folders.
+
+| check | result |
+|---|---|
+| `pnpm -r typecheck` | clean |
+| core vitest | 94 files, 1099 passed |
+| desktop vitest, this lane's folders (screens, components, adapters, watch, daily, journal, guided/fishy, gate) | 70 files, 771 passed after the week screen's Back pin (4b12023) |
+| desktop vitest, whole | 30 failed in the chat side's in-flight files (CheckUpPanel, ChatCard, ChatApp, useChat, reduce, panelViewOf, the copy pins, App); none in this lane |
+| `cargo fmt -- --check`, `cargo clippy --all-targets -- -D warnings` | clean |
+| `cargo test --no-fail-fast` | lib 645 passed, 13 ignored; all 19 integration targets ok, `tests/fix_no_disk.rs` new. Two `ai::engine_tests` failed once under the parallel suite and passed three runs out of three alone: a timing flake |
+| `qa/snap.ts`, walk by walk | expert 233, ai 124, watch 173, accept 20, chat 356, daily 61, guided 90: 1057 shots, every walk exit 0, no layout warning |
+| `qa/axe.ts` | 0 violations at any level (the 20 moderate `page-has-heading-one` of the watch window are gone with its hidden h1) |
+| `qa/motion.ts` | every moment measured; `motion-cue-bar`, `motion-cue-bar-act` and `motion-fixed-count` skipped with their logged reasons |
+| `qa/webkit.ts` | 2 shots, exit 0 |
+
+The first whole-walk run stopped after 257 shots at `qa/harness.ts:910`, which waited for the old disk headline; the chat side re-pinned it and line 3838 of `walkDaily`. The walks above ran after both.
+
+What this round built, all in this lane: TL-MAC-017 at 15 characters, expert only (54d89a8, docs/DESIGN-FIX-017.md section 12); "Remove Talos from this Mac" in Settings, Privacy, the dead autostart commands removed, the third-party notices in About (54d89a8); To fix and Set aside on the Overview and Findings, the daily open line on the tally (277f02d, fbd653b); the 022 verb "Ask for a password" (90ba4ab); the fix sheet's done line without "+N points" (d52304d).
+
+What only the owner can check on a real Mac: DESIGN-FIX-017 section 9 for 017 (the socket on root pwpolicy's stdin first); the 024 and 025 checks of DESIGN-ITERATION-5 section 8; the removal on a Mac with the watch on and an AI connected, then a fresh install; the third-party notices sheet in the bundled app.
