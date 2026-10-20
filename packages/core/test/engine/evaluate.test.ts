@@ -8,6 +8,7 @@ import { ALL_UNAVAILABLE } from "../../src/fixtures/all-unavailable";
 import { DEV_MACHINE } from "../../src/fixtures/dev-machine";
 import { FRESH_INSTALL } from "../../src/fixtures/fresh-install";
 import { HARDENED } from "../../src/fixtures/hardened";
+import { UNSIGNED_BUILD } from "../../src/fixtures/unsigned-build";
 import { WINDOWS_MINIMAL } from "../../src/fixtures/windows-minimal";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
 import { TL_MAC_001 } from "../../src/rules/macos/tl-mac-001";
@@ -28,6 +29,23 @@ function statusesOf(state: typeof DEV_MACHINE) {
   }
   return { report, byStatus };
 }
+
+describe("evaluate on unsigned-build", () => {
+  const { report, byStatus } = statusesOf(UNSIGNED_BUILD);
+
+  it("keeps the dev machine's outcomes except the two rules that need the socket table", () => {
+    expect(byStatus.get("fail")).toEqual(["001", "002", "003", "010", "011", "014", "026", "029", "032"]);
+    expect(byStatus.get("unknown")).toEqual(["018", "022", "028"]);
+    for (const id of ["TL-MAC-018", "TL-MAC-022"]) {
+      expect(report.results.find((r) => r.ruleId === id)?.unknownReason, id).toBe("permission_denied");
+    }
+  });
+
+  it("still reports the folder open to Everyone on 022", () => {
+    const result = report.results.find((r) => r.ruleId === "TL-MAC-022");
+    expect(result?.evidence.map((e) => e.key)).toEqual(["shareCount", "guestShareCount", "sharePath"]);
+  });
+});
 
 describe("evaluate on dev-machine", () => {
   const { report, byStatus } = statusesOf(DEV_MACHINE);

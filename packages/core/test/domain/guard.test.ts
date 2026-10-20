@@ -45,6 +45,16 @@ describe("assertSystemState", () => {
     expect(isSystemState(state)).toBe(false);
   });
 
+  it("accepts fileSharing.enabled null beside the shares, and rejects a missing or worded enabled", () => {
+    const state: Loose = clone(DEV_MACHINE);
+    state["sections"]["fileSharing"]["data"]["enabled"] = null;
+    expect(() => assertSystemState(state)).not.toThrow();
+    state["sections"]["fileSharing"]["data"]["enabled"] = "unset";
+    expect(() => assertSystemState(state)).toThrow("$.sections.fileSharing.data.enabled");
+    delete state["sections"]["fileSharing"]["data"]["enabled"];
+    expect(() => assertSystemState(state)).toThrow("$.sections.fileSharing.data.enabled");
+  });
+
   it("accepts the nested apps and inserts sections when unavailable with a known reason", () => {
     const state: Loose = clone(DEV_MACHINE);
     state["sections"]["platformIntegrity"]["data"]["apps"] = { status: "unavailable", reason: "timeout", detail: "bin: codesign" };

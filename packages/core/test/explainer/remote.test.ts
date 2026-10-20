@@ -431,7 +431,10 @@ describe("turn envelopes", () => {
 
   it("watchTurns is one user turn with the task and the context, and the instructions add one block", () => {
     expect(TURNS.watch).toEqual([{ role: "user", content: JSON.stringify({ task: "watch", context: watchContext }) }]);
-    expect(WATCH_INSTRUCTIONS_BLOCK).toBe("You rate, and choose probes and actions by id. You cannot run anything. The ids are the only vocabulary.");
+    expect(WATCH_INSTRUCTIONS_BLOCK.endsWith("You rate, and choose probes and actions by id. You cannot run anything. The ids are the only vocabulary.")).toBe(true);
+    expect(WATCH_INSTRUCTIONS_BLOCK).toContain("signalId values from context.signals only, each once, never a ruleId.");
+    expect(WATCH_INSTRUCTIONS_BLOCK).toContain("probeId values from probesAvailable only");
+    expect(WATCH_INSTRUCTIONS_BLOCK).toContain("actionId values from actionsAvailable only");
     expect(watchInstructions).toBe(`${buildSystemPrompt(MACOS_CATALOG)}\n\n${WATCH_INSTRUCTIONS_BLOCK}`);
     expect(watchInstructions).not.toContain(ACCEPTED_SENTENCE);
     expect(instructions).toContain(ACCEPTED_SENTENCE);

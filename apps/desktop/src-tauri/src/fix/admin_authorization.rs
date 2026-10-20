@@ -202,6 +202,29 @@ pub fn close_write(fd: BorrowedFd<'_>) {
     }
 }
 
+/// How every admin step starts: the trampoline keeps the person's real uid, which socketfilterfw,
+/// sharing and launchctl check, so chroot sets both uids to root and env clears the environment,
+/// as sudo does. All three are SIP-protected system binaries; none runs a shell.
+pub const AS_ROOT: [&str; 9] = [
+    "/usr/sbin/chroot",
+    "-u",
+    "root",
+    "-g",
+    "wheel",
+    "/",
+    "/usr/bin/env",
+    "-i",
+    "PATH=/usr/bin:/bin:/usr/sbin:/sbin",
+];
+
+/// The program and argv the trampoline launches for one checked step: the AS_ROOT chain, then the step.
+pub fn as_root(program: &str, args: &[String]) -> (&'static str, Vec<String>) {
+    let mut argv: Vec<String> = AS_ROOT[1..].iter().map(|s| (*s).to_owned()).collect();
+    argv.push(program.to_owned());
+    argv.extend(args.iter().cloned());
+    (AS_ROOT[0], argv)
+}
+
 /// The real thing: `AuthorizationCreate` with the right and both flags, then one launch per step.
 pub struct SecurityLauncher;
 
@@ -236,9 +259,10 @@ impl Launcher for SecurityLauncher {
         check_step(program, args)?;
         check_stdin(program, stdin)?;
         let auth = session.0.as_ref().ok_or(STATUS_TOOL_EXECUTE_FAILURE)?;
+        let (root, argv) = as_root(program, args);
         let ((fd, fed), pid) = spawn_tracked(|| {
             let file = auth
-                .execute_with_privileges_piped(program, args, Flags::DEFAULTS)
+                .execute_with_privileges_piped(root, &argv, Flags::DEFAULTS)
                 .map_err(|e| e.code())?;
             let fd = OwnedFd::from(file);
             // The tool is already starting, so its bytes go before the second child listing.

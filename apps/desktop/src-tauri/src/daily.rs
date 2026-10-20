@@ -101,6 +101,7 @@ pub struct FixInput {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CycleInput {
     pub rating: Rating,
+    /// The sweep recorded a change on the Mac; a host condition alone never sets it.
     pub changed: bool,
     pub unavailable: u32,
 }
@@ -302,8 +303,28 @@ pub fn record_fix(dir: &Path, input: FixInput) -> Result<(), String> {
     record(dir, |file, date| reduce_fix(file, date, &input))
 }
 
-pub fn record_cycle(dir: &Path, input: CycleInput) -> Result<(), String> {
-    record(dir, |file, date| reduce_cycle(file, date, &input))
+/// Records one kept cycle and answers today's change count after it.
+pub fn record_cycle(dir: &Path, input: CycleInput) -> Result<u32, String> {
+    let mut today = 0;
+    record(dir, |file, date| {
+        reduce_cycle(file, date, &input);
+        today = changes_on(file, date);
+    })?;
+    Ok(today)
+}
+
+/// The day's real changes: its cycles that recorded a change on the Mac. The menu bar window's
+/// count and the daily line both read this one number.
+pub fn changes_on(file: &DailyFile, date: &str) -> u32 {
+    file.days
+        .iter()
+        .find(|row| row.date == date)
+        .map_or(0, |row| row.changes)
+}
+
+/// `changes_on` for today's row of the file under `dir`.
+pub fn changes_today(dir: &Path) -> u32 {
+    changes_on(&load(dir), &local_day_key(Local::now()))
 }
 
 const INVALID: &str = "invalid_input";
@@ -763,6 +784,26 @@ mod tests {
         );
         assert_eq!(today.fixed_by_app, 1);
         assert_eq!(today.cycles, 1);
+    }
+
+    #[test]
+    fn record_cycle_answers_the_one_count_the_window_and_the_daily_line_read() {
+        let scratch = Scratch::new("count");
+        assert_eq!(changes_today(&scratch.0), 0, "no file reads zero");
+        let cycle = |changed: bool| CycleInput {
+            rating: Rating::Calm,
+            changed,
+            unavailable: 0,
+        };
+        assert_eq!(record_cycle(&scratch.0, cycle(true)).unwrap(), 1);
+        assert_eq!(record_cycle(&scratch.0, cycle(false)).unwrap(), 1);
+        assert_eq!(record_cycle(&scratch.0, cycle(true)).unwrap(), 2);
+        let file = load(&scratch.0);
+        let today = local_day_key(Local::now());
+        assert_eq!(changes_on(&file, &today), 2);
+        assert_eq!(file.days[0].changes, 2, "the row the daily line reads");
+        assert_eq!(changes_today(&scratch.0), 2, "the count a launch publishes");
+        assert_eq!(changes_on(&file, "2000-01-01"), 0, "another day has its own row");
     }
 
     #[test]

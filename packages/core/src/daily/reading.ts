@@ -31,6 +31,10 @@ function clauseFor(kind: DailyWord, doc: DayDocument, items: readonly WatchItem[
       if (doc.today !== null && doc.today.worst === "act_now") {
         return copy.clause.actHandled;
       }
+      // Rust's one count of real changes; never "No change today" over a day that had one.
+      if (doc.today !== null && doc.today.changes > 0) {
+        return doc.today.changes === 1 ? copy.clause.changedOne : fill(copy.clause.changed, { n: doc.today.changes });
+      }
       if (doc.calmStreak >= 2) {
         return fill(copy.clause.streak, { n: doc.calmStreak });
       }

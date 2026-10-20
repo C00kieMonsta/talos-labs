@@ -488,6 +488,10 @@ pub fn compare(
     full_check: bool,
 ) -> Compared {
     let now_ms = ms_of(now).unwrap_or(0);
+    // Host conditions recorded by an older build leave the list on the next compare.
+    baseline
+        .recent
+        .retain(|entry| !signals::is_host_condition(entry.signal_id));
     let mut observed: BTreeMap<SignalId, Observed> = BTreeMap::new();
     let mut unavailable_signals: BTreeMap<SignalId, ProbeReason> = BTreeMap::new();
     let mut unavailable = Vec::new();
@@ -645,7 +649,8 @@ pub fn compare(
             } else {
                 previous_of(&entry.value)
             };
-            if let Some(entry) = recorded {
+            // A host condition is context only: it never moves the last change or enters `recent`.
+            if let Some(entry) = recorded.filter(|_| !signals::is_host_condition(signal)) {
                 baseline.last_change_at = Some(now.to_owned());
                 baseline.record(entry);
             }
@@ -954,18 +959,6 @@ pub fn model_gate(
     let look_recall = context.floor.rank() >= Rating::KeepAnEye.rank()
         && last_call.is_none_or(|call| now_ms - call >= LOOK_RECALL_MS);
     changed_since || day_passed || follow_up || look_recall
-}
-
-/// `baseline.recent` entries within the last 24 h, for the window's "N changes in the last day".
-pub fn recent_count(baseline: &Baseline, now: DateTime<Utc>) -> u32 {
-    let now_ms = now.timestamp_millis();
-    baseline
-        .recent
-        .iter()
-        .filter(|entry| {
-            ms_of(&entry.at).is_some_and(|at| (0..ACCEPT_AFTER_MS).contains(&(now_ms - at)))
-        })
-        .count() as u32
 }
 
 /// The judge's window line from this cycle's call: the validated reason when it survived
@@ -1474,7 +1467,8 @@ pub fn judge_word(result: &Result<Option<WatchVerdict>, String>) -> JudgeWord {
 
 /// Calls the judge, retrying once on a transport error; a rejected answer stands as rejected,
 /// and a call the person's own request cancelled is not tried again. Every attempt writes one
-/// `model_call` line to `dir` with its mapped outcome word, never the error string.
+/// `model_call` line to `dir` with its mapped outcome word, and a rejection's closed reason,
+/// never the error string or the answer.
 pub fn ask(
     dir: Option<&Path>,
     judge: &dyn Judge,
@@ -1484,12 +1478,12 @@ pub fn ask(
     let mut last_err = String::new();
     for _ in 0..2 {
         let started = Instant::now();
-        let (outcome, result) = match judge.judge(context) {
+        let (outcome, reason, result) = match judge.judge(context) {
             Ok(raw) => match validate::validate(&raw, context) {
-                Ok(verdict) => (CallOutcome::Ok, Ok(Some(verdict))),
-                Err(_) => (CallOutcome::RejectedOutput, Ok(None)),
+                Ok(verdict) => (CallOutcome::Ok, None, Ok(Some(verdict))),
+                Err(rejected) => (CallOutcome::RejectedOutput, Some(rejected.into()), Ok(None)),
             },
-            Err(err) => (call_outcome(&err), Err(err)),
+            Err(err) => (call_outcome(&err), None, Err(err)),
         };
         note(
             dir,
@@ -1499,6 +1493,7 @@ pub fn ask(
                 provider: judge.provider().into(),
                 started_by,
                 outcome,
+                reason,
                 duration_ms: millis(started.elapsed()),
             }),
         );
@@ -2134,16 +2129,18 @@ pub fn run_once(app: &AppHandle, now: DateTime<Utc>) {
         }
     }
     // One daily row per kept cycle (docs/DESIGN-DAILY.md section 2); a discarded cycle writes none.
-    if let Some(dir) = dir.as_deref() {
-        let _ = crate::daily::record_cycle(
+    // Its change count is the one the window publishes, so the two never disagree.
+    let changes_today = dir.as_deref().map_or(0, |dir| {
+        crate::daily::record_cycle(
             dir,
             crate::daily::CycleInput {
                 rating: conclusion.rating,
                 changed: baseline.last_change_at != change_before,
                 unavailable: u32::try_from(compared.unavailable.len()).unwrap_or(u32::MAX),
             },
-        );
-    }
+        )
+        .unwrap_or_else(|_| crate::daily::changes_today(dir))
+    });
     let unavailable = compared.unavailable.clone();
     *store.details.lock().unwrap_or_else(|p| p.into_inner()) = compared.details;
     *store.last_context.lock().unwrap_or_else(|p| p.into_inner()) = Some(context);
@@ -2156,7 +2153,6 @@ pub fn run_once(app: &AppHandle, now: DateTime<Utc>) {
     );
     let change_moved = baseline.last_change_at != change_before;
     let rating_changed = conclusion.rating != previous_rating;
-    let recent = recent_count(&baseline, now);
     let report_row = report.as_ref().and_then(report_row);
     store.update(|s| {
         s.checking = false;
@@ -2171,7 +2167,7 @@ pub fn run_once(app: &AppHandle, now: DateTime<Utc>) {
         s.items = conclusion.items.clone();
         settle_judge(s, kept.clone(), gate_open, change_moved, rating_changed);
         s.last_change_at = baseline.last_change_at.clone();
-        s.recent_count = recent;
+        s.recent_count = changes_today;
         s.rules_since = baseline.rules_since.clone();
         s.report = report_row.clone();
     });
@@ -4793,23 +4789,61 @@ mod tests {
     }
 
     #[test]
-    fn recent_count_counts_only_the_last_day() {
+    fn host_conditions_neither_open_the_gate_nor_count_as_a_change() {
+        let settings = WatchSettingsFile::default();
         let mut baseline = Baseline::new();
-        for at in [
-            "2026-10-17T11:59:00.000Z",
-            "2026-10-16T12:00:01.000Z",
-            "2026-10-16T12:00:00.000Z",
-            "2026-10-15T12:00:00.000Z",
-            "nope",
+        let sweep_of = |load: u64, free: u64, battery: bool, firewall: bool| {
+            vec![
+                ok(
+                    ProbeId::HostMetrics,
+                    vec![
+                        o(SignalId::LoadAvg, Observed::Count(load)),
+                        o(SignalId::DiskFreePct, Observed::Count(free)),
+                        o(SignalId::OnBattery, Observed::Bool(battery)),
+                    ],
+                ),
+                ok(
+                    ProbeId::Listeners,
+                    vec![o(SignalId::EstablishedCount, Observed::Count(load))],
+                ),
+                ok(
+                    ProbeId::Firewall,
+                    vec![o(SignalId::Firewall, Observed::Bool(firewall))],
+                ),
+            ]
+        };
+        // An older build recorded host conditions; the next compare drops them.
+        baseline.record(RecentEntry {
+            signal_id: SignalId::LoadAvg,
+            change: Change::Changed,
+            at: T0.to_owned(),
+        });
+        cycle(&mut baseline, &sweep_of(1, 5, false, true), &settings, T0, &all_valid);
+        assert!(baseline.recent.is_empty(), "{:?}", baseline.recent);
+        baseline.last_model_call_at = Some(T0.into());
+        let before = baseline.last_change_at.clone();
+
+        let (context, _) = cycle(&mut baseline, &sweep_of(3, 4, true, true), &settings, T1, &all_valid);
+        for id in [
+            SignalId::LoadAvg,
+            SignalId::DiskFreePct,
+            SignalId::OnBattery,
+            SignalId::EstablishedCount,
         ] {
-            baseline.record(RecentEntry {
-                signal_id: SignalId::Firewall,
-                change: Change::Changed,
-                at: at.to_owned(),
-            });
+            assert_eq!(change_of(&context, id), Change::Changed, "{id:?} stays in the context");
         }
-        assert_eq!(recent_count(&baseline, at(T0)), 2);
-        assert_eq!(recent_count(&Baseline::new(), at(T0)), 0);
+        assert_eq!(baseline.last_change_at, before, "no change on the Mac");
+        assert!(baseline.recent.is_empty(), "nothing for the day's count");
+        assert!(
+            !model_gate(&baseline, &context, &settings, at(T1), false, false),
+            "load, power, free disk and connections alone never ask the AI"
+        );
+
+        let (context, _) = cycle(&mut baseline, &sweep_of(3, 4, true, false), &settings, T2, &all_valid);
+        assert_eq!(baseline.last_change_at.as_deref(), Some(T2), "the firewall is a change");
+        assert_eq!(baseline.recent.len(), 1);
+        assert_eq!(baseline.recent[0].signal_id, SignalId::Firewall);
+        assert!(model_gate(&baseline, &context, &settings, at(T2), false, false));
     }
 
     struct Scripted(Vec<Result<Value, String>>, std::cell::RefCell<usize>);
@@ -7210,6 +7244,97 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The owner's 30 of 30 `rejected_output` claude_plan calls (journal of 2026-10-19 and 20):
+    /// every one on a calm floor with a keep_an_eye ceiling, opened by load, battery and free disk
+    /// alone, with the disk and the firewall still failing in the rules.
+    #[test]
+    fn a_claude_plan_answer_with_a_rule_id_in_based_on_is_rejected_and_the_reason_is_kept() {
+        use crate::ai::claude_stream::{Parsed, parse_line};
+        use crate::watch::types::{RuleChange, RuleStatus, WatchRule};
+        let dir = scratch("rule-id");
+        let settings = WatchSettingsFile::default();
+        let mut baseline = Baseline::new();
+        let host = |load: u64, battery: bool| {
+            vec![ok(
+                ProbeId::HostMetrics,
+                vec![
+                    o(SignalId::LoadAvg, Observed::Count(load)),
+                    o(SignalId::DiskFreePct, Observed::Count(4)),
+                    o(SignalId::OnBattery, Observed::Bool(battery)),
+                ],
+            )]
+        };
+        cycle(&mut baseline, &host(1, false), &settings, T0, &all_valid);
+        let (mut context, _) = cycle(&mut baseline, &host(4, true), &settings, T1, &all_valid);
+        let open = |id: &str, severity| WatchRule {
+            rule_id: id.into(),
+            status: RuleStatus::Fail,
+            severity,
+            change: RuleChange::None,
+            minutes_since_change: None,
+        };
+        context.rules = vec![
+            open("TL-MAC-001", crate::watch::Severity::Critical),
+            open("TL-MAC-002", crate::watch::Severity::High),
+        ];
+        assert_eq!(
+            (context.floor, context.ceiling),
+            (Rating::Calm, Rating::KeepAnEye),
+            "the bounds every rejected cycle journalled"
+        );
+
+        // The `result` line Claude Code prints with --json-schema; the answer is structured_output.
+        // On calm the old prompt asked what is still open and never said what basedOn holds.
+        let line = r#"{"type":"result","subtype":"success","is_error":false,"duration_ms":14113,"num_turns":2,"result":"","session_id":"s","total_cost_usd":0,"structured_output":{"rating":"calm","ratingReason":"Your disk is not encrypted, so anyone who takes this laptop can read your files.","basedOn":["TL-MAC-001","TL-MAC-002"],"probes":[],"actions":[]}}"#;
+        let Parsed::Result(result) = parse_line(line) else {
+            panic!("a result line");
+        };
+        let raw = result.outcome.unwrap();
+        assert_eq!(
+            validate::validate(&raw, &context),
+            Err(validate::Rejected::BasedOnUnknown)
+        );
+        let judge = Scripted(vec![Ok(raw.clone())], std::cell::RefCell::new(0));
+        let asked = ask(Some(&dir), &judge, &context, StartedBy::App);
+        assert_eq!(judge_word(&asked), JudgeWord::Rejected);
+        let reasons: Vec<_> = lines(&dir)
+            .into_iter()
+            .filter_map(|event| match event {
+                JournalEvent::ModelCall(call) => Some((call.outcome, call.reason)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            reasons,
+            [(
+                CallOutcome::RejectedOutput,
+                Some(crate::journal::RejectReason::BasedOnUnknown)
+            )]
+        );
+        let text = std::fs::read_to_string(dir.join(journal::FILE_NAME)).unwrap();
+        assert!(!text.contains("TL-MAC-001") && !text.contains("encrypted"), "no model text");
+
+        // The fix: the schema has no rule id to decode, the prompt says where basedOn comes from,
+        // and these host conditions no longer open the gate at all.
+        let schema: Value = serde_json::from_str(crate::ai::schemas::WATCH).unwrap();
+        let allowed = schema["properties"]["basedOn"]["items"]["enum"]
+            .as_array()
+            .unwrap();
+        assert!(!allowed.contains(&serde_json::json!("TL-MAC-001")));
+        assert!(
+            crate::ai::chatgpt_watch::INSTRUCTIONS
+                .contains("signalId values from context.signals only, each once, never a ruleId.")
+        );
+        baseline.last_model_call_at = Some(T0.into());
+        assert!(!model_gate(&baseline, &context, &settings, at(T1), false, false));
+        let mut answer = raw;
+        answer["basedOn"] = serde_json::json!([]);
+        let verdict = validate::validate(&answer, &context).unwrap();
+        assert_eq!(verdict.rating, Rating::Calm);
+        assert!(!verdict.rating_reason.is_empty(), "the calm line survives");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn ask_writes_one_model_call_line_per_attempt_with_the_mapped_word_and_never_the_string() {
         let dir = scratch("ask");
@@ -7271,6 +7396,26 @@ mod tests {
                 (StartedBy::App, CallOutcome::Unknown),
                 (StartedBy::App, CallOutcome::Timeout),
             ]
+        );
+        let reasons: Vec<Option<crate::journal::RejectReason>> = lines(&dir)
+            .into_iter()
+            .map(|event| match event {
+                JournalEvent::ModelCall(call) => call.reason,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            reasons,
+            [
+                None,
+                None,
+                None,
+                Some(crate::journal::RejectReason::Rating),
+                None,
+                None,
+                None
+            ],
+            "only the rejected answer carries its closed reason"
         );
         let text = std::fs::read_to_string(dir.join(journal::FILE_NAME)).unwrap();
         assert!(

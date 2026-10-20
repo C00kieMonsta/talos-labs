@@ -95,6 +95,9 @@ export type ApplyOutcome = (typeof APPLY_OUTCOMES)[number];
 export const EXIT_WORDS = ["zero", "nonzero", "signal", "pending", "unknown"] as const;
 export type ExitWord = (typeof EXIT_WORDS)[number];
 
+/** `exitCode` and `exitSignal` are a u8 in Rust; `waitpid` gives 0 to 255. */
+export const EXIT_NUMBER_MAX = 255;
+
 export const BATCH_ITEM_STATUSES: readonly BatchItemStatus[] = ["done", "failed", "not_run"];
 
 export const CYCLE_TRIGGERS = ["timer", "manual", "full_check", "investigation"] as const;
@@ -162,6 +165,23 @@ export const CALL_OUTCOMES: readonly CallOutcome[] = [
   "limit_reached",
   "provider_unavailable",
 ];
+
+/** Which check a rejected watch answer failed; Rust `RejectReason`, never model text. */
+export const REJECT_REASONS = [
+  "shape",
+  "rating",
+  "over_cap",
+  "based_on_unknown",
+  "based_on_not_offered",
+  "based_on_repeated",
+  "probe_unknown",
+  "probe_not_offered",
+  "probe_repeated",
+  "action_unknown",
+  "action_not_offered",
+  "action_repeated",
+] as const;
+export type RejectReason = (typeof REJECT_REASONS)[number];
 
 export const EXPORT_WHATS = ["log", "writeup"] as const;
 export type ExportWhat = (typeof EXPORT_WHATS)[number];
@@ -262,6 +282,10 @@ export interface FixAppliedEvent {
   readonly error?: FixError;
   readonly step?: number;
   readonly exit?: ExitWord;
+  /** Beside exit zero or nonzero; lines written before it existed lack it. */
+  readonly exitCode?: number;
+  /** Beside exit signal; lines written before it existed lack it. */
+  readonly exitSignal?: number;
   readonly durationMs: number;
 }
 
@@ -271,6 +295,8 @@ export interface JournalBatchItem {
   readonly error?: FixError;
   readonly step?: number;
   readonly exit?: ExitWord;
+  readonly exitCode?: number;
+  readonly exitSignal?: number;
 }
 
 export interface BatchAppliedEvent {
@@ -390,6 +416,8 @@ export interface ModelCallEvent {
   readonly provider: ExplainerProvider;
   readonly startedBy: StartedBy;
   readonly outcome: CallOutcome;
+  /** Beside `rejected_output` on a watch call only. */
+  readonly reason?: RejectReason;
   readonly durationMs: number;
 }
 

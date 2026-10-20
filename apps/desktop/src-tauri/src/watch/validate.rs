@@ -109,13 +109,56 @@ static DURATION_RE: LazyLock<Regex> =
 static SECOND_SENTENCE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(SECOND_SENTENCE).expect("literal regex"));
 
-/// The whole answer is unusable; the fixed rules stand.
+/// The whole answer is unusable; the fixed rules stand. Each variant is the closed reason the
+/// journal keeps beside `rejected_output`; no model text travels with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Rejected;
+pub enum Rejected {
+    /// Not an object, a missing or mistyped field, or a list entry that is not an object.
+    Shape,
+    /// The rating is missing or not one of the three words.
+    Rating,
+    /// A list is longer than its cap.
+    OverCap,
+    /// A `basedOn` entry is not a signal id at all, a rule id for one.
+    BasedOnUnknown,
+    /// A `basedOn` signal id the context did not carry.
+    BasedOnNotOffered,
+    BasedOnRepeated,
+    ProbeUnknown,
+    /// A probe id outside `probesAvailable`, the Rust-only ones included.
+    ProbeNotOffered,
+    ProbeRepeated,
+    ActionUnknown,
+    ActionNotOffered,
+    ActionRepeated,
+}
 
 impl Rejected {
     pub const CODE: &'static str = "rejected_output";
 }
+
+/// The three reasons an id list can fail with.
+struct IdReasons {
+    unknown: Rejected,
+    not_offered: Rejected,
+    repeated: Rejected,
+}
+
+const SIGNAL_REASONS: IdReasons = IdReasons {
+    unknown: Rejected::BasedOnUnknown,
+    not_offered: Rejected::BasedOnNotOffered,
+    repeated: Rejected::BasedOnRepeated,
+};
+const PROBE_REASONS: IdReasons = IdReasons {
+    unknown: Rejected::ProbeUnknown,
+    not_offered: Rejected::ProbeNotOffered,
+    repeated: Rejected::ProbeRepeated,
+};
+const ACTION_REASONS: IdReasons = IdReasons {
+    unknown: Rejected::ActionUnknown,
+    not_offered: Rejected::ActionNotOffered,
+    repeated: Rejected::ActionRepeated,
+};
 
 /// True when the text carries a fenced block or a line that looks like a shell command.
 pub fn contains_command_text(text: &str) -> bool {
@@ -187,7 +230,7 @@ pub fn safe_window_sentence(text: &str, rating: Rating) -> bool {
 
 /// A string is kept when safe and dropped to "" otherwise; anything but a string rejects.
 fn read_sentence(value: Option<&Value>) -> Result<String, Rejected> {
-    let text = value.and_then(Value::as_str).ok_or(Rejected)?;
+    let text = value.and_then(Value::as_str).ok_or(Rejected::Shape)?;
     Ok(if safe_sentence(text) {
         text.to_owned()
     } else {
@@ -198,7 +241,7 @@ fn read_sentence(value: Option<&Value>) -> Result<String, Rejected> {
 /// The window line: kept trimmed when it passes `safe_window_sentence` for the clamped rating,
 /// else "".
 fn read_window_sentence(value: Option<&Value>, rating: Rating) -> Result<String, Rejected> {
-    let text = value.and_then(Value::as_str).ok_or(Rejected)?;
+    let text = value.and_then(Value::as_str).ok_or(Rejected::Shape)?;
     Ok(if safe_window_sentence(text, rating) {
         text.trim().to_owned()
     } else {
@@ -207,9 +250,9 @@ fn read_window_sentence(value: Option<&Value>, rating: Rating) -> Result<String,
 }
 
 fn read_list(value: Option<&Value>, max: usize) -> Result<&[Value], Rejected> {
-    let list = value.and_then(Value::as_array).ok_or(Rejected)?;
+    let list = value.and_then(Value::as_array).ok_or(Rejected::Shape)?;
     if list.len() > max {
-        return Err(Rejected);
+        return Err(Rejected::OverCap);
     }
     Ok(list.as_slice())
 }
@@ -219,11 +262,15 @@ fn read_id<T: Copy + Ord>(
     known: &[T],
     parse: fn(&str) -> Option<T>,
     seen: &mut BTreeSet<T>,
+    reasons: &IdReasons,
 ) -> Result<T, Rejected> {
-    let text = value.as_str().ok_or(Rejected)?;
-    let id = parse(text).ok_or(Rejected)?;
-    if !known.contains(&id) || !seen.insert(id) {
-        return Err(Rejected);
+    let text = value.as_str().ok_or(Rejected::Shape)?;
+    let id = parse(text).ok_or(reasons.unknown)?;
+    if !known.contains(&id) {
+        return Err(reasons.not_offered);
+    }
+    if !seen.insert(id) {
+        return Err(reasons.repeated);
     }
     Ok(id)
 }
@@ -245,12 +292,12 @@ pub fn validate_watch_verdict(
     context: &WatchContext,
     playbook: &[PlaybookAction],
 ) -> Result<WatchVerdict, Rejected> {
-    let object = raw.as_object().ok_or(Rejected)?;
+    let object = raw.as_object().ok_or(Rejected::Shape)?;
     let rating = object
         .get("rating")
         .and_then(Value::as_str)
         .and_then(Rating::parse)
-        .ok_or(Rejected)?;
+        .ok_or(Rejected::Rating)?;
     let clamped = max_rating(context.floor, min_rating(rating, context.ceiling));
     let rating_reason = read_window_sentence(object.get("ratingReason"), clamped)?;
 
@@ -258,7 +305,15 @@ pub fn validate_watch_verdict(
     let mut seen_signals = BTreeSet::new();
     let based_on = read_list(object.get("basedOn"), MAX_BASED_ON)?
         .iter()
-        .map(|id| read_id(id, &signal_ids, SignalId::parse, &mut seen_signals))
+        .map(|id| {
+            read_id(
+                id,
+                &signal_ids,
+                SignalId::parse,
+                &mut seen_signals,
+                &SIGNAL_REASONS,
+            )
+        })
         .collect::<Result<Vec<_>, _>>()?;
 
     let probe_ids: Vec<ProbeId> = context
@@ -271,12 +326,13 @@ pub fn validate_watch_verdict(
     let probes = read_list(object.get("probes"), MAX_PROBES)?
         .iter()
         .map(|entry| {
-            let entry = entry.as_object().ok_or(Rejected)?;
+            let entry = entry.as_object().ok_or(Rejected::Shape)?;
             let probe_id = read_id(
                 entry.get("probeId").unwrap_or(&Value::Null),
                 &probe_ids,
                 ProbeId::parse,
                 &mut seen_probes,
+                &PROBE_REASONS,
             )?;
             Ok(VerdictProbe {
                 probe_id,
@@ -288,18 +344,19 @@ pub fn validate_watch_verdict(
     let mut seen_actions = BTreeSet::new();
     let mut actions = Vec::new();
     for entry in read_list(object.get("actions"), MAX_ACTIONS)? {
-        let entry = entry.as_object().ok_or(Rejected)?;
+        let entry = entry.as_object().ok_or(Rejected::Shape)?;
         let action_id = read_id(
             entry.get("actionId").unwrap_or(&Value::Null),
             &context.actions_available,
             ActionId::parse,
             &mut seen_actions,
+            &ACTION_REASONS,
         )?;
         let sentence = read_sentence(entry.get("sentence"))?;
         let row = playbook
             .iter()
             .find(|r| r.id == action_id)
-            .ok_or(Rejected)?;
+            .ok_or(Rejected::ActionUnknown)?;
         if row.floor.rank() > clamped.rank() || !triggered(row, context) {
             continue;
         }
@@ -405,37 +462,73 @@ mod tests {
     }
 
     #[test]
-    fn unknown_duplicate_over_cap_and_rust_only_ids_reject() {
-        let mut v = raw("act_now");
-        v["basedOn"] = json!(["sig.nope"]);
-        assert_eq!(validate(&v, &context()), Err(Rejected));
-        let mut v = raw("act_now");
-        v["basedOn"] = json!(["sig.firewall"]);
-        assert_eq!(
-            validate(&v, &context()),
-            Err(Rejected),
-            "a signal not in the context"
-        );
-        let mut v = raw("act_now");
-        v["basedOn"] = json!(["sig.persistence_new", "sig.persistence_new"]);
-        assert_eq!(validate(&v, &context()), Err(Rejected));
-        let mut v = raw("act_now");
-        v["probes"] = json!([{ "probeId": "probe.persistence_signatures", "reason": "x" }]);
-        assert_eq!(validate(&v, &context()), Err(Rejected));
-        let mut v = raw("act_now");
-        v["probes"] = json!([{ "probeId": "probe.ssh_keys", "reason": "x" }]);
-        assert_eq!(validate(&v, &context()), Err(Rejected));
-        let mut v = raw("act_now");
-        v["actions"] = json!([{ "actionId": "act.a", "sentence": "x" }, { "actionId": "act.b", "sentence": "x" }, { "actionId": "act.c", "sentence": "x" }, { "actionId": "act.d", "sentence": "x" }]);
-        assert_eq!(validate(&v, &context()), Err(Rejected));
-        assert_eq!(validate(&json!("text"), &context()), Err(Rejected));
+    fn unknown_duplicate_over_cap_and_rust_only_ids_reject_with_their_reason() {
+        let with = |field: &str, value: Value| {
+            let mut v = raw("act_now");
+            v[field] = value;
+            validate(&v, &context())
+        };
+        let cases = [
+            ("basedOn", json!(["sig.nope"]), Rejected::BasedOnUnknown),
+            ("basedOn", json!(["TL-MAC-001"]), Rejected::BasedOnUnknown),
+            ("basedOn", json!(["sig.firewall"]), Rejected::BasedOnNotOffered),
+            (
+                "basedOn",
+                json!(["sig.persistence_new", "sig.persistence_new"]),
+                Rejected::BasedOnRepeated,
+            ),
+            ("basedOn", json!("sig.persistence_new"), Rejected::Shape),
+            (
+                "probes",
+                json!([{ "probeId": "probe.nope", "reason": "x" }]),
+                Rejected::ProbeUnknown,
+            ),
+            (
+                "probes",
+                json!([{ "probeId": "probe.persistence_signatures", "reason": "x" }]),
+                Rejected::ProbeNotOffered,
+            ),
+            (
+                "probes",
+                json!([{ "probeId": "probe.ssh_keys", "reason": "x" }]),
+                Rejected::ProbeNotOffered,
+            ),
+            (
+                "probes",
+                json!([{ "probeId": "probe.firewall", "reason": "x" }, { "probeId": "probe.firewall", "reason": "y" }]),
+                Rejected::ProbeRepeated,
+            ),
+            (
+                "actions",
+                json!([{ "actionId": "act.nope", "sentence": "x" }]),
+                Rejected::ActionUnknown,
+            ),
+            (
+                "actions",
+                json!([{ "actionId": "act.report", "sentence": "x" }, { "actionId": "act.report", "sentence": "y" }]),
+                Rejected::ActionRepeated,
+            ),
+            (
+                "actions",
+                json!([{ "actionId": "act.a", "sentence": "x" }, { "actionId": "act.b", "sentence": "x" }, { "actionId": "act.c", "sentence": "x" }, { "actionId": "act.d", "sentence": "x" }]),
+                Rejected::OverCap,
+            ),
+            ("actions", json!(["act.report"]), Rejected::Shape),
+            ("ratingReason", json!(7), Rejected::Shape),
+        ];
+        for (field, value, reason) in cases {
+            assert_eq!(with(field, value.clone()), Err(reason), "{field}: {value}");
+        }
+        assert_eq!(validate(&json!("text"), &context()), Err(Rejected::Shape));
         assert_eq!(
             validate(&json!({ "rating": "urgent" }), &context()),
-            Err(Rejected)
+            Err(Rejected::Rating)
         );
+        let mut narrow = context();
+        narrow.actions_available = vec![ActionId::Report];
         let mut v = raw("act_now");
-        v["ratingReason"] = json!(7);
-        assert_eq!(validate(&v, &context()), Err(Rejected));
+        v["actions"] = json!([{ "actionId": "act.get_help", "sentence": "x" }]);
+        assert_eq!(validate(&v, &narrow), Err(Rejected::ActionNotOffered));
     }
 
     #[test]

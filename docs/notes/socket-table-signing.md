@@ -29,8 +29,12 @@ the login keychain.
 
 ## Consequences
 
-- `pnpm tauri dev` and any unsigned CI build show these three sections as
-  "Couldn't check". Rules 018 to 022 come back `unknown`, never a false pass.
+- `pnpm tauri dev` and any unsigned CI build show listeners as "Couldn't
+  check". remoteAccess and fileSharing stay readable with their listener
+  fields null: fileSharing still lists the shares from `sharing -l` with
+  `enabled` null. Rule 018 comes back `unknown`; rules 019 to 021 decide on
+  launchctl's state alone; rule 022 is `unknown` only when a folder is open
+  to Everyone, and passes when none is.
 - Release builds are signed with a Developer ID (see docs/SIGNING.md), which is
   the signature class that worked here. Confirm on the first signed build and
   record the result in this file.
@@ -45,7 +49,9 @@ the login keychain.
 ## Collector behaviour
 
 The collector maps netstat's empty table to `unavailable` with reason
-`permission_denied` and detail `netstat: empty socket table`. The UI should say
+`permission_denied` and detail `netstat: empty socket table`. The fileSharing
+collector keeps its section `ok` with `enabled` null, and rule 022 reports
+`unknown` with the listeners section's reason when a share is open to Everyone. The UI should say
 that this build is not signed so macOS hides the network socket list, and that
 signed releases do not have this limit.
 

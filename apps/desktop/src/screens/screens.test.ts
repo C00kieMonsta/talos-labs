@@ -3,7 +3,7 @@ import { createElement, useState } from "react";
 import { createRequire } from "node:module";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AiAvailability, Capabilities, Explanation, FixPlan, LicenseState, Rule, RuleCatalog, RuleId, SystemState } from "@talos/core";
-import { ALL_UNAVAILABLE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, FRESH_INSTALL, HARDENED, MACOS_CATALOG, evaluate, hasBannedGuidedWord } from "@talos/core";
+import { ALL_UNAVAILABLE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, FRESH_INSTALL, HARDENED, MACOS_CATALOG, UNSIGNED_BUILD, evaluate, hasBannedGuidedWord } from "@talos/core";
 import type { GuidedMemory } from "@talos/core";
 import type { GuidedController } from "../guided/state";
 import { ACCEPT, END } from "../guided/copy";
@@ -523,6 +523,14 @@ describe("FindingDetail", () => {
     expect(screen.queryByRole("button", { name: "I've done this, check again" })).toBeNull();
     expect(document.querySelector(".ai-card")).toBeNull();
     expect(document.querySelector(".lock")).toBeNull();
+  });
+
+  it("treats 022 as a socket-table finding on the unsigned build, which still reads the shares", () => {
+    renderDetail(readyContext({ state: UNSIGNED_BUILD, license: VALID }), "TL-MAC-022");
+    expect(screen.getByText("Not available in this build")).toBeTruthy();
+    expect(screen.queryByText("Permission was denied")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "How to fix it" })).toBeNull();
+    expect(screen.getAllByText("/Users/alice/Public").length).toBeGreaterThan(0);
   });
 
   it("keeps the generic permission_denied label and offers a recheck for a non-network section", () => {

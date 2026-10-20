@@ -277,13 +277,13 @@ describe("WatchWindow, look", () => {
     fireEvent.click(screen.getByRole("button", { name: WATCH.showMe }));
     expect(fake.openMain).toHaveBeenCalledWith("home");
     expect(lookEmptyLine({ ...LOOK_EMPTY, rulesSince: { reportId: "r-1", appeared: 3 } })).toBe("Your last check-up found 3 new things.");
-    expect(lookEmptyLine({ ...LOOK_EMPTY, rulesSince: { reportId: "r-1", appeared: 0 } })).toBe("1 change in the last day.");
-    expect(lookEmptyLine({ ...LOOK_EMPTY, rulesSince: null, recentCount: 4 })).toBe("4 changes in the last day.");
+    expect(lookEmptyLine({ ...LOOK_EMPTY, rulesSince: { reportId: "r-1", appeared: 0 } })).toBe("1 change so far today.");
+    expect(lookEmptyLine({ ...LOOK_EMPTY, rulesSince: null, recentCount: 4 })).toBe("4 changes so far today.");
     expect(lookEmptyTarget({ ...LOOK_EMPTY, rulesSince: { reportId: "r-1", appeared: 2 } })).toBe("home");
     expect(lookEmptyTarget({ ...LOOK_EMPTY, rulesSince: null })).toBe("week");
     cleanup();
     const changes = await renderWindow({ ...LOOK_EMPTY, rulesSince: null, recentCount: 23 });
-    expect(text(".watch-look-empty")).toBe("23 changes in the last day.");
+    expect(text(".watch-look-empty")).toBe("23 changes so far today.");
     fireEvent.click(screen.getByRole("button", { name: WATCH.showMe }));
     expect(changes.openMain).toHaveBeenCalledWith("week");
     cleanup();
@@ -334,7 +334,7 @@ describe("WatchWindow, act now", () => {
     expect(fake.openMain).toHaveBeenCalledWith("week");
     cleanup();
     await renderWindow({ ...state, judge: null });
-    expect(text(".watch-look-empty")).toBe("2 changes in the last day.");
+    expect(text(".watch-look-empty")).toBe("2 changes so far today.");
     assertFourRows({ ...state, judge: null });
   });
 });
@@ -402,6 +402,71 @@ describe("WatchWindow, first run, paused and checking", () => {
     await renderWindow({ ...ACT, checking: true, judge: judge("act_now") });
     expect(text(".watch-meta-checking")).toBe(WATCH.checking);
     expect(primaries()).toEqual([WATCH.seeWhatToDo]);
+  });
+
+  it("while a check runs the button reads Checking…, aria-disabled and busy, a press asks for nothing, and Check now comes back when the cycle lands", async () => {
+    const fake = await renderWindow({ ...CALM, checking: true });
+    const button = screen.getByRole("button", { name: WATCH_WINDOW.checkingButton });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    // aria-disabled, not disabled, so the focused button keeps focus.
+    expect(button.hasAttribute("disabled")).toBe(false);
+    for (let i = 0; i < 4; i += 1) fireEvent.click(button);
+    expect(fake.checkNow).not.toHaveBeenCalled();
+    act(() => fake.push({ ...CALM, checking: false, lastCheckAt: ago(1) }));
+    const back = screen.getByRole("button", { name: WATCH.checkNow });
+    expect(back.getAttribute("aria-disabled")).toBe("false");
+    expect(back.getAttribute("aria-busy")).toBe("false");
+    fireEvent.click(back);
+    expect(fake.checkNow).toHaveBeenCalledTimes(1);
+  });
+
+  it("a press turns busy on the state that says a check runs, keeps focus, and taps meanwhile ask for nothing", async () => {
+    const fake = await renderWindow(CALM);
+    const button = screen.getByRole("button", { name: WATCH.checkNow });
+    expect(document.activeElement).toBe(button);
+    fireEvent.click(button);
+    act(() => fake.push({ ...CALM, checking: true }));
+    expect(button.textContent).toBe(WATCH_WINDOW.checkingButton);
+    expect(document.activeElement).toBe(button);
+    for (let i = 0; i < 3; i += 1) fireEvent.click(button);
+    expect(fake.checkNow).toHaveBeenCalledTimes(1);
+  });
+
+  it("the first run and a pause draw the busy button while a check runs; Show me and See what to do stay pressable", async () => {
+    await renderWindow({ ...FIRST_RUN, checking: true });
+    expect(text(".watch-first-run-text")).toBe(WATCH.firstRun);
+    expect(primaries()).toEqual([WATCH_WINDOW.checkingButton]);
+    cleanup();
+    await renderWindow({ ...PAUSED, checking: true });
+    expect(primaries()).toEqual([WATCH_WINDOW.checkingButton]);
+    cleanup();
+    const look = await renderWindow({ ...LOOK, checking: true });
+    expect(screen.getByRole("button", { name: WATCH.showMe }).getAttribute("aria-disabled")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: WATCH.showMe }));
+    expect(look.openMain).toHaveBeenCalledWith("watch");
+    cleanup();
+    await renderWindow({ ...ACT, checking: true });
+    expect(screen.getByRole("button", { name: WATCH.seeWhatToDo }).getAttribute("aria-disabled")).toBe("false");
+  });
+
+  it("a launch with a saved baseline draws the last rating and the checking line until the first cycle lands, never the first-run sentence", async () => {
+    // Rust's launch_state: firstRun false with a saved cycle, the saved rating, no check yet this run.
+    const launch: WatchState = { ...CALM, checking: true, lastCheckAt: null, nextCheckAt: null, judge: null };
+    const fake = await renderWindow(launch);
+    expect(document.querySelector(".watch-first-run-text")).toBeNull();
+    expect(text(".watch-status-word")).toBe(WATCH.calm);
+    expect(text(".watch-meta-checking")).toBe(WATCH.checking);
+    expect(primaries()).toEqual([WATCH_WINDOW.checkingButton]);
+    act(() => fake.push({ ...launch, checking: false, lastCheckAt: ago(1) }));
+    expect(document.querySelector(".watch-first-run-text")).toBeNull();
+    expect(text(".watch-meta-checked")).toBe(WATCH.checkedJustNow);
+    expect(primaries()).toEqual([WATCH.checkNow]);
+    cleanup();
+    await renderWindow({ ...launch, rating: "keep_an_eye", items: [], recentCount: 1 });
+    expect(document.querySelector(".watch-first-run-text")).toBeNull();
+    expect(text(".watch-status-word")).toBe(WATCH.look);
+    expect(text(".watch-meta-checking")).toBe(WATCH.checking);
   });
 
   it("rounds to five minutes, then hours, and reads just now under the first step", async () => {

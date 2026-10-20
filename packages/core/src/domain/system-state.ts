@@ -226,9 +226,12 @@ export interface Share {
 }
 
 export interface FileSharing {
-  /** true when a non-loopback TCP listener on 445 exists. `sharing -l` lists share points whether or not File Sharing is on. */
-  readonly enabled: boolean;
-  /** Configured share points, present even when enabled is false. */
+  /**
+   * true when a non-loopback TCP listener on 445 exists. null when the socket table could not be
+   * read (an unsigned build); the listeners section then carries the reason.
+   */
+  readonly enabled: boolean | null;
+  /** Configured share points from `sharing -l`, present whether enabled is true, false or null. */
   readonly shares: readonly Share[];
 }
 

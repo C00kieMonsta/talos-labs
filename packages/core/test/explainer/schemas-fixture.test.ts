@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { strictSchema } from "../../src/explainer/remote";
 import { INTENT_KINDS, REMIND_WHENS } from "../../src/chat/intents";
 import { ANSWER_JSON_SCHEMA, CHAT_JSON_SCHEMA, CHECKUP_JSON_SCHEMA, EXPLANATION_JSON_SCHEMA, PRIORITISATION_JSON_SCHEMA, WATCH_JSON_SCHEMA } from "../../src/explainer/schemas";
+import { ACTION_IDS, MODEL_PROBE_IDS, SIGNAL_IDS } from "../../src/ports/watch-port";
 
 const FILE = join(__dirname, "..", "..", "fixtures", "explainer-schemas.json");
 const SCHEMAS = { explain: EXPLANATION_JSON_SCHEMA, prioritise: PRIORITISATION_JSON_SCHEMA, ask: ANSWER_JSON_SCHEMA, watch: WATCH_JSON_SCHEMA, chat: CHAT_JSON_SCHEMA, checkup: CHECKUP_JSON_SCHEMA };
@@ -90,6 +91,15 @@ describe("packages/core/fixtures/explainer-schemas.json", () => {
     expect(props["basedOn"]?.["maxItems"]).toBe(6);
     expect(props["probes"]?.["maxItems"]).toBe(3);
     expect(props["actions"]?.["maxItems"]).toBe(3);
+  });
+
+  it("the watch id lists are closed enums: signal ids for basedOn, the model's probes, the playbook's actions", () => {
+    const props = WATCH_JSON_SCHEMA["properties"] as Record<string, { items: { enum?: unknown; properties?: Record<string, { enum?: unknown }> } }>;
+    expect(props["basedOn"]?.items).toEqual({ type: "string", enum: [...SIGNAL_IDS] });
+    expect(props["probes"]?.items.properties?.["probeId"]).toEqual({ type: "string", enum: [...MODEL_PROBE_IDS] });
+    expect(props["actions"]?.items.properties?.["actionId"]).toEqual({ type: "string", enum: [...ACTION_IDS] });
+    expect(props["basedOn"]?.items.enum).not.toContain("TL-MAC-001");
+    expect(props["probes"]?.items.properties?.["probeId"]?.enum).not.toContain("probe.persistence_signatures");
   });
 
   it("the raw schemas carry the string caps Claude Code enforces", () => {

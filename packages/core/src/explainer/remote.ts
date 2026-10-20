@@ -121,7 +121,17 @@ export function checkupTurns(input: CheckupInput): readonly RemoteTurn[] {
 }
 
 /** The one block the watch task adds to the frozen system prompt. */
-export const WATCH_INSTRUCTIONS_BLOCK = "You rate, and choose probes and actions by id. You cannot run anything. The ids are the only vocabulary.";
+/**
+ * The watch block. It names where each id list comes from, so a rule id never lands in basedOn
+ * (the 2026-10-20 rejections); it still ends with the vocabulary sentence.
+ */
+export const WATCH_INSTRUCTIONS_BLOCK = [
+  "For the watch task the context holds signals, rules, recent, probesAvailable and actionsAvailable.",
+  "basedOn lists the signals your rating rests on: signalId values from context.signals only, each once, never a ruleId.",
+  "probes takes probeId values from probesAvailable only, and actions takes actionId values from actionsAvailable only, each once.",
+  "Leave a list empty when nothing fits.",
+  "You rate, and choose probes and actions by id. You cannot run anything. The ids are the only vocabulary.",
+].join(" ");
 
 /** The frozen system prompt plus the watch block. Rust reads the same text from fixtures/watch-instructions.txt. */
 export function buildWatchInstructions(): string {

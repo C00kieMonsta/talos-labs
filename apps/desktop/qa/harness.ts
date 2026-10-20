@@ -1248,7 +1248,7 @@ const WATCH_WINDOW_SHOTS = [
   { name: "watch-window-act-reason", query: "watch=act&watchAi=chatgpt", height: 228, status: "Act now", primary: "See what to do" },
   { name: "watch-window-first-run", query: "watch=first-run", height: 182, status: null, primary: "Check now" },
   { name: "watch-window-paused", query: "watch=paused", height: 176, status: "Paused until", primary: "Check now" },
-  { name: "watch-window-checking", query: "watch=calm&watchAi=chatgpt&check_delay=60000", height: 176, status: "Nothing changed", primary: "Check now" },
+  { name: "watch-window-checking", query: "watch=calm&watchAi=chatgpt&check_delay=60000", height: 176, status: "Nothing changed", primary: "Checking…" },
 ] as const;
 
 /** The shots whose query leaves the judge's line on: the one line is the judge's sentence on these, with no badge, and never on the others. */
@@ -1412,6 +1412,8 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
         await assertRecorded(page, "watch_check_now");
         if ((await page.locator(".watch-meta-checking svg").count()) !== 1) throw new Error("the checking line carries the static spinner");
         if ((await page.locator(".watch-meta-checked").count()) !== 0) throw new Error("the checking line replaces the checked line");
+        // The button is busy until the cycle lands: a press asks for nothing.
+        if ((await primaries.getAttribute("aria-disabled")) !== "true") throw new Error("the checking button is not aria-disabled");
       }
       const box = await main.boundingBox();
       if (box === null || Math.round(box.width) !== WATCH_WINDOW_SIZE.width) throw new Error(`the window is ${box?.width} px wide, expected ${WATCH_WINDOW_SIZE.width}`);

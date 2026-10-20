@@ -433,7 +433,7 @@ pub fn apply_with(
             }
             Some(AdminItemResult::Done) => FixOutcome::ok(),
             Some(AdminItemResult::Failed(step, exit)) => {
-                FixOutcome::failed_with_exit(FixError::CommandFailed, *step, (*exit).into())
+                FixOutcome::failed_with_exit(FixError::CommandFailed, *step, *exit)
             }
             Some(AdminItemResult::NotRun) | None => {
                 FixOutcome::failed(report.error.unwrap_or(FixError::CommandFailed), None)

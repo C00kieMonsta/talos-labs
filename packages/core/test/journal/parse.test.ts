@@ -83,6 +83,32 @@ describe("packages/core/fixtures/journal-cases.json", () => {
   });
 });
 
+describe("the exit numbers on fix lines", () => {
+  it("a line written before exitCode and exitSignal existed still parses", () => {
+    const { exitCode: _code, ...old } = sample("fix_applied");
+    expect(parseJournalEntry(old, MACOS_CATALOG)).toMatchObject({ kind: "fix_applied", exit: "zero" });
+    expect(parseJournalEntry(old, MACOS_CATALOG)).not.toHaveProperty("exitCode");
+    const batch = sample("batch_applied");
+    const items = (batch.items as Record<string, unknown>[]).map(({ exitCode: _c, ...item }) => item);
+    expect(parseJournalEntry({ ...batch, items }, MACOS_CATALOG)).not.toBeNull();
+  });
+
+  it("keeps a code or signal from 0 to 255 and drops anything else", () => {
+    for (const field of ["exitCode", "exitSignal"]) {
+      for (const good of [0, 9, 255]) {
+        expect(parseJournalEntry({ ...sample("fix_applied"), [field]: good }, MACOS_CATALOG), `${field} ${good}`).toMatchObject({ [field]: good });
+      }
+      for (const bad of [256, -1, 1.5, "1", true, inj("exit")]) {
+        expect(parseJournalEntry({ ...sample("fix_applied"), [field]: bad }, MACOS_CATALOG), `${field} ${String(bad)}`).toBeNull();
+        expect(parseJournalEntry(withValue(sample("batch_applied"), ["items", 1, field], bad), MACOS_CATALOG), `item ${field} ${String(bad)}`).toBeNull();
+      }
+    }
+    const signalled = withValue(withValue(sample("batch_applied"), ["items", 1, "exit"], "signal"), ["items", 1, "exitSignal"], 15);
+    const parsed = parseJournalEntry(signalled, MACOS_CATALOG);
+    expect(parsed?.kind === "batch_applied" ? parsed.items[1] : null).toMatchObject({ exit: "signal", exitSignal: 15 });
+  });
+});
+
 describe("parseJournalEntry drops", () => {
   const RULE_FIELDS: readonly { readonly kind: string; readonly path: readonly (string | number)[] }[] = [
     { kind: "rule_action", path: ["ruleId"] },
@@ -159,6 +185,18 @@ describe("parseJournalEntry drops", () => {
     }
     expect(isJournalStamp("2026-10-18T09:12:00.000Z")).toBe(true);
     expect(isJournalStamp("2026-02-29T00:00:00.000Z")).toBe(false);
+  });
+
+  it("a rejected watch call keeps its closed reason word and nothing else", () => {
+    const line: Record<string, unknown> = { ...sample("model_call"), task: "watch", provider: "claude_plan", outcome: "rejected_output", reason: "based_on_unknown" };
+    delete line["moment"];
+    expect(parseJournalEntry(line, MACOS_CATALOG)).toMatchObject({ kind: "model_call", task: "watch", outcome: "rejected_output", reason: "based_on_unknown" });
+    expect(parseJournalEntry({ ...line, reason: "basedOn had TL-MAC-001" }, MACOS_CATALOG)).toBeNull();
+    const older = { ...line };
+    delete older["reason"];
+    const parsed = parseJournalEntry(older, MACOS_CATALOG);
+    expect(parsed).not.toBeNull();
+    expect(parsed).not.toHaveProperty("reason");
   });
 
   it("a string outside its closed set and a number outside its bounds", () => {

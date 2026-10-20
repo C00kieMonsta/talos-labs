@@ -399,6 +399,22 @@ impl From<Exit> for ExitWord {
     }
 }
 
+/// The exit status when the tool exited; `waitpid` gives 0 to 255, so nothing else is kept.
+pub fn exit_code(exit: Exit) -> Option<u8> {
+    match exit {
+        Exit::Code(code) => u8::try_from(code).ok(),
+        _ => None,
+    }
+}
+
+/// The signal number when the tool died on a signal.
+pub fn exit_signal(exit: Exit) -> Option<u8> {
+    match exit {
+        Exit::Signal(signal) => u8::try_from(signal).ok(),
+        _ => None,
+    }
+}
+
 closed_words! {
     ItemStatus { Done = "done", Failed = "failed", NotRun = "not_run" }
 }
@@ -520,6 +536,44 @@ impl From<ModelProvider> for CallProvider {
 
 closed_words! {
     StartedBy { App = "app", Person = "person" }
+}
+
+closed_words! {
+    /// Which check a rejected watch answer failed (`watch::validate::Rejected`); never model text.
+    RejectReason {
+        Shape = "shape",
+        Rating = "rating",
+        OverCap = "over_cap",
+        BasedOnUnknown = "based_on_unknown",
+        BasedOnNotOffered = "based_on_not_offered",
+        BasedOnRepeated = "based_on_repeated",
+        ProbeUnknown = "probe_unknown",
+        ProbeNotOffered = "probe_not_offered",
+        ProbeRepeated = "probe_repeated",
+        ActionUnknown = "action_unknown",
+        ActionNotOffered = "action_not_offered",
+        ActionRepeated = "action_repeated",
+    }
+}
+
+impl From<crate::watch::validate::Rejected> for RejectReason {
+    fn from(rejected: crate::watch::validate::Rejected) -> Self {
+        use crate::watch::validate::Rejected;
+        match rejected {
+            Rejected::Shape => RejectReason::Shape,
+            Rejected::Rating => RejectReason::Rating,
+            Rejected::OverCap => RejectReason::OverCap,
+            Rejected::BasedOnUnknown => RejectReason::BasedOnUnknown,
+            Rejected::BasedOnNotOffered => RejectReason::BasedOnNotOffered,
+            Rejected::BasedOnRepeated => RejectReason::BasedOnRepeated,
+            Rejected::ProbeUnknown => RejectReason::ProbeUnknown,
+            Rejected::ProbeNotOffered => RejectReason::ProbeNotOffered,
+            Rejected::ProbeRepeated => RejectReason::ProbeRepeated,
+            Rejected::ActionUnknown => RejectReason::ActionUnknown,
+            Rejected::ActionNotOffered => RejectReason::ActionNotOffered,
+            Rejected::ActionRepeated => RejectReason::ActionRepeated,
+        }
+    }
 }
 
 closed_words! {
@@ -694,6 +748,12 @@ pub struct FixApplied {
     pub step: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit: Option<ExitWord>,
+    /// Beside `exit` zero or nonzero; absent on lines written before it existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<u8>,
+    /// Beside `exit` signal; absent on lines written before it existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_signal: Option<u8>,
     pub duration_ms: u64,
 }
 
@@ -708,6 +768,10 @@ pub struct BatchItem {
     pub step: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit: Option<ExitWord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_signal: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -861,6 +925,9 @@ pub struct ModelCall {
     pub provider: CallProvider,
     pub started_by: StartedBy,
     pub outcome: CallOutcome,
+    /// Beside `rejected_output` on a watch call; absent on every other line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<RejectReason>,
     pub duration_ms: u64,
 }
 
@@ -945,6 +1012,7 @@ impl From<WebviewModelCall> for ModelCall {
             provider: call.provider,
             started_by: call.started_by,
             outcome: call.outcome,
+            reason: None,
             duration_ms: call.duration_ms,
         }
     }
@@ -1951,6 +2019,8 @@ mod tests {
                 error: Some(FixError::CommandFailed),
                 step: Some(0),
                 exit: Some(ExitWord::Nonzero),
+                exit_code: Some(1),
+                exit_signal: None,
                 duration_ms: 3200,
             }),
             JournalEvent::BatchApplied(BatchApplied {
@@ -1961,13 +2031,17 @@ mod tests {
                         error: None,
                         step: None,
                         exit: Some(ExitWord::Zero),
+                        exit_code: Some(0),
+                        exit_signal: None,
                     },
                     BatchItem {
                         id: FixId::Rule(rule("TL-MAC-007")),
                         status: ItemStatus::Failed,
                         error: Some(FixError::Timeout),
                         step: Some(1),
-                        exit: Some(ExitWord::Pending),
+                        exit: Some(ExitWord::Signal),
+                        exit_code: None,
+                        exit_signal: Some(15),
                     },
                     BatchItem {
                         id: FixId::Rule(rule("TL-MAC-011")),
@@ -1975,6 +2049,8 @@ mod tests {
                         error: None,
                         step: None,
                         exit: None,
+                        exit_code: None,
+                        exit_signal: None,
                     },
                 ],
                 error: Some(FixError::Cancelled),
@@ -2032,6 +2108,7 @@ mod tests {
                 provider: CallProvider::Ollama,
                 started_by: StartedBy::App,
                 outcome: CallOutcome::RejectedOutput,
+                reason: None,
                 duration_ms: 2300,
             }),
             JournalEvent::DayStarted(DayStarted {
@@ -2301,6 +2378,82 @@ mod tests {
         assert_eq!(ExitWord::from(Exit::Signal(9)), ExitWord::Signal);
         assert_eq!(ExitWord::from(Exit::Pending), ExitWord::Pending);
         assert_eq!(ExitWord::from(Exit::Unknown), ExitWord::Unknown);
+    }
+
+    #[test]
+    fn exit_code_and_signal_come_only_from_their_own_exit() {
+        assert_eq!(exit_code(Exit::Code(0)), Some(0));
+        assert_eq!(exit_code(Exit::Code(255)), Some(255));
+        assert_eq!(exit_code(Exit::Code(256)), None);
+        assert_eq!(exit_code(Exit::Code(-1)), None);
+        assert_eq!(exit_code(Exit::Signal(9)), None);
+        assert_eq!(exit_signal(Exit::Signal(9)), Some(9));
+        assert_eq!(exit_signal(Exit::Code(9)), None);
+        assert_eq!(exit_signal(Exit::Pending), None);
+        assert_eq!(exit_signal(Exit::Unknown), None);
+    }
+
+    #[test]
+    fn fix_lines_without_the_exit_numbers_still_read() {
+        let old = serde_json::json!({
+            "v": 1, "at": "2026-10-18T09:12:00.000Z", "kind": "fix_applied", "id": "TL-MAC-002",
+            "table": "fix", "admin": true, "backend": "authorization", "outcome": "failed",
+            "error": "command_failed", "step": 0, "exit": "nonzero", "durationMs": 3200
+        });
+        let entry: Entry = serde_json::from_value(old.clone()).unwrap();
+        let JournalEvent::FixApplied(line) = &entry.event else {
+            panic!("{:?}", entry.event);
+        };
+        assert_eq!((line.exit_code, line.exit_signal), (None, None));
+        assert_eq!(serde_json::to_value(&entry).unwrap(), old);
+        let item = serde_json::json!({ "id": "TL-MAC-002", "status": "failed", "exit": "signal" });
+        let back: BatchItem = serde_json::from_value(item.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&back).unwrap(), item);
+        let mut wide = old.clone();
+        wide["exitCode"] = serde_json::json!(256);
+        assert!(serde_json::from_value::<Entry>(wide).is_err());
+        let mut negative = old;
+        negative["exitSignal"] = serde_json::json!(-9);
+        assert!(serde_json::from_value::<Entry>(negative).is_err());
+    }
+
+    #[test]
+    fn a_rejected_watch_call_keeps_one_closed_reason_word() {
+        use crate::watch::validate::Rejected;
+        let line = serde_json::json!({
+            "v": 1, "at": "2026-10-20T16:55:22.442Z", "kind": "model_call", "task": "watch",
+            "provider": "claude_plan", "startedBy": "app", "outcome": "rejected_output",
+            "reason": "based_on_unknown", "durationMs": 13644
+        });
+        let entry: Entry = serde_json::from_value(line.clone()).unwrap();
+        let JournalEvent::ModelCall(call) = &entry.event else {
+            panic!("{:?}", entry.event);
+        };
+        assert_eq!(call.reason, Some(RejectReason::BasedOnUnknown));
+        assert_eq!(serde_json::to_value(&entry).unwrap(), line);
+        let mut old = line.clone();
+        old.as_object_mut().unwrap().remove("reason");
+        let back: Entry = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&back).unwrap(), old, "a line without it still reads");
+        let mut bad = line;
+        bad["reason"] = serde_json::json!("basedOn had TL-MAC-001");
+        assert!(serde_json::from_value::<Entry>(bad).is_err(), "only the closed words");
+        let all = [
+            Rejected::Shape,
+            Rejected::Rating,
+            Rejected::OverCap,
+            Rejected::BasedOnUnknown,
+            Rejected::BasedOnNotOffered,
+            Rejected::BasedOnRepeated,
+            Rejected::ProbeUnknown,
+            Rejected::ProbeNotOffered,
+            Rejected::ProbeRepeated,
+            Rejected::ActionUnknown,
+            Rejected::ActionNotOffered,
+            Rejected::ActionRepeated,
+        ];
+        let words: BTreeSet<RejectReason> = all.iter().map(|r| RejectReason::from(*r)).collect();
+        assert_eq!(words.len(), RejectReason::ALL.len(), "one word per reason");
     }
 
     #[test]

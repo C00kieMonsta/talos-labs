@@ -15,7 +15,7 @@ export interface FixCopy {
 }
 
 /** 017: Rust refused to build the plan because the rules are outside the shape it knows, or the Mac is managed. */
-export const POLICY_REFUSED = "Someone already set this Mac's password rules in a way Talos Labs leaves alone.";
+export const POLICY_REFUSED = "Someone already set this Mac's password requirements in a way Talos Labs leaves alone.";
 
 /** Where an error came from; 017 words a refusal at preview differently from one at apply. */
 export interface FixErrorContext {
@@ -24,7 +24,7 @@ export interface FixErrorContext {
   readonly atPreview: boolean;
 }
 
-/** Error copy from the design table; the bracket only in Developer mode, Open System Settings only with a pane. */
+/** Error copy from the design table; the bracket only in Developer mode, Open System Settings only with a pane. `step` is 0-based. */
 export function fixErrorCopy(error: FixError, step: number | null, developer: boolean, hasPane: boolean, context?: FixErrorContext): FixCopy {
   if (error === "precondition_changed" && context?.ruleId === "TL-MAC-017" && context.atPreview) {
     return { text: POLICY_REFUSED, actions: ["close"] };
@@ -35,10 +35,11 @@ export function fixErrorCopy(error: FixError, step: number | null, developer: bo
     case "wrong_password":
       return { text: "macOS did not accept the password. Nothing was changed.", actions: ["try_again", "close"] };
     case "command_failed": {
-      const bracket = developer && step !== null ? ` (step ${step} did not complete)` : "";
+      // The person counts steps from 1.
+      const bracket = developer && step !== null ? ` (it stopped at step ${step + 1})` : "";
       const pane = hasPane ? " You can do this in System Settings instead." : "";
       return {
-        text: `The command did not complete${bracket}. Nothing else was run.${pane}`,
+        text: `The fix did not finish${bracket}. Nothing else was run.${pane}`,
         actions: hasPane ? ["open_settings", "close"] : ["close"],
       };
     }
@@ -65,11 +66,11 @@ export function fixErrorCopy(error: FixError, step: number | null, developer: bo
 export function recheckCopy(result: Exclude<RecheckResult, "pass">, hasPane: boolean): FixCopy {
   if (result === "still_failing") {
     return {
-      text: "The command ran, but the check still fails. macOS sometimes needs a moment. Check again in a minute, or use System Settings.",
+      text: "The fix ran, but the check still fails. macOS sometimes needs a moment. Check again in a minute, or use System Settings.",
       actions: hasPane ? ["check_again", "open_settings"] : ["check_again"],
     };
   }
-  return { text: "The command ran, but this area could not be read back. The earlier result still stands.", actions: ["check_again"] };
+  return { text: "The fix ran, but this area could not be read back. The earlier result still stands.", actions: ["check_again"] };
 }
 
 export const ACTION_LABELS: Readonly<Record<FixSheetAction, string>> = {

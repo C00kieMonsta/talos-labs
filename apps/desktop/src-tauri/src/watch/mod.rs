@@ -16,7 +16,7 @@ pub mod types;
 pub mod validate;
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -461,7 +461,7 @@ pub struct WatchState {
     /// The judge's current sentence, or None (section 3 of DESIGN-WATCH-WINDOW).
     #[serde(default)]
     pub judge: Option<JudgeLine>,
-    /// `baseline.recent` entries within the last 24 h.
+    /// Today's real changes: the daily row's count (`daily::changes_on`).
     #[serde(default)]
     pub recent_count: u32,
     #[serde(default)]
@@ -929,18 +929,16 @@ pub fn start(app: AppHandle) {
         store.update(|s| {
             s.enabled = settings.enabled;
             s.licensed = settings.licensed;
-            s.first_run = active;
+            s.first_run = first_run(active, false);
         });
         if active {
             store.notify.notify_one();
         }
         if let Some(dir) = data_dir(&app) {
             let baseline = baseline::load(&dir);
-            store.update(|s| {
-                s.close_watch_until = baseline.close_watch_until.clone();
-                s.last_change_at = baseline.last_change_at.clone();
-                s.rules_since = baseline.rules_since.clone();
-            });
+            store.update(|s| launch_state(s, active, &baseline, Utc::now()));
+            // The day's change count is the daily row's, as after every cycle.
+            store.update(|s| s.recent_count = crate::daily::changes_today(&dir));
             store.put_baseline(baseline);
         }
     }
@@ -978,6 +976,32 @@ pub fn start(app: AppHandle) {
             run(app.clone()).await;
         }
     });
+}
+
+/// The first-run sentence is for an active watch that never saved a cycle.
+pub fn first_run(active: bool, saved: bool) -> bool {
+    active && !saved
+}
+
+/// True when the baseline holds at least one finished cycle; a missing or unreadable file loads
+/// as a fresh one at zero.
+pub fn has_saved_cycle(baseline: &Baseline) -> bool {
+    baseline.cycle_index > 0
+}
+
+/// What a launch shows until its first cycle lands: the saved rating and bookkeeping, and the
+/// first-run sentence only when no cycle was ever saved.
+pub fn launch_state(s: &mut WatchState, active: bool, baseline: &Baseline, _now: DateTime<Utc>) {
+    let saved = has_saved_cycle(baseline);
+    s.first_run = first_run(active, saved);
+    if saved {
+        s.rating = baseline.last_rating;
+        s.since = baseline.rating_since.clone();
+        s.cycle_index = baseline.cycle_index;
+    }
+    s.close_watch_until = baseline.close_watch_until.clone();
+    s.last_change_at = baseline.last_change_at.clone();
+    s.rules_since = baseline.rules_since.clone();
 }
 
 /// A wake that only reconfigured the interval is skipped, unless a request shares its permit:
@@ -1028,17 +1052,30 @@ pub fn ends_pause(woken: bool, pause_over: bool) -> bool {
 }
 
 /// Asks the loop for one cycle now, as the person's own check. It lifts "Pause for an hour":
-/// the press is the person's later word.
+/// the press is the person's later word. A press while a check runs or waits starts nothing new.
 pub fn request_check_now(app: &AppHandle) {
     let store = app.state::<WatchStore>();
     if store.snapshot().paused_until.is_some() {
         store.update(|s| s.paused_until = None);
         publish(app);
     }
-    store.manual_requested.store(true, Ordering::SeqCst);
-    store.full_check_requested.store(true, Ordering::SeqCst);
-    store.notify.notify_one();
-    note_control(app, ControlAction::CheckNow, None);
+    if store.queue_check_now() {
+        note_control(app, ControlAction::CheckNow, None);
+    }
+}
+
+impl WatchStore {
+    /// Queues one manual full check and wakes the loop; false, and nothing queued, while a check
+    /// runs (`checking`) or one already waits (`manual_requested`).
+    pub fn queue_check_now(&self) -> bool {
+        // The swap is the waiting test, so two presses at the same instant queue one check.
+        if self.snapshot().checking || self.manual_requested.swap(true, Ordering::SeqCst) {
+            return false;
+        }
+        self.full_check_requested.store(true, Ordering::SeqCst);
+        self.notify.notify_one();
+        true
+    }
 }
 
 /// A scan or fix just ended: a check or an investigation the person asked for while it ran goes now.
@@ -1195,10 +1232,12 @@ pub fn apply_pause(store: &WatchStore, until: String) {
     store.notify.notify_one();
 }
 
-/// The watch just became active: a first run, the pause lifted and one cycle at once.
+/// The watch just became active: a first run unless a cycle was saved, the pause lifted and one
+/// cycle at once.
 fn activate(store: &WatchStore) {
+    let saved = lock(&store.baseline).as_ref().is_some_and(has_saved_cycle);
     store.update(|s| {
-        s.first_run = true;
+        s.first_run = first_run(true, saved);
         s.paused_until = None;
     });
     store.notify.notify_one();
@@ -1207,7 +1246,8 @@ fn activate(store: &WatchStore) {
 /// The LaunchAgent that starts the app with `--watch` at login: the plugin's in the app, a fake
 /// in tests.
 pub trait LoginItem {
-    fn is_enabled(&self) -> Result<bool, String>;
+    /// The program the agent starts, or None with no agent.
+    fn registered(&self) -> Result<Option<PathBuf>, String>;
     fn enable(&self) -> Result<(), String>;
     fn disable(&self) -> Result<(), String>;
 }
@@ -1221,20 +1261,33 @@ pub enum LoginItemChange {
 }
 
 /// The login item follows the active flag (switched on and licensed): written when the watch is
-/// active without one, removed when it is inactive with one, left alone when the two match.
-pub fn login_item_change(active: bool, registered: bool) -> LoginItemChange {
-    match (active, registered) {
-        (true, false) => LoginItemChange::Write,
-        (false, true) => LoginItemChange::Remove,
+/// active and the agent is missing or starts another program, removed when the watch is
+/// inactive with one, left alone otherwise.
+pub fn login_item_change(
+    current: &Path,
+    registered: Option<&Path>,
+    licensed: bool,
+    enabled: bool,
+) -> LoginItemChange {
+    match (enabled && licensed, registered) {
+        (true, None) => LoginItemChange::Write,
+        (true, Some(program)) if program != current => LoginItemChange::Write,
+        (false, Some(_)) => LoginItemChange::Remove,
         _ => LoginItemChange::Keep,
     }
 }
 
-/// Writes or removes the login item only when it differs from `active`; an unreadable one
-/// counts as different.
-pub fn sync_login_item(item: &impl LoginItem, active: bool) -> LoginItemChange {
-    let registered = item.is_enabled().unwrap_or(!active);
-    let change = login_item_change(active, registered);
+/// Writes or removes the login item only when it differs from what the watch wants; an
+/// unreadable one counts as different.
+pub fn sync_login_item(
+    item: &impl LoginItem,
+    current: &Path,
+    licensed: bool,
+    enabled: bool,
+) -> LoginItemChange {
+    // The empty path matches no program, so an unreadable agent is rewritten or removed.
+    let registered = item.registered().unwrap_or_else(|_| Some(PathBuf::new()));
+    let change = login_item_change(current, registered.as_deref(), licensed, enabled);
     let _ = match change {
         LoginItemChange::Write => item.enable(),
         LoginItemChange::Remove => item.disable(),
@@ -1243,8 +1296,31 @@ pub fn sync_login_item(item: &impl LoginItem, active: bool) -> LoginItemChange {
     change
 }
 
-/// tauri-plugin-autostart's LaunchAgent at `current_exe()`, so a debug build's points at
-/// target/debug.
+/// This process's executable, canonicalised as the plugin writes it; empty when unknown.
+fn current_program() -> PathBuf {
+    std::env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .unwrap_or_default()
+}
+
+/// The first `ProgramArguments` entry of a LaunchAgent plist, as the plugin writes it; the empty
+/// path when the plist names none.
+pub fn plist_program(bytes: &[u8]) -> PathBuf {
+    plist::Value::from_reader(std::io::Cursor::new(bytes))
+        .ok()
+        .and_then(plist::Value::into_dictionary)
+        .and_then(|dict| {
+            dict.get("ProgramArguments")
+                .and_then(plist::Value::as_array)
+                .and_then(|args| args.first())
+                .and_then(plist::Value::as_string)
+                .map(PathBuf::from)
+        })
+        .unwrap_or_default()
+}
+
+/// tauri-plugin-autostart's LaunchAgent, written at the canonical `current_exe()` the plugin
+/// read at setup.
 struct Autostart<'a>(&'a AppHandle);
 
 impl Autostart<'_> {
@@ -1255,11 +1331,24 @@ impl Autostart<'_> {
             .try_state::<tauri_plugin_autostart::AutoLaunchManager>()
             .ok_or_else(|| "no_autostart".to_owned())
     }
+
+    /// Where the plugin keeps its agent: `~/Library/LaunchAgents/<product name>.plist`.
+    fn plist_path(&self) -> Option<PathBuf> {
+        let name = format!("{}.plist", self.0.package_info().name);
+        dirs::home_dir().map(|home| home.join("Library/LaunchAgents").join(name))
+    }
 }
 
 impl LoginItem for Autostart<'_> {
-    fn is_enabled(&self) -> Result<bool, String> {
-        self.manager()?.is_enabled().map_err(|e| e.to_string())
+    fn registered(&self) -> Result<Option<PathBuf>, String> {
+        let path = self.plist_path().ok_or_else(|| "no_home".to_owned())?;
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.to_string()),
+        };
+        let program = plist_program(&bytes);
+        Ok(Some(std::fs::canonicalize(&program).unwrap_or(program)))
     }
 
     fn enable(&self) -> Result<(), String> {
@@ -1286,8 +1375,15 @@ fn apply_transition(
     before: bool,
     after: bool,
 ) -> Result<(), String> {
-    // Every write, not only a transition: a Mac whose agent was never written gets it now.
-    sync_login_item(&Autostart(app), after);
+    // Every write, not only a transition: a Mac whose agent was never written, or points at
+    // another build, gets it now.
+    let settings = store.settings(app);
+    sync_login_item(
+        &Autostart(app),
+        &current_program(),
+        settings.licensed,
+        settings.enabled,
+    );
     if !after {
         settle_inactive(app, store)?;
     }
@@ -1699,6 +1795,97 @@ mod tests {
                 .is_ok()
         });
         assert!(woken, "the loop is woken");
+    }
+
+    /// Whether the loop's notify holds a permit, taken within a short wait.
+    fn woken(store: &WatchStore) -> bool {
+        tauri::async_runtime::block_on(async {
+            tokio::time::timeout(Duration::from_millis(50), store.notify.notified())
+                .await
+                .is_ok()
+        })
+    }
+
+    #[test]
+    fn a_check_now_queues_one_check_and_a_press_while_one_runs_or_waits_queues_nothing() {
+        let store = WatchStore::default();
+        assert!(store.queue_check_now(), "the first press queues a check");
+        assert!(store.manual_requested.load(Ordering::SeqCst));
+        assert!(store.full_check_requested.load(Ordering::SeqCst));
+        assert!(woken(&store));
+        for _ in 0..3 {
+            assert!(!store.queue_check_now(), "a press while one waits");
+        }
+        assert!(!woken(&store), "no permit for a second cycle");
+        // The loop takes the request and the cycle runs.
+        store.manual_requested.store(false, Ordering::SeqCst);
+        store.full_check_requested.store(false, Ordering::SeqCst);
+        store.update(|s| s.checking = true);
+        for _ in 0..4 {
+            assert!(!store.queue_check_now(), "a press while one runs");
+        }
+        assert!(!store.manual_requested.load(Ordering::SeqCst));
+        assert!(!store.full_check_requested.load(Ordering::SeqCst));
+        assert!(!woken(&store));
+        // The cycle lands: the next press queues one again.
+        store.update(|s| s.checking = false);
+        assert!(store.queue_check_now());
+        assert!(woken(&store));
+    }
+
+    #[test]
+    fn a_launch_shows_the_first_run_sentence_only_with_no_saved_cycle() {
+        assert!(first_run(true, false));
+        assert!(!first_run(true, true));
+        assert!(!first_run(false, false));
+        assert!(!first_run(false, true));
+        let now = Utc::now();
+        let mut fresh = WatchState::default();
+        launch_state(&mut fresh, true, &Baseline::new(), now);
+        assert!(fresh.first_run, "a fresh baseline is a first run");
+        assert_eq!(fresh.rating, Rating::Calm);
+        let mut saved = Baseline::new();
+        saved.cycle_index = 42;
+        saved.last_rating = Rating::KeepAnEye;
+        saved.rating_since = Some("2026-10-19T08:00:00.000Z".to_owned());
+        saved.last_change_at = Some("2026-10-19T07:59:00.000Z".to_owned());
+        let mut state = WatchState::default();
+        launch_state(&mut state, true, &saved, now);
+        assert!(!state.first_run, "a saved cycle is never a first run");
+        assert_eq!((state.rating, state.cycle_index), (Rating::KeepAnEye, 42));
+        assert_eq!(state.since, saved.rating_since);
+        assert_eq!(state.last_change_at, saved.last_change_at);
+        let mut off = WatchState::default();
+        launch_state(&mut off, false, &Baseline::new(), now);
+        assert!(!off.first_run, "an inactive watch has no first run");
+    }
+
+    #[test]
+    fn a_saved_watch_file_reads_back_as_a_saved_cycle_and_a_missing_or_broken_one_does_not() {
+        let dir =
+            std::env::temp_dir().join(format!("talos-watch-mod-launch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!has_saved_cycle(&baseline::load(&dir)), "no file");
+        let mut saved = Baseline::new();
+        saved.cycle_index = 1;
+        baseline::save(&dir, &saved).unwrap();
+        assert!(has_saved_cycle(&baseline::load(&dir)));
+        std::fs::write(baseline::path(&dir), b"{").unwrap();
+        assert!(!has_saved_cycle(&baseline::load(&dir)), "a broken file");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn turning_the_watch_on_shows_the_first_run_sentence_only_with_no_saved_cycle() {
+        let store = WatchStore::default();
+        activate(&store);
+        assert!(store.snapshot().first_run, "no baseline in memory");
+        let mut saved = Baseline::new();
+        saved.cycle_index = 3;
+        store.put_baseline(saved);
+        activate(&store);
+        assert!(!store.snapshot().first_run);
     }
 
     #[test]
@@ -2172,63 +2359,104 @@ mod tests {
         assert!(case(true, true));
     }
 
-    /// A login item in memory: counts its writes and removals, and can refuse its read.
-    #[derive(Default)]
+    /// The signed install's executable, as the login-item tests compare it.
+    const APP_EXE: &str = "/Applications/Talos Labs.app/Contents/MacOS/talos-desktop";
+    /// A dev build's executable, which a stale agent may still start.
+    const DEV_EXE: &str = "/Users/me/talos-labs/apps/desktop/src-tauri/target/debug/talos-desktop";
+
+    /// A login item in memory: writes `program` as the plugin would, counts its writes and
+    /// removals, and can refuse its read.
     struct FakeLoginItem {
-        registered: std::cell::Cell<bool>,
+        program: PathBuf,
+        registered: std::cell::RefCell<Option<PathBuf>>,
         unreadable: bool,
         writes: std::cell::Cell<u32>,
         removals: std::cell::Cell<u32>,
     }
 
+    impl Default for FakeLoginItem {
+        fn default() -> Self {
+            FakeLoginItem {
+                program: PathBuf::from(APP_EXE),
+                registered: std::cell::RefCell::new(None),
+                unreadable: false,
+                writes: std::cell::Cell::new(0),
+                removals: std::cell::Cell::new(0),
+            }
+        }
+    }
+
     impl LoginItem for FakeLoginItem {
-        fn is_enabled(&self) -> Result<bool, String> {
+        fn registered(&self) -> Result<Option<PathBuf>, String> {
             if self.unreadable {
                 return Err("io".to_owned());
             }
-            Ok(self.registered.get())
+            Ok(self.registered.borrow().clone())
         }
 
         fn enable(&self) -> Result<(), String> {
             self.writes.set(self.writes.get() + 1);
-            self.registered.set(true);
+            *self.registered.borrow_mut() = Some(self.program.clone());
             Ok(())
         }
 
         fn disable(&self) -> Result<(), String> {
             self.removals.set(self.removals.get() + 1);
-            self.registered.set(false);
+            *self.registered.borrow_mut() = None;
             Ok(())
         }
     }
 
     #[test]
+    fn the_login_item_decision_reads_the_path_the_licence_and_the_switch() {
+        let app = Path::new(APP_EXE);
+        let dev = Path::new(DEV_EXE);
+        // (registered, licensed, enabled) -> change, with the signed install running.
+        let cases = [
+            (None, true, true, LoginItemChange::Write),
+            (Some(app), true, true, LoginItemChange::Keep),
+            (Some(dev), true, true, LoginItemChange::Write),
+            (Some(Path::new("")), true, true, LoginItemChange::Write),
+            (Some(app), false, true, LoginItemChange::Remove),
+            (Some(dev), true, false, LoginItemChange::Remove),
+            (Some(app), false, false, LoginItemChange::Remove),
+            (None, false, true, LoginItemChange::Keep),
+            (None, true, false, LoginItemChange::Keep),
+            (None, false, false, LoginItemChange::Keep),
+        ];
+        for (registered, licensed, enabled, want) in cases {
+            assert_eq!(
+                login_item_change(app, registered, licensed, enabled),
+                want,
+                "{registered:?} licensed {licensed} enabled {enabled}"
+            );
+        }
+    }
+
+    #[test]
     fn the_login_item_is_written_into_active_removed_out_of_it_and_left_alone_otherwise() {
-        assert_eq!(login_item_change(true, false), LoginItemChange::Write);
-        assert_eq!(login_item_change(false, true), LoginItemChange::Remove);
-        assert_eq!(login_item_change(true, true), LoginItemChange::Keep);
-        assert_eq!(login_item_change(false, false), LoginItemChange::Keep);
+        let app = Path::new(APP_EXE);
         let item = FakeLoginItem::default();
         assert_eq!(
-            sync_login_item(&item, true),
+            sync_login_item(&item, app, true, true),
             LoginItemChange::Write,
             "inactive to active writes"
         );
-        assert!(item.registered.get());
+        assert_eq!(item.registered.borrow().as_deref(), Some(app));
         assert_eq!(
-            sync_login_item(&item, true),
+            sync_login_item(&item, app, true, true),
             LoginItemChange::Keep,
             "active again writes nothing"
         );
         assert_eq!(item.writes.get(), 1);
         assert_eq!(
-            sync_login_item(&item, false),
+            sync_login_item(&item, app, true, false),
             LoginItemChange::Remove,
             "active to inactive removes"
         );
-        assert!(!item.registered.get());
+        assert!(item.registered.borrow().is_none());
         assert_eq!(
-            sync_login_item(&item, false),
+            sync_login_item(&item, app, true, false),
             LoginItemChange::Keep,
             "inactive again removes nothing"
         );
@@ -2238,15 +2466,50 @@ mod tests {
             ..FakeLoginItem::default()
         };
         assert_eq!(
-            sync_login_item(&unreadable, true),
+            sync_login_item(&unreadable, app, true, true),
             LoginItemChange::Write,
             "an unreadable item is still written"
         );
         assert_eq!(
-            sync_login_item(&unreadable, false),
+            sync_login_item(&unreadable, app, false, true),
             LoginItemChange::Remove,
             "and still removed"
         );
+    }
+
+    #[test]
+    fn an_agent_left_by_a_dev_build_is_rewritten_to_this_executable_once() {
+        let app = Path::new(APP_EXE);
+        let item = FakeLoginItem::default();
+        *item.registered.borrow_mut() = Some(PathBuf::from(DEV_EXE));
+        assert_eq!(
+            sync_login_item(&item, app, true, true),
+            LoginItemChange::Write
+        );
+        assert_eq!(item.registered.borrow().as_deref(), Some(app));
+        assert_eq!(
+            sync_login_item(&item, app, true, true),
+            LoginItemChange::Keep,
+            "the rewritten agent matches and is left alone"
+        );
+        assert_eq!((item.writes.get(), item.removals.get()), (1, 0));
+    }
+
+    #[test]
+    fn plist_program_reads_the_first_program_argument_the_plugin_writes() {
+        let agent = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+             <plist version=\"1.0\"><dict>\
+             <key>Label</key><string>Talos Labs</string>\
+             <key>ProgramArguments</key><array><string>{DEV_EXE}</string><string>--watch</string></array>\
+             <key>RunAtLoad</key><true/>\
+             </dict></plist>"
+        );
+        assert_eq!(plist_program(agent.as_bytes()), PathBuf::from(DEV_EXE));
+        let no_args = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>Label</key><string>x</string></dict></plist>";
+        assert_eq!(plist_program(no_args.as_bytes()), PathBuf::new());
+        assert_eq!(plist_program(b"not a plist"), PathBuf::new());
     }
 
     #[test]
@@ -2268,7 +2531,8 @@ mod tests {
                 .unwrap();
             let file = lock(&store.settings).clone().unwrap_or_default();
             let is = active(&file);
-            (transition(was, is), sync_login_item(&item, is), file)
+            let login = sync_login_item(&item, Path::new(APP_EXE), file.licensed, file.enabled);
+            (transition(was, is), login, file)
         };
         // The shipped default: the switch on, no licence yet. Pasting a key writes the agent.
         let fresh = WatchSettingsFile::default();
@@ -2276,7 +2540,7 @@ mod tests {
         let (change, login, file) = push(true, fresh);
         assert_eq!((change, login), (Transition::Start, LoginItemChange::Write));
         assert_eq!(item.writes.get(), 1);
-        assert!(item.registered.get());
+        assert!(item.registered.borrow().is_some());
         // The next launch pushes true again: nothing is written.
         let (change, login, file) = push(true, file);
         assert_eq!((change, login), (Transition::Keep, LoginItemChange::Keep));
@@ -2285,7 +2549,7 @@ mod tests {
         let (change, login, file) = push(false, file);
         assert_eq!((change, login), (Transition::Stop, LoginItemChange::Remove));
         assert_eq!(item.removals.get(), 1);
-        assert!(!item.registered.get());
+        assert!(item.registered.borrow().is_none());
         // A licensed push with the switch off writes nothing.
         let off = WatchSettingsFile {
             enabled: false,

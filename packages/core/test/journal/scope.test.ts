@@ -197,6 +197,31 @@ describe("the verification words", () => {
     ]);
   });
 
+  it("keeps exit codes and signal numbers out of the scope and the model scope", () => {
+    const entries = stampSeed([
+      at(T - 5 * HOUR, { ...applied("TL-MAC-002", "failed", "command_failed"), exit: "nonzero", exitCode: 3 }),
+      at(T - 4 * HOUR, { ...applied("TL-MAC-007", "failed", "command_failed"), exit: "signal", exitSignal: 9 }),
+      at(T - 3 * HOUR, {
+        kind: "batch_applied",
+        items: [{ id: "TL-MAC-004", status: "failed", error: "command_failed", step: 0, exit: "nonzero", exitCode: 1 }],
+        admin: 1,
+        backend: "authorization",
+        durationMs: 1000,
+      }),
+    ]);
+    const scope = buildScope(entries, null, NOW);
+    expect(scope.fixes.map((fix) => [fix.ruleId, fix.outcome])).toEqual([
+      ["TL-MAC-004", "failed"],
+      ["TL-MAC-007", "failed"],
+      ["TL-MAC-002", "failed"],
+    ]);
+    const model = scopeForModel(scope);
+    for (const text of [JSON.stringify(scope), JSON.stringify(model)]) {
+      expect(text).not.toMatch(/exit/i);
+      expect(text).not.toMatch(/signal/i);
+    }
+  });
+
   it("no fix or batch save inside ten minutes is unverified; a landing save does not count", () => {
     const entries = stampSeed([
       at(T - 5 * HOUR, applied("TL-MAC-002")),

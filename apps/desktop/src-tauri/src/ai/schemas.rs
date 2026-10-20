@@ -9,8 +9,9 @@ pub const PRIORITISE: &str = r#"{"type":"object","additionalProperties":false,"r
 
 pub const ASK: &str = r#"{"type":"object","additionalProperties":false,"required":["answer","relatedRuleIds","outsideScope"],"properties":{"answer":{"type":"string"},"relatedRuleIds":{"type":"array","items":{"type":"string","minLength":1,"maxLength":32}},"outsideScope":{"type":"boolean"}}}"#;
 
-/// WATCH_JSON_SCHEMA in packages/core/src/explainer/schemas.ts.
-pub const WATCH: &str = r#"{"type":"object","additionalProperties":false,"required":["rating","ratingReason","basedOn","probes","actions"],"properties":{"rating":{"type":"string","enum":["calm","keep_an_eye","act_now"]},"ratingReason":{"type":"string","maxLength":120},"basedOn":{"type":"array","maxItems":6,"items":{"type":"string","minLength":1,"maxLength":48}},"probes":{"type":"array","maxItems":3,"items":{"type":"object","additionalProperties":false,"required":["probeId","reason"],"properties":{"probeId":{"type":"string","minLength":1,"maxLength":48},"reason":{"type":"string","maxLength":300}}}},"actions":{"type":"array","maxItems":3,"items":{"type":"object","additionalProperties":false,"required":["actionId","sentence"],"properties":{"actionId":{"type":"string","minLength":1,"maxLength":48},"sentence":{"type":"string","maxLength":300}}}}}}"#;
+/// WATCH_JSON_SCHEMA in packages/core/src/explainer/schemas.ts: every id list is a closed enum
+/// (SIGNAL_IDS for basedOn, the model-choosable probes, ACTION_IDS), so a rule id cannot pass.
+pub const WATCH: &str = r#"{"type":"object","additionalProperties":false,"required":["rating","ratingReason","basedOn","probes","actions"],"properties":{"rating":{"type":"string","enum":["calm","keep_an_eye","act_now"]},"ratingReason":{"type":"string","maxLength":120},"basedOn":{"type":"array","maxItems":6,"items":{"type":"string","enum":["sig.persistence_set","sig.persistence_new","sig.persistence_unsigned","sig.persistence_in_temp_or_hidden","sig.helper_tools_count","sig.login_items_count","sig.listener_set","sig.listener_new_ports","sig.established_count","sig.remote_access_on","sig.guest_share","sig.share_count","sig.firewall","sig.gatekeeper","sig.sip","sig.boot_args_set","sig.xprotect_present","sig.xprotect_version","sig.xprotect_remediator_version","sig.xprotect_scans_enabled","sig.admin_count","sig.user_count","sig.hidden_user_count","sig.autologin","sig.profiles_count","sig.mdm_enrolled","sig.managed_prefs_count","sig.sysext_count","sig.kext_count","sig.dns_manual","sig.proxy_on","sig.pac_url_set","sig.resolvers","sig.hosts_changed","sig.authorized_keys_changed","sig.sshd_config_changed","sig.backup_auto","sig.backup_destinations","sig.backup_age_days","sig.cron_lines","sig.at_jobs","sig.legacy_startup_count","sig.lockdown_mode","sig.sudoers_d_count","sig.pam_sudo_changed","sig.remote_logins","sig.load_avg","sig.disk_free_pct","sig.on_battery","sig.pending_updates","sig.broad_extension_count","sig.shell_startup_changed","sig.system_shell_files_count","sig.paths_d_changed","sig.path_dir_writable_count","sig.app_set","sig.app_new_unquarantined","sig.app_new_unsigned","sig.library_apps_count","sig.airdrop_everyone","sig.internet_sharing_on","sig.launch_label_masquerade","sig.launch_label_masquerade_unsigned","sig.login_hook_set","sig.dyld_insert_set","sig.authenticated_root","sig.pam_auth_changed"]}},"probes":{"type":"array","maxItems":3,"items":{"type":"object","additionalProperties":false,"required":["probeId","reason"],"properties":{"probeId":{"type":"string","enum":["probe.platform_integrity","probe.firewall","probe.malware_protection","probe.remote_access","probe.file_sharing","probe.listeners","probe.accounts","probe.persistence","probe.network_config","probe.hosts","probe.profiles","probe.system_extensions","probe.backup","probe.lockdown_mode","probe.sudo_config","probe.host_metrics","probe.updates","probe.scheduled_jobs","probe.logins","probe.shell_startup","probe.apps","probe.library_apps","probe.exposure","probe.hooks"]},"reason":{"type":"string","maxLength":300}}}},"actions":{"type":"array","maxItems":3,"items":{"type":"object","additionalProperties":false,"required":["actionId","sentence"],"properties":{"actionId":{"type":"string","enum":["act.disconnect_network","act.block_incoming","act.do_not_power_off","act.note_what_you_saw","act.do_not_wait","act.stop_background_program","act.review_background_programs","act.turn_off_remote_access","act.stop_guest_sharing","act.turn_on_firewall","act.turn_on_builtin_protection","act.report","act.change_passwords","act.review_apple_account_devices","act.turn_on_2fa","act.scan_or_reinstall","act.check_backup_before_restore","act.update_now","act.do_not_pay","act.lockdown_mode","act.reconnect_and_watch","act.lessons_learned","act.run_full_checkup","act.get_help","act.limit_airdrop","act.stop_internet_sharing"]},"sentence":{"type":"string","maxLength":300}}}}}}"#;
 
 /// CHAT_JSON_SCHEMA in packages/core/src/explainer/schemas.ts: the seventeen intent kinds, a nullable ruleId,
 /// a nullable signalId, a nullable `when` (tomorrow or sunday) and the fix_recipe's nullable `ruleIds` (16 at most).
@@ -50,6 +51,35 @@ mod tests {
             assert_eq!(schema["additionalProperties"], false);
             assert!(schema["required"].as_array().is_some_and(|r| !r.is_empty()));
         }
+    }
+
+    #[test]
+    fn the_watch_schema_closes_every_id_list_to_the_ids_the_validator_accepts() {
+        use crate::watch::{ActionId, ProbeId, SignalId};
+        let schema: serde_json::Value = serde_json::from_str(WATCH).unwrap();
+        let words = |value: &serde_json::Value| -> Vec<String> {
+            value
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|w| w.as_str().unwrap().to_owned())
+                .collect()
+        };
+        let props = &schema["properties"];
+        let based_on = words(&props["basedOn"]["items"]["enum"]);
+        let signals: Vec<String> = SignalId::ALL.iter().map(|s| s.as_str().into()).collect();
+        assert_eq!(based_on, signals);
+        assert!(!based_on.iter().any(|w| w.starts_with("TL-")), "no rule id");
+        let probes = words(&props["probes"]["items"]["properties"]["probeId"]["enum"]);
+        let model: Vec<String> = crate::watch::context::model_probes()
+            .iter()
+            .map(|p| p.as_str().into())
+            .collect();
+        assert_eq!(probes, model);
+        assert!(!probes.contains(&ProbeId::SshKeys.as_str().to_owned()));
+        let actions = words(&props["actions"]["items"]["properties"]["actionId"]["enum"]);
+        let all: Vec<String> = ActionId::ALL.iter().map(|a| a.as_str().into()).collect();
+        assert_eq!(actions, all);
     }
 
     #[test]

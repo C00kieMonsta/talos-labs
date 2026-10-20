@@ -507,6 +507,26 @@ describe("DemoWatch recorded calls", () => {
     }
   });
 
+  it("a Check now while one runs starts nothing new, as Rust coalesces", async () => {
+    vi.useFakeTimers();
+    try {
+      const port = new DemoWatch(flags({ watch: "calm", watchCheckDelay: 250 }), 0, () => NOW);
+      const before = (await port.status()).cycleIndex;
+      const seen: boolean[] = [];
+      port.onState((s) => seen.push(s.checking));
+      const first = port.checkNow();
+      await vi.advanceTimersByTimeAsync(100);
+      await Promise.all([port.checkNow(), port.checkNow(), port.checkNow()]);
+      await vi.advanceTimersByTimeAsync(150);
+      await first;
+      expect(seen).toEqual([true, false]);
+      expect((await port.status()).cycleIndex).toBe(before + 1);
+      expect(kinds().filter((k) => k === "watch_check_now")).toHaveLength(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("openMain reaches onOpen listeners with the question and records the screen only", async () => {
     const port = make();
     const opened: unknown[] = [];

@@ -114,13 +114,18 @@ function Line({ state, now }: { readonly state: WatchState; readonly now: Date }
 interface Primary {
   readonly label: string;
   readonly press: () => void;
+  /** True while a check runs: the button is aria-disabled and a press does nothing. */
+  readonly busy: boolean;
 }
 
-/** The one button: "Check now" on calm, paused and the first run; "Show me" on look and "See what to do" on act, both landing on the chat's watch card. */
+/** The one button: "Check now" on calm, paused and the first run, "Checking…" while a check runs; "Show me" on look and "See what to do" on act, both landing on the chat's watch card. */
 function primaryFor(state: WatchState, port: WatchWindowPort): Primary {
-  if (state.firstRun || state.pausedUntil !== null || state.rating === "calm") return { label: WATCH.checkNow, press: () => void port.checkNow() };
-  if (state.items.length === 0) return { label: WATCH.showMe, press: () => void port.openMain(lookEmptyTarget(state)) };
-  return { label: state.rating === "act_now" ? WATCH.seeWhatToDo : WATCH.showMe, press: () => void port.openMain("watch") };
+  if (state.firstRun || state.pausedUntil !== null || state.rating === "calm") {
+    if (state.checking) return { label: WATCH_WINDOW.checkingButton, press: () => undefined, busy: true };
+    return { label: WATCH.checkNow, press: () => void port.checkNow(), busy: false };
+  }
+  if (state.items.length === 0) return { label: WATCH.showMe, press: () => void port.openMain(lookEmptyTarget(state)), busy: false };
+  return { label: state.rating === "act_now" ? WATCH.seeWhatToDo : WATCH.showMe, press: () => void port.openMain("watch"), busy: false };
 }
 
 /** The 320 px menu bar window, four rows (docs/DESIGN-SIMPLE.md section 6): the state word, one line, one button, "Open Talos Labs". */
@@ -187,7 +192,15 @@ export function WatchWindow({ port, now = () => new Date() }: { readonly port: W
       {state !== null && !firstRun && <StatusLine state={state} />}
       {state !== null && !firstRun && <Line state={state} now={clock} />}
       {primary !== null && (
-        <button type="button" className="button button-primary watch-primary" onClick={primary.press}>
+        <button
+          type="button"
+          className="button button-primary watch-primary"
+          onClick={() => {
+            if (!primary.busy) primary.press();
+          }}
+          aria-disabled={primary.busy}
+          aria-busy={primary.busy}
+        >
           {primary.label}
         </button>
       )}

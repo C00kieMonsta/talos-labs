@@ -401,9 +401,13 @@ export class DemoWatch implements WatchPort {
     return this.state;
   }
 
-  /** Lifts a pause as Rust's request_check_now does: the press is the person's later word. */
+  /** Lifts a pause as Rust's request_check_now does: the press is the person's later word. A press while a check runs starts nothing new. */
   async checkNow(): Promise<void> {
     recordDemoCall({ kind: "watch_check_now" });
+    if (this.state.checking) {
+      if (this.state.pausedUntil !== null) this.set({ pausedUntil: null });
+      return;
+    }
     this.set({ checking: true, pausedUntil: null });
     await wait(this.flags.watchCheckDelay ?? this.delayMs);
     this.set({ checking: false, lastCheckAt: this.now(), cycleIndex: this.state.cycleIndex + 1, firstRun: false });

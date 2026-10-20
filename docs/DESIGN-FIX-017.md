@@ -304,7 +304,7 @@ None carries a word from `GUIDED_BANNED_WORDS` ("policy" is one) or from the nev
   - `doneLabel("TL-MAC-017")` reads "Done. New passwords need {n} or more characters.", with n from the plan.
   - The undo's done line is "Done. The minimum is gone."
   - The numbers and kept lines are as in section 3.1.
-  - `fixErrorCopy` gains the rule id. For 017 with `precondition_changed` at preview it says "Someone already set this Mac's password rules in a way Talos Labs leaves alone." with `["close"]`. At apply, the existing "This setting changed since the check-up..." is right.
+  - `fixErrorCopy` gains the rule id. For 017 with `precondition_changed` at preview it says "Someone already set this Mac's password requirements in a way Talos Labs leaves alone." with `["close"]`. At apply, the existing "This setting changed since the check-up..." is right.
 - `adapters/demo-fix.ts`: a scripted plan with a `policy` block built from the stock fixture. The harness records no policy text.
 
 ## 7. Tests

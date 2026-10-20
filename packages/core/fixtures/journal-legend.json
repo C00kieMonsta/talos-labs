@@ -8,7 +8,7 @@
     "section_rechecked": "One area was read again; polls counts the rechecks of that area within a minute that this one line stands for.",
     "fix_previewed": "A fix was shown before running; result says whether a plan could be built.",
     "batch_previewed": "A batch of fixes was shown before running, with the ids left out and why.",
-    "fix_applied": "A fix ran; outcome, error, step and exit say how it ended, never what it printed.",
+    "fix_applied": "A fix ran; outcome, error, step, exit and the exit code or signal number say how it ended, never what it printed.",
     "batch_applied": "A batch of fixes ran, with one status per item.",
     "watch_cycle": "The menu bar watch ran one sweep; probes lists every probe by what it saw.",
     "watch_investigation": "The watch looked into one signal, with the probes the AI and the app chose to read again.",

@@ -4,6 +4,7 @@
  */
 
 import { INTENT_KINDS, REMIND_WHENS } from "../chat/intents";
+import { ACTION_IDS, MODEL_PROBE_IDS, SIGNAL_IDS } from "../ports/watch-port";
 
 const RULE_ID = { type: "string", minLength: 1, maxLength: 32 } as const;
 
@@ -54,9 +55,10 @@ export const ANSWER_JSON_SCHEMA: Record<string, unknown> = {
   },
 };
 
-const WATCH_ID = { type: "string", minLength: 1, maxLength: 48 } as const;
-
-/** The watch verdict. Rust ai::schemas::WATCH is the one-line equivalent. */
+/**
+ * The watch verdict. Rust ai::schemas::WATCH is the one-line equivalent. Every id list is a closed
+ * enum, so a rule id or an invented name cannot be decoded into basedOn, probes or actions.
+ */
 export const WATCH_JSON_SCHEMA: Record<string, unknown> = {
   type: "object",
   additionalProperties: false,
@@ -64,7 +66,7 @@ export const WATCH_JSON_SCHEMA: Record<string, unknown> = {
   properties: {
     rating: { type: "string", enum: ["calm", "keep_an_eye", "act_now"] },
     ratingReason: { type: "string", maxLength: 120 },
-    basedOn: { type: "array", maxItems: 6, items: WATCH_ID },
+    basedOn: { type: "array", maxItems: 6, items: { type: "string", enum: [...SIGNAL_IDS] } },
     probes: {
       type: "array",
       maxItems: 3,
@@ -72,7 +74,7 @@ export const WATCH_JSON_SCHEMA: Record<string, unknown> = {
         type: "object",
         additionalProperties: false,
         required: ["probeId", "reason"],
-        properties: { probeId: WATCH_ID, reason: { type: "string", maxLength: 300 } },
+        properties: { probeId: { type: "string", enum: [...MODEL_PROBE_IDS] }, reason: { type: "string", maxLength: 300 } },
       },
     },
     actions: {
@@ -82,7 +84,7 @@ export const WATCH_JSON_SCHEMA: Record<string, unknown> = {
         type: "object",
         additionalProperties: false,
         required: ["actionId", "sentence"],
-        properties: { actionId: WATCH_ID, sentence: { type: "string", maxLength: 300 } },
+        properties: { actionId: { type: "string", enum: [...ACTION_IDS] }, sentence: { type: "string", maxLength: 300 } },
       },
     },
   },

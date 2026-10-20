@@ -248,7 +248,7 @@ html:has(.watch) #root {
   transition: transform var(--motion-fast) var(--ease-standard);
 }
 
-.watch-primary:active:not(:disabled) {
+.watch-primary:active:not(:disabled):not([aria-disabled="true"]) {
   transform: scale(var(--press-scale));
 }
 

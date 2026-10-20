@@ -134,6 +134,92 @@ pub fn kind_of(signal: SignalId) -> Option<FishyKind> {
     }
 }
 
+/// What a change in a signal means: a change on the Mac, or only the host's current condition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignalClass {
+    /// Security settings, persistence, listeners, sharing, accounts, apps and the like.
+    Change,
+    /// Load, power, free disk and open connections: they move with use, not with a setting.
+    HostCondition,
+}
+
+/// The one classification of every signal. A host condition never counts as a change, never
+/// opens the model gate and never enters `recent`; the model still reads it in the context.
+pub fn class_of(signal: SignalId) -> SignalClass {
+    use SignalId::*;
+    match signal {
+        LoadAvg | OnBattery | DiskFreePct | EstablishedCount => SignalClass::HostCondition,
+        PersistenceSet
+        | PersistenceNew
+        | PersistenceUnsigned
+        | PersistenceInTempOrHidden
+        | HelperToolsCount
+        | LoginItemsCount
+        | ListenerSet
+        | ListenerNewPorts
+        | RemoteAccessOn
+        | GuestShare
+        | ShareCount
+        | Firewall
+        | Gatekeeper
+        | Sip
+        | BootArgsSet
+        | XprotectPresent
+        | XprotectVersion
+        | XprotectRemediatorVersion
+        | XprotectScansEnabled
+        | AdminCount
+        | UserCount
+        | HiddenUserCount
+        | Autologin
+        | ProfilesCount
+        | MdmEnrolled
+        | ManagedPrefsCount
+        | SysextCount
+        | KextCount
+        | DnsManual
+        | ProxyOn
+        | PacUrlSet
+        | Resolvers
+        | HostsChanged
+        | AuthorizedKeysChanged
+        | SshdConfigChanged
+        | BackupAuto
+        | BackupDestinations
+        | BackupAgeDays
+        | CronLines
+        | AtJobs
+        | LegacyStartupCount
+        | LockdownMode
+        | SudoersDCount
+        | PamSudoChanged
+        | RemoteLogins
+        | PendingUpdates
+        | BroadExtensionCount
+        | ShellStartupChanged
+        | SystemShellFilesCount
+        | PathsDChanged
+        | PathDirWritableCount
+        | AppSet
+        | AppNewUnquarantined
+        | AppNewUnsigned
+        | LibraryAppsCount
+        | AirdropEveryone
+        | InternetSharingOn
+        | LaunchLabelMasquerade
+        | LaunchLabelMasqueradeUnsigned
+        | LoginHookSet
+        | DyldInsertSet
+        | AuthenticatedRoot
+        | PamAuthChanged => SignalClass::Change,
+    }
+}
+
+/// True for a signal whose change is only the host's condition.
+pub fn is_host_condition(signal: SignalId) -> bool {
+    class_of(signal) == SignalClass::HostCondition
+}
+
 pub fn points(severity: Severity) -> u32 {
     match severity {
         Severity::Critical => 10,
@@ -604,6 +690,38 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.canonicalize().unwrap()
+    }
+
+    #[test]
+    fn only_load_power_free_disk_and_open_connections_are_host_conditions() {
+        let host: Vec<SignalId> = SignalId::ALL
+            .iter()
+            .copied()
+            .filter(|s| is_host_condition(*s))
+            .collect();
+        assert_eq!(
+            host,
+            vec![
+                SignalId::EstablishedCount,
+                SignalId::LoadAvg,
+                SignalId::DiskFreePct,
+                SignalId::OnBattery,
+            ]
+        );
+        for id in host {
+            assert_eq!(kind_of(id), None, "{id:?} is never a headline");
+        }
+        for id in [
+            SignalId::Firewall,
+            SignalId::PersistenceNew,
+            SignalId::ListenerNewPorts,
+            SignalId::GuestShare,
+            SignalId::Resolvers,
+            SignalId::BackupAgeDays,
+            SignalId::PendingUpdates,
+        ] {
+            assert_eq!(class_of(id), SignalClass::Change, "{id:?}");
+        }
     }
 
     #[test]

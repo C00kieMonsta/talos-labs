@@ -6,12 +6,12 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use super::admin::{AdminBackend, AdminItem, AdminItemResult, AdminJob};
+use super::admin_authorization::Exit;
 use super::catalog::{FIX_CATALOG, batchable, spec_for};
 use super::plan::{PLAN_TTL, Plan, PlanLine, Running};
 use super::privileged::{self, ADMIN_TIMEOUT, STEP_TIMEOUT};
 use super::run::{self, FixPhase, FixStatus};
-use super::{FixChoice, FixError, admin};
-use crate::journal::ExitWord;
+use super::{FixChoice, FixError, admin, exit_word};
 use crate::state::SectionKey;
 
 pub struct BatchPlan {
@@ -70,9 +70,9 @@ pub struct BatchItemOutcome {
     pub error: Option<FixError>,
     /// Failed only: 0-based step within the item, when the launch itself failed.
     pub step: Option<usize>,
-    /// Failed admin items only: the reaped exit as a word. The webview ignores it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub exit: Option<ExitWord>,
+    /// Failed admin items only: the reaped exit, sent as its word. The webview ignores it.
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "exit_word")]
+    pub exit: Option<Exit>,
 }
 
 impl BatchItemOutcome {
@@ -86,7 +86,7 @@ impl BatchItemOutcome {
         }
     }
 
-    fn failed(rule: &str, error: FixError, step: Option<usize>, exit: Option<ExitWord>) -> Self {
+    fn failed(rule: &str, error: FixError, step: Option<usize>, exit: Option<Exit>) -> Self {
         BatchItemOutcome {
             rule_id: rule.to_owned(),
             status: ItemStatus::Failed,
@@ -318,12 +318,9 @@ pub fn apply_batch_with(
         for (k, (i, p)) in admin.iter().enumerate() {
             let outcome = match report.items.get(k).copied() {
                 Some(AdminItemResult::Done) => BatchItemOutcome::done(p.spec.rule),
-                Some(AdminItemResult::Failed(step, exit)) => BatchItemOutcome::failed(
-                    p.spec.rule,
-                    FixError::CommandFailed,
-                    step,
-                    Some(exit.into()),
-                ),
+                Some(AdminItemResult::Failed(step, exit)) => {
+                    BatchItemOutcome::failed(p.spec.rule, FixError::CommandFailed, step, Some(exit))
+                }
                 Some(AdminItemResult::NotRun) | None => BatchItemOutcome::not_run(p.spec.rule),
             };
             set(&mut slots, *i, outcome);

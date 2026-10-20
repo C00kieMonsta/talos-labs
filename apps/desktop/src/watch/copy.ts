@@ -17,9 +17,12 @@ export const WATCH_WINDOW = {
   closerWatch: "Checking every 15 minutes until {time}",
   lookEmptyNew: "Your last check-up found {n} new thing.",
   lookEmptyNewMany: "Your last check-up found {n} new things.",
-  lookEmptyChange: "{n} change in the last day.",
-  lookEmptyChanges: "{n} changes in the last day.",
+  /** Rust's one count of today's real changes, the daily line's number too. */
+  lookEmptyChange: "{n} change so far today.",
+  lookEmptyChanges: "{n} changes so far today.",
   paused: "Paused until {time}",
+  /** The one button while a check runs; Rust starts nothing new on a press meanwhile. */
+  checkingButton: "Checking…",
   /** Rust's notify::LOOK_BODY, the one quiet banner; pinned to the core fixture Rust reads. */
   lookNotification: "Something to look at on your Mac. Open me when you have a minute.",
 } as const;

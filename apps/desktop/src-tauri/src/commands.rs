@@ -24,7 +24,7 @@ use crate::fix::run::{self as fix_run, FixStatus, STATUS_EVENT};
 use crate::fix::{FixChoice, FixError, FixOutcome};
 use crate::journal::{
     self, ApplyOutcome, AutomationWord, BatchApplied, BatchItem, BatchPreviewed, CheckupFinished,
-    CheckupStarted, Excluded, ExportMade, ExportOutcome, ExportWhat, FixApplied, FixId,
+    CheckupStarted, Excluded, ExitWord, ExportMade, ExportOutcome, ExportWhat, FixApplied, FixId,
     FixPreviewed, FixResult, FixTable, FullDiskWord, ItemStatus, JournalEvent, OkWord, OpenHow,
     PermissionAsk, PermissionAsked, PermissionChecked, RuleId, SectionRechecked, SectionRow,
 };
@@ -316,7 +316,9 @@ pub(crate) fn applied_event(
         outcome: word,
         error,
         step: step_index(step),
-        exit,
+        exit: exit.map(ExitWord::from),
+        exit_code: exit.and_then(journal::exit_code),
+        exit_signal: exit.and_then(journal::exit_signal),
         duration_ms,
     }))
 }
@@ -339,11 +341,13 @@ fn batch_item(item: &BatchItemOutcome) -> Option<BatchItem> {
         },
         error: item.error,
         step: step_index(item.step),
-        exit: item.exit,
+        exit: item.exit.map(ExitWord::from),
+        exit_code: item.exit.and_then(journal::exit_code),
+        exit_signal: item.exit.and_then(journal::exit_signal),
     })
 }
 
-/// The `batch_applied` line: every item's status, error, step and exit word; on a pre-run
+/// The `batch_applied` line: every item's status, error, step and exit; on a pre-run
 /// error every item is `not_run` under that error.
 pub(crate) fn batch_applied_event(
     rows: &[(&str, bool)],
@@ -365,6 +369,8 @@ pub(crate) fn batch_applied_event(
                         error: None,
                         step: None,
                         exit: None,
+                        exit_code: None,
+                        exit_signal: None,
                     })
                 })
                 .collect(),
@@ -2006,8 +2012,8 @@ mod tests {
 
     #[test]
     fn fix_lines_carry_the_id_table_backend_step_and_exit_words() {
+        use crate::fix::admin_authorization::Exit;
         use crate::fix::plan::{Bound, Plan};
-        use crate::journal::ExitWord;
         let dir = scratch("fix-lines");
         let fix_spec = spec_for("TL-MAC-002").unwrap();
         let watch_spec = watch_spec_for("watch.block_incoming").unwrap();
@@ -2049,7 +2055,7 @@ mod tests {
                 &Ok(FixOutcome::failed_with_exit(
                     FixError::CommandFailed,
                     Some(0),
-                    ExitWord::Nonzero,
+                    Exit::Code(3),
                 )),
                 3200,
             )
@@ -2120,6 +2126,8 @@ mod tests {
                 error: Some(FixError::CommandFailed),
                 step: Some(0),
                 exit: Some(ExitWord::Nonzero),
+                exit_code: Some(3),
+                exit_signal: None,
                 duration_ms: 3200,
             })
         );
@@ -2132,6 +2140,8 @@ mod tests {
                 error: Some(FixError::PreconditionChanged),
                 step: None,
                 exit: None,
+                exit_code: None,
+                exit_signal: None,
                 ..
             })
         ));
@@ -2147,5 +2157,48 @@ mod tests {
             })
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fix_applied_keeps_the_exit_code_or_the_signal_number() {
+        use crate::fix::admin_authorization::Exit;
+        let spec = spec_for("TL-MAC-002").unwrap();
+        let line = |exit: Exit| {
+            let outcome = Ok(FixOutcome::failed_with_exit(
+                FixError::CommandFailed,
+                None,
+                exit,
+            ));
+            match applied_event(spec, Table::Fix, &outcome, 1) {
+                Some(JournalEvent::FixApplied(line)) => {
+                    (line.exit, line.exit_code, line.exit_signal)
+                }
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(line(Exit::Code(0)), (Some(ExitWord::Zero), Some(0), None));
+        assert_eq!(
+            line(Exit::Code(255)),
+            (Some(ExitWord::Nonzero), Some(255), None)
+        );
+        assert_eq!(
+            line(Exit::Signal(9)),
+            (Some(ExitWord::Signal), None, Some(9))
+        );
+        assert_eq!(line(Exit::Pending), (Some(ExitWord::Pending), None, None));
+        assert_eq!(line(Exit::Unknown), (Some(ExitWord::Unknown), None, None));
+        // `waitpid` never gives these; the word stays and the number is left out.
+        assert_eq!(line(Exit::Code(-1)), (Some(ExitWord::Nonzero), None, None));
+        assert_eq!(line(Exit::Code(256)), (Some(ExitWord::Nonzero), None, None));
+        let ok = applied_event(spec, Table::Fix, &Ok(FixOutcome::ok()), 1);
+        assert!(matches!(
+            ok,
+            Some(JournalEvent::FixApplied(FixApplied {
+                exit: None,
+                exit_code: None,
+                exit_signal: None,
+                ..
+            }))
+        ));
     }
 }

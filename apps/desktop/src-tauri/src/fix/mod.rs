@@ -33,9 +33,15 @@ mod tests_privileged;
 #[cfg(test)]
 mod tests_pty;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 
+use crate::fix::admin_authorization::Exit;
 use crate::journal::ExitWord;
+
+/// The wire keeps only the exit's word; the journal also keeps the code or signal number.
+pub(crate) fn exit_word<S: Serializer>(exit: &Option<Exit>, s: S) -> Result<S::Ok, S::Error> {
+    exit.map(ExitWord::from).serialize(s)
+}
 
 /// Every error the fix surface can report. Serialised as the snake_case string the frontend matches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,8 +120,8 @@ impl FixChoice {
 }
 
 /// Result of a run. Pre-run errors never reach this shape; they reject the invoke instead.
-/// `exit` is the admin engine's reaped exit as a word, on a failed admin step only; the webview
-/// ignores it and the journal keeps it.
+/// `exit` is the admin engine's reaped exit, on a failed admin step only; the webview gets its
+/// word and ignores it, and the journal keeps the word with the code or signal number.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
 pub enum FixOutcome {
@@ -126,8 +132,8 @@ pub enum FixOutcome {
         ok: bool,
         error: FixError,
         step: Option<usize>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        exit: Option<ExitWord>,
+        #[serde(skip_serializing_if = "Option::is_none", serialize_with = "exit_word")]
+        exit: Option<Exit>,
     },
 }
 
@@ -145,7 +151,7 @@ impl FixOutcome {
         }
     }
 
-    pub fn failed_with_exit(error: FixError, step: Option<usize>, exit: ExitWord) -> Self {
+    pub fn failed_with_exit(error: FixError, step: Option<usize>, exit: Exit) -> Self {
         FixOutcome::Failed {
             ok: false,
             error,
@@ -154,8 +160,8 @@ impl FixOutcome {
         }
     }
 
-    /// The error, the step and the exit word of a failed run; `None` for an ok one.
-    pub fn failure(&self) -> Option<(FixError, Option<usize>, Option<ExitWord>)> {
+    /// The error, the step and the exit of a failed run; `None` for an ok one.
+    pub fn failure(&self) -> Option<(FixError, Option<usize>, Option<Exit>)> {
         match self {
             FixOutcome::Ok { .. } => None,
             FixOutcome::Failed {

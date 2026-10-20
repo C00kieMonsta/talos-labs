@@ -238,7 +238,7 @@ const SECTION_CHECKS: Readonly<Record<(typeof SECTION_KEYS)[number], Check>> = {
       airdrop: oneOf(AIRDROP_MODES, "AirdropMode"),
     }),
   ),
-  fileSharing: section(shape({ enabled: bool, shares: list(shape({ path: str, guestAccess: bool })) })),
+  fileSharing: section(shape({ enabled: nullable(bool), shares: list(shape({ path: str, guestAccess: bool })) })),
   persistence: section(
     shape({
       items: list(

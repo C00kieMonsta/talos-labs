@@ -45,7 +45,7 @@ Sections and their macOS sources:
 | `passwordPolicy` | `minLength`, `maxFailedAttempts` | `pwpolicy getaccountpolicies` (one text line, then an XML plist) |
 | `listeners` | `entries[]` with `protocol`, `port`, `bind`, `processName`, `pid`; `processNamesComplete` | `netstat -anv -p tcp` |
 | `remoteAccess` | `ssh`, `screenSharing`, `remoteManagement` as `ServiceState { serviceLoaded, listeningPort }` | `launchctl print-disabled system` for `com.openssh.sshd` and `com.apple.screensharing`, the `RemoteManagement.launchd` file, ports 22, 5900 and 3283 from the listeners table |
-| `fileSharing` | `enabled`, `shares[] { path, guestAccess }` | `sharing -l` for share points (`path:` and `guest access:` only); `enabled` from a non-loopback 445 listener in the listeners table |
+| `fileSharing` | `enabled` (boolean or null), `shares[] { path, guestAccess }` | `sharing -l` for share points (`path:` and `guest access:` only); `enabled` from a non-loopback 445 listener in the listeners table, null when that table is unavailable, and the shares are still read |
 | `persistence` | `items[]` with `scope`, `plistPath`, `label`, `program`, `programExists`, `runAtLoad` | plists with a `Program` or `ProgramArguments` in `~/Library/LaunchAgents`, `/Library/LaunchAgents`, `/Library/LaunchDaemons`; empty or label-only files are skipped |
 | `loginItems` | `count`, `names[]` | `osascript` to System Events |
 | `backup` | `method`, `configured`, `destinationCount`, `destinationReachable`, `lastBackupAt` | `tmutil destinationinfo`, `tmutil latestbackup`; when that cannot mount the disk, `defaults read /Library/Preferences/com.apple.TimeMachine Destinations` (the newest `SnapshotDates` entry only) |

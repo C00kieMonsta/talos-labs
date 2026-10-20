@@ -867,6 +867,8 @@ export const DAILY = {
     calm: "No change today.",
     streak: "Day {n} of nothing changed.",
     actHandled: "An act now, handled.",
+    changedOne: "The watch saw 1 change today.",
+    changed: "The watch saw {n} changes today.",
     checked: "The watch didn't run.",
     first: "First check-up.",
     lookOne: "The watch flagged one thing.",

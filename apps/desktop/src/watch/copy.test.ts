@@ -46,8 +46,8 @@ function filledStrings(): Record<string, string> {
 const SCORED: readonly { readonly key: keyof typeof WATCH_WINDOW; readonly score: number }[] = [
   { key: "lookEmptyNew", score: 1.17 },
   { key: "lookEmptyNewMany", score: 1.17 },
-  { key: "lookEmptyChange", score: 1.0 },
-  { key: "lookEmptyChanges", score: 1.2 },
+  { key: "lookEmptyChange", score: 1.25 },
+  { key: "lookEmptyChanges", score: 1.5 },
   { key: "lookNotification", score: 1.29 },
 ];
 

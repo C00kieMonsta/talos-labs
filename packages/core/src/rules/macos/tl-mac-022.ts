@@ -1,6 +1,13 @@
 import type { Evidence } from "../../domain/finding";
 import type { Rule } from "../../domain/rule";
-import { ev, fail, MACOS_ONLY, pass, section } from "../helpers";
+import type { SystemState, UnavailableReason } from "../../domain/system-state";
+import { ev, fail, MACOS_ONLY, pass, section, unknown } from "../helpers";
+
+/** enabled is null only when the listeners read failed, so that section's reason explains it. */
+function listenerReason(state: SystemState): UnavailableReason | "indeterminate" {
+  const listeners = state.sections.listeners;
+  return listeners.status === "unavailable" ? listeners.reason : "indeterminate";
+}
 
 export const TL_MAC_022: Rule = {
   id: "TL-MAC-022",
@@ -49,15 +56,24 @@ export const TL_MAC_022: Rule = {
   evaluate(state) {
     const data = section(state, "fileSharing");
     const guestShares = data.shares.filter((share) => share.guestAccess);
-    const evidence: Evidence[] = [
-      ev.bool("enabled", "File Sharing on", data.enabled),
+    const evidence: Evidence[] = [];
+    if (data.enabled !== null) {
+      evidence.push(ev.bool("enabled", "File Sharing on", data.enabled));
+    }
+    evidence.push(
       ev.number("shareCount", "Shared folders", data.shares.length, "count"),
       ev.number("guestShareCount", "Folders open to Everyone", guestShares.length, "count"),
-    ];
+    );
     for (const share of guestShares) {
       evidence.push(ev.path("sharePath", "Folder open to Everyone", share.path));
     }
-    const ok = !data.enabled || guestShares.length === 0;
-    return ok ? pass(evidence) : fail(evidence);
+    if (guestShares.length === 0) {
+      return pass(evidence);
+    }
+    // A folder open to Everyone fails only while File Sharing is on.
+    if (data.enabled === null) {
+      return unknown(listenerReason(state), evidence);
+    }
+    return data.enabled ? fail(evidence) : pass(evidence);
   },
 };

@@ -640,18 +640,14 @@ fn the_single_path_maps_the_one_item_result() {
                 items: vec![AdminItemResult::Failed(None, Exit::Unknown)],
                 error: None,
             },
-            super::FixOutcome::failed_with_exit(FixError::CommandFailed, None, ExitWord::Unknown),
+            super::FixOutcome::failed_with_exit(FixError::CommandFailed, None, Exit::Unknown),
         ),
         (
             AdminReport {
                 items: vec![AdminItemResult::Failed(Some(0), Exit::Code(2))],
                 error: None,
             },
-            super::FixOutcome::failed_with_exit(
-                FixError::CommandFailed,
-                Some(0),
-                ExitWord::Nonzero,
-            ),
+            super::FixOutcome::failed_with_exit(FixError::CommandFailed, Some(0), Exit::Code(2)),
         ),
         (
             AdminReport::nothing_ran(1, FixError::Cancelled),
@@ -748,7 +744,7 @@ fn a_fake_backend_batch_writes_the_item_statuses_errors_steps_and_exit_words() {
     let outcome = with_precondition(true, || {
         apply_batch_with(&plan, &running, &|_| {}, &fake).unwrap()
     });
-    assert_eq!(outcome.items[1].exit, Some(ExitWord::Nonzero));
+    assert_eq!(outcome.items[1].exit, Some(Exit::Code(1)));
     assert_eq!(
         serde_json::to_value(&outcome.items[1]).unwrap()["exit"],
         serde_json::json!("nonzero"),
@@ -793,6 +789,8 @@ fn a_fake_backend_batch_writes_the_item_statuses_errors_steps_and_exit_words() {
                     error: None,
                     step: None,
                     exit: None,
+                    exit_code: None,
+                    exit_signal: None,
                 },
                 BatchItem {
                     id: rule("TL-MAC-019"),
@@ -800,6 +798,8 @@ fn a_fake_backend_batch_writes_the_item_statuses_errors_steps_and_exit_words() {
                     error: Some(FixError::CommandFailed),
                     step: Some(1),
                     exit: Some(ExitWord::Nonzero),
+                    exit_code: Some(1),
+                    exit_signal: None,
                 },
                 BatchItem {
                     id: rule("TL-MAC-020"),
@@ -807,6 +807,8 @@ fn a_fake_backend_batch_writes_the_item_statuses_errors_steps_and_exit_words() {
                     error: None,
                     step: None,
                     exit: None,
+                    exit_code: None,
+                    exit_signal: None,
                 },
             ],
             error: None,

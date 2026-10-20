@@ -98,6 +98,9 @@ export interface DailyCopy {
     readonly calm: string;
     readonly streak: string;
     readonly actHandled: string;
+    /** A calm day whose watch saw a real change: the count the menu bar window shows too. */
+    readonly changedOne: string;
+    readonly changed: string;
     readonly checked: string;
     readonly first: string;
     /** A look day with no live item. */

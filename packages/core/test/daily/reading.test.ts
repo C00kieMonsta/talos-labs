@@ -20,6 +20,8 @@ const COPY: DailyCopy = {
     calm: "No change today.",
     streak: "Day {n} of nothing changed.",
     actHandled: "An act now, handled.",
+    changedOne: "The watch saw 1 change today.",
+    changed: "The watch saw {n} changes today.",
     checked: "The watch didn't run.",
     first: "First check-up.",
     lookOne: "The watch flagged one thing.",
@@ -117,6 +119,14 @@ describe("readingFor", () => {
     expect(r.word).toBe("Checked.");
     expect(r.clause).toBe("The watch didn't run.");
     expect(r.showMe).toBeNull();
+  });
+
+  it("calm reads today's change count, the one the menu bar window shows, before the streak", () => {
+    const calmWith = (changes: number) => must(readingFor(doc(history(calmRow(shiftDayKey(TODAY, -2)), calmRow(YESTERDAY), calmRow(TODAY, { changes }))), live(), REPORT, COPY));
+    expect(calmWith(0).clause).toBe("Day 3 of nothing changed.");
+    expect(calmWith(1).clause).toBe("The watch saw 1 change today.");
+    expect(calmWith(2).kind).toBe("calm");
+    expect(calmWith(2).clause).toBe("The watch saw 2 changes today.");
   });
 
   it("calm live over an act_now row with cycles today reads actHandled", () => {

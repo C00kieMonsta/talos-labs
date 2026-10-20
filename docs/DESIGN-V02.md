@@ -704,10 +704,10 @@ Running states inside the sheet: "Waiting for macOS to check your password", "Ru
 |---|---|---|
 | `cancelled` | "You closed the password dialog, so nothing was changed." | Try again, Close |
 | `wrong_password` | "macOS did not accept the password. Nothing was changed." | Try again, Close |
-| `command_failed` | "The command did not complete (step 2 exited with code 1). Nothing else was run. You can do this in System Settings instead." (the bracket only in Developer mode; the last sentence only when the rule has a pane) | Open System Settings when `fix.settingsPane` is set, which 029 and 030 are not; Close always |
+| `command_failed` | "The fix did not finish (it stopped at step 3). Nothing else was run. You can do this in System Settings instead." (the bracket only in Developer mode, the step counted from 1 for the 0-based index 2; the last sentence only when the rule has a pane) | Open System Settings when `fix.settingsPane` is set, which 029 and 030 are not; Close always |
 | `timeout` | "macOS did not answer in time. Nothing further was run." | Try again, Close |
-| recheck still failing | "The command ran, but the check still fails. macOS sometimes needs a moment. Check again in a minute, or use System Settings." | Check again, Open System Settings |
-| recheck unreadable | "The command ran, but this area could not be read back. The earlier result still stands." | Check again |
+| recheck still failing | "The fix ran, but the check still fails. macOS sometimes needs a moment. Check again in a minute, or use System Settings." | Check again, Open System Settings |
+| recheck unreadable | "The fix ran, but this area could not be read back. The earlier result still stands." | Check again |
 | `precondition_changed` | "This setting changed since the check-up. Rescan to see where things stand." | Rescan |
 | `plan_expired` | "This confirmation is more than five minutes old. Have another look." | Review |
 | `invalid_choice` | "That item can't be changed from here." | Open System Settings when `fix.settingsPane` is set; Close always |

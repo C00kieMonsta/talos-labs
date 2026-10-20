@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEV_MACHINE } from "../../src/fixtures/dev-machine";
 import { HARDENED } from "../../src/fixtures/hardened";
+import { UNSIGNED_BUILD } from "../../src/fixtures/unsigned-build";
 import { TL_MAC_022 } from "../../src/rules/macos/tl-mac-022";
 import { describeRule, patchSection } from "../helpers";
 
@@ -30,6 +31,33 @@ describeRule(TL_MAC_022, [
     state: patchSection(HARDENED, "fileSharing", { enabled: false, shares: [{ path: "/Users/sam/Public", guestAccess: true }] }),
     status: "pass",
     keys: ["enabled", "shareCount", "guestShareCount", "sharePath"],
+  },
+  {
+    name: "unknown with the listeners reason when a share is open to Everyone and the socket table is hidden",
+    state: UNSIGNED_BUILD,
+    status: "unknown",
+    reason: "permission_denied",
+    keys: ["shareCount", "guestShareCount", "sharePath"],
+    kinds: ["number", "number", "path"],
+  },
+  {
+    name: "pass when the socket table is hidden and no share is open to Everyone",
+    state: patchSection(UNSIGNED_BUILD, "fileSharing", { shares: [{ path: "/Users/alice/Public", guestAccess: false }] }),
+    status: "pass",
+    keys: ["shareCount", "guestShareCount"],
+  },
+  {
+    name: "pass when the socket table is hidden and nothing is shared",
+    state: patchSection(UNSIGNED_BUILD, "fileSharing", { shares: [] }),
+    status: "pass",
+    keys: ["shareCount", "guestShareCount"],
+  },
+  {
+    name: "unknown indeterminate when enabled is null but the listeners section read",
+    state: patchSection(DEV_MACHINE, "fileSharing", { enabled: null }),
+    status: "unknown",
+    reason: "indeterminate",
+    keys: ["shareCount", "guestShareCount", "sharePath"],
   },
 ]);
 

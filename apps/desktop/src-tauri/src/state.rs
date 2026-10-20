@@ -374,7 +374,9 @@ pub struct Share {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileSharing {
-    pub enabled: bool,
+    /// A non-loopback listener on 445 exists; None when the socket table could not be read.
+    pub enabled: Option<bool>,
+    /// Read from `sharing -l` whether or not the socket table could be read.
     pub shares: Vec<Share>,
 }
 

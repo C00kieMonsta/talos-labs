@@ -27,6 +27,7 @@ import {
   CALL_OUTCOMES,
   CONTROL_ACTIONS,
   CYCLE_TRIGGERS,
+  EXIT_NUMBER_MAX,
   EXIT_WORDS,
   EXPLAINER_PROVIDERS,
   EXPORT_OUTCOMES,
@@ -43,6 +44,7 @@ import {
   NOTIFICATION_GRADES,
   OPEN_HOWS,
   PERMISSION_ASKS,
+  REJECT_REASONS,
   REPORT_WHYS,
   RULE_ACTION_WORDS,
   SIGNAL_ACTIONS,
@@ -213,8 +215,13 @@ function excluded(value: unknown, ids: ReadonlySet<string>): JournalExcluded | n
   return id === null || error === null ? null : { id, error };
 }
 
+/** An exit code or signal number, the shape of Rust's u8. */
+function exitNumber(value: unknown): number | null {
+  return boundedCount(value, EXIT_NUMBER_MAX);
+}
+
 function batchItem(value: unknown, ids: ReadonlySet<string>): JournalBatchItem | null {
-  if (!isRecord(value) || !keysWithin(value, ["id", "status", "error", "step", "exit"])) {
+  if (!isRecord(value) || !keysWithin(value, ["id", "status", "error", "step", "exit", "exitCode", "exitSignal"])) {
     return null;
   }
   const id = fixId(value.id, ids);
@@ -222,7 +229,9 @@ function batchItem(value: unknown, ids: ReadonlySet<string>): JournalBatchItem |
   const error = optional(value.error, fixError);
   const step = optional(value.step, count);
   const exit = optional(value.exit, (v) => word(v, EXIT_WORDS));
-  if (id === null || status === null || error === null || step === null || exit === null) {
+  const exitCode = optional(value.exitCode, exitNumber);
+  const exitSignal = optional(value.exitSignal, exitNumber);
+  if (id === null || status === null || error === null || step === null || exit === null || exitCode === null || exitSignal === null) {
     return null;
   }
   return {
@@ -231,6 +240,8 @@ function batchItem(value: unknown, ids: ReadonlySet<string>): JournalBatchItem |
     ...(error.value === undefined ? {} : { error: error.value }),
     ...(step.value === undefined ? {} : { step: step.value }),
     ...(exit.value === undefined ? {} : { exit: exit.value }),
+    ...(exitCode.value === undefined ? {} : { exitCode: exitCode.value }),
+    ...(exitSignal.value === undefined ? {} : { exitSignal: exitSignal.value }),
   };
 }
 
@@ -314,7 +325,7 @@ const FIELDS: Readonly<Record<JournalKind, readonly string[]>> = {
   section_rechecked: ["key", "ok", "reason", "durationMs", "polls", "carried"],
   fix_previewed: ["id", "table", "result", "admin", "steps"],
   batch_previewed: ["ids", "excluded", "admin"],
-  fix_applied: ["id", "table", "admin", "backend", "outcome", "error", "step", "exit", "durationMs"],
+  fix_applied: ["id", "table", "admin", "backend", "outcome", "error", "step", "exit", "exitCode", "exitSignal", "durationMs"],
   batch_applied: ["items", "error", "admin", "backend", "durationMs"],
   watch_cycle: ["index", "trigger", "durationMs", "probes", "signalsChanged", "rating", "floor", "ceiling", "judge", "provider", "notified"],
   watch_investigation: ["roundId", "signalId", "reason", "judge", "modelChosen", "appChosen", "rating"],
@@ -325,7 +336,7 @@ const FIELDS: Readonly<Record<JournalKind, readonly string[]>> = {
   notification_shown: ["signalId", "fishyKind", "delivered", "grade"],
   permission_checked: ["fullDiskAccess", "automation", "bundled"],
   permission_asked: ["which"],
-  model_call: ["task", "moment", "provider", "startedBy", "outcome", "durationMs"],
+  model_call: ["task", "moment", "provider", "startedBy", "outcome", "reason", "durationMs"],
   day_started: ["date"],
   export_made: ["what", "outcome", "bytes"],
   journal_cleared: [],
@@ -397,8 +408,10 @@ const PARSERS: Readonly<Record<JournalKind, KindParser>> = {
     const error = optional(r.error, fixError);
     const step = optional(r.step, count);
     const exit = optional(r.exit, (v) => word(v, EXIT_WORDS));
+    const exitCode = optional(r.exitCode, exitNumber);
+    const exitSignal = optional(r.exitSignal, exitNumber);
     const durationMs = count(r.durationMs);
-    if (id === null || table === null || admin === null || backend === null || outcome === null || error === null || step === null || exit === null || durationMs === null) {
+    if (id === null || table === null || admin === null || backend === null || outcome === null || error === null || step === null || exit === null || exitCode === null || exitSignal === null || durationMs === null) {
       return null;
     }
     return {
@@ -411,6 +424,8 @@ const PARSERS: Readonly<Record<JournalKind, KindParser>> = {
       ...(error.value === undefined ? {} : { error: error.value }),
       ...(step.value === undefined ? {} : { step: step.value }),
       ...(exit.value === undefined ? {} : { exit: exit.value }),
+      ...(exitCode.value === undefined ? {} : { exitCode: exitCode.value }),
+      ...(exitSignal.value === undefined ? {} : { exitSignal: exitSignal.value }),
       durationMs,
     };
   },
@@ -534,11 +549,21 @@ const PARSERS: Readonly<Record<JournalKind, KindParser>> = {
     const provider = word(r.provider, EXPLAINER_PROVIDERS);
     const startedBy = word(r.startedBy, STARTED_BY_WORDS);
     const outcome = word(r.outcome, CALL_OUTCOMES);
+    const reason = optional(r.reason, (v) => word(v, REJECT_REASONS));
     const durationMs = count(r.durationMs);
-    if (task === null || moment === null || provider === null || startedBy === null || outcome === null || durationMs === null) {
+    if (task === null || moment === null || provider === null || startedBy === null || outcome === null || reason === null || durationMs === null) {
       return null;
     }
-    return { kind: "model_call", task, ...(moment.value === undefined ? {} : { moment: moment.value }), provider, startedBy, outcome, durationMs };
+    return {
+      kind: "model_call",
+      task,
+      ...(moment.value === undefined ? {} : { moment: moment.value }),
+      provider,
+      startedBy,
+      outcome,
+      ...(reason.value === undefined ? {} : { reason: reason.value }),
+      durationMs,
+    };
   },
   day_started: (r) => (isDayKey(r.date) ? { kind: "day_started", date: r.date } : null),
   export_made: (r) => {

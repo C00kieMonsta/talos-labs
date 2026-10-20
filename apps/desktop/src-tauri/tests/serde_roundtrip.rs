@@ -15,11 +15,12 @@ fn fixture_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../packages/core/fixtures")
 }
 
-const EXPECTED: [&str; 5] = [
+const EXPECTED: [&str; 6] = [
     "all-unavailable",
     "dev-machine",
     "fresh-install",
     "hardened",
+    "unsigned-build",
     "windows-minimal",
 ];
 
