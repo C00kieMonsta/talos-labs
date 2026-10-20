@@ -536,7 +536,7 @@ A catalog test asserts every rule has all five; the length caps; `headline` has 
 | 014 | Your main account can change anything | A second account for daily use limits what a mistake or a bad program can do. | Show me where | Done. Your main account is a normal one. | Add a second admin account, log in as it, then untick the admin box on your own account. |
 | 015 | The Guest account is on | Anyone can use your Mac without a password. | Turn it off | Done. The Guest account is off. | null |
 | 016 | Your Mac logs in without a password | Anyone who turns it on is straight in. | Turn it off | Done. Your Mac asks for a password at start. | null |
-| 017 | Your Mac allows short passwords | A longer password is much harder to guess. | Details | Done. Long passwords are required. | null |
+| 017 | Your Mac allows short passwords | A longer password is much harder to guess. | Set it to 15 | Done. New passwords need 15 or more characters. | null |
 | 018 | A program lets other computers reach it | Other computers can reach that program, which you may not want. | Show me where | Done. Nothing is waiting for connections. | Turn on "Block all incoming connections" under Options, or quit the program in Details. |
 | 019 | Other computers can log in to your Mac | Remote Login lets someone with your password use your Mac from elsewhere. | Turn it off | Done. Remote Login is off. | null |
 | 020 | Others can see your screen over the network | Screen Sharing lets someone watch and control your Mac. | Turn it off | Done. Screen Sharing is off. | null |

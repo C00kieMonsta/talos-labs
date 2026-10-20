@@ -126,7 +126,7 @@ export function FixSheet(props: FixSheetProps) {
       body = (
         <p className="sheet-result" role="status" tabIndex={-1} autoFocus>
           <Icon icon={ICONS.check} size={20} />
-          <span>{doneLabel(plan.ruleId, finding.title, finding.points, plan.policy)}</span>
+          <span>{doneLabel(plan.ruleId, finding.title, plan.policy)}</span>
         </p>
       );
       actions = (

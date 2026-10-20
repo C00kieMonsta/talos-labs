@@ -111,14 +111,14 @@ export function policyInputLine(policy: FixPlanPolicy): string {
 }
 
 /** The sheet's done line; 017, 029 and 032 say what changed rather than the title, which the fix goes past. */
-export function doneLabel(ruleId: string, title: string, points: number, policy?: FixPlanPolicy | null): string {
+export function doneLabel(ruleId: string, title: string, policy?: FixPlanPolicy | null): string {
   if (ruleId === "TL-MAC-017" && policy) {
     if (policy.direction === "remove") return POLICY_UNDO.done;
     if (policy.minLength !== null) return `Done. New passwords need ${policy.minLength} or more characters.`;
   }
   if (ruleId === "TL-MAC-029") return "Done. The key has a passphrase.";
   if (ruleId === "TL-MAC-032") return "Done. AirDrop is off, so nobody can send files.";
-  return points > 0 ? `Done. ${title}. +${points} points.` : `Done. ${title}.`;
+  return `Done. ${title}.`;
 }
 
 /** Under the Step 1 line of TL-MAC-029 that was filled from a .pem key. */

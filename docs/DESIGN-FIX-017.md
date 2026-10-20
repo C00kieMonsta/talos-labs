@@ -509,3 +509,39 @@ The Rust rows, the TS flip, the regenerated `fix-catalog.json` and the collector
 1. The journal records the undo as a 017 preview and apply, because both rows carry the rule id. The chat's scope then shows a "fixed" outcome for an undo. Should the journal gain an `undo` word on `fix_previewed` and `fix_applied` (a `docs/DESIGN-JOURNAL.md` schema change)? Or is that acceptable until someone notices?
 2. 15 is the benchmark's number and the only one that makes the check pass. If you want a household-friendly 12, the check's threshold changes with it, in `CIS_MIN_PASSWORD_LENGTH` and in the RULES.md row. It is one number in both places.
 3. The fallback in 1.2 exists on paper only. If step 3 of section 9 fails, should 017 ship on the fallback with its few-millisecond same-user window, or stay manual?
+
+## 12. As built (2026-10-20)
+
+Built in 54d89a8 (talos-labs-77), with the docs and the desktop tests in the next commit. Nothing was run on a real Mac. Section 9's checks gate shipping.
+
+The owner's answers to section 11: the minimum is 15 (question 2). If step 3 of section 9 fails, 017 stays manual and the fallback in 1.2 is not built (question 3). Question 1, the journal's `undo` word, is still open: the undo is journaled as a 017 preview and apply.
+
+What was built, by file:
+
+- `src-tauri/src/fix/account_policy.rs`: the entry, the parse and its refusals, the add and remove merges, the plan, the MDM check, the apply-time re-read and the read-back.
+- `src-tauri/src/fix/catalog.rs`: `FixBin::Pwpolicy`, `Stdin::AccountPolicy`, the 017 row in `FIX_CATALOG` and its undo in `REVERT_CATALOG`, `Precondition::PolicyUnchanged`.
+- `src-tauri/src/fix/admin_authorization.rs`: `check_stdin`, which lets only pwpolicy receive bytes and at most 32 KiB; the launch writes the plan's bytes on the pipe.
+- `src-tauri/src/fix/admin_osascript.rs`: refuses a job whose steps carry pipe bytes, so 017 never runs on the fallback backend.
+- `src-tauri/src/fix/run.rs` and `plan.rs`: the bind arm, the revert lookup, the read-back after `Done`, and the two prompts.
+- `src-tauri/src/collect/macos/password_policy.rs`: the largest `.{N,}` and `setByApp`.
+- `src-tauri/tests/fix_no_disk.rs`: a grep over the modules that carry the document, and a run with `TMPDIR` and `HOME` on empty folders that stay empty.
+- `packages/core`: `FixApplyChoice` `account_policy`, `FixChoice` `revert`, `FixPlan.policy`, `PasswordPolicy.setByApp`, the rule's apply block and strings, the fixtures.
+- `apps/desktop`: `components/PolicyUndo.tsx`, the 017 lines in `FixSheet.tsx` and `fix-copy.ts`, the `account_policy` choice in `FixCard.tsx`, the demo plan in `adapters/demo-fix.ts`, and the undo verdict in `scan/useFix.ts`, which shares hunks with the chat side's scan work and goes in with the owner's next commit.
+
+Differences from the design:
+
+- The undo is a card on the check's page, not a bare button. Its heading is "Set by Talos Labs", its line "Talos Labs set this password minimum. You can take it off again.", its button "Take it off…" with the caption "macOS may ask for your password."
+- The undo's recheck verdict passes when `setByApp` reads false, although the check goes back to review (`verdictFor` in `scan/useFix.ts`). After an undo the card never says "Now passes".
+- The done line of every expert fix sheet lost its "+N points" clause. The number was false under the critical cap, and "points" is a banned word.
+- Everything else follows sections 2 to 8: the strings, the refusals, the prompts, the binding and the read-back.
+
+Tests:
+
+| suite | 017 tests |
+|---|---|
+| Rust `fix::tests_account_policy` | 16 |
+| Rust `tests/fix_no_disk.rs` | 2 |
+| core `test/rules/tl-mac-017.test.ts` (3) and the 017 case in `test/guided/plan.test.ts` (1) | 4 |
+| desktop `screens.test.ts`, "TL-MAC-017, the password minimum" | 4 |
+
+The full suites were green on the tree of 54d89a8: cargo lib 645 and 19 integration targets, core 1099, desktop 1708.

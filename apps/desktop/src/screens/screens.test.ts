@@ -22,7 +22,8 @@ import { FindingDetail, LOCKED_FIX_BODY } from "./FindingDetail";
 import { ALL_CHECKS_LINK, Overview } from "./Overview";
 import { TALLY_COPY } from "./SetAside";
 import { AI_UNAVAILABLE_COPY } from "../components/AiCard";
-import { PASSWORD_SENTENCE, NO_PASSWORD_SENTENCE } from "../components/fix-copy";
+import { PASSWORD_SENTENCE, NO_PASSWORD_SENTENCE, POLICY_KEPT, POLICY_REFUSED, POLICY_UNDO, fixErrorCopy } from "../components/fix-copy";
+import { POLICY_UNDO_HEADING } from "../components/PolicyUndo";
 import { DEV_BUILD_FDA_COPY, FREE_LINE, PAID_LINE, Settings, chatgptClientLine, claudeCodeLine } from "./Settings";
 import type { SettingsProps } from "./Settings";
 import { AI_ACTIONS, PRIVACY_NEVER_READS, PRIVACY_READS, PRIVACY_SENTENCE, PRIVACY_SENTENCE_REMOTE, PRIVACY_SETTINGS, PROVIDER_NAMES, YOUR_AI, aiPillWord, journalDevLine, providerLines } from "../app/labels";
@@ -808,7 +809,7 @@ describe("FindingDetail", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
-  it("renders the fix sheet states: user-level confirm, running, done with points, and an error with its actions", () => {
+  it("renders the fix sheet states: user-level confirm, running, done, and an error with its actions", () => {
     const plan: FixPlan = fakePlan({ ruleId: "TL-MAC-002", needsPassword: false, lines: [{ text: "defaults write x", privilege: "user" }] });
     const confirm: SingleFixingState = { kind: "single", plan, phase: "confirm", step: 0, of: 1, error: null, result: null };
     const { rerender } = renderDetail(readyContext({ state: DEV_MACHINE, license: VALID, fixing: confirm }), "TL-MAC-002");
@@ -821,7 +822,8 @@ describe("FindingDetail", () => {
     show({ ...confirm, phase: "rechecking" });
     expect(screen.getByText("Checking the result")).toBeTruthy();
     show({ ...confirm, phase: "done", result: "pass" });
-    expect(screen.getByText(/^Done\. .*\+\d+ points\.$/)).toBeTruthy();
+    expect(screen.getByText(/^Done\. [^+]*\.$/)).toBeTruthy();
+    expect(screen.getByRole("dialog").textContent).not.toMatch(/points/);
     show({ ...confirm, phase: "done", result: "still_failing" });
     expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
     show({ ...confirm, phase: "failed", error: "wrong_password", step: 1 });
@@ -1726,5 +1728,62 @@ describe("Settings Privacy", () => {
     }
     expect(PRIVACY_READS.length).toBe(4);
     expect(PRIVACY_NEVER_READS.length).toBe(4);
+  });
+});
+
+describe("TL-MAC-017, the password minimum", () => {
+  const SET_BY_APP: SystemState = {
+    ...DEV_MACHINE,
+    sections: { ...DEV_MACHINE.sections, passwordPolicy: { status: "ok", data: { minLength: 15, maxFailedAttempts: null, setByApp: true } } },
+  };
+  const POLICY = { direction: "add" as const, minLength: 15, currentMinLength: 4, kept: 1, sha256: "a".repeat(64), text: "<?xml version=\"1.0\"?><plist/>" };
+  const detail = (value: ReturnType<typeof readyContext>) =>
+    render(createElement(AppContext.Provider, { value }, createElement(FindingDetail, { ruleId: "TL-MAC-017" })));
+
+  it("offers the undo only while the minimum is the app's, and the undo previews the revert", () => {
+    detail(readyContext({ state: DEV_MACHINE, license: VALID }));
+    expect(screen.queryByRole("heading", { name: POLICY_UNDO_HEADING })).toBeNull();
+    cleanup();
+    const value = readyContext({ state: SET_BY_APP, license: VALID });
+    detail(value);
+    expect(screen.getByRole("heading", { name: POLICY_UNDO_HEADING })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: `${POLICY_UNDO.verb}…` }));
+    expect(value.scan.previewFix).toHaveBeenCalledWith("TL-MAC-017", { kind: "revert" });
+  });
+
+  it("the sheet shows the two minimums, the kept line and the document under What will run, then the done line", () => {
+    const plan: FixPlan = fakePlan({ ruleId: "TL-MAC-017", needsPassword: true, policy: POLICY });
+    const confirm: SingleFixingState = { kind: "single", plan, phase: "confirm", step: 0, of: 1, error: null, result: null };
+    const { rerender } = detail(readyContext({ state: DEV_MACHINE, license: VALID, fixing: confirm }));
+    const dialog = screen.getByRole("dialog");
+    const rule = MACOS_CATALOG.rules.find((r) => r.id === "TL-MAC-017")!;
+    if (rule.fix.apply.kind !== "in_app") throw new Error("017 is an in-app fix");
+    expect(dialog.textContent).toContain(rule.fix.apply.confirmTitle);
+    expect(dialog.textContent).toContain("New passwords: 15 characters or more. Now: 4 or more.");
+    expect(dialog.textContent).toContain(POLICY_KEPT);
+    const plain = dialog.querySelector("details.fix-plan") as HTMLElement;
+    expect(plain.textContent).toContain(`On its input, sha256 ${"a".repeat(64)}:`);
+    expect(plain.textContent).toContain(POLICY.text);
+    rerender(createElement(AppContext.Provider, { value: readyContext({ state: DEV_MACHINE, license: VALID, fixing: { ...confirm, phase: "done", result: "pass" } }) }, createElement(FindingDetail, { ruleId: "TL-MAC-017" })));
+    expect(screen.getByText("Done. New passwords need 15 or more characters.")).toBeTruthy();
+  });
+
+  it("the undo sheet has its own words and done line, and says nothing about other rules when none are kept", () => {
+    const plan: FixPlan = fakePlan({ ruleId: "TL-MAC-017", needsPassword: true, policy: { ...POLICY, direction: "remove", minLength: null, currentMinLength: 15, kept: 0 } });
+    const confirm: SingleFixingState = { kind: "single", plan, phase: "confirm", step: 0, of: 1, error: null, result: null };
+    const { rerender } = detail(readyContext({ state: SET_BY_APP, license: VALID, fixing: confirm }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain(POLICY_UNDO.title);
+    expect(dialog.textContent).toContain(POLICY_UNDO.note);
+    expect(dialog.textContent).toContain("New passwords: no minimum. Now: 15 or more.");
+    expect(dialog.textContent).not.toContain(POLICY_KEPT);
+    expect(within(dialog).getByRole("button", { name: new RegExp(`^${POLICY_UNDO.verb}`) })).toBeTruthy();
+    rerender(createElement(AppContext.Provider, { value: readyContext({ state: SET_BY_APP, license: VALID, fixing: { ...confirm, phase: "done", result: "pass" } }) }, createElement(FindingDetail, { ruleId: "TL-MAC-017" })));
+    expect(screen.getByText(POLICY_UNDO.done)).toBeTruthy();
+  });
+
+  it("a refusal at preview says the rules are someone else's and offers only Close", () => {
+    expect(fixErrorCopy("precondition_changed", null, false, false, { ruleId: "TL-MAC-017", atPreview: true })).toEqual({ text: POLICY_REFUSED, actions: ["close"] });
+    expect(fixErrorCopy("precondition_changed", null, false, false, { ruleId: "TL-MAC-017", atPreview: false }).text).not.toBe(POLICY_REFUSED);
   });
 });
