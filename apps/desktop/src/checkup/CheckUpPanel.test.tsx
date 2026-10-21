@@ -12,7 +12,7 @@ import { reduce } from "../chat/reduce";
 import type { ChatState } from "../chat/state";
 import { AT, READING, REPORT, allowedFor, openedAction, planFor, run, stepById, undoneOf } from "../chat/testing";
 import type { UseChat } from "../chat/useChat";
-import { ACCEPT, ACTIVITY, BATCH, CHAT, CHECKUP, DAILY, END, FAILED, FIRST_RUN, PERMISSION, QUESTION, RECIPE, RESULT, STOPPED, WATCH_ON } from "../guided/copy";
+import { ACCEPT, ACTIVITY, BATCH, CHAT, CHECKUP, DAILY, END, FAILED, FIRST_RUN, PERMISSION, QUESTION, RECIPE, RESULT, SHOW, STOPPED, WATCH_ON } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
 import type { GuidedController, GuidedPhase } from "../guided/state";
 import { INERT_CHAT_BRIDGE } from "../guided/testing";
@@ -29,6 +29,7 @@ import { fakeBatchPlan } from "../app/testing";
 import { resultSeed } from "./rows";
 import { DEV_BUILD_FDA_COPY } from "../screens/Settings";
 import { EMPTY_GUIDED_MEMORY } from "@talos/core";
+import { stubGate } from "../app/gate.testing";
 
 afterEach(() => {
   cleanup();
@@ -59,7 +60,7 @@ function tree(phase: GuidedPhase, chat: UseChat, options: DrawOptions = {}) {
   const settings = { ...DEFAULT_SETTINGS, onboarded: true, developer: { ...DEFAULT_SETTINGS.developer, enabled: options.developer === true } };
   const memory = options.memory ?? EMPTY_GUIDED_MEMORY;
   const guidedMemory = options.asked === true ? { ...memory, permissionAskedAt: { full_disk_access: "2026-10-18T10:00:00.000Z" } } : memory;
-  const base = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: { licensed, freeFixes: [], has: () => licensed, fixLocked: () => !licensed, explainLocked: () => false, watchLocked: !licensed }, scanState: options.scan ?? READY, settings, guidedMemory });
+  const base = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: stubGate(licensed), scanState: options.scan ?? READY, settings, guidedMemory });
   const value = options.bundled === undefined ? base : { ...base, capabilities: { fullDiskAccess: false, automation: "granted" as const, bundled: options.bundled } };
   const controller = guided(phase, options.plan === undefined ? planFor(licensed) : options.plan, options.done, options.fixed, options.permission, guidedMemory, options.leftAlone);
   const onStart = vi.fn();
@@ -235,6 +236,24 @@ describe("CheckUpPanel: result", () => {
     expect(controller.toggleRecipe).toHaveBeenCalledWith(id, "TL-MAC-002");
   });
 
+  it("marks the body while rows sit below its fold and drops the mark once scrolled to the end", () => {
+    const { state, plan } = resultState(true);
+    const { container } = draw(CHAT_PHASE(plan), chatOf(state));
+    const body = container.querySelector(".panel-body") as HTMLDivElement;
+    expect(body.classList.contains("more")).toBe(false);
+    // jsdom lays nothing out, so the body's sizes are set by hand.
+    Object.defineProperty(body, "scrollHeight", { configurable: true, value: 600 });
+    Object.defineProperty(body, "clientHeight", { configurable: true, value: 300 });
+    body.scrollTop = 0;
+    fireEvent.scroll(body);
+    expect(body.classList.contains("more")).toBe(true);
+    expect(body.classList.contains("scrolled")).toBe(false);
+    body.scrollTop = 300;
+    fireEvent.scroll(body);
+    expect(body.classList.contains("more")).toBe(false);
+    expect(body.classList.contains("scrolled")).toBe(true);
+  });
+
   it("an unticked row draws Leave it alone in place of its note and the link lands the accept card; the row link count equals the unticked rows", () => {
     const { state, plan, id } = resultState(true);
     const controller = stubController();
@@ -247,20 +266,21 @@ describe("CheckUpPanel: result", () => {
     expect(controller.leaveAloneRow).toHaveBeenCalledWith(id, "TL-MAC-026");
   });
 
-  it("free: three ticked rows, five locked rows with the lock and no input, the unlock row; Unlock toggles the field, which draws Buy a licence", () => {
+  it("free: the disk's row ticked, seven locked rows with the lock and no input, the unlock row; Unlock toggles the field, which draws Buy a licence", () => {
     const { state, plan, id } = resultState(false);
     const controller = stubController();
     const { container } = draw(CHAT_PHASE(plan), chatOf(state, controller), { licensed: false });
     expect(container.querySelectorAll("li.row")).toHaveLength(8);
-    expect(container.querySelectorAll("li.row-locked")).toHaveLength(5);
+    expect(container.querySelectorAll("li.row-locked")).toHaveLength(7);
     expect(container.querySelectorAll("li.row-locked input")).toHaveLength(0);
-    expect(container.querySelectorAll("li.row-locked svg")).toHaveLength(5);
-    expect(container.querySelectorAll("li.row input:checked")).toHaveLength(3);
-    expect(container.querySelector(".unlock span")?.textContent).toBe("5 more in the full version.");
+    expect(container.querySelectorAll("li.row-locked svg")).toHaveLength(7);
+    expect(container.querySelectorAll("li.row input:checked")).toHaveLength(1);
+    expect(container.querySelector(".unlock span")?.textContent).toBe("7 more in the full version.");
     // The row link count: the unticked rows (none) plus one for Unlock while the locks draw.
     expect(container.querySelectorAll(".row-link")).toHaveLength(1);
     expect(container.querySelector(".licence")).toBeNull();
-    expect(primaries(container)[0]?.textContent).toBe(BATCH.button);
+    // The one ticked row is a pane, so the primary shows where (DESIGN-TIERS 1.1).
+    expect(primaries(container)[0]?.textContent).toBe(SHOW.button);
     fireEvent.click(screen.getByRole("button", { name: RESULT.unlock }));
     expect(controller.unlockToggle).toHaveBeenCalledWith(id);
     cleanup();
@@ -506,7 +526,10 @@ describe("CheckUpPanel: the permission line", () => {
     const line = notice(container);
     expect(line?.getAttribute("data-permission")).toBe("ask");
     expect(line?.textContent).toBe(`${PERMISSION.line} ${PERMISSION.button}`);
-    expect(line?.previousElementSibling?.classList.contains("panel-body")).toBe(true);
+    // The hidden-for-your-level note sits between the body and this line, outside the scrolling body.
+    expect(line?.previousElementSibling?.matches("p.panel-note[data-note='hidden']")).toBe(true);
+    expect(line?.previousElementSibling?.previousElementSibling?.classList.contains("panel-body")).toBe(true);
+    expect(container.querySelector(".panel-body .panel-note")).toBeNull();
     expect(line?.nextElementSibling?.classList.contains("panel-foot")).toBe(true);
     expect(line?.querySelectorAll("button")).toHaveLength(1);
     expect(line?.querySelector("button")?.classList.contains("guided-link")).toBe(true);
@@ -590,7 +613,7 @@ describe("CheckUpPanel: everything set aside", () => {
 
   it("draws the title with the count, the nine rows with the critical mark, Do it now on the eight put off, the hidden line, and no primary", () => {
     const { container } = draw(CHAT_PHASE(plan), chatOf(state()), { plan, memory });
-    expect(container.querySelector("h1.panel-title")?.textContent).toBe(`Nothing for me to fix. 10 wait on you. Your Mac: ${GRADE_LABELS[REPORT.score.grade ?? "poor"]}.`);
+    expect(container.querySelector("h1.panel-title")?.textContent).toBe(`Nothing for me to fix now. 10 wait on you. Your Mac: ${GRADE_LABELS[REPORT.score.grade ?? "poor"]}.`);
     expect(container.querySelector(".panel-urgent")?.textContent).toBe("Still urgent: your disk is not locked.");
     const rows = container.querySelectorAll("ul.aside-list > li.row-aside");
     expect(rows).toHaveLength(9);

@@ -134,6 +134,10 @@ describe("closingTitle and stillOpen", () => {
     expect(closingTitle({ fixed: 0, open: 0, later: 3 })).toBe("All done for now. 3 put off for later.");
     expect(closingTitle({ fixed: 0, open: 4, later: 3 })).toBe("Nothing fixed, 4 still open.");
     expect(closingTitle({ fixed: 1, open: 4, later: 0 })).toBe("1 fixed, 4 still open.");
+    expect(closingTitle({ fixed: 0, open: 0, later: 0, aside: 1 })).toBe(RESULT.titleAsideOne);
+    expect(closingTitle({ fixed: 2, open: 0, later: 0, aside: 5 })).toBe("Nothing for me to fix now. 5 wait on you.");
+    expect(closingTitle({ fixed: 0, open: 0, later: 2, aside: 5 })).toBe("All done for now. 2 put off for later.");
+    expect(closingTitle({ fixed: 0, open: 3, later: 0, aside: 5 })).toBe("Nothing fixed, 3 still open.");
   });
 
   it("a batch of four left undone reads four, not one; the permission step never counts", () => {
@@ -211,7 +215,7 @@ describe("the owner's state", () => {
     const waiting = panelViewOf(chatPhase(plan), state, scan, true, { fixed: 0, undone: 0, watchOn: false, tally: laterTally, aside: asideRows(laterTally, report, after, NOW) });
     if (waiting.kind !== "result") throw new Error(waiting.kind);
     const n = setAsideCount(laterTally);
-    expect(waiting.band.title).toBe(`Nothing for me to fix. ${n} wait on you. Your Mac: ${grade}.`);
+    expect(waiting.band.title).toBe(`Nothing for me to fix now. ${n} wait on you. Your Mac: ${grade}.`);
     expect(barText(waiting)).toEqual({ title: `${n} wait on you · ${grade}`, ticked: null, urgent: 1 });
   });
 

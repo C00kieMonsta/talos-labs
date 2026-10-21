@@ -6,6 +6,7 @@ import type { AiConnectController } from "../scan/ai-connect";
 import { StatefulProvider, fakeAdapters, fakeConnectController, fakeContextValue } from "../app/testing";
 import { ConnectScreen } from "./ConnectScreen";
 import { markInteracted } from "./StepFrame";
+import { stubGate } from "../app/gate.testing";
 
 const require = createRequire(import.meta.url);
 const axe = require("axe-core") as { run(ctx: Element, opts: object): Promise<{ violations: { id: string }[] }> };
@@ -15,7 +16,7 @@ afterEach(cleanup);
 const RULES = ["nested-interactive", "button-name", "heading-order", "label", "aria-allowed-attr", "aria-allowed-role", "aria-valid-attr-value", "aria-required-children", "list", "listitem"];
 
 function renderConnect(overrides: Partial<AiConnectController> = {}) {
-  const value = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: { licensed: false, freeFixes: [], has: () => false, fixLocked: () => true, explainLocked: () => false, watchLocked: true }, scanState: { kind: "idle", last: null } });
+  const value = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: stubGate(false), scanState: { kind: "idle", last: null } });
   const connect = fakeConnectController({ offered: { chatgpt: false, claude_plan: true, apple: true }, connectable: true, ...overrides });
   return render(createElement(StatefulProvider, { value, connect }, createElement(ConnectScreen)));
 }

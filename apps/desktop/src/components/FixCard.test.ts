@@ -194,6 +194,60 @@ describe("FixCard", () => {
   });
 });
 
+describe("FixCard without in-app fixes (inApp false, DESIGN-TIERS 1.5)", () => {
+  const free = (fix: Fix, evidence: readonly Evidence[] = []) => ({ ...card(fix, evidence, 8), inApp: false });
+  const actions = () => Array.from(document.querySelectorAll(".fix-action-row button")).map((b) => b.textContent?.trim());
+
+  it("an in-app rule with a pane leads with Open System Settings, shows the steps unfolded, and has no apply button or caption", () => {
+    const props = free(BASE);
+    render(createElement(FixCard, props));
+    expect(actions()).toEqual(["Open System Settings"]);
+    expect(document.querySelector(".fix-action-caption")).toBeNull();
+    expect(document.querySelector("details.fix-manual")).toBeNull();
+    const open = document.querySelector(".fix-unfolded") as HTMLElement;
+    expect(open.querySelector(".fix-steps li")?.textContent).toBe("Open the pane.");
+    expect(open.querySelector(".fix-commands figure.code-block")).not.toBeNull();
+    // The primary opens the pane, so the path is not repeated with a second Open.
+    expect(open.querySelector(".settings-path")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open this settings pane" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open System Settings" }));
+    expect(props.onOpenPane).toHaveBeenCalledWith("firewall");
+    expect(props.onApply).not.toHaveBeenCalled();
+  });
+
+  it("an in-app rule with no pane has no button and shows its path and steps unfolded", () => {
+    const appStore: Fix = { ...BASE, settingsPath: ["App Store", "Settings", "Automatic Updates"], settingsPane: null };
+    render(createElement(FixCard, free(appStore)));
+    expect(actions()).toEqual([]);
+    expect(document.querySelector(".fix-action-caption")).toBeNull();
+    expect(document.querySelector("details.fix-manual")).toBeNull();
+    expect(document.querySelector(".fix-unfolded p.settings-path")?.textContent).toContain("App Store");
+    expect(document.querySelector(".fix-unfolded .fix-steps")).not.toBeNull();
+  });
+
+  it("an in-app rule that needs a pick drops the Which one select", () => {
+    const login: Fix = { ...BASE, settingsPane: "login_items", apply: { ...BASE.apply, choice: "login_item" } as Fix["apply"] };
+    const names: Evidence[] = ["Alpha", "Beta"].map((name) => ({ key: "loginItemName", label: "Login item", value: { kind: "text", value: name } }));
+    render(createElement(FixCard, free(login, names)));
+    expect(screen.queryByText("Which one")).toBeNull();
+    expect(actions()).toEqual(["Open System Settings"]);
+  });
+
+  it("a deep link and a manual rule draw as they do licensed", () => {
+    const deep: Fix = { ...BASE, apply: { kind: "deep_link", pane: "firewall", watch: [], watchEvery: 3, reveal: null } };
+    const manual: Fix = { ...BASE, verify: "The switch shows on.", apply: { kind: "manual", watch: ["firewall"], watchEvery: 3, reveal: null } };
+    for (const fix of [deep, manual]) {
+      render(createElement(FixCard, card(fix, [], 8)));
+      const licensed = document.querySelector(".fix-card")?.innerHTML;
+      cleanup();
+      render(createElement(FixCard, free(fix)));
+      expect(document.querySelector(".fix-card")?.innerHTML).toBe(licensed);
+      expect(document.querySelector(".fix-unfolded")).toBeNull();
+      cleanup();
+    }
+  });
+});
+
 describe("FixCard choices for 024 and 025", () => {
   const ORPHAN: Fix = {
     ...BASE,

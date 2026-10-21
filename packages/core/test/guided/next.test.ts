@@ -30,12 +30,12 @@ describe("nextAction", () => {
     expect(next?.ruleId).toBe("TL-MAC-001");
     expect(next?.severity).toBe("critical");
     expect(next?.kind).toBe("show");
-    expect(next?.step).toBe(BASE.steps[1]);
+    expect(next?.step).toBe(BASE.steps[0]);
   });
 
   it("breaks a points tie by catalogue order", () => {
-    // 010 and the locked rules are all high; 010 comes first in the catalogue.
-    const next = nextAction(plan({ later: ["TL-MAC-010"] }), DEV);
+    // 010 and these locked rules are all high; 010 comes first in the catalogue.
+    const next = nextAction(plan({ later: ["TL-MAC-010"], locked: ["TL-MAC-003", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026", "TL-MAC-032"] }), DEV);
     expect(next?.ruleId).toBe("TL-MAC-010");
     const locked = nextAction(plan({ later: [], locked: ["TL-MAC-022", "TL-MAC-003"] }), DEV);
     expect(locked?.ruleId).toBe("TL-MAC-022");
@@ -44,7 +44,7 @@ describe("nextAction", () => {
   it("unlocks through the plan's paywall step, or a fresh one when the paywall was snoozed", () => {
     const withPaywall = nextAction(plan({ later: [] }), DEV);
     expect(withPaywall?.kind).toBe("unlock");
-    expect(withPaywall?.step).toBe(BASE.steps[4]);
+    expect(withPaywall?.step).toBe(BASE.steps[2]);
     const snoozed = nextAction(plan({ later: [], steps: BASE.steps.filter((s) => s.kind !== "paywall") }), DEV);
     expect(snoozed?.kind).toBe("unlock");
     expect(snoozed?.step).toEqual({ id: "paywall", kind: "paywall", lockedRuleIds: BASE.locked });

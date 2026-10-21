@@ -198,10 +198,43 @@ describe("buildAllowed on the licensed dev machine", () => {
   });
 });
 
+describe("buildAllowed on the free dev machine (DESIGN-TIERS 2.5)", () => {
+  const HIDDEN = ["TL-MAC-002", "TL-MAC-003", "TL-MAC-010", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026", "TL-MAC-029", "TL-MAC-032"];
+
+  it("offers no fix and no batch, shows the disk, and keeps every hidden id off details and what-if", () => {
+    const allowed = buildAllowed(sourceFor(false));
+    expect(allowed.fix).toEqual([]);
+    expect(allowed.batch).toEqual([]);
+    expect(allowed.show).toEqual(["TL-MAC-001"]);
+    for (const id of HIDDEN) {
+      expect(allowed.details).not.toContain(id);
+      expect(allowed.whatIf).not.toContain(id);
+      expect(allowed.explain).not.toContain(id);
+    }
+    expect(allowed.details).toContain("TL-MAC-001");
+    expect(allowed.details).toContain("TL-MAC-014");
+    expect(allowed.whatIf).toEqual(["TL-MAC-001", "TL-MAC-014"]);
+  });
+
+  it("with every to-fix item put off, no hidden id reaches accept, remind or snoozed", () => {
+    const later = "2099-01-01T00:00:00.000Z";
+    const memory: GuidedMemory = { ...EMPTY_GUIDED_MEMORY, snoozed: Object.fromEntries(["TL-MAC-001", ...HIDDEN].map((id) => [id, later])) };
+    const allowed = buildAllowed(sourceFor(false, memory));
+    for (const id of HIDDEN) {
+      expect(allowed.accept).not.toContain(id);
+      expect(allowed.remind).not.toContain(id);
+      expect(allowed.snoozed).not.toContain(id);
+    }
+    expect(allowed.snoozed).toEqual(["TL-MAC-001"]);
+    expect(allowed.remind).toContain("TL-MAC-001");
+  });
+});
+
 describe("lockedFor", () => {
-  it("is plan.locked only for an unlicensed gate", () => {
+  it("is plan.hidden only for an unlicensed gate", () => {
     const free = sourceFor(false);
-    expect(lockedFor(free.plan, free.gate)).toEqual(["TL-MAC-003", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026", "TL-MAC-032"]);
+    expect(lockedFor(free.plan, free.gate)).toEqual(free.plan.hidden);
+    expect(lockedFor(free.plan, free.gate)).toEqual(["TL-MAC-002", "TL-MAC-003", "TL-MAC-010", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026", "TL-MAC-029", "TL-MAC-032"]);
     const paid = sourceFor(true);
     expect(lockedFor(paid.plan, paid.gate)).toEqual([]);
   });

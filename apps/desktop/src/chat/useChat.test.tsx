@@ -39,6 +39,7 @@ import { ACT_ITEM, REPLY, REPORT, allowedFor, fakeBridge, planFor, scriptedExpla
 import { visibleWalkRows } from "./walk";
 import type { ScriptedChat } from "./testing";
 import { CHAT_BUSY_RETRY_MS, CHAT_STILL_WAITING_MS, CHAT_WATCH_CHECK_MS, roundRating, useChat } from "./useChat";
+import { stubGate } from "../app/gate.testing";
 
 afterEach(() => {
   cleanup();
@@ -98,7 +99,7 @@ function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemor
   const watch = fakeWatchController();
   const wrapper = ({ children }: { children: ReactNode }) => {
     const settings: AppSettings = { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: holder.provider }, watch: { ...DEFAULT_SETTINGS.watch, enabled: true } };
-    const base = fakeContextValue({ adapters, license: { status: "none" }, gate: { licensed: holder.licensed, freeFixes: plan.freeFixes, has: () => holder.licensed, fixLocked: () => !holder.licensed, explainLocked: () => false, watchLocked: !holder.licensed }, scanState: holder.scan, settings, guidedMemory: memory });
+    const base = fakeContextValue({ adapters, license: { status: "none" }, gate: stubGate(holder.licensed), scanState: holder.scan, settings, guidedMemory: memory });
     const value: AppContextValue = { ...base, router: { ...base.router, route: holder.route }, ai: { ...base.ai, availability: holder.availability }, scan: { ...base.scan, brief: holder.brief, withPersonRequest: holder.withPersonRequest } };
     return createElement(AppContext.Provider, { value }, createElement(WatchControllerContext.Provider, { value: { ...watch, state: holder.watch } }, createElement(ChatDraftContext.Provider, { value: { draft: holder.draft, consume: holder.consume } }, children)));
   };
@@ -551,7 +552,8 @@ describe("useChat: the fixes of the review", () => {
     const rows = messages.filter((m): m is Extract<ChatMessage, { kind: "row" }> => m.kind === "row");
     expect(rows.every((r) => r.seed.card.kind !== "lock" && r.seed.card.kind !== "permission")).toBe(true);
     expect(rows.some((r) => r.headline.startsWith("There are"))).toBe(false);
-    expect(rows.some((r) => r.headline === guidedFor("TL-MAC-002").headline)).toBe(true);
+    // Unlicensed, the list names the disk alone; the firewall is counted, not named (DESIGN-TIERS 1.3).
+    expect(rows.map((r) => r.headline)).toEqual([guidedFor("TL-MAC-001").headline]);
     const list = messages.find((m) => m.kind === "app" && m.label === "list");
     expect(list?.kind === "app" && list.headline).toBe(CHAT.list);
     // The opening no longer carries the locked count (the panel draws the lock rows), so the list's own body says it once.
@@ -565,14 +567,8 @@ describe("useChat: the fixes of the review", () => {
   it("no lock card lands after the free steps settle: the panel's rows carry the lock, and What's next? closes the chat", async () => {
     const h = harness({}, false);
     act(() => h.hook.result.current.controller.chip("show_list"));
-    const firewall = h.hook.result.current.state.messages.find((m) => m.kind === "row" && m.headline === guidedFor("TL-MAC-002").headline)!;
-    act(() => h.hook.result.current.controller.promote(firewall.id));
-    const fix = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
-    act(() => h.hook.result.current.controller.primary(fix.id));
-    h.control.done = [fix.step!.id];
-    h.control.settled = { step: fix.step!, outcome: "fixed", state: { kind: "done", line: "Done.", rows: [] } };
-    h.holder.scan = { ...h.holder.scan };
-    h.hook.rerender();
+    const row = h.hook.result.current.state.messages.find((m) => m.kind === "row" && m.headline === guidedFor("TL-MAC-001").headline)!;
+    act(() => h.hook.result.current.controller.promote(row.id));
     await waitFor(() => expect(h.hook.result.current.state.working).toBeNull());
     const disk = h.plan.steps.find((s) => s.kind === "show" && s.ruleId === "TL-MAC-001")!;
     const diskCard = cards(h.hook.result.current.state.messages).find((c) => c.step?.id === disk.id);
@@ -942,7 +938,7 @@ describe("useChat: agent", () => {
     const explainer = scriptedExplainer();
     const adapters = fakeAdapters({ createExplainer: vi.fn(async () => explainer.port) });
     const wrapper = ({ children }: { children: ReactNode }) => {
-      const base = fakeContextValue({ adapters, license: { status: "none" }, gate: { licensed: true, freeFixes: plan.freeFixes, has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false }, scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF }, settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } } });
+      const base = fakeContextValue({ adapters, license: { status: "none" }, gate: stubGate(true), scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF }, settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } } });
       return createElement(AppContext.Provider, { value: base }, createElement(WatchControllerContext.Provider, { value: { ...fakeWatchController(), state: fakeWatchState() } }, children));
     };
     const hook = renderHook(() => useChat(bridge), { wrapper });
@@ -1628,7 +1624,8 @@ describe("useChat: the first-paint code lane", () => {
     h.hook.rerender(h.control.rebuild());
     act(() => h.hook.result.current.controller.chip("whats_next"));
     const end = h.hook.result.current.state.messages.at(-1);
-    expect(end?.kind === "app" && end.label === "end" && end.body?.startsWith(RESULT.closingAll)).toBe(true);
+    // The fixture sets 2 items aside, so the closing counts what waits rather than "Nothing left to fix".
+    expect(end?.kind === "app" && end.label === "end" && end.body?.startsWith(RESULT.titleAside.replace("{n}", "2"))).toBe(true);
   });
 
   it("a turn in flight at unmount becomes the stopped person turn in the store, and the remount restores the transcript with one opening and no new call", async () => {
@@ -1955,7 +1952,7 @@ describe("useChat: the readings", () => {
     });
     h.holder.scan = { ...h.holder.scan };
     h.hook.rerender();
-    await waitFor(() => expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "end", headline: null, body: expect.stringMatching(/^All done\. Nothing left to fix\./) }));
+    await waitFor(() => expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "end", headline: null, body: expect.stringMatching(/^Nothing for me to fix now\. 2 wait on you\./) }));
     expect(h.holder.brief).not.toHaveBeenCalled();
   });
 
@@ -2455,6 +2452,23 @@ describe("everything set aside", () => {
     bringBack.mockClear();
     expect(h.hook.result.current.controller.doNow?.("TL-MAC-001")).toBe(false);
     expect(bringBack).not.toHaveBeenCalled();
+  });
+
+  it("doNow says the new count in the chat, so it agrees with the band after the opening's wait-on-you line", () => {
+    const h = harness({}, true, ALL_PUT_OFF, ALL_PUT_OFF, { openingStep: false });
+    h.control.memory = ALL_PUT_OFF;
+    const disk = planFor(true).steps.find((s) => s.id === "show:TL-MAC-001")!;
+    const { "TL-MAC-001": _dropped, ...rest } = ALL_PUT_OFF.snoozed;
+    const bringBack = vi.fn(() => {
+      h.control.memory = { ...ALL_PUT_OFF, snoozed: rest };
+      return disk;
+    });
+    h.hook.rerender({ ...h.bridge, bringBack });
+    act(() => {
+      h.hook.result.current.controller.doNow?.("TL-MAC-001");
+    });
+    const bodies = h.hook.result.current.state.messages.filter((m) => m.kind === "app").map((m) => (m.kind === "app" ? m.body : null));
+    expect(bodies.at(-1)).toBe(CHAT.lines.resultOne.replace("{headline}", "your disk is not locked"));
   });
 
   it("Show me the list counts what waits on the person when everything is set aside, as the opening does", () => {

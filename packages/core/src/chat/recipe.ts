@@ -7,7 +7,7 @@ import type { ChatIntent } from "./intents";
 export const RECIPE_LIMITS = { maxRun: 16, maxLater: 32, maxLocked: 36 } as const;
 
 /** Why a step follows one card at a time; from the step's own shape, never from the model. */
-export type LaterReason = "needs_choice" | "needs_passphrase" | "settings_link" | "permission";
+export type LaterReason = "needs_choice" | "needs_passphrase" | "settings_link" | "permission" | "by_hand";
 
 export interface RecipeLater {
   readonly ruleId: RuleId;
@@ -34,7 +34,7 @@ function runFor(allowed: Allowed, intent: ChatIntent | null): RuleId[] {
   return [...new Set(named)].slice(0, RECIPE_LIMITS.maxRun);
 }
 
-/** Plan order; a fix step with a passphrase or a choice, a show step, and the permission step's unlocked ids; a choice-free fix step is not a later entry. */
+/** Plan order; a fix step with a passphrase or a choice, a show step, and the permission step's unlocked ids; a choice-free fix step is not a later entry. Then the by-hand rules. */
 function laterFor(plan: GuidedPlan, allowed: Allowed): RecipeLater[] {
   const out: RecipeLater[] = [];
   for (const step of plan.steps) {
@@ -47,6 +47,7 @@ function laterFor(plan: GuidedPlan, allowed: Allowed): RecipeLater[] {
       for (const ruleId of step.unlocks) out.push({ ruleId, reason: "permission" });
     }
   }
+  for (const ruleId of plan.manual) if (allowed.explain.includes(ruleId)) out.push({ ruleId, reason: "by_hand" });
   return out.slice(0, RECIPE_LIMITS.maxLater);
 }
 

@@ -250,13 +250,19 @@ describe("panelViewOf: everything set aside", () => {
   const aside = asideRows(tally, REPORT, memory, NOW);
   const phase = { ...CHAT_PHASE, plan } as const;
   const state = run([openedAction(plan, { resultSeed: resultSeed(plan, allowedFor(plan, true), REPORT, true), reading: READING })]);
+  // The result card resolved and the end reached, so the panel shows the closing view.
+  const endedOf = (): ChatState => {
+    const id = resultId(state);
+    const resolved = reduce(reduce(state, { type: "card_started", cardId: id }), { type: "card_result", at: AT, cardId: id, outcome: "fixed", line: "x", rows: [] });
+    return reduce(resolved, { type: "end_reached", at: AT, title: "x", body: null, groups: [], brief: null });
+  };
 
   it("the title counts what waits on the person with the grade, the critical item is still urgent, the calm word and icon go, the rows and the hidden line draw", () => {
     const view = panelViewOf(phase, state, READY, true, { fixed: 0, undone: 0, watchOn: false, tally, aside, unreadable: 0 });
     if (view.kind !== "result") throw new Error(view.kind);
     expect(view.count).toBe(0);
     expect(view.asideCount).toBe(10);
-    expect(view.band.title).toBe(`Nothing for me to fix. 10 wait on you. Your Mac: ${GRADE}.`);
+    expect(view.band.title).toBe(`Nothing for me to fix now. 10 wait on you. Your Mac: ${GRADE}.`);
     expect(view.band.urgent).toBe(RESULT.asideUrgent.replace("{headline}", "your disk is not locked"));
     expect(view.band.aside).toBe(RESULT.setAside.replace("{n}", "10"));
     expect(view.band.eyebrow).toMatchObject({ reading: READING, dropWord: true, dropIcon: true });
@@ -274,8 +280,40 @@ describe("panelViewOf: everything set aside", () => {
     const onlyTechnical = { ...tally, setAside: { later: [], accepted: [], leftAlone: [], technical: ["TL-MAC-029" as const] } };
     const alone = panelViewOf(phase, state, READY, true, { fixed: 0, undone: 0, watchOn: false, tally: onlyTechnical, aside: [] });
     if (alone.kind !== "result") throw new Error(alone.kind);
-    expect(alone.band.title).toBe(`Nothing for me to fix. 1 waits on you. Your Mac: ${GRADE}.`);
+    expect(alone.band.title).toBe(`Nothing for me to fix now. 1 waits on you. Your Mac: ${GRADE}.`);
     expect(alone.hiddenLine).toBe(RESULT.hiddenAloneOne);
     expect(alone.band.urgent).toBeNull();
+  });
+
+  it("the closing with only accepted or left-alone items counts what waits, never the nothing line", () => {
+    const quiet = { ...tally, toFix: [], capHeldBy: [], setAside: { later: [], accepted: ["TL-MAC-003" as const], leftAlone: ["TL-MAC-010" as const, "TL-MAC-011" as const], technical: [] } };
+    const ended = endedOf();
+    for (const fixed of [0, 2]) {
+      const view = panelViewOf(phase, ended, READY, true, { fixed, undone: 0, watchOn: false, tally: quiet });
+      expect(view).toMatchObject({ kind: "closing", band: { title: "Nothing for me to fix now. 3 wait on you.", aside: RESULT.setAside.replace("{n}", "3") } });
+    }
+    const noCard = panelViewOf(CHAT_PHASE, run([openedAction(PLAN)]), READY, true, { fixed: 0, undone: 0, watchOn: false, tally: quiet });
+    expect(noCard).toMatchObject({ kind: "closing", band: { title: `Nothing for me to fix now. 3 wait on you. Your Mac: ${GRADE}.` } });
+  });
+
+  it("the closing names a put-off critical item on an uncapped score and leaves it to heldBy on a capped one", () => {
+    const putOff = { ...tally, toFix: [], capHeldBy: [], setAside: { later: ["TL-MAC-001" as const], accepted: [], leftAlone: [], technical: [] } };
+    const ended = endedOf();
+    const view = panelViewOf(phase, ended, READY, true, { fixed: 0, undone: 0, watchOn: false, tally: putOff });
+    expect(view.kind).toBe("closing");
+    expect(view.band.urgent).toBe("Still urgent: your disk is not locked.");
+    expect(view.band.eyebrow).toMatchObject({ dropIcon: true });
+    const capped = panelViewOf(phase, ended, READY, true, { fixed: 0, undone: 0, watchOn: false, tally: { ...putOff, capHeldBy: ["TL-MAC-001" as const] } });
+    expect(capped.band.urgent).toBeNull();
+  });
+
+  it("the calm icon goes over a Poor or At risk grade with nothing set aside, and stays over a Good one", () => {
+    const withReading = run([openedAction(PLAN, { resultSeed: SEED, reading: READING })]);
+    const graded = (grade: "poor" | "at_risk" | "good"): ScanState => ({ ...READY, report: { ...REPORT, score: { ...REPORT.score, grade } } });
+    for (const grade of ["poor", "at_risk"] as const) {
+      const view = panelViewOf(CHAT_PHASE, withReading, graded(grade), true);
+      expect(view.band.eyebrow).toMatchObject({ reading: READING, dropIcon: true });
+    }
+    expect(panelViewOf(CHAT_PHASE, withReading, graded("good"), true).band.eyebrow).toMatchObject({ reading: READING, dropIcon: false });
   });
 });

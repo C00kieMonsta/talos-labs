@@ -35,14 +35,14 @@ describe("useGuided phases", () => {
     expect(claimLaunchScan(62_000)).toBe(true);
   });
 
-  it("lands the chat with the dev-machine steps and a frozen free set", async () => {
+  it("lands the chat with the free dev-machine steps: the disk shown, no fix", async () => {
     const { hook } = renderGuided();
     await scanToReady(hook);
     const { phase } = hook.result.current.guided;
     expect(phase.kind).toBe("chat");
     if (phase.kind !== "chat") return;
-    expect(phase.plan.steps.map((s) => s.id)).toEqual(["fix:TL-MAC-002", "show:TL-MAC-001", "show:TL-MAC-010", "permission:full_disk_access", "paywall"]);
-    expect(phase.plan.freeFixes).toContain("TL-MAC-002");
+    expect(phase.plan.steps.map((s) => s.id)).toEqual(["show:TL-MAC-001", "permission:full_disk_access", "paywall"]);
+    expect(phase.plan.hidden).toContain("TL-MAC-002");
   });
 
   it("carries the 'since last time' diff into the chat only when it is non-empty", async () => {

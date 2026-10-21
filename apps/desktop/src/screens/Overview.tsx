@@ -1,6 +1,6 @@
 import { useContext } from "react";
 import type { Finding, Prioritisation, RuleId, ScanReport, UnknownReason } from "@talos/core";
-import { setAsideCount } from "@talos/core";
+import { drawnIds, hiddenCount, setAsideCount } from "@talos/core";
 import { AiCard, useAiCardFlow } from "../components/AiCard";
 import { DailyCard } from "../daily/DailyCard";
 import { useDaily } from "../daily/useDaily";
@@ -18,7 +18,7 @@ import { hiddenBySocketTable } from "../app/network-checks";
 import { chosenLine } from "../guided/copy";
 import { lastReport } from "../scan/machine";
 import type { PermissionKind } from "../scan/useCapabilityPoll";
-import { CountTitle, TALLY_COPY, screenTally, setAsideRows, toFixFindings } from "./SetAside";
+import { CountTitle, LockedLine, TALLY_COPY, lockedText, screenTally, setAsideRows, toFixFindings } from "./SetAside";
 import { ChatLiveContext } from "../chat/ChatLive";
 
 function groupByPermission(findings: readonly Finding[]): Map<PermissionKind, Finding[]> {
@@ -95,11 +95,11 @@ export function Overview() {
   );
 }
 
-/** "Start with" from the model, then the rest of its order, then what it did not see, by score impact. A set-aside rule is under no heading, even from an order cached before the choice. */
-export function SuggestedOrderBody({ report, priority, setAside, onOpen }: { report: ScanReport; priority: Prioritisation; setAside: readonly RuleId[]; onOpen(ruleId: RuleId): void }) {
+/** "Start with" from the model, then the rest of its order, then what it did not see, by score impact. A set-aside or hidden rule is under no heading, even from an order cached before the choice. */
+export function SuggestedOrderBody({ report, priority, setAside, hidden, onOpen }: { report: ScanReport; priority: Prioritisation; setAside: readonly RuleId[]; hidden: readonly RuleId[]; onOpen(ruleId: RuleId): void }) {
   const headline = (id: RuleId) => report.findings.find((f) => f.ruleId === id)?.headline ?? id;
   const reason = (id: RuleId) => priority.reasons.find((r) => r.ruleId === id)?.reason ?? null;
-  const left = new Set<string>(setAside);
+  const left = new Set<string>([...setAside, ...hidden]);
   const startWith = priority.startWith.filter((id) => !left.has(id)).slice(0, 3);
   const then = priority.order.filter((id) => !startWith.includes(id) && !left.has(id));
   const seen = new Set<string>([...startWith, ...then]);
@@ -145,12 +145,12 @@ export function SuggestedOrderBody({ report, priority, setAside, onOpen }: { rep
   );
 }
 
-function OverviewAiCard({ report, setAside, onOpen }: { report: ScanReport; setAside: readonly RuleId[]; onOpen(ruleId: RuleId): void }) {
+function OverviewAiCard({ report, setAside, hidden, onOpen }: { report: ScanReport; setAside: readonly RuleId[]; hidden: readonly RuleId[]; onOpen(ruleId: RuleId): void }) {
   const flow = useAiCardFlow("prioritise");
   const priority = flow.explain.kind === "ready" || flow.explain.kind === "failed" ? flow.explain.priority : null;
   return (
     <AiCard kind="overview" state={flow.state} provider={flow.provider} {...flow.handlers}>
-      {priority !== null && <SuggestedOrderBody report={report} priority={priority} setAside={setAside} onOpen={onOpen} />}
+      {priority !== null && <SuggestedOrderBody report={report} priority={priority} setAside={setAside} hidden={hidden} onOpen={onOpen} />}
     </AiCard>
   );
 }
@@ -182,9 +182,16 @@ function OverviewBody({
   const now = new Date().toISOString();
   // One count everywhere: the panel's rows are To fix, every other failing item is Set aside with its reason.
   const { tally, memory } = screenTally(report, { gate, settings, guidedMemory }, live, now);
-  const toFix = toFixFindings(tally, report);
-  const setAside = setAsideRows(tally, report, memory, now);
-  const setAsideIds = setAside.map((row) => row.finding.ruleId);
+  // Free draws the shown items by name and counts the rest under each group (DESIGN-TIERS 1.4).
+  const shown = new Set<RuleId>(drawnIds(tally.toFix, tally));
+  const toFix = toFixFindings(tally, report).filter((f) => shown.has(f.ruleId));
+  const toFixLocked = hiddenCount(tally.toFix, tally);
+  const asideRows = setAsideRows(tally, report, memory, now);
+  const setAside = asideRows.filter((row) => !tally.hidden.includes(row.finding.ruleId));
+  const asideLocked = asideRows.length - setAside.length;
+  const setAsideIds = asideRows.map((row) => row.finding.ruleId);
+  const inApp = gate.has("all_fixes");
+  const visibleFailing = failing.some((f) => !tally.hidden.includes(f.ruleId));
   const accepted = tally.setAside.accepted;
   const tiles = [
     { label: TALLY_COPY.toFix, count: tally.toFix.length },
@@ -237,34 +244,41 @@ function OverviewBody({
         </section>
 
         <div className="expert-column">
-          {toFix.length > 0 && (
+          {tally.toFix.length > 0 && (
             <section className="card" aria-labelledby="to-fix">
               <h2 id="to-fix">
                 <CountTitle title={TALLY_COPY.toFix} count={tally.toFix.length} />
               </h2>
-              <div className="finding-rows">
-                {toFix.map((finding) => (
-                  <FindingCard key={finding.ruleId} finding={finding} onOpen={onOpenFinding} />
-                ))}
-              </div>
+              {toFix.length > 0 && (
+                <div className="finding-rows">
+                  {toFix.map((finding) => (
+                    <FindingCard key={finding.ruleId} finding={finding} inApp={inApp} onOpen={onOpenFinding} />
+                  ))}
+                </div>
+              )}
+              {toFixLocked > 0 && <LockedLine text={lockedText("toFix", toFixLocked, toFix.length)} unlock />}
             </section>
           )}
 
-          {setAside.length > 0 && (
+          {asideRows.length > 0 && (
             <section id="set-aside" className="card" aria-labelledby="set-aside-heading">
               <h2 id="set-aside-heading">
                 <CountTitle title={TALLY_COPY.setAside} count={setAsideCount(tally)} />
               </h2>
               {tally.capHeldBy.length > 0 && <p className="muted small set-aside-cap">{TALLY_COPY.capHeld}</p>}
-              <div className="finding-rows">
-                {setAside.map(({ finding, note }) => (
-                  <FindingCard key={finding.ruleId} finding={finding} note={note} onOpen={onOpenFinding} />
-                ))}
-              </div>
+              {setAside.length > 0 && (
+                <div className="finding-rows">
+                  {setAside.map(({ finding, note }) => (
+                    <FindingCard key={finding.ruleId} finding={finding} note={note} inApp={inApp} onOpen={onOpenFinding} />
+                  ))}
+                </div>
+              )}
+              {/* The first count line on the screen holds the one Unlock. */}
+              {asideLocked > 0 && <LockedLine text={lockedText("aside", asideLocked, setAside.length)} unlock={toFixLocked === 0} />}
             </section>
           )}
 
-          {aiEnabled && score.value !== null && failing.length > 0 && <OverviewAiCard report={report} setAside={setAsideIds} onOpen={onOpenFinding} />}
+          {aiEnabled && score.value !== null && visibleFailing && <OverviewAiCard report={report} setAside={setAsideIds} hidden={tally.hidden} onOpen={onOpenFinding} />}
 
           {failing.length === 0 && score.value !== null && (
             <section className="card card-good" aria-labelledby="all-good">

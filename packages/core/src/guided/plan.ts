@@ -2,6 +2,7 @@ import type { RuleId, RuleResult, SettingsPane } from "../domain/finding";
 import type { ScanReport } from "../domain/report";
 import type { Rule } from "../domain/rule";
 import type { SectionKey } from "../domain/system-state";
+import { hiddenRuleIds } from "../license/tier";
 import type { ExplainerProfile } from "../ports/explainer-port";
 import type { FixChoice } from "../ports/fix-port";
 import { MACOS_CATALOG } from "../rules/macos/index";
@@ -40,22 +41,26 @@ export type GuidedStep =
 
 export interface GuidedPlan {
   readonly reportId: string;
-  /** gate.freeFixes as read when the check-up landed; rebuilds pass it back in place of the live gate. */
-  readonly freeFixes: readonly RuleId[];
   readonly steps: readonly GuidedStep[];
   /** Rule ids per end-screen line. */
   readonly leftAlone: readonly RuleId[];
   readonly worthALook: readonly RuleId[];
   readonly technical: readonly RuleId[];
   readonly later: readonly RuleId[];
+  /** Eligible rules held for the full version: unlicensed, every eligible rule that is not critical. Empty when licensed. */
   readonly locked: readonly RuleId[];
+  /** Eligible rules with no step, fixed by hand: a manual rule, or, unlicensed, a critical in-app rule with no Settings pane. */
+  readonly manual: readonly RuleId[];
+  /** hiddenRuleIds(report, licensed): locked plus every set-aside rule that is neither critical nor in LEFT_ALONE. Empty when licensed. */
+  readonly hidden: readonly RuleId[];
   /** Failing rules the person chose to leave alone; never a step. */
   readonly accepted: readonly RuleId[];
   readonly unreadable: number;
 }
 
 export interface GuidedGate {
-  readonly freeFixes: readonly RuleId[];
+  /** Ignored; goes in step 9 of docs/DESIGN-TIERS.md section 3.4. */
+  readonly freeFixes?: readonly RuleId[];
   readonly licensed: boolean;
 }
 
@@ -93,7 +98,8 @@ function bucketFor(row: Row, profile: ExplainerProfile, memory: GuidedMemory, no
   if (LEFT_ALONE.includes(id)) {
     return "left_alone";
   }
-  if (row.rule.category === "developer" && profile.technical === "low") {
+  // A critical rule is never hidden for the level: the free version shows every critical by name.
+  if (row.rule.category === "developer" && profile.technical === "low" && row.rule.severity !== "critical") {
     return "technical";
   }
   if (!isPast(memory.snoozed[id], now) || !isPast(memory.waiting[id], now)) {
@@ -169,6 +175,33 @@ function planSteps(unlocked: readonly Row[]): GuidedStep[] {
   return steps;
 }
 
+/** The show step a rule gets when the person does it themselves, or null when it has no pane and is done by hand. */
+function yourselfStep(rule: Rule): GuidedStep | null {
+  const apply = rule.fix.apply;
+  if (apply.kind === "deep_link") return showStep(rule, apply.pane, apply.watch, apply.watchEvery * 1000);
+  if (apply.kind === "in_app" && rule.fix.settingsPane !== null) return showStep(rule, rule.fix.settingsPane, apply.recheck, WATCH_EVERY_MS);
+  return null;
+}
+
+/** Unlicensed: no batch and no fix step, ever; a show step per row with a pane, by points, restart rows last. */
+function yourselfSteps(unlocked: readonly Row[]): GuidedStep[] {
+  const steps: GuidedStep[] = [];
+  const sorted = [...unlocked].sort(byPoints);
+  for (const restart of [false, true]) {
+    for (const row of sorted) {
+      if ((row.rule.fix.sideEffects === "restart") !== restart) continue;
+      const step = yourselfStep(row.rule);
+      if (step !== null) steps.push(step);
+    }
+  }
+  return steps;
+}
+
+/** The rows that get no step in the gate's mode and are fixed by hand. */
+function byHand(unlocked: readonly Row[], licensed: boolean): RuleId[] {
+  return unlocked.filter((row) => (licensed ? row.rule.fix.apply.kind === "manual" : yourselfStep(row.rule) === null)).map((row) => row.rule.id);
+}
+
 function failing(report: ScanReport, profile: ExplainerProfile, memory: GuidedMemory, now: string): Record<Bucket, Row[]> {
   const out: Record<Bucket, Row[]> = { accepted: [], eligible: [], left_alone: [], technical: [], later: [] };
   for (const row of rows(report)) {
@@ -187,10 +220,10 @@ function needsFullDiskAccess(report: ScanReport): RuleId[] {
 
 export function buildGuidedPlan(report: ScanReport, gate: GuidedGate, profile: ExplainerProfile, memory: GuidedMemory, now: string): GuidedPlan {
   const buckets = failing(report, profile, memory, now);
-  const free = new Set(gate.freeFixes);
-  const unlocked = buckets.eligible.filter((row) => gate.licensed || free.has(row.rule.id));
-  const locked = buckets.eligible.filter((row) => !gate.licensed && !free.has(row.rule.id)).map((row) => row.rule.id);
-  const steps = planSteps(unlocked);
+  // Unlicensed, only the critical rows are planned, and the person does them; the rest wait for the full version.
+  const unlocked = buckets.eligible.filter((row) => gate.licensed || row.rule.severity === "critical");
+  const locked = buckets.eligible.filter((row) => !unlocked.includes(row)).map((row) => row.rule.id);
+  const steps = gate.licensed ? planSteps(unlocked) : yourselfSteps(unlocked);
   const unlocks = needsFullDiskAccess(report);
   const askedAt = memory.permissionAskedAt.full_disk_access;
   if (unlocks.length > 0 && (askedAt === undefined || Date.parse(now) - Date.parse(askedAt) > PERMISSION_ASK_MS)) {
@@ -201,22 +234,23 @@ export function buildGuidedPlan(report: ScanReport, gate: GuidedGate, profile: E
   }
   return {
     reportId: report.reportId,
-    freeFixes: gate.freeFixes,
     steps,
     leftAlone: buckets.left_alone.map((row) => row.rule.id),
     worthALook: report.results.filter((result) => result.status === "review").map((result) => result.ruleId),
     technical: buckets.technical.map((row) => row.rule.id),
     later: buckets.later.map((row) => row.rule.id),
     locked,
+    manual: byHand(unlocked, gate.licensed),
+    hidden: hiddenRuleIds(report, gate.licensed),
     accepted: buckets.accepted.map((row) => row.rule.id),
     unreadable: report.results.filter((result) => result.status === "unknown").length,
   };
 }
 
-/** The rules the paywall unlocked, planned by the same ordering, to append after it. */
-export function planLocked(report: ScanReport, ruleIds: readonly RuleId[], profile: ExplainerProfile, memory: GuidedMemory, now: string): readonly GuidedStep[] {
-  const wanted = new Set(ruleIds);
-  return planSteps(failing(report, profile, memory, now).eligible.filter((row) => wanted.has(row.rule.id)));
+/** The given eligible rules planned by the same ordering, in the gate's mode: after a key (unlock) or for "Do it now" (bringBack). */
+export function planLocked(report: ScanReport, ruleIds: readonly RuleId[], gate: GuidedGate, profile: ExplainerProfile, memory: GuidedMemory, now: string): readonly GuidedStep[] {
+  const wanted = failing(report, profile, memory, now).eligible.filter((row) => ruleIds.includes(row.rule.id));
+  return gate.licensed ? planSteps(wanted) : yourselfSteps(wanted.filter((row) => row.rule.severity === "critical"));
 }
 
 /**
@@ -225,15 +259,5 @@ export function planLocked(report: ScanReport, ruleIds: readonly RuleId[], profi
  */
 export function convertedShowStep(ruleId: RuleId): GuidedStep | null {
   const rule = RULES_BY_ID.get(ruleId);
-  if (rule === undefined) {
-    return null;
-  }
-  const apply = rule.fix.apply;
-  if (apply.kind === "deep_link") {
-    return showStep(rule, apply.pane, apply.watch, apply.watchEvery * 1000);
-  }
-  if (apply.kind === "in_app" && rule.fix.settingsPane !== null) {
-    return showStep(rule, rule.fix.settingsPane, apply.recheck, WATCH_EVERY_MS);
-  }
-  return null;
+  return rule === undefined ? null : yourselfStep(rule);
 }

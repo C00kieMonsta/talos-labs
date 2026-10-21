@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { ActivityEvent, AiAvailability, Allowed, ExplainerFailure, ExplainerPort, ModelScope, RuleId, SectionKey, WatchState } from "@talos/core";
-import { MACOS_CATALOG, SECTION_KEYS, askWhyQuestion, buildAllowed, scopeForModel, setAsideCount, toExplainerContext } from "@talos/core";
+import { MACOS_CATALOG, SECTION_KEYS, askWhyQuestion, buildAllowed, hiddenRuleIds, scopeForModel, setAsideCount, toExplainerContext } from "@talos/core";
 import { subscribeJournal } from "../journal/record";
 import { readScope } from "../journal/scope";
 import type { Adapters } from "../adapters";
@@ -225,7 +225,7 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
     if (plan === null || report === null) return { fix: [], batch: [], show: [], explain: [], details: [], snooze: [], accept: [], investigate: [], remind: [], whatIf: [], kinds: [], accepted: [], snoozed: [] };
     const w = live.current.watch.state;
     const watchItems = (w?.items ?? []).map((item) => item.signalId);
-    return buildAllowed({ plan, report, gate: { freeFixes: plan.freeFixes, licensed: g.licensed }, scanReady: s.scan.kind === "ready", watchEnabled: watchActive(st, g) && w !== null && w.enabled && w.licensed, memory: m, doneStepIds: b.doneStepIds, watchItems, ...(w === null ? {} : { watchEveryMinutes: w.everyMinutes }) });
+    return buildAllowed({ plan, report, gate: { licensed: g.licensed }, scanReady: s.scan.kind === "ready", watchEnabled: watchActive(st, g) && w !== null && w.enabled && w.licensed, memory: m, doneStepIds: b.doneStepIds, watchItems, ...(w === null ? {} : { watchEveryMinutes: w.everyMinutes }) });
   }, []);
 
   const setRow = useCallback((cardId: string, row: ActivityEvent) => {
@@ -343,7 +343,9 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
         // The scope goes to remote providers only; on this Mac nothing is passed and buildOnDevicePrompt's strip is the second fence.
         const remote = live.current.settings.explainer.provider !== "apple";
         if (remote) loadScope();
-        return toExplainerContext(report, MACOS_CATALOG, live.current.settings.profile, Object.keys(live.current.guidedMemory.accepted) as RuleId[], remote ? scopeRef.current : null);
+        // The free version's hidden items stay out of what the model reads (DESIGN-TIERS 2.5).
+        const hidden = hiddenRuleIds(report, live.current.gate.licensed);
+        return toExplainerContext(report, MACOS_CATALOG, live.current.settings.profile, Object.keys(live.current.guidedMemory.accepted) as RuleId[], remote ? scopeRef.current : null, hidden);
       },
       explainer: () => live.current.adapters.createExplainer(live.current.settings.explainer).then((port) => personFirst(port, live.current.scan)),
       explainRunning: () => {

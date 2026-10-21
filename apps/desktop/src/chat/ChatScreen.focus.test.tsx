@@ -15,6 +15,7 @@ import { EMPTY_BRIEF } from "../scan/machine";
 import { DEFAULT_SETTINGS } from "../settings";
 import { WatchControllerContext } from "../watch/watch-controller";
 import { ACT_ITEM, REPORT, fakeBridge, planFor, renderChat, scriptedExplainer } from "./testing";
+import { stubGate } from "../app/gate.testing";
 
 afterEach(() => {
   cleanup();
@@ -33,7 +34,7 @@ function mount() {
     const base = fakeContextValue({
       adapters,
       license: { status: "none" },
-      gate: { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false },
+      gate: stubGate(true),
       scanState: holder.scan,
       settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } },
     });

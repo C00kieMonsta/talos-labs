@@ -1006,6 +1006,15 @@ button.finding-row:focus-visible,
   margin-top: var(--space-1);
 }
 
+/* Without in-app fixes the manual route is open under the action row. */
+.fix-unfolded {
+  margin-top: var(--space-2);
+}
+
+.fix-unfolded > :first-child {
+  margin-top: 0;
+}
+
 .path-sep {
   color: var(--fg-tertiary);
 }

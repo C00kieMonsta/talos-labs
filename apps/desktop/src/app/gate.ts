@@ -1,15 +1,14 @@
-import type { Feature, Finding, LicenseState, RuleId, ScanReport } from "@talos/core";
-import { entitled, freeFixRuleIds } from "@talos/core";
+import type { Feature, LicenseState, RuleId, ScanReport } from "@talos/core";
+import { entitled, hiddenRuleIds } from "@talos/core";
 import type { AppSettings } from "../settings";
 
 export interface Gate {
   readonly licensed: boolean;
-  readonly freeFixes: readonly RuleId[];
   has(feature: Feature): boolean;
-  /** true when the fix card must be hidden behind the lock. */
-  fixLocked(finding: Pick<Finding, "ruleId" | "status">): boolean;
-  /** AI is free once connected (owner decision 2026-10-17); kept one release so callers compile, nothing reads it. */
-  explainLocked(ruleId: RuleId): boolean;
+  /** hiddenRuleIds(report, licensed): the failing rules shown only as a count. Empty when licensed or before a report. */
+  readonly hidden: readonly RuleId[];
+  /** True when ruleId is in hidden. */
+  isHidden(ruleId: RuleId): boolean;
   /** true while the menu bar watch is part of the full version the person does not hold. */
   readonly watchLocked: boolean;
 }
@@ -20,22 +19,14 @@ export function watchActive(settings: Pick<AppSettings, "watch">, gate: Pick<Gat
 }
 
 export function buildGate(report: ScanReport | null, license: LicenseState): Gate {
-  const freeFixes = report === null ? [] : freeFixRuleIds(report);
-  const has = (feature: Feature): boolean => entitled(license, feature);
   const licensed = license.status === "valid";
+  const hidden = report === null ? [] : hiddenRuleIds(report, licensed);
+  const has = (feature: Feature): boolean => entitled(license, feature);
   return {
     licensed,
-    freeFixes,
     has,
-    fixLocked(finding) {
-      if (has("all_fixes")) return false;
-      if (finding.status === "review") return false;
-      return !freeFixes.includes(finding.ruleId);
-    },
-    explainLocked(ruleId) {
-      void ruleId;
-      return false;
-    },
+    hidden,
+    isHidden: (ruleId) => hidden.includes(ruleId),
     watchLocked: !licensed,
   };
 }

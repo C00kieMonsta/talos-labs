@@ -112,13 +112,15 @@ export interface FixCardProps {
   watching: WatchingState | null;
   /** Another fix is running, so Apply waits. */
   busy?: boolean;
+  /** False while in-app fixes are in the full version: no apply button, the pane or the steps lead. */
+  inApp?: boolean;
   onApply(choice: FixChoice): void;
   onOpenPane(pane: SettingsPane): void;
   onReveal(choice: FixChoice): void;
   onWatch(): void;
 }
 
-export function FixCard({ finding, fixing, watching, busy = false, onApply, onOpenPane, onReveal, onWatch }: FixCardProps) {
+export function FixCard({ finding, fixing, watching, busy = false, inApp = true, onApply, onOpenPane, onReveal, onWatch }: FixCardProps) {
   const { fix } = finding;
   const apply = fix.apply;
   const { byStep, rest } = codeLinesByStep(finding);
@@ -128,6 +130,10 @@ export function FixCard({ finding, fixing, watching, busy = false, onApply, onOp
   const choice = choiceFor(finding, picked);
   // 025 with no name Rust could bind keeps the pane instead of a button that cannot work.
   const noBindable = apply.kind === "in_app" && needsPath && options.length === 0 && fix.settingsPane !== null;
+  // An in-app rule the person fixes by hand: its pane leads when it has one, and the steps are open.
+  const byHand = apply.kind === "in_app" && !inApp;
+  const appFix = apply.kind === "in_app" && inApp && !noBindable;
+  const leadPane = (noBindable || byHand) && fix.settingsPane !== null;
   const verb = apply.kind === "in_app" ? apply.confirmVerb : null;
   const passedAt = watching?.ruleId === finding.ruleId && watching.passedAt !== null ? watching.passedAt : null;
   const strip = useRef<HTMLParagraphElement>(null);
@@ -138,8 +144,8 @@ export function FixCard({ finding, fixing, watching, busy = false, onApply, onOp
   const donePass =
     fixing?.kind === "single" && fixing.plan.ruleId === finding.ruleId && fixing.phase === "done" && fixing.result === "pass" && fixing.plan.policy?.direction !== "remove";
 
-  // The button opens a deep-link pane itself, so the path is not repeated; the steps say what to do inside it.
-  const breadcrumb = fix.settingsPath !== null && apply.kind !== "deep_link" && (
+  // A pane button opens the pane itself, so the path is not repeated; the steps say what to do inside it.
+  const breadcrumb = fix.settingsPath !== null && apply.kind !== "deep_link" && !(byHand && leadPane) && (
     <div className="fix-settings">
       <p className="settings-path">
         {fix.settingsPath.map((label, index) => (
@@ -191,7 +197,14 @@ export function FixCard({ finding, fixing, watching, busy = false, onApply, onOp
   );
   const hasManual = breadcrumb !== false || steps !== false || commands !== false || verify !== false;
   // An in-app fix leads with its button; the manual route folds away under one line instead of repeating it.
-  const manualRoute = !hasManual ? null : apply.kind === "in_app" ? (
+  const manualRoute = !hasManual ? null : byHand ? (
+    <div className="fix-unfolded">
+      {breadcrumb}
+      {steps}
+      {commands}
+      {verify}
+    </div>
+  ) : apply.kind === "in_app" ? (
     <details className="fix-manual">
       <summary>{manualSummary(fix.settingsPath?.[0] ?? null, byStep.size > 0 || rest.length > 0)}</summary>
       {breadcrumb}
@@ -215,7 +228,7 @@ export function FixCard({ finding, fixing, watching, busy = false, onApply, onOp
       </div>
       <p className="fix-summary">{fix.summary}</p>
 
-      {needsPath && options.length > 1 && (
+      {needsPath && options.length > 1 && !byHand && (
         <label className="field-row">
           <span>Which one</span>
           <select value={picked ?? ""} onChange={(e) => setPicked(e.target.value)}>
@@ -229,12 +242,12 @@ export function FixCard({ finding, fixing, watching, busy = false, onApply, onOp
       )}
 
       <div className="fix-action-row">
-        {noBindable && fix.settingsPane !== null && (
+        {leadPane && (
           <button type="button" className="button button-primary" onClick={() => onOpenPane(fix.settingsPane as SettingsPane)}>
             <Icon icon={ICONS.external} /> {OPEN_SETTINGS_LABEL}
           </button>
         )}
-        {apply.kind === "in_app" && !noBindable && (
+        {appFix && (
           <button
             type="button"
             className="button button-primary"
@@ -262,7 +275,7 @@ export function FixCard({ finding, fixing, watching, busy = false, onApply, onOp
             <Icon icon={ICONS.clock} /> {WATCH_LABEL}
           </button>
         )}
-        {apply.kind === "in_app" && !noBindable && (
+        {appFix && (
           <span className="fix-action-caption muted small">
             {apply.needsPassword ? "macOS may ask for your password." : "No password is needed."}
           </span>

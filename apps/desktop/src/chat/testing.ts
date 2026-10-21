@@ -1,5 +1,5 @@
 import type { Allowed, ChatCall, ChatResult, DailyReading, ExplainOptions, ExplainerFailure, ExplainerPort, ExplainerProfile, ExplainerResult, GuidedMemory, GuidedPlan, GuidedStep, RuleId, ScanReport, SignalId, WatchItem } from "@talos/core";
-import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, buildAllowed, buildGuidedPlan, evaluate, freeFixRuleIds } from "@talos/core";
+import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, buildAllowed, buildGuidedPlan, evaluate } from "@talos/core";
 import { createElement } from "react";
 import type { ReactElement } from "react";
 import { vi } from "vitest";
@@ -20,11 +20,11 @@ export const PROFILE: ExplainerProfile = { role: "individual", technical: "low",
 export const REPORT: ScanReport = evaluate(DEV_MACHINE, MACOS_CATALOG, { now: NOW, os: "macos" });
 
 export function planFor(licensed: boolean, memory: GuidedMemory = EMPTY_GUIDED_MEMORY): GuidedPlan {
-  return buildGuidedPlan(REPORT, { freeFixes: freeFixRuleIds(REPORT), licensed }, PROFILE, memory, NOW);
+  return buildGuidedPlan(REPORT, { licensed }, PROFILE, memory, NOW);
 }
 
 export function allowedFor(plan: GuidedPlan, licensed: boolean, done: readonly string[] = [], watchItems: readonly SignalId[] = []): Allowed {
-  return buildAllowed({ plan, report: REPORT, gate: { freeFixes: freeFixRuleIds(REPORT), licensed }, scanReady: true, watchEnabled: true, memory: EMPTY_GUIDED_MEMORY, doneStepIds: done, watchItems });
+  return buildAllowed({ plan, report: REPORT, gate: { licensed }, scanReady: true, watchEnabled: true, memory: EMPTY_GUIDED_MEMORY, doneStepIds: done, watchItems });
 }
 
 /** The steps a card can be drawn from: batch, fix, show and permission; the paywall is drawn as the result card's lock rows. */

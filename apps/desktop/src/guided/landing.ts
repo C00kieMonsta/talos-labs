@@ -40,16 +40,16 @@ function requestPlanBrief(core: Core, report: ScanReport, plan: GuidedPlan, diff
   const planKey = planKeyFor(report, profile, stepRuleIds, previous);
   void core.scan.loadBriefs(planKey, stepRuleIds).catch(() => undefined);
   if (stepRuleIds.length === 0) return;
-  const context = toExplainerContext(report, MACOS_CATALOG, profile, Object.keys(core.memory.accepted) as RuleId[]);
+  const context = toExplainerContext(report, MACOS_CATALOG, profile, Object.keys(core.memory.accepted) as RuleId[], null, plan.hidden);
   void core.scan.brief("plan", { moment: "plan", context, stepRuleIds, fixedRuleIds: [], nextRuleId: null, previous }, planKey).catch(() => undefined);
 }
 
-/** The paced scan landed: freeze the free set, diff against the previous report, open the chat (DESIGN-SIMPLE section 1: the one home). */
+/** The paced scan landed: diff against the previous report, open the chat (DESIGN-SIMPLE section 1: the one home). */
 export function landed(core: Core, report: ScanReport): void {
   clearPassedAcceptances(core, report);
   const { gate, settings } = core.deps;
   const now = core.now();
-  const plan = buildGuidedPlan(report, { freeFixes: gate.freeFixes, licensed: gate.licensed }, settings.profile, core.memory, now);
+  const plan = buildGuidedPlan(report, { licensed: gate.licensed }, settings.profile, core.memory, now);
   const diff = diffReports(core.previousReport, report, core.memory.pendingRestart);
   /* DAILY region: one landing row per landed(), counts only (docs/DESIGN-DAILY.md section 2). */
   recordDailyLanding(report, diff);
@@ -69,14 +69,14 @@ export function landed(core: Core, report: ScanReport): void {
   core.setPhase({ kind: "chat", plan: { ...plan, steps: dueFirst(plan.steps, due) }, diff: changed ? diff : null, active: null, walking: false, reminders: due });
 }
 
-/** A recheck, a watch tick or a fix changed the report: rebuild with the frozen free set and keep the chat's place. */
+/** A recheck, a watch tick or a fix changed the report: rebuild with the live gate and keep the chat's place. */
 export function rebuilt(core: Core, report: ScanReport): void {
   const { phase } = core;
   if (phase.kind !== "chat") return;
   clearPassedAcceptances(core, report);
   const { gate, settings } = core.deps;
   const old = phase.plan;
-  const fresh = buildGuidedPlan(report, { freeFixes: old.freeFixes, licensed: gate.licensed }, settings.profile, core.memory, core.now());
+  const fresh = buildGuidedPlan(report, { licensed: gate.licensed }, settings.profile, core.memory, core.now());
   core.plannedReport = report;
   const kept = releaseAskedAgain(core, old, fresh);
   // The chat keeps every step it has shown, settled or not, as the passed prefix: the transcript's cards keep their ids.

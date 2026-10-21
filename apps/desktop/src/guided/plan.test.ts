@@ -13,9 +13,10 @@ function plan(licensed: boolean): GuidedPlan {
 
 describe("plan helpers", () => {
   it("counts rules, not steps, for the plan sentences", () => {
-    expect(planCounts(plan(false))).toEqual({ total: 3, forYou: 1, showWhere: 2 });
-    expect(planText(plan(false), false)).toEqual({ title: "I found 3 things to fix.", body: "I can fix 1 of them for you now. The other 2 I'll show you where." });
-    expect(planText(plan(false), true).body).toBe("Same 3 things as last time.");
+    // Unlicensed, the plan holds the disk's pane alone (DESIGN-TIERS 2.3).
+    expect(planCounts(plan(false))).toEqual({ total: 1, forYou: 0, showWhere: 1 });
+    expect(planText(plan(false), false)).toEqual({ title: "I found 1 thing to fix.", body: "I'll show you where." });
+    expect(planText(plan(false), true).body).toBe("Same 1 thing as last time.");
     expect(planCounts(plan(true))).toEqual({ total: 8, forYou: 5, showWhere: 3 });
     expect(planText(plan(true), false).title).toBe("I found 8 things to fix.");
   });
@@ -35,7 +36,6 @@ describe("plan helpers", () => {
     expect(merged.steps.map((s) => s.id)).not.toContain("fix:TL-MAC-022:/Users/alice/Public");
     expect(merged.steps[merged.steps.length - 1]).toEqual(extra);
     expect(merged.leftAlone).toContain("TL-MAC-022");
-    expect(merged.freeFixes).toEqual(old.freeFixes);
   });
 
   it("drops an extra step and a left-alone rule the person chose to leave, so neither is proposed or listed twice", () => {

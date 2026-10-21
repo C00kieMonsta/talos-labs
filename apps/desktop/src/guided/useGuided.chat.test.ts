@@ -16,6 +16,8 @@ afterEach(() => {
 });
 
 const CHAT_SETTINGS: Partial<AppSettings> = { explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } };
+/** Licensed, with the other batch rules accepted, the firewall is its own fix step; the free version runs no fix (DESIGN-TIERS F2). */
+const FIREWALL_ALONE = { "TL-MAC-003": NOW, "TL-MAC-011": NOW, "TL-MAC-032": NOW };
 
 async function scanToReady(hook: ReturnType<typeof renderGuided>["hook"]) {
   await act(async () => {
@@ -84,7 +86,7 @@ describe("the chat home", () => {
     const { phase, chat } = h.hook.result.current.guided;
     expect(phase.kind).toBe("chat");
     if (phase.kind !== "chat") return;
-    expect(phase.plan.steps.map((s) => s.id)).toEqual(["fix:TL-MAC-002", "show:TL-MAC-001", "show:TL-MAC-010", "permission:full_disk_access", "paywall"]);
+    expect(phase.plan.steps.map((s) => s.id)).toEqual(["show:TL-MAC-001", "permission:full_disk_access", "paywall"]);
     expect(phase.diff).toBeNull();
     expect(chat.plan).toBe(phase.plan);
     expect(chat.undone().map((s) => s.id)).toEqual(phase.plan.steps.filter((s) => s.kind !== "paywall").map((s) => s.id));
@@ -100,7 +102,7 @@ describe("the chat home", () => {
 
   it("runs a fix card through Core and settles it: the plan and allowed both see it done", async () => {
     const passing = { ...DEV_MACHINE, sections: { ...DEV_MACHINE.sections, firewall: HARDENED.sections.firewall } };
-    const h = await renderChat({ adapters: fakeAdapters({ systemState: fakeSystemState(DEV_MACHINE, {}, passing), fixes: fakeFixPort(fakePlan({ ruleId: "TL-MAC-002" })) }) });
+    const h = await renderChat({ licensed: true, memory: { ...EMPTY_GUIDED_MEMORY, accepted: FIREWALL_ALONE }, adapters: fakeAdapters({ systemState: fakeSystemState(DEV_MACHINE, {}, passing), fixes: fakeFixPort(fakePlan({ ruleId: "TL-MAC-002" })) }) });
     const { chat } = h.hook.result.current.guided;
     const step = chat.nextUndone();
     expect(step?.id).toBe("fix:TL-MAC-002");
@@ -125,20 +127,9 @@ describe("the chat home", () => {
     expect(after.chat.undone().map((s) => s.id)).not.toContain("fix:TL-MAC-002");
   });
 
-  it("unlicensed, the paywall step is never open: after the free fix the closing count equals the still-open rows", async () => {
-    const passing = { ...DEV_MACHINE, sections: { ...DEV_MACHINE.sections, firewall: HARDENED.sections.firewall } };
-    const h = await renderChat({ adapters: fakeAdapters({ systemState: fakeSystemState(DEV_MACHINE, {}, passing), fixes: fakeFixPort(fakePlan({ ruleId: "TL-MAC-002" })) }) });
-    const step = h.hook.result.current.guided.chat.nextUndone();
-    if (step === null) throw new Error("no step");
-    await act(async () => {
-      h.hook.result.current.guided.chat.run(step);
-    });
-    await waitFor(() => {
-      const s = h.hook.result.current.scan.scan;
-      expect(s.kind === "ready" && s.fixing?.phase).toBe("done");
-    });
+  it("unlicensed, the paywall step is never open: the closing count equals the still-open rows", async () => {
+    const h = await renderChat();
     act(() => {
-      h.hook.result.current.guided.chat.settle();
       h.hook.result.current.guided.chat.markPermissionAsked();
     });
     const { chat } = h.hook.result.current.guided;
@@ -147,19 +138,19 @@ describe("the chat home", () => {
     expect(plan.locked.length).toBeGreaterThan(0);
     expect(plan.steps.some((s) => s.kind === "paywall")).toBe(true);
     const undone = chat.undone();
-    expect(undone.map((s) => s.id)).toEqual(["show:TL-MAC-001", "show:TL-MAC-010"]);
+    expect(undone.map((s) => s.id)).toEqual(["show:TL-MAC-001"]);
     // The panel's band and the chat's close() both count undone().length plus plan.locked.length.
     const open = undone.length + plan.locked.length;
     const rows = new Set([...undone.flatMap((s) => (s.kind === "show" ? [s.ruleId] : [])), ...plan.locked]);
-    expect(chat.fixed).toEqual(["TL-MAC-002"]);
-    expect(open).toBe(2 + plan.locked.length);
+    expect(chat.fixed).toEqual([]);
+    expect(open).toBe(8);
     expect(open).toBe(rows.size);
   });
 });
 
 describe("putting a card off", () => {
   it("later snoozes the card's rules for 7 days and asks about accepting on the third; accept clears the rule for good", async () => {
-    const h = await renderChat({ memory: { ...EMPTY_GUIDED_MEMORY, laterCount: { "TL-MAC-001": 2 } } });
+    const h = await renderChat({ licensed: true, memory: { ...EMPTY_GUIDED_MEMORY, accepted: FIREWALL_ALONE, laterCount: { "TL-MAC-001": 2 } } });
     const { chat } = h.hook.result.current.guided;
     const disk = chat.undone().find((s) => s.id === "show:TL-MAC-001");
     const firewall = chat.undone().find((s) => s.id === "fix:TL-MAC-002");
@@ -175,7 +166,7 @@ describe("putting a card off", () => {
     });
     expect(asked).toEqual(["TL-MAC-001"]);
     act(() => h.hook.result.current.guided.chat.accept(["TL-MAC-001"]));
-    expect(Object.keys(h.saved.at(-1)?.accepted ?? {})).toEqual(["TL-MAC-001"]);
+    expect(Object.keys(h.saved.at(-1)?.accepted ?? {})).toEqual([...Object.keys(FIREWALL_ALONE), "TL-MAC-001"]);
     expect(h.hook.result.current.guided.chat.doneStepIds).toEqual(expect.arrayContaining(["fix:TL-MAC-002", "show:TL-MAC-001"]));
     expect(h.adapters.fixes.apply).not.toHaveBeenCalled();
     void NOW;
@@ -185,6 +176,23 @@ describe("putting a card off", () => {
 /* The home tells the truth (the owner's report of 2026-10-20): "Do it now" on a put-off row. */
 describe("bringing a put-off rule back", () => {
   const ahead = "2099-01-01T00:00:00.000Z";
+
+  it("unlicensed, brings back a critical rule as its show step and refuses every other one, keeping its dates", async () => {
+    const h = await renderChat({ memory: { ...EMPTY_GUIDED_MEMORY, snoozed: { "TL-MAC-001": ahead, "TL-MAC-002": ahead } } });
+    let firewall: ReturnType<NonNullable<typeof h.hook.result.current.guided.chat.bringBack>> = null;
+    act(() => {
+      firewall = h.hook.result.current.guided.chat.bringBack?.("TL-MAC-002") ?? null;
+    });
+    expect(firewall).toBeNull();
+    expect(h.saved.at(-1)?.snoozed["TL-MAC-002"] ?? ahead).toBe(ahead);
+    let disk: ReturnType<NonNullable<typeof h.hook.result.current.guided.chat.bringBack>> = null;
+    act(() => {
+      disk = h.hook.result.current.guided.chat.bringBack?.("TL-MAC-001") ?? null;
+    });
+    expect(disk).toMatchObject({ id: "show:TL-MAC-001" });
+    expect(h.saved.at(-1)?.snoozed["TL-MAC-001"]).toBeUndefined();
+    expect(h.saved.at(-1)?.snoozed["TL-MAC-002"]).toBe(ahead);
+  });
 
   it("a rule put off before the landing loses its dates and its own step joins the plan, undone", async () => {
     const h = await renderChat({ licensed: true, memory: { ...EMPTY_GUIDED_MEMORY, snoozed: { "TL-MAC-001": ahead }, waiting: { "TL-MAC-001": ahead }, reminders: { "TL-MAC-001": ahead } } });
@@ -230,6 +238,20 @@ describe("bringing a put-off rule back", () => {
     expect(step).toBeNull();
     expect(h.hook.result.current.guided.chat.memory().snoozed["TL-MAC-022"]).toBe(ahead);
   });
+
+  it("a put-off rule with no step to plan (a manual fix) cannot come back and keeps its dates", async () => {
+    const h = await renderChat({ licensed: true, memory: { ...EMPTY_GUIDED_MEMORY, snoozed: { "TL-MAC-005": ahead }, waiting: { "TL-MAC-005": ahead }, reminders: { "TL-MAC-005": ahead } } });
+    const before = h.hook.result.current.guided.chat.memory();
+    let step: unknown = "unset";
+    act(() => {
+      step = h.hook.result.current.guided.chat.bringBack?.("TL-MAC-005") ?? null;
+    });
+    expect(step).toBeNull();
+    const memory = h.hook.result.current.guided.chat.memory();
+    expect(memory.snoozed["TL-MAC-005"]).toBe(ahead);
+    expect(memory.waiting["TL-MAC-005"]).toBe(ahead);
+    expect(memory).toEqual(before);
+  });
 });
 
 /* AGENT part B region: reminders (docs/DESIGN-AGENT.md 2f). */
@@ -237,7 +259,7 @@ describe("the chat home's reminders", () => {
   const yesterday = new Date(Date.now() - 86_400_000).toISOString();
 
   it("remind writes snoozed and reminders to 09:00 that day and leaves laterCount alone; the step counts as done", async () => {
-    const h = await renderChat({ memory: { ...EMPTY_GUIDED_MEMORY, laterCount: { "TL-MAC-002": 1 } } });
+    const h = await renderChat({ licensed: true, memory: { ...EMPTY_GUIDED_MEMORY, accepted: FIREWALL_ALONE, laterCount: { "TL-MAC-002": 1 } } });
     const firewall = h.hook.result.current.guided.chat.undone().find((s) => s.id === "fix:TL-MAC-002");
     if (firewall === undefined) throw new Error("step missing");
     act(() => h.hook.result.current.guided.chat.remind(firewall, "tomorrow"));

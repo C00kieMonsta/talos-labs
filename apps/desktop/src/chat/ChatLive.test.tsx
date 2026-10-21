@@ -17,6 +17,7 @@ import { ChatLiveProvider, useChatLive } from "./ChatLive";
 import type { ChatLive } from "./ChatLive";
 import { ChatDraftContext } from "./draft";
 import { ACT_ITEM, REPLY, REPORT, fakeBridge, planFor, scriptedExplainer } from "./testing";
+import { stubGate } from "../app/gate.testing";
 
 afterEach(() => {
   cleanup();
@@ -50,7 +51,7 @@ function mount() {
     const base = fakeContextValue({
       adapters,
       license: { status: "none" },
-      gate: { licensed: true, freeFixes: plan.freeFixes, has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false },
+      gate: stubGate(true),
       scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF },
       settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" }, watch: { ...DEFAULT_SETTINGS.watch, enabled: true } },
     });

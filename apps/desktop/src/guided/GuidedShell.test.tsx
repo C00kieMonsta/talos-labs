@@ -11,6 +11,7 @@ import { EMPTY_BRIEF } from "../scan/machine";
 import type { AppContextValue } from "../app/context";
 import { ICONS } from "../app/icons";
 import { GuidedShell, useGuidedHero } from "./GuidedShell";
+import { stubGate } from "../app/gate.testing";
 
 afterEach(cleanup);
 
@@ -35,7 +36,7 @@ function tree(explain: ExplainState, child: React.ReactNode, input: { router?: P
   const base = fakeContextValue({
     adapters: fakeAdapters(),
     license: { status: "none" },
-    gate: { licensed: false, freeFixes: [], has: () => false, fixLocked: () => true, explainLocked: () => false, watchLocked: true },
+    gate: stubGate(false),
     scanState: ready(explain),
   });
   const value: AppContextValue = { ...base, router: { ...base.router, ...input.router } };

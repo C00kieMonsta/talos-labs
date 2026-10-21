@@ -152,3 +152,23 @@ describe("buildRecipe, one case per field of the recipe document (DESIGN-ITERATI
     expect(document.later[0]).toEqual({ ruleId: "TL-MAC-022", reason: "needs_choice" });
   });
 });
+
+describe("buildRecipe on the free dev machine (DESIGN-TIERS 2.5)", () => {
+  it("runs nothing, lists the disk's pane and the permission, and holds the locked ids (029 too, for the technical profile)", () => {
+    const free = sourceFor(false);
+    const doc = buildRecipe(free.plan, buildAllowed(free), DEV, null);
+    expect(doc.run).toEqual([]);
+    expect(doc.later).toEqual([
+      { ruleId: "TL-MAC-001", reason: "settings_link" },
+      { ruleId: "TL-MAC-028", reason: "permission" },
+    ]);
+    expect(doc.locked).toEqual(["TL-MAC-002", "TL-MAC-003", "TL-MAC-010", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026", "TL-MAC-029", "TL-MAC-032"]);
+  });
+
+  it("adds a by_hand entry for each manual rule the chat may explain", () => {
+    const free = sourceFor(false);
+    const plan: GuidedPlan = { ...free.plan, manual: ["TL-MAC-001"], steps: free.plan.steps.filter((s) => s.kind !== "show") };
+    const doc = buildRecipe(plan, buildAllowed({ ...free, plan }), DEV, null);
+    expect(doc.later).toContainEqual({ ruleId: "TL-MAC-001", reason: "by_hand" });
+  });
+});

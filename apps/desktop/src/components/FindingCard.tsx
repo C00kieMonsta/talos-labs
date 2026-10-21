@@ -12,6 +12,13 @@ export const FIX_COST_LABELS: Readonly<Record<FixCostKey, string>> = {
   manual: "Steps",
 };
 
+/** The fix-cost word's key; without in-app fixes an in-app rule reads as its pane, else as steps. */
+export function costKeyFor(finding: Pick<Finding, "fix">, inApp: boolean): FixCostKey {
+  const kind = finding.fix.apply.kind;
+  if (kind !== "in_app" || inApp) return kind;
+  return finding.fix.settingsPane !== null ? "deep_link" : "manual";
+}
+
 /**
  * A finding row: the 27 px severity mark, the headline over its reason line and the fix-cost
  * word, the severity tag at the right, a chevron at the end. The headline link stretches over the row,
@@ -23,6 +30,7 @@ export function FindingCard({
   reasonLabel,
   pill,
   note,
+  inApp = true,
   onOpen,
 }: {
   finding: Finding;
@@ -33,9 +41,11 @@ export function FindingCard({
   pill?: string;
   /** A line under the headline, such as why the row is set aside. */
   note?: string;
+  /** False while in-app fixes are in the full version the person does not hold. */
+  inApp?: boolean;
   onOpen(ruleId: RuleId): void;
 }) {
-  const kind = finding.fix.apply.kind;
+  const kind = costKeyFor(finding, inApp);
   function open(event: MouseEvent<HTMLAnchorElement>) {
     event.preventDefault();
     onOpen(finding.ruleId);

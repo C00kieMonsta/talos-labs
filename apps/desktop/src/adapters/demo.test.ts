@@ -3,6 +3,7 @@ import type { SectionProgress } from "@talos/core";
 import {
   ALL_UNAVAILABLE,
   DEV_MACHINE,
+  FILEVAULT_ON,
   HARDENED,
   MACOS_CATALOG,
   SECTION_KEYS,
@@ -14,7 +15,7 @@ import {
   validatePrioritisation,
 } from "@talos/core";
 import { DEFAULT_SETTINGS } from "../settings";
-import { createDemoAdapters, DEMO_EXPLAIN_DELAY_MS, DEMO_LICENSE_KEY, DEMO_LICENSE_KEY_PASTED, DEMO_LICENSE_PAYLOAD, withForcedFailures } from "./demo";
+import { createDemoAdapters, DEMO_EXPLAIN_DELAY_MS, DEMO_FIXTURES, DEMO_FIXTURE_NAMES, DEMO_LICENSE_KEY, DEMO_LICENSE_KEY_PASTED, DEMO_LICENSE_PAYLOAD, withForcedFailures } from "./demo";
 
 const report = evaluate(DEV_MACHINE, MACOS_CATALOG, { now: "2026-10-15T10:00:00.000Z", os: "macos" });
 const context = toExplainerContext(report, MACOS_CATALOG, DEFAULT_SETTINGS.profile);
@@ -38,6 +39,15 @@ describe("createDemoAdapters: systemState", () => {
     const state = await adapters.systemState.collect({ onProgress: (p) => seen.push(p) });
     expect(state).toBe(DEV_MACHINE);
     expect(seen).toEqual(expectedProgress(() => "ok"));
+  });
+
+  it("offers filevault-on, the dev machine with its disk locked, so the harness can open the free home with nothing critical failing", async () => {
+    expect(DEMO_FIXTURE_NAMES).toContain("filevault-on");
+    expect(DEMO_FIXTURES["filevault-on"]).toBe(FILEVAULT_ON);
+    const state = await createDemoAdapters({ fixture: "filevault-on", collectDelayMs: 0 }).systemState.collect({ onProgress: () => undefined });
+    expect(state).toBe(FILEVAULT_ON);
+    const fails = evaluate(state, MACOS_CATALOG, { now: "2026-10-15T10:00:00.000Z", os: "macos" }).findings.filter((f) => f.status === "fail");
+    expect(fails.some((f) => f.severity === "critical")).toBe(false);
   });
 
   it("reports unavailable sections as unavailable", async () => {

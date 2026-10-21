@@ -7,7 +7,7 @@ import type { Core } from "./core";
 import { appendSteps, finalPlan, markFixed, start, writeMemory } from "./core";
 import { PERMISSION } from "./copy";
 import { daysAfter } from "./memory";
-import { findingFor, guidedFor, ruleIdsOf } from "./plan";
+import { findingFor, guidedFor, ruleIdsOf, severityFor } from "./plan";
 import { readBatchOutcome, routeFailed, startBatch } from "./runBatch";
 import { readCheckOutcome, readFixOutcome, startFix } from "./runFix";
 import { reopenForPermission, startPermission } from "./runPermission";
@@ -267,11 +267,12 @@ function unlock(core: Core): readonly GuidedStep[] {
   const phase = chatPhase(core);
   if (phase === null) return [];
   const report = lastReport(core.scan.scan);
-  const steps = report === null ? [] : planLocked(report, phase.plan.locked, core.deps.settings.profile, core.memory, core.now());
+  // Runs right after a valid key, so the plan is the full version's whatever the gate reads yet.
+  const steps = report === null ? [] : planLocked(report, phase.plan.locked, { licensed: true }, core.deps.settings.profile, core.memory, core.now());
   const have = new Set(phase.plan.steps.map((s) => s.id));
   appendSteps(core, steps);
   const after = chatPhase(core);
-  if (after !== null) core.setPhase({ ...after, plan: { ...after.plan, locked: [] } });
+  if (after !== null) core.setPhase({ ...after, plan: { ...after.plan, locked: [], hidden: [] } });
   return steps.filter((s) => !have.has(s.id));
 }
 
@@ -280,11 +281,14 @@ function bringBack(core: Core, ruleId: RuleId): GuidedStep | null {
   const phase = chatPhase(core);
   const report = lastReport(core.scan.scan);
   if (phase === null || report === null) return null;
-  if (!core.deps.gate.licensed && !phase.plan.freeFixes.includes(ruleId)) return null;
+  // Unlicensed, only a critical rule comes back: every other one is in the full version.
+  if (!core.deps.gate.licensed && severityFor(ruleId) !== "critical") return null;
   const drop = (dates: Readonly<Record<string, string>>) => Object.fromEntries(Object.entries(dates).filter(([id]) => id !== ruleId));
-  writeMemory(core, { snoozed: drop(core.memory.snoozed), waiting: drop(core.memory.waiting), reminders: drop(core.memory.reminders) });
-  const steps = planLocked(report, [ruleId], core.deps.settings.profile, core.memory, core.now());
+  const patch = { snoozed: drop(core.memory.snoozed), waiting: drop(core.memory.waiting), reminders: drop(core.memory.reminders) };
+  // Plan over the cleared dates first, so a rule with no step keeps its put-off date.
+  const steps = planLocked(report, [ruleId], { licensed: core.deps.gate.licensed }, core.deps.settings.profile, { ...core.memory, ...patch }, core.now());
   if (steps.length === 0) return null;
+  writeMemory(core, patch);
   // A rule put off from the batch has its own step now, so the batch no longer offers it.
   core.setPhase({ ...phase, plan: { ...phase.plan, steps: phase.plan.steps.map((s) => (s.kind === "batch" ? { ...s, ruleIds: s.ruleIds.filter((id) => id !== ruleId) } : s)) } });
   appendSteps(core, steps);

@@ -18,6 +18,7 @@ import type { ChatHandlers } from "./handlers";
 import { readScope } from "../journal/scope";
 import { scopeLines } from "./scope-lines";
 import type { CardFailure, CardSeed, ChatAction, ChatMessage, ChatState, ChipId, RecipeCardState, RoundRefusal } from "./state";
+import { openingLines } from "./reduce";
 import { nextWalkStep, walkChecklist } from "./walk";
 import { closingTitle, laterRowIds, orderRows, plainFixIds, settledOf, stillOpen } from "../checkup/rows";
 
@@ -160,6 +161,7 @@ const WRITE_UP_STRINGS: Omit<WriteUpStrings, "quote"> = {
   watch: ACTIVITY.writeUp.watch,
   watchWords: { calm: WATCH.calm, look: WATCH.look, act: WATCH.act },
   grade: GRADE_LABELS,
+  locked: ACTIVITY.writeUp.locked,
 };
 
 function things(n: number): string {
@@ -284,7 +286,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
   const pending = new Map<string, ChatInput>();
   const callFor = (built: ChatInput): ChatCall => {
     const plan = bridge.plan;
-    return { input: built, allowed: deps.allowed(), locked: plan === null ? [] : lockedFor(plan, { freeFixes: plan.freeFixes, licensed: deps.licensed() }) };
+    return { input: built, allowed: deps.allowed(), locked: plan === null ? [] : lockedFor(plan, { licensed: deps.licensed() }) };
   };
 
   /** A typed question or "Why?": drawn at once; sent, or queued behind a running explanation at zero calls. */
@@ -411,7 +413,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     const tally = deps.tally();
     // Items, never steps: a batch of four left undone is four; the permission step never counts.
     const open = tally === null ? bridge.undone().length + (deps.licensed() ? 0 : plan.locked.length) : stillOpen(tally, settledOf(bridge)).length;
-    const title = closingTitle({ fixed, open, later: tally?.setAside.later.length ?? 0 });
+    const title = closingTitle({ fixed, open, later: tally?.setAside.later.length ?? 0, aside: tally === null ? 0 : setAsideCount(tally) });
     dispatch({ type: "end_reached", at: at(), title, body: deps.watchOn() ? WATCH_ON.nextTime : END.nextTime, groups: [], brief: null });
     bridge.setWalking(false);
     dispatch({ type: "walk_ended" });
@@ -804,6 +806,9 @@ export function createChatController(deps: ControllerDeps): ChatController {
     if (getState().working !== null) return false;
     const step = bridge.bringBack?.(ruleId) ?? null;
     if (step === null) return false;
+    // The chat says the new count, so it agrees with the band after the opening's "wait on you" line.
+    const toFix = deps.tally()?.toFix ?? [ruleId];
+    lines(...openingLines(toFix, toFix.length));
     dispatch({ type: "card_appended", at: at(), seed: { ...seedForStep(step), slot: "panel" } });
     return true;
   };

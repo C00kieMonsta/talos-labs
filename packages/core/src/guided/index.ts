@@ -7,7 +7,7 @@ export { isAccepted, acceptedFailing, acceptRules, unacceptRule, clearAcceptedTh
 export { REMINDER_HOUR, reminderDate, remindRules, reminderDue, clearReminders, dueFirst } from "./reminders";
 export type { GuidedStep, GuidedPlan, GuidedGate } from "./plan";
 export { nextAction } from "./next";
-export { tallyOf, setAsideCount, bySeverity } from "./tally";
+export { tallyOf, setAsideCount, bySeverity, drawnIds, hiddenCount } from "./tally";
 export type { Tally, SetAsideReason } from "./tally";
 export type { NextAction, NextActionKind } from "./next";
 export { GUIDED_BANNED_WORDS, GUIDED_BANNED_PATTERN, PRODUCT_LABELS, hasBannedGuidedWord } from "./words";

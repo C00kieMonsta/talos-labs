@@ -101,13 +101,13 @@ export * from "./chat/index";
 
 export * from "./watch/index";
 
-export { DEV_MACHINE, HARDENED, ALL_UNAVAILABLE, FRESH_INSTALL, UNSIGNED_BUILD, WINDOWS_MINIMAL, FIXTURES } from "./fixtures/index";
+export { DEV_MACHINE, HARDENED, ALL_UNAVAILABLE, FRESH_INSTALL, UNSIGNED_BUILD, WINDOWS_MINIMAL, FILEVAULT_ON, FIXTURES } from "./fixtures/index";
 
 export { LATER_ASK_COUNT, KEEP_ACCEPTED_THROUGH_PASS, isAccepted, acceptedFailing, acceptRules, unacceptRule, clearAcceptedThatPass } from "./guided/index";
 export { REMINDER_HOUR, reminderDate, remindRules, reminderDue, clearReminders, dueFirst } from "./guided/index";
-export { ACCEPTED_SENTENCE, EXPLAIN_SENTENCE, buildExplainerSystemPrompt, ON_DEVICE_BASE_INSTRUCTIONS, CHECKUP_SENTENCES } from "./explainer/index";
+export { ACCEPTED_SENTENCE, EXPLAIN_SENTENCE, buildExplainerSystemPrompt, ON_DEVICE_BASE_INSTRUCTIONS, CHECKUP_SENTENCES, HIDDEN_SENTENCE, withHiddenSentence } from "./explainer/index";
 export { GUIDED_BANNED_WORDS, GUIDED_BANNED_PATTERN, PRODUCT_LABELS, hasBannedGuidedWord } from "./guided/index";
-export { tallyOf, setAsideCount, bySeverity } from "./guided/index";
+export { tallyOf, setAsideCount, bySeverity, drawnIds, hiddenCount } from "./guided/index";
 export type { Tally, SetAsideReason } from "./guided/index";
 
 // The daily unit (docs/DESIGN-DAILY.md): the history, the day document, the reading and its port.

@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { Finding } from "@talos/core";
 import { DEV_MACHINE, MACOS_CATALOG, evaluate } from "@talos/core";
-import { FIX_COST_LABELS, FindingCard } from "./FindingCard";
+import { FIX_COST_LABELS, FindingCard, costKeyFor } from "./FindingCard";
 
 afterEach(cleanup);
 
@@ -45,6 +45,23 @@ describe("FindingCard", () => {
     render(createElement(FindingCard, { finding: fail, onOpen: vi.fn() }));
     const article = document.querySelector("article.finding-card") as HTMLElement;
     expect(article.classList.contains(`finding-sev-${fail.severity}`)).toBe(true);
+  });
+
+  it("names an in-app fix by its pane, else as steps, while inApp is false; other kinds are unchanged", () => {
+    const byId = (id: string) => report.findings.find((f) => f.ruleId === id) as Finding;
+    // 002 is in-app with the firewall pane, 029 in-app with none, 001 a deep link.
+    expect(costKeyFor(byId("TL-MAC-002"), true)).toBe("in_app");
+    expect(costKeyFor(byId("TL-MAC-002"), false)).toBe("deep_link");
+    expect(costKeyFor(byId("TL-MAC-029"), false)).toBe("manual");
+    expect(costKeyFor(byId("TL-MAC-001"), false)).toBe("deep_link");
+    render(createElement(FindingCard, { finding: byId("TL-MAC-002"), inApp: false, onOpen: vi.fn() }));
+    expect(document.querySelector(".finding-card-cost")?.textContent).toBe("Open System Settings");
+    cleanup();
+    render(createElement(FindingCard, { finding: byId("TL-MAC-029"), inApp: false, onOpen: vi.fn() }));
+    expect(document.querySelector(".finding-card-cost")?.textContent).toBe("Steps");
+    cleanup();
+    render(createElement(FindingCard, { finding: byId("TL-MAC-002"), onOpen: vi.fn() }));
+    expect(document.querySelector(".finding-card-cost")?.textContent).toBe("Fix in app");
   });
 
   it("shows the unknown reason and no button for an unknown finding", () => {

@@ -39,6 +39,13 @@ export interface WriteUpStrings {
   readonly grade: Readonly<Record<Grade, string>>;
   /** The provider's quote prefix, or null when no brief may be quoted. */
   readonly quote: string | null;
+  /** The free version's count lines, a fact about the list: the to-do section's and a set-aside section's. Templates use {n}. */
+  readonly locked: { readonly todo: CountLine; readonly aside: CountLine };
+}
+
+export interface CountLine {
+  readonly one: string;
+  readonly many: string;
 }
 
 export interface WriteUpText {
@@ -82,10 +89,11 @@ export function buildWriteUp(input: WriteUpInput, strings: WriteUpStrings, catal
     if (containsMachineText(line)) dropped += 1;
     else lines.push(line);
   };
-  const section = (label: string, items: readonly string[]): void => {
-    if (items.length === 0) return;
+  const count = (line: CountLine, n: number): string[] => (n === 0 ? [] : [n === 1 ? line.one : line.many.replace("{n}", String(n))]);
+  const section = (label: string, items: readonly string[], tail: readonly string[] = []): void => {
+    if (items.length + tail.length === 0) return;
     push(label);
-    for (const item of items) push(`${INDENT}${item}`);
+    for (const item of [...items, ...tail]) push(`${INDENT}${item}`);
   };
   const guidedOf = (ids: readonly RuleId[], pick: (rule: Rule) => string): string[] => {
     const out: string[] = [];
@@ -102,11 +110,16 @@ export function buildWriteUp(input: WriteUpInput, strings: WriteUpStrings, catal
 
   // The chat keeps every step it showed, so a snoozed or accepted rule still has one; it belongs to its own section only.
   const aside = new Set<RuleId>([...input.plan.later, ...input.plan.accepted]);
-  const undone = [...new Set(input.plan.steps.flatMap(stepRuleIds))].filter((id) => !fixed.has(id) && !aside.has(id));
+  // A hidden item (the free version's count) is never named; each section counts the ones it leaves out.
+  const hidden = new Set<RuleId>(input.plan.hidden);
+  const shown = (ids: readonly RuleId[]) => ids.filter((id) => !hidden.has(id));
+  const hiddenIn = (ids: readonly RuleId[]) => ids.length - shown(ids).length;
+  const undone = [...new Set([...input.plan.steps.flatMap(stepRuleIds), ...input.plan.manual])].filter((id) => !fixed.has(id) && !aside.has(id));
+  const lockedOpen = input.plan.locked.filter((id) => !fixed.has(id) && !aside.has(id));
   section(strings.fixed, guidedOf(input.fixed, (rule) => withoutDone(rule.guided.done)));
-  section(strings.todo, guidedOf(undone, (rule) => `${rule.guided.headline}. ${rule.guided.why}`));
-  section(strings.later, guidedOf(input.plan.later, (rule) => rule.guided.headline));
-  section(strings.left, guidedOf(input.plan.accepted, (rule) => rule.guided.headline));
+  section(strings.todo, guidedOf(shown(undone), (rule) => `${rule.guided.headline}. ${rule.guided.why}`), count(strings.locked.todo, hiddenIn([...new Set([...undone, ...lockedOpen])])));
+  section(strings.later, guidedOf(shown(input.plan.later), (rule) => rule.guided.headline), count(strings.locked.aside, hiddenIn(input.plan.later)));
+  section(strings.left, guidedOf(shown(input.plan.accepted), (rule) => rule.guided.headline), count(strings.locked.aside, hiddenIn(input.plan.accepted)));
   if (input.watch !== null) push(`${strings.watch} ${strings.watchWords[input.watch]}`);
   if (input.brief !== null && strings.quote !== null) push(`${strings.quote} "${input.brief.summary}"`);
 

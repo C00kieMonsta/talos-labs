@@ -3,21 +3,21 @@ import { MACOS_CATALOG, buildRecipe, setAsideCount } from "@talos/core";
 import { GRADE_LABELS } from "../app/labels";
 import { lowerFirst, narrowedBatch, severityOf } from "../chat/cards";
 import type { CardSeed, RecipeCardState } from "../chat/state";
-import { BATCH, END, RESULT, SHOW } from "../guided/copy";
+import { BATCH, CHAT, END, RESULT, SHOW } from "../guided/copy";
 import { findingFor, guidedFor, ruleIdsOf, severityFor } from "../guided/plan";
 import type { ChatBridge } from "../guided/state";
 
 /** The result card's rows (DESIGN-SIMPLE section 3): one list, built from the recipe document and the card's ids, never from the model. */
 
-export type RowNote = "show" | "password" | "choice" | null;
+/** A pane, a passphrase, a choice, or "steps": a row fixed by hand, drawn with no tick and a link to its finding. */
+export type RowNote = "show" | "password" | "choice" | "steps" | null;
 
 export interface ResultRow {
   readonly ruleId: RuleId;
   readonly text: string;
   readonly severity: Severity;
-  /** The trailing note: a pane, a passphrase, a choice; null on a batch row, a plain fix row and a locked row. */
+  /** The trailing note: a pane, a passphrase, a choice, the by-hand link; null on a batch row and a plain fix row. */
   readonly note: RowNote;
-  readonly locked: boolean;
   readonly ticked: boolean;
   /** A rule that started failing after the card landed: drawn and counted, with no tick, since the card's recipe does not hold it. */
   readonly added: boolean;
@@ -39,12 +39,14 @@ function noteFor(reason: RecipeDocument["later"][number]["reason"] | undefined):
       return "password";
     case "needs_choice":
       return "choice";
+    case "by_hand":
+      return "steps";
     default:
       return null;
   }
 }
 
-/** The document's later ids that are rows: a choice, a passphrase or a pane; the permission step's ids are never a row. */
+/** The document's later ids that are rows: a choice, a passphrase, a pane or a by-hand fix; the permission step's ids are never a row. */
 export function laterRowIds(document: RecipeDocument): RuleId[] {
   return [...new Set(document.later.filter((l) => l.reason !== "permission").map((l) => l.ruleId))].filter((id) => !document.run.includes(id));
 }
@@ -58,27 +60,25 @@ export function plainFixIds(plan: GuidedPlan, allowed: Allowed, document: Recipe
   return out;
 }
 
-/** The one list: the card's rows in severity order (a later row's tick is in tickedLater), then the locked rows while unlicensed. */
-export function resultRows(ruleIds: readonly RuleId[], recipe: RecipeCardState, licensed: boolean): ResultRow[] {
+/** The one list: the card's rows in severity order (a later row's tick is in tickedLater). The free version's hidden rows are a count line, never rows (DESIGN-TIERS 2.6). */
+export function resultRows(ruleIds: readonly RuleId[], recipe: RecipeCardState): ResultRow[] {
   const { document, ticked, tickedLater } = recipe;
   const reasons = new Map<RuleId, RecipeDocument["later"][number]["reason"]>();
   for (const entry of document.later) if (!reasons.has(entry.ruleId)) reasons.set(entry.ruleId, entry.reason);
-  const open = orderRows(ruleIds).map((ruleId): ResultRow => {
+  return orderRows(ruleIds).map((ruleId): ResultRow => {
     const run = document.run.includes(ruleId);
-    return { ruleId, text: guidedFor(ruleId).headline, severity: severityFor(ruleId), note: run ? null : noteFor(reasons.get(ruleId)), locked: false, ticked: run ? ticked.includes(ruleId) : tickedLater.includes(ruleId), added: false };
+    return { ruleId, text: guidedFor(ruleId).headline, severity: severityFor(ruleId), note: run ? null : noteFor(reasons.get(ruleId)), ticked: run ? ticked.includes(ruleId) : tickedLater.includes(ruleId), added: false };
   });
-  const locked = licensed ? [] : orderRows(document.locked.filter((id) => !ruleIds.includes(id))).map((ruleId): ResultRow => ({ ruleId, text: guidedFor(ruleId).headline, severity: severityFor(ruleId), note: null, locked: true, ticked: false, added: false }));
-  return [...open, ...locked];
 }
 
-/** The drawn rows the tally still counts, then its toFix ids the card does not hold, before the locked rows, so the rows equal toFix. */
-export function withAddedRows(rows: readonly ResultRow[], toFix: readonly RuleId[] | null): ResultRow[] {
+/** The drawn rows the tally still counts, then its toFix ids the card does not hold and the free version does not hide, so the rows plus the count line equal toFix. */
+export function withAddedRows(rows: readonly ResultRow[], toFix: readonly RuleId[] | null, hidden: readonly RuleId[] = []): ResultRow[] {
   if (toFix === null) return [...rows];
   const keep = new Set(toFix);
   const kept = rows.filter((r) => keep.has(r.ruleId));
   const drawn = new Set(kept.map((r) => r.ruleId));
-  const added = toFix.filter((id) => !drawn.has(id)).map((ruleId): ResultRow => ({ ruleId, text: guidedFor(ruleId).headline, severity: severityFor(ruleId), note: null, locked: false, ticked: false, added: true }));
-  return [...kept.filter((r) => !r.locked), ...added, ...kept.filter((r) => r.locked)];
+  const added = toFix.filter((id) => !drawn.has(id) && !hidden.includes(id)).map((ruleId): ResultRow => ({ ruleId, text: guidedFor(ruleId).headline, severity: severityFor(ruleId), note: null, ticked: false, added: true }));
+  return [...kept, ...added];
 }
 
 /** The result card for the panel: the app's own recipe over every batchable row, the later rows and the locks, every row ticked. */
@@ -87,12 +87,14 @@ export function resultSeed(plan: GuidedPlan, allowed: Allowed, report: ScanRepor
   const document: RecipeDocument = licensed ? { ...built, locked: [] } : built;
   const later = [...new Set([...laterRowIds(document), ...plainFixIds(plan, allowed, document)])];
   const ruleIds = [...document.run, ...later];
+  // A by-hand row has no tick: it is a link to its steps.
+  const byHand = new Set(document.later.filter((l) => l.reason === "by_hand").map((l) => l.ruleId));
   return {
     card: { kind: "result", ruleId: null, ruleIds, severity: severityOf(ruleIds) },
     step: narrowedBatch(plan, document.run),
     item: null,
     slot: "panel",
-    recipe: { document, ticked: document.run, tickedLater: later },
+    recipe: { document, ticked: document.run, tickedLater: later.filter((id) => !byHand.has(id)) },
   };
 }
 
@@ -108,14 +110,28 @@ export function needsPassword(report: ScanReport | null, ticked: readonly RuleId
 
 /** BATCH.button when a ticked row runs or needs a choice or a password; SHOW.button when only pane rows are ticked; null with nothing ticked. */
 export function primaryLabel(rows: readonly ResultRow[]): string | null {
-  const ticked = rows.filter((r) => r.ticked && !r.locked);
+  const ticked = rows.filter((r) => r.ticked);
   if (ticked.length === 0) return null;
   return ticked.every((r) => r.note === "show") ? SHOW.button : BATCH.button;
 }
 
-/** Every row resultRows draws, the locked ones included while unlicensed. */
-export function drawnCount(ruleIds: readonly RuleId[], recipe: RecipeCardState, licensed: boolean): number {
-  return ruleIds.length + (licensed ? 0 : recipe.document.locked.filter((id) => !ruleIds.includes(id)).length);
+/** The band's fallback before a tally exists: the card's rows and the document's locked ids (empty when licensed). */
+export function drawnCount(ruleIds: readonly RuleId[], recipe: RecipeCardState): number {
+  return ruleIds.length + recipe.document.locked.filter((id) => !ruleIds.includes(id)).length;
+}
+
+/** The free version's count line under the rows to fix: the "more" form under a row, the alone form with none; null with nothing hidden. */
+export function lockedLineOf(n: number, alone: boolean): string | null {
+  if (n === 0) return null;
+  if (alone) return n === 1 ? RESULT.lockedAloneOne : RESULT.lockedAlone.replace("{n}", String(n));
+  return n === 1 ? CHAT.moreLockedOne : CHAT.moreLocked.replace("{n}", String(n));
+}
+
+/** The free version's count line under the set-aside rows (DESIGN-TIERS 1.2); the alone form with no row above it. */
+export function asideLockedLineOf(n: number, alone: boolean): string | null {
+  if (n === 0) return null;
+  if (alone) return n === 1 ? RESULT.lockedAloneOne : RESULT.lockedAlone.replace("{n}", String(n));
+  return n === 1 ? RESULT.asideLockedOne : RESULT.asideLocked.replace("{n}", String(n));
 }
 
 /** The number beside "to fix" everywhere: tally.toFix in items, never steps; the fallback before a tally exists. */
@@ -137,11 +153,13 @@ export function settledOf(bridge: Pick<ChatBridge, "plan" | "fixed" | "undone">)
   return [...new Set([...bridge.fixed, ...done.filter((id) => !open.has(id))])];
 }
 
-/** The closing title the band and the chat's end line share: fixed and open items, and what was put off when nothing is open. */
-export function closingTitle({ fixed, open, later }: { readonly fixed: number; readonly open: number; readonly later: number }): string {
+/** The closing title the band and the chat's end line share: fixed and open items, then what was put off or set aside when nothing is open. */
+export function closingTitle({ fixed, open, later, aside = 0 }: { readonly fixed: number; readonly open: number; readonly later: number; readonly aside?: number }): string {
   if (open === 0) {
     if (later === 1) return RESULT.closingLaterOne;
     if (later > 1) return RESULT.closingLater.replace("{n}", String(later));
+    if (aside === 1) return RESULT.titleAsideOne;
+    if (aside > 1) return RESULT.titleAside.replace("{n}", String(aside));
     return fixed === 0 ? END.nothing : RESULT.closingAll;
   }
   return fixed === 0 ? RESULT.closingNone.replace("{o}", String(open)) : RESULT.closing.replace("{f}", String(fixed)).replace("{o}", String(open));

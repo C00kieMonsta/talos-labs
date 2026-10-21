@@ -54,6 +54,16 @@ export const ACCEPTED_SENTENCE = "A finding marked accepted is one the reader kn
 /** The explain task's length rule (owner decision, 2026-10-18); the chat and the watch have their own. */
 export const EXPLAIN_SENTENCE = "For the explain task: whyItMattersForYou and whatCouldHappen are each at most two short sentences, at most 240 characters.";
 
+/** The sentence for a context that leaves failing items out (the free version, DESIGN-TIERS 2.5); {n} is context.hidden. */
+export const HIDDEN_SENTENCE = { one: "1 failing item is in the full version and not in this list. Never guess what it is; say it is in the full version.", many: "{n} failing items are in the full version and not in this list. Never guess what they are; say they are in the full version." } as const;
+
+/** The instructions as given, plus HIDDEN_SENTENCE when the context hides items; byte for byte the same otherwise. */
+export function withHiddenSentence(instructions: string, context: { readonly hidden?: number }): string {
+  const n = context.hidden ?? 0;
+  if (n <= 0) return instructions;
+  return `${instructions} ${n === 1 ? HIDDEN_SENTENCE.one : HIDDEN_SENTENCE.many.replace("{n}", String(n))}`;
+}
+
 /** The frozen prompt plus the accepted and length blocks; the explainer adapters send this one, the watch keeps buildSystemPrompt. */
 export function buildExplainerSystemPrompt(catalog: RuleCatalog): string {
   return `${buildSystemPrompt(catalog)}\n\n6. Accepted\n${ACCEPTED_SENTENCE}\n\n7. Length\n${EXPLAIN_SENTENCE}`;

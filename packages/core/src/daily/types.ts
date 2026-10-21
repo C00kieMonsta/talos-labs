@@ -102,6 +102,8 @@ export interface DailyCopy {
     readonly changedOne: string;
     readonly changed: string;
     readonly checked: string;
+    /** The checked clause while unlicensed: the watch is in the full version, so its not running is no news. */
+    readonly checkedFree: string;
     readonly first: string;
     /** A look day with no live item. */
     readonly lookNone: string;

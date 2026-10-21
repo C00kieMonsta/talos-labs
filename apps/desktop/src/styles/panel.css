@@ -125,6 +125,17 @@
   -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 16px);
 }
 
+/* Rows below the fold fade at the body's foot, so a cut-off list never reads as complete. */
+.panel-body.more {
+  mask-image: linear-gradient(0deg, transparent 0, #000 32px);
+  -webkit-mask-image: linear-gradient(0deg, transparent 0, #000 32px);
+}
+
+.panel-body.scrolled.more {
+  mask-image: linear-gradient(180deg, transparent 0, #000 16px, #000 calc(100% - 32px), transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 16px, #000 calc(100% - 32px), transparent 100%);
+}
+
 .panel-failure {
   margin: 8px 0 4px;
   font: var(--text-guided-meta);
@@ -132,7 +143,8 @@
 }
 
 /* The Full Disk Access line (DESIGN-SIMPLE section 2): one sentence between the rows and the foot, its way out an inline link. */
-.panel-notice {
+.panel-notice,
+.panel-note {
   flex: 0 0 auto;
   margin: 0;
   padding: 6px 28px 10px;
@@ -140,7 +152,8 @@
   color: var(--fg-secondary);
 }
 
-.panel-notice .guided-link {
+.panel-notice .guided-link,
+.panel-note .guided-link {
   margin-left: 6px;
 }
 
@@ -468,7 +481,7 @@
   color: var(--fg-secondary);
 }
 
-/* The set-aside list under an empty result and the one-line notes under the rows (the owner's report of 2026-10-20). */
+/* The set-aside list under an empty result (the owner's report of 2026-10-20). */
 .panel .aside-list .row-aside {
   min-height: 38px;
 }
@@ -477,14 +490,9 @@
   padding-left: 30px;
 }
 
-.panel .panel-note {
-  margin: 12px 0 0;
-  font: var(--text-guided-meta);
-  color: var(--fg-secondary);
-}
-
-.panel .panel-note .guided-link {
-  margin-left: 6px;
+/* The notes take the permission line's padding; stacked lines share one gap. */
+:is(.panel-note, .panel-notice) + :is(.panel-note, .panel-notice) {
+  padding-top: 0;
 }
 
 .panel .row-locked svg {
@@ -706,7 +714,8 @@
     padding: 14px 32px 18px;
   }
 
-  .panel-notice {
+  .panel-notice,
+  .panel-note {
     padding: 8px 32px 12px;
   }
 }

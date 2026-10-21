@@ -16,13 +16,13 @@ export const NOT_ANTIVIRUS = "I'm not antivirus. I read your Mac's settings and 
 /** The first run's one sentence and one button (DESIGN-SIMPLE section 1); `reads` and `neverReads` answer the "What will you read?" and "Does this leave my Mac?" chips. */
 export const FIRST_RUN = {
   title: "Let's check your Mac.",
-  body: "I'll look at your Mac's safety settings and fix what I can. Nothing leaves your Mac.",
+  body: "I'll look at your Mac's safety settings and tell you how it stands. Nothing leaves your Mac.",
   button: "Check my Mac",
   meta: "About a minute. You can stop at any time.",
   reads: "Disk encryption, firewall, updates, screen lock, network services and browser add-on permissions.",
   neverReads: "Your documents, photos, messages, passwords, browsing history or anything you type into macOS password dialogs.",
 } as const;
-export const STOPPED = { title: "I stopped before the end.", button: "Check again" } as const;
+export const STOPPED = { title: "I stopped before the end.", button: "Start again" } as const;
 export const FAILED = {
   title: "I couldn't finish checking.",
   body: "Something went wrong on my side, not yours. Nothing was changed.",
@@ -46,6 +46,14 @@ export const RESULT = {
   /** The one password line, on the result foot and the working band; BATCH.password is this by reference. */
   password: "macOS asks for your password once. I never see it.",
   unlock: "Unlock",
+  /** A row fixed by hand, and a set-aside row with no pane: the link to the finding's steps (DESIGN-TIERS 1.1). */
+  showHow: "Show me how",
+  /** The free version's count line with no row above it, so n is the whole group (DESIGN-TIERS 1.1). */
+  lockedAlone: "All {n} are in the full version.",
+  lockedAloneOne: "It is in the full version.",
+  /** The set-aside list's count line in the free version (DESIGN-TIERS 1.2). */
+  asideLocked: "{n} more in the full version.",
+  asideLockedOne: "1 more in the full version.",
   closing: "{f} fixed, {o} still open.",
   closingAll: "All done. Nothing left to fix.",
   closingNone: "Nothing fixed, {o} still open.",
@@ -57,8 +65,8 @@ export const RESULT = {
   setAsideOne: "1 set aside still counts in the grade.",
   heldBy: "It can't go past {grade} while {headline}.",
   /** The title when nothing is left to fix but items are set aside (the owner's report of 2026-10-20); titleGrade follows when scored. */
-  titleAside: "Nothing for me to fix. {n} wait on you.",
-  titleAsideOne: "Nothing for me to fix. 1 waits on you.",
+  titleAside: "Nothing for me to fix now. {n} wait on you.",
+  titleAsideOne: "Nothing for me to fix now. 1 waits on you.",
   titleGrade: "Your Mac: {grade}.",
   /** The urgent line for a set-aside critical item while it does not cap the score. */
   asideUrgent: "Still urgent: {headline}.",
@@ -674,6 +682,11 @@ export const ACTIVITY = {
       apple: "Apple Intelligence on this Mac wrote this:",
       ollama: "A local model wrote this:",
     },
+    /** The free version's count lines (DESIGN-TIERS 1.3): a fact about the list, no sales line. */
+    locked: {
+      todo: { one: "1 more thing to fix is not listed in the free version.", many: "{n} more things to fix are not listed in the free version." },
+      aside: { one: "1 more set aside is not listed in the free version.", many: "{n} more set aside are not listed in the free version." },
+    },
   },
   whatIf: {
     headline: "If you leave it: {headline}",
@@ -685,7 +698,7 @@ export const ACTIVITY = {
     cannot_from_here: "I can't stop it by name. I can switch off its start-up entry, if it has one.",
     watch_off: "The menu bar watch is off, so I can't look closer from here.",
     full_version: "Looking closer from the menu bar is in the full version.",
-    full_version_recheck: "Checking again is in the full version.",
+    full_version_recheck: "Checking again is in the full version. I check everything each time you open me.",
     full_version_closer: "Watching from the menu bar is in the full version.",
     cap_reached: "No more close looks today. I'll check the usual way until tomorrow.",
     limit_reached: "Your AI has hit its limit for now. I'll keep checking the usual way.",
@@ -750,8 +763,13 @@ export const CHAT = {
   conversation: "Conversation",
   actHeadline: "Act now: {headline}",
   noticedNoTime: "It was not there at the last check. I have not deleted anything.",
-  moreLocked: "{n} more in the full version.",
-  moreLockedOne: "1 more in the full version.",
+  moreLocked: "{n} more things to fix in the full version.",
+  moreLockedOne: "1 more thing to fix in the full version.",
+  /** "Show me the list" with no drawn row and hidden items to fix (DESIGN-TIERS 1.3). */
+  listLocked: "All {n} things to fix are in the full version.",
+  listLockedOne: "The one thing to fix is in the full version.",
+  /** "What is urgent?" with no urgent step, both tiers. */
+  urgentNone: "Nothing is urgent right now.",
   lockHeadline: "{n} more things I could fix.",
   lockHeadlineOne: "1 more thing I could fix.",
   /** The shared folder a fix card names (fragment). */
@@ -784,16 +802,18 @@ export const CHAT = {
     resultCalm: "I found {n} things.",
     resultCalmOne: "I found 1 thing.",
     resultNone: "Nothing to fix right now.",
-    /** Nothing left to fix while items are set aside (the owner's report of 2026-10-20): the band's count, said in the chat. */
-    resultAside: "Nothing for me to fix now. {n} wait on you.",
-    resultAsideOne: "Nothing for me to fix now. 1 waits on you.",
+    /** Nothing left to fix while items are set aside (the owner's report of 2026-10-20): the band's title, by reference. */
+    resultAside: RESULT.titleAside,
+    resultAsideOne: RESULT.titleAsideOne,
     /** "{button}" is the panel's primary for the same rows. */
     tick: "Tick what you want done in the list, then tap {button}.",
     working: "On it. I'll say when each one is done.",
     done: "{n} fixed. The rest need a tap from you, one at a time, in your check-up.",
     /** The typed "do it for me" and "fix everything": every row ticked, nothing runs; the second form when every row was ticked already. */
-    ticked: "All ticked. Tap Fix these for me when you're ready.",
-    tickedAlready: "They are all ticked. Tap Fix these for me.",
+    ticked: "All ticked. Tap {button} when you're ready.",
+    tickedAlready: "They are all ticked. Tap {button}.",
+    /** An in-app fix asked for without a licence (DESIGN-TIERS 1.3). */
+    doItFree: "I fix things for you in the full version.",
     /** "What's next?" while the walk's card is already in the panel: no second card. */
     nextInPanel: "The next one is waiting in your check-up.",
   },
@@ -899,6 +919,8 @@ export const DAILY = {
     changedOne: "The watch saw 1 change today.",
     changed: "The watch saw {n} changes today.",
     checked: "The watch didn't run.",
+    /** Unlicensed: the watch is in the full version (DESIGN-TIERS 1.8). */
+    checkedFree: "I read it when you opened me.",
     first: "First check-up.",
     lookOne: "The watch flagged one thing.",
     look: "The watch flagged {n} things.",
@@ -907,6 +929,9 @@ export const DAILY = {
   },
   held: "{n} of {m} checks held.",
   stillOpen: "Still open: {headline}.",
+  /** The open line when every item still to fix is in the full version: the band's count. */
+  stillOpenCount: "{n} things still open.",
+  stillOpenCountOne: "1 thing still open.",
   putOff: "Put off: {headline}.",
   allHeld: "All checks held.",
   showMe: "Show me",
@@ -933,6 +958,8 @@ export const DAILY = {
 export interface DailyStrings extends DailyCopy {
   readonly label: string;
   readonly stillOpen: string;
+  readonly stillOpenCount: string;
+  readonly stillOpenCountOne: string;
   readonly allHeld: string;
   readonly showMe: string;
   readonly week: string;

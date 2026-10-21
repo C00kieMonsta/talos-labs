@@ -101,15 +101,17 @@ describe("buildGuidedPlan and accepted", () => {
     expect(two.accepted).toEqual(["TL-MAC-003", "TL-MAC-011", "TL-MAC-032"]);
   });
 
-  it("an accepted locked rule leaves lockedRuleIds; accepting all five removes the paywall", () => {
+  it("an accepted locked rule leaves lockedRuleIds but stays hidden; accepting all seven removes the paywall", () => {
     const one = buildGuidedPlan(DEV, FREE, PROFILE, accepted("TL-MAC-022"), NOW);
-    expect(one.locked).toEqual(["TL-MAC-003", "TL-MAC-011", "TL-MAC-026", "TL-MAC-032"]);
+    expect(one.locked).toEqual(["TL-MAC-002", "TL-MAC-003", "TL-MAC-010", "TL-MAC-011", "TL-MAC-026", "TL-MAC-032"]);
     const paywall = one.steps.find((s) => s.kind === "paywall");
-    expect(paywall?.kind === "paywall" && paywall.lockedRuleIds).toEqual(["TL-MAC-003", "TL-MAC-011", "TL-MAC-026", "TL-MAC-032"]);
-    const all = buildGuidedPlan(DEV, FREE, PROFILE, accepted("TL-MAC-003", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026", "TL-MAC-032"), NOW);
+    expect(paywall?.kind === "paywall" && paywall.lockedRuleIds).toEqual(one.locked);
+    expect(one.hidden).toContain("TL-MAC-022");
+    const seven = ["TL-MAC-002", "TL-MAC-003", "TL-MAC-010", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026", "TL-MAC-032"] as const;
+    const all = buildGuidedPlan(DEV, FREE, PROFILE, accepted(...seven), NOW);
     expect(all.locked).toEqual([]);
     expect(all.steps.map((s) => s.id)).not.toContain("paywall");
-    expect(all.accepted).toEqual(["TL-MAC-003", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026", "TL-MAC-032"]);
+    expect(all.accepted).toEqual([...seven]);
   });
 
   it("accepted lists only failing rules, in catalogue order", () => {
@@ -121,18 +123,23 @@ describe("buildGuidedPlan and accepted", () => {
 
 describe("planLocked", () => {
   it("plans the unlocked rules by the same ordering", () => {
-    const steps = planLocked(DEV, ["TL-MAC-003", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026"], PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    const steps = planLocked(DEV, ["TL-MAC-003", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026"], LICENSED, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
     expect(steps.map((s) => s.id)).toEqual(["batch", "fix:TL-MAC-022:/Users/alice/Public", "show:TL-MAC-026"]);
     expect(steps[0]?.kind === "batch" && steps[0].ruleIds).toEqual(["TL-MAC-003", "TL-MAC-011"]);
   });
 
   it("ignores rules that are not failing or not eligible", () => {
     const memory = { ...EMPTY_GUIDED_MEMORY, snoozed: { "TL-MAC-026": daysFrom(NOW, 7) } };
-    expect(planLocked(DEV, ["TL-MAC-026", "TL-MAC-015", "TL-MAC-014"], PROFILE, memory, NOW)).toEqual([]);
+    expect(planLocked(DEV, ["TL-MAC-026", "TL-MAC-015", "TL-MAC-014"], LICENSED, PROFILE, memory, NOW)).toEqual([]);
+  });
+
+  it("unlicensed, plans a critical rule as its show step and nothing else", () => {
+    expect(planLocked(DEV, ["TL-MAC-001", "TL-MAC-002", "TL-MAC-026"], FREE, PROFILE, EMPTY_GUIDED_MEMORY, NOW).map((s) => s.id)).toEqual(["show:TL-MAC-001"]);
+    expect(planLocked(DEV, ["TL-MAC-002", "TL-MAC-026"], FREE, PROFILE, EMPTY_GUIDED_MEMORY, NOW)).toEqual([]);
   });
 });
 
-describe("the frozen free set", () => {
+describe("the free plan follows the live report", () => {
   function withPassing(report: ScanReport, ruleId: string): ScanReport {
     return {
       ...report,
@@ -141,17 +148,13 @@ describe("the frozen free set", () => {
     };
   }
 
-  it("rebuilding with the plan's own free set never unlocks a new rule", () => {
-    const plan = buildGuidedPlan(DEV, FREE, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
-    expect(plan.freeFixes).toEqual(["TL-MAC-001", "TL-MAC-002", "TL-MAC-010", "TL-MAC-017", "TL-MAC-023", "TL-MAC-025"]);
-    const after = withPassing(DEV, "TL-MAC-002");
-    const frozen = buildGuidedPlan(after, { freeFixes: plan.freeFixes, licensed: false }, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
-    expect(frozen.steps.filter((s) => s.kind === "fix" || s.kind === "batch")).toEqual([]);
-    expect(frozen.locked).toEqual(["TL-MAC-003", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026", "TL-MAC-032"]);
-    // The drift this guards against: the live gate would make 022 free next.
-    const live = buildGuidedPlan(after, { freeFixes: freeFixRuleIds(after), licensed: false }, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
-    expect(live.steps.map((s) => s.id)).toContain("fix:TL-MAC-022:/Users/alice/Public");
-    expect(live.locked).toEqual(["TL-MAC-003", "TL-MAC-011", "TL-MAC-026", "TL-MAC-032"]);
+  it("a critical that starts failing after landing is a step on the rebuild; nothing else unlocks", () => {
+    const landing = buildGuidedPlan(withPassing(DEV, "TL-MAC-001"), FREE, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    expect(landing.steps.map((s) => s.id)).not.toContain("show:TL-MAC-001");
+    const rebuilt = buildGuidedPlan(DEV, FREE, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    expect(rebuilt.steps.map((s) => s.id)).toContain("show:TL-MAC-001");
+    expect(rebuilt.steps.filter((s) => s.kind === "fix" || s.kind === "batch")).toEqual([]);
+    expect(rebuilt.locked).toEqual(landing.locked);
   });
 });
 

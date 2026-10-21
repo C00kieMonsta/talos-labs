@@ -18,6 +18,7 @@ import type { ChatHandlers } from "./handlers";
 import type { ChatMessage } from "./state";
 import { ACT_ITEM, AT, REPORT, planFor, stepById } from "./testing";
 import { seedForStep, watchCard, writeUpCard } from "./cards";
+import { stubGate } from "../app/gate.testing";
 
 afterEach(cleanup);
 
@@ -30,7 +31,7 @@ function mount(message: Card, options: { fixing?: FixingState | null; licensed?:
   const base = fakeContextValue({
     adapters: fakeAdapters(),
     license: { status: "none" },
-    gate: { licensed, freeFixes: [], has: () => licensed, fixLocked: () => !licensed, explainLocked: () => false, watchLocked: !licensed },
+    gate: stubGate(licensed),
     scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: options.fixing ?? null, watching: null, brief: options.brief ?? EMPTY_BRIEF },
   });
   const value = { ...base, settings: { ...base.settings, explainer: { ...base.settings.explainer, aiEnabled: options.aiEnabled ?? true }, developer: { ...base.settings.developer, enabled: options.developer === true } }, ai: { ...base.ai, availability: "available" as const } };
@@ -310,7 +311,7 @@ describe("ChatCard: the link form and the look card", () => {
   it("a step card the panel lists draws the headline, the body and Show me in the list, no primary, no link, no disclosure", () => {
     const seed = seedForStep(stepById(PLAN, "show:TL-MAC-001"));
     const message: Card = { ...card(seed, false) };
-    const { container } = render(createElement(AppContext.Provider, { value: fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false }, scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF } }) }, createElement(ChatCard, { message, handlers: HANDLERS, extraRows: [], panelRows: ["TL-MAC-001", "TL-MAC-002"] })));
+    const { container } = render(createElement(AppContext.Provider, { value: fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: stubGate(true), scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF } }) }, createElement(ChatCard, { message, handlers: HANDLERS, extraRows: [], panelRows: ["TL-MAC-001", "TL-MAC-002"] })));
     const root = container.querySelector(".chat-card") as HTMLElement;
     expect(root.getAttribute("data-listed")).toBe("true");
     expect(root.getAttribute("data-cue")).toBe("critical");

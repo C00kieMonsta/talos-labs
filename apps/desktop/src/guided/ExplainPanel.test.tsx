@@ -17,6 +17,7 @@ import { ChatStreamContext } from "../chat/ChatStreamContext";
 import { ExplainPanel } from "./ExplainPanel";
 import { CHAT, EXPLAIN } from "./copy";
 import { guidedFor } from "./plan";
+import { stubGate } from "../app/gate.testing";
 
 afterEach(cleanup);
 
@@ -39,7 +40,7 @@ function renderPanel(options: Options = {}) {
   const base = fakeContextValue({
     adapters: fakeAdapters(),
     license: { status: "none" },
-    gate: { licensed: !locked, freeFixes: [], has: () => !locked, fixLocked: () => locked, explainLocked: () => false, watchLocked: locked },
+    gate: stubGate(!locked),
     scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: options.explain ?? { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF },
     settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: options.provider ?? "chatgpt" } },
   });
@@ -167,7 +168,7 @@ describe("ExplainPanel, before anything is connected", () => {
     const base = fakeContextValue({
       adapters: fakeAdapters(),
       license: { status: "none" },
-      gate: { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false },
+      gate: stubGate(true),
       scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF },
       settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } },
     });
@@ -250,7 +251,7 @@ describe("ExplainPanel, state lines", () => {
     const base = fakeContextValue({
       adapters: fakeAdapters(),
       license: { status: "none" },
-      gate: { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false },
+      gate: stubGate(true),
       scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF },
       settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } },
     });
@@ -375,7 +376,7 @@ describe("ExplainPanel: the authored why first, the queue, and the chat's turn",
     const base = fakeContextValue({
       adapters: fakeAdapters(),
       license: { status: "none" },
-      gate: { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false },
+      gate: stubGate(true),
       scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF },
       settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } },
     });

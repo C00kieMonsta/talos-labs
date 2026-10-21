@@ -151,6 +151,25 @@
   font-weight: 400;
 }
 
+/* The free version's count line under a To fix or Set aside group, with Unlock and the licence field in place. */
+.locked-line {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.locked-line-text {
+  margin: 0;
+  color: var(--fg-secondary);
+  font: var(--text-body);
+}
+
+.locked-line .licence-field {
+  max-width: 480px;
+}
+
 /* Score ring: 177 px, 9 px stroke, a light track and the value arc in the ring gradient (DESIGN-WARMTH.md section 3). */
 .score-meter {
   width: 177px;
@@ -294,6 +313,12 @@
 .detail > .card,
 .detail > .ai-card-host {
   max-width: 700px;
+}
+
+/* The page of a hidden item: the lock card alone, its title the page's h1. */
+.detail-hidden .lock-title {
+  font: 600 16px/1.3 var(--font);
+  letter-spacing: -0.2px;
 }
 
 .detail .link-button {

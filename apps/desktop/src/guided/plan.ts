@@ -72,7 +72,7 @@ export interface MergeInput {
 
 /**
  * Rebuilds the plan from a new report without moving the person: steps already passed stay as they were,
- * the fresh steps fill the rest, and the extras go last. The free set stays the one frozen on the old plan.
+ * the fresh steps fill the rest, and the extras go last.
  */
 export function mergePlan(input: MergeInput): GuidedPlan {
   const { old, index, pinCurrent, fresh, report, extras, leftAlone } = input;
@@ -107,7 +107,6 @@ export function mergePlan(input: MergeInput): GuidedPlan {
   const extraLeftAlone = [...leftAlone].filter((r) => !rulePasses(report, r) && !fresh.leftAlone.includes(r) && !fresh.accepted.includes(r));
   return {
     ...fresh,
-    freeFixes: old.freeFixes,
     steps: [...passed, ...pinned, ...rest, ...liveExtras],
     leftAlone: [...fresh.leftAlone, ...extraLeftAlone],
   };

@@ -628,6 +628,7 @@ describe("daily copy", () => {
       changedOne: "The watch saw 1 change today.",
       changed: "The watch saw {n} changes today.",
       checked: "The watch didn't run.",
+      checkedFree: "I read it when you opened me.",
       first: "First check-up.",
       lookOne: "The watch flagged one thing.",
       look: "The watch flagged {n} things.",
@@ -636,6 +637,8 @@ describe("daily copy", () => {
     });
     expect(DAILY.held).toBe("{n} of {m} checks held.");
     expect(DAILY.stillOpen).toBe("Still open: {headline}.");
+    expect(DAILY.stillOpenCount).toBe("{n} things still open.");
+    expect(DAILY.stillOpenCountOne).toBe("1 thing still open.");
     expect(DAILY.allHeld).toBe("All checks held.");
     expect(DAILY.showMe).toBe("Show me");
     expect(DAILY.noCheckup).toBe("No check-up today.");
@@ -674,7 +677,7 @@ describe("daily copy", () => {
       DAILY.fixed.replace("{n}", "3"),
       DAILY.week,
     ];
-    expect(perString.length).toBe(4 + 11 + 9);
+    expect(perString.length).toBe(4 + 12 + 9);
     for (const text of perString) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
     expect(SYLLABLE_EXEMPT).toEqual(["Checked."]);
   });
@@ -868,8 +871,8 @@ describe("honest home copy", () => {
   const links = [RESULT.doNow, RESULT.hiddenLink, RESULT.seeWhich, CHECKUP.bar.titleAside.replace("{n}", "6").replace("{grade}", "Poor"), CHECKUP.bar.titleAsideOne.replace("{grade}", "At risk")];
 
   it("pins the strings", () => {
-    expect(RESULT.titleAside).toBe("Nothing for me to fix. {n} wait on you.");
-    expect(RESULT.titleAsideOne).toBe("Nothing for me to fix. 1 waits on you.");
+    expect(RESULT.titleAside).toBe("Nothing for me to fix now. {n} wait on you.");
+    expect(RESULT.titleAsideOne).toBe("Nothing for me to fix now. 1 waits on you.");
     expect(RESULT.titleGrade).toBe("Your Mac: {grade}.");
     expect(RESULT.asideUrgent).toBe("Still urgent: {headline}.");
     expect(RESULT.doNow).toBe("Do it now");

@@ -30,6 +30,10 @@ const STRINGS: WriteUpStrings = {
   watchWords: { calm: "Nothing changed", look: "Something to look at", act: "Act now" },
   grade: { good: "Good", fair: "Fair", poor: "Poor", at_risk: "At risk" },
   quote: "ChatGPT wrote this. Not verified:",
+  locked: {
+    todo: { one: "1 more thing to fix is not listed in the free version.", many: "{n} more things to fix are not listed in the free version." },
+    aside: { one: "1 more set aside is not listed in the free version.", many: "{n} more set aside are not listed in the free version." },
+  },
 };
 
 function planFor(memory: GuidedMemory = EMPTY_GUIDED_MEMORY, report: ScanReport = DEV): GuidedPlan {
@@ -141,5 +145,30 @@ describe("buildWriteUp on the dev machine", () => {
     const unscored = buildWriteUp(inputFor({ report: { ...DEV, score: { ...DEV.score, value: null, grade: null } } }), STRINGS);
     expect(unscored.text).not.toContain("Score ");
     expect(unscored.dropped).toBe(0);
+  });
+});
+
+describe("buildWriteUp on the free dev machine (DESIGN-TIERS 2.5)", () => {
+  const freePlan = (memory: GuidedMemory = EMPTY_GUIDED_MEMORY) => buildGuidedPlan(DEV, { licensed: false }, PROFILE, memory, NOW);
+
+  it("names the disk alone in the to-do list and ends it with the hidden count", () => {
+    const out = buildWriteUp(inputFor({ plan: freePlan() }), STRINGS);
+    const lines = out.text.split("\n");
+    const todo = lines.indexOf("Still to do:");
+    expect(lines[todo + 1]).toBe(`  ${guided("TL-MAC-001")?.headline}. ${guided("TL-MAC-001")?.why}`);
+    expect(lines[todo + 2]).toBe("  7 more things to fix are not listed in the free version.");
+    expect(out.text).not.toContain(guided("TL-MAC-002")?.headline ?? "?");
+  });
+
+  it("counts a hidden item it drops from the later section", () => {
+    const memory: GuidedMemory = { ...EMPTY_GUIDED_MEMORY, snoozed: { "TL-MAC-002": "2099-01-01T00:00:00.000Z" } };
+    const lines = buildWriteUp(inputFor({ plan: freePlan(memory) }), STRINGS).text.split("\n");
+    const later = lines.indexOf("Left for later:");
+    expect(lines[later + 1]).toBe("  1 more set aside is not listed in the free version.");
+    expect(lines).toContain("  6 more things to fix are not listed in the free version.");
+  });
+
+  it("licensed, has no free-version line", () => {
+    expect(buildWriteUp(inputFor(), STRINGS).text).not.toContain("free version");
   });
 });

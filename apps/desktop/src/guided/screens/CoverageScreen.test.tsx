@@ -14,12 +14,13 @@ import { INERT_WATCH, WatchControllerContext } from "../../watch/watch-controlle
 import { COVERAGE_EXPERTS } from "../coverage-experts";
 import { COVERAGE } from "../copy";
 import { BROWSER_ADDONS_ROW, COVERAGE_GROUPS, COVERED_PROBE_IDS, CoverageRoute, CoverageScreen, LOGIN_ITEMS_ROW, OUTSIDE_SWEEP, coverageModel, isSignedBuild } from "./CoverageScreen";
+import { stubGate } from "../../app/gate.testing";
 
 afterEach(cleanup);
 
 const UNSIGNED: readonly UnavailableProbe[] = [{ probeId: "probe.listeners", reason: "unsigned_build" }];
-const LICENSED_GATE = { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false };
-const FREE_GATE = { licensed: false, freeFixes: [], has: () => false, fixLocked: () => true, explainLocked: () => false, watchLocked: true };
+const LICENSED_GATE = stubGate(true);
+const FREE_GATE = stubGate(false);
 
 function baseInput(over: Partial<Parameters<typeof coverageModel>[0]> = {}) {
   return { licensed: true, enabled: true, everyMinutes: 15, unavailable: UNSIGNED, signedBuild: false, fullDiskAccess: false, ...over };

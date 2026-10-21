@@ -1,5 +1,5 @@
 export { toExplainerContext, explainerEligibleRuleIds, UNKNOWN_OS_VERSION } from "./context";
-export { buildSystemPrompt, buildExplainerSystemPrompt, ACCEPTED_SENTENCE, EXPLAIN_SENTENCE, CHECKUP_SENTENCES } from "./system-prompt";
+export { buildSystemPrompt, buildExplainerSystemPrompt, ACCEPTED_SENTENCE, EXPLAIN_SENTENCE, CHECKUP_SENTENCES, HIDDEN_SENTENCE, withHiddenSentence } from "./system-prompt";
 export { EXPLANATION_JSON_SCHEMA, PRIORITISATION_JSON_SCHEMA, ANSWER_JSON_SCHEMA, WATCH_JSON_SCHEMA, CHAT_JSON_SCHEMA, CHECKUP_JSON_SCHEMA } from "./schemas";
 export { validateExplanation, validatePrioritisation, validateAnswer, validateChat, validateChatAnswer, validateCheckup, containsCommandText } from "./validate";
 export type { KnownRules, CheckupValidationInput } from "./validate";

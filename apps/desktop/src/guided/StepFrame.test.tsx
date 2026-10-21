@@ -6,6 +6,7 @@ import type { ActivityEvent } from "@talos/core";
 import { AppContext } from "../app/context";
 import { fakeAdapters, fakeContextValue } from "../app/testing";
 import { StepFrame } from "./StepFrame";
+import { stubGate } from "../app/gate.testing";
 
 const require = createRequire(import.meta.url);
 const axe = require("axe-core") as { run(ctx: Element, opts: object): Promise<{ violations: { id: string }[] }> };
@@ -14,7 +15,7 @@ const AXE_RULES = ["nested-interactive", "button-name", "heading-order", "aria-v
 afterEach(cleanup);
 
 function renderStep(props: Parameters<typeof StepFrame>[0]) {
-  const value = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: { licensed: false, freeFixes: [], has: () => false, fixLocked: () => true, explainLocked: () => false, watchLocked: true }, scanState: { kind: "idle", last: null } });
+  const value = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: stubGate(false), scanState: { kind: "idle", last: null } });
   return render(createElement(AppContext.Provider, { value }, createElement(StepFrame, props)));
 }
 

@@ -5,6 +5,7 @@ import { evaluate } from "../../src/engine/evaluate";
 import { toExplainerContext, explainerEligibleRuleIds } from "../../src/explainer/context";
 import { validatePrioritisation } from "../../src/explainer/validate";
 import { DEV_MACHINE } from "../../src/fixtures/dev-machine";
+import { hiddenRuleIds } from "../../src/license/tier";
 import { parseJournalEntry } from "../../src/journal/parse";
 import { buildScope, scopeForModel } from "../../src/journal/scope";
 import type { JournalEntry } from "../../src/journal/types";
@@ -266,5 +267,26 @@ describe("toExplainerContext and the scope", () => {
     // The second fence: even the unparsed lines reach no rule row, no fix row and no id list.
     const fromRaw = scopeForModel(buildScope(poisoned, canaryReport, now));
     expect(JSON.stringify(toExplainerContext(canaryReport, MACOS_CATALOG, PROFILE, [], fromRaw))).not.toContain(INJECT);
+  });
+});
+
+describe("toExplainerContext with hidden rules (DESIGN-TIERS 2.5)", () => {
+  const report = evaluate(DEV_MACHINE, MACOS_CATALOG, ctxFor(DEV_MACHINE));
+  const hidden = hiddenRuleIds(report, false);
+
+  it("leaves the hidden findings out, keeps the report's counts, and says how many it left out", () => {
+    const context = toExplainerContext(report, MACOS_CATALOG, PROFILE, [], null, hidden);
+    const ids = context.findings.map((f) => f.ruleId);
+    for (const id of hidden) expect(ids).not.toContain(id);
+    expect(ids).toContain("TL-MAC-001");
+    expect(context.counts).toEqual(report.score.counts);
+    expect(context.hidden).toBe(8);
+    expect(context.score).toBe(report.score.value);
+  });
+
+  it("carries no hidden key without hidden rules, so licensed contexts are unchanged", () => {
+    const plain = toExplainerContext(report, MACOS_CATALOG, PROFILE);
+    expect("hidden" in plain).toBe(false);
+    expect(toExplainerContext(report, MACOS_CATALOG, PROFILE, [], null, [])).toEqual(plain);
   });
 });

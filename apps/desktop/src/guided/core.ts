@@ -49,7 +49,7 @@ export function finalPlan(core: Core, plan: GuidedPlan): GuidedPlan {
   const report = lastReport(core.scan.scan);
   if (report === null) return plan;
   const { gate, settings } = core.deps;
-  const fresh = buildGuidedPlan(report, { freeFixes: plan.freeFixes, licensed: gate.licensed }, settings.profile, core.memory, core.now());
+  const fresh = buildGuidedPlan(report, { licensed: gate.licensed }, settings.profile, core.memory, core.now());
   const extra = [...core.leftAlone].filter((r) => !fresh.leftAlone.includes(r) && !fresh.accepted.includes(r) && report.findings.some((f) => f.ruleId === r));
   // The closing keeps the check-up's reportId, so the chat finds its transcript on the way back.
   return { ...fresh, reportId: plan.reportId, steps: plan.steps, leftAlone: [...fresh.leftAlone, ...extra], locked: plan.locked.length === 0 && gate.licensed ? [] : fresh.locked };

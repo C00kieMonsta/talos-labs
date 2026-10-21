@@ -338,17 +338,17 @@ export function panelViewOf(phase: GuidedPhase, chat: ChatState, scan: ScanState
   const openIds = tally === null ? (extra.openIds ?? []) : stillOpen(tally, extra.settledIds ?? []);
   const open = tally === null ? extra.undone : openIds.length;
   // The same forms as the controller's close(), so the band and the chat's closing line agree.
-  const endTitle = closingTitle({ fixed: extra.fixed, open, later: tally?.setAside.later.length ?? 0 });
+  const asideCount = tally === null ? 0 : setAsideCount(tally);
+  const endTitle = closingTitle({ fixed: extra.fixed, open, later: tally?.setAside.later.length ?? 0, aside: asideCount });
   const nextTime = extra.watchOn ? WATCH_ON.nextTime : END.nextTime;
-  const closing = (title: string, nothing: boolean): PanelView => ({ kind: "closing", band: band({ eyebrow: eyebrowOf(chat, false, notCalm), title, lead: nextTime, aside, right: ring }), fixed: extra.fixed, open, rows: nothing ? [] : openRows(openIds), nothing, quiet });
-  if (card === null || card.recipe === null) return closing(titleOf(0, grade, scored), true);
+  const closing = (title: string, nothing: boolean): PanelView => ({ kind: "closing", band: band({ eyebrow: eyebrowOf(chat, false, notCalm), title, lead: nextTime, aside, urgent: asideUrgentOf(tally), right: ring }), fixed: extra.fixed, open, rows: nothing ? [] : openRows(openIds), nothing, quiet });
+  if (card === null || card.recipe === null) return closing(titleOf(0, grade, scored, asideCount), true);
   const recipe = card.recipe;
   // The rows are the tally's toFix: a row set aside since the landing leaves, a rule failing since the landing joins.
   const rows = withAddedRows(resultRows(card.card.ruleIds, recipe, licensed), tally?.toFix ?? null);
   if (card.state === "idle" || card.state === "failed") {
     const count = countOf(tally, drawnCount(card.card.ruleIds, recipe, licensed));
     const urgent = urgentOf(rows) ?? asideUrgentOf(tally);
-    const asideCount = tally === null ? 0 : setAsideCount(tally);
     const drawnAside = count === 0 ? (extra.aside ?? []) : [];
     const failure = card.state === "failed" && card.failure !== null ? failureCopy(card.failure.error, card.failure.batch, card.card.ruleId !== null && paneFor(card.card.ruleId) !== null, extra.watchOn) : null;
     const primary = failure !== null && failure.primary === "try_again" ? FIX.tryAgain : primaryLabel(rows);

@@ -29,6 +29,8 @@ import {
 import { hiddenBySocketTable } from "../app/network-checks";
 import { ACCEPT } from "../guided/copy";
 import { explainCache, lastReport } from "../scan/machine";
+import { WATCH_EVERY_MS } from "../scan/useFix";
+import type { WatchSpec } from "../scan/useFix";
 
 const STATUS_LABELS: Readonly<Record<RuleStatus, string>> = {
   fail: "Needs fixing",
@@ -38,10 +40,14 @@ const STATUS_LABELS: Readonly<Record<RuleStatus, string>> = {
   not_applicable: "Doesn't apply to this Mac",
 };
 
-/** Under the lock on a paid fix while unlicensed. */
-export const LOCKED_FIX_BODY = "Three fixes are free. A licence unlocks every fix, Check again and the menu bar watch.";
+/** The offer under the fix card of a non-critical in-app rule while unlicensed (DESIGN-TIERS 1.5). */
+export const LOCKED_FIX_TITLE = "I can do this for you in the full version";
+export const LOCKED_FIX_BODY = "A licence lets me make this change for you. It also adds Check again and the menu bar watch.";
 /** The recheck card while unlicensed. */
-export const LOCKED_RECHECK_NOTE = "Checking one item again is in the full version. You can rescan from the Overview.";
+export const LOCKED_RECHECK_NOTE = "Checking one item again is in the full version. I check everything each time you open me.";
+/** The whole page of an item the free version shows only as a count. */
+export const HIDDEN_FINDING_TITLE = "This item is in the full version";
+export const HIDDEN_FINDING_BODY = "The free version shows urgent items in full. A licence shows every item and fixes what I can for you.";
 
 /** The authored explanation is written for a failing check; other statuses get a lead line saying so. */
 export const EXPLANATION_LEAD: Readonly<Record<RuleStatus, string | null>> = {
@@ -131,6 +137,9 @@ export function FindingDetail({ ruleId }: { ruleId: RuleId }) {
     );
   }
 
+  // A stale link or Back after a licence removal: the lock card only, until a valid key draws the page.
+  if (gate.isHidden(view.ruleId)) return <HiddenFinding onBuy={() => void adapters.fixes.openBuyPage()} />;
+
   const live = scan.scan.kind === "ready";
   const rechecking = scan.scan.kind === "rechecking";
   // The kernel withheld the socket table from this build; no permission or fix changes that.
@@ -138,7 +147,12 @@ export function FindingDetail({ ruleId }: { ruleId: RuleId }) {
   // A fix is only shown for a confirmed problem; an unknown check has nothing confirmed to fix yet.
   const fixable = !unsignedBuild && (view.status === "fail" || view.status === "review");
   const actionable = fixable || (!unsignedBuild && view.status === "unknown");
-  const locked = fixable && gate.fixLocked({ ruleId: view.ruleId, status: view.status });
+  const inApp = gate.has("all_fixes");
+  const apply = view.fix.apply;
+  // Never on a critical item: its route is always free (DESIGN-TIERS F2).
+  const fullOffer = fixable && !accepted && !inApp && apply.kind === "in_app" && view.severity !== "critical";
+  // startWatch watches no in-app rule by itself, so the by-hand route names the sections.
+  const byHandWatch: WatchSpec | undefined = !inApp && apply.kind === "in_app" ? { sections: apply.recheck, everyMs: WATCH_EVERY_MS } : undefined;
   const acceptedAt = accepted ? (guidedMemory.accepted[view.ruleId] ?? null) : null;
   const offered = fixable && view.status === "fail" && !accepted;
   const permissionPane = paneForReason(view.unknownReason);
@@ -191,29 +205,26 @@ export function FindingDetail({ ruleId }: { ruleId: RuleId }) {
 
       {accepted && acceptedAt !== null && <AcceptStrip at={acceptedAt} onUndo={() => unacceptRule(view.ruleId)} focusRef={strip} />}
 
-      {fixable &&
-        !accepted &&
-        (locked ? (
-          <Lock
-            title="This fix is part of the full version"
-            body={LOCKED_FIX_BODY}
-            action={<LicenceField onBuy={() => void adapters.fixes.openBuyPage()} />}
-          />
-        ) : (
-          <FixCard
-            finding={finding ?? { ...view, status: view.status === "review" ? "review" : "fail" }}
-            fixing={fixing}
-            watching={watching}
-            busy={busy || !live}
-            onApply={(choice) => void scan.previewFix(view.ruleId, choice)}
-            onOpenPane={(pane) => {
-              openPane(pane);
-              if (live) scan.startWatch(view.ruleId);
-            }}
-            onReveal={(choice) => void scan.reveal(view.ruleId, choice)}
-            onWatch={() => scan.startWatch(view.ruleId)}
-          />
-        ))}
+      {fixable && !accepted && (
+        <FixCard
+          finding={finding ?? { ...view, status: view.status === "review" ? "review" : "fail" }}
+          fixing={fixing}
+          watching={watching}
+          busy={busy || !live}
+          inApp={inApp}
+          onApply={(choice) => void scan.previewFix(view.ruleId, choice)}
+          onOpenPane={(pane) => {
+            openPane(pane);
+            if (!live) return;
+            if (byHandWatch === undefined) scan.startWatch(view.ruleId);
+            else scan.startWatch(view.ruleId, byHandWatch);
+          }}
+          onReveal={(choice) => void scan.reveal(view.ruleId, choice)}
+          onWatch={() => scan.startWatch(view.ruleId)}
+        />
+      )}
+
+      {fullOffer && <Lock title={LOCKED_FIX_TITLE} body={LOCKED_FIX_BODY} action={<LicenceField onBuy={() => void adapters.fixes.openBuyPage()} />} />}
 
       {view.ruleId === "TL-MAC-017" && setByApp(view.evidence) && (
         <PolicyUndoCard busy={busy || !live} onUndo={() => void scan.previewFix(view.ruleId, { kind: "revert" })} />
@@ -250,7 +261,25 @@ export function FindingDetail({ ruleId }: { ruleId: RuleId }) {
   );
 }
 
-/** Under the fix card or the lock: the one place that offers "Leave it alone" in the expert shell (DESIGN-ACCEPT.md section 2). */
+/** The page of a hidden item: what the free version shows, why, and the licence field; nothing about the item itself. */
+function HiddenFinding({ onBuy }: { onBuy(): void }) {
+  return (
+    <div className="screen detail detail-hidden">
+      <section className="card lock" aria-labelledby="hidden-heading">
+        <div className="lock-panel">
+          <Icon icon={ICONS.lock} size={20} />
+          <h1 id="hidden-heading" className="lock-title">
+            {HIDDEN_FINDING_TITLE}
+          </h1>
+          <p className="lock-body-text lock-lines">{HIDDEN_FINDING_BODY}</p>
+          <LicenceField onBuy={onBuy} />
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/** Under the fix card and the offer: the one place that offers "Leave it alone" in the expert shell (DESIGN-ACCEPT.md section 2). */
 function AcceptOffer({ onAccept, focusRef }: { onAccept(): void; focusRef: RefObject<HTMLDivElement | null> }) {
   return (
     <div ref={focusRef} tabIndex={-1} className="accept-offer">

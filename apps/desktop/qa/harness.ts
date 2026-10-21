@@ -272,6 +272,32 @@ async function assertCodeBlocks(scope: ReturnType<Page["locator"]>, figures: num
   if (buttons !== (copy ? lines : 0)) throw new Error(`expected ${copy ? lines : 0} Copy button(s), found ${buttons}`);
 }
 
+/** The score card's tiles, label to number. */
+async function assertTiles(page: Page, want: Readonly<Record<string, number>>): Promise<void> {
+  const items = page.locator(".grid-stats li");
+  const got: Record<string, number> = {};
+  for (let i = 0; i < (await items.count()); i += 1) got[(await items.nth(i).locator("small").textContent()) ?? ""] = Number(await items.nth(i).locator("b").textContent());
+  if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`the tiles read ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`);
+}
+
+/** A free group: the rows drawn by name, then one count line, with Unlock only on the screen's first. */
+async function assertCountedGroup(page: Page, selector: string, ids: readonly string[], line: string, unlock: boolean): Promise<void> {
+  const group = page.locator(selector);
+  await group.waitFor({ timeout: STEP_TIMEOUT });
+  const drawn = await group.locator(".finding-card").evaluateAll((cards) => cards.map((c) => c.getAttribute("data-rule-id")));
+  if (JSON.stringify(drawn) !== JSON.stringify(ids)) throw new Error(`${selector} draws ${JSON.stringify(drawn)}, expected ${JSON.stringify(ids)}`);
+  const text = await group.locator(".locked-line-text").evaluate((p) => p.firstChild?.textContent ?? "");
+  if (text !== line) throw new Error(`${selector} counts "${text}", expected "${line}"`);
+  if ((await group.getByRole("button", { name: "Unlock" }).count()) !== (unlock ? 1 : 0)) throw new Error(`${selector} ${unlock ? "has no" : "has an"} Unlock`);
+}
+
+/** The fix card's action row by button text; free has no apply button and no password caption. */
+async function assertActions(page: Page, names: readonly string[]): Promise<void> {
+  const got = (await page.locator(".fix-card .fix-action-row button").allTextContents()).map((t) => t.trim());
+  if (JSON.stringify(got) !== JSON.stringify(names)) throw new Error(`the fix card's actions read ${JSON.stringify(got)}, expected ${JSON.stringify(names)}`);
+  if ((await page.locator(".fix-card .fix-action-caption").count()) !== 0) throw new Error("a password caption without an apply button");
+}
+
 /** Every screen the QA scripts cover, in order. The walk keeps SPA state between shots. */
 export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<void> {
   // Every shot that is not about pacing collapses the scan schedule. The expert screens sit over the home (DESIGN-SIMPLE section 1):
@@ -282,48 +308,91 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await page.goto(url(query, options));
   };
   const LICENSED = "reset=1&fixture=dev-machine&licensed=1&onboarded=1&delay=0";
+  /** A hidden item's page, reached the way the design names: its page open, the licence removed in Settings, then Back. */
+  const openHiddenFinding = async () => {
+    await goto(LICENSED);
+    await openFindings(page);
+    await openCard(page, /A shared folder has no password/);
+    await openSettings(page);
+    await page.locator("section[aria-labelledby='licence-heading']").getByRole("button", { name: "Remove" }).click();
+    await page.locator("section[aria-labelledby='licence-heading']").getByPlaceholder("Paste your licence key").waitFor({ timeout: STEP_TIMEOUT });
+    await back(page);
+    await heading(page, "This item is in the full version");
+  };
 
-  // Dev machine, unlicensed, on-device AI.
+  // Dev machine, unlicensed, on-device AI. The free version (DESIGN-TIERS 1.4, 1.5): 001 in full, the rest counted.
   await visit({ name: "overview-dev-machine" }, async () => {
     await goto("reset=1&fixture=dev-machine&onboarded=1&delay=0");
     await openOverview(page);
     await heading(page, "To fix", 2);
   });
-  // The shot keeps its name from v0.2; the rows now carry no inline action, so it asserts the row shape instead.
+  await visit({ name: "overview-free" }, async () => {
+    await assertTiles(page, { "To fix": 8, "Set aside": 2, "For you to check": 3, "Couldn't check": 1 });
+    await assertCountedGroup(page, "section[aria-labelledby='to-fix']", ["TL-MAC-001"], "7 more things to fix in the full version.", true);
+    await assertCountedGroup(page, "#set-aside", ["TL-MAC-014"], "1 more in the full version.", false);
+    if ((await page.getByRole("button", { name: "Unlock" }).count()) !== 1) throw new Error("one Unlock on the Full check-up");
+  });
+  await visit({ name: "findings-dev-machine" }, async () => {
+    await openFindings(page);
+    await heading(page, "All checks");
+  });
+  await visit({ name: "findings-free" }, async () => {
+    await assertCountedGroup(page, "section[aria-labelledby='group-to-fix']", ["TL-MAC-001"], "7 more things to fix in the full version.", true);
+    await assertCountedGroup(page, "section[aria-labelledby='group-set-aside']", ["TL-MAC-014"], "1 more in the full version.", false);
+    if ((await page.getByRole("button", { name: "Unlock" }).count()) !== 1) throw new Error("one Unlock on All checks");
+    // Free offers no in-app fix, so 017 reads Steps and 025 its pane.
+    const cost = async (id: string) => (await page.locator(`.finding-card[data-rule-id="${id}"] .finding-card-cost`).textContent())?.trim();
+    if ((await cost("TL-MAC-017")) !== "Steps" || (await cost("TL-MAC-025")) !== "Open System Settings") throw new Error("the review rows carry an in-app cost word");
+  });
+  await visit({ name: "finding-free-dev-machine" }, async () => {
+    await openCard(page, /Your disk is not locked/);
+    await heading(page, "How to fix it", 2);
+    await assertActions(page, ["Open System Settings"]);
+  });
+  await visit({ name: "finding-review-free" }, async () => {
+    await back(page);
+    await heading(page, "All checks");
+    await openCard(page, /Some apps open when you log in/);
+    await assertActions(page, ["Open System Settings"]);
+    await page.locator(".fix-card .fix-unfolded .fix-steps li").first().waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator("details.fix-manual").count()) !== 0) throw new Error("the free steps are folded");
+    await page.getByRole("region", { name: "I can do this for you in the full version" }).waitFor({ timeout: STEP_TIMEOUT });
+  });
+  await visit({ name: "overview-free-no-urgent" }, async () => {
+    await goto("reset=1&fixture=filevault-on&onboarded=1&delay=0");
+    await openOverview(page);
+    const value = await page.locator(".score-meter [role='meter']").getAttribute("aria-valuenow");
+    if (value !== "54") throw new Error(`the meter reads ${value}, expected 54`);
+    await heading(page, "Your Mac has gaps worth closing.", 2);
+    await assertCountedGroup(page, "section[aria-labelledby='to-fix']", [], "All 7 are in the full version.", true);
+  });
+  // The shot keeps its name from v0.2; the rows now carry no inline action, so it asserts the row shape. Free draws one row, so it runs licensed.
   await visit({ name: "overview-inline-actions" }, async () => {
+    await goto(LICENSED);
+    await openOverview(page);
     const rows = page.locator("section[aria-labelledby='to-fix'] article.finding-card");
     if ((await rows.count()) < 3) throw new Error("the To fix card should list at least three rows");
     if ((await rows.locator("button").count()) > 0) throw new Error("a finding row carries no inline action; the row opens the finding");
     if ((await rows.locator(".finding-card-cost").count()) < 3) throw new Error("each row names how the fix is applied");
     if ((await rows.and(page.locator(".finding-fail.finding-sev-critical, .finding-fail.finding-sev-high")).count()) === 0) throw new Error("a critical or high row carries the severity cue class");
   });
-  await visit({ name: "findings-dev-machine" }, async () => {
-    await openFindings(page);
-    await heading(page, "All checks");
-  });
   await visit({ name: "findings-cost-words" }, async () => {
+    await openFindings(page);
     for (const word of ["Fix in app", "Open System Settings", "Steps"]) await page.locator(".finding-card-cost").filter({ hasText: word }).first().waitFor({ timeout: STEP_TIMEOUT });
   });
-  await visit({ name: "finding-free-dev-machine" }, async () => {
-    await openCard(page, /The firewall is off/);
-    await heading(page, "How to fix it", 2);
-  });
-  await visit({ name: "finding-locked-dev-machine" }, async () => {
-    await back(page);
-    await heading(page, "All checks");
-    await openCard(page, /A shared folder has no password/);
-    await page.getByRole("region", { name: "This fix is part of the full version" }).waitFor({ timeout: STEP_TIMEOUT });
+  await visit({ name: "finding-hidden" }, async () => {
+    await openHiddenFinding();
+    if ((await page.getByPlaceholder("Paste your licence key").count()) !== 1) throw new Error("one licence field on the hidden page");
+    if ((await page.locator(".fix-card, .ai-card, .recheck, .accept-offer").count()) !== 0) throw new Error("the hidden page draws more than the lock card");
   });
   // The valid line shows for 800 ms before the lock gives way, so every capture pastes afresh.
   await visit({ name: "lock-licence-pasted", volatile: true }, async () => {
-    await goto("reset=1&fixture=dev-machine&onboarded=1&delay=0");
-    await openOverview(page);
-    await openFindings(page);
-    await heading(page, "All checks");
-    await openCard(page, /A shared folder has no password/);
-    const lock = page.getByRole("region", { name: "This fix is part of the full version" });
+    await openHiddenFinding();
+    const lock = page.getByRole("region", { name: "This item is in the full version" });
     await lock.getByPlaceholder("Paste your licence key").fill(DEMO_LICENSE_KEY_PASTED);
     await lock.locator(".licence-valid").waitFor({ timeout: STEP_TIMEOUT });
+    await heading(page, /A shared folder has no password/);
+    await heading(page, "How to fix it", 2);
     await assertNoUrlRecorded(page);
   });
   await visit({ name: "settings-reduced" }, async () => {
@@ -339,23 +408,20 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
   await visit({ name: "window-inactive" }, async () => {
     await page.evaluate(() => document.querySelector(".shell")?.classList.add("window-inactive"));
   });
-  // AI is free once connected (owner decision 2026-10-17): no licence, ChatGPT connected, the composer and an answer.
+  // No licence, ChatGPT stored: 001's page explains, and carries no offer since it is critical.
   const FREE_CONNECTED = "reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=chatgpt&ai=available";
-  // A non-free failing finding: the explanation is free, the fix stays behind its lock with the new body.
   await visit({ name: "explain-free" }, async () => {
     await goto(FREE_CONNECTED);
     await openOverview(page);
     await openFindings(page);
     await heading(page, "All checks");
-    await openCard(page, /Your Mac answers strangers on the network/);
+    await openCard(page, /Your disk is not locked/);
     const card = page.locator(".ai-card[data-ai-state='available_idle']");
     await card.waitFor({ timeout: STEP_TIMEOUT });
     await card.getByRole("button", { name: "Explain this for me" }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".ai-card.ai-locked").count()) !== 0) throw new Error("the AI card is locked");
-    const lock = page.getByRole("region", { name: "This fix is part of the full version" });
-    await lock.waitFor({ timeout: STEP_TIMEOUT });
-    await lock.getByText("Three fixes are free. A licence unlocks every fix, Check again and the menu bar watch.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.getByPlaceholder("Paste your licence key").count()) !== 1) throw new Error("one licence field, the fix lock's");
+    if ((await page.locator(".lock").count()) !== 0) throw new Error("a critical item carries an offer");
+    if ((await page.getByPlaceholder("Paste your licence key").count()) !== 0) throw new Error("a licence field on a critical item's page");
   });
 
   // Dev machine, licensed, on-device AI (fake).
@@ -635,7 +701,8 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await openFindings(page);
     await heading(page, "All checks");
     await assertWide(page, WIDE.width, "expert");
-    await openCard(page, /The firewall is off/);
+    // Free counts the firewall, so the wide finding is the one it shows.
+    await openCard(page, /Your disk is not locked/);
     await heading(page, "How to fix it", 2);
     await assertWide(page, WIDE.width, "expert");
     await openSettings(page);
@@ -2093,8 +2160,9 @@ export async function walkAccept(page: Page, baseUrl: string, visit: Visit): Pro
     if (((memory?.["accepted"] ?? {}) as Record<string, string>)["TL-MAC-001"] !== undefined) throw new Error("Ask me again did not clear the entry");
     await assertNoUrlRecorded(page);
   });
+  // Licensed, every set-aside item is drawn, so the count equals the cards.
   await visit({ name: "findings-left-alone-pill" }, async () => {
-    await goto(`${DEV}&memory=${ACCEPTED_001}`);
+    await goto(`${DEV}&licensed=1&memory=${ACCEPTED_001}`);
     await openOverview(page);
     const tile = (await page.locator(".grid-stats li").filter({ hasText: "Set aside" }).locator("b").textContent())?.trim();
     await openFindings(page);
@@ -2113,8 +2181,24 @@ export async function walkAccept(page: Page, baseUrl: string, visit: Visit): Pro
     const text = (await page.locator(".findings").textContent()) ?? "";
     if (/accept/i.test(text)) throw new Error("the word accept reached the Findings screen");
   });
+  // Free: the heading counts 001, 014 and 029; 029 is in the full version, so two cards and one count line.
+  await visit({ name: "findings-left-alone-pill-free" }, async () => {
+    await goto(`${DEV}&memory=${ACCEPTED_001}`);
+    await openOverview(page);
+    const tile = (await page.locator(".grid-stats li").filter({ hasText: "Set aside" }).locator("b").textContent())?.trim();
+    if (tile !== "3") throw new Error(`the Set aside tile reads ${tile}, expected 3`);
+    await openFindings(page);
+    const group = page.locator("section[aria-labelledby='group-set-aside']");
+    await group.waitFor({ timeout: STEP_TIMEOUT });
+    const count = (await group.locator(".count-inline").textContent())?.trim();
+    if (count !== "3") throw new Error(`the group count reads ${count}, expected 3`);
+    const ids = await group.locator(".finding-card").evaluateAll((cards) => cards.map((c) => c.getAttribute("data-rule-id")));
+    if (JSON.stringify(ids) !== JSON.stringify(["TL-MAC-001", "TL-MAC-014"])) throw new Error(`Set aside draws ${JSON.stringify(ids)}`);
+    await group.locator(".locked-line-text").filter({ hasText: "1 more in the full version." }).waitFor({ timeout: STEP_TIMEOUT });
+  });
+  // Licensed, so the suggested order has rows besides the one left alone.
   await visit({ name: "overview-chosen-line" }, async () => {
-    await goto(`${DEV}&provider=chatgpt&ai=available&memory=${ACCEPTED_001}`);
+    await goto(`${DEV}&licensed=1&provider=chatgpt&ai=available&memory=${ACCEPTED_001}`);
     await openOverview(page);
     const line = (await page.locator(".score-chosen").textContent())?.trim();
     if (line !== CHOSEN_LINE_ONE) throw new Error(`the score line reads "${line}"`);
@@ -2886,7 +2970,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   await visit({ name: "home-set-aside", ...HOME }, async () => {
     // The owner's shape: nothing left to fix, ten set aside, the disk put off; the title counts them, the critical one is still urgent, nine rows wait with their reasons.
     await result(`${C_LICENSED}&memory=${ALL_PUT_OFF}`);
-    await assertPanelView(page, "result", /^Nothing for me to fix\. 10 wait on you\. Your Mac: At risk\.$/);
+    await assertPanelView(page, "result", /^Nothing for me to fix now\. 10 wait on you\. Your Mac: At risk\.$/);
     await page.locator(".panel-head .panel-urgent").filter({ hasText: /^Still urgent: your disk is not locked\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".panel-head .eyebrow .daily-word").filter({ hasText: /Calm/ }).count()) !== 0) throw new Error("the eyebrow reads Calm over an At risk grade");
     await page.locator(".panel-head button.panel-aside").filter({ hasText: /^10 set aside still count in the grade\./ }).waitFor({ timeout: STEP_TIMEOUT });
@@ -3909,6 +3993,11 @@ export async function walkDaily(page: Page, baseUrl: string, visit: Visit): Prom
   await visit({ name: "daily-plan-checked" }, async () => {
     await plan("daily=checked");
     await assertDailyWord(page, EYEBROW, "Checked.", "The watch didn't run.");
+  });
+  // Free: the watch is in the full version, so a day without it reads the free clause (DESIGN-TIERS 1.8).
+  await visit({ name: "daily-plan-checked-free" }, async () => {
+    await plan("daily=checked&licensed=0");
+    await assertDailyWord(page, EYEBROW, "Checked.", "I read it when you opened me.");
   });
   await visit({ name: "daily-plan-none" }, async () => {
     await plan("daily=none");

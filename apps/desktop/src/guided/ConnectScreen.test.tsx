@@ -5,10 +5,11 @@ import type { AiConnectController, ConnectOffered, ConnectStage } from "../scan/
 import { StatefulProvider, fakeAdapters, fakeConnectController, fakeContextValue } from "../app/testing";
 import { ConnectScreen, connectRows } from "./ConnectScreen";
 import { CONNECT, CONNECTING, CONNECT_FAILED } from "./copy";
+import { stubGate } from "../app/gate.testing";
 
 afterEach(cleanup);
 
-const gate = { licensed: false, freeFixes: [], has: () => false, fixLocked: () => true, explainLocked: () => false, watchLocked: true };
+const gate = stubGate(false);
 const ALL: ConnectOffered = { chatgpt: true, claude_plan: true, apple: true };
 
 function renderConnect(overrides: Partial<AiConnectController> = {}) {

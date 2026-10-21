@@ -14,7 +14,7 @@ export const WATCH_AGENT_PORTS_READY = true;
 export interface Allowed extends AllowedInput {
   /** plan.accepted */
   readonly accepted: readonly RuleId[];
-  /** plan.later */
+  /** plan.later less plan.hidden */
   readonly snoozed: readonly RuleId[];
 }
 
@@ -79,11 +79,14 @@ export function buildAllowed(source: AllowedSource, portsReady: boolean = WATCH_
   const done = new Set(source.doneStepIds);
   // Nothing accepted, snoozed, left alone or passing in the held report may reach an action list, whatever the steps say.
   // An accept written mid-chat reaches the lists through the memory before the plan is rebuilt, so the recipe's rows follow it at once (DESIGN-ITERATION-5 section 8).
-  const barred = new Set<RuleId>([...plan.accepted, ...(Object.keys(memory.accepted) as RuleId[]), ...plan.later, ...plan.leftAlone, ...passingRuleIds(report)]);
+  // A hidden rule (the free version's count) reaches no list at all.
+  const barred = new Set<RuleId>([...plan.accepted, ...(Object.keys(memory.accepted) as RuleId[]), ...plan.later, ...plan.leftAlone, ...passingRuleIds(report), ...plan.hidden]);
+  const hidden = new Set(plan.hidden);
+  const shown = (ids: readonly RuleId[]): RuleId[] => ids.filter((id) => !hidden.has(id));
   const undone = plan.steps.filter((step) => !done.has(step.id) && (step.kind === "batch" || step.kind === "fix" || step.kind === "show"));
   const idsOf = (kind: GuidedStep["kind"]): RuleId[] =>
     unique(undone.filter((step) => step.kind === kind).flatMap(stepRuleIds).filter((id) => !barred.has(id)));
-  const explain = unique(undone.flatMap(stepRuleIds).filter((id) => !barred.has(id)));
+  const explain = unique([...undone.flatMap(stepRuleIds), ...plan.manual]).filter((id) => !barred.has(id));
   const accepted = new Set(Object.keys(memory.accepted));
   const snooze = explain.filter((id) => (memory.laterCount[id] ?? 0) < LATER_ASK_COUNT);
   const watchAgent = portsReady && watchEnabled;
@@ -99,15 +102,15 @@ export function buildAllowed(source: AllowedSource, portsReady: boolean = WATCH_
     batch: scanReady ? idsOf("batch") : [],
     show: scanReady ? idsOf("show") : [],
     explain,
-    details: unique(report.results.map((result) => result.ruleId)),
+    details: shown(unique(report.results.map((result) => result.ruleId))),
     snooze,
-    accept: unique([...explain, ...plan.later]).filter((id) => !accepted.has(id)),
+    accept: shown(unique([...explain, ...plan.later]).filter((id) => !accepted.has(id))),
     investigate: watchAgent ? unique(source.watchItems ?? []) : [],
-    remind: unique([...snooze, ...plan.later]).filter((id) => !accepted.has(id)),
-    whatIf: unique(report.results.filter((result) => result.status === "fail").map((result) => result.ruleId)),
+    remind: shown(unique([...snooze, ...plan.later]).filter((id) => !accepted.has(id))),
+    whatIf: shown(unique(report.results.filter((result) => result.status === "fail").map((result) => result.ruleId))),
     kinds,
     accepted: plan.accepted,
-    snoozed: plan.later,
+    snoozed: shown(plan.later),
   };
 }
 
@@ -117,9 +120,9 @@ export function toAllowedInput(allowed: Allowed): AllowedInput {
   return { fix, batch, show, explain, details, snooze, accept, investigate, remind, whatIf, kinds };
 }
 
-/** gate.licensed ? [] : plan.locked. Passed to validateChat, never serialised. */
+/** gate.licensed ? [] : plan.hidden. Passed to validateChat, never serialised. */
 export function lockedFor(plan: GuidedPlan, gate: GuidedGate): readonly RuleId[] {
-  return gate.licensed ? [] : plan.locked;
+  return gate.licensed ? [] : plan.hidden;
 }
 
 /**

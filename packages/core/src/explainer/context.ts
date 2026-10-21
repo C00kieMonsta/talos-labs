@@ -75,19 +75,25 @@ export function withoutScope(context: ExplainerContext): ExplainerContext {
   return rest;
 }
 
-/** The single chokepoint between a report and the model. Nothing machine-originated survives it; the scope joins only when the chat passes one. */
+/**
+ * The single chokepoint between a report and the model. Nothing machine-originated survives it; the scope joins only when the chat passes one.
+ * A hidden rule (hiddenRuleIds) is left out of findings, and counts stay the report's real ones (F1).
+ */
 export function toExplainerContext(
   report: ScanReport,
   catalog: RuleCatalog,
   profile: ExplainerProfile,
   accepted: readonly RuleId[] = [],
   scope?: ModelScope | null,
+  hidden: readonly RuleId[] = [],
 ): ExplainerContext {
   const left = new Set<string>(accepted);
+  const away = new Set<string>(hidden);
+  const hiddenFailing = report.findings.filter((finding) => finding.status === "fail" && away.has(finding.ruleId)).length;
   const rulesById = new Map(catalog.rules.map((rule) => [rule.id, rule] as const));
   const findings: ExplainerFinding[] = [];
   for (const finding of report.findings) {
-    if (!SAFE_STRING_PATTERN.test(finding.ruleId)) {
+    if (!SAFE_STRING_PATTERN.test(finding.ruleId) || away.has(finding.ruleId)) {
       continue;
     }
     if (findings.length >= EXPLAINER_LIMITS.maxFindings) {
@@ -119,6 +125,7 @@ export function toExplainerContext(
     score: report.score.value,
     counts: { ...report.score.counts },
     findings,
+    ...(hiddenFailing > 0 ? { hidden: hiddenFailing } : {}),
   };
   return scope === undefined || scope === null ? context : { ...context, scope };
 }

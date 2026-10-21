@@ -1918,7 +1918,7 @@ Owner-only, in the order to do them:
 
 ## The honest home, chat side (2026-10-20)
 
-The owner's live-build report of 2026-10-20 (TASKS row 48): six failing items, all set aside, under "Nothing to fix. Your Mac: Poor.", "Today: Calm." and "6 more not on this list still count in the grade.", with no list drawn. This section was written by the docs part of the pass, before the code parts landed in the tree. The after counts, the harness shots and the axe count are filled by the integration step.
+The owner's live-build report of 2026-10-20 (TASKS row 48): six failing items, all set aside, under "Nothing to fix. Your Mac: Poor.", "Today: Calm." and "6 more not on this list still count in the grade.", with no list drawn. This section was written by the docs part of the pass, before the code parts landed in the tree. The after counts, the harness shots and the axe count come from the integration step below.
 
 What the pass covers:
 - H1, the home with nothing to fix and items set aside: `checkup/derive.ts`, `checkup/rows.ts`, `checkup/aside.ts`, `checkup/AsideRows.tsx`, `checkup/tally.ts`, `checkup/PanelBand.tsx`, `checkup/CheckUpPanel.tsx`, `guided/screens/HomeBar.tsx`, `chat/reduce.ts`, `chat/controller.ts` (`doNow`, `show_list`), `guided/chat-bridge.ts` and `guided/state.ts` (`bringBack`), and the RESULT, CHAT and CHECKUP blocks of `guided/copy.ts`.
@@ -1932,12 +1932,97 @@ Checks before the pass, on 630ad25 with only the docs changed:
 
 | check | before | after |
 |---|---|---|
-| `pnpm --filter @talos/core test` | 94 files, 1115 passed | to fill |
-| `pnpm exec vitest run` in apps/desktop | 139 files, 1757 passed | to fill |
-| typecheck and lint | not run by the docs part | to fill |
+| `pnpm --filter @talos/core test` | 94 files, 1115 passed | 94 files, 1115 passed |
+| `pnpm exec vitest run` in apps/desktop | 139 files, 1757 passed | 140 files, 1782 passed |
+| typecheck and lint | not run by the docs part | `pnpm -r typecheck` clean; no package has a lint script |
 
-Harness, on the static demo build (`VITE_TALOS_DEMO=1 pnpm exec vite build --outDir /tmp/talos-honest`, preview on a free port): `home-set-aside`, `home-set-aside-do-now`, `home-hidden-level`, `home-unread`, `home-unread-see-which`, and the re-pinned `chat-scope` and `chat-scope-watch-off`, each read at 900, 1100 and 1512 in light and dark. To fill. The axe count against the 20 baseline: to fill.
+Harness, on the static demo build (`VITE_TALOS_DEMO=1 pnpm exec vite build --outDir /tmp/talos-honest`, preview on a free port): `home-set-aside`, `home-set-aside-do-now`, `home-hidden-level`, `home-unread`, `home-unread-see-which`, and the re-pinned `chat-scope` and `chat-scope-watch-off`, each read at 900, 1100 and 1512 in light and dark. Results and the axe count are in "The home tells the truth: integration" below.
 
 Not done:
-- apps/desktop/qa/README.md line 25 lists five fixture values and does not name `unsigned-build`. The file is outside this pass's lanes; docs/DEVELOPMENT.md names the param.
+- apps/desktop/qa/README.md line 25 listed five fixture values and did not name `unsigned-build`. The integration step added it.
 - The admin root path of f87ba79 (`AS_ROOT` in `src-tauri/src/fix/admin_authorization.rs`) has no unit tests and has not run on a real Mac. It is the owner's decision (row 47).
+
+## The home tells the truth: integration (2026-10-20)
+
+Run on HEAD 0ccaf06. The code parts landed as 1a0f15e, 5b80189 and 0ccaf06; the edits below are uncommitted. Static demo build at /tmp/talos-honest, served on port 1651; the preview was stopped afterwards and the port is free.
+
+| check | result |
+|---|---|
+| `pnpm -r typecheck` | clean, core and desktop (the qa tsconfig included) |
+| `pnpm -r test` | core 94 files, 1115 passed; desktop 140 files, 1782 passed |
+| lint | no package has a lint script |
+| `qa/snap.ts --port 1651 --out qa/screenshots/honest-home`, every walk, on the build before the panel edit | 1022 shots, exit 0, no layout warning |
+| `qa/snap.ts --port 1651 --only chat --out qa/screenshots/honest-home-chat`, on the rebuilt bundle after the panel edit | 382 shots, exit 0, no layout warning |
+| `qa/axe.ts --port 1651` | 0 violations, 0 serious or critical |
+| `qa/motion.ts --port 1651` | every moment measured in both modes; `motion-done-disc`, `motion-cue-bar`, `motion-cue-bar-act` and `motion-fixed-count` skipped with their logged reasons |
+| `qa/webkit.ts --port 1651 --out qa/screenshots/honest-home-webkit` | `home-result-webkit` and `chat-model-waiting-webkit` written, exit 0 |
+
+Shots read (light and dark, 1100 and 900, 1512 where taken):
+- `home-set-aside`: "Nothing for me to fix. 10 wait on you. Your Mac: At risk.", "10 set aside still count in the grade.", "Still urgent: your disk is not locked.", nine rows with "Put off until 23 October" and "Do it now", the octagon on the disk, the triangles on the three high rows, "I leave this one to you" on the admin account, the hidden line, no primary. The chat reads "I've checked your Mac." then "Nothing for me to fix now. 10 wait on you.".
+- The folded bar at 900x600 with the same memory (scratch script, not a harness shot): "10 wait on you · At risk" with the "1 urgent" badge, no ticked count.
+- `home-set-aside-do-now`: "1 thing to fix. Your Mac: At risk.", "9 set aside still count in the grade.", the disk's walk card with "Show me where" as the one primary.
+- `home-result` and `home-hidden-level`: "8 things to fix. Your Mac: At risk.", "2 set aside still count in the grade.", "1 more is hidden for your level. Change it in Settings".
+- `home-unread` (`fixture=unsigned-build`): "7 things to fix. Your Mac: Poor.", "I couldn't check 3 things. See which", the Full Disk Access line. `home-unread-see-which` lands on the Couldn't check card with "Network checks are unavailable in this build".
+- On every result shot the eyebrow reads "Today: Day 30 of nothing changed." with no Calm word and no icon (At risk and Poor). No result shot draws the recipe JSON block, and none has "I'm reading your Mac now" above the result.
+- `chat-scope`, read as text from the demo (`journal=week`): the source line first, "I read 15 of 17 areas.", "The menu bar watch ran 168 times in 8 days and saw 0 real changes today."; with `coverage=off` "The menu bar watch is off now. It ran 168 times in 8 days and saw 0 real changes today.". The shots themselves are scrolled to the end of the answer, so the watch line is cut off at the top.
+
+Fixed in this step:
+- `checkup/CheckUpPanel.tsx`, `styles/panel.css`: the hidden line and the couldn't-check line sat at the end of the scrolling body. With eight rows at 1100x760 both fell below the fold, so `home-hidden-level` and `home-unread` showed neither. They now sit outside the body, above the Full Disk Access line, and share its padding. The cost is that the licensed result's eighth row now scrolls at 1100x760; at 1512x900 everything fits.
+- `checkup/CheckUpPanel.test.tsx`: the permission line test now expects the hidden note between the body and the line, and no note inside the body.
+- `checkup/derive.test.ts`: a new case for the calm icon over a Poor or At risk grade with nothing set aside, and kept over a Good grade.
+- `qa/README.md`: `unsigned-build` in the `fixture` row, the scope pins re-read (8 days, 0 real changes today, the source line), a row for the five honest-home shots, the WebKit note on the body scrolling.
+- docs/DESIGN-HOME-V2.md "As built (2026-10-20, the honest home)": item 4 says the daily clause stays; item 6 says where the two notes sit; item 9 quotes `JOURNAL.source`.
+
+Seen and not fixed:
+- After "Do it now" the band reads "1 thing to fix" and "9 set aside", but the chat opening above still reads "Nothing for me to fix now. 10 wait on you.". The opening is the landing's line and nothing rewrites it.
+- No demo state shows the owner's exact case: Poor, everything set aside, a Calm daily reading. The dev machine scores At risk. `checkup/derive.test.ts` covers the rule.
+- The 1512 title wraps inside the grade: "Your Mac: At" / "risk.".
+- "Hello. Tap Check my Mac and I'll look at your settings." stays above a landed result. H4 covered only the diagnosing turn.
+- The `bringBack` edge case the home part reported: a rule put off from the batch during this check-up, then brought back. I did not check whether `narrowResult` in `chat/reduce.ts` already drops it from the result card's run rows.
+- docs/DESIGN-JOURNAL.md section 5 still shows the old sample line "ran 168 times in 7 days and saw 2 changes.". The watch side edits that file, so I left it.
+- The `chat-scope` pins assume the walk does not run within 12 minutes after local midnight (the demo's `lastCheckAt` is now minus 12 minutes).
+
+## The honest home: review fixes (2026-10-20)
+
+Fixes for the verified review findings on the chat-side pass. No harness run in this step.
+
+- `checkup/rows.ts` `closingTitle` takes the set-aside count. With nothing open and nothing put off but other items set aside, it reads `RESULT.titleAside` or `titleAsideOne`, never `END.nothing` or `closingAll`. `checkup/derive.ts` and `chat/controller.ts` `close()` pass it. The closing without a result card passes it to `titleOf`.
+- `checkup/derive.ts`: the closing band carries `asideUrgentOf(tally)`, so a put-off critical item on an uncapped score is named there too.
+- `guided/chat-bridge.ts` `bringBack` plans the step before it writes memory. A rule with no step (a manual fix) keeps its dates and the counts do not drop.
+- `chat/controller.ts` `doNow` appends one chat line with the new count from the live tally (`openingLines`), so the chat agrees with the band after the opening's wait-on-you line. The wording reuses `CHAT.lines.resultOne` and `resultCalmOne`; the owner has not seen it.
+- `guided/copy.ts`: `RESULT.titleAside` and `titleAsideOne` gain "now", and `CHAT.lines.resultAside` and `resultAsideOne` point at them, so the band and the chat read one sentence. Pins updated in `copy.test.ts`, `derive.test.ts`, `CheckUpPanel.test.tsx`, `tally.test.ts`, `qa/harness.ts` and `qa/README.md`.
+- docs/TASKS.md row 46 points to row 48 for the JSON block's move; row 48 quotes the new title.
+- New tests: `tally.test.ts` closingTitle with an aside count; `derive.test.ts` a closing with only accepted or left-alone items, and a closing with a put-off critical on an uncapped and a capped score; `useGuided.chat.test.ts` bringBack on a manual rule keeps memory; `useChat.test.tsx` doNow says the new count.
+- Re-pinned in `useChat.test.tsx`: two end-line tests expected "All done. Nothing left to fix." over a fixture with 2 items set aside; they now expect "Nothing for me to fix now. 2 wait on you.". A closing with something fixed and other items set aside no longer says what was fixed in its title; "All done for now." before the count is the owner's call.
+- Checks: `pnpm -r typecheck` clean; `pnpm -r test` core 94 files, 1115 passed; desktop 140 files, 1786 passed.
+
+## The home tells the truth: final check (2026-10-21)
+
+Run on the honesty pass's uncommitted working tree, before tiers step 3 started. Static demo build at /tmp/talos-honest-final, served on port 1655; a second build with the fade below at /tmp/talos-honest-more on port 1656. Both previews were stopped afterwards and the ports are free.
+
+| check | result |
+|---|---|
+| `pnpm -r typecheck` | clean |
+| `pnpm -r test` | core 94 files, 1115 passed; desktop 140 files, 1786 passed |
+| `cargo test` (`CARGO_TARGET_DIR=target-check`) | 712 passed, 0 failed, 15 ignored |
+| `cargo clippy`, `cargo fmt --check` | clean |
+| `pnpm --filter @talos/desktop build` | ok |
+| `qa/snap.ts --port 1655 --out qa/screenshots/honest-final`, every walk | 1022 shots, exit 0 |
+| `qa/axe.ts --port 1655` | 0 violations, 0 serious or critical |
+| `qa/motion.ts --port 1655` | every moment measured; `motion-cue-bar-act` and `motion-fixed-count` skipped with their logged reasons |
+| `qa/webkit.ts --port 1655` | `home-result-webkit` and `chat-model-waiting-webkit` written, exit 0 |
+| `scripts/contrast.ts` | all pairs pass |
+| `qa/snap.ts --port 1656 --only chat --out qa/screenshots/honest-more`, after the fade | 382 shots, exit 0 |
+
+Shots read:
+- `home-set-aside` (1512, light): "Nothing for me to fix now. 10 wait on you. Your Mac: At risk.", "10 set aside still count in the grade.", "Still urgent: your disk is not locked.", nine rows plus "1 more is hidden for your level". 9 + 1 = 10.
+- `home-set-aside-do-now` (1512, dark): "1 thing to fix. Your Mac: At risk.", "9 set aside still count in the grade.", the disk's card with "Show me where". 1 + 9 = 10. The chat adds "I found 1 thing. It is urgent: your disk is not locked." under the opening.
+- `home-unread` (1512, light): "7 things to fix. Your Mac: Poor.", "2 set aside", "I couldn't check 3 things. See which". `home-unread-see-which` lists Full Disk Access (1 check) and the unsigned build's network checks (2 checks): 3.
+- `home-hidden-level` (1100, light and dark 900): "8 things to fix. Your Mac: At risk.", "2 set aside", the hidden line.
+
+Fixed in this step:
+- `home-hidden-level` at 1100x760 drew 7 rows under "8 things to fix". The eighth was below the fold of the scrolling body, and the notes under the body made the list look finished. `checkup/CheckUpPanel.tsx` now measures the body after each render, on scroll and on resize, and sets `more` while rows sit below the fold. `styles/panel.css` fades the body's last 32 px under `.panel-body.more`, and both edges under `.scrolled.more`. Under 1100 the body does not scroll, so the class never sets. Re-shot: the seventh row fades at 1100.
+- `checkup/CheckUpPanel.test.tsx`: a case that sets the body's sizes by hand (jsdom lays nothing out) and checks `more` on, then off with `scrolled` on at the end. Panel tests: 72 passed.
+
+Seen and not fixed:
+- `home-unread` shows both "I couldn't check 3 things. See which" and the Full Disk Access line, which is one of the 3. Both are true.

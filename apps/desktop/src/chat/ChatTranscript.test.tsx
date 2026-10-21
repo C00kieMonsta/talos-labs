@@ -16,6 +16,7 @@ import { ACT_ITEM, AT, REPLY, REPORT, openedAction, planFor, run } from "./testi
 import { DEV_MACHINE } from "@talos/core";
 import type { ActivityEvent } from "@talos/core";
 import { EMPTY_BRIEF } from "../scan/machine";
+import { stubGate } from "../app/gate.testing";
 
 afterEach(cleanup);
 
@@ -25,7 +26,7 @@ function mount(state: ChatState, restored = false, extras: Record<string, Activi
   const value = fakeContextValue({
     adapters: fakeAdapters(),
     license: { status: "none" },
-    gate: { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false },
+    gate: stubGate(true),
     scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF },
   });
   const logRef = createRef<HTMLDivElement>();

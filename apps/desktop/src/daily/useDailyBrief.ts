@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CheckupInput, DailyHistory, DayInput, GuidedMemory, RuleId } from "@talos/core";
-import { EMPTY_DAILY_HISTORY, MACOS_CATALOG, buildDayDocument, dayInputFor, localDayKey, toExplainerContext } from "@talos/core";
+import { EMPTY_DAILY_HISTORY, MACOS_CATALOG, buildDayDocument, dayInputFor, hiddenRuleIds, localDayKey, toExplainerContext } from "@talos/core";
 import type { Adapters } from "../adapters";
 import { lastReport } from "../scan/machine";
 import type { ScanController } from "../scan/useScan";
@@ -18,6 +18,8 @@ export interface DailyBriefDeps {
   readonly adapters: Pick<Adapters, "daily" | "briefs">;
   readonly settings: Pick<AppSettings, "explainer" | "profile">;
   readonly memory: GuidedMemory;
+  /** Unlicensed, the hidden items stay out of the model's context; absent reads as licensed until App passes it. */
+  readonly licensed?: boolean;
 }
 
 /**
@@ -28,7 +30,7 @@ export interface DailyBriefDeps {
  * runs, and never answers it busy. A store that cannot keep the file skips the call: the paragraph would be re-asked
  * on every launch otherwise.
  */
-export function useDailyBrief({ scan, adapters, settings, memory }: DailyBriefDeps): void {
+export function useDailyBrief({ scan, adapters, settings, memory, licensed = true }: DailyBriefDeps): void {
   const state = scan.scan;
   const report = lastReport(state);
   const reportId = report?.reportId ?? null;
@@ -62,7 +64,9 @@ export function useDailyBrief({ scan, adapters, settings, memory }: DailyBriefDe
     if (dailyKey === dayKey) return;
     const day = dayInputFor(doc);
     if (dayIsEmpty(day)) return;
-    const input: CheckupInput = { moment: "daily", context: toExplainerContext(report, MACOS_CATALOG, settings.profile, Object.keys(memory.accepted) as RuleId[]), stepRuleIds: [], fixedRuleIds: [], nextRuleId: null, previous: null, day };
+    // The ids come from the report read here, so they always match it.
+    const hidden = hiddenRuleIds(report, licensed);
+    const input: CheckupInput = { moment: "daily", context: toExplainerContext(report, MACOS_CATALOG, settings.profile, Object.keys(memory.accepted) as RuleId[], undefined, hidden), stepRuleIds: [], fixedRuleIds: [], nextRuleId: null, previous: null, day };
     void scan.brief("daily", input, dayKey);
-  }, [ready, report, history, aiEnabled, provider, persists, planKind, dailyKey, scan, settings.profile, memory]);
+  }, [ready, report, history, aiEnabled, provider, persists, planKind, dailyKey, scan, settings.profile, memory, licensed]);
 }

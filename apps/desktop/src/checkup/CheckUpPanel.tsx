@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { Ref, UIEvent } from "react";
 import type { RuleId } from "@talos/core";
 import { useApp } from "../app/context";
@@ -90,14 +90,29 @@ export function CheckUpPanel({ chat, controller, onStart, folded = false, bandRe
     const timer = setTimeout(() => setFlash(null), FLASH_MS);
     return () => clearTimeout(timer);
   }, [flash]);
-  const onScroll = (event: UIEvent<HTMLDivElement>) => setScrolled(event.currentTarget.scrollTop > 0);
+  const [more, setMore] = useState(false);
+  const measure = useCallback(() => {
+    const el = body.current;
+    const below = el !== null && el.scrollHeight - el.scrollTop - el.clientHeight > 1;
+    setMore((was) => (was === below ? was : below));
+  }, []);
+  // Rows grow, cards open and the window resizes, so the body is measured after every render and on resize.
+  useEffect(measure);
+  useEffect(() => {
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [measure]);
+  const onScroll = (event: UIEvent<HTMLDivElement>) => {
+    setScrolled(event.currentTarget.scrollTop > 0);
+    measure();
+  };
   const handlers = chat.controller;
   const quiet = (view.kind !== "diagnosing" && view.quiet) || (folded && view.kind !== "diagnosing");
   const still = motionOff();
   const fixing = scan.scan.kind === "ready" ? scan.scan.fixing : null;
   // The body and the foot remount on a view change, so the kit's 200 ms crossfade plays once per state; never under reduced motion.
   const entrance = still ? "" : " guided-in";
-  const bodyClass = `panel-body${scrolled ? " scrolled" : ""}${entrance}`;
+  const bodyClass = `panel-body${scrolled ? " scrolled" : ""}${more ? " more" : ""}${entrance}`;
   return (
     <section className="panel" data-view={view.kind} aria-label={CHECKUP.eyebrow}>
       {view.kind === "diagnosing" ? <Diagnosing pacer={chat.pacer} handlers={handlers} bandRef={bandRef} titleRef={title} /> : <PanelBand band={view.band} busy={chat.busy} bandRef={bandRef} titleRef={title} onAside={() => openSetAside(handlers.navigate)} />}
@@ -120,10 +135,11 @@ export function CheckUpPanel({ chat, controller, onStart, folded = false, bandRe
                 }}
               />
             )}
-            {view.hiddenLine !== null && <PanelNote kind="hidden" text={view.hiddenLine} link={RESULT.hiddenLink} onClick={() => handlers.navigate({ name: "settings" })} />}
-            {view.unreadableLine !== null && <PanelNote kind="unreadable" text={view.unreadableLine} link={RESULT.seeWhich} onClick={() => openOverviewAt(handlers.navigate, "couldnt-check")} />}
             {view.walk !== null && <WalkCard card={view.walk} index={null} extra={chat.extras[view.walk.id] ?? []} handlers={handlers} />}
           </div>
+          {/* The notes sit outside the scrolling body, so a long list never hides them. */}
+          {view.hiddenLine !== null && <PanelNote kind="hidden" text={view.hiddenLine} link={RESULT.hiddenLink} onClick={() => handlers.navigate({ name: "settings" })} />}
+          {view.unreadableLine !== null && <PanelNote kind="unreadable" text={view.unreadableLine} link={RESULT.seeWhich} onClick={() => openOverviewAt(handlers.navigate, "couldnt-check")} />}
           {permission !== null && <PermissionNotice line={permission} handlers={handlers} />}
           <ResultFoot key="result-foot" view={view} quiet={quiet} handlers={handlers} />
         </>
@@ -176,7 +192,7 @@ function PermissionNotice({ line, handlers }: { line: PermissionLine; handlers: 
   );
 }
 
-/** One line under the rows with one link (the hidden items, the unread ones); never a primary. */
+/** One line between the rows and the foot with one link (the hidden items, the unread ones); never a primary. */
 function PanelNote({ kind, text, link, onClick }: { kind: "hidden" | "unreadable"; text: string; link: string; onClick(): void }) {
   return (
     <p className="panel-note" data-note={kind}>

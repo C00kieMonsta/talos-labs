@@ -14,7 +14,7 @@ import { hiddenBySocketTable } from "../app/network-checks";
 import { lastReport } from "../scan/machine";
 import type { ExplainState } from "../scan/machine";
 import { SuggestedOrderBody } from "./Overview";
-import { CountTitle, TALLY_COPY, screenTally, setAsideRows, toFixFindings } from "./SetAside";
+import { CountTitle, LockedLine, TALLY_COPY, lockedText, screenTally, setAsideRows, toFixFindings } from "./SetAside";
 import { ChatLiveContext } from "../chat/ChatLive";
 
 /** The filter selects live in the toolbar when it offers a slot, else inline. */
@@ -66,11 +66,13 @@ export function Findings() {
   const { tally, memory } = screenTally(report, { gate, settings, guidedMemory }, chatLive, now);
   const asideRows = setAsideRows(tally, report, memory, now);
   const aside = new Set<RuleId>(asideRows.map((row) => row.finding.ruleId));
+  const hidden = new Set<RuleId>(tally.hidden);
+  const inApp = gate.has("all_fixes");
   const rankOf = new Map<RuleId, number>();
   if (order !== null) {
     let rank = 0;
     for (const id of order) {
-      if (aside.has(id)) continue;
+      if (aside.has(id) || hidden.has(id)) continue;
       rank += 1;
       rankOf.set(id, rank);
     }
@@ -86,8 +88,13 @@ export function Findings() {
   };
 
   const findings = report.findings.filter(keep);
-  const toFix = toFixFindings(tally, report).filter(keep);
-  const setAside = asideRows.filter((row) => keep(row.finding));
+  // The count lines count the hidden items that match the filters (DESIGN-TIERS 1.4).
+  const toFixAll = toFixFindings(tally, report).filter(keep);
+  const toFix = toFixAll.filter((f) => !hidden.has(f.ruleId));
+  const toFixLocked = toFixAll.length - toFix.length;
+  const setAsideAll = asideRows.filter((row) => keep(row.finding));
+  const setAside = setAsideAll.filter((row) => !hidden.has(row.finding.ruleId));
+  const asideLocked = setAsideAll.length - setAside.length;
   const noteOf = new Map<RuleId, string>(setAside.map((row) => [row.finding.ruleId, row.note]));
   const forYou = findings.filter((f) => f.status === "review");
   const couldntCheck = findings.filter((f) => f.status === "unknown").sort(bySeverity);
@@ -100,12 +107,12 @@ export function Findings() {
   const notApplicable = report.results.filter((r) => r.status === "not_applicable").length;
   // A filter that excludes every check gets one message with a way out, not four empty groups.
   const nothingMatches =
-    filtered && toFix.length === 0 && setAside.length === 0 && forYou.length === 0 && couldntCheck.length === 0 && passed.length === 0;
+    filtered && toFixAll.length === 0 && setAsideAll.length === 0 && forYou.length === 0 && couldntCheck.length === 0 && passed.length === 0;
 
   const open = (ruleId: RuleId) => router.navigate({ name: "finding", ruleId });
   const reasonFor = (finding: Finding) => (hiddenBySocketTable(report, finding) ? SOCKET_TABLE_LABEL : undefined);
   // The aside shows for anyone with the AI on; the Overview card carries the not-connected states.
-  const showAside = settings.explainer.aiEnabled && (live || order !== null) && report.findings.some((f) => f.status !== "unknown");
+  const showAside = settings.explainer.aiEnabled && (live || order !== null) && report.findings.some((f) => f.status !== "unknown" && !hidden.has(f.ruleId));
 
   return (
     <div className="screen findings">
@@ -145,12 +152,22 @@ export function Findings() {
             </p>
           ) : (
             <>
-              <Group title={TALLY_COPY.toFix} empty={TALLY_COPY.toFixEmpty} findings={toFix} rankOf={rankOf} reasonFor={reasonFor} onOpen={open} />
-              {setAside.length > 0 && (
-                <Group title={TALLY_COPY.setAside} empty="" findings={setAside.map((row) => row.finding)} rankOf={rankOf} reasonFor={reasonFor} noteFor={(f) => noteOf.get(f.ruleId)} onOpen={open} />
+              <Group title={TALLY_COPY.toFix} empty={TALLY_COPY.toFixEmpty} findings={toFix} locked={{ group: "toFix", n: toFixLocked, unlock: true }} inApp={inApp} rankOf={rankOf} reasonFor={reasonFor} onOpen={open} />
+              {setAsideAll.length > 0 && (
+                <Group
+                  title={TALLY_COPY.setAside}
+                  empty=""
+                  findings={setAside.map((row) => row.finding)}
+                  locked={{ group: "aside", n: asideLocked, unlock: toFixLocked === 0 }}
+                  inApp={inApp}
+                  rankOf={rankOf}
+                  reasonFor={reasonFor}
+                  noteFor={(f) => noteOf.get(f.ruleId)}
+                  onOpen={open}
+                />
               )}
-              <Group title={TALLY_COPY.review} empty={TALLY_COPY.reviewEmpty} findings={forYou} rankOf={rankOf} reasonFor={reasonFor} onOpen={open} />
-              <Group title={TALLY_COPY.unknown} empty="Everything could be checked." findings={couldntCheck} rankOf={rankOf} reasonFor={reasonFor} onOpen={open} />
+              <Group title={TALLY_COPY.review} empty={TALLY_COPY.reviewEmpty} findings={forYou} inApp={inApp} rankOf={rankOf} reasonFor={reasonFor} onOpen={open} />
+              <Group title={TALLY_COPY.unknown} empty="Everything could be checked." findings={couldntCheck} inApp={inApp} rankOf={rankOf} reasonFor={reasonFor} onOpen={open} />
 
               <section className="card" aria-labelledby="group-passed">
                 <h2 id="group-passed">Passed</h2>
@@ -186,13 +203,13 @@ export function Findings() {
           )}
         </div>
 
-        {showAside && <SuggestedOrder report={report} setAside={[...aside]} onOpen={open} />}
+        {showAside && <SuggestedOrder report={report} setAside={[...aside]} hidden={tally.hidden} onOpen={open} />}
       </div>
     </div>
   );
 }
 
-function SuggestedOrder({ report, setAside, onOpen }: { report: ScanReport; setAside: readonly RuleId[]; onOpen(ruleId: RuleId): void }) {
+function SuggestedOrder({ report, setAside, hidden, onOpen }: { report: ScanReport; setAside: readonly RuleId[]; hidden: readonly RuleId[]; onOpen(ruleId: RuleId): void }) {
   const flow = useAiCardFlow("prioritise");
   const priority = flow.explain.kind === "ready" || flow.explain.kind === "failed" ? flow.explain.priority : null;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -209,7 +226,7 @@ function SuggestedOrder({ report, setAside, onOpen }: { report: ScanReport; setA
         Suggested order
       </h2>
       <AiCard kind="overview" title="Suggested order" state={flow.state} provider={flow.provider} {...flow.handlers}>
-        {priority !== null && <SuggestedOrderBody report={report} priority={priority} setAside={setAside} onOpen={onOpen} />}
+        {priority !== null && <SuggestedOrderBody report={report} priority={priority} setAside={setAside} hidden={hidden} onOpen={onOpen} />}
       </AiCard>
     </aside>
   );
@@ -219,6 +236,8 @@ function Group({
   title,
   empty,
   findings,
+  locked,
+  inApp,
   rankOf,
   reasonFor,
   noteFor,
@@ -227,6 +246,9 @@ function Group({
   title: string;
   empty: string;
   findings: readonly Finding[];
+  /** The hidden items of this group that match the filters, drawn as one count line. */
+  locked?: { readonly group: "toFix" | "aside"; readonly n: number; readonly unlock: boolean };
+  inApp: boolean;
   rankOf: ReadonlyMap<RuleId, number>;
   reasonFor(finding: Finding): string | undefined;
   /** The reason line under a set-aside row. */
@@ -234,15 +256,16 @@ function Group({
   onOpen(ruleId: RuleId): void;
 }) {
   const id = `group-${title.toLowerCase().replace(/[^a-z]+/g, "-")}`;
-  const count = findings.length;
+  const lockedCount = locked?.n ?? 0;
+  const count = findings.length + lockedCount;
   return (
     <section className="card" aria-labelledby={id}>
       <h2 id={id}>
         <CountTitle title={title} count={count} />
       </h2>
-      {findings.length === 0 ? (
+      {count === 0 ? (
         <p className="muted">{empty}</p>
-      ) : (
+      ) : findings.length === 0 ? null : (
         <div className="finding-rows">
           {findings.map((finding) => {
             const rank = rankOf.get(finding.ruleId);
@@ -255,12 +278,14 @@ function Group({
                 {...(rank === undefined ? {} : { rank })}
                 {...(reasonLabel === undefined ? {} : { reasonLabel })}
                 {...(note === undefined ? {} : { note })}
+                inApp={inApp}
                 onOpen={onOpen}
               />
             );
           })}
         </div>
       )}
+      {locked !== undefined && lockedCount > 0 && <LockedLine text={lockedText(locked.group, lockedCount, findings.length)} unlock={locked.unlock} />}
     </section>
   );
 }

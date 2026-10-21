@@ -33,26 +33,26 @@ describe("resultSeed and resultRows", () => {
     expect(urgentOf(rows)).toBe(RESULT.urgent);
   });
 
-  it("free: the three free rows ticked first (the lone firewall fix as a plain row), five locked rows after them with no note, the count still eight", () => {
+  it("free: the disk's row ticked first, seven locked rows after it with no note, the count still eight", () => {
     const { seed, recipe, rows } = seedFor(false);
     expect(rows.map((r) => [r.ruleId, r.locked])).toEqual([
       ["TL-MAC-001", false],
-      ["TL-MAC-002", false],
-      ["TL-MAC-010", false],
+      ["TL-MAC-002", true],
+      ["TL-MAC-010", true],
       ["TL-MAC-022", true],
       ["TL-MAC-026", true],
       ["TL-MAC-032", true],
       ["TL-MAC-003", true],
       ["TL-MAC-011", true],
     ]);
-    expect(rows.filter((r) => r.ticked)).toHaveLength(3);
+    expect(rows.filter((r) => r.ticked)).toHaveLength(1);
     expect(rows.filter((r) => r.locked).every((r) => r.note === null && !r.ticked)).toBe(true);
     expect(recipe.document.run).toEqual([]);
-    expect(recipe.tickedLater).toEqual(["TL-MAC-001", "TL-MAC-010", "TL-MAC-002"]);
+    expect(recipe.tickedLater).toEqual(["TL-MAC-001"]);
     expect(seed.step).toBeNull();
     expect(drawnCount(seed.card.ruleIds, recipe, false)).toBe(8);
     // Licensed, the same document draws no lock.
-    expect(resultRows(seed.card.ruleIds, recipe, true)).toHaveLength(3);
+    expect(resultRows(seed.card.ruleIds, recipe, true)).toHaveLength(1);
   });
 
   it("the primary reads Fix these for me with a run or a fix row ticked, Show me where with only pane rows, nothing with nothing", () => {
@@ -82,6 +82,7 @@ describe("the set-aside helpers", () => {
     setAside: { later: ["TL-MAC-002", "TL-MAC-001"], accepted: [], leftAlone: ["TL-MAC-014"], technical: ["TL-MAC-029"] },
     failing: ["TL-MAC-001", "TL-MAC-002", "TL-MAC-014", "TL-MAC-029"],
     capHeldBy,
+    hidden: [],
   });
 
   it("criticalAside finds the set-aside critical item across every reason; none without a tally", () => {

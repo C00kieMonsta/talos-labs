@@ -1,7 +1,7 @@
 import { useId } from "react";
 import type { ReactNode } from "react";
 import type { DailyReading, DailyWord, DayDocument, DayRow, RuleId, ScanReport, Tally } from "@talos/core";
-import { shiftDayKey, trendLabel } from "@talos/core";
+import { drawnIds, hiddenCount, shiftDayKey, trendLabel } from "@talos/core";
 import { ICONS, SEVERITY_ICONS } from "../app/icons";
 import type { IconComponent, LucideIcon } from "../app/icons";
 import { formatDayRow } from "../app/labels";
@@ -56,15 +56,18 @@ function headlineOf(report: ScanReport, ruleId: RuleId): string {
   return report.findings.find((f) => f.ruleId === ruleId)?.headline ?? guidedFor(ruleId).headline;
 }
 
-/** "Still open: {first to fix}.", "Put off: {first put off}." when nothing else is open, "All checks held.", or null. */
+/** "Still open: {first drawn to fix}.", "{n} things still open." when every one is hidden, "Put off: {first drawn put off}." when nothing else is open, "All checks held.", or null. */
 export function openLine(tally: Tally | null, report: ScanReport | null): string | null {
   if (tally === null || report === null) return null;
   // An unscored check-up (nothing read) has nothing to say about what is open.
   if (report.score.value === null) return null;
   if (report.score.counts.fail === 0) return DAILY.allHeld;
-  const [open] = tally.toFix;
+  // A hidden item is never named; the count equals the band's (DESIGN-TIERS 3.1).
+  const [open] = drawnIds(tally.toFix, tally);
   if (open !== undefined) return DAILY.stillOpen.replace("{headline}", headlineOf(report, open));
-  const [later] = tally.setAside.later;
+  const locked = hiddenCount(tally.toFix, tally);
+  if (locked > 0) return locked === 1 ? DAILY.stillOpenCountOne : DAILY.stillOpenCount.replace("{n}", String(locked));
+  const [later] = drawnIds(tally.setAside.later, tally);
   if (later !== undefined) return DAILY.putOff.replace("{headline}", headlineOf(report, later));
   return null;
 }

@@ -25,7 +25,7 @@ function lookClause(copy: DailyCopy, items: readonly WatchItem[]): string {
   return n === 1 ? copy.clause.lookOne : fill(copy.clause.look, { n });
 }
 
-function clauseFor(kind: DailyWord, doc: DayDocument, items: readonly WatchItem[], copy: DailyCopy): string {
+function clauseFor(kind: DailyWord, doc: DayDocument, items: readonly WatchItem[], copy: DailyCopy, licensed: boolean): string {
   switch (kind) {
     case "calm":
       if (doc.today !== null && doc.today.worst === "act_now") {
@@ -40,7 +40,10 @@ function clauseFor(kind: DailyWord, doc: DayDocument, items: readonly WatchItem[
       }
       return doc.dayCount === 1 ? copy.clause.first : copy.clause.calm;
     case "checked":
-      return doc.dayCount === 1 ? copy.clause.first : copy.clause.checked;
+      if (doc.dayCount === 1) {
+        return copy.clause.first;
+      }
+      return licensed ? copy.clause.checked : copy.clause.checkedFree;
     case "look":
       return lookClause(copy, items);
     case "act": {
@@ -95,8 +98,8 @@ function dayRowReading(row: DayRow, copy: DailyCopy): DayRowReading {
   return { date: row.date, word: copy.rowWord[dailyWord(row)], score: row.score === null ? copy.trendNull : String(row.score), note: noteFor(row, copy) };
 }
 
-/** Null before the first row: the card is drawn nowhere. Kind "none" (rows, but none today) carries an empty word and clause. */
-export function readingFor(doc: DayDocument, watch: WatchState | null, report: ScanReport | null, copy: DailyCopy): DailyReading | null {
+/** Null before the first row: the card is drawn nowhere. Kind "none" (rows, but none today) carries an empty word and clause. `licensed` picks the checked clause (DESIGN-TIERS 1.8). */
+export function readingFor(doc: DayDocument, watch: WatchState | null, report: ScanReport | null, copy: DailyCopy, licensed: boolean): DailyReading | null {
   if (doc.dayCount === 0) {
     return null;
   }
@@ -110,7 +113,7 @@ export function readingFor(doc: DayDocument, watch: WatchState | null, report: S
   return {
     kind,
     word: kind === "none" ? "" : copy.word[kind],
-    clause: clauseFor(kind, doc, items, copy),
+    clause: clauseFor(kind, doc, items, copy, licensed),
     held: heldLine(today, report, copy),
     scoreLine: today === null ? null : scoreText(today, copy),
     moveLine: moveLine(today, doc.previous, copy),

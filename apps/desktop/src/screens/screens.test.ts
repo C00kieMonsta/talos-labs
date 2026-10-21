@@ -18,8 +18,8 @@ import type { ExplainState, FixingState, LastRecheck, ReadyState, SingleFixingSt
 import { EMPTY_BRIEF } from "../scan/machine";
 import { WATCH_SETTINGS } from "../guided/copy";
 import { Findings } from "./Findings";
-import { FindingDetail, LOCKED_FIX_BODY } from "./FindingDetail";
-import { ALL_CHECKS_LINK, Overview } from "./Overview";
+import { FindingDetail, HIDDEN_FINDING_TITLE, LOCKED_FIX_BODY, LOCKED_FIX_TITLE } from "./FindingDetail";
+import { ALL_CHECKS_LINK, Overview, SuggestedOrderBody } from "./Overview";
 import { TALLY_COPY } from "./SetAside";
 import { AI_UNAVAILABLE_COPY } from "../components/AiCard";
 import { PASSWORD_SENTENCE, NO_PASSWORD_SENTENCE, POLICY_KEPT, POLICY_REFUSED, POLICY_UNDO, fixErrorCopy } from "../components/fix-copy";
@@ -159,7 +159,12 @@ describe("Findings", () => {
   });
 
   it("shows the fix-cost word on every card and no nested interactive element", () => {
-    const value = fakeContextValue({ adapters: fakeAdapters(), license: NONE, gate: stubGate(false), catalog, scanState: { kind: "idle", report: null, last: report } });
+    const free = fakeContextValue({ adapters: fakeAdapters(), license: NONE, gate: stubGate(false, report), catalog, scanState: { kind: "idle", report: null, last: report } });
+    render(createElement(AppContext.Provider, { value: free }, createElement(Findings)));
+    // Free has no in-app fix, so an in-app rule with a pane reads as its pane.
+    expect(document.querySelector('.finding-card[data-rule-id="TL-MAC-001"] .finding-card-cost')?.textContent).toContain("Open System Settings");
+    cleanup();
+    const value = fakeContextValue({ adapters: fakeAdapters(), license: VALID, gate: stubGate(true, report), catalog, scanState: { kind: "idle", report: null, last: report } });
     render(createElement(AppContext.Provider, { value }, createElement(Findings)));
     const card = document.querySelector('.finding-card[data-rule-id="TL-MAC-001"]') as HTMLElement;
     expect(card.tagName).toBe("ARTICLE");
@@ -209,7 +214,7 @@ describe("Findings", () => {
   });
 
   it("starts from the filters carried on the route", () => {
-    const base = fakeContextValue({ adapters: fakeAdapters(), license: NONE, gate: stubGate(false), catalog, scanState: { kind: "idle", report: null, last: report } });
+    const base = fakeContextValue({ adapters: fakeAdapters(), license: VALID, gate: stubGate(true, report), catalog, scanState: { kind: "idle", report: null, last: report } });
     const value = { ...base, router: { ...base.router, route: { name: "findings" as const, severity: "high" as const, category: "network" as const } } };
     render(createElement(AppContext.Provider, { value }, createElement(Findings)));
     expect((screen.getByLabelText("Severity") as HTMLSelectElement).value).toBe("high");
@@ -542,7 +547,7 @@ describe("FindingDetail", () => {
 
   it("leads a permission unknown with the permission card, and shows neither a lock nor a fix", () => {
     renderDetail(readyContext({ state: DEV_MACHINE, license: NONE }), "TL-MAC-028");
-    expect(screen.queryByText("This fix is part of the full version")).toBeNull();
+    expect(screen.queryByRole("region", { name: LOCKED_FIX_TITLE })).toBeNull();
     expect(screen.queryByRole("heading", { name: "How to fix it" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Check again" })).toBeTruthy();
     expect(screen.queryByText("Done it?")).toBeNull();
@@ -555,9 +560,9 @@ describe("FindingDetail", () => {
     expect(document.querySelector(".lock")).toBeNull();
     expect(screen.getByText(/Once the reason above has been dealt with/)).toBeTruthy();
     cleanup();
-    renderDetail(readyContext({ state: DEV_MACHINE, license: NONE }), "TL-MAC-029");
-    expect(screen.getByText("This fix is part of the full version")).toBeTruthy();
-    expect(screen.getAllByPlaceholderText("Paste your licence key").length).toBeGreaterThan(0);
+    renderDetail(readyContext({ state: DEV_MACHINE, license: NONE }), "TL-MAC-025");
+    expect(screen.getByRole("region", { name: LOCKED_FIX_TITLE })).toBeTruthy();
+    expect(screen.getAllByPlaceholderText("Paste your licence key").length).toBe(1);
     expect(screen.getByRole("heading", { name: "Done it?" })).toBeTruthy();
   });
 
@@ -647,7 +652,7 @@ describe("FindingDetail", () => {
   });
 
   it("renders enum evidence in plain words", () => {
-    renderDetail(readyContext({ state: DEV_MACHINE, license: NONE }), "TL-MAC-026");
+    renderDetail(readyContext({ state: DEV_MACHINE, license: VALID }), "TL-MAC-026");
     expect(screen.getByText("Time Machine")).toBeTruthy();
     expect(screen.queryByText("time machine")).toBeNull();
     cleanup();
@@ -748,7 +753,7 @@ describe("FindingDetail", () => {
   });
 
   it("heads the page with the problem, the badge and one category line, and says the status only when it is not a failure", () => {
-    renderDetail(readyContext({ state: DEV_MACHINE, license: NONE }), "TL-MAC-002");
+    renderDetail(readyContext({ state: DEV_MACHINE, license: VALID }), "TL-MAC-002");
     expect(screen.getByRole("heading", { level: 1, name: "The firewall is off" })).toBeTruthy();
     expect(screen.getByText("Network · CIS 2.2.1")).toBeTruthy();
     expect(screen.queryByText(/What we check/)).toBeNull();
@@ -769,33 +774,33 @@ describe("FindingDetail", () => {
     expect(document.body.textContent).not.toContain("Turn on Developer mode");
   });
 
-  it("explains every rule when the AI is connected, free or paid, and never when it is not connected", () => {
+  it("explains every item the free version shows, none it hides, and never when the AI is not connected", () => {
     const value = readyContext({ state: DEV_MACHINE, license: NONE });
     const failing = evaluate(DEV_MACHINE, MACOS_CATALOG, { now: NOW, os: "macos" }).findings.filter((f) => f.status === "fail");
-    const free = failing.find((f) => value.gate.freeFixes.includes(f.ruleId))?.ruleId as RuleId;
-    const paid = failing.find((f) => !value.gate.freeFixes.includes(f.ruleId))?.ruleId as RuleId;
-    expect(free).toBeTruthy();
-    expect(paid).toBeTruthy();
-    renderDetail(value, free);
+    const shown = failing.find((f) => !value.gate.hidden.includes(f.ruleId))?.ruleId as RuleId;
+    const hidden = failing.find((f) => value.gate.hidden.includes(f.ruleId))?.ruleId as RuleId;
+    expect(shown).toBeTruthy();
+    expect(hidden).toBeTruthy();
+    renderDetail(value, shown);
     expect(document.querySelector(".ai-card")?.getAttribute("data-ai-state")).toBe("available_idle");
     cleanup();
-    renderDetail(value, paid);
-    expect(document.querySelector(".ai-card")?.getAttribute("data-ai-state")).toBe("available_idle");
-    // The fix stays behind its lock; the explanation does not.
-    expect(screen.getByText("This fix is part of the full version")).toBeTruthy();
-    expect(screen.getByText(LOCKED_FIX_BODY)).toBeTruthy();
+    // A hidden item's page is the lock card alone: no AI card, one licence field.
+    renderDetail(value, hidden);
+    expect(document.querySelector(".ai-card")).toBeNull();
+    expect(screen.getByRole("heading", { level: 1, name: HIDDEN_FINDING_TITLE })).toBeTruthy();
+    expect(screen.queryByText(LOCKED_FIX_BODY)).toBeNull();
     expect(document.querySelectorAll("input[placeholder='Paste your licence key']").length).toBe(1);
     cleanup();
-    renderDetail(readyContext({ state: DEV_MACHINE, license: NONE, provider: "claude_plan", ai: "not_connected" }), paid);
+    renderDetail(readyContext({ state: DEV_MACHINE, license: NONE, provider: "claude_plan", ai: "not_connected" }), shown);
     expect(document.querySelector(".ai-card")?.getAttribute("data-ai-state")).toBe("not_connected");
     expect(screen.getByRole("button", { name: AI_ACTIONS.connect })).toBeTruthy();
   });
 
   it("hides the AI card when AI is off and shows the model-not-ready state without a lock", () => {
-    renderDetail(readyContext({ state: DEV_MACHINE, license: NONE, aiEnabled: false }), "TL-MAC-002");
+    renderDetail(readyContext({ state: DEV_MACHINE, license: NONE, aiEnabled: false }), "TL-MAC-001");
     expect(document.querySelector(".ai-card")).toBeNull();
     cleanup();
-    renderDetail(readyContext({ state: DEV_MACHINE, license: NONE, ai: "model_not_ready" }), "TL-MAC-002");
+    renderDetail(readyContext({ state: DEV_MACHINE, license: NONE, ai: "model_not_ready" }), "TL-MAC-001");
     expect(screen.getByText(AI_UNAVAILABLE_COPY.model_not_ready)).toBeTruthy();
   });
 
@@ -1305,7 +1310,7 @@ describe("FindingDetail and the checks the person chose to leave", () => {
   }
   const detail = (license: LicenseState, memory: GuidedMemory = EMPTY_GUIDED_MEMORY) => ({ ...readyContext({ state: DEV_MACHINE, license }), guidedMemory: memory });
 
-  it("offers Leave it alone under the fix card and under the lock, and the press calls acceptRule once", () => {
+  it("offers Leave it alone under the fix card, never on a hidden item's page, and the press calls acceptRule once", () => {
     const free = detail(NONE);
     renderDetail(free, "TL-MAC-001");
     expect(screen.getByRole("heading", { name: "How to fix it" })).toBeTruthy();
@@ -1317,9 +1322,11 @@ describe("FindingDetail and the checks the person chose to leave", () => {
     expect(free.acceptRule).toHaveBeenCalledWith("TL-MAC-001");
     expect(free.unacceptRule).not.toHaveBeenCalled();
     cleanup();
-    const locked = detail(NONE);
-    renderDetail(locked, "TL-MAC-022");
-    expect(document.querySelector(".lock")).not.toBeNull();
+    renderDetail(detail(NONE), "TL-MAC-022");
+    expect(screen.getByRole("heading", { level: 1, name: HIDDEN_FINDING_TITLE })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: ACCEPT.link })).toBeNull();
+    cleanup();
+    renderDetail(detail(VALID), "TL-MAC-022");
     expect(screen.getByRole("button", { name: ACCEPT.link })).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/accept/i);
   });
@@ -1432,7 +1439,7 @@ describe("Findings and the checks the person chose to leave", () => {
 });
 
 describe("Overview and the checks the person chose to leave", () => {
-  const overview = (memory: GuidedMemory, explain?: ExplainState) => ({ ...readyContext({ state: DEV_MACHINE, license: NONE, ...(explain === undefined ? {} : { explain }) }), guidedMemory: memory });
+  const overview = (memory: GuidedMemory, explain?: ExplainState, license: LicenseState = NONE) => ({ ...readyContext({ state: DEV_MACHINE, license, ...(explain === undefined ? {} : { explain }) }), guidedMemory: memory });
   /** The tiles as label to count. */
   const tiles = () => {
     const list = screen.getByRole("list", { name: "Checks by status" });
@@ -1470,7 +1477,7 @@ describe("Overview and the checks the person chose to leave", () => {
   it("renders no row for the accepted rule under any heading of a suggested order that still names it", () => {
     const priority = { order: ["TL-MAC-001", "TL-MAC-002", "TL-MAC-010"] as RuleId[], reasons: [{ ruleId: "TL-MAC-001" as RuleId, reason: "Encrypt first." }], startWith: ["TL-MAC-001"] as RuleId[] };
     const explain: ExplainState = { kind: "ready", byRule: {}, order: priority.order, priority };
-    render(createElement(AppContext.Provider, { value: overview(leftAlone("TL-MAC-001"), explain) }, createElement(Overview)));
+    render(createElement(AppContext.Provider, { value: overview(leftAlone("TL-MAC-001"), explain, VALID) }, createElement(Overview)));
     const body = document.querySelector(".suggested-order") as HTMLElement;
     expect(body).not.toBeNull();
     expect(body.querySelector('[data-rule-id="TL-MAC-001"]')).toBeNull();
@@ -1481,6 +1488,24 @@ describe("Overview and the checks the person chose to leave", () => {
     expect(screen.getByText("Then")).toBeTruthy();
     expect(body.querySelector("ol li .finding-mark")?.textContent).toBe("1");
   });
+
+  it("SuggestedOrderBody drops the hidden ids from all three lists, and the free Overview never names one", () => {
+    const report = evaluate(DEV_MACHINE, MACOS_CATALOG, { now: NOW, os: "macos" });
+    const priority = { order: ["TL-MAC-002", "TL-MAC-001", "TL-MAC-010"] as RuleId[], reasons: [{ ruleId: "TL-MAC-002" as RuleId, reason: "Quick." }], startWith: ["TL-MAC-002"] as RuleId[] };
+    const hidden = buildGate(report, NONE).hidden;
+    render(createElement(SuggestedOrderBody, { report, priority, setAside: [], hidden, onOpen: vi.fn() }));
+    const ids = Array.from(document.querySelectorAll(".suggested-row")).map((n) => n.getAttribute("data-rule-id") as RuleId);
+    expect(ids).toContain("TL-MAC-001");
+    for (const id of hidden) expect(ids, id).not.toContain(id);
+    expect(screen.queryByText("Quick.")).toBeNull();
+    expect(screen.queryByText("Start with")).toBeNull();
+    cleanup();
+    const explain: ExplainState = { kind: "ready", byRule: {}, order: priority.order, priority };
+    render(createElement(AppContext.Provider, { value: overview(EMPTY_GUIDED_MEMORY, explain) }, createElement(Overview)));
+    const body = document.querySelector(".suggested-order") as HTMLElement;
+    expect(body.querySelector('[data-rule-id="TL-MAC-001"]')).not.toBeNull();
+    for (const id of hidden) expect(body.querySelector(`[data-rule-id="${id}"]`), id).toBeNull();
+  });
 });
 
 describe("Overview: one count everywhere", () => {
@@ -1489,8 +1514,8 @@ describe("Overview: one count everywhere", () => {
     const list = screen.getByRole("list", { name: "Checks by status" });
     return Array.from(list.querySelectorAll("li")).map((li) => [li.querySelector("small")?.textContent, Number(li.querySelector("b")?.textContent)] as const);
   };
-  function renderWith(state: SystemState, memory: GuidedMemory) {
-    const value = { ...readyContext({ state, license: NONE }), guidedMemory: memory };
+  function renderWith(state: SystemState, memory: GuidedMemory, license: LicenseState = NONE) {
+    const value = { ...readyContext({ state, license }), guidedMemory: memory };
     vi.useFakeTimers({ now: new Date("2026-10-20T10:00:00.000Z"), toFake: ["Date"] });
     try {
       render(createElement(AppContext.Provider, { value }, createElement(Overview)));
@@ -1502,7 +1527,7 @@ describe("Overview: one count everywhere", () => {
 
   it("the To fix and Set aside tiles sum to every failing check on the dev machine with one rule put off and one accepted", () => {
     const memory: GuidedMemory = { ...EMPTY_GUIDED_MEMORY, snoozed: { "TL-MAC-010": until }, accepted: { "TL-MAC-002": "2026-10-10T09:00:00.000Z" } };
-    const value = renderWith(DEV_MACHINE, memory);
+    const value = renderWith(DEV_MACHINE, memory, VALID);
     const failing = evaluate(DEV_MACHINE, MACOS_CATALOG, { now: NOW, os: "macos" }).score.counts.fail;
     const tiles = counts();
     expect(tiles.map(([label]) => label)).toEqual(["To fix", "Set aside", "For you to check", "Couldn't check"]);
@@ -1800,7 +1825,7 @@ describe("TL-MAC-017, the password minimum", () => {
 describe("the expert screens count with the panel", () => {
   const live = (leftAlone: readonly RuleId[]): ChatLive => {
     const report = evaluate(DEV_MACHINE, MACOS_CATALOG, { now: NOW, os: "macos" });
-    const plan = buildGuidedPlan(report, { freeFixes: buildGate(report, VALID).freeFixes, licensed: true }, DEFAULT_SETTINGS.profile, EMPTY_GUIDED_MEMORY, NOW);
+    const plan = buildGuidedPlan(report, { licensed: buildGate(report, VALID).licensed }, DEFAULT_SETTINGS.profile, EMPTY_GUIDED_MEMORY, NOW);
     const chat = { ...INERT_CHAT_BRIDGE, plan, leftAlone };
     return {
       chat: { state: initialChatState("apple") } as unknown as UseChat,

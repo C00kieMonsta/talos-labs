@@ -27,6 +27,7 @@ import { settledOf } from "../checkup/rows";
 import { chatTally } from "../checkup/tally";
 import type { ScriptedChat } from "./testing";
 import { useChat } from "./useChat";
+import { stubGate } from "../app/gate.testing";
 
 /* DESIGN-ITERATION-5 section 8 "Tests", desktop: the chip, the partial recipe's ticks, the tap sequence, the stale card, and the no-re-offer rule after a partial run. */
 
@@ -48,7 +49,7 @@ function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemor
   const watch = fakeWatchController();
   const wrapper = ({ children }: { children: ReactNode }) => {
     const settings: AppSettings = { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" }, watch: { ...DEFAULT_SETTINGS.watch, enabled: true } };
-    const base = fakeContextValue({ adapters, license: { status: "none" }, gate: { licensed, freeFixes: plan.freeFixes, has: () => licensed, fixLocked: () => !licensed, explainLocked: () => false, watchLocked: !licensed }, scanState: holder.scan, settings, guidedMemory: memory });
+    const base = fakeContextValue({ adapters, license: { status: "none" }, gate: stubGate(licensed), scanState: holder.scan, settings, guidedMemory: memory });
     const value: AppContextValue = { ...base, router: { ...base.router, route: holder.route }, ai: { ...base.ai, availability: "available" }, scan: { ...base.scan, brief: vi.fn(async () => undefined), withPersonRequest: <T,>(run: () => Promise<T>) => run() } };
     return createElement(AppContext.Provider, { value }, createElement(WatchControllerContext.Provider, { value: { ...watch, state: fakeWatchState() } }, createElement(ChatDraftContext.Provider, { value: { draft: null, consume: vi.fn() } }, children)));
   };
@@ -253,13 +254,13 @@ describe("the recipe card (DESIGN-ITERATION-5 section 8)", () => {
     expect(h.hook.result.current.chips.length).toBeLessThanOrEqual(4);
   });
 
-  it("unlicensed: allowed.batch is empty and the free firewall fix is choice-free, so the chip lands the walk's own fix card and no recipe", () => {
+  it("unlicensed: allowed.batch and allowed.fix are empty, so the chip lands the walk's own show card for the disk and no recipe", () => {
     const h = harness({}, false);
     act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     expect(walkOf(h)?.checklist?.of).toBeGreaterThan(0);
     const card = live(h);
     expect(card.recipe).toBeNull();
-    expect(card.card).toMatchObject({ kind: "fix", ruleId: "TL-MAC-002" });
+    expect(card.card).toMatchObject({ kind: "show", ruleId: "TL-MAC-001" });
     expect(cards(h.hook.result.current.state.messages).some((c) => c.card.kind === "batch")).toBe(false);
     expect(h.explainer.calls).toHaveLength(0);
   });
@@ -542,8 +543,8 @@ describe("the result card on the panel", () => {
   it("Unlock opens the field; a valid key removes the locks, ticks the new rows and narrows the batch step to them", () => {
     const h = harness({}, false);
     const card = result(h);
-    expect(card.recipe?.document.locked).toHaveLength(5);
-    expect(card.recipe?.tickedLater).toEqual(["TL-MAC-001", "TL-MAC-010", "TL-MAC-002"]);
+    expect(card.recipe?.document.locked).toHaveLength(7);
+    expect(card.recipe?.tickedLater).toEqual(["TL-MAC-001"]);
     act(() => h.hook.result.current.controller.unlockToggle(card.id));
     expect(h.hook.result.current.state.unlockOpen).toBe(true);
     const licensedPlan = planFor(true);
@@ -554,8 +555,8 @@ describe("the result card on the panel", () => {
     const after = result(h);
     expect(after.recipe?.document.locked).toEqual([]);
     expect(after.recipe?.ticked).toEqual(BATCH_IDS);
-    // The firewall fix joins the batch, so it leaves the later rows.
-    expect(after.recipe?.tickedLater).toEqual(["TL-MAC-001", "TL-MAC-010", "TL-MAC-022", "TL-MAC-026"]);
+    // The disk's row stays first; the unlocked later rows follow in step order, the restart pane 010 last.
+    expect(after.recipe?.tickedLater).toEqual(["TL-MAC-001", "TL-MAC-022", "TL-MAC-026", "TL-MAC-010"]);
     expect(after.card.ruleIds).toHaveLength(8);
     expect(after.step).toMatchObject({ kind: "batch", ruleIds: BATCH_IDS });
     expect(h.hook.result.current.state.unlockOpen).toBe(false);

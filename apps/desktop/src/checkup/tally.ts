@@ -8,13 +8,13 @@ import { lastReport } from "../scan/machine";
 
 /**
  * The one count behind every "to fix" number (the owner's report of 2026-10-19). The landing plan keeps a put-off step in
- * plan.steps, so the tally is taken over a plan rebuilt from the live report and memory with the landing's frozen free set.
+ * plan.steps, so the tally is taken over a plan rebuilt from the live report, memory and licence.
  * Rules left alone this check-up move out of the steps into leftAlone. toFix plus every setAside group stays equal to failing,
  * so a rule that starts failing mid-check-up is counted, and the panel draws it as an added row (rows.ts withAddedRows).
  */
-export function liveTally(plan: GuidedPlan, report: ScanReport, licensed: boolean, profile: ExplainerProfile, memory: GuidedMemory, now: string, sessionLeftAlone: readonly RuleId[]): Tally {
-  const fresh = buildGuidedPlan(report, { freeFixes: plan.freeFixes, licensed }, profile, memory, now);
-  const eligible = new Set<RuleId>([...fresh.locked]);
+export function liveTally(_plan: GuidedPlan, report: ScanReport, licensed: boolean, profile: ExplainerProfile, memory: GuidedMemory, now: string, sessionLeftAlone: readonly RuleId[]): Tally {
+  const fresh = buildGuidedPlan(report, { licensed }, profile, memory, now);
+  const eligible = new Set<RuleId>([...fresh.locked, ...fresh.manual]);
   for (const step of fresh.steps) {
     if (step.kind === "batch") for (const id of step.ruleIds) eligible.add(id);
     else if (step.kind === "fix" || step.kind === "show") eligible.add(step.ruleId);
@@ -28,7 +28,7 @@ export function liveTally(plan: GuidedPlan, report: ScanReport, licensed: boolea
     } else if ((step.kind === "fix" || step.kind === "show") && away.has(step.ruleId)) continue;
     else steps.push(step);
   }
-  const rebuilt: GuidedPlan = { ...fresh, steps, locked: fresh.locked.filter((id) => !away.has(id)), leftAlone: [...fresh.leftAlone, ...away] };
+  const rebuilt: GuidedPlan = { ...fresh, steps, locked: fresh.locked.filter((id) => !away.has(id)), manual: fresh.manual.filter((id) => !away.has(id)), leftAlone: [...fresh.leftAlone, ...away] };
   return tallyOf(rebuilt, report);
 }
 

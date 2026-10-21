@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RuleId } from "../../src/domain/finding";
 import type { ScanReport } from "../../src/domain/report";
 import { evaluate } from "../../src/engine/evaluate";
-import { WATCH_AGENT_PORTS_READY, buildAllowed, type Allowed } from "../../src/chat/allowed";
+import { WATCH_AGENT_PORTS_READY, buildAllowed, cardsFromRelated, type Allowed } from "../../src/chat/allowed";
 import { RECIPE_LIMITS } from "../../src/chat/recipe";
 import { validateChat, validateChatAnswer } from "../../src/explainer/validate";
 import { DEV_MACHINE } from "../../src/fixtures/dev-machine";
@@ -109,10 +109,11 @@ describe("validateChat intents", () => {
       { kind: "explain_rule", ruleId: "TL-MAC-003" },
       { kind: "fix_rule", ruleId: "TL-MAC-022" },
       { kind: "fix_rule", ruleId: "TL-MAC-002" },
+      { kind: "show_where", ruleId: "TL-MAC-001" },
     ];
     const result = validateChat({ ...good, intents }, DEV, FREE.allowed, FREE.locked);
-    expect(result.ok && result.value.intents).toEqual([{ kind: "fix_rule", ruleId: "TL-MAC-002", ...N }]);
-    expect(result.ok && result.value.locked).toEqual(["TL-MAC-022", "TL-MAC-026", "TL-MAC-003"]);
+    expect(result.ok && result.value.intents).toEqual([{ kind: "show_where", ruleId: "TL-MAC-001", ...N }]);
+    expect(result.ok && result.value.locked).toEqual(["TL-MAC-022", "TL-MAC-026", "TL-MAC-003", "TL-MAC-002"]);
   });
 
   it("drops a fix_rule inside a kept fix_batch, an empty batch, a kind outside allowed.kinds, and intents that is not a list", () => {
@@ -150,6 +151,14 @@ describe("validateChat intents", () => {
   });
 });
 
+describe("validateChat on the free dev machine (DESIGN-TIERS 2.5)", () => {
+  it("a reply naming a hidden id lands no card through cardsFromRelated", () => {
+    const cards = cardsFromRelated(["TL-MAC-002", "TL-MAC-022", "TL-MAC-001"], FREE.allowed);
+    expect(cards).toEqual([{ kind: "show_where", ruleId: "TL-MAC-001" }]);
+    expect(cardsFromRelated(["TL-MAC-002", "TL-MAC-029"], FREE.allowed)).toEqual([]);
+  });
+});
+
 describe("validateChat fix_recipe (DESIGN-ITERATION-5 section 8)", () => {
   const recipe = (ruleIds: unknown) => ({ kind: "fix_recipe", ruleId: null, signalId: null, when: null, ruleIds });
   const intentsOf = (intents: unknown, allowed: Allowed = LICENSED.allowed, locked: readonly RuleId[] = LICENSED.locked) => {
@@ -183,11 +192,12 @@ describe("validateChat fix_recipe (DESIGN-ITERATION-5 section 8)", () => {
     expect(intentsOf([recipe(["TL-MAC-029", "TL-MAC-022"])])).toEqual([]);
   });
 
-  it("a recipe with no id in allowed.batch drops, so the unlicensed dev machine's single 002 keeps its own fix_rule card", () => {
+  it("a recipe with no id in allowed.batch drops; unlicensed there is no fix at all, only the disk's show card", () => {
     expect(FREE.allowed.batch).toEqual([]);
-    expect(FREE.allowed.fix).toEqual(["TL-MAC-002"]);
+    expect(FREE.allowed.fix).toEqual([]);
+    expect(FREE.allowed.show).toEqual(["TL-MAC-001"]);
     expect(intentsOf([recipe(["TL-MAC-002"])], FREE.allowed, FREE.locked)).toEqual([]);
-    expect(intentsOf([{ kind: "fix_rule", ruleId: "TL-MAC-002" }, recipe(["TL-MAC-002"])], FREE.allowed, FREE.locked)).toEqual([{ kind: "fix_rule", ruleId: "TL-MAC-002", ...N }]);
+    expect(intentsOf([{ kind: "fix_rule", ruleId: "TL-MAC-002" }, recipe(["TL-MAC-002"])], FREE.allowed, FREE.locked)).toEqual([]);
     // Licensed: 022 alone is a later entry with nothing to run, so the recipe drops and the fix_rule stays.
     expect(intentsOf([{ kind: "fix_rule", ruleId: "TL-MAC-022" }, recipe(["TL-MAC-022"])])).toEqual([{ kind: "fix_rule", ruleId: "TL-MAC-022", ...N }]);
   });
@@ -195,7 +205,7 @@ describe("validateChat fix_recipe (DESIGN-ITERATION-5 section 8)", () => {
   it("moves locked ids into locked and keeps the rest; a recipe of locked ids alone drops", () => {
     const result = validateChat({ ...good, intents: [recipe(["TL-MAC-003", "TL-MAC-022", "TL-MAC-002", "TL-MAC-003"])] }, DEV, FREE.allowed, FREE.locked);
     expect(result.ok && result.value.intents).toEqual([]);
-    expect(result.ok && result.value.locked).toEqual(["TL-MAC-003", "TL-MAC-022"]);
+    expect(result.ok && result.value.locked).toEqual(["TL-MAC-003", "TL-MAC-022", "TL-MAC-002"]);
     const licensed = validateChat({ ...good, intents: [recipe(["TL-MAC-003", "TL-MAC-022", "TL-MAC-002", "TL-MAC-003"])] }, DEV, LICENSED.allowed, LICENSED.locked);
     expect(licensed.ok && licensed.value.intents).toEqual([{ kind: "fix_recipe", ruleId: null, ...N, ruleIds: ["TL-MAC-003", "TL-MAC-022", "TL-MAC-002"] }]);
     const onlyLocked = validateChat({ ...good, intents: [recipe(["TL-MAC-003", "TL-MAC-011"])] }, DEV, FREE.allowed, FREE.locked);

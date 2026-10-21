@@ -2,8 +2,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StrictMode, createElement } from "react";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
-import type { DailyHistory, DayInput } from "@talos/core";
-import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, calmRow, evaluate } from "@talos/core";
+import type { DailyHistory, DayInput, ExplainerContext } from "@talos/core";
+import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, calmRow, evaluate, hiddenRuleIds } from "@talos/core";
 import { fakeAdapters, fakeBriefStore, fakeDailyPort, fakeScanController } from "../app/testing";
 import { EMPTY_BRIEF } from "../scan/machine";
 import type { BriefSlot, BriefState, ScanState } from "../scan/machine";
@@ -32,7 +32,7 @@ function Probe({ deps }: { deps: Parameters<typeof useDailyBrief>[0] }) {
   return null;
 }
 
-function mount(input: { history?: DailyHistory; brief?: Partial<BriefState>; aiEnabled?: boolean; persists?: boolean; scan?: ScanState }) {
+function mount(input: { history?: DailyHistory; brief?: Partial<BriefState>; aiEnabled?: boolean; persists?: boolean; scan?: ScanState; licensed?: boolean }) {
   window.__talosDemoToday = TODAY;
   const daily = fakeDailyPort({ load: vi.fn(async () => input.history ?? fixWeek()) });
   const briefs = Object.assign(fakeBriefStore(), input.persists === false ? { persists: false } : {});
@@ -40,7 +40,7 @@ function mount(input: { history?: DailyHistory; brief?: Partial<BriefState>; aiE
   const scanState: ScanState = input.scan ?? { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: { ...EMPTY_BRIEF, ...input.brief } };
   const scan = fakeScanController(scanState);
   const settings = { ...DEFAULT_SETTINGS, explainer: { ...DEFAULT_SETTINGS.explainer, aiEnabled: input.aiEnabled ?? true } };
-  const deps = { scan, adapters, settings, memory: EMPTY_GUIDED_MEMORY };
+  const deps = { scan, adapters, settings, memory: EMPTY_GUIDED_MEMORY, ...(input.licensed === undefined ? {} : { licensed: input.licensed }) };
   const view = render(createElement(StrictMode, null, createElement(Probe, { deps })));
   const rerender = (next: Partial<typeof deps>) => view.rerender(createElement(StrictMode, null, createElement(Probe, { deps: { ...deps, ...next } })));
   return { scan, daily, briefs, rerender, deps };
@@ -60,6 +60,25 @@ describe("dayIsEmpty", () => {
 });
 
 describe("useDailyBrief", () => {
+  it("unlicensed, leaves the hidden items out of the context and says how many; without the dep it reads as licensed", async () => {
+    const contextOf = async (licensed?: boolean) => {
+      const { scan } = mount({ brief: { plan: PLAN_READY }, ...(licensed === undefined ? {} : { licensed }) });
+      await waitFor(() => expect(scan.brief).toHaveBeenCalledTimes(1));
+      const [, input] = (scan.brief as ReturnType<typeof vi.fn>).mock.calls[0] as [string, { context: ExplainerContext }];
+      cleanup();
+      return input.context;
+    };
+    const hidden = hiddenRuleIds(REPORT, false);
+    expect(hidden.length).toBe(8);
+    const free = await contextOf(false);
+    expect(free.findings.some((f) => hidden.includes(f.ruleId))).toBe(false);
+    expect(free.hidden).toBe(8);
+    expect(free.counts.fail).toBe(REPORT.score.counts.fail);
+    const full = await contextOf();
+    expect(hidden.every((id) => full.findings.some((f) => f.ruleId === id))).toBe(true);
+    expect(full.hidden ?? 0).toBe(0);
+  });
+
   it("asks for the daily brief once per day under StrictMode, with the day input and today's key, after the plan brief settled", async () => {
     const { scan, daily } = mount({ brief: { plan: PLAN_READY } });
     await waitFor(() => expect(scan.brief).toHaveBeenCalledTimes(1));

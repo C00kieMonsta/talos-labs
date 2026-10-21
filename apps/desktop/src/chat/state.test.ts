@@ -53,7 +53,7 @@ describe("reduce: the opening", () => {
     expect(app.rows).toEqual([]);
   });
 
-  it("the tick line names the panel's primary: Show me where for a pane-only seed, Fix these for me unlicensed; no tick line without a seed", () => {
+  it("the tick line names the panel's primary: Show me where for a pane-only seed and unlicensed; no tick line without a seed", () => {
     const recipe = SEED.recipe;
     if (recipe === undefined) throw new Error("no recipe");
     const panes = { ...SEED, recipe: { ...recipe, ticked: [], tickedLater: ["TL-MAC-001", "TL-MAC-010", "TL-MAC-026"] as const } };
@@ -62,7 +62,8 @@ describe("reduce: the opening", () => {
     expect(paneLines[1]).toBe(CHAT.lines.tick.replace("{button}", SHOW.button));
     const free = resultSeed(PLAN_F, allowedFor(PLAN_F, false), REPORT, false);
     const freeLines = (run([openedAction(PLAN_F, { resultSeed: free, licensed: false })]).messages[0] as Extract<ChatMessage, { kind: "app" }>).body?.split("\n") ?? [];
-    expect(freeLines[1]).toBe(CHAT.lines.tick.replace("{button}", BATCH.button));
+    // Unlicensed, the one drawn row is the disk's pane (DESIGN-TIERS 1.3).
+    expect(freeLines[1]).toBe(CHAT.lines.tick.replace("{button}", SHOW.button));
     // The log path has no list to tick in.
     expect((run([openedAction(PLAN_L)]).messages[0] as Extract<ChatMessage, { kind: "app" }>).body?.split("\n")).toHaveLength(1);
   });
@@ -972,7 +973,7 @@ describe("the result card", () => {
     const seedF = resultSeed(PLAN_F, allowedFor(PLAN_F, false), REPORT, false);
     const s0 = run([openedAction(PLAN_F, { resultSeed: seedF })]);
     const id = result(s0).id;
-    expect(result(s0).recipe?.document.locked).toHaveLength(5);
+    expect(result(s0).recipe?.document.locked).toHaveLength(7);
     const s1 = reduce(s0, { type: "unlock_toggled", cardId: id });
     expect(s1.unlockOpen).toBe(true);
     const document = { ...seedF.recipe!.document, run: ["TL-MAC-032", "TL-MAC-003", "TL-MAC-011"] as never, later: [...seedF.recipe!.document.later, { ruleId: "TL-MAC-022" as never, reason: "needs_choice" as const }, { ruleId: "TL-MAC-026" as never, reason: "settings_link" as const }], locked: [] };
@@ -985,14 +986,14 @@ describe("the result card", () => {
     expect(result(s2).step).toMatchObject({ kind: "batch", ruleIds: document.run });
     // A row unticked before Unlock stays unticked; only the unlocked rows come ticked.
     const unticked = reduce(s1, { type: "recipe_toggled_later", cardId: id, ruleId: "TL-MAC-001" });
-    expect(result(unticked).recipe?.tickedLater).toEqual(["TL-MAC-010", "TL-MAC-002"]);
+    expect(result(unticked).recipe?.tickedLater).toEqual([]);
     const s3 = reduce(unticked, { type: "recipe_unlocked", at: AT, cardId: id, document, ticked: document.run, later: ["TL-MAC-001", "TL-MAC-010", "TL-MAC-002", "TL-MAC-022", "TL-MAC-026"], step: { id: "batch", kind: "batch", ruleIds: document.run } });
     expect(result(s3).recipe?.tickedLater).toEqual(["TL-MAC-010", "TL-MAC-002", "TL-MAC-022", "TL-MAC-026"]);
   });
 
-  it("the free opening counts the locked rows with the band: eight things, the urgent headline from the unlocked rows", () => {
+  it("the free opening counts the locked rows with the band: eight things, the urgent headline from the one drawn row", () => {
     const seedF = resultSeed(PLAN_F, allowedFor(PLAN_F, false), REPORT, false);
-    expect(seedF.card.ruleIds).toHaveLength(3);
+    expect(seedF.card.ruleIds).toEqual(["TL-MAC-001"]);
     const state = run([openedAction(PLAN_F, { resultSeed: seedF })]);
     const app = state.messages[0];
     expect(app?.kind === "app" && app.body?.split("\n")[0]).toBe(CHAT.lines.result.replace("{n}", "8").replace("{headline}", "your disk is not locked"));

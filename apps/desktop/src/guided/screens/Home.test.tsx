@@ -6,7 +6,7 @@ import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, FRESH_INSTALL, MACOS_CATALOG, SECTION
 import type { GuidedMemory, GuidedPlan } from "@talos/core";
 import { GRADE_LABELS } from "../../app/labels";
 import { AppContext } from "../../app/context";
-import { buildGate } from "../../app/gate";
+import { stubGate } from "../../app/gate.testing";
 import { fakeAdapters, fakeContextValue } from "../../app/testing";
 import type { ChatController } from "../../chat/controller";
 import type { ChatState } from "../../chat/state";
@@ -94,7 +94,7 @@ function resultState(): { state: ChatState; plan: GuidedPlan } {
 function draw(phase: GuidedPhase, input: { chat?: UseChat; plan?: GuidedPlan | null; scan?: ScanState; licensed?: boolean; memory?: GuidedMemory } = {}) {
   flags.chat = input.chat ?? chatOf(run([]));
   const licensed = input.licensed ?? (input.plan !== undefined && input.plan !== null);
-  const gate = licensed ? { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false } : buildGate(null, { status: "none" });
+  const gate = stubGate(licensed);
   const memory = input.memory ?? EMPTY_GUIDED_MEMORY;
   const value = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate, scanState: input.scan ?? { kind: "idle", report: null, last: null }, guidedMemory: memory });
   const controller = controllerFor(phase, input.plan ?? null, memory);

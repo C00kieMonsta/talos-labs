@@ -1,9 +1,13 @@
+import { useState } from "react";
 import type { Finding, GuidedMemory, GuidedPlan, RuleId, ScanReport, SetAsideReason, Tally } from "@talos/core";
 import { buildGuidedPlan, tallyOf } from "@talos/core";
 import type { AppContextValue } from "../app/context";
+import { useApp } from "../app/context";
 import { formatDate } from "../app/labels";
 import type { ChatLive } from "../chat/ChatLive";
 import { chatTally } from "../checkup/tally";
+import { LicenceField } from "../components/LicenceField";
+import { RESULT } from "../guided/copy";
 
 /** The expert screens' words for the one count (docs/TASKS.md, the owner's report of 2026-10-19). */
 export const TALLY_COPY = {
@@ -24,6 +28,15 @@ export const TALLY_COPY = {
   laterNoDate: "Put off for now",
   /** Under the Set aside heading while a set-aside critical item holds the score cap. */
   capHeld: "A critical item here keeps the grade capped.",
+  /** The count lines of the free version (DESIGN-TIERS 1.4); the alone forms when no row is drawn above. */
+  locked: {
+    toFix: "{n} more things to fix in the full version.",
+    toFixOne: "1 more thing to fix in the full version.",
+    aside: "{n} more in the full version.",
+    asideOne: "1 more in the full version.",
+    alone: "All {n} are in the full version.",
+    aloneOne: "It is in the full version.",
+  },
 } as const;
 
 /** Reason groups in the order the Set aside rows are drawn. */
@@ -31,7 +44,7 @@ const REASONS: readonly SetAsideReason[] = ["later", "accepted", "leftAlone", "t
 
 /** The plan and tally the expert screens draw from, built from the same inputs as the guided plan. */
 export function expertTally(report: ScanReport, app: Pick<AppContextValue, "gate" | "settings" | "guidedMemory">, now: string): { plan: GuidedPlan; tally: Tally } {
-  const plan = buildGuidedPlan(report, { freeFixes: app.gate.freeFixes, licensed: app.gate.licensed }, app.settings.profile, app.guidedMemory, now);
+  const plan = buildGuidedPlan(report, { licensed: app.gate.licensed }, app.settings.profile, app.guidedMemory, now);
   return { plan, tally: tallyOf(plan, report) };
 }
 
@@ -90,5 +103,35 @@ export function CountTitle({ title, count }: { title: string; count: number }) {
         {title} <span className="muted count-inline">{count}</span>
       </span>
     </>
+  );
+}
+
+/** A count line's words: the "more" form under drawn rows, the "all" form with no row above it. */
+export function lockedText(group: "toFix" | "aside", n: number, drawn: number): string {
+  const { locked } = TALLY_COPY;
+  if (drawn === 0) return n === 1 ? locked.aloneOne : locked.alone.replace("{n}", String(n));
+  if (group === "toFix") return n === 1 ? locked.toFixOne : locked.toFix.replace("{n}", String(n));
+  return n === 1 ? locked.asideOne : locked.aside.replace("{n}", String(n));
+}
+
+/** The count line under a group; the first one on a screen holds Unlock, which opens the licence field in place. */
+export function LockedLine({ text, unlock }: { text: string; unlock: boolean }) {
+  const { adapters } = useApp();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="locked-line">
+      <p className="locked-line-text">
+        {text}
+        {unlock && !open && (
+          <>
+            {" "}
+            <button type="button" className="link-button" onClick={() => setOpen(true)}>
+              {RESULT.unlock}
+            </button>
+          </>
+        )}
+      </p>
+      {unlock && open && <LicenceField autoFocus onBuy={() => void adapters.fixes.openBuyPage()} />}
+    </div>
   );
 }

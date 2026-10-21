@@ -97,6 +97,8 @@ export interface ExplainerContext {
   readonly findings: readonly ExplainerFinding[];
   /** The chat task on a remote provider only (DESIGN-JOURNAL section 5); null or absent means none, and every other serialiser strips it. */
   readonly scope?: ModelScope | null;
+  /** How many failing items the free version left out of findings; absent or 0 means none (DESIGN-TIERS 2.5). */
+  readonly hidden?: number;
 }
 
 export const EXPLAINER_LIMITS = {

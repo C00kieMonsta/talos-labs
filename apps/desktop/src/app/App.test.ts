@@ -6,7 +6,6 @@ import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, WATCH_REPORT_ID, build
 import type { LicenseState, WatchItem, WatchOpenScreen, WatchState } from "@talos/core";
 import type { FixingPhase, ScanState } from "../scan/machine";
 import { EMPTY_BRIEF } from "../scan/machine";
-import { buildGate } from "./gate";
 import { fakeAdapters, fakePlan, fakeWatchPort, fakeWatchState, noExplainer } from "./testing";
 import { scriptedExplainer } from "../chat/testing";
 import { DEFAULT_SETTINGS } from "../settings";
@@ -178,9 +177,9 @@ describe("App", () => {
     expect(screen.queryByRole("button", { name: "Chat" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Rescan" })).toBeNull();
     expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Home");
-    // The Overview's To fix holds the panel's items, locked ones included (the tally, rule 3 of the counts pass).
+    // The Overview's To fix draws the panel's rows: free, the disk alone, the rest as one count line on both (DESIGN-TIERS 1.1, 1.4).
     const toFixIds = Array.from(document.querySelectorAll('section[aria-labelledby="to-fix"] .finding-card')).map((n) => n.getAttribute("data-rule-id"));
-    expect(panelIds.length).toBeGreaterThan(3);
+    expect(panelIds).toEqual(["TL-MAC-001"]);
     expect(toFixIds).toEqual(panelIds);
   });
 
@@ -284,7 +283,8 @@ describe("App", () => {
   });
 
   it("names the home in Back from a finding opened off a chat card, and returns focus to the chat's heading", async () => {
-    const scripted = scriptedExplainer({ result: { ok: true, value: { reply: "The disk matters.", relatedRuleIds: ["TL-MAC-026"], outsideScope: false, intents: [], locked: [] } } });
+    // 014 is drawn by name in the free version; a hidden rule such as 026 would land no card.
+    const scripted = scriptedExplainer({ result: { ok: true, value: { reply: "The disk matters.", relatedRuleIds: ["TL-MAC-014"], outsideScope: false, intents: [], locked: [] } } });
     vi.mocked(adapters.createExplainer).mockResolvedValue(scripted.port);
     await boot();
     await waitFor(() => expect(adapters.systemState.collect).toHaveBeenCalledTimes(1));
@@ -368,6 +368,8 @@ describe("App", () => {
   });
 
   it("focuses the card on Back, but the heading when the list is reached afresh from the Overview", async () => {
+    // Licensed, so the high filter draws cards; free draws them as a count (DESIGN-TIERS 1.4).
+    vi.mocked(adapters.license.current).mockResolvedValue(VALID);
     await boot();
     await openOverview();
     await openList();
@@ -406,6 +408,7 @@ describe("App", () => {
   });
 
   it("keeps the Findings filters when a finding is opened and closed, and clears them on a fresh visit", async () => {
+    vi.mocked(adapters.license.current).mockResolvedValue(VALID);
     await boot();
     await openOverview();
     await openList();
@@ -527,8 +530,7 @@ describe("App", () => {
     await waitFor(() => expect(watch.setProfile).toHaveBeenCalled());
     expect(watch.setProfile).toHaveBeenCalledWith(expect.anything(), expect.anything(), false, [], null);
     // The same plan the guide builds for an unlicensed dev machine; the paywall kind reads as the finding on the wire.
-    const gate = buildGate(report, { status: "none" });
-    const plan = buildGuidedPlan(report, { freeFixes: gate.freeFixes, licensed: false }, DEFAULT_SETTINGS.profile, EMPTY_GUIDED_MEMORY, report.scannedAt);
+    const plan = buildGuidedPlan(report, { licensed: false }, DEFAULT_SETTINGS.profile, EMPTY_GUIDED_MEMORY, report.scannedAt);
     const next = nextAction(plan, report);
     expect(next).not.toBeNull();
     const row = { reportId: expect.stringMatching(WATCH_REPORT_ID), ruleId: next?.ruleId, kind: next?.kind === "unlock" ? "details" : next?.kind };

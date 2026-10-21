@@ -12,6 +12,7 @@ import { DEFAULT_SETTINGS } from "../settings";
 import { REPORT, fakeBridge, planFor, renderChat, scriptedExplainer } from "./testing";
 import type { ScriptedChat } from "./testing";
 import { EMPTY_BRIEF } from "../scan/machine";
+import { stubGate } from "../app/gate.testing";
 
 afterEach(() => {
   cleanup();
@@ -25,7 +26,7 @@ function mount(script: ScriptedChat) {
   const base = fakeContextValue({
     adapters: fakeAdapters({ createExplainer: vi.fn(async () => explainer.port) }),
     license: { status: "none" },
-    gate: { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false },
+    gate: stubGate(true),
     scanState: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF },
     settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } },
   });

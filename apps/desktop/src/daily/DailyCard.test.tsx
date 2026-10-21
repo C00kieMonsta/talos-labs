@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import type { DailyHistory, GuidedMemory, GuidedPlan, RuleId, ScanReport, WatchState } from "@talos/core";
-import { ALL_UNAVAILABLE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, HARDENED, MACOS_CATALOG, buildDayDocument, buildGuidedPlan, calmRow, evaluate, readingFor, tallyOf } from "@talos/core";
+import { ALL_UNAVAILABLE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, FILEVAULT_ON, HARDENED, MACOS_CATALOG, buildDayDocument, buildGuidedPlan, calmRow, evaluate, readingFor, tallyOf } from "@talos/core";
 import { fakeWatchState } from "../app/testing";
 import { DEFAULT_SETTINGS } from "../settings";
 import { DAILY, FISHY } from "../guided/copy";
@@ -37,7 +37,7 @@ function renderCard(input: { size: DailyCardSize; history?: DailyHistory; watch?
   const doc = buildDayDocument(history, NOON);
   const report = input.report === undefined ? REPORT : input.report;
   const watch = input.watch === undefined ? fakeWatchState() : input.watch;
-  const reading = readingFor(doc, watch, report, DAILY);
+  const reading = readingFor(doc, watch, report, DAILY, true);
   if (reading === null) throw new Error("no reading");
   const plan = input.plan === undefined ? (report === null ? null : planFor(report)) : input.plan;
   const tally = plan === null || report === null ? null : tallyOf(plan, report);
@@ -121,6 +121,34 @@ describe("DailyCard", () => {
     expect(lineOf(planFor(unscored), unscored)).toBeNull();
     expect(lineOf(null, REPORT)).toBeNull();
     expect(renderCard({ size: "card", plan: null }).container.querySelector(".daily-open")).toBeNull();
+  });
+
+  it("free: the open line names only a drawn item, else counts the hidden ones as the band does, and says nothing over hidden items put off", () => {
+    const free = (report: ScanReport, memory: GuidedMemory = EMPTY_GUIDED_MEMORY) => buildGuidedPlan(report, { licensed: false }, DEFAULT_SETTINGS.profile, memory, NOW);
+    // 001 fails and is drawn: the line names it.
+    expect(lineOf(free(REPORT), REPORT)).toBe("Still open: Your disk is not locked.");
+    // 001 passes: every item to fix is hidden, and n is the band's 7, not the 8 hidden items with 029.
+    const locked = evaluate(FILEVAULT_ON, MACOS_CATALOG, { now: NOW, os: "macos" });
+    const tally = tallyOf(free(locked), locked);
+    expect(tally.toFix.length).toBe(7);
+    expect(tally.hidden.length).toBe(8);
+    expect(lineOf(free(locked), locked)).toBe("7 things still open.");
+    // Only hidden items put off: nothing to name, so no line.
+    const putOff: GuidedMemory = { ...EMPTY_GUIDED_MEMORY, snoozed: Object.fromEntries(tally.toFix.map((id) => [id, "2099-01-01T00:00:00.000Z"])) };
+    const later = tallyOf(free(locked, putOff), locked);
+    expect(later.toFix).toEqual([]);
+    expect(later.setAside.later.length).toBeGreaterThan(0);
+    expect(lineOf(free(locked, putOff), locked)).toBeNull();
+  });
+
+  it("free: day two with no watch reads the free clause on the card", () => {
+    const doc = buildDayDocument({ version: 1, days: [calmRow("2026-10-16"), calmRow(TODAY, { cycles: 0 })] }, NOON);
+    const reading = readingFor(doc, null, REPORT, DAILY, false);
+    expect(reading?.kind).toBe("checked");
+    expect(reading?.clause).toBe(DAILY.clause.checkedFree);
+    if (reading === null) throw new Error("no reading");
+    const { container } = render(createElement(DailyCard, { size: "line", reading, doc, tally: null, report: REPORT }));
+    expect(container.querySelector(".daily-clause")?.textContent).toBe("I read it when you opened me.");
   });
 
   it("Your week is a link-button in card only and calls onWeek", () => {

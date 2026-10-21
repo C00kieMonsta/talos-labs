@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CHECKUP_INSTRUCTIONS_BLOCK, buildCheckupInstructions, buildWatchInstructions, plainNamesBlock } from "../../src/explainer/remote";
-import { ACCEPTED_SENTENCE, CHECKUP_SENTENCES, EXPLAIN_SENTENCE, buildExplainerSystemPrompt, buildSystemPrompt } from "../../src/explainer/system-prompt";
+import { ACCEPTED_SENTENCE, CHECKUP_SENTENCES, EXPLAIN_SENTENCE, HIDDEN_SENTENCE, buildExplainerSystemPrompt, buildSystemPrompt, withHiddenSentence } from "../../src/explainer/system-prompt";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
 
 describe("buildSystemPrompt", () => {
@@ -86,5 +86,20 @@ describe("CHECKUP_SENTENCES", () => {
     expect(text).toContain(ACCEPTED_SENTENCE);
     expect(buildCheckupInstructions()).toBe(text);
     expect(buildWatchInstructions()).not.toContain(CHECKUP_INSTRUCTIONS_BLOCK);
+  });
+});
+
+describe("withHiddenSentence (DESIGN-TIERS 2.5)", () => {
+  const base = buildExplainerSystemPrompt(MACOS_CATALOG);
+
+  it("leaves the instructions byte for byte without a hidden count", () => {
+    expect(withHiddenSentence(base, {})).toBe(base);
+    expect(withHiddenSentence(base, { hidden: 0 })).toBe(base);
+  });
+
+  it("adds one sentence with the count, singular for one", () => {
+    expect(withHiddenSentence(base, { hidden: 7 })).toBe(`${base} ${HIDDEN_SENTENCE.many.replace("{n}", "7")}`);
+    expect(withHiddenSentence(base, { hidden: 7 })).toContain("7 failing items are in the full version and not in this list.");
+    expect(withHiddenSentence(base, { hidden: 1 })).toBe(`${base} ${HIDDEN_SENTENCE.one}`);
   });
 });

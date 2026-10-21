@@ -27,7 +27,7 @@ export interface Daily {
  * queues the daily call here.
  */
 export function useDaily(): Daily {
-  const { adapters, scan } = useApp();
+  const { adapters, scan, gate } = useApp();
   const watch = useWatchController().state;
   const report = lastReport(scan.scan);
   const reportId = report?.reportId ?? null;
@@ -67,6 +67,7 @@ export function useDaily(): Daily {
     };
   }, []);
   const doc = useMemo(() => buildDayDocument(history, dailyNow()), [history, dayKey]);
-  const reading = useMemo(() => readingFor(doc, watch, report, DAILY), [doc, watch, report]);
+  const licensed = gate.licensed;
+  const reading = useMemo(() => readingFor(doc, watch, report, DAILY, licensed), [doc, watch, report, licensed]);
   return { history, doc, reading, watch, report };
 }
