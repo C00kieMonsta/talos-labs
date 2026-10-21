@@ -56,20 +56,27 @@ export interface YourAiSectionProps {
   children?: ReactNode;
 }
 
-/** Settings "Your AI": the provider row with its pill and buttons, the switch, the one privacy sentence, then the children. */
+/**
+ * Settings "Your AI": the provider row with its pill and buttons, the switch, the one privacy sentence, then the children.
+ * The row names the provider in use; unlicensed, a stored remote provider gets one line under it (DESIGN-TIERS 1.6).
+ */
 export function YourAiSection({ aiAvailability, onAiAction, onChangeAi, canChange = true, onDisconnect, children }: YourAiSectionProps) {
-  const { settings, updateSettings } = useApp();
+  const { settings, storedExplainer, updateExplainer } = useApp();
   const id = useId();
   const [busy, setBusy] = useState(false);
   /** The last Disconnect was refused: the sign-in is still on this Mac and the row says so. */
   const [disconnectFailed, setDisconnectFailed] = useState(false);
   const rowText = useRef<HTMLSpanElement>(null);
   const { provider, aiEnabled } = settings.explainer;
+  const stored = storedExplainer.provider;
+  // Unlicensed with a remote provider stored, the app uses On this Mac and keeps the choice.
+  const kept = stored !== provider;
   const state = aiEnabled ? aiAvailability : null;
   const label = state === null ? null : AI_AVAILABILITY_LABELS[state];
-  const subscription = provider === "chatgpt" || provider === "claude_plan";
-  // With the switch off nothing probes, so the stored sign-in is assumed; ai_disconnect is a no-op when there is none.
-  const canDisconnect = subscription && (!aiEnabled || (state !== null && !NOT_SIGNED_IN.includes(state)));
+  const subscription = stored === "chatgpt" || stored === "claude_plan";
+  // With the switch off, or the probe Apple's, the stored sign-in is assumed; ai_disconnect is a no-op when there is none.
+  const probed = aiEnabled && !kept;
+  const canDisconnect = subscription && (!probed || (state !== null && !NOT_SIGNED_IN.includes(state)));
 
   async function disconnect() {
     // The button is never disabled while busy: a disabled button drops keyboard focus to the body in WebKit and Chromium.
@@ -122,8 +129,10 @@ export function YourAiSection({ aiAvailability, onAiAction, onChangeAi, canChang
           </p>
         )}
         {aiEnabled && provider === "claude_plan" && <p className="muted small your-ai-note">{YOUR_AI.claudeSlow}</p>}
+        {kept && <p className="muted small your-ai-note">{YOUR_AI.storedFree.replace("{name}", PROVIDER_NAMES[stored])}</p>}
       </div>
-      <Switch label={YOUR_AI.switch} checked={aiEnabled} onChange={(next) => updateSettings({ explainer: { ...settings.explainer, aiEnabled: next } })} />
+      {/* A patch of the switch alone, so the stored provider is never overwritten. */}
+      <Switch label={YOUR_AI.switch} checked={aiEnabled} onChange={(next) => updateExplainer({ aiEnabled: next })} />
       <p className="muted">{YOUR_AI.sentence}</p>
       {children}
     </Section>

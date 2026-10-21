@@ -791,8 +791,10 @@ const MIN_HEIGHT = 600;
 /** The pasted demo key, for the result panel's licence field. */
 const GUIDED_KEY = DEMO_LICENSE_KEY_PASTED;
 /** Settings.tsx FREE_LINE and PAID_LINE: the Licence section's two lines while unlicensed. */
-const SETTINGS_FREE_LINE = "Free: the check-up, your AI and the three most valuable fixes";
-const SETTINGS_PAID_LINE = "A licence adds every fix, Check again and the menu bar watch.";
+const SETTINGS_FREE_LINE = "Free: the check-up, how to fix urgent things yourself, and AI on this Mac";
+const SETTINGS_PAID_LINE = "A licence lets me fix things for you. It adds Check again, the menu bar watch and answers from your own AI plan.";
+/** CONNECT.billed under the paid line, with the two providers the demo offers. */
+const SETTINGS_BILLED_LINE = "ChatGPT or Claude use is billed to your own plan.";
 const DEV = "reset=1&fixture=dev-machine&onboarded=1&delay=0";
 
 /** A synthetic blur pauses the guide's auto-advance and stale timers, so a done line can be captured. */
@@ -1055,7 +1057,11 @@ export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise
   const G = "reset=1&onboarded=1&delay=0";
   const CHATGPT = `${G}&provider=chatgpt&ai=not_connected`;
   const CLAUDE = `${G}&provider=claude_plan&ai=not_connected`;
-  const EXPERT = `${G}&provider=chatgpt`;
+  // Licensed: unlicensed, a stored ChatGPT reads as On this Mac and every probe is Apple's (DESIGN-TIERS 2.7).
+  const EXPERT = `${G}&provider=chatgpt&licensed=1`;
+  const EXPERT_FREE = `${G}&provider=chatgpt`;
+  /** The 8 items the free version counts on the dev machine (DESIGN-TIERS section 0). */
+  const FREE_HIDDEN_DEV: readonly string[] = ["TL-MAC-002", "TL-MAC-003", "TL-MAC-010", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026", "TL-MAC-029", "TL-MAC-032"];
   const AI_UNTIL = encodeURIComponent(limitUntil());
   // pace=0 collapses the guided timers; the done tick needs a pace so it stays long enough to capture.
   const goto = async (query: string, options: { pace?: number } = {}) => {
@@ -1229,6 +1235,19 @@ export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise
       if ((await page.locator("input[type='password']").count()) !== 0) throw new Error("a password field is drawn outside Developer mode");
     });
   }
+  // Free with ChatGPT stored: the row names what is used, one line keeps the choice, and Disconnect follows the stored sign-in (DESIGN-TIERS 1.6).
+  await visit({ name: "settings-free-chatgpt-stored" }, async () => {
+    await goto(`${EXPERT_FREE}&ai=available`);
+    await openSettings(page);
+    await heading(page, "Your AI", 2);
+    const section = page.locator("section[aria-labelledby='ai-heading']");
+    await section.locator(".your-ai-name").filter({ hasText: /^On this Mac$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await section.getByText("ChatGPT stays set up. I use it again once you have a licence.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await section.getByRole("button", { name: "Disconnect" }).count()) !== 1) throw new Error("Disconnect is missing for the stored ChatGPT sign-in");
+    const licence = page.locator("section[aria-labelledby='licence-heading']");
+    await licence.getByText(SETTINGS_PAID_LINE, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    await licence.getByText(SETTINGS_BILLED_LINE, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+  });
   await visit({ name: "settings-your-ai-disconnected" }, async () => {
     await goto(`${EXPERT}&ai=available`);
     await openSettings(page);
@@ -1278,21 +1297,26 @@ export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise
     });
   }
   await visit({ name: "overview-ai-connected" }, async () => {
-    await goto(`${EXPERT}&ai=available&licensed=1`);
+    await goto(`${EXPERT}&ai=available`);
     await openOverview(page);
     await page.getByRole("button", { name: "Suggest an order" }).click();
     await page.locator(".ai-card[data-ai-state='ready']").waitFor({ timeout: STEP_TIMEOUT });
     await assertModelMark(page);
     await assertNoUrlRecorded(page);
   });
-  // The same card without a licence: the order is free once the AI is connected.
+  // The same card without a licence: ChatGPT stays stored, the order comes from Apple Intelligence and names no hidden item.
   await visit({ name: "overview-ai-free" }, async () => {
-    await goto(`${EXPERT}&ai=available`);
+    await goto(`${EXPERT_FREE}&ai=available`);
     await openOverview(page);
     if ((await page.getByPlaceholder("Paste your licence key").count()) !== 0) throw new Error("the Overview card draws a licence field");
     await page.locator(".ai-card[data-ai-state='available_idle']").waitFor({ timeout: STEP_TIMEOUT });
     await page.getByRole("button", { name: "Suggest an order" }).click();
     await page.locator(".ai-card[data-ai-state='ready']").waitFor({ timeout: STEP_TIMEOUT });
+    if (/ChatGPT/.test((await page.locator(".ai-card").textContent()) ?? "")) throw new Error("the free order card names ChatGPT");
+    if ((await page.locator(".screen.overview [data-provider]:not([data-provider='apple'])").count()) !== 0) throw new Error("a model block on the Full check-up names a remote provider");
+    const ranked = await page.locator(".suggested-order .suggested-row").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-rule-id")));
+    const hidden = ranked.filter((id) => id !== null && FREE_HIDDEN_DEV.includes(id));
+    if (hidden.length > 0) throw new Error(`the free order names hidden items: ${hidden.join(", ")}`);
     await assertModelMark(page);
     await assertNoUrlRecorded(page);
   });
@@ -1804,6 +1828,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     const licence = page.locator("section[aria-labelledby='licence-heading']");
     await licence.getByText(SETTINGS_FREE_LINE, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await licence.getByText(SETTINGS_PAID_LINE, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    await licence.getByText(SETTINGS_BILLED_LINE, { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await licence.getByPlaceholder("Paste your licence key").waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.getByPlaceholder("Paste your licence key").count()) !== 1) throw new Error("one licence field in Settings");
     if ((await page.getByText(/part of the full version/).count()) !== 0) throw new Error("a lock card is drawn in Settings");

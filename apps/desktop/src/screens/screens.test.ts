@@ -29,7 +29,9 @@ import type { ChatLive } from "../chat/ChatLive";
 import type { UseChat } from "../chat/useChat";
 import { initialChatState } from "../chat/state";
 import { buildGuidedPlan } from "@talos/core";
-import { DEV_BUILD_FDA_COPY, FREE_LINE, PAID_LINE, Settings, chatgptClientLine, claudeCodeLine } from "./Settings";
+import { DEV_BUILD_FDA_COPY, FREE_LINE, PAID_LINE, PAID_LINE_NO_AI, Settings, chatgptClientLine, claudeCodeLine, paidLines } from "./Settings";
+import { AiConnectContext } from "../scan/ai-connect";
+import type { ConnectOffered } from "../scan/ai-connect";
 import type { SettingsProps } from "./Settings";
 import { AI_ACTIONS, PRIVACY_NEVER_READS, PRIVACY_READS, PRIVACY_SENTENCE, PRIVACY_SENTENCE_REMOTE, PRIVACY_SETTINGS, PROVIDER_NAMES, YOUR_AI, aiPillWord, journalDevLine, providerLines } from "../app/labels";
 import { fakeJournalPort } from "../app/testing";
@@ -357,8 +359,9 @@ describe("Overview", () => {
   it("renders the seven provider states on the order card, with Connect my AI and Choose another opening the connect screen for the Overview", () => {
     const lines = providerLines("chatgpt");
     const connect = fakeConnectController();
+    // Licensed: unlicensed, a stored ChatGPT reads as On this Mac (DESIGN-TIERS 2.7).
     const show = (ai: AiAvailability, until: string | null = null) =>
-      render(createElement(StatefulProvider, { value: readyContext({ state: DEV_MACHINE, license: NONE, provider: "chatgpt", ai, until }), connect }, createElement(Overview)));
+      render(createElement(StatefulProvider, { value: readyContext({ state: DEV_MACHINE, license: VALID, provider: "chatgpt", ai, until }), connect }, createElement(Overview)));
     show("not_connected");
     expect(document.querySelector("[data-ai-state='not_connected']")).not.toBeNull();
     expect(screen.getByText(lines.notConnected)).toBeTruthy();
@@ -391,6 +394,13 @@ describe("Overview", () => {
     show("not_offered");
     expect(screen.getByText(lines.notOffered)).toBeTruthy();
     expect(screen.getByRole("button", { name: AI_ACTIONS.chooseAnother })).toBeTruthy();
+  });
+
+  it("free with ChatGPT stored, the order card reads On this Mac", () => {
+    const connect = fakeConnectController();
+    render(createElement(StatefulProvider, { value: readyContext({ state: DEV_MACHINE, license: NONE, provider: "chatgpt", ai: null }), connect }, createElement(Overview)));
+    expect(document.querySelector(".ai-card[data-ai-state='probing'] .ai-card-head p")?.textContent).toBe(providerLines("apple").probing);
+    expect(document.querySelector(".ai-card")?.textContent).not.toContain("ChatGPT");
   });
 
   it("a ChatGPT order carries no badge and no foot", () => {
@@ -791,9 +801,14 @@ describe("FindingDetail", () => {
     expect(screen.queryByText(LOCKED_FIX_BODY)).toBeNull();
     expect(document.querySelectorAll("input[placeholder='Paste your licence key']").length).toBe(1);
     cleanup();
-    renderDetail(readyContext({ state: DEV_MACHINE, license: NONE, provider: "claude_plan", ai: "not_connected" }), shown);
+    // Connecting is in the full version; unlicensed, a stored Claude reads as On this Mac and asks for no sign-in.
+    renderDetail(readyContext({ state: DEV_MACHINE, license: VALID, provider: "claude_plan", ai: "not_connected" }), shown);
     expect(document.querySelector(".ai-card")?.getAttribute("data-ai-state")).toBe("not_connected");
     expect(screen.getByRole("button", { name: AI_ACTIONS.connect })).toBeTruthy();
+    cleanup();
+    render(createElement(StatefulProvider, { value: readyContext({ state: DEV_MACHINE, license: NONE, provider: "claude_plan", ai: null }) }, createElement(FindingDetail, { ruleId: shown })));
+    expect(document.querySelector(".ai-card .ai-card-head p")?.textContent).toBe(providerLines("apple").probing);
+    expect(screen.queryByRole("button", { name: AI_ACTIONS.connect })).toBeNull();
   });
 
   it("hides the AI card when AI is off and shows the model-not-ready state without a lock", () => {
@@ -907,19 +922,31 @@ describe("Findings suggested order", () => {
 
 describe("Settings", () => {
   const caps: Capabilities = { fullDiskAccess: false, automation: "not_determined", bundled: true };
+  /** Each offered set, the paid line and the billing line under it. */
+  const OFFERED_SETS: readonly (readonly [ConnectOffered, string, string | null])[] = [
+    [{ chatgpt: true, claude_plan: true, apple: true }, PAID_LINE, "ChatGPT or Claude use is billed to your own plan."],
+    [{ chatgpt: true, claude_plan: false, apple: true }, PAID_LINE, "ChatGPT use is billed to your own plan."],
+    [{ chatgpt: false, claude_plan: true, apple: false }, PAID_LINE, "Claude use is billed to your own plan."],
+    [{ chatgpt: false, claude_plan: false, apple: true }, PAID_LINE_NO_AI, null],
+  ];
   function settingsProps(overrides: Partial<SettingsProps> = {}): SettingsProps {
     return { aiAvailability: "available", onAiAction: vi.fn(), capabilities: caps, onPermission: vi.fn(), onBuy: vi.fn(), onChangeAi: vi.fn(), onDisconnect: vi.fn(async () => true), ...overrides };
   }
   function dev(provider: ExplainerProvider, explainer: Partial<AppSettings["explainer"]> = {}): AppSettings {
     return { ...DEFAULT_SETTINGS, onboarded: true, developer: { ...DEFAULT_SETTINGS.developer, enabled: true }, explainer: { ...DEFAULT_SETTINGS.explainer, provider, ...explainer } };
   }
-  function mount(props: Partial<SettingsProps> = {}, input: { settings?: AppSettings; license?: LicenseState; adapters?: Adapters; stateful?: boolean } = {}) {
+  function mount(props: Partial<SettingsProps> = {}, input: { settings?: AppSettings; license?: LicenseState; adapters?: Adapters; stateful?: boolean; offered?: ConnectOffered } = {}) {
     const adapters = input.adapters ?? fakeAdapters();
     const license = input.license ?? NONE;
     const value = fakeContextValue({ adapters, license, gate: stubGate(license.status === "valid"), catalog, settings: input.settings, scanState: { kind: "idle", report: null, last: null } });
     const full = settingsProps(props);
-    render(createElement(input.stateful ? StatefulProvider : AppContext.Provider, { value }, createElement(Settings, full)));
+    const tree = createElement(input.stateful ? StatefulProvider : AppContext.Provider, { value }, createElement(Settings, full));
+    render(input.offered === undefined ? tree : createElement(AiConnectContext.Provider, { value: fakeConnectController({ offered: input.offered }) }, tree));
     return { value, adapters, props: full };
+  }
+  /** Unlicensed with `provider` stored: StatefulProvider derives the explainer in use, as App does. */
+  function free(provider: ExplainerProvider, explainer: Partial<AppSettings["explainer"]> = {}): AppSettings {
+    return { ...dev(provider, explainer), developer: { ...DEFAULT_SETTINGS.developer, enabled: provider === "claude" || provider === "ollama" } };
   }
 
   it("keeps the six sections in the design order once licensed, with no Check-up, Permissions, About you or chosen section", () => {
@@ -943,11 +970,35 @@ describe("Settings", () => {
 
   it("the licence lines read under 1.6 syllables per word and carry no banned word", () => {
     const banned = /\b(finding|findings|severity|CIS|rule|rules|policy|configuration|SSH|launchd|plist|daemon|sudo|Terminal|TCC|stealth|sysadminctl|command|points)\b/i;
-    for (const line of [FREE_LINE, PAID_LINE]) {
+    const billed = OFFERED_SETS.map(([offered]) => paidLines(offered).billed).filter((line): line is string => line !== null);
+    expect(billed.length).toBe(3);
+    for (const line of [FREE_LINE, PAID_LINE, PAID_LINE_NO_AI, ...billed]) {
       expect(syllablesPerWord(line), line).toBeLessThanOrEqual(1.6);
       expect(line).not.toMatch(banned);
+      expect(line).not.toMatch(/every fix|\bmost\b/i);
     }
-    expect(PAID_LINE).toBe("A licence adds every fix, Check again and the menu bar watch.");
+    expect(FREE_LINE).toBe("Free: the check-up, how to fix urgent things yourself, and AI on this Mac");
+    expect(PAID_LINE).toBe("A licence lets me fix things for you. It adds Check again, the menu bar watch and answers from your own AI plan.");
+    expect(PAID_LINE_NO_AI).toBe("A licence lets me fix things for you. It adds Check again and the menu bar watch.");
+  });
+
+  it("sells AI answers and names who bills them only for the providers this build offers (DESIGN-TIERS 1.6)", () => {
+    for (const [offered, paid, billed] of OFFERED_SETS) {
+      const key = JSON.stringify(offered);
+      mount({}, { offered });
+      const row = document.querySelector("section[aria-labelledby='licence-heading'] .setting-text") as HTMLElement;
+      expect(Array.from(row.children).map((n) => `${n.tagName} ${n.textContent}`), key).toEqual([`STRONG ${FREE_LINE}`, `SMALL ${paid}`, ...(billed === null ? [] : [`SMALL ${billed}`])]);
+      expect(paidLines(offered), key).toEqual({ paid, billed });
+      cleanup();
+    }
+    // Not asked yet, as with the AI switch off: the release build's line, with no names.
+    mount();
+    expect(screen.getByText(PAID_LINE)).toBeTruthy();
+    expect(screen.queryByText(/billed to your own plan/)).toBeNull();
+    cleanup();
+    mount({}, { license: VALID, offered: OFFERED_SETS[0]![0] });
+    expect(screen.queryByText(PAID_LINE)).toBeNull();
+    expect(screen.queryByText(/billed to your own plan/)).toBeNull();
   });
 
   it("pasting the demo key mounts the Watch section second, after Your AI", async () => {
@@ -981,7 +1032,8 @@ describe("Settings", () => {
     expect(sentence.tagName).toBe("P");
     expect(sentence.closest(".settings-group")).toBe(row.closest(".settings-group"));
     fireEvent.click(toggle);
-    expect(value.updateSettings).toHaveBeenCalledWith({ explainer: { ...value.settings.explainer, aiEnabled: false } });
+    expect(value.updateExplainer).toHaveBeenCalledWith({ aiEnabled: false });
+    expect(value.updateSettings).not.toHaveBeenCalled();
     cleanup();
     mount({ aiAvailability: "available" });
     const ready = document.querySelector(".your-ai-pill") as HTMLElement;
@@ -1019,11 +1071,12 @@ describe("Settings", () => {
   });
 
   it("words the pill for every ChatGPT state and offers Disconnect only while a sign-in exists", async () => {
+    // Licensed: the probe is ChatGPT's only while a licence makes it the provider in use.
     const chatgpt: AppSettings = { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } };
     const states: AiAvailability[] = ["available", "not_connected", "connecting", "needs_sign_in", "limit_reached", "plan_not_eligible", "provider_unavailable", "not_offered"];
     const disconnectable = ["available", "needs_sign_in", "limit_reached", "plan_not_eligible", "provider_unavailable"];
     for (const state of states) {
-      mount({ aiAvailability: state }, { settings: chatgpt });
+      mount({ aiAvailability: state }, { settings: chatgpt, license: VALID });
       const pill = document.querySelector(".your-ai-pill") as HTMLElement;
       expect(pill.textContent, state).toBe(aiPillWord("chatgpt", state));
       expect(pill.classList.contains("pill-accent"), state).toBe(state === "available");
@@ -1036,7 +1089,7 @@ describe("Settings", () => {
     expect(aiPillWord("claude_plan", "not_offered")).toBe("Not available yet");
     let release: () => void = () => undefined;
     const onDisconnect = vi.fn(() => new Promise<boolean>((resolve) => (release = () => resolve(true))));
-    mount({ aiAvailability: "available", onDisconnect }, { settings: chatgpt });
+    mount({ aiAvailability: "available", onDisconnect }, { settings: chatgpt, license: VALID });
     const disconnect = screen.getByRole("button", { name: YOUR_AI.disconnect }) as HTMLButtonElement;
     disconnect.focus();
     fireEvent.click(disconnect);
@@ -1050,7 +1103,7 @@ describe("Settings", () => {
   it("a refused Disconnect keeps the pill and the button and says the sign-in could not be cleared", async () => {
     const claude: AppSettings = { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "claude_plan" } };
     const onDisconnect = vi.fn(async () => false);
-    mount({ aiAvailability: "available", onDisconnect }, { settings: claude });
+    mount({ aiAvailability: "available", onDisconnect }, { settings: claude, license: VALID });
     expect(screen.queryByRole("alert")).toBeNull();
     const disconnect = screen.getByRole("button", { name: YOUR_AI.disconnect }) as HTMLButtonElement;
     disconnect.focus();
@@ -1064,6 +1117,84 @@ describe("Settings", () => {
     fireEvent.click(disconnect);
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(onDisconnect).toHaveBeenCalledTimes(2);
+  });
+
+  /** YOUR_AI.storedFree with the stored provider's name. */
+  const storedLine = (provider: ExplainerProvider) => YOUR_AI.storedFree.replace("{name}", PROVIDER_NAMES[provider]);
+
+  it("free with a remote provider stored: the row reads On this Mac and one line names the provider kept (DESIGN-TIERS 1.6)", () => {
+    for (const provider of ["chatgpt", "claude_plan", "claude", "ollama"] as const) {
+      mount({ aiAvailability: "available" }, { settings: free(provider), stateful: true });
+      const row = document.querySelector(".your-ai-row") as HTMLElement;
+      expect(row.querySelector(".your-ai-name")?.textContent, provider).toBe(PROVIDER_NAMES.apple);
+      expect(row.querySelector(".your-ai-pill")?.textContent, provider).toBe("Ready");
+      expect(within(row).getByText(storedLine(provider)).tagName, provider).toBe("P");
+      expect(within(row).queryByText(YOUR_AI.claudeSlow), provider).toBeNull();
+      expect(screen.getAllByText(PRIVACY_SENTENCE).length, provider).toBe(2);
+      cleanup();
+    }
+    expect(storedLine("chatgpt")).toBe("ChatGPT stays set up. I use it again once you have a licence.");
+    // Licensed, the stored provider is the one in use; On this Mac stored has nothing to keep.
+    mount({ aiAvailability: "available" }, { settings: free("chatgpt"), license: VALID, stateful: true });
+    expect(document.querySelector(".your-ai-name")?.textContent).toBe("ChatGPT");
+    expect(screen.queryByText(/stays set up/)).toBeNull();
+    cleanup();
+    mount({ aiAvailability: "available" }, { stateful: true });
+    expect(screen.queryByText(/stays set up/)).toBeNull();
+  });
+
+  it("free, Disconnect follows the stored ChatGPT or Claude sign-in, whatever Apple's probe says", () => {
+    for (const provider of ["chatgpt", "claude_plan", "claude", "ollama"] as const) {
+      for (const state of ["available", "apple_intelligence_not_enabled", "device_not_eligible", null] as const) {
+        const onDisconnect = vi.fn(async () => true);
+        mount({ aiAvailability: state, onDisconnect }, { settings: free(provider), stateful: true });
+        const button = screen.queryByRole("button", { name: YOUR_AI.disconnect });
+        // An API key or Ollama has no sign-in to clear.
+        expect(button !== null, `${provider} ${state}`).toBe(provider === "chatgpt" || provider === "claude_plan");
+        if (button !== null) {
+          fireEvent.click(button);
+          expect(onDisconnect, `${provider} ${state}`).toHaveBeenCalledTimes(1);
+        }
+        cleanup();
+      }
+    }
+  });
+
+  it("free, the switch turns On this Mac off and on and never overwrites the stored provider", () => {
+    const { value } = mount({ aiAvailability: "available" }, { settings: free("chatgpt") });
+    fireEvent.click(screen.getByRole("switch", { name: YOUR_AI.switch }));
+    expect(value.updateExplainer).toHaveBeenCalledWith({ aiEnabled: false });
+    expect(value.updateSettings).not.toHaveBeenCalled();
+    cleanup();
+    mount({ aiAvailability: "available" }, { settings: free("chatgpt"), stateful: true });
+    const toggle = screen.getByRole("switch", { name: YOUR_AI.switch }) as HTMLInputElement;
+    fireEvent.click(toggle);
+    expect(toggle.checked).toBe(false);
+    expect(screen.getByText(storedLine("chatgpt"))).toBeTruthy();
+    expect(screen.getByRole("button", { name: YOUR_AI.disconnect })).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(toggle.checked).toBe(true);
+    expect(document.querySelector(".your-ai-name")?.textContent).toBe(PROVIDER_NAMES.apple);
+    expect(screen.getByText(storedLine("chatgpt"))).toBeTruthy();
+  });
+
+  it("free in Developer mode, the provider radios read and write the stored choice", () => {
+    mount({ aiAvailability: "available" }, { settings: dev("chatgpt"), stateful: true });
+    expect(document.querySelector(".your-ai-name")?.textContent).toBe(PROVIDER_NAMES.apple);
+    expect((screen.getByLabelText("ChatGPT") as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByLabelText("Claude API key"));
+    expect((screen.getByLabelText("Claude API key") as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText(storedLine("claude"))).toBeTruthy();
+    expect(screen.getByLabelText("Anthropic API key")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("On this Mac"));
+    expect(screen.queryByText(/stays set up/)).toBeNull();
+    cleanup();
+    const { value } = mount({}, { settings: dev("chatgpt") });
+    fireEvent.click(screen.getByLabelText("Local Ollama"));
+    expect(value.updateExplainer).toHaveBeenCalledWith({ provider: "ollama" });
+    fireEvent.change(screen.getByLabelText("Model id"), { target: { value: "gpt-5" } });
+    expect(value.updateExplainer).toHaveBeenCalledWith({ chatgptModel: "gpt-5" });
+    expect(value.updateSettings).not.toHaveBeenCalled();
   });
 
   it("folds the profile form into the About you disclosure inside Your AI, closed by default with the one-line summary on its row", () => {
@@ -1165,7 +1296,8 @@ describe("Settings", () => {
     expect(screen.queryByRole("switch", { name: "Show Terminal commands next to fixes" })).toBeNull();
     expect(screen.queryByLabelText("Claude API key")).toBeNull();
     fireEvent.click(toggle);
-    expect(value.updateSettings).toHaveBeenCalledWith({ developer: { ...value.settings.developer, enabled: true }, explainer: value.settings.explainer });
+    expect(value.updateSettings).toHaveBeenCalledWith({ developer: { ...value.settings.developer, enabled: true } });
+    expect(value.updateExplainer).not.toHaveBeenCalled();
     cleanup();
     const on = mount({}, { settings: dev("ollama") });
     expect(screen.queryByRole("switch", { name: "Show Terminal commands next to fixes" })).toBeNull();
@@ -1184,18 +1316,21 @@ describe("Settings", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Show the plan expanded in fix sheets" }));
     expect(on.value.updateSettings).toHaveBeenCalledWith({ developer: { ...on.value.settings.developer, showPlanExpanded: false } });
     fireEvent.click(screen.getByRole("switch", { name: "Developer mode" }));
-    expect(on.value.updateSettings).toHaveBeenCalledWith({ developer: { ...on.value.settings.developer, enabled: false }, explainer: { ...on.value.settings.explainer, provider: "apple" } });
+    expect(on.value.updateSettings).toHaveBeenCalledWith({ developer: { ...on.value.settings.developer, enabled: false } });
+    expect(on.value.updateExplainer).toHaveBeenCalledTimes(1);
+    expect(on.value.updateExplainer).toHaveBeenCalledWith({ provider: "apple" });
     cleanup();
     // A connected subscription survives leaving Developer mode; only the API-key and Ollama providers reset.
     const sub = mount({}, { settings: dev("chatgpt") });
     fireEvent.click(screen.getByRole("switch", { name: "Developer mode" }));
-    expect(sub.value.updateSettings).toHaveBeenCalledWith({ developer: { ...sub.value.settings.developer, enabled: false }, explainer: sub.value.settings.explainer });
+    expect(sub.value.updateSettings).toHaveBeenCalledWith({ developer: { ...sub.value.settings.developer, enabled: false } });
+    expect(sub.value.updateExplainer).not.toHaveBeenCalled();
   });
 
   it("keeps the Your AI rows clean under axe for a connected and a signed-out subscription", async () => {
     const chatgpt: AppSettings = { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } };
     for (const state of ["available", "needs_sign_in", "not_connected"] as const) {
-      mount({ aiAvailability: state }, { settings: chatgpt });
+      mount({ aiAvailability: state }, { settings: chatgpt, license: VALID });
       const result = await axe.run(document.querySelector(".your-ai-row") as Element, AXE_RULES);
       expect(result.violations.map((v) => v.id), state).toEqual([]);
       cleanup();
@@ -1212,7 +1347,7 @@ describe("Settings", () => {
     expect(screen.queryByLabelText("Anthropic API key")).toBeNull();
     expect(screen.queryByRole("textbox", { name: /API key/ })).toBeNull();
     fireEvent.change(input, { target: { value: "gpt-5" } });
-    expect(value.updateSettings).toHaveBeenCalledWith({ explainer: { ...value.settings.explainer, chatgptModel: "gpt-5" } });
+    expect(value.updateExplainer).toHaveBeenCalledWith({ chatgptModel: "gpt-5" });
     const lines = Array.from(document.querySelectorAll(".dev-ai-info")).map((n) => n.textContent);
     expect(lines).toEqual(["Claude Code: 2.1.287, Developer ID Application: Anthropic PBC (Q6L2SF6YDW), /Users/me/.local/share/claude/versions/2.1.287", "ChatGPT client id: oaiapp_abc123"]);
     cleanup();

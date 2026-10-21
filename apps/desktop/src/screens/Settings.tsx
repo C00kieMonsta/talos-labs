@@ -8,7 +8,10 @@ import { useApp } from "../app/context";
 import { LICENSE_INVALID_LABELS, PERMISSION_STATUS_LABELS, PRIVACY_NEVER_READS, PRIVACY_READS, PRIVACY_SETTINGS, PROVIDER_NAMES, YOUR_AI, journalDevLine, privacySentence, summariseProfile } from "../app/labels";
 import { CopyButton } from "../components/CopyButton";
 import { ACCEPT, END } from "../guided/copy";
+import { lockedNote } from "../guided/ConnectScreen";
 import { GUIDED_STORAGE_KEY, loadGuidedMemory } from "../guided/memory";
+import { useConnect } from "../scan/ai-connect";
+import type { ConnectOffered } from "../scan/ai-connect";
 import { lastReport } from "../scan/machine";
 import { invalidateScope, readScope } from "../journal/scope";
 import type { GuidedController } from "../guided/state";
@@ -76,9 +79,18 @@ export function chatgptClientLine(clientId: string | null): string {
   return `${YOUR_AI.chatgptClientLine}: ${clientId ?? YOUR_AI.none}`;
 }
 
-export const FREE_LINE = "Free: the check-up, your AI and the three most valuable fixes";
-/** Under FREE_LINE while unlicensed: the one sentence that names the watch (DESIGN-WATCH.md section 11, note 48). */
-export const PAID_LINE = "A licence adds every fix, Check again and the menu bar watch.";
+export const FREE_LINE = "Free: the check-up, how to fix urgent things yourself, and AI on this Mac";
+/** Under FREE_LINE while unlicensed, with ChatGPT or Claude offered in this build (DESIGN-TIERS 1.6). */
+export const PAID_LINE = "A licence lets me fix things for you. It adds Check again, the menu bar watch and answers from your own AI plan.";
+/** PAID_LINE for a build with both provider kill switches set, where the licence sells no AI. */
+export const PAID_LINE_NO_AI = "A licence lets me fix things for you. It adds Check again and the menu bar watch.";
+
+/** The paid line and the billing line under it, by the providers this build offers; not asked yet reads as the release build. */
+export function paidLines(offered: ConnectOffered | null): { paid: string; billed: string | null } {
+  if (offered === null) return { paid: PAID_LINE, billed: null };
+  const note = lockedNote(offered);
+  return note === null ? { paid: PAID_LINE_NO_AI, billed: null } : { paid: PAID_LINE, billed: note.billed };
+}
 export const PERMISSION_TITLES: Readonly<Record<PermissionKind, string>> = {
   full_disk_access: "Full Disk Access",
   automation: "Automation",
@@ -380,6 +392,7 @@ function PrivacySection({ capabilities, onPermission }: Pick<SettingsProps, "cap
 
 function LicenceSection({ onBuy }: Pick<SettingsProps, "onBuy">) {
   const { adapters, license, setLicense } = useApp();
+  const { offered } = useConnect();
   const [busy, setBusy] = useState(false);
   const licensedLine = useRef<HTMLParagraphElement>(null);
   const previous = useRef(license.status);
@@ -416,12 +429,14 @@ function LicenceSection({ onBuy }: Pick<SettingsProps, "onBuy">) {
       </Section>
     );
   }
+  const { paid, billed } = paidLines(offered);
   return (
     <Section id="licence" title="Licence">
       <div className="setting-row">
         <span className="setting-text">
           <strong>{FREE_LINE}</strong>
-          <small>{PAID_LINE}</small>
+          <small>{paid}</small>
+          {billed !== null && <small>{billed}</small>}
           {license.status === "invalid" && <small>The stored key is not valid: {LICENSE_INVALID_LABELS[license.reason]}</small>}
         </span>
       </div>
@@ -562,15 +577,16 @@ function ModelIdField({
 }
 
 function DeveloperSection({ guided, providerInfo }: Pick<SettingsProps, "guided"> & { providerInfo: ProviderInfo }) {
-  const { settings, updateSettings } = useApp();
-  const { developer, explainer } = settings;
+  // The radios and model ids read and write the stored choice, kept while unlicensed (DESIGN-TIERS 2.7).
+  const { settings, storedExplainer: explainer, updateSettings, updateExplainer } = useApp();
+  const { developer } = settings;
   const setDeveloper = (patch: Partial<DeveloperSettings>) => updateSettings({ developer: { ...developer, ...patch } });
   const setEnabled = (enabled: boolean) => {
+    updateSettings({ developer: { ...developer, enabled } });
     // Leaving Developer mode hides the API-key and Ollama providers, so go back to the on-device one.
-    const next = !enabled && isDeveloperProvider(explainer.provider) ? { ...explainer, provider: "apple" as const } : explainer;
-    updateSettings({ developer: { ...developer, enabled }, explainer: next });
+    if (!enabled && isDeveloperProvider(explainer.provider)) updateExplainer({ provider: "apple" });
   };
-  const setProvider = (provider: ExplainerProvider) => updateSettings({ explainer: { ...explainer, provider } });
+  const setProvider = (provider: ExplainerProvider) => updateExplainer({ provider });
   const providers: readonly ExplainerProvider[] = PROVIDERS;
   return (
     <Section id="developer" title="Developer mode">
@@ -596,7 +612,7 @@ function DeveloperSection({ guided, providerInfo }: Pick<SettingsProps, "guided"
               allowEmpty
               description="Empty uses your account's default"
               hint={`Model ids use lowercase letters, digits, dots and dashes, at most ${MAX_MODEL_ID_LENGTH} characters.`}
-              onChange={(chatgptModel) => updateSettings({ explainer: { ...explainer, chatgptModel } })}
+              onChange={(chatgptModel) => updateExplainer({ chatgptModel })}
             />
           )}
           {explainer.provider === "claude" && (
@@ -608,7 +624,7 @@ function DeveloperSection({ guided, providerInfo }: Pick<SettingsProps, "guided"
                 value={explainer.claudeModel}
                 pattern={CLAUDE_MODEL}
                 hint={`Model ids look like claude-opus-5 and are at most ${MAX_MODEL_ID_LENGTH} characters.`}
-                onChange={(claudeModel) => updateSettings({ explainer: { ...explainer, claudeModel } })}
+                onChange={(claudeModel) => updateExplainer({ claudeModel })}
               />
             </>
           )}
@@ -620,7 +636,7 @@ function DeveloperSection({ guided, providerInfo }: Pick<SettingsProps, "guided"
                 value={explainer.ollamaModel}
                 pattern={OLLAMA_MODEL}
                 hint={`Model names use lowercase letters, digits, dots, colons and dashes, at most ${MAX_MODEL_ID_LENGTH} characters.`}
-                onChange={(ollamaModel) => updateSettings({ explainer: { ...explainer, ollamaModel } })}
+                onChange={(ollamaModel) => updateExplainer({ ollamaModel })}
               />
               <p className="muted small">Ollama must be running on this Mac at 127.0.0.1:11434.</p>
             </>

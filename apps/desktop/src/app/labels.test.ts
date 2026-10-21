@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { GUIDED_BANNED_WORDS } from "@talos/core";
 import * as labels from "./labels";
-import { AI_UNAVAILABLE_COPY, GRADE_SUMMARY, PERMISSION_COPY, PRIVACY_SENTENCE_REMOTE, PRIVACY_SETTINGS, SECTION_LABELS, SECTION_PROGRESS_LABELS, SOCKET_TABLE_COPY, YOUR_AI, journalDevLine, providerLines } from "./labels";
+import { AI_UNAVAILABLE_COPY, GRADE_SUMMARY, PERMISSION_COPY, PRIVACY_SENTENCE_REMOTE, PRIVACY_SETTINGS, PROVIDER_NAMES, SECTION_LABELS, SECTION_PROGRESS_LABELS, SOCKET_TABLE_COPY, YOUR_AI, journalDevLine, providerLines } from "./labels";
 import { EXPLANATION_LEAD, HIDDEN_FINDING_BODY, HIDDEN_FINDING_TITLE, LOCKED_FIX_BODY, LOCKED_FIX_TITLE, LOCKED_RECHECK_NOTE } from "../screens/FindingDetail";
 import { TALLY_COPY } from "../screens/SetAside";
 import { CAPPED_SCORE_NOTE, INCOMPLETE_SCORE_NOTE, NO_SCORE_BODY } from "../screens/Overview";
 import { PERMISSION_CARD_COPY } from "../components/PermissionCard";
-import { DEV_BUILD_FDA_COPY, FREE_LINE, PAID_LINE, PERMISSION_TITLES } from "../screens/Settings";
+import { DEV_BUILD_FDA_COPY, FREE_LINE, PAID_LINE, PAID_LINE_NO_AI, PERMISSION_TITLES } from "../screens/Settings";
 
 /** Built from the code point so the character never sits in this file. */
 const EM_DASH = String.fromCodePoint(0x2014);
@@ -41,12 +41,14 @@ const tables = Object.entries(labels).filter(([, v]) => typeof v !== "function")
 const tableStrings = strings(Object.fromEntries(tables));
 const providerStrings = (["apple", "chatgpt", "claude_plan", "claude", "ollama"] as const).flatMap((provider) => {
   const lines = providerLines(provider);
-  return [...strings(Object.fromEntries(Object.entries(lines).filter(([, v]) => typeof v === "string"))), lines.limitReachedAt("2026-10-18T18:00:00.000Z")];
+  const stored = provider === "apple" ? [] : [YOUR_AI.storedFree.replace("{name}", PROVIDER_NAMES[provider])];
+  return [...strings(Object.fromEntries(Object.entries(lines).filter(([, v]) => typeof v === "string"))), lines.limitReachedAt("2026-10-18T18:00:00.000Z"), ...stored];
 });
 
 const SCREEN_CONSTANTS: Readonly<Record<string, string | readonly string[] | Readonly<Record<string, string | null | Readonly<Record<string, string>>>>>> = {
   FREE_LINE,
   PAID_LINE,
+  PAID_LINE_NO_AI,
   DEV_BUILD_FDA_COPY,
   PERMISSION_TITLES,
   INCOMPLETE_SCORE_NOTE,
@@ -96,8 +98,8 @@ describe("fixed app copy", () => {
     for (const text of everything) expect(text, text).not.toMatch(NEVER_PATTERN);
   });
 
-  it("no licence string on a finding's page says every fix or most (DESIGN-TIERS 3.3)", () => {
-    for (const text of [LOCKED_FIX_BODY, HIDDEN_FINDING_BODY]) expect(text, text).not.toMatch(/every fix|\bmost\b/i);
+  it("no licence string says every fix or most (DESIGN-TIERS 3.3)", () => {
+    for (const text of [FREE_LINE, PAID_LINE, PAID_LINE_NO_AI, LOCKED_FIX_BODY, HIDDEN_FINDING_BODY]) expect(text, text).not.toMatch(/every fix|\bmost\b/i);
   });
 
   it("pins the section 4 cuts", () => {
@@ -109,7 +111,10 @@ describe("fixed app copy", () => {
     expect(PRIVACY_SENTENCE_REMOTE).toBe("Your files never leave this Mac. A connected AI gets a short summary and nothing else.");
     expect(PERMISSION_CARD_COPY.full_disk_access.body).toBe("Talos Labs needs Full Disk Access to read your browser add-ons. Nothing else is read.");
     expect(GRADE_SUMMARY.fair).toBe("Your Mac is in fair shape.");
-    expect(PAID_LINE).toBe("A licence adds every fix, Check again and the menu bar watch.");
+    expect(FREE_LINE).toBe("Free: the check-up, how to fix urgent things yourself, and AI on this Mac");
+    expect(PAID_LINE).toBe("A licence lets me fix things for you. It adds Check again, the menu bar watch and answers from your own AI plan.");
+    expect(PAID_LINE_NO_AI).toBe("A licence lets me fix things for you. It adds Check again and the menu bar watch.");
+    expect(YOUR_AI.storedFree).toBe("{name} stays set up. I use it again once you have a licence.");
     expect(EXPLANATION_LEAD.unknown).toBe("This check could not run. The text below says what it looks for.");
     expect(LOCKED_FIX_TITLE).toBe("I can do this for you in the full version");
     expect(LOCKED_FIX_BODY).toBe("A licence lets me make this change for you. It also adds Check again and the menu bar watch.");

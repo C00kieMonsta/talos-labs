@@ -72,7 +72,7 @@ const PROVIDER_REASONS: readonly ExplainerFailure[] = ["needs_sign_in", "limit_r
 
 /**
  * The chrome around the model: availability first, then idle, streaming, ready or failed.
- * The unavailable states render for every user; there is no locked state, AI is free once connected.
+ * No locked state: remote AI needs a licence (2026-10-20), so an unlicensed card is Apple's.
  */
 export function aiCardState(
   availability: AiAvailability | null,

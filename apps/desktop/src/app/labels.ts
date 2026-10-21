@@ -409,6 +409,8 @@ export const YOUR_AI = {
   claudeSlow: "Claude takes a few seconds to start each answer, sometimes ten.",
   /** The summary of the disclosure holding the profile form (DESIGN-SIMPLE section 5). */
   aboutYou: "About you",
+  /** Under the row while unlicensed with a remote provider stored; {name} is its PROVIDER_NAMES entry (DESIGN-TIERS 1.6). */
+  storedFree: "{name} stays set up. I use it again once you have a licence.",
 } as const;
 
 export type PermissionStatus = "granted" | "not_granted" | "not_determined" | "unknown";
