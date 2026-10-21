@@ -11,6 +11,7 @@ import { EMPTY_BRIEF } from "../scan/machine";
 import type { BriefSlot } from "../scan/machine";
 import { INERT_WATCH, WatchControllerContext } from "../watch/watch-controller";
 import { Overview } from "./Overview";
+import { stubGate } from "../app/gate.testing";
 
 afterEach(() => {
   cleanup();
@@ -21,7 +22,7 @@ const NOW = "2026-10-17T10:00:00.000Z";
 const TODAY = "2026-10-17";
 const REPORT = evaluate(DEV_MACHINE, MACOS_CATALOG, { now: NOW, os: "macos" });
 const CHECKUP: Checkup = { summary: "The thing you fixed closes the door most attacks on a home network try first.", stepLines: [] };
-const GATE = { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false };
+const GATE = stubGate(true);
 const WEEK: DailyHistory = { version: 1, days: [calmRow("2026-10-15"), calmRow("2026-10-16"), calmRow(TODAY, { fixedByApp: 1 })] };
 
 function slot(key: string): BriefSlot {

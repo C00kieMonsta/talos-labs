@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { GUIDED_BANNED_WORDS } from "@talos/core";
 import type { Capabilities, LicenseState, QuarantinedItem } from "@talos/core";
 import type { Adapters } from "../adapters";
+import { stubGate } from "../app/gate.testing";
 import type { RemovalSummary } from "../adapters/removal";
 import { AppContext } from "../app/context";
 import { fakeAdapters, fakeContextValue, fakeFixPort, fakePlan, fakeRemovalPort } from "../app/testing";
@@ -18,7 +19,7 @@ const VALID: LicenseState = {
   payload: { v: 1, lid: "01HXYZ", product: "talos-desktop", plan: "business", seats: 5, issuedAt: "2026-01-01", updatesUntil: "2027-01-01", tag: "cafebabe" },
 };
 const caps: Capabilities = { fullDiskAccess: true, automation: "granted", bundled: true };
-const gate = (licensed: boolean) => ({ licensed, freeFixes: [], has: () => licensed, fixLocked: () => !licensed, explainLocked: () => false, watchLocked: !licensed });
+const gate = (licensed: boolean) => stubGate(licensed);
 
 const PLIST: QuarantinedItem = { path: "/Users/a/Library/LaunchAgents/com.old.helper.plist", name: "com.old.helper.plist", scope: "user_agent", movedAt: "2026-10-18T09:00:00.000Z" };
 

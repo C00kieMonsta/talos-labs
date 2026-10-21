@@ -11,13 +11,14 @@ import { DEFAULT_SETTINGS } from "../settings";
 import { EMPTY_BRIEF } from "./machine";
 import type { BriefSlot, BriefState, ScanState } from "./machine";
 import { stepLineFor, useBrief } from "./useBrief";
+import { stubGate } from "../app/gate.testing";
 
 afterEach(cleanup);
 
 const REPORT = evaluate(DEV_MACHINE, MACOS_CATALOG, { now: "2026-10-16T10:00:00.000Z", os: "macos" });
 const CHECKUP: Checkup = { summary: "Your Mac goes out with you.", stepLines: [{ ruleId: "TL-MAC-001", line: "This one matters most." }] };
 const READY: BriefSlot = { key: "k1", kind: "ready", value: CHECKUP, provider: "chatgpt", reason: null, fromFile: false };
-const GATE = { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false };
+const GATE = stubGate(true);
 
 function mount(input: { brief?: Partial<BriefState>; availability?: AiAvailability | null; aiEnabled?: boolean; scan?: ScanState; moment?: "plan" | "end" | "daily" }) {
   const brief: BriefState = { ...EMPTY_BRIEF, ...input.brief };

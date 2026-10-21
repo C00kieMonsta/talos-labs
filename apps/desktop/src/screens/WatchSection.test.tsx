@@ -12,10 +12,11 @@ import { useWatch } from "../watch/useWatch";
 import type { WatchController } from "../watch/watch-controller";
 import { INERT_WATCH, WatchControllerContext } from "../watch/watch-controller";
 import { INTERVAL_LABELS, WatchSection } from "./WatchSection";
+import { stubGate } from "../app/gate.testing";
 
 afterEach(cleanup);
 
-const gate = { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false };
+const gate = stubGate(true);
 
 function fakeWatch(overrides: Partial<WatchController> = {}): WatchController {
   return {

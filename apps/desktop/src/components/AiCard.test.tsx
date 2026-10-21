@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import type { AiAvailability, ExplainerFailure, LicenseState } from "@talos/core";
 import { AI_ACTIONS, formatTime, providerLines } from "../app/labels";
 import type { Gate } from "../app/gate";
+import { stubGate } from "../app/gate.testing";
 import { StatefulProvider, fakeAdapters, fakeConnectController, fakeContextValue, fakeFinding, fakeReport } from "../app/testing";
 import type { ExplainState } from "../scan/machine";
 import { EMPTY_BRIEF } from "../scan/machine";
@@ -27,16 +28,9 @@ const findings = [
 ];
 const report = fakeReport(findings);
 
-/** An unlicensed gate whose only free fix is TL-MAC-001; explanations are never locked. */
+/** An unlicensed gate over the report above; explanations are never locked. */
 function freeGate(): Gate {
-  return {
-    licensed: false,
-    freeFixes: ["TL-MAC-001"],
-    has: () => false,
-    fixLocked: (f) => f.ruleId !== "TL-MAC-001",
-    explainLocked: () => false,
-    watchLocked: true,
-  };
+  return stubGate(false, report);
 }
 
 function handlers() {

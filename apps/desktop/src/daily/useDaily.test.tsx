@@ -10,6 +10,7 @@ import { WatchControllerContext, INERT_WATCH } from "../watch/watch-controller";
 import { bindDailyPort, recordDailyLanding } from "./record";
 import { useDaily } from "./useDaily";
 import type { Daily } from "./useDaily";
+import { stubGate } from "../app/gate.testing";
 
 afterEach(() => {
   cleanup();
@@ -26,7 +27,7 @@ function Probe({ onDaily }: { onDaily(daily: Daily): void }) {
   return null;
 }
 
-const GATE = { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false };
+const GATE = stubGate(true);
 
 function renderHook(daily: ReturnType<typeof fakeDailyPort>, reportId = "r-1") {
   window.__talosDemoToday = TODAY;

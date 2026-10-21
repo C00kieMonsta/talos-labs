@@ -6,6 +6,7 @@ import { AppContext } from "../app/context";
 import { fakeAdapters, fakeContextValue } from "../app/testing";
 import { Settings } from "./Settings";
 import { NOTICES, NOTICES_PATH, ThirdPartyNotices, fetchNotices } from "./ThirdPartyNotices";
+import { stubGate } from "../app/gate.testing";
 
 afterEach(() => {
   cleanup();
@@ -13,7 +14,7 @@ afterEach(() => {
 });
 
 const caps: Capabilities = { fullDiskAccess: true, automation: "granted", bundled: true };
-const gate = { licensed: false, freeFixes: [], has: () => false, fixLocked: () => true, explainLocked: () => false, watchLocked: true };
+const gate = stubGate(false);
 
 function mountSettings() {
   const value = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate, scanState: { kind: "idle", report: null, last: null } });

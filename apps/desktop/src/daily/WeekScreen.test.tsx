@@ -14,6 +14,7 @@ import { INERT_WATCH, WatchControllerContext } from "../watch/watch-controller";
 import { WeekRoute, WeekScreen } from "./WeekScreen";
 import { EMPTY_BRIEF } from "../scan/machine";
 import type { BriefSlot } from "../scan/machine";
+import { stubGate } from "../app/gate.testing";
 
 afterEach(() => {
   cleanup();
@@ -23,7 +24,7 @@ afterEach(() => {
 const NOW = "2026-10-17T10:00:00.000Z";
 const TODAY = "2026-10-17";
 const REPORT = evaluate(DEV_MACHINE, MACOS_CATALOG, { now: NOW, os: "macos" });
-const GATE = { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false };
+const GATE = stubGate(true);
 const LOOK_ITEM = { signalId: "sig.listener_new_ports" as const, kind: "listener" as const, severity: "high" as const, points: 6, change: "changed" as const, changedAt: NOW, gated: false, snoozedUntil: null, hasStartupEntry: false, isListener: true, actionIds: [], modelSentence: null, modelProvider: null };
 
 function week(): DailyHistory {

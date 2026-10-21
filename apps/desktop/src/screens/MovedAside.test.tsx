@@ -5,10 +5,11 @@ import { GUIDED_BANNED_WORDS } from "@talos/core";
 import type { FixPort, QuarantinedItem } from "@talos/core";
 import { StatefulProvider, fakeAdapters, fakeContextValue, fakeFixPort, fakePlan } from "../app/testing";
 import { MOVED_ASIDE, MovedAside, SCOPE_LABELS, newestPerPath } from "./MovedAside";
+import { stubGate } from "../app/gate.testing";
 
 afterEach(cleanup);
 
-const gate = { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false };
+const gate = stubGate(true);
 
 const DAEMON: QuarantinedItem = { path: "/Library/LaunchDaemons/com.gone.daemon.plist", name: "com.gone.daemon.plist", scope: "system_daemon", movedAt: "2026-10-19T09:00:00.000Z" };
 const AGENT: QuarantinedItem = { path: "/Users/a/Library/LaunchAgents/com.old.helper.plist", name: "com.old.helper.plist", scope: "user_agent", movedAt: "2026-10-18T09:00:00.000Z" };

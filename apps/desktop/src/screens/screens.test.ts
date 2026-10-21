@@ -11,7 +11,7 @@ import { formatDate } from "../app/labels";
 import { DEFAULT_SETTINGS, MAX_MODEL_ID_LENGTH } from "../settings";
 import { AppContext } from "../app/context";
 import { buildGate } from "../app/gate";
-import type { Gate } from "../app/gate";
+import { stubGate } from "../app/gate.testing";
 import { StatefulProvider, fakeAdapters, fakeConnectController, fakeContextValue, fakeFinding, fakePlan, fakeReport } from "../app/testing";
 import type { ExplainerProvider } from "../settings";
 import type { ExplainState, FixingState, LastRecheck, ReadyState, SingleFixingState, WatchingState } from "../scan/machine";
@@ -68,10 +68,6 @@ const VALID: LicenseState = {
   status: "valid",
   payload: { v: 1, lid: "L", product: "talos-desktop", plan: "personal", seats: 1, issuedAt: "2026-01-01", updatesUntil: "2027-01-01", tag: "abcd1234" },
 };
-
-function stubGate(licensed: boolean): Gate {
-  return { licensed, freeFixes: [], has: () => licensed, fixLocked: () => !licensed, explainLocked: () => false, watchLocked: !licensed };
-}
 
 function rule(id: Rule["id"], title: string, failTitle: string): Rule {
   return {
@@ -1601,7 +1597,7 @@ describe("Settings and the checks the person chose to leave", () => {
 
   it("the Developer guided block prints the accepted date for an id in plan.accepted", () => {
     localStorage.setItem("talos.guided", JSON.stringify(leftAlone("TL-MAC-001")));
-    const plan = { reportId: "r", freeFixes: [], steps: [{ id: "show:TL-MAC-010", kind: "show", ruleId: "TL-MAC-010", pane: "software_update", watch: ["updates"], watchEvery: 3000, restart: false, question: null }], leftAlone: [], worthALook: [], technical: [], later: [], locked: [], accepted: ["TL-MAC-001"], unreadable: 0 } as const;
+    const plan = { reportId: "r", freeFixes: [], manual: [], hidden: [], steps: [{ id: "show:TL-MAC-010", kind: "show", ruleId: "TL-MAC-010", pane: "software_update", watch: ["updates"], watchEvery: 3000, restart: false, question: null }], leftAlone: [], worthALook: [], technical: [], later: [], locked: [], accepted: ["TL-MAC-001"], unreadable: 0 } as const;
     const controller: GuidedController = {
       phase: { kind: "chat", plan, diff: null, active: null, walking: false, reminders: [] },
       start: vi.fn(),

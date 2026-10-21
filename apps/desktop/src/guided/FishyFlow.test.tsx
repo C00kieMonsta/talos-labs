@@ -15,13 +15,14 @@ import { FISHY, FIX, SHOW, STATUS, WATCH, failureCopy } from "./copy";
 import { EXPERT_ROWS, expertRows } from "./fishy/ExpertsScreen";
 import type { FishyController, FishyStage } from "./fishy/controller";
 import { FishyContext, INERT_FISHY } from "./fishy/controller";
+import { stubGate } from "../app/gate.testing";
 
 const require = createRequire(import.meta.url);
 const axe = require("axe-core") as { run(ctx: Element, opts: object): Promise<{ violations: { id: string }[] }> };
 
 afterEach(cleanup);
 
-const gate = { licensed: false, freeFixes: [], has: () => false, fixLocked: () => true, explainLocked: () => false, watchLocked: true };
+const gate = stubGate(false);
 const CHANGED_AT = "2026-10-17T13:32:00.000Z";
 
 const ITEM: WatchItem = {

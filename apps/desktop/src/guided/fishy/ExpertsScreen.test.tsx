@@ -15,10 +15,11 @@ import { EXPERT_ROWS, ExpertsScreen, LEAD_EXPERT_ROWS, LEAD_ROWS, expertRows } f
 import { NoticedScreen } from "./NoticedScreen";
 import type { FishyController } from "./controller";
 import { FishyContext, INERT_FISHY } from "./controller";
+import { stubGate } from "../../app/gate.testing";
 
 afterEach(cleanup);
 
-const gate = { licensed: true, freeFixes: [], has: () => true, fixLocked: () => false, explainLocked: () => false, watchLocked: false };
+const gate = stubGate(true);
 const CHANGED_AT = "2026-10-17T13:32:00.000Z";
 const BASE_ROWS = ["passwords", "devices", "twoFactor", "restore", "reinstall", "report", "update"] as const;
 
