@@ -32,12 +32,16 @@ pub const AGENT_NAME_HINT: &str = "Talos Labs";
 pub const CALLBACK_PATH: &str = "/auth/callback";
 pub const STATE_FILE: &str = "chatgpt.json";
 
+/// The one Keychain item for the sign-in: the issued client id and, while signed in, the tokens, as JSON.
+/// One item means one Keychain read, so a dev build re-signed by a rebuild asks for the password once, not five times.
+pub const SECRET_SIGN_IN: &str = "chatgpt_sign_in";
+
+/// The five items earlier builds wrote; read once to migrate, then deleted.
 pub const SECRET_ACCESS: &str = "chatgpt_access_token";
 pub const SECRET_REFRESH: &str = "chatgpt_refresh_token";
 pub const SECRET_CLIENT_ID: &str = "chatgpt_client_id";
 pub const SECRET_SCOPE: &str = "chatgpt_scope";
 pub const SECRET_EXPIRES_AT: &str = "chatgpt_token_expires_at";
-/// Written in this order; `expires_at` last so a partial write reads as not connected.
 pub const SECRET_NAMES: [&str; 5] = [
     SECRET_ACCESS,
     SECRET_REFRESH,
@@ -45,10 +49,12 @@ pub const SECRET_NAMES: [&str; 5] = [
     SECRET_SCOPE,
     SECRET_EXPIRES_AT,
 ];
-/// The items a sign-out removes. The issued client id stays: it names this app on this Mac, not the person, and a new sign-in reuses it instead of registering again.
-pub const SECRET_TOKEN_NAMES: [&str; 4] = [
+/// Every name Remove Talos deletes: the one item and the five it replaced, in case a migration never ran.
+pub const KEYCHAIN_NAMES: [&str; 6] = [
+    SECRET_SIGN_IN,
     SECRET_ACCESS,
     SECRET_REFRESH,
+    SECRET_CLIENT_ID,
     SECRET_SCOPE,
     SECRET_EXPIRES_AT,
 ];
@@ -121,54 +127,127 @@ impl std::fmt::Debug for Tokens {
     }
 }
 
-/// None when any of the five is missing; the rest are then deleted.
-pub fn load_tokens(store: &dyn Store) -> Result<Option<Tokens>, String> {
-    let mut values: Vec<Option<String>> = Vec::with_capacity(SECRET_NAMES.len());
+/// The sign-in item's JSON. The issued client id stays after a sign-out: it names this app on this Mac,
+/// not the person, and a new sign-in reuses it instead of registering again.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredSignIn {
+    client_id: String,
+    tokens: Option<StoredTokens>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredTokens {
+    access: String,
+    refresh: String,
+    scope: String,
+    expires_at: String,
+}
+
+impl Drop for StoredTokens {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.access.zeroize();
+        self.refresh.zeroize();
+    }
+}
+
+fn write_sign_in(store: &dyn Store, sign_in: &StoredSignIn) -> Result<(), String> {
+    let json = Zeroizing::new(serde_json::to_string(sign_in).map_err(|e| e.to_string())?);
+    store.set(SECRET_SIGN_IN, &json)
+}
+
+/// The stored sign-in. The five items of earlier builds are read once, written as the one item, then deleted;
+/// the one item wins when both exist, so a stop between the write and the deletes does no harm.
+fn read_sign_in(store: &dyn Store) -> Result<Option<StoredSignIn>, String> {
+    if let Some(json) = store.get(SECRET_SIGN_IN)? {
+        let json = Zeroizing::new(json);
+        return Ok(serde_json::from_str::<StoredSignIn>(&json).ok());
+    }
+    let mut values: Vec<Option<Zeroizing<String>>> = Vec::with_capacity(SECRET_NAMES.len());
     for name in SECRET_NAMES {
-        values.push(store.get(name)?);
+        values.push(store.get(name)?.map(Zeroizing::new));
     }
-    let mut values = values.into_iter();
-    let fields = (
-        values.next().flatten(),
-        values.next().flatten(),
-        values.next().flatten(),
-        values.next().flatten(),
-        values.next().flatten(),
-    );
-    match fields {
-        (Some(access), Some(refresh), Some(client_id), Some(scope), Some(expires_at)) => {
-            Ok(Some(Tokens {
-                access: Zeroizing::new(access),
-                refresh: Zeroizing::new(refresh),
-                client_id,
-                scope,
-                expires_at,
-            }))
-        }
-        _ => {
-            clear_tokens(store)?;
-            Ok(None)
-        }
+    if values.iter().all(Option::is_none) {
+        return Ok(None);
     }
+    let take = |i: usize| {
+        values
+            .get(i)
+            .and_then(Option::as_ref)
+            .map(|v| v.to_string())
+    };
+    let tokens = match (take(0), take(1), take(3), take(4)) {
+        (Some(access), Some(refresh), Some(scope), Some(expires_at)) => Some(StoredTokens {
+            access,
+            refresh,
+            scope,
+            expires_at,
+        }),
+        _ => None,
+    };
+    let sign_in = StoredSignIn {
+        client_id: take(2).unwrap_or_default(),
+        tokens,
+    };
+    write_sign_in(store, &sign_in)?;
+    for name in SECRET_NAMES {
+        let _ = store.delete(name);
+    }
+    Ok(Some(sign_in))
+}
+
+/// The issued client id, when one is stored.
+pub fn load_client_id(store: &dyn Store) -> Result<Option<String>, String> {
+    Ok(read_sign_in(store)?
+        .map(|s| s.client_id.clone())
+        .filter(|id| !id.is_empty()))
+}
+
+/// None when signed out; the client id may still be stored.
+pub fn load_tokens(store: &dyn Store) -> Result<Option<Tokens>, String> {
+    let Some(mut sign_in) = read_sign_in(store)? else {
+        return Ok(None);
+    };
+    let client_id = std::mem::take(&mut sign_in.client_id);
+    Ok(sign_in.tokens.as_mut().map(|t| Tokens {
+        access: Zeroizing::new(std::mem::take(&mut t.access)),
+        refresh: Zeroizing::new(std::mem::take(&mut t.refresh)),
+        client_id,
+        scope: std::mem::take(&mut t.scope),
+        expires_at: std::mem::take(&mut t.expires_at),
+    }))
 }
 
 pub fn save_tokens(store: &dyn Store, tokens: &Tokens) -> Result<(), String> {
-    store.set(SECRET_ACCESS, &tokens.access)?;
-    store.set(SECRET_REFRESH, &tokens.refresh)?;
-    store.set(SECRET_CLIENT_ID, &tokens.client_id)?;
-    store.set(SECRET_SCOPE, &tokens.scope)?;
-    store.set(SECRET_EXPIRES_AT, &tokens.expires_at)
+    let stored = StoredTokens {
+        access: tokens.access.to_string(),
+        refresh: tokens.refresh.to_string(),
+        scope: tokens.scope.clone(),
+        expires_at: tokens.expires_at.clone(),
+    };
+    write_sign_in(
+        store,
+        &StoredSignIn {
+            client_id: tokens.client_id.clone(),
+            tokens: Some(stored),
+        },
+    )
 }
 
-/// Deletes the four token items and keeps the client id.
+/// Removes the tokens and keeps the client id.
 pub fn clear_tokens(store: &dyn Store) -> Result<(), String> {
-    let mut first_err = None;
-    for name in SECRET_TOKEN_NAMES {
-        if let Err(err) = store.delete(name) {
-            first_err.get_or_insert(err);
-        }
+    match load_client_id(store)? {
+        Some(client_id) => write_sign_in(
+            store,
+            &StoredSignIn {
+                client_id,
+                tokens: None,
+            },
+        ),
+        None => store.delete(SECRET_SIGN_IN),
     }
-    first_err.map_or(Ok(()), Err)
 }
 
 /// `<app_data>/chatgpt.json`: the stable host id, the chosen model slug, whether the last
@@ -905,15 +984,14 @@ impl ChatGpt {
     pub fn info(&self, store: &dyn Store) -> ChatGptInfo {
         ChatGptInfo {
             offered: offered(),
-            client_id: store
-                .get(SECRET_CLIENT_ID)
+            client_id: load_client_id(store)
                 .ok()
                 .flatten()
                 .filter(|id| valid_issued_client_id(id)),
         }
     }
 
-    /// The webview's per-call token. Never cached on the Rust side beyond the Keychain.
+    /// The webview's per-call token. The Keychain item is read once per process (secret.rs keeps it in memory).
     pub fn token(
         &self,
         store: &dyn Store,
@@ -996,8 +1074,7 @@ impl ChatGpt {
         let Ok(host) = ensure_host_state(dir) else {
             return unavailable;
         };
-        let stored_client_id = store
-            .get(SECRET_CLIENT_ID)
+        let stored_client_id = load_client_id(store)
             .ok()
             .flatten()
             .filter(|id| valid_issued_client_id(id));
@@ -1501,26 +1578,89 @@ mod tests {
         assert_eq!(handle.join().unwrap(), ListenOutcome::ProviderUnavailable);
     }
 
+    /// The five items earlier builds wrote, as they wrote them.
+    fn seed_legacy(store: &MemoryStore, expires_at: &str) {
+        for (name, value) in [
+            (SECRET_ACCESS, "acc1"),
+            (SECRET_REFRESH, "ref1"),
+            (SECRET_CLIENT_ID, "oaiapp_abc"),
+            (SECRET_SCOPE, SCOPES),
+            (SECRET_EXPIRES_AT, expires_at),
+        ] {
+            store.set(name, value).unwrap();
+        }
+        store.writes.borrow_mut().clear();
+    }
+
     #[test]
-    fn tokens_are_written_in_order_and_a_partial_set_reads_as_nothing() {
+    fn the_sign_in_is_one_item_and_a_sign_out_keeps_the_client_id() {
         let store = MemoryStore::default();
         assert!(load_tokens(&store).unwrap().is_none());
+        assert!(load_client_id(&store).unwrap().is_none());
         seed(&store, "2026-10-16T12:00:00Z");
         let store2 = MemoryStore::default();
-        seed(&store2, "2026-10-16T12:00:00Z");
-        store2.writes.borrow_mut().clear();
         save_tokens(&store2, &load_tokens(&store).unwrap().unwrap()).unwrap();
         assert_eq!(
             store2.writes.borrow().as_slice(),
-            SECRET_NAMES.map(str::to_owned)
+            [SECRET_SIGN_IN.to_owned()]
         );
-        store.delete(SECRET_EXPIRES_AT).unwrap();
+        let tokens = load_tokens(&store2).unwrap().unwrap();
+        assert_eq!(
+            (
+                tokens.access.as_str(),
+                tokens.refresh.as_str(),
+                tokens.client_id.as_str()
+            ),
+            ("acc1", "ref1", "oaiapp_abc")
+        );
+        clear_tokens(&store).unwrap();
         assert!(load_tokens(&store).unwrap().is_none());
-        assert_eq!(store.map.borrow().len(), 1, "the tokens are deleted");
-        assert!(
-            store.map.borrow().contains_key(SECRET_CLIENT_ID),
+        assert_eq!(
+            load_client_id(&store).unwrap().as_deref(),
+            Some("oaiapp_abc"),
             "the client id stays"
         );
+        assert_eq!(store.map.borrow().len(), 1, "one item");
+    }
+
+    #[test]
+    fn the_five_old_items_migrate_once_and_the_one_item_wins_when_both_exist() {
+        let store = MemoryStore::default();
+        seed_legacy(&store, "2026-10-16T12:00:00Z");
+        let tokens = load_tokens(&store).unwrap().unwrap();
+        assert_eq!(
+            (
+                tokens.access.as_str(),
+                tokens.client_id.as_str(),
+                tokens.expires_at.as_str()
+            ),
+            ("acc1", "oaiapp_abc", "2026-10-16T12:00:00Z")
+        );
+        assert_eq!(
+            store.writes.borrow().as_slice(),
+            [SECRET_SIGN_IN.to_owned()]
+        );
+        assert_eq!(
+            store.map.borrow().keys().cloned().collect::<Vec<_>>(),
+            [SECRET_SIGN_IN.to_owned()],
+            "the five are deleted"
+        );
+        // A stop between the write and the deletes left both: the one item is read, the old ones never again.
+        seed_legacy(&store, "2026-10-16T09:00:00Z");
+        assert_eq!(
+            load_tokens(&store).unwrap().unwrap().expires_at,
+            "2026-10-16T12:00:00Z"
+        );
+        // A partial old set migrates as signed out with its client id.
+        let partial = MemoryStore::default();
+        seed_legacy(&partial, "2026-10-16T12:00:00Z");
+        partial.delete(SECRET_EXPIRES_AT).unwrap();
+        assert!(load_tokens(&partial).unwrap().is_none());
+        assert_eq!(
+            load_client_id(&partial).unwrap().as_deref(),
+            Some("oaiapp_abc")
+        );
+        assert_eq!(partial.map.borrow().len(), 1);
     }
 
     #[test]
@@ -1553,10 +1693,13 @@ mod tests {
         assert!(form.contains(&("grant_type".into(), "refresh_token".into())));
         assert!(form.contains(&("client_id".into(), "oaiapp_abc".into())));
         assert!(form.contains(&("refresh_token".into(), "ref1".into())));
-        assert_eq!(store.get(SECRET_REFRESH).unwrap().as_deref(), Some("ref2"));
+        assert_eq!(
+            load_tokens(&store).unwrap().unwrap().refresh.as_str(),
+            "ref2"
+        );
         assert_eq!(
             store.writes.borrow().last().map(String::as_str),
-            Some(SECRET_EXPIRES_AT)
+            Some(SECRET_SIGN_IN)
         );
 
         // No rotated refresh token: keep the old one.
@@ -1588,7 +1731,10 @@ mod tests {
                 1,
                 "{body}: only the client id stays"
             );
-            assert!(store.map.borrow().contains_key(SECRET_CLIENT_ID));
+            assert_eq!(
+                load_client_id(&store).unwrap().as_deref(),
+                Some("oaiapp_abc")
+            );
         }
         let store = MemoryStore::default();
         seed(&store, "2026-10-16T11:00:00Z");
@@ -1613,7 +1759,10 @@ mod tests {
                 TokenError::ProviderUnavailable,
                 "{status}"
             );
-            assert_eq!(store.map.borrow().len(), 5);
+            assert!(
+                load_tokens(&store).unwrap().is_some(),
+                "{status}: the tokens are kept"
+            );
         }
         // Nothing stored.
         let store = MemoryStore::default();
@@ -1716,7 +1865,10 @@ mod tests {
             "one refresh POST for two callers"
         );
         assert_eq!(store.deletes.load(Ordering::SeqCst), 0, "no clear_tokens");
-        assert_eq!(store.get(SECRET_REFRESH).unwrap().as_deref(), Some("ref2"));
+        assert_eq!(
+            load_tokens(&store).unwrap().unwrap().refresh.as_str(),
+            "ref2"
+        );
     }
 
     #[test]
@@ -1829,7 +1981,7 @@ mod tests {
         assert_eq!(read_host_state(&dir).model, "gpt-5");
         assert_eq!(
             store.writes.borrow().as_slice(),
-            SECRET_NAMES.map(str::to_owned)
+            [SECRET_SIGN_IN.to_owned()]
         );
         if offered() {
             assert_eq!(
@@ -1855,9 +2007,8 @@ mod tests {
         );
         let poll = chatgpt.finish_connect(&store, &http, &dir, host.clone(), tokens());
         assert_eq!(poll, ConnectPoll::failed(ConnectOutcome::PlanNotEligible));
-        assert_eq!(
-            store.map.borrow().len(),
-            5,
+        assert!(
+            load_tokens(&store).unwrap().is_some(),
             "tokens kept so Settings can show the state"
         );
         assert!(
@@ -1877,7 +2028,10 @@ mod tests {
         }
         chatgpt.disconnect(&store, &dir).unwrap();
         assert_eq!(store.map.borrow().len(), 1, "only the client id stays");
-        assert!(store.map.borrow().contains_key(SECRET_CLIENT_ID));
+        assert_eq!(
+            load_client_id(&store).unwrap().as_deref(),
+            Some("oaiapp_abc")
+        );
         assert!(!read_host_state(&dir).plan_not_eligible);
         assert_eq!(
             read_host_state(&dir).host_id,
@@ -1936,7 +2090,10 @@ mod tests {
             1,
             "the stale tokens are cleared, the client id stays"
         );
-        assert!(store.map.borrow().contains_key(SECRET_CLIENT_ID));
+        assert_eq!(
+            load_client_id(&store).unwrap().as_deref(),
+            Some("oaiapp_abc")
+        );
         assert_eq!(
             chatgpt.status(&store, &dir, false).state,
             ProviderState::NeedsSignIn,

@@ -1,4 +1,12 @@
 //! Keychain wrapper over the `keyring` crate. Service "si.taloslabs.desktop", account = secret name.
+//! Each item is read from the Keychain at most once per process and then kept in memory, cleared by a set or a
+//! delete: a dev rebuild re-signs the binary, and macOS asks for the login password on every read of an item
+//! whose access list names another build.
+
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+use zeroize::Zeroizing;
 
 pub const SERVICE: &str = "si.taloslabs.desktop";
 
@@ -44,12 +52,48 @@ fn entry(name: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new(SERVICE, name).map_err(|e| e.to_string())
 }
 
-pub fn get(name: &str) -> Result<Option<String>, String> {
-    match entry(name)?.get_password() {
-        Ok(value) => Ok(Some(value)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(err) => Err(err.to_string()),
+type Cache = HashMap<String, Option<Zeroizing<String>>>;
+
+fn cache() -> &'static Mutex<Cache> {
+    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn cached(name: &str) -> Option<Option<String>> {
+    let cache = cache().lock().ok()?;
+    cache
+        .get(name)
+        .map(|value| value.as_ref().map(|v| v.to_string()))
+}
+
+fn remember(name: &str, value: Option<&str>) {
+    if let Ok(mut cache) = cache().lock() {
+        cache.insert(name.to_owned(), value.map(|v| Zeroizing::new(v.to_owned())));
     }
+}
+
+/// Drops every value kept in memory; the next read goes to the Keychain again.
+pub fn forget_all() {
+    if let Ok(mut cache) = cache().lock() {
+        cache.clear();
+    }
+}
+
+/// A refused read (the person said no to the password prompt) is not kept, so the next read asks again.
+pub fn get(name: &str) -> Result<Option<String>, String> {
+    if !valid_name(name) {
+        return Err("invalid secret name".to_owned());
+    }
+    if let Some(hit) = cached(name) {
+        return Ok(hit);
+    }
+    let value = match entry(name)?.get_password() {
+        Ok(value) => Some(value),
+        Err(keyring::Error::NoEntry) => None,
+        Err(err) => return Err(err.to_string()),
+    };
+    remember(name, value.as_deref());
+    Ok(value)
 }
 
 /// Refuses once the removal ran, so no item comes back before Quit.
@@ -57,12 +101,19 @@ pub fn set(name: &str, value: &str) -> Result<(), String> {
     if crate::removal::removed() {
         return Err("removed".to_owned());
     }
-    entry(name)?.set_password(value).map_err(|e| e.to_string())
+    entry(name)?
+        .set_password(value)
+        .map_err(|e| e.to_string())?;
+    remember(name, Some(value));
+    Ok(())
 }
 
 pub fn delete(name: &str) -> Result<(), String> {
     match entry(name)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Ok(()) | Err(keyring::Error::NoEntry) => {
+            remember(name, None);
+            Ok(())
+        }
         Err(err) => Err(err.to_string()),
     }
 }
@@ -70,6 +121,16 @@ pub fn delete(name: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cache_keeps_a_value_and_a_missing_item_until_forgotten() {
+        remember("test_cache_item", Some("v1"));
+        assert_eq!(cached("test_cache_item"), Some(Some("v1".to_owned())));
+        remember("test_cache_item", None);
+        assert_eq!(cached("test_cache_item"), Some(None));
+        forget_all();
+        assert_eq!(cached("test_cache_item"), None);
+    }
 
     #[test]
     fn names_are_restricted() {

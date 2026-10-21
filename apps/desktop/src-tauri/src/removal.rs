@@ -99,10 +99,10 @@ impl Bases {
     }
 }
 
-/// Every Keychain item Talos writes under `secret::SERVICE`: the API key and the five ChatGPT items.
+/// Every Keychain item Talos writes under `secret::SERVICE`: the API key, the ChatGPT sign-in and the five items it replaced.
 pub fn keychain_names() -> Vec<&'static str> {
     let mut names: Vec<&'static str> = secret::WEBVIEW_SECRET_NAMES.to_vec();
-    names.extend(chatgpt_oauth::SECRET_NAMES);
+    names.extend(chatgpt_oauth::KEYCHAIN_NAMES);
     names
 }
 
@@ -504,11 +504,12 @@ mod tests {
     }
 
     #[test]
-    fn the_keychain_list_is_the_api_key_and_the_five_chatgpt_items() {
+    fn the_keychain_list_is_the_api_key_the_chatgpt_sign_in_and_the_five_old_items() {
         assert_eq!(
             keychain_names(),
             [
                 "anthropic_api_key",
+                "chatgpt_sign_in",
                 "chatgpt_access_token",
                 "chatgpt_refresh_token",
                 "chatgpt_client_id",
