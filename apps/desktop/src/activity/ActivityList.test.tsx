@@ -16,11 +16,11 @@ function event(overrides: Partial<ActivityEvent> & Pick<ActivityEvent, "id" | "k
 
 const ROWS: ActivityEvent[] = [
   event({ id: "1", kind: "preparing", status: "done" }),
-  event({ id: "2", kind: "fixing", status: "running", ruleId: null, count: 3, outcome: "waiting_for_password" }),
+  event({ id: "2", kind: "fixing", status: "running", ruleId: null, count: 3 }),
 ];
 
 describe("ActivityList", () => {
-  it("draws the row shape with icon slot, label and state word, and the key for the password row", async () => {
+  it("draws the row shape with icon slot, label and state word", async () => {
     const { container } = render(createElement(ActivityList, { rows: ROWS, listClass: "guided-activity" }));
     const list = container.querySelector("ul.guided-activity[role='list']");
     expect(list).not.toBeNull();
@@ -29,9 +29,8 @@ describe("ActivityList", () => {
     expect(rows.map((r) => r.getAttribute("data-activity"))).toEqual(["preparing", "fixing"]);
     expect(rows[0]?.querySelector(".activity-icon .guided-tick")).not.toBeNull();
     expect(rows[0]?.textContent).toBe("Getting readydone");
-    expect(rows[1]?.querySelector(".activity-icon .activity-key")).not.toBeNull();
-    expect(rows[1]?.querySelector(".spin")).toBeNull();
-    expect(rows[1]?.querySelector(".activity-word")?.textContent).toBe("your password");
+    expect(rows[1]?.querySelector(".activity-icon .spin")).not.toBeNull();
+    expect(rows[1]?.querySelector(".activity-word")?.textContent).toBe("working");
     expect(rows[1]?.querySelector(".activity-label")?.textContent).toBe("Fixing 3 things");
     expect(container.querySelector("[aria-live]")).toBeNull();
     expect(container.querySelector("[role='status']")).toBeNull();

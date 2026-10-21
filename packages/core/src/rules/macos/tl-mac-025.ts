@@ -38,7 +38,6 @@ export const TL_MAC_025: Rule = {
       kind: "in_app",
       choice: "login_item",
       passphrase: false,
-      needsPassword: false,
       recheck: ["loginItems"],
       confirmTitle: "Stop this app opening at login?",
       confirmVerb: "Remove it",

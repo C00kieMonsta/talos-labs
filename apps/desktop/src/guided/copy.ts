@@ -140,7 +140,7 @@ export const CHECKUP = {
   bar: { title: "{n} things to fix · {grade}", titleOne: "1 thing to fix · {grade}", titleNone: "Nothing to fix · {grade}", titleAside: "{n} wait on you · {grade}", titleAsideOne: "1 waits on you · {grade}", ticked: "{n} ticked", urgent: "{n} urgent", show: "Show the list" },
 } as const;
 
-/** The recipe card in the chat (DESIGN-ITERATION-5 section 8): the batch card with a tick per row; BATCH's button, link and password line are reused. */
+/** The recipe card in the chat (DESIGN-ITERATION-5 section 8): the batch card with a tick per row; BATCH's button and link are reused. */
 export const RECIPE = {
   title: "I can fix these now.",
   /** Over the rows that follow one card at a time because they need a choice or a passphrase. */
@@ -151,17 +151,12 @@ export const RECIPE = {
 
 export const STATUS = {
   preparing: "Getting ready",
-  password: "Your Mac is asking for your password. Then I'll get to work.",
   working: "Working",
   checking: "Checking it worked",
-  /** The batch's status line while the password box is up; the password sentence is the headline then. */
-  waiting: "Waiting for macOS",
 } as const;
 
 export const FIX = {
   canFix: "I can fix that for you.",
-  password: "Your Mac will ask for your password.",
-  noPassword: "No password is needed.",
   later: "Do this later",
   passphrase: "Add a password",
   showWhere: "Show me where",
@@ -355,11 +350,7 @@ export const FISHY = {
   },
   disconnect: {
     title: "First, cut it off from the internet",
-    body: "I'll turn Wi-Fi off. Nothing else changes, and you can turn it back on from here. This may not stop everything, but experts say do it first and do not wait.",
-    bodyWired: "Unplug the network cable. Then I'll block all incoming connections. Some things you use may stop working until you allow them again.",
     source: "CISA's ransomware checklist, step 1. NIST SP 800-61 (2012 edition), section 3.3.1.",
-    primary: "Turn Wi-Fi off",
-    primaryWired: "Block incoming connections",
     link: "Not now",
     keepOn: "Do not switch the Mac off. Experts keep it running so the trace is not lost.",
     keepOnSource: "CISA's ransomware checklist, step 2.",
@@ -370,7 +361,6 @@ export const FISHY = {
     bodyNoEntry: "Quit the program named in Details. I can't stop it for you, because it has no start-up entry I can switch off.",
     source: "CISA's ransomware checklist, step 11. NIST SP 800-61 (2012 edition), section 3.3.2.",
     primary: "Stop it",
-    primaryNoEntry: "Block incoming connections",
     link: "Not now",
   },
   eradicate: {
@@ -439,8 +429,6 @@ export const FISHY = {
     title: "When you're done, turn Wi-Fi back on",
     body: "I'll keep watching more closely for a day.",
     source: "NIST SP 800-61 (2025), RC.RP-04. SANS says the same.",
-    primary: "Turn Wi-Fi on",
-    primaryWired: "Allow incoming again",
     link: "Not now",
   },
   evidence: "I have not deleted anything. The file is still there for an expert to look at.",
@@ -549,11 +537,11 @@ export function failureCopy(error: FixError | "still_failing" | "unreadable", ba
   const instead = hasPane ? "I'll show you where to do it instead." : "I've left it alone.";
   switch (error) {
     case "cancelled":
-      return { title: "You closed the password box.", body: nothing, primary: "try_again", later: true };
-    case "wrong_password":
-      return { title: "That password did not work.", body: nothing, primary: "try_again", later: true };
+      return { title: "The fix was stopped.", body: "Nothing more was run.", primary: "try_again", later: true };
     case "timeout":
       return { title: "Your Mac did not answer.", body: batch ? nothing : "Nothing more was run.", primary: "try_again", later: true };
+    // Old journal lines only; no V1 fix asks for a password.
+    case "wrong_password":
     case "command_failed":
       if (batch) return { title: "That did not work.", body: nothing, primary: "try_again", later: true };
       return { title: "That did not work.", body: instead, primary: hasPane ? "show_where" : "next", later: hasPane };
@@ -618,7 +606,6 @@ export const ACTIVITY = {
   },
   /** The state words on a row, always lower-case. */
   words: {
-    password: "your password",
     running: "{i} of {n}",
     working: "working",
     watching: "watching",
@@ -771,7 +758,6 @@ export const CHAT = {
   lockHeadline: "{n} more things I could fix.",
   lockHeadlineOne: "1 more thing I could fix.",
   /** The shared folder a fix card names (fragment). */
-  folder: "The folder: {name}",
   /** The chips, at most 25 characters each. */
   chips: {
     /** DESIGN-ITERATION-5 section 2: one chip in place of "Do them all" and "Fix what you can"; it draws the recipe card and walks on. */

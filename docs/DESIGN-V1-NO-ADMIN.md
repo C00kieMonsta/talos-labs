@@ -27,3 +27,51 @@ The admin fixes do not work. `AuthorizationExecuteWithPrivileges` starts the too
 
 - Each pane route lands on the right pane on macOS 27 (the deep links are the existing `SettingsPane` targets).
 - The watch's recheck after the person changes the setting in the pane (the existing pane watcher).
+
+## As built (2026-10-21)
+
+Checked against the working tree on 2026-10-21, after steps 1 to 3.
+
+### Commits
+
+- 2ff5e43 docs: DESIGN-V1-NO-ADMIN, V1 runs no administrator command (this document).
+- 65bf97a feat: V1 runs no administrator command, step 1 of DESIGN-V1-NO-ADMIN (lane A: the rules, the catalogue, the watch actions, the removals).
+- bb1393c feat: introduce batch machine for handling multiple rule failures (lane B's step 2: the panel and the chat, the smaller batch, the new pane rows, the `BATCH_MACHINE` fixture).
+- The rest of step 2, step 3 and this docs pass (step 4) were in the working tree, not committed, when this section was written.
+- fb5f89c (the ChatGPT Keychain item) landed between them and is not part of this work.
+
+### The in-app set
+
+- `FIX_CATALOG` (`apps/desktop/src-tauri/src/fix/catalog.rs`) holds five rows, all at user level: TL-MAC-013, 025, 029, 030 and 032. The core rules carry `fix.apply.kind: "in_app"` for the same five. `Privilege` has one value, `User`.
+- `batchable` is 013, 030 and 032.
+- `FixBin` holds five binaries: `defaults`, `launchctl`, `chmod`, `ssh-keygen`, `osascript`.
+- The 13 pane routes (002, 003, 007, 008, 009, 015, 016, 019, 020, 021, 022, 033, 034) are `deep_link` with `watchEvery` 3, `reveal` null and `guided.verb` "Show me where". 020's `guided.where` is two sentences: it says to switch Remote Management off first.
+- The 3 by-hand rules (011, 017, 024) are `manual` with `watchEvery` 3 and `guided.verb` "Details"; `reveal` is "plist" for 024 and null for 011 and 017.
+
+### The watch set
+
+- `WATCH_CATALOG` holds `watch.stop_user_agent` only: `launchctl bootout gui/<uid> <plist>`, exit 3 tolerated. The plist may sit in `~/Library/LaunchAgents` (owned by the person) or in `/Library/LaunchAgents` (`run::plist_dirs`), so rule 5's "an agent in the person's own folder" is wider in the code: the fishy flow stops anything but a `system_daemon` (`useFishy.ts`).
+- A system daemon gets no row: the fishy flow says it cannot stop it (`FISHY_PANES.stop.bodyDaemon`) and reveals its plist in Finder through 023 or 024.
+- `act.disconnect_network` and `act.reconnect_and_watch` open the new `network` pane; `act.block_incoming` opens `firewall`; the recover screen's wired "Show me where" opens `firewall`.
+
+### Removed
+
+- Rust: `fix/admin.rs`, `fix/admin_authorization.rs` (`AS_ROOT`, `CREDENTIAL_TTL`, `end_session`), `fix/admin_osascript.rs` and the `admin-osascript` feature, `fix/account_policy.rs`, `fix/quarantine.rs`, `REVERT_CATALOG`, `RESTORE_CATALOG`, the three `quarantine_*` commands, `prompt_for`, the admin phase of `fix/batch.rs`, the `share` and `revert` wire choices, the `security-framework` crate, `tests/fix_no_disk.rs`, and the `FixBin` entries only admin rows used (`socketfilterfw`, `sysadminctl`, `sharing`, the ARDAgent `kickstart`, `networksetup`, `mv`, `pwpolicy`).
+- Desktop: `components/PolicyUndo.tsx`, `screens/MovedAside.tsx`, and in `components/fix-copy.ts` `PASSWORD_SENTENCE`, `NO_PASSWORD_SENTENCE`, the closed-dialog and wrong-password lines and the `waiting_for_password` phase.
+- Core: `needsPassword`, and the `FixApplyChoice` values `share`, `plist` and `account_policy`.
+- `tests/fix_no_shell.rs` now forbids `/bin/sh`, `do shell script`, `with administrator privileges`, `AuthorizationExecuteWithPrivileges`, `AuthorizationCreate`, `security_framework`, `/usr/sbin/chroot` and `sudo` in every non-test file of `src/fix`, asserts the five removed modules do not exist, and asserts `Cargo.toml` names neither `admin-osascript` nor `security-framework`.
+- Rule 6 said `quarantine::ROOT` may stay. It did not: `quarantine.rs` is gone, and `removal.rs` names the folder with its own `QUARANTINE` constant, so a folder an earlier build filled is still kept.
+
+### Kept for old journal lines
+
+- `FixError::WrongPassword` and `FixError::PreconditionChanged` in Rust (`fix/mod.rs`), and `wrong_password` in core's `FixError` (`ports/fix-port.ts`, `journal/types.ts`, `chat/input.ts`). No V1 row produces either. `fixErrorCopy` gives `wrong_password` the `command_failed` copy, and `activityWord` reads it as stopped, like `cancelled`.
+- The Rust journal words (`journal.rs`): `FixBackend` keeps `authorization` and `osascript` beside `user`, `ExitWord` keeps its five words, the `admin` fields stay on fix and batch lines, and `WatchActionId` keeps the five earlier `watch.*` ids. Core mirrors them in `FIX_BACKENDS` and `EXIT_WORDS`.
+- The batch wire keeps `excluded`, always empty.
+- The pane-route rules keep their administrator lines in `fix.commands` as display text.
+
+### Open items
+
+- The Network pane URL `x-apple.systempreferences:com.apple.Network-Settings.extension` (`settings_pane.rs`) is unverified on a real Mac.
+- Each pane route's landing and the pane watcher's recheck are unverified on a real Mac.
+- `FISHY.disconnect.body`, `bodyWired`, `primary` and `primaryWired`, and `FISHY.recover.primary` and `primaryWired`, in `apps/desktop/src/guided/copy.ts`, still hold the old in-app lines ("I'll turn Wi-Fi off", "Block incoming connections", "Turn Wi-Fi on"). No screen renders them, since the screens read `FISHY_PANES` and `FIX.showWhere`, but `copy.test.ts` still pins some of them.
+- In-app admin fixes after V1: `docs/DESIGN-ADMIN-HELPER.md`.

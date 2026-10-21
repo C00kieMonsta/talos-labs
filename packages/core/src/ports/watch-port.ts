@@ -504,7 +504,6 @@ export interface WatchPlan {
   readonly planId: string;
   readonly actionId: WatchActionId;
   readonly lines: readonly FixPlanLine[];
-  readonly needsPassword: boolean;
   readonly reversible: string | null;
   /** ISO 8601. Five minutes after preview. */
   readonly expiresAt: string;

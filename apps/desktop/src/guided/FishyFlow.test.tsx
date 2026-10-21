@@ -188,13 +188,12 @@ describe("FishyFlow, what I noticed", () => {
 });
 
 describe("FishyFlow, disconnect", () => {
-  it("Show me where opens Network and moves on, with both source lines and the keep-it-running sentence; no password line", () => {
+  it("Show me where opens Network and moves on, with both source lines and the keep-it-running sentence", () => {
     const { fishy } = renderFlow("disconnect");
     expect(screen.getByRole("heading", { level: 1, name: FISHY.disconnect.title })).toBeTruthy();
     expect(screen.getByText(FISHY_PANES.disconnect.body)).toBeTruthy();
     expect(screen.getByText(FISHY.disconnect.keepOn)).toBeTruthy();
     expect(sources()).toEqual([FISHY.disconnect.source, FISHY.disconnect.keepOnSource]);
-    expect(screen.queryByText(FIX.password)).toBeNull();
     expect(primaries()).toEqual([FIX.showWhere]);
     expect(links()).toEqual([FISHY.disconnect.link]);
     fireEvent.click(screen.getByRole("button", { name: FIX.showWhere }));
@@ -225,12 +224,11 @@ describe("FishyFlow, disconnect", () => {
 });
 
 describe("FishyFlow, stop the program", () => {
-  it("stops an entry in the person's own folder with no password line; a system daemon reads Reveal in Finder with its body and the advice line", () => {
+  it("stops an entry in the person's own folder; a system daemon reads Reveal in Finder with its body and the advice line", () => {
     const { fishy } = renderFlow("stop");
     expect(screen.getByRole("heading", { level: 1, name: FISHY.stop.title })).toBeTruthy();
     expect(screen.getByText(FISHY.stop.body)).toBeTruthy();
     expect(sources()).toEqual([FISHY.stop.source]);
-    expect(screen.queryByText(FIX.password)).toBeNull();
     expect(primaries()).toEqual([FISHY.stop.primary]);
     expect(links()).toEqual([FISHY.stop.link]);
     fireEvent.click(screen.getByRole("button", { name: FISHY.stop.primary }));
@@ -242,7 +240,6 @@ describe("FishyFlow, stop the program", () => {
     expect(screen.getByText(FISHY_PANES.stop.bodyDaemon)).toBeTruthy();
     expect(screen.getByText(FISHY.experts.rows.getHelp.text)).toBeTruthy();
     expect(screen.queryByText(FISHY.stop.body)).toBeNull();
-    expect(screen.queryByText(FIX.password)).toBeNull();
     expect(sources()).toEqual([FISHY.stop.source]);
     expect(primaries()).toEqual([REVEAL_LABEL]);
     expect(links()).toEqual([FISHY.stop.link]);
@@ -259,7 +256,6 @@ describe("FishyFlow, stop the program", () => {
     expect(screen.getByText(FISHY.stop.bodyNoEntry)).toBeTruthy();
     expect(screen.getByText(FISHY_PANES.stop.blockNoEntry)).toBeTruthy();
     expect(screen.queryByText(FISHY.stop.body)).toBeNull();
-    expect(screen.queryByText(FIX.password)).toBeNull();
     expect(primaries()).toEqual([FIX.showWhere]);
     fireEvent.click(screen.getByRole("button", { name: FIX.showWhere }));
     expect(fishy.showPane).toHaveBeenCalledWith("firewall");
@@ -276,7 +272,6 @@ describe("FishyFlow, stop the program", () => {
     expect(document.querySelector(".guided-status[role='status']")?.textContent).toBe(STATUS.working);
     expect((document.querySelector(".button-primary") as HTMLButtonElement).disabled).toBe(true);
     expect((document.querySelector(".guided-link") as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.queryByText(FIX.password)).toBeNull();
   });
 
   it("shows the failure table on error: Try again runs the stop row, Not now stays the link, a row that cannot run hands over to Show me where", () => {
@@ -390,12 +385,11 @@ describe("FishyFlow, what experts do next", () => {
 });
 
 describe("FishyFlow, back to normal", () => {
-  it("Show me where reconnects through Network, or Firewall on a wired Mac; no password line", () => {
+  it("Show me where reconnects through Network, or Firewall on a wired Mac", () => {
     const { fishy } = renderFlow("recover");
     expect(screen.getByRole("heading", { level: 1, name: FISHY.recover.title })).toBeTruthy();
     expect(screen.getByText(FISHY_PANES.recover.body)).toBeTruthy();
     expect(sources()).toEqual([FISHY.recover.source]);
-    expect(screen.queryByText(FIX.password)).toBeNull();
     expect(primaries()).toEqual([FIX.showWhere]);
     expect(links()).toEqual([FISHY.recover.link]);
     fireEvent.click(screen.getByRole("button", { name: FIX.showWhere }));

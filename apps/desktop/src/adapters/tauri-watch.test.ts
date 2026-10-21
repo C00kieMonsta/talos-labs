@@ -78,7 +78,6 @@ const PLAN = {
   planId: "w1",
   ruleId: "watch.stop_user_agent",
   lines: [{ text: "/bin/launchctl bootout gui/501 /Users/x/Library/LaunchAgents/a.plist", privilege: "user" }],
-  needsPassword: false,
   needsPassphrase: false,
   recheck: [],
   reversible: "The file is still there; it starts again at the next login unless you switch it off.",
@@ -266,7 +265,6 @@ describe("toWatchPlan", () => {
       planId: "w1",
       actionId: "watch.stop_user_agent",
       lines: PLAN.lines,
-      needsPassword: false,
       reversible: PLAN.reversible,
       expiresAt: PLAN.expiresAt,
     });
@@ -278,7 +276,6 @@ describe("toWatchPlan", () => {
     expect(toWatchPlan({ ...PLAN, planId: "" })).toBeNull();
     expect(toWatchPlan({ ...PLAN, lines: [] })).toBeNull();
     expect(toWatchPlan({ ...PLAN, lines: [{ text: "x", privilege: "root" }] })).toBeNull();
-    expect(toWatchPlan({ ...PLAN, needsPassword: "yes" })).toBeNull();
     expect(toWatchPlan({ ...PLAN, reversible: 1 })).toBeNull();
     expect(toWatchPlan({ ...PLAN, expiresAt: "soon" })).toBeNull();
     expect(toWatchPlan(null)).toBeNull();
@@ -458,7 +455,7 @@ describe("TauriWatchAdapter", () => {
     await expect(port.actionPreview("watch.stop_user_agent", { kind: "plist", path: "/Users/x/Library/LaunchAgents/a.plist" })).rejects.toBe("command_failed");
     await expect(port.actionPreview("watch.nope" as never, { kind: "none" })).rejects.toBe("not_in_catalog");
     await expect(port.actionPreview("watch.wifi_off" as never, { kind: "none" })).rejects.toBe("not_in_catalog");
-    await expect(port.actionPreview("watch.stop_user_agent", { kind: "share", path: "/x" })).rejects.toBe("invalid_choice");
+    await expect(port.actionPreview("watch.stop_user_agent", { kind: "ssh_key", path: "/x" })).rejects.toBe("invalid_choice");
     await expect(port.acknowledge("sig.nope" as never)).rejects.toBe("invalid_input");
     await expect(port.openSource("http://x" as never)).rejects.toBe("invalid_input");
     await expect(port.openMain("about" as never)).rejects.toBe("invalid_input");
@@ -476,17 +473,17 @@ describe("TauriWatchAdapter", () => {
     });
     const invoke = vi.fn(async (cmd: string): Promise<unknown> => {
       if (cmd === "watch_action_apply") {
-        handler?.({ planId: "w1", phase: "waiting_for_password", step: 1, of: 1 });
+        handler?.({ planId: "w1", phase: "running", step: 1, of: 1 });
         handler?.({ planId: "other", phase: "running", step: 1, of: 1 });
         handler?.({ planId: "w1", phase: "nope" });
-        return { ok: false, error: "wrong_password", step: 1 };
+        return { ok: false, error: "command_failed", step: 1 };
       }
       return undefined;
     });
     const port = new TauriWatchAdapter({ invoke, listen });
     const seen: FixProgress[] = [];
-    expect(await port.actionApply("w1", { onProgress: (p) => seen.push(p) })).toEqual({ ok: false, error: "wrong_password", step: 1 });
-    expect(seen).toEqual([{ planId: "w1", phase: "waiting_for_password", step: 1, of: 1 }]);
+    expect(await port.actionApply("w1", { onProgress: (p) => seen.push(p) })).toEqual({ ok: false, error: "command_failed", step: 1 });
+    expect(seen).toEqual([{ planId: "w1", phase: "running", step: 1, of: 1 }]);
     expect(listen).toHaveBeenCalledWith("fix:status", expect.any(Function));
     expect(unlisten).toHaveBeenCalledTimes(1);
 

@@ -45,7 +45,6 @@ export const TL_MAC_013: Rule = {
       kind: "in_app",
       choice: "none",
       passphrase: false,
-      needsPassword: false,
       recheck: ["screenLock"],
       confirmTitle: "Lock the screen after 20 minutes?",
       confirmVerb: "Set to 20 minutes",

@@ -402,7 +402,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
   const narrowRecipes = () => {
     const allowed = deps.allowed();
     if (!allowed.kinds.includes("fix_recipe")) return;
-    if (getState().messages.some((m) => (m.kind === "card" && m.state === "idle" && m.recipe !== null) || (m.kind === "row" && m.seed.recipe !== undefined))) dispatch({ type: "recipe_narrowed", at: at(), ruleIds: allowed.batch });
+    if (getState().messages.some((m) => (m.kind === "card" && m.state === "idle" && m.recipe !== null) || (m.kind === "row" && m.seed.recipe !== undefined))) dispatch({ type: "recipe_narrowed", at: at(), ruleIds: allowed.batch, single: allowed.fix });
   };
 
   const answer = (cards: readonly CardSeed[], headline: string | null = null, body: string | null = null, extra: { walking?: boolean; rowsOnly?: boolean } = {}) =>
@@ -1256,7 +1256,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
    */
   const resultPrimary = (card: Card) => {
     if (card.recipe === null) return;
-    // "Try again" after a batch that did not run (the password box closed, a timeout): the same ticks go again behind one tap and one dialog.
+    // "Try again" after a batch that did not run (it was stopped, a timeout): the same ticks go again behind one tap.
     const retry = card.state === "failed" && card.failure !== null && card.step?.kind === "batch" && failureCopy(card.failure.error, card.failure.batch, false, deps.watchOn()).primary === "try_again";
     if (card.state !== "idle" && !retry) return;
     const allowed = deps.allowed();
@@ -1347,6 +1347,9 @@ export function createChatController(deps: ControllerDeps): ChatController {
       else if (s.kind === "fix") plain.push(s.ruleId);
       else if (s.kind === "show") newLater.push({ ruleId: s.ruleId, reason: "settings_link" });
     }
+    // A locked rule the unlock gave no step is fixed by hand (011): its row links to the steps, as on the licensed card.
+    const stepped = new Set(steps.flatMap((s) => ruleIdsOf(s)));
+    for (const ruleId of old.locked) if (!stepped.has(ruleId)) newLater.push({ ruleId, reason: "by_hand" });
     const document = { ...old, run: [...new Set([...old.run, ...batchIds])], later: [...old.later, ...newLater.filter((l) => !old.later.some((o) => o.ruleId === l.ruleId))], locked: [] };
     const oldLater = card.card.ruleIds.filter((id) => !old.run.includes(id));
     const later = [...new Set([...oldLater, ...laterRowIds(document), ...plain, ...(plan === null ? [] : plainFixIds(plan, allowed, document))])].filter((id) => !document.run.includes(id));

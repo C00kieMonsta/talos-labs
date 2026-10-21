@@ -19,7 +19,6 @@ describe("TL-MAC-032 text", () => {
       kind: "in_app",
       choice: "none",
       passphrase: false,
-      needsPassword: false,
       recheck: ["remoteAccess"],
       confirmTitle: "Turn AirDrop off?",
       confirmVerb: "Turn it off",

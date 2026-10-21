@@ -719,7 +719,6 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
         "confirmTitle": "Stop this app opening at login?",
         "confirmVerb": "Remove it",
         "kind": "in_app",
-        "needsPassword": false,
         "passphrase": false,
         "recheck": [
           "loginItems",
@@ -965,7 +964,6 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
         "confirmTitle": "Add a passphrase to this key?",
         "confirmVerb": "Add passphrase",
         "kind": "in_app",
-        "needsPassword": false,
         "passphrase": true,
         "recheck": [
           "ssh",
@@ -1098,7 +1096,6 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
         "confirmTitle": "Turn AirDrop off?",
         "confirmVerb": "Turn it off",
         "kind": "in_app",
-        "needsPassword": false,
         "passphrase": false,
         "recheck": [
           "remoteAccess",

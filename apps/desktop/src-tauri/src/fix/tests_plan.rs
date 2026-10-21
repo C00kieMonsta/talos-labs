@@ -29,7 +29,7 @@ fn wire_shape_matches_the_contract() {
     );
     let json = serde_json::to_value(p.wire()).unwrap();
     assert_eq!(json["ruleId"], "TL-MAC-032");
-    assert_eq!(json["needsPassword"], false);
+    assert!(json.get("needsPassword").is_none());
     assert_eq!(json["needsPassphrase"], false);
     assert_eq!(json["recheck"], serde_json::json!(["remoteAccess"]));
     assert_eq!(json["previous"], serde_json::Value::Null);

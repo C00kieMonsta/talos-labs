@@ -8,7 +8,6 @@ import type { AbortSignalLike } from "./system-state-port";
  */
 export type FixChoice =
   | { readonly kind: "none" }
-  | { readonly kind: "share"; readonly path: string }
   | { readonly kind: "ssh_key"; readonly path: string }
   | { readonly kind: "plist"; readonly path: string }
   | { readonly kind: "file"; readonly path: string }
@@ -17,23 +16,8 @@ export type FixChoice =
 
 export interface FixPlanLine {
   readonly text: string;
-  readonly privilege: "user" | "admin";
-}
-
-/**
- * 017 only: what the plan will write, from Rust's own read of the password rules. `text` is the
- * exact document with its `sha256`: machine text, shown in the sheet, never stored or sent to a model.
- */
-export interface FixPlanPolicy {
-  readonly direction: "add" | "remove";
-  /** The minimum after the change; null when no length rule is left. */
-  readonly minLength: number | null;
-  /** The minimum now; null when none is set. */
-  readonly currentMinLength: number | null;
-  /** Rules other than Apple's default and the app's own, kept as they are. */
-  readonly kept: number;
-  readonly sha256: string;
-  readonly text: string;
+  /** V1 runs every line as the person. */
+  readonly privilege: "user";
 }
 
 /** What fix_preview returns. What is shown here is what fix_apply runs. */
@@ -41,19 +25,16 @@ export interface FixPlan {
   readonly planId: string;
   readonly ruleId: RuleId;
   readonly lines: readonly FixPlanLine[];
-  readonly needsPassword: boolean;
   readonly needsPassphrase: boolean;
   readonly recheck: readonly SectionKey[];
   readonly reversible: string | null;
   /** 013: the idle time before the fix, read at preview; null when unset or when the rule records nothing. */
   readonly previous: string | null;
-  /** 017: the document and its numbers; null or absent on every other rule. */
-  readonly policy?: FixPlanPolicy | null;
   /** ISO 8601. Five minutes after preview. */
   readonly expiresAt: string;
 }
 
-export type FixPhase = "waiting_for_password" | "running";
+export type FixPhase = "running";
 
 export interface FixProgress {
   readonly planId: string;
@@ -101,13 +82,12 @@ export interface BatchPlanItem {
   readonly previous: string | null;
 }
 
-/** What fix_preview_batch returns. One password dialog covers every item. */
+/** What fix_preview_batch returns. Every item runs as the person, one after another. */
 export interface BatchPlan {
   readonly planId: string;
   readonly items: readonly BatchPlanItem[];
   /** Rules dropped at preview, with the reason. */
   readonly excluded: readonly { readonly ruleId: RuleId; readonly error: FixError }[];
-  readonly needsPassword: boolean;
   /** Union of every item's recheck. */
   readonly recheck: readonly SectionKey[];
   /** ISO 8601. Five minutes after preview. */
@@ -140,6 +120,6 @@ export interface FixPort {
   openBuyPage(): Promise<void>;
   /** Plans every batchable rule in the list; the rest land in excluded. */
   previewBatch(ruleIds: readonly RuleId[]): Promise<BatchPlan>;
-  /** Runs a batch plan under one administrator dialog. */
+  /** Runs a batch plan, item by item. */
   applyBatch(planId: string, options?: FixApplyOptions): Promise<BatchOutcome>;
 }

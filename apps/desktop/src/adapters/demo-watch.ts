@@ -177,8 +177,8 @@ function outcomeFor(param: WatchDemoInvestigate | null): WatchProbeOutcome {
   return param === "changed" || param === "unavailable" ? param : "same";
 }
 
-const PREVIEW_LINES: Readonly<Record<WatchActionId, { readonly lines: readonly FixPlanLine[]; readonly needsPassword: boolean; readonly reversible: string | null }>> = {
-  "watch.stop_user_agent": { lines: [{ text: "/bin/launchctl bootout gui/501 {path}", privilege: "user" }], needsPassword: false, reversible: "The file is still there; it starts again at the next login unless you switch it off." },
+const PREVIEW_LINES: Readonly<Record<WatchActionId, { readonly lines: readonly FixPlanLine[]; readonly reversible: string | null }>> = {
+  "watch.stop_user_agent": { lines: [{ text: "/bin/launchctl bootout gui/501 {path}", privilege: "user" }], reversible: "The file is still there; it starts again at the next login unless you switch it off." },
 };
 
 function isWatchActionId(value: string): value is WatchActionId {
@@ -530,7 +530,6 @@ export class DemoWatch implements WatchPort {
       planId: `demo-watch-${this.counter}`,
       actionId,
       lines: spec.lines.map((line) => ({ text: line.text.split("{path}").join(path), privilege: line.privilege })),
-      needsPassword: spec.needsPassword,
       reversible: spec.reversible,
       expiresAt: new Date(Date.parse(this.now()) + DEMO_WATCH_PLAN_TTL_MS).toISOString(),
     };
@@ -545,10 +544,6 @@ export class DemoWatch implements WatchPort {
     this.plans.delete(planId);
     const of = plan.lines.length;
     try {
-      if (plan.needsPassword) {
-        options?.onProgress?.({ planId, phase: "waiting_for_password", step: 1, of });
-        await wait(this.delayMs, options?.signal);
-      }
       for (let step = 1; step <= of; step += 1) {
         options?.onProgress?.({ planId, phase: "running", step, of });
         await wait(this.delayMs, options?.signal);

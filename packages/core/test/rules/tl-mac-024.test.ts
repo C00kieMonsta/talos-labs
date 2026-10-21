@@ -53,7 +53,7 @@ describe("TL-MAC-024 by hand", () => {
     expect(TL_MAC_024.guided.verb).toBe("Details");
     expect(TL_MAC_024.guided.where).toBeNull();
     const entry = fixCatalogEntries({ ...MACOS_CATALOG, rules: [TL_MAC_024] })[0];
-    expect(entry).toMatchObject({ kind: "manual", choice: null, batchable: false, needsPassword: false, watch: ["persistence"] });
+    expect(entry).toMatchObject({ kind: "manual", choice: null, batchable: false, watch: ["persistence"] });
   });
 
   it("the steps are the whole route: find the file, move it to the Bin, restart", () => {

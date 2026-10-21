@@ -36,9 +36,8 @@ describe("cards", () => {
     expect(cardFor({ kind: "open_watch", ruleId: null }, PLAN, ALLOWED)?.card.kind).toBe("watch");
   });
 
-  it("the chooser cards: 022 opens its pane with no folder, the 029 passphrase form, the 026 question; no fix card has a meta line", () => {
+  it("the chooser cards: 022 opens its pane, the 029 passphrase form, the 026 question; no fix card has a meta line", () => {
     const share = cardContent(seedForStep(stepById(PLAN, "show:TL-MAC-022")), FACTS);
-    expect(share.folder).toBeNull();
     expect(share.primary).toBe(SHOW.button);
     expect(share.link).toBe(SHOW.later);
     expect(share.meta).toBeNull();

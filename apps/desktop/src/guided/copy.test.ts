@@ -8,6 +8,7 @@ import { AI_OPEN_APPLE_SETTINGS, AI_UNAVAILABLE_COPY, BACK_LABELS, DECIDED_BY_AP
 import { guidedFor } from "./plan";
 import { PROVIDERS } from "../settings";
 import { remoteOf, waitingKey } from "../chat/providers";
+import { FISHY_PANES } from "./fishy/copy";
 
 const BANNED = ["finding", "findings", "severity", "CIS", "rule", "rules", "policy", "configuration", "SSH", "launchd", "plist", "daemon", "sudo", "Terminal", "TCC", "stealth", "sysadminctl", "command", "points"];
 const BANNED_PATTERN = new RegExp(`\\b(${BANNED.join("|")})\\b`, "i");
@@ -162,8 +163,8 @@ describe("watch copy", () => {
   it("every body sentence reads under 1.6 syllables per word, scored whole", () => {
     const bodies = [
       FISHY.noticed.body,
-      FISHY.disconnect.body,
-      FISHY.disconnect.bodyWired,
+      FISHY_PANES.disconnect.body,
+      FISHY_PANES.disconnect.bodyWired,
       FISHY.disconnect.keepOn,
       FISHY.stop.body,
       FISHY.stop.bodyNoEntry,
@@ -200,11 +201,9 @@ describe("watch copy", () => {
       }
     };
     walk({ FISHY, ACCEPT });
-    // The ten fishy primaries plus ACCEPT.primary.
-    expect(primaries.length).toBe(11);
+    // The five fishy primaries plus ACCEPT.primary; the pane screens use FIX.showWhere.
+    expect(primaries.length).toBe(6);
     for (const text of primaries) expect(text.length, text).toBeLessThanOrEqual(28);
-    expect(FISHY.disconnect.primaryWired).toBe("Block incoming connections");
-    expect(FISHY.stop.primaryNoEntry).toBe("Block incoming connections");
   });
 
   it("the source lines name a source and a step, and the exempt strings are what they are", () => {
@@ -771,7 +770,6 @@ describe("check-up copy", () => {
       RESULT.noteShow,
       RESULT.notePassword,
       RESULT.noteChoice,
-      RESULT.password,
       RESULT.closingAll,
       BATCH.thenLabel,
       BATCH.walkLead.replace("{n}", "3"),
@@ -779,7 +777,7 @@ describe("check-up copy", () => {
       BATCH.walkTitle.replace("{n}", "3"),
       BATCH.walkTitleOne,
     ];
-    expect(perString.length).toBe(25);
+    expect(perString.length).toBe(24);
     for (const text of perString) expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
   });
 
@@ -806,7 +804,7 @@ describe("check-up copy", () => {
     expect(Object.values(CHECKUP.areas)).toEqual(["Disk lock", "Firewall", "App and system protection", "Malware protection", "Software updates", "Screen lock", "User accounts", "Password settings", "Open network ports", "Remote access", "File sharing", "Background programs", "Login items", "Backups", "Browser add-ons", "Login keys", "Files with saved passwords"]);
   });
 
-  it("the pinned strings are the design's, the password line is one source and the templates keep their placeholders", () => {
+  it("the pinned strings are the design's, no line promises the password dialog and the templates keep their placeholders", () => {
     expect(FIRST_RUN.title).toBe("Let's check your Mac.");
     expect(FIRST_RUN.meta).toBe("About a minute. You can stop at any time.");
     expect(CHECKUP.eyebrow).toBe("Your check-up");
@@ -823,8 +821,9 @@ describe("check-up copy", () => {
     expect(RESULT.urgent).toBe("One of these is urgent.");
     expect(RESULT.urgentOne).toBe("This one is urgent.");
     expect([RESULT.noteShow, RESULT.notePassword, RESULT.noteChoice]).toEqual(["I'll show you where", "needs a password", "needs a choice"]);
-    expect(RESULT.password).toBe("macOS asks for your password once. I never see it.");
-    expect(BATCH.password).toBe(RESULT.password);
+    // No V1 fix asks for the password (docs/DESIGN-V1-NO-ADMIN.md).
+    expect("password" in RESULT).toBe(false);
+    expect("password" in BATCH).toBe(false);
     expect(RESULT.closing).toBe("{f} fixed, {o} still open.");
     expect(RESULT.closingNone).toBe("Nothing fixed, {o} still open.");
     expect(BATCH.title).toBe("Fixing {n} things.");

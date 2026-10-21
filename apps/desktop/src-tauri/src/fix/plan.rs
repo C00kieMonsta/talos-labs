@@ -113,8 +113,6 @@ pub struct FixPlan {
     pub plan_id: String,
     pub rule_id: String,
     pub lines: Vec<PlanLine>,
-    /// Always false: no row asks for a password. The TypeScript side drops it in a later step.
-    pub needs_password: bool,
     pub needs_passphrase: bool,
     pub recheck: Vec<&'static str>,
     pub reversible: Option<&'static str>,
@@ -177,7 +175,6 @@ impl Plan {
             plan_id: self.id.clone(),
             rule_id: self.spec.rule.to_owned(),
             lines: self.lines(),
-            needs_password: false,
             needs_passphrase: self.spec.needs_passphrase(),
             recheck: self.spec.recheck.iter().map(|k| k.as_str()).collect(),
             reversible: self.spec.reversible_text(),

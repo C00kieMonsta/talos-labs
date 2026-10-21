@@ -20,11 +20,9 @@ export const ACTIVITY_STRINGS: ActivityStrings = {
   sections: GUIDED_SECTION_LABELS,
 };
 
-function RowIcon({ row, word }: { row: ActivityEvent; word: string }) {
+function RowIcon({ row }: { row: ActivityEvent }) {
   switch (row.status) {
     case "running":
-      // No motion while macOS's own dialog is up: the key is static.
-      if (word === ACTIVITY.words.password) return <Icon icon={ICONS.password} size={20} className="activity-key" />;
       return <Icon icon={ICONS.spinner} size={20} className="spin" />;
     case "done":
       return <Icon icon={ICONS.check} size={20} className="guided-tick" />;
@@ -48,7 +46,7 @@ export function ActivityList({ rows, listClass, announce = false, modelLines = f
           return (
             <li key={row.id} className="chat-activity-row" data-state={row.status} data-activity={row.kind}>
               <span className="activity-icon" aria-hidden="true">
-                <RowIcon row={row} word={word} />
+                <RowIcon row={row} />
               </span>
               <span className="activity-label">{activityLabel(row, ACTIVITY_STRINGS)}</span>
               <span className="activity-word">{word}</span>

@@ -101,7 +101,6 @@ export const TL_MAC_029: Rule = {
       kind: "in_app",
       choice: "ssh_key",
       passphrase: true,
-      needsPassword: false,
       recheck: ["ssh"],
       confirmTitle: "Add a passphrase to this key?",
       confirmVerb: "Add passphrase",

@@ -2060,3 +2060,38 @@ Not verified here, for the owner on a real Mac:
 Open, outside the tiers: the admin fixes that need a real uid of 0 (TL-MAC-002 firewall, 003 stealth, and likely 022 sharing and the `launchctl` rows) still fail on the owner's Mac. The AS_ROOT wrapper is killed with signal 9 (journal, 2026-10-21 11:51Z). The owner decides between routing them to System Settings for V1, removing the wrapper, or a privileged helper after V1.
 
 Release gate (TASKS row 49): no build with these tiers to users until the aboxho site and the Creem product read EUR 39.
+
+## V1 runs no administrator command, final check (DESIGN-V1-NO-ADMIN steps 1 to 4, 2026-10-21)
+
+The watch side ran this on HEAD bb1393c plus the working tree, which holds:
+- the rest of step 2 and the chat side's leftover cleanup;
+- all of step 3 and the step 4 docs;
+- one harness fix.
+
+The walks ran against a static demo build served on port 1441. cargo ran under target-check.
+
+| check | result |
+|---|---|
+| `pnpm -r typecheck`, qa included | clean |
+| core vitest | 96 files, 1146 passed |
+| desktop vitest | 141 files, 1843 passed (one test failed once while cargo ran alongside and passed on the rerun; I did not capture which) |
+| `cargo fmt -- --check`, `cargo clippy --all-targets -- -D warnings` | clean |
+| `cargo test --no-fail-fast` | 634 passed, 0 failed, 12 ignored |
+| `qa/snap.ts`, walk by walk | expert 241, ai 132, watch 173, accept 24, chat 424, daily 65, guided 94: 1153 shots, every walk exit 0, no layout warning |
+| `qa/axe.ts` | 0 violations at any level |
+| `qa/motion.ts` | every moment measured |
+| `qa/webkit.ts` | 2 shots, exit 0 |
+
+The first pass stopped the watch walk and axe on one assertion from step 1. `guided-fishy-disconnect-wired` checked that no `watch_action_apply` was recorded anywhere on the page. The stop screen earlier in the same flow applies `watch.stop_user_agent`, which is correct. The check now covers only the calls after the experts screen, so it tests that the recover route applies nothing. The watch walk and axe were then rerun on a fresh build of the final tree. That build also includes the removal of seven `FISHY` strings that nothing renders, which still said "I'll turn Wi-Fi off".
+
+What the shots show:
+- The firewall's page has one action, "Open System Settings". It records `openSettingsPane` with `firewall` and no `fixPreview`.
+- No fix sheet mentions a password. There is no `fix-confirm-admin`, `fix-waiting-password` or `fix-wrong-password` shot.
+- The batch on `fail=TL-MAC-013` is 013 and 032. Then come the pane steps, then 011 by hand.
+- The fishy disconnect and recover screens say "Show me where" and open the Network pane, or the Firewall pane on a wired Mac. Recover sets the closer watch for 1440 minutes.
+
+Not verified here, for the owner on a real Mac:
+- Each pane route lands on its pane on macOS 27.
+- The Network pane URL `x-apple.systempreferences:com.apple.Network-Settings.extension` opens.
+- The pane watcher rechecks after the person changes the setting.
+- The five in-app fixes have not been run on this Mac in this pass.

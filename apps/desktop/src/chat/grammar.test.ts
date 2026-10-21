@@ -4,7 +4,7 @@ import { grammarMatch } from "./grammar";
 import type { GrammarContext } from "./grammar";
 import { machineText } from "./guard";
 
-/** The dev machine's undone and failing ids: the firewall, the disk, the screen lock, plus App Store updates as a later id. */
+/** The dev machine's undone and failing ids: the firewall, the disk, the waiting update, plus App Store updates as a later id. */
 // `snoozable` is allowed.snooze.
 const CONTEXT: GrammarContext = { undone: ["TL-MAC-002", "TL-MAC-001", "TL-MAC-010", "TL-MAC-011"], failing: ["TL-MAC-001", "TL-MAC-002", "TL-MAC-010", "TL-MAC-011", "TL-MAC-026"], newestRuleId: "TL-MAC-002", snoozable: ["TL-MAC-002", "TL-MAC-001", "TL-MAC-010", "TL-MAC-011"] };
 

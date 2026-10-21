@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { act, cleanup, render, renderHook, waitFor } from "@testing-library/react";
 import type { AiAvailability, ChatResult, DailyPort, ExplainerPort, ExplainerResult, GuidedMemory, WatchActivityEvent, WatchPort, WatchState } from "@talos/core";
 import type { ChatBridge } from "../guided/state";
-import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, REMINDER_HOUR, WATCH_AGENT_PORTS_READY, askWhyQuestion, calmRow, convertedShowStep, localDayKey, reminderDate, validateChat } from "@talos/core";
+import { BATCH_MACHINE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, REMINDER_HOUR, WATCH_AGENT_PORTS_READY, askWhyQuestion, calmRow, convertedShowStep, localDayKey, reminderDate, validateChat } from "@talos/core";
 import { AppContext } from "../app/context";
 import { HOME } from "../app/router";
 import type { Route } from "../app/router";
@@ -35,7 +35,7 @@ import { WatchControllerContext } from "../watch/watch-controller";
 import { ChatDraftContext, bumpWatchCard } from "./draft";
 import type { ChatDraft } from "./draft";
 import type { ChatMessage } from "./state";
-import { ACT_ITEM, NOW, REPLY, REPORT, allowedFor, fakeBridge, planFor, scriptedExplainer } from "./testing";
+import { ACT_ITEM, BATCH_REPORT, NOW, REPLY, REPORT, allowedFor, fakeBridge, planFor, planForBatch, scriptedExplainer } from "./testing";
 import { visibleWalkRows } from "./walk";
 import type { ScriptedChat } from "./testing";
 import { CHAT_BUSY_RETRY_MS, CHAT_STILL_WAITING_MS, CHAT_WATCH_CHECK_MS, aiUsableFrom, noAiRefusal, roundRating, useChat } from "./useChat";
@@ -88,15 +88,17 @@ interface HarnessOptions {
   readonly brief?: BriefState;
   /** False leaves the log as the opening lands it now: the result card in the panel slot and no step card. */
   readonly openingStep?: boolean;
+  /** The batch machine in place of the dev machine, for the cases that need a batch step. */
+  readonly batch?: boolean;
 }
 
 /** `memory` is what the allow-lists read; `planMemory` is what the plan was built from, so a step can outlive an accept. */
 function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemory = EMPTY_GUIDED_MEMORY, planMemory: GuidedMemory = memory, options: HarnessOptions = {}) {
-  const plan = planFor(licensed, planMemory);
+  const plan = options.batch === true ? planForBatch(licensed, planMemory) : planFor(licensed, planMemory);
   const { bridge, control } = fakeBridge(plan);
   const explainer = scriptedExplainer(script);
   const port: ExplainerPort = { ...explainer.port, ...options.port };
-  const holder: Holder = { scan: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: options.brief ?? EMPTY_BRIEF }, brief: vi.fn(async () => undefined), withPersonRequest: vi.fn((run: () => Promise<unknown>) => run()), availability: "available", watch: options.watch ?? fakeWatchState(), draft: options.draft ?? null, consume: vi.fn(), licensed, provider: options.provider ?? "chatgpt", route: HOME };
+  const holder: Holder = { scan: { kind: "ready", report: options.batch === true ? BATCH_REPORT : REPORT, state: options.batch === true ? BATCH_MACHINE : DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: options.brief ?? EMPTY_BRIEF }, brief: vi.fn(async () => undefined), withPersonRequest: vi.fn((run: () => Promise<unknown>) => run()), availability: "available", watch: options.watch ?? fakeWatchState(), draft: options.draft ?? null, consume: vi.fn(), licensed, provider: options.provider ?? "chatgpt", route: HOME };
   const adapters = fakeAdapters({ createExplainer: vi.fn(async () => port), ...(options.daily === undefined ? {} : { daily: options.daily }), ...(options.watchPort === undefined ? {} : { watch: fakeWatchPort(options.watchPort) }) });
   const watch = fakeWatchController();
   const wrapper = ({ children }: { children: ReactNode }) => {
@@ -233,10 +235,10 @@ describe("useChat", () => {
   });
 
   it("a bare typed reminder with exactly one open card puts that card off at zero calls, even when the card's first rule can no longer be reminded", () => {
-    const batch = planFor(true).steps.find((s) => s.kind === "batch")!;
+    const batch = planForBatch(true).steps.find((s) => s.kind === "batch")!;
     const [first, second] = ruleIdsOf(batch);
     // The first rule was left alone after the plan was built, so the grammar's newest rule is not one a reminder can take.
-    const h = harness({}, true, { ...EMPTY_GUIDED_MEMORY, accepted: { [first!]: "2026-10-10T09:00:00.000Z" } }, EMPTY_GUIDED_MEMORY);
+    const h = harness({}, true, { ...EMPTY_GUIDED_MEMORY, accepted: { [first!]: "2026-10-10T09:00:00.000Z" } }, EMPTY_GUIDED_MEMORY, { batch: true });
     act(() => h.hook.result.current.controller.promoteStep(batch.id));
     const open = cards(h.hook.result.current.state.messages).filter((c) => c.state === "idle");
     expect(open.map((c) => c.card.kind)).toEqual(["batch"]);
@@ -308,7 +310,7 @@ describe("useChat", () => {
   });
 
   it("Do it for me lands the recipe card (a batch card); its primary starts the plan's batch step narrowed to the ticked ids through the bridge and the settled outcome lands as the result line", async () => {
-    const h = harness();
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { batch: true });
     act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     const live = cards(h.hook.result.current.state.messages).find((c) => c.live);
     expect(live?.card.kind).toBe("batch");
@@ -316,13 +318,13 @@ describe("useChat", () => {
     expect(h.bridge.run).toHaveBeenCalledWith(h.plan.steps[0], undefined);
     expect(h.hook.result.current.state.working).toBe(live!.id);
     expect(h.hook.result.current.chips).toEqual([]);
-    h.control.settled = { step: h.plan.steps[0]!, outcome: "fixed", state: { kind: "done", line: "Done. 3 things fixed.", rows: [] } };
+    h.control.settled = { step: h.plan.steps[0]!, outcome: "fixed", state: { kind: "done", line: "Done. 2 things fixed.", rows: [] } };
     h.holder.scan = { ...h.holder.scan };
     h.hook.rerender();
     await waitFor(() => expect(h.hook.result.current.state.working).toBeNull());
     const done = cards(h.hook.result.current.state.messages).find((c) => c.id === live!.id);
     expect(done?.state).toBe("resolved");
-    expect(done?.result).toBe("Done. 3 things fixed.");
+    expect(done?.result).toBe("Done. 2 things fixed.");
     expect(h.hook.result.current.chips.map((c) => c.label)).toContain(CHAT.chips.whatsNext);
     expect(h.explainer.calls).toHaveLength(0);
   });
@@ -489,10 +491,11 @@ describe("useChat: the free version", () => {
   it("a fix card landed under a licence that is gone refuses and runs nothing", () => {
     const h = harness();
     act(() => h.hook.result.current.controller.chip("show_list"));
-    const firewall = h.hook.result.current.state.messages.find((m) => m.kind === "row" && m.headline === guidedFor("TL-MAC-002").headline)!;
-    act(() => h.hook.result.current.controller.promote(firewall.id));
+    // AirDrop is the dev machine's one in-app fix.
+    const airdrop = h.hook.result.current.state.messages.find((m) => m.kind === "row" && m.headline === guidedFor("TL-MAC-032").headline)!;
+    act(() => h.hook.result.current.controller.promote(airdrop.id));
     const card = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
-    expect(["batch", "fix"]).toContain(card.card.kind);
+    expect(card.card).toMatchObject({ kind: "fix", ruleId: "TL-MAC-032" });
     h.holder.licensed = false;
     h.hook.rerender();
     act(() => h.hook.result.current.controller.primary(card.id));
@@ -665,12 +668,13 @@ describe("useChat: the fixes of the review", () => {
   });
 
   it("What is urgent? reads as one sentence with the why under it; Why? on a batch card is not offered and asks nothing", () => {
-    const h = harness();
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { batch: true });
     act(() => h.hook.result.current.controller.chip("what_is_urgent"));
     const app = [...h.hook.result.current.state.messages].reverse().find((m) => m.kind === "app");
     expect(app?.kind === "app" && app.headline).toBe(`${CHAT.urgentLead} ${guidedFor("TL-MAC-001").headline}.`);
     expect(app?.kind === "app" && app.body).toBe(guidedFor("TL-MAC-001").why);
     act(() => h.hook.result.current.controller.chip("do_it_for_me"));
+    expect(cards(h.hook.result.current.state.messages).find((c) => c.live)?.card.kind).toBe("batch");
     expect(h.hook.result.current.chips.map((c) => c.id)).not.toContain("why");
     act(() => h.hook.result.current.controller.chip("why"));
     expect(h.explainer.calls).toHaveLength(0);
@@ -716,6 +720,8 @@ describe("useChat: the fixes of the review", () => {
     const h = harness();
     const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
     vi.mocked(h.bridge.endPlan).mockReturnValue({ ...h.plan, later: ["TL-MAC-001"] });
+    // The by-hand 011 has no step, so it is left alone here: the deferred disk is then the only item.
+    h.control.memory = { ...EMPTY_GUIDED_MEMORY, accepted: { "TL-MAC-011": NOW } };
     h.control.done = h.plan.steps.map((s) => s.id);
     act(() => h.hook.result.current.controller.link(live.id));
     const end = h.hook.result.current.state.messages.at(-1);
@@ -1060,7 +1066,7 @@ describe("useChat: agent", () => {
   it("the typed Sunday form collapses the live card to the line and names the rule it resolved; a due reminder renders the lead once", () => {
     const h = harness();
     act(() => h.hook.result.current.controller.send("remind me on Sunday about the firewall"));
-    const step = h.plan.steps.find((s) => s.kind === "batch")!;
+    const step = h.plan.steps.find((s) => s.id === "show:TL-MAC-002")!;
     expect(h.bridge.remind).toHaveBeenCalledWith(step, "sunday");
     expect(app(h.hook.result.current.state.messages, "remind").at(-1)?.body).toBe(ACTIVITY.remind.sunday.replace("{headline}", guidedFor("TL-MAC-002").headline));
     expect(h.explainer.calls).toHaveLength(0);
@@ -1120,7 +1126,7 @@ describe("useChat: agent", () => {
 
   it("Do them all draws the progress line, three visible rows and the rest as a count; a result ticks its row; a tapped row steps up; a show card waits", async () => {
     vi.useFakeTimers();
-    const h = harness();
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { batch: true });
     act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     const walk = () => app(h.hook.result.current.state.messages, "walk").at(-1)?.checklist ?? null;
     expect(walk()?.done).toBe(0);
@@ -1198,7 +1204,7 @@ describe("useChat: agent", () => {
   });
 
   it("a typed reminder with the live card idle collapses the card to the reminder line with no second message, and a batch card is a target", () => {
-    const h = harness();
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { batch: true });
     act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     const batch = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
     expect(batch.card.kind).toBe("batch");
@@ -1237,7 +1243,7 @@ describe("useChat: agent", () => {
     const memory: GuidedMemory = { ...EMPTY_GUIDED_MEMORY, snoozed: { "TL-MAC-010": "2026-12-01T00:00:00.000Z" } };
     const h = harness({ result: { ok: true, value: { reply: "Sunday it is.", relatedRuleIds: [], outsideScope: false, intents: [{ kind: "remind_rule", ruleId: "TL-MAC-010", signalId: null, when: "sunday" }], locked: [] } } }, true, memory);
     expect(h.plan.later).toEqual(["TL-MAC-010"]);
-    act(() => h.hook.result.current.controller.send("Could you bring the screen lock up on Sunday?"));
+    act(() => h.hook.result.current.controller.send("Could you bring the update up on Sunday?"));
     await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
     expect(h.bridge.remindRules).toHaveBeenCalledWith(["TL-MAC-010"], "sunday");
     expect(h.bridge.remind).not.toHaveBeenCalled();
@@ -1439,7 +1445,7 @@ describe("useChat: the investigation round, the closer watch and the save link",
     const look = cards(h.hook.result.current.state.messages).filter((c) => c.card.kind === "watch");
     expect(look).toHaveLength(1);
     expect(look[0]).toMatchObject({ rating: "look", item: { signalId: ACT_ITEM.signalId } });
-    const drawn = cardContent({ card: look[0]!.card, step: null, item: look[0]!.item, rating: "look" }, { needsPassword: false, noticedTime: null });
+    const drawn = cardContent({ card: look[0]!.card, step: null, item: look[0]!.item, rating: "look" }, { noticedTime: null });
     expect(drawn).toMatchObject({ headline: FISHY.noticed.headline[ACT_ITEM.kind], primary: WATCH.showMe, link: CHAT.lookLink, urgent: false });
     cleanup();
     const g = watching({ roundId: "demo-round-1", queued: true, reason: null }, true, { rating: "calm", items: [ACT_ITEM] });
@@ -1746,18 +1752,18 @@ describe("useChat: the investigation round, the closer watch and the save link",
 describe("useChat: the first-paint code lane", () => {
   it("the controller reads the bridge live: a rebuilt bridge's fixed list reaches the next call and the end message", async () => {
     const h = harness();
-    h.control.fixed.push("TL-MAC-002");
+    h.control.fixed.push("TL-MAC-032");
     h.hook.rerender(h.control.rebuild());
     act(() => h.hook.result.current.controller.send("hello there"));
     await waitFor(() => expect(h.explainer.calls).toHaveLength(1));
-    expect(h.explainer.calls[0]?.input.plan.fixed).toEqual(["TL-MAC-002"]);
+    expect(h.explainer.calls[0]?.input.plan.fixed).toEqual(["TL-MAC-032"]);
     await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
     h.control.done = h.plan.steps.map((s) => s.id);
     h.hook.rerender(h.control.rebuild());
     act(() => h.hook.result.current.controller.chip("whats_next"));
     const end = h.hook.result.current.state.messages.at(-1);
-    // The fixture sets 2 items aside, so the closing counts what waits rather than "Nothing left to fix".
-    expect(end?.kind === "app" && end.label === "end" && end.body?.startsWith(RESULT.titleAside.replace("{n}", "2"))).toBe(true);
+    // The rebuilt bridge's fix is counted; the by-hand 011 has no step, so it stays open.
+    expect(end?.kind === "app" && end.label === "end" && end.body?.startsWith(RESULT.closing.replace("{f}", "1").replace("{o}", "1"))).toBe(true);
   });
 
   it("a turn in flight at unmount becomes the stopped person turn in the store, and the remount restores the transcript with one opening and no new call", async () => {
@@ -2056,13 +2062,13 @@ describe("useChat: the readings", () => {
 
   it("the end message asks for no end reading (DESIGN-HOME-V2 section 3), and an end slot that turns ready lands no block", () => {
     const h = harness();
-    h.control.fixed.push("TL-MAC-002");
+    h.control.fixed.push("TL-MAC-032");
     h.hook.rerender(h.control.rebuild());
     const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
     h.control.done = h.plan.steps.map((s) => s.id);
     act(() => h.hook.result.current.controller.link(live.id));
-    // The live card's link put its rule off, so nothing is open and one waits for later.
-    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "end", headline: null, body: expect.stringMatching(/^All done for now\. 1 put off for later\./), groups: [] });
+    // The live card's link put its rule off; the by-hand 011 has no step, so it is the one still open.
+    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "end", headline: null, body: expect.stringMatching(/^1 fixed, 1 still open\./), groups: [] });
     expect(h.holder.brief).not.toHaveBeenCalled();
     const endSlot: BriefState = { ...EMPTY_BRIEF, end: { key: "e1", kind: "ready", value: { summary: "Today's fixes closed the doors.", stepLines: [] }, provider: "chatgpt", reason: null, fromFile: false } };
     h.holder.scan = { ...(h.holder.scan as Extract<ScanState, { kind: "ready" }>), brief: endSlot };
@@ -2078,13 +2084,14 @@ describe("useChat: the readings", () => {
     act(() => h.hook.result.current.controller.primary(live.id));
     vi.mocked(h.bridge.settle).mockImplementationOnce(() => {
       // The real bridge marks the rule fixed inside settle(), before the controller reads bridge.fixed.
-      h.control.fixed.push("ruleId" in step ? step.ruleId : "TL-MAC-002");
+      h.control.fixed.push("ruleId" in step ? step.ruleId : "TL-MAC-032");
       h.control.done = h.plan.steps.map((s) => s.id);
       return { step, outcome: "fixed", state: { kind: "done", line: "Done.", rows: [] } };
     });
     h.holder.scan = { ...h.holder.scan };
     h.hook.rerender();
-    await waitFor(() => expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "end", headline: null, body: expect.stringMatching(/^Nothing for me to fix now\. 2 wait on you\./) }));
+    // The fix counts in the same tick; the by-hand 011 has no step, so it stays open.
+    await waitFor(() => expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "end", headline: null, body: expect.stringMatching(/^1 fixed, 1 still open\./) }));
     expect(h.holder.brief).not.toHaveBeenCalled();
   });
 
@@ -2115,19 +2122,19 @@ describe("the chips after a partial batch", () => {
     act(() => h.hook.result.current.controller.primary(live.id));
     const step = live.step!;
     const ids = step.kind === "batch" ? step.ruleIds : [];
-    // Three of four ran; the failed one is routed to its own show step, so the bridge counts the batch as done.
+    // One of two ran; the failed one is routed to its own show step, so the bridge counts the batch as done.
     h.control.done = [step.id];
-    h.control.settled = { step, outcome: "fixed", state: { kind: "done", line: "3 of 4 fixed.", rows: ids.map((ruleId, i) => ({ ruleId, ok: i !== 1, text: guidedFor(ruleId).headline, ...(i === 1 ? { tag: "I'll show you where" } : {}) })) } };
+    h.control.settled = { step, outcome: "fixed", state: { kind: "done", line: "1 of 2 fixed.", rows: ids.map((ruleId, i) => ({ ruleId, ok: i !== 1, text: guidedFor(ruleId).headline, ...(i === 1 ? { tag: "I'll show you where" } : {}) })) } };
     h.holder.scan = { ...h.holder.scan };
     h.hook.rerender();
     return { live, ids };
   };
 
   it("What's next? offers the next unfixed step, never the batch or one of its ids, and Do it for me seeds no second batch", async () => {
-    const h = harness();
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { batch: true });
     const { live, ids } = partial(h);
     await waitFor(() => expect(h.hook.result.current.state.working).toBeNull());
-    expect(cards(h.hook.result.current.state.messages).find((c) => c.id === live.id)?.result).toBe("3 of 4 fixed.");
+    expect(cards(h.hook.result.current.state.messages).find((c) => c.id === live.id)?.result).toBe("1 of 2 fixed.");
     expect(h.hook.result.current.chips.map((c) => c.id)).toContain("whats_next");
     act(() => h.hook.result.current.controller.chip("whats_next"));
     const newest = cards(h.hook.result.current.state.messages).at(-1)!;
@@ -2143,7 +2150,7 @@ describe("the chips after a partial batch", () => {
   });
 
   it("What's next? offers the failed item's routed show step first, as the batch card promised, then the next unfixed step", () => {
-    const h = harness();
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { batch: true });
     const { ids } = partial(h);
     const routed = convertedShowStep(ids[1]!);
     if (routed === null || routed.kind !== "show") throw new Error("the failed item has no show step");
@@ -2576,9 +2583,9 @@ describe("everything set aside", () => {
     const live = h.hook.result.current.state.messages.find((m) => m.kind === "card" && m.id === h.hook.result.current.state.live);
     expect(live).toMatchObject({ kind: "card", slot: "panel", state: "idle", step: { id: "show:TL-MAC-001" } });
     // A card at work keeps the slot: nothing is brought back.
-    const firewall = h.plan.steps.find((s) => s.id === "fix:TL-MAC-002") ?? h.plan.steps.find((s) => s.kind === "batch")!;
-    act(() => h.hook.result.current.controller.promoteStep(firewall.id));
-    const card = h.hook.result.current.state.messages.find((m) => m.kind === "card" && m.step?.id === firewall.id)!;
+    const airdrop = h.plan.steps.find((s) => s.id === "fix:TL-MAC-032")!;
+    act(() => h.hook.result.current.controller.promoteStep(airdrop.id));
+    const card = h.hook.result.current.state.messages.find((m) => m.kind === "card" && m.step?.id === airdrop.id)!;
     act(() => h.hook.result.current.controller.primary(card.id));
     expect(h.hook.result.current.state.working).not.toBeNull();
     bringBack.mockClear();

@@ -564,7 +564,6 @@ describe("DemoWatch plans", () => {
     const plist = "/Users/demo/Library/LaunchAgents/com.example.helper.plist";
     const agent = await port.actionPreview("watch.stop_user_agent", { kind: "plist", path: plist });
     expect(agent.actionId).toBe("watch.stop_user_agent");
-    expect(agent.needsPassword).toBe(false);
     expect(agent.lines.map((line) => line.privilege)).toEqual(["user"]);
     expect(agent.lines[0]?.text).toContain(plist);
     expect(Date.parse(agent.expiresAt) - Date.parse(NOW)).toBe(DEMO_WATCH_PLAN_TTL_MS);

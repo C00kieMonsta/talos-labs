@@ -7,7 +7,6 @@ type Words = typeof ACTIVITY.words;
 export function activityWord(event: ActivityEvent, words: Words = ACTIVITY.words): string {
   switch (event.status) {
     case "running":
-      if (event.outcome === "waiting_for_password") return words.password;
       if (event.step !== null && event.of !== null) return words.running.replace("{i}", String(event.step)).replace("{n}", String(event.of));
       if (event.kind === "watching" && event.outcome === "stale") return words.noChange;
       if (event.kind === "watching") return words.watching;

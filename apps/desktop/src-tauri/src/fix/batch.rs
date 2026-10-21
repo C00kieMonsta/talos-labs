@@ -42,8 +42,6 @@ pub struct BatchPlanWire {
     pub items: Vec<BatchItemWire>,
     /// Always empty: no batchable row has a precondition. The webview still reads the list.
     pub excluded: Vec<BatchExcluded>,
-    /// Always false: no row asks for a password. The TypeScript side drops it in a later step.
-    pub needs_password: bool,
     /// Union of every item's recheck, in SectionKey::ALL order.
     pub recheck: Vec<&'static str>,
     pub expires_at: String,
@@ -145,7 +143,6 @@ impl BatchPlan {
                 })
                 .collect(),
             excluded: Vec::new(),
-            needs_password: false,
             recheck: self.recheck(),
             expires_at: expires.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
         }

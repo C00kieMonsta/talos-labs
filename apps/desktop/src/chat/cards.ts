@@ -176,17 +176,10 @@ export interface CardContent {
   /** 029: the PassphraseForm replaces the primary. */
   readonly passphrase: boolean;
   readonly keyPath: string | null;
-  /** 022: the shared folder's name from the step's own path. */
-  readonly folder: string | null;
   readonly urgent: boolean;
 }
 
-function folderName(path: string): string {
-  const parts = path.split("/").filter((p) => p.length > 0);
-  return parts[parts.length - 1] ?? path;
-}
-
-const EMPTY: Omit<CardContent, "headline"> = { body: null, meta: null, list: [], checklist: [], later: [], foot: null, primary: null, link: null, explainRuleId: null, passphrase: false, keyPath: null, folder: null, urgent: false };
+const EMPTY: Omit<CardContent, "headline"> = { body: null, meta: null, list: [], checklist: [], later: [], foot: null, primary: null, link: null, explainRuleId: null, passphrase: false, keyPath: null, urgent: false };
 
 /** The recipe's later rows a person acts on one card at a time: a choice or a passphrase, one headline per rule. */
 function recipeLater(document: RecipeDocument): string[] {
@@ -212,7 +205,6 @@ export function cardContent(seed: CardSeed, facts: CardFacts): CardContent {
         explainRuleId: card.ruleId,
         passphrase: fix?.passphrase === true,
         keyPath: fix?.choice.kind === "ssh_key" ? fix.choice.path : null,
-        folder: fix?.choice.kind === "share" ? folderName(fix.choice.path) : null,
       };
     }
     case "batch": {

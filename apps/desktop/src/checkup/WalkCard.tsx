@@ -91,7 +91,7 @@ export function WalkCard({ card, index, extra = [], handlers }: WalkCardProps) {
   const content = cardContent({ card: card.card, step: card.step, item: card.item, noticedAt: card.noticedAt }, { noticedTime: null });
   const cue = card.card.severity === "critical" || card.card.severity === "high" ? card.card.severity : "none";
   const failure = card.state === "failed" && card.failure !== null ? failureCopy(card.failure.error, card.failure.batch, ruleId !== null && paneFor(ruleId) !== null, watchActive(settings, gate)) : null;
-  const why = strings === null ? null : content.folder === null ? strings.why : `${strings.why} ${CHAT.folder.replace("{name}", content.folder)}`;
+  const why = strings?.why ?? null;
   return (
     <div className="walk" data-cue={cue} data-kind={card.card.kind} data-state={card.state} data-card-id={card.id}>
       {index !== null && <p className="meta">{walkMeta(index, walkNote(card))}</p>}

@@ -37,7 +37,7 @@ export const DEMO_FIX_OUTCOMES: readonly DemoFixOutcome[] = [
   "busy",
 ];
 
-/** What every demo batch ends with; partial fails the second item at step 0, the other three fail the dialog. */
+/** What every demo batch ends with; partial fails the second item at step 0, timeout the first. cancelled and wrong_password run every item. */
 export type DemoBatchOutcome = "ok" | "partial" | "cancelled" | "wrong_password" | "timeout";
 
 export const DEMO_BATCH_OUTCOMES: readonly DemoBatchOutcome[] = ["ok", "partial", "cancelled", "wrong_password", "timeout"];
@@ -90,7 +90,7 @@ function lines(rule: Rule, choice: FixChoice): FixPlanLine[] {
   const rendered = rule.fix.commands.map(
     (command): FixPlanLine => ({
       text: [command.program, ...command.args.map((arg) => arg.split("{path}").join(path))].join(" "),
-      privilege: command.needsAdmin ? "admin" : "user",
+      privilege: "user",
     }),
   );
   return rendered.length > 0 ? rendered : [{ text: `# ${rule.fix.summary}`, privilege: "user" }];
@@ -123,7 +123,6 @@ export class DemoFixPort implements FixPort {
       planId: `demo-${this.counter}`,
       ruleId,
       lines: lines(rule, choice),
-      needsPassword: rule.fix.apply.needsPassword,
       needsPassphrase: rule.fix.apply.passphrase,
       recheck: rule.fix.apply.recheck,
       reversible: rule.fix.apply.reversible,
@@ -144,11 +143,6 @@ export class DemoFixPort implements FixPort {
     const signal = options?.signal;
     const of = plan.lines.length;
     try {
-      if (plan.needsPassword) {
-        options?.onProgress?.({ planId, phase: "waiting_for_password", step: 1, of });
-        await wait(delayMs, signal);
-        if (outcome === "cancelled" || outcome === "wrong_password") return { ok: false, error: outcome, step: 1 };
-      }
       for (let step = 1; step <= of; step += 1) {
         options?.onProgress?.({ planId, phase: "running", step, of });
         await wait(delayMs, signal);
@@ -168,13 +162,11 @@ export class DemoFixPort implements FixPort {
     recordDemoCall({ kind: "fixPreviewBatch", arg: [...ruleIds] });
     if (ruleIds.length === 0 || new Set(ruleIds).size !== ruleIds.length) throw "invalid_choice";
     const items: BatchPlanItem[] = [];
-    let needsPassword = false;
     const recheck: SectionKey[] = [];
     for (const ruleId of ruleIds) {
       const rule = this.rules.get(ruleId);
       if (rule === undefined || rule.fix.apply.kind !== "in_app") throw "not_in_catalog";
       if (!batchable(rule)) throw "invalid_choice";
-      needsPassword = needsPassword || rule.fix.apply.needsPassword;
       for (const key of rule.fix.apply.recheck) if (!recheck.includes(key)) recheck.push(key);
       items.push({ ruleId, lines: lines(rule, { kind: "none" }), recheck: rule.fix.apply.recheck, previous: ruleId === "TL-MAC-013" ? "60" : null });
     }
@@ -183,7 +175,6 @@ export class DemoFixPort implements FixPort {
       planId: `demo-batch-${this.counter}`,
       items,
       excluded: [],
-      needsPassword,
       recheck,
       expiresAt: new Date(Date.now() + DEMO_PLAN_TTL_MS).toISOString(),
     };
@@ -203,11 +194,6 @@ export class DemoFixPort implements FixPort {
       plan.items.slice(from).map((item) => ({ ruleId: item.ruleId, status: "not_run", error: null, step: null }));
     const done: BatchItemOutcome[] = [];
     try {
-      if (plan.needsPassword) {
-        options?.onProgress?.({ planId, phase: "waiting_for_password", step: 1, of: 1 });
-        await wait(delayMs, signal);
-        if (batch === "cancelled" || batch === "wrong_password") return { ok: false, items: notRun(0), error: batch };
-      }
       for (const [index, item] of plan.items.entries()) {
         for (let line = 0; line < item.lines.length; line += 1) {
           // Numbered per item, as batch.rs reports it: "1 of 2" is the item's own lines.

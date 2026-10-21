@@ -24,7 +24,6 @@ describe("DemoFixPort batch", () => {
     expect(plan.items.map((i) => i.ruleId)).toEqual([...IDS]);
     expect(plan.items.every((i) => i.lines.length > 0)).toBe(true);
     expect(plan.excluded).toEqual([]);
-    expect(plan.needsPassword).toBe(false);
     expect(plan.recheck).toEqual(["screenLock", "ssh", "remoteAccess"]);
     expect(new Set(plan.recheck).size).toBe(plan.recheck.length);
     expect(window.__talosDemoCalls).toEqual([{ kind: "fixPreviewBatch", arg: [...IDS] }]);
@@ -44,7 +43,7 @@ describe("DemoFixPort batch", () => {
   it("batch=ok runs every item with item progress, passes the touched sections and records the apply", async () => {
     const { adapters, plan, progress, outcome } = await run("ok");
     expect(outcome).toEqual({ ok: true, items: IDS.map((ruleId) => ({ ruleId, status: "done", error: null, step: null })), error: null });
-    expect(progress.map((p) => p.phase)).not.toContain("waiting_for_password");
+    expect(progress.every((p) => p.phase === "running")).toBe(true);
     expect(progress.filter((p) => p.phase === "running").map((p) => p.item)).toEqual(plan.items.flatMap((item, i) => item.lines.map(() => i)));
     // Each item counts its own lines, as batch.rs does.
     expect(progress.filter((p) => p.phase === "running").map((p) => [p.step, p.of])).toEqual(
@@ -70,10 +69,10 @@ describe("DemoFixPort batch", () => {
     expect((await adapters.systemState.collectSection("screenLock")).status).toBe("ok");
   });
 
-  it.each(["cancelled", "wrong_password"] as const)("batch=%s has no password dialog to fail, so every item runs", async (batch) => {
+  it.each(["cancelled", "wrong_password"] as const)("batch=%s is kept for old URLs and runs every item", async (batch) => {
     const { outcome, progress } = await run(batch);
     expect(outcome).toEqual({ ok: true, items: IDS.map((ruleId) => ({ ruleId, status: "done", error: null, step: null })), error: null });
-    expect(progress.map((p) => p.phase)).not.toContain("waiting_for_password");
+    expect(progress.every((p) => p.phase === "running")).toBe(true);
   });
 
   it("batch=timeout fails the dialog with nothing run", async () => {

@@ -29,7 +29,6 @@ fn the_login_item_plan_shows_the_statement_and_an_unbound_name_runs_nothing() {
             "/usr/bin/osascript, stdin: tell application \"System Events\" to delete login item \"Slack\""
         ]
     );
-    assert!(!wire.needs_password);
     assert_eq!(wire.recheck, ["loginItems"]);
     assert_eq!(
         plan.bound.commands(&spec.steps[0]),

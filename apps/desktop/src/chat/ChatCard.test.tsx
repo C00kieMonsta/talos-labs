@@ -68,17 +68,14 @@ describe("ChatCard", () => {
     expect(medium.container.querySelector(".guided-link")?.textContent).toBe(QUESTION.no);
   });
 
-  it("while working it has no primary and no link, and shows the rows with at most one running and no spinner beside 'your password'", () => {
+  it("while working it has no primary and no link, and shows the rows with one running", () => {
     const working: Card = { ...card(), state: "working", live: false };
-    const { container } = mount(working, { fixing: batchFixing("waiting_for_password") });
+    const { container } = mount(working, { fixing: { kind: "batch", plan: fakeBatchPlan(), phase: "running", step: 1, of: 1, item: 0, error: null, outcome: null, byRule: {} } });
     expect(container.querySelectorAll(".button-primary")).toHaveLength(0);
     expect(container.querySelectorAll(".guided-link")).toHaveLength(0);
     const rows = [...container.querySelectorAll(".chat-activity-row")];
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.filter((r) => r.getAttribute("data-state") === "running")).toHaveLength(1);
-    const password = rows.find((r) => r.querySelector(".activity-word")?.textContent === ACTIVITY.words.password);
-    expect(password).not.toBeUndefined();
-    expect(password?.querySelector(".spin")).toBeNull();
     for (const r of rows) expect(r.querySelector(".activity-word")?.textContent?.length).toBeGreaterThan(0);
   });
 
@@ -102,9 +99,8 @@ describe("ChatCard", () => {
     expect(s.container.querySelectorAll(".button-primary, .guided-link, .guided-explain")).toHaveLength(0);
   });
 
-  it("the chooser cards: 022 opens its pane with no folder line, the 029 passphrase form in place of the primary; permission and lock cards", () => {
+  it("the chooser cards: 022 opens its pane, the 029 passphrase form in place of the primary; permission and lock cards", () => {
     const share = mount(card(seedForStep(stepById(PLAN, "show:TL-MAC-022"))));
-    expect(share.container.querySelector(".chat-card-folder")).toBeNull();
     expect(share.container.querySelector(".button-primary")?.textContent).toBe(SHOW.button);
     expect(share.container.querySelector("p.guided-meta-line")).toBeNull();
     cleanup();

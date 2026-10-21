@@ -428,22 +428,21 @@ export function toWatchDetails(value: unknown): WatchDetails | null {
 function toLine(value: unknown): FixPlanLine | null {
   if (!isRecord(value)) return null;
   const { text, privilege } = value;
-  if (typeof text !== "string" || (privilege !== "user" && privilege !== "admin")) return null;
+  if (typeof text !== "string" || privilege !== "user") return null;
   return { text, privilege };
 }
 
 /** The FixPlan wire with ruleId set to a watch.* id; anything outside WATCH_ACTION_IDS is refused. */
 export function toWatchPlan(value: unknown): WatchPlan | null {
   if (!isRecord(value)) return null;
-  const { planId, ruleId, lines, needsPassword, reversible, expiresAt } = value;
+  const { planId, ruleId, lines, reversible, expiresAt } = value;
   if (typeof planId !== "string" || planId.length === 0 || planId.length > 128) return null;
   if (!isWatchActionId(ruleId)) return null;
   const parsedLines = mapAll(lines, toLine, 64);
   if (parsedLines === null || parsedLines.length === 0) return null;
-  if (typeof needsPassword !== "boolean") return null;
   if (reversible !== null && typeof reversible !== "string") return null;
   if (!isIso(expiresAt)) return null;
-  return { planId, actionId: ruleId, lines: parsedLines, needsPassword, reversible, expiresAt };
+  return { planId, actionId: ruleId, lines: parsedLines, reversible, expiresAt };
 }
 
 function validChoice(choice: FixChoice): boolean {

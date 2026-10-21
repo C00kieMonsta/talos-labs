@@ -17,7 +17,7 @@ const BASE: Fix = {
   verify: null,
   effort: "two_minutes",
   sideEffects: "none",
-  apply: { kind: "in_app", choice: "none", passphrase: false, needsPassword: true, recheck: ["firewall"], confirmTitle: "Turn the firewall on?", confirmVerb: "Turn on", confirmNote: null, reversible: null },
+  apply: { kind: "in_app", choice: "none", passphrase: false, recheck: ["firewall"], confirmTitle: "Turn the firewall on?", confirmVerb: "Turn on", confirmNote: null, reversible: null },
 };
 
 const KEY: Evidence = { key: "keyPath", label: "Key", value: { kind: "path", value: "/Users/a/.ssh/id_ed25519" } };
@@ -198,11 +198,10 @@ describe("FixCard without in-app fixes (inApp false, DESIGN-TIERS 1.5)", () => {
   const free = (fix: Fix, evidence: readonly Evidence[] = []) => ({ ...card(fix, evidence, 8), inApp: false });
   const actions = () => Array.from(document.querySelectorAll(".fix-action-row button")).map((b) => b.textContent?.trim());
 
-  it("an in-app rule with a pane leads with Open System Settings, shows the steps unfolded, and has no apply button or caption", () => {
+  it("an in-app rule with a pane leads with Open System Settings, shows the steps unfolded, and has no apply button", () => {
     const props = free(BASE);
     render(createElement(FixCard, props));
     expect(actions()).toEqual(["Open System Settings"]);
-    expect(document.querySelector(".fix-action-caption")).toBeNull();
     expect(document.querySelector("details.fix-manual")).toBeNull();
     const open = document.querySelector(".fix-unfolded") as HTMLElement;
     expect(open.querySelector(".fix-steps li")?.textContent).toBe("Open the pane.");
@@ -219,7 +218,6 @@ describe("FixCard without in-app fixes (inApp false, DESIGN-TIERS 1.5)", () => {
     const appStore: Fix = { ...BASE, settingsPath: ["App Store", "Settings", "Automatic Updates"], settingsPane: null };
     render(createElement(FixCard, free(appStore)));
     expect(actions()).toEqual([]);
-    expect(document.querySelector(".fix-action-caption")).toBeNull();
     expect(document.querySelector("details.fix-manual")).toBeNull();
     expect(document.querySelector(".fix-unfolded p.settings-path")?.textContent).toContain("App Store");
     expect(document.querySelector(".fix-unfolded .fix-steps")).not.toBeNull();
@@ -261,7 +259,7 @@ describe("FixCard choices for 024 and 025", () => {
     settingsPath: ["System Settings", "General", "Login Items & Extensions", "Open at Login"],
     settingsPane: "login_items",
     commands: [],
-    apply: { kind: "in_app", choice: "login_item", passphrase: false, needsPassword: false, recheck: ["loginItems"], confirmTitle: "Stop this app opening at login?", confirmVerb: "Remove it", confirmNote: null, reversible: null },
+    apply: { kind: "in_app", choice: "login_item", passphrase: false, recheck: ["loginItems"], confirmTitle: "Stop this app opening at login?", confirmVerb: "Remove it", confirmNote: null, reversible: null },
   };
   const path = (key: string, value: string): Evidence => ({ key, label: key, value: { kind: "path", value } });
   const name = (value: string): Evidence => ({ key: "loginItemName", label: "App", value: { kind: "text", value } });
@@ -283,7 +281,6 @@ describe("FixCard choices for 024 and 025", () => {
     expect(props.onReveal).toHaveBeenCalledWith({ kind: "plist", path: "/Library/LaunchDaemons/com.gone.daemon.plist" });
     expect(props.onApply).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: new RegExp(WATCH_LABEL) })).toBeTruthy();
-    expect(document.querySelector(".fix-action-caption")).toBeNull();
   });
 
   it("names two plists that share a file name by their full path", () => {
@@ -299,7 +296,6 @@ describe("FixCard choices for 024 and 025", () => {
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "Raycast" } });
     fireEvent.click(screen.getByRole("button", { name: /Remove it/ }));
     expect(props.onApply).toHaveBeenCalledWith({ kind: "login_item", name: "Raycast" });
-    expect(screen.getByText("No password is needed.")).toBeTruthy();
     expect(choiceFor(finding(LOGIN, evidence, 0), "Slack")).toEqual({ kind: "login_item", name: "Slack" });
   });
 

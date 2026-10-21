@@ -10,7 +10,7 @@ import type { Route } from "../../app/router";
 
 export type FishyStage = "gate" | "noticed" | "disconnect" | "stop" | "eradicate" | "experts" | "recover";
 
-export type FishyBusy = "idle" | "password" | "working";
+export type FishyBusy = "idle" | "working";
 
 /** Where open() starts: gate and noticed open on the first screen; disconnect leaves out noticed, for an entry whose card already said it. */
 export type FishyStart = "gate" | "noticed" | "disconnect";

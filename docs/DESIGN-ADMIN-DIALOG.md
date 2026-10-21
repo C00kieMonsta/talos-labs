@@ -1,5 +1,7 @@
 # The administrator dialog: what it is and how to change it
 
+Superseded for V1 by `docs/DESIGN-V1-NO-ADMIN.md` on 2026-10-21: the app runs no administrator command and the Route C code is removed. This document is kept as the record of Route C.
+
 Status: Route C built 2026-10-18, see section 11. Written 2026-10-18 against macOS 27.0.1 on the owner's Mac. Companion to `docs/SECURITY-MODEL.md` Boundary 4 and `docs/SIGNING.md`.
 
 ## 1. What the owner said

@@ -78,7 +78,7 @@ export type PanelView =
       readonly licensed: boolean;
       /** Something is for you to check or could not be checked: the free foot with no drawn row offers the Full check-up. */
       readonly checkMore: boolean;
-      /** The failure line over the rows after a batch that did not run (the password box closed). */
+      /** The failure line over the rows after a batch that did not run (it was stopped, a timeout). */
       readonly failure: { readonly title: string; readonly body: string | null } | null;
       /** The accept card or the walk's live card in the panel slot. */
       readonly walk: Card | null;
@@ -243,8 +243,6 @@ function batchWord(ruleId: RuleId, f: BatchFixing): RowWord {
   switch (f.phase) {
     case "confirm":
     case "failed":
-    // No V1 plan asks for the password; the phase leaves the types in lane A's step 3.
-    case "waiting_for_password":
       return "pending";
     case "running":
       if (f.item === null) return "pending";

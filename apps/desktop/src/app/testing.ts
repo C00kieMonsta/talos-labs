@@ -386,7 +386,6 @@ export function fakeFinding(overrides: Partial<Finding> & Pick<Finding, "ruleId"
         kind: "in_app",
         choice: "none",
         passphrase: false,
-        needsPassword: true,
         recheck: ["firewall"],
         confirmTitle: "Turn the firewall on?",
         confirmVerb: "Turn on",
@@ -434,29 +433,27 @@ export function fakeReport(findings: readonly Finding[], passes: readonly RuleId
 export function fakePlan(overrides: Partial<FixPlan> = {}): FixPlan {
   return {
     planId: "plan-1",
-    ruleId: "TL-MAC-001",
-    lines: [{ text: "/usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate on", privilege: "admin" }],
-    needsPassword: true,
+    ruleId: "TL-MAC-032",
+    lines: [{ text: "/usr/bin/defaults write com.apple.sharingd DiscoverableMode -string Off", privilege: "user" }],
     needsPassphrase: false,
-    recheck: ["firewall"],
-    reversible: "You can switch it off again in System Settings > Network > Firewall.",
+    recheck: ["remoteAccess"],
+    reversible: "You can pick Contacts Only again in the same pane.",
     previous: null,
     expiresAt: "2026-10-15T10:05:00.000Z",
     ...overrides,
   };
 }
 
-/** A batch over the firewall and the two sharing rules, as the licensed dev-machine plan builds. */
+/** A batch over the screen lock and AirDrop, both run as the person. */
 export function fakeBatchPlan(overrides: Partial<BatchPlan> = {}): BatchPlan {
   return {
     planId: "batch-1",
     items: [
-      { ruleId: "TL-MAC-002", lines: [{ text: "/usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate on", privilege: "admin" }], recheck: ["firewall"], previous: null },
-      { ruleId: "TL-MAC-003", lines: [{ text: "/usr/libexec/ApplicationFirewall/socketfilterfw --setstealthmode on", privilege: "admin" }], recheck: ["firewall"], previous: null },
+      { ruleId: "TL-MAC-013", lines: [{ text: "/usr/bin/defaults -currentHost write com.apple.screensaver idleTime -int 1200", privilege: "user" }], recheck: ["screenLock"], previous: null },
+      { ruleId: "TL-MAC-032", lines: [{ text: "/usr/bin/defaults write com.apple.sharingd DiscoverableMode -string Off", privilege: "user" }], recheck: ["remoteAccess"], previous: null },
     ],
     excluded: [],
-    needsPassword: true,
-    recheck: ["firewall"],
+    recheck: ["screenLock", "remoteAccess"],
     expiresAt: "2026-10-15T10:05:00.000Z",
     ...overrides,
   };

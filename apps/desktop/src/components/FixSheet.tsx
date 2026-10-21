@@ -14,8 +14,6 @@ import { Sheet } from "./Sheet";
 import {
   ACTION_LABELS,
   AFTERWARDS_SENTENCE,
-  NO_PASSWORD_SENTENCE,
-  PASSWORD_SENTENCE,
   RESTART_SENTENCE,
   doneLabel,
   fixErrorCopy,
@@ -57,7 +55,7 @@ export function FixSheet(props: FixSheetProps) {
   const title = apply.kind === "in_app" ? apply.confirmTitle : finding.fix.summary;
   const verb = apply.kind === "in_app" ? apply.confirmVerb : "Apply";
   const note = apply.kind === "in_app" ? apply.confirmNote : null;
-  const running = phase === "waiting_for_password" || phase === "running" || phase === "rechecking";
+  const running = phase === "running" || phase === "rechecking";
   const pane = finding.fix.settingsPane;
   const act = (action: FixSheetAction) => {
     switch (action) {
@@ -92,11 +90,11 @@ export function FixSheet(props: FixSheetProps) {
       body = <Confirm plan={plan} developer={developer} note={note} sideEffects={finding.fix.sideEffects} />;
       actions = (
         <>
-          <button type="button" className="button" onClick={onClose} autoFocus={plan.needsPassword}>
+          <button type="button" className="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="button" className="button button-primary" onClick={() => onApply()} autoFocus={!plan.needsPassword}>
-            {plan.needsPassword ? `${verb}…` : verb}
+          <button type="button" className="button button-primary" onClick={() => onApply()} autoFocus>
+            {verb}
           </button>
         </>
       );
@@ -180,8 +178,7 @@ function Confirm({
   return (
     <div className="fix-confirm">
       <p>
-        Talos Labs will run {count === 1 ? "one command" : `${count} commands`} on this Mac.{" "}
-        {plan.needsPassword ? PASSWORD_SENTENCE : NO_PASSWORD_SENTENCE}
+        Talos Labs will run {count === 1 ? "one command" : `${count} commands`} on this Mac.
       </p>
       {note !== null && <p>{note}</p>}
       {previous !== null && <p className="muted">{previous}</p>}

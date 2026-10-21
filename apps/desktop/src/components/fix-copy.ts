@@ -1,9 +1,6 @@
 import type { FixError } from "@talos/core";
 import type { RecheckResult } from "../scan/machine";
 
-export const PASSWORD_SENTENCE =
-  "macOS may ask for your password. The dialog is macOS's own; on an unsigned build it says Apple could not verify this app. Talos Labs never sees the password.";
-export const NO_PASSWORD_SENTENCE = "No password is needed.";
 export const AFTERWARDS_SENTENCE = "Afterwards, Talos Labs reads this area again to confirm it worked.";
 export const RESTART_SENTENCE = "Your Mac will need to restart for this to take effect.";
 
@@ -18,9 +15,9 @@ export interface FixCopy {
 export function fixErrorCopy(error: FixError, step: number | null, developer: boolean, hasPane: boolean): FixCopy {
   switch (error) {
     case "cancelled":
-      return { text: "You closed the password dialog, so nothing was changed.", actions: ["try_again", "close"] };
+      return { text: "The fix was stopped. Nothing further was run.", actions: ["try_again", "close"] };
+    // Old journal lines only; no V1 fix asks for a password.
     case "wrong_password":
-      return { text: "macOS did not accept the password. Nothing was changed.", actions: ["try_again", "close"] };
     case "command_failed": {
       // The person counts steps from 1.
       const bracket = developer && step !== null ? ` (it stopped at step ${step + 1})` : "";
@@ -69,8 +66,7 @@ export const ACTION_LABELS: Readonly<Record<FixSheetAction, string>> = {
   review: "Review",
 };
 
-export function runningLabel(phase: "waiting_for_password" | "running" | "rechecking", step: number, of: number): string {
-  if (phase === "waiting_for_password") return "Waiting for macOS to check your password";
+export function runningLabel(phase: "running" | "rechecking", step: number, of: number): string {
   if (phase === "rechecking") return "Checking the result";
   return `Running (${step} of ${of})`;
 }

@@ -676,7 +676,8 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
     }
     // A recheck empties allowed.batch for its duration, so only a ready scan narrows the rows.
     if (scanState.kind === "ready" && stateRef.current.messages.some((m) => (m.kind === "card" && m.state === "idle" && m.recipe !== null) || (m.kind === "row" && m.seed.recipe !== undefined))) {
-      dispatch({ type: "recipe_narrowed", at: Date.now(), ruleIds: allowed().batch });
+      const now = allowed();
+      dispatch({ type: "recipe_narrowed", at: Date.now(), ruleIds: now.batch, single: now.fix });
     }
   }, [done, scanState, plan, allowed]);
 

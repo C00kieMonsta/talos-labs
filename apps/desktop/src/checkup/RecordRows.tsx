@@ -78,8 +78,7 @@ export function ActivityRows({ rows }: { rows: readonly ActivityRowView[] }) {
       {rows.map((row) => (
         <li key={row.key} data-s={row.state}>
           {row.state === "done" && <Icon icon={ICONS.check} size={16} className="mark" />}
-          {/* No motion while macOS's own dialog is up: the key is static. */}
-          {row.state === "working" && (row.word === ACTIVITY.words.password ? <Icon icon={ICONS.password} size={16} className="mark" /> : <Icon icon={ICONS.spinner} size={16} className={still ? "mark" : "mark spin"} />)}
+          {row.state === "working" && <Icon icon={ICONS.spinner} size={16} className={still ? "mark" : "mark spin"} />}
           {row.state === "failed" && <Icon icon={ICONS.close} size={16} className="mark" />}
           {row.state === "pending" && <span className="dot" />}
           <span className="activity-label">{row.label}</span>

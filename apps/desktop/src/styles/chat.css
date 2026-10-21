@@ -356,8 +356,7 @@
 }
 
 .chat-card-body,
-.chat-card-meta,
-.chat-card-folder {
+.chat-card-meta {
   margin: 6px 0 0;
   font: var(--text-reading);
   color: var(--fg-secondary);

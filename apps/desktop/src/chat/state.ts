@@ -287,8 +287,8 @@ export type ChatAction =
   | { readonly type: "card_stale"; readonly at: number; readonly cardId: string; readonly line: string }
   /** A tapped checkbox on an idle recipe card flips the row's tick. */
   | { readonly type: "recipe_toggled"; readonly cardId: string; readonly ruleId: RuleId }
-  /** The rows of every idle recipe card and row follow allowed.batch; a card left with no row collapses to the stale line. */
-  | { readonly type: "recipe_narrowed"; readonly at: number; readonly ruleIds: readonly RuleId[] }
+  /** The rows of every idle recipe card and row follow allowed.batch; a card left with no row collapses to the stale line. `single` is allowed.fix. */
+  | { readonly type: "recipe_narrowed"; readonly at: number; readonly ruleIds: readonly RuleId[]; readonly single?: readonly RuleId[] }
   | { readonly type: "end_reached"; readonly at: number; readonly title: string; readonly body: string | null; readonly groups: readonly ChatGroup[]; readonly brief: { readonly text: string; readonly provider: ExplainerProvider } | null }
   | { readonly type: "watch_noticed"; readonly at: number; readonly item: WatchItem; readonly changedAt: string | null; /** CHAT LINES region: look lands the day divider's lead and the look card; absent reads as act. */ readonly rating?: WatchCardRating }
   /* CHAT LINES region (DESIGN-HOME-V2 section 3): the ready or diagnosing turn; ready after a stopped or failed check starts the transcript over. */

@@ -105,10 +105,9 @@ export interface FixCommand {
 
 /**
  * What the webview must pick before an in-app fix can be planned. all_ssh_keys means Rust binds every key itself.
- * plist (024) is an orphanPlist path; login_item (025) is a loginItemName. Rust re-binds both from its own listing.
- * account_policy (017) takes nothing from the webview: Rust reads the password rules and adds its one entry.
+ * login_item (025) is a loginItemName; Rust re-binds it from its own listing.
  */
-export type FixApplyChoice = "none" | "share" | "ssh_key" | "all_ssh_keys" | "plist" | "login_item" | "account_policy";
+export type FixApplyChoice = "none" | "ssh_key" | "all_ssh_keys" | "login_item";
 
 /** How the app can act on this fix. Catalog-owned; the Rust FIX_CATALOG mirrors every in_app entry. */
 export type FixApply =
@@ -117,8 +116,6 @@ export type FixApply =
       readonly choice: FixApplyChoice;
       /** true when the fix needs a new passphrase typed in the app (029). */
       readonly passphrase: boolean;
-      /** true when macOS will raise its administrator dialog. */
-      readonly needsPassword: boolean;
       /** Sections re-read after the apply. */
       readonly recheck: readonly SectionKey[];
       /** Sheet title with a question mark, e.g. "Turn the firewall on?" */

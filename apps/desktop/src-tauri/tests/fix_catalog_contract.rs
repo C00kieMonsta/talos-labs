@@ -58,7 +58,6 @@ fn rust_catalog_matches_the_core_fixture() {
         let rule = entry["ruleId"].as_str().unwrap();
         let spec = FIX_CATALOG.iter().find(|s| s.rule == rule).unwrap();
         assert_eq!(entry["choice"], choice_name(spec.choice), "{rule}: choice");
-        assert_eq!(entry["needsPassword"], false, "{rule}: needsPassword");
         assert_eq!(
             entry["passphrase"],
             spec.needs_passphrase(),
@@ -88,7 +87,6 @@ fn dump_json_is_an_array_with_one_entry_per_rule() {
         "/usr/bin/defaults -currentHost write com.apple.screensaver idleTime -int 1200"
     );
     for row in rows {
-        assert_eq!(row["needsPassword"], false, "{}", row["rule"]);
         for line in row["lines"].as_array().unwrap() {
             assert_eq!(line["privilege"], "user", "{}", row["rule"]);
         }

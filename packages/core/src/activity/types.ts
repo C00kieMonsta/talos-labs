@@ -28,7 +28,7 @@ export type ProbeOutcomeWord = "same" | "changed" | "unavailable";
 /** Mirrors the desktop scan machine's union. */
 export type RecheckResult = "pass" | "still_failing" | "unreadable";
 
-export type ActivityOutcome = FixError | RecheckResult | ProbeOutcomeWord | "still_off" | "now_on" | "waiting_for_password" | "stale" | null;
+export type ActivityOutcome = FixError | RecheckResult | ProbeOutcomeWord | "still_off" | "now_on" | "stale" | null;
 
 export interface ActivityEvent {
   /** One per row; a later event with the same id replaces the row in place. */

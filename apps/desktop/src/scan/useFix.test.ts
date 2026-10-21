@@ -48,7 +48,7 @@ describe("useScan fix actions", () => {
     const rejecting = await readyHook();
     vi.mocked(rejecting.fixes.preview).mockRejectedValueOnce("invalid_choice");
     await act(async () => {
-      await rejecting.hook.result.current.previewFix("TL-MAC-002", { kind: "share", path: "/x" });
+      await rejecting.hook.result.current.previewFix("TL-MAC-002", { kind: "ssh_key", path: "/x" });
     });
     const r = rejecting.hook.result.current.scan;
     expect(r.kind === "ready" && r.fixing).toMatchObject({ phase: "failed", error: "invalid_choice", step: 0 });
@@ -56,7 +56,6 @@ describe("useScan fix actions", () => {
 
   it("applyFix passes progress through, rechecks, and lands on pass with the new report saved", async () => {
     const apply = async (_id: string, _input: unknown, opts?: { onProgress?: (p: unknown) => void }) => {
-      opts?.onProgress?.({ planId: PLAN.planId, phase: "waiting_for_password", step: 1, of: 1 });
       opts?.onProgress?.({ planId: PLAN.planId, phase: "running", step: 1, of: 1 });
       return { ok: true as const };
     };
@@ -162,7 +161,7 @@ describe("useScan fix actions", () => {
       pending = hook.result.current.applyFix("pass phrase 1234");
     });
     expect(apply).toHaveBeenCalledWith(PLAN.planId, { passphrase: "pass phrase 1234" }, expect.anything());
-    expect(hook.result.current.scan.kind === "ready" && hook.result.current.scan.fixing?.phase).toBe("waiting_for_password");
+    expect(hook.result.current.scan.kind === "ready" && hook.result.current.scan.fixing?.phase).toBe("running");
     act(() => hook.result.current.cancelFix());
     expect(signal?.aborted).toBe(true);
     await act(async () => {

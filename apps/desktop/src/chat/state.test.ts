@@ -1031,5 +1031,11 @@ describe("the result card", () => {
     expect(result(narrowed).card.ruleIds).toContain("TL-MAC-011");
     const same = reduce(s0, { type: "recipe_narrowed", at: AT, ruleIds: seedL.recipe!.document.run });
     expect(same).toBe(s0);
+    // 013 accepted shrinks the batch to 032 alone, now its own fix step: its row stays as a later row, ticked.
+    const single = reduce(s0, { type: "recipe_narrowed", at: AT, ruleIds: [], single: ["TL-MAC-032"] });
+    expect(result(single).recipe?.document.run).toEqual([]);
+    expect(result(single).card.ruleIds).toContain("TL-MAC-032");
+    expect(result(single).card.ruleIds).not.toContain("TL-MAC-013");
+    expect(result(single).recipe?.tickedLater).toEqual([...seedL.recipe!.tickedLater, "TL-MAC-032"]);
   });
 });

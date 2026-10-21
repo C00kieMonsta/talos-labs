@@ -20022,7 +20022,6 @@
                   "kind": "in_app",
                   "choice": "login_item",
                   "passphrase": false,
-                  "needsPassword": false,
                   "recheck": [
                     "loginItems"
                   ],
@@ -20338,7 +20337,6 @@
                   "kind": "in_app",
                   "choice": "ssh_key",
                   "passphrase": true,
-                  "needsPassword": false,
                   "recheck": [
                     "ssh"
                   ],
@@ -20400,7 +20398,6 @@
                   "kind": "in_app",
                   "choice": "none",
                   "passphrase": false,
-                  "needsPassword": false,
                   "recheck": [
                     "remoteAccess"
                   ],
@@ -23452,7 +23449,6 @@
                   "kind": "in_app",
                   "choice": "login_item",
                   "passphrase": false,
-                  "needsPassword": false,
                   "recheck": [
                     "loginItems"
                   ],
@@ -23768,7 +23764,6 @@
                   "kind": "in_app",
                   "choice": "ssh_key",
                   "passphrase": true,
-                  "needsPassword": false,
                   "recheck": [
                     "ssh"
                   ],
@@ -23830,7 +23825,6 @@
                   "kind": "in_app",
                   "choice": "none",
                   "passphrase": false,
-                  "needsPassword": false,
                   "recheck": [
                     "remoteAccess"
                   ],
@@ -36385,7 +36379,6 @@
                   "kind": "in_app",
                   "choice": "login_item",
                   "passphrase": false,
-                  "needsPassword": false,
                   "recheck": [
                     "loginItems"
                   ],
@@ -36701,7 +36694,6 @@
                   "kind": "in_app",
                   "choice": "ssh_key",
                   "passphrase": true,
-                  "needsPassword": false,
                   "recheck": [
                     "ssh"
                   ],
@@ -36763,7 +36755,6 @@
                   "kind": "in_app",
                   "choice": "none",
                   "passphrase": false,
-                  "needsPassword": false,
                   "recheck": [
                     "remoteAccess"
                   ],
@@ -40974,7 +40965,6 @@
                 "kind": "in_app",
                 "choice": "login_item",
                 "passphrase": false,
-                "needsPassword": false,
                 "recheck": [
                   "loginItems"
                 ],
@@ -41290,7 +41280,6 @@
                 "kind": "in_app",
                 "choice": "ssh_key",
                 "passphrase": true,
-                "needsPassword": false,
                 "recheck": [
                   "ssh"
                 ],
@@ -41352,7 +41341,6 @@
                 "kind": "in_app",
                 "choice": "none",
                 "passphrase": false,
-                "needsPassword": false,
                 "recheck": [
                   "remoteAccess"
                 ],
@@ -43052,7 +43040,6 @@
                 "kind": "in_app",
                 "choice": "login_item",
                 "passphrase": false,
-                "needsPassword": false,
                 "recheck": [
                   "loginItems"
                 ],
@@ -43368,7 +43355,6 @@
                 "kind": "in_app",
                 "choice": "ssh_key",
                 "passphrase": true,
-                "needsPassword": false,
                 "recheck": [
                   "ssh"
                 ],
@@ -43430,7 +43416,6 @@
                 "kind": "in_app",
                 "choice": "none",
                 "passphrase": false,
-                "needsPassword": false,
                 "recheck": [
                   "remoteAccess"
                 ],
@@ -45117,7 +45102,6 @@
                 "kind": "in_app",
                 "choice": "login_item",
                 "passphrase": false,
-                "needsPassword": false,
                 "recheck": [
                   "loginItems"
                 ],
@@ -45433,7 +45417,6 @@
                 "kind": "in_app",
                 "choice": "ssh_key",
                 "passphrase": true,
-                "needsPassword": false,
                 "recheck": [
                   "ssh"
                 ],
@@ -45495,7 +45478,6 @@
                 "kind": "in_app",
                 "choice": "none",
                 "passphrase": false,
-                "needsPassword": false,
                 "recheck": [
                   "remoteAccess"
                 ],
@@ -47195,7 +47177,6 @@
                 "kind": "in_app",
                 "choice": "login_item",
                 "passphrase": false,
-                "needsPassword": false,
                 "recheck": [
                   "loginItems"
                 ],
@@ -47511,7 +47492,6 @@
                 "kind": "in_app",
                 "choice": "ssh_key",
                 "passphrase": true,
-                "needsPassword": false,
                 "recheck": [
                   "ssh"
                 ],
@@ -47573,7 +47553,6 @@
                 "kind": "in_app",
                 "choice": "none",
                 "passphrase": false,
-                "needsPassword": false,
                 "recheck": [
                   "remoteAccess"
                 ],
@@ -49273,7 +49252,6 @@
                 "kind": "in_app",
                 "choice": "login_item",
                 "passphrase": false,
-                "needsPassword": false,
                 "recheck": [
                   "loginItems"
                 ],
@@ -49589,7 +49567,6 @@
                 "kind": "in_app",
                 "choice": "ssh_key",
                 "passphrase": true,
-                "needsPassword": false,
                 "recheck": [
                   "ssh"
                 ],
@@ -49651,7 +49628,6 @@
                 "kind": "in_app",
                 "choice": "none",
                 "passphrase": false,
-                "needsPassword": false,
                 "recheck": [
                   "remoteAccess"
                 ],
@@ -51351,7 +51327,6 @@
                 "kind": "in_app",
                 "choice": "login_item",
                 "passphrase": false,
-                "needsPassword": false,
                 "recheck": [
                   "loginItems"
                 ],
@@ -51667,7 +51642,6 @@
                 "kind": "in_app",
                 "choice": "ssh_key",
                 "passphrase": true,
-                "needsPassword": false,
                 "recheck": [
                   "ssh"
                 ],
@@ -51729,7 +51703,6 @@
                 "kind": "in_app",
                 "choice": "none",
                 "passphrase": false,
-                "needsPassword": false,
                 "recheck": [
                   "remoteAccess"
                 ],
@@ -53424,7 +53397,6 @@
                 "kind": "in_app",
                 "choice": "login_item",
                 "passphrase": false,
-                "needsPassword": false,
                 "recheck": [
                   "loginItems"
                 ],
@@ -53740,7 +53712,6 @@
                 "kind": "in_app",
                 "choice": "ssh_key",
                 "passphrase": true,
-                "needsPassword": false,
                 "recheck": [
                   "ssh"
                 ],
@@ -53802,7 +53773,6 @@
                 "kind": "in_app",
                 "choice": "none",
                 "passphrase": false,
-                "needsPassword": false,
                 "recheck": [
                   "remoteAccess"
                 ],
@@ -55497,7 +55467,6 @@
                 "kind": "in_app",
                 "choice": "login_item",
                 "passphrase": false,
-                "needsPassword": false,
                 "recheck": [
                   "loginItems"
                 ],
@@ -55813,7 +55782,6 @@
                 "kind": "in_app",
                 "choice": "ssh_key",
                 "passphrase": true,
-                "needsPassword": false,
                 "recheck": [
                   "ssh"
                 ],
@@ -55875,7 +55843,6 @@
                 "kind": "in_app",
                 "choice": "none",
                 "passphrase": false,
-                "needsPassword": false,
                 "recheck": [
                   "remoteAccess"
                 ],
@@ -57569,7 +57536,6 @@
                 "kind": "in_app",
                 "choice": "login_item",
                 "passphrase": false,
-                "needsPassword": false,
                 "recheck": [
                   "loginItems"
                 ],
@@ -57885,7 +57851,6 @@
                 "kind": "in_app",
                 "choice": "ssh_key",
                 "passphrase": true,
-                "needsPassword": false,
                 "recheck": [
                   "ssh"
                 ],
@@ -57947,7 +57912,6 @@
                 "kind": "in_app",
                 "choice": "none",
                 "passphrase": false,
-                "needsPassword": false,
                 "recheck": [
                   "remoteAccess"
                 ],

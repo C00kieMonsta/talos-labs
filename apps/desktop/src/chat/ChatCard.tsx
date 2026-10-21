@@ -138,7 +138,6 @@ export function ChatCard({ message, handlers, extraRows, headlineRef, panelRows 
           )}
           {state === "working" && content.checklist.length > 0 && <GuidedList rows={content.checklist.filter((r) => r.ticked).map((r) => ({ key: r.ruleId, text: r.text, icon: "none" as const }))} />}
           {content.meta !== null && <p className="guided-meta-line chat-card-meta">{content.meta}</p>}
-          {content.folder !== null && <p className="chat-card-folder">{CHAT.folder.replace("{name}", content.folder)}</p>}
           {content.list.length > 0 && <GuidedList rows={content.list.map((text) => ({ key: text, text, icon: "none" as const }))} />}
           {state === "idle" && content.later.length > 0 && (
             <>

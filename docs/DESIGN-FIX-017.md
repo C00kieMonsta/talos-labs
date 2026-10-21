@@ -1,5 +1,7 @@
 # TL-MAC-017 as an in-app fix: the password minimum
 
+Superseded on 2026-10-21 by `docs/DESIGN-V1-NO-ADMIN.md`: in V1, 017 is a by-hand fix (`manual`), and the policy writer (`fix/account_policy.rs`) and its Undo (`REVERT_CATALOG`, `PolicyUndo.tsx`) were removed. This document is kept as the record of the design.
+
 Design only, 2026-10-19. No code was changed. The owner asked for TL-MAC-017 (the global password rule: minimum length) to become a fix the app applies. `docs/DESIGN-ITERATION-5.md` (decision "Two catalogue rows this iteration", section 8 "Phase 2") left it manual and sketched the conditions. This document replaces that sketch. Where it departs from the sketch, it says so and why.
 
 ## Decisions

@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import type { ReactNode } from "react";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import type { GuidedMemory, GuidedPlan, RuleId } from "@talos/core";
-import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, convertedShowStep } from "@talos/core";
+import type { ExplainerProfile, GuidedMemory, GuidedPlan, RuleId } from "@talos/core";
+import { BATCH_MACHINE, EMPTY_GUIDED_MEMORY, convertedShowStep } from "@talos/core";
 import { AppContext } from "../app/context";
 import { HOME } from "../app/router";
 import type { Route } from "../app/router";
@@ -21,7 +21,7 @@ import { EMPTY_BRIEF } from "../scan/machine";
 import { WatchControllerContext } from "../watch/watch-controller";
 import { ChatDraftContext } from "./draft";
 import type { ChatMessage } from "./state";
-import { NOW, PROFILE, REPORT, allowedFor, fakeBridge, planFor, scriptedExplainer } from "./testing";
+import { BATCH_REPORT, NOW, PROFILE, allowedForBatch, fakeBridge, planForBatch, scriptedExplainer } from "./testing";
 import { panelViewOf } from "../checkup/derive";
 import { settledOf } from "../checkup/rows";
 import { chatTally } from "../checkup/tally";
@@ -39,12 +39,12 @@ afterEach(() => {
 type Card = Extract<ChatMessage, { kind: "card" }>;
 type App = Extract<ChatMessage, { kind: "app" }>;
 
-/** The useChat.test.tsx harness, cut to what these cases read: the dev-machine plan, a fake bridge, a scripted port. */
-function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemory = EMPTY_GUIDED_MEMORY, planMemory: GuidedMemory = memory) {
-  const plan = planFor(licensed, planMemory);
+/** The useChat.test.tsx harness, cut to what these cases read: the batch machine's plan (the dev machine has no batch), a fake bridge, a scripted port. */
+function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemory = EMPTY_GUIDED_MEMORY, planMemory: GuidedMemory = memory, profile: ExplainerProfile = PROFILE) {
+  const plan = planForBatch(licensed, planMemory, profile);
   const { bridge, control } = fakeBridge(plan);
   const explainer = scriptedExplainer(script);
-  const holder = { scan: { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF } as ScanState, route: HOME as Route };
+  const holder = { scan: { kind: "ready", report: BATCH_REPORT, state: BATCH_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF } as ScanState, route: HOME as Route };
   const adapters = fakeAdapters({ createExplainer: vi.fn(async () => explainer.port) });
   const watch = fakeWatchController();
   const wrapper = ({ children }: { children: ReactNode }) => {
@@ -64,7 +64,7 @@ function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemor
   );
   /** A second mount over the same bridge and store, as the home does after a detour. */
   const remount = () => renderHook(() => useChat(current.bridge, undefined, { scrollToRow }), { wrapper });
-  return { hook, bridge, control, explainer, holder, plan, scrollToRow, remount };
+  return { hook, bridge, control, explainer, holder, plan, profile, scrollToRow, remount };
 }
 
 type Harness = ReturnType<typeof harness>;
@@ -77,7 +77,8 @@ const live = (h: Harness): Card => {
 };
 const walkOf = (h: Harness): App | undefined => h.hook.result.current.state.messages.filter((m): m is App => m.kind === "app" && m.label === "walk").at(-1);
 const lastApp = (h: Harness): App | undefined => h.hook.result.current.state.messages.filter((m): m is App => m.kind === "app").at(-1);
-const BATCH_IDS = allowedFor(planFor(true), true).batch;
+/** [TL-MAC-013, TL-MAC-032]: the screen saver and AirDrop. */
+const BATCH_IDS = allowedForBatch(planForBatch(true), true).batch;
 
 /** What the real bridge does after a run: the settled outcome, the batch step narrowed to `left` (chat-bridge.ts), a routed show step appended for a failed id. */
 function settleRecipe(h: Harness, step: NonNullable<Card["step"]>, line: string, rows: readonly { ruleId: RuleId; ok: boolean; tag?: string }[], left: readonly RuleId[], routed: RuleId | null = null) {
@@ -96,13 +97,13 @@ function settleRecipe(h: Harness, step: NonNullable<Card["step"]>, line: string,
 
 /** A bridge over a plan rebuilt with `accepted`, as useGuided does on the next memory render; allowed.batch then drops those ids. */
 function acceptedBridge(h: Harness, accepted: readonly RuleId[]): ChatBridge {
-  const plan = planFor(true, { ...EMPTY_GUIDED_MEMORY, accepted: Object.fromEntries(accepted.map((id) => [id, NOW])) });
+  const plan = planForBatch(true, { ...EMPTY_GUIDED_MEMORY, accepted: Object.fromEntries(accepted.map((id) => [id, NOW])) }, h.profile);
   const undone = () => plan.steps.filter((s) => s.kind !== "paywall" && !h.control.done.includes(s.id));
   return { ...h.control.rebuild(), plan, undone, nextUndone: () => undone()[0] ?? null };
 }
 
 describe("the recipe card (DESIGN-ITERATION-5 section 8)", () => {
-  it("the chip lands the walk message and the recipe card live with every batchable row ticked, no call, 022 under later", () => {
+  it("the chip lands the walk message and the recipe card live with every batchable row ticked, no call, 022 under later as a pane", () => {
     const h = harness();
     // "Do it for me" is a typed form now (TYPED_ONLY): the chip row reads the result's three; the controller's chip path still lands the recipe.
     expect(h.hook.result.current.chips.map((c) => c.id)).toEqual(["what_is_urgent", "what_checked", "write_up"]);
@@ -117,15 +118,15 @@ describe("the recipe card (DESIGN-ITERATION-5 section 8)", () => {
     expect(card.recipe?.ticked).toEqual(BATCH_IDS);
     expect(card.recipe?.document).toMatchObject({ version: 1, source: "app", reportId: h.plan.reportId, run: BATCH_IDS });
     expect(card.step).toMatchObject({ id: "batch", kind: "batch", ruleIds: BATCH_IDS });
-    // 022 is a share: it follows one card at a time, so the foot line is drawn from a non-empty later.
-    expect(card.recipe?.document.later).toContainEqual({ ruleId: "TL-MAC-022", reason: "needs_choice" });
+    // 022 opens its pane: it follows one card at a time, so the foot line is drawn from a non-empty later.
+    expect(card.recipe?.document.later).toContainEqual({ ruleId: "TL-MAC-022", reason: "settings_link" });
     expect(h.explainer.calls).toHaveLength(0);
     expect(h.hook.result.current.chips.length).toBeLessThanOrEqual(4);
   });
 
-  it("a scripted fix_recipe naming two of the four ids lands the card with two ticked and two unticked rows, 022 under later, one call; the panel lists them, so it is the link form and no walk starts", async () => {
-    const named = BATCH_IDS.slice(0, 2);
-    const h = harness({ result: { ok: true, value: { reply: "Two of these first.", relatedRuleIds: [], outsideScope: false, intents: [{ kind: "fix_recipe", ruleId: null, ruleIds: named }], locked: [] } } });
+  it("a scripted fix_recipe naming one of the two ids lands the card with one ticked and one unticked row, 022 under later, one call; the panel lists them, so it is the link form and no walk starts", async () => {
+    const named = BATCH_IDS.slice(0, 1);
+    const h = harness({ result: { ok: true, value: { reply: "This one first.", relatedRuleIds: [], outsideScope: false, intents: [{ kind: "fix_recipe", ruleId: null, ruleIds: named }], locked: [] } } });
     // "fix everything" is the result card's typed form now (DESIGN-SIMPLE section 3), so the model turn asks another way.
     act(() => h.hook.result.current.controller.send("sort out the network ones"));
     await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
@@ -145,64 +146,65 @@ describe("the recipe card (DESIGN-ITERATION-5 section 8)", () => {
     expect(h.hook.result.current.state.walking).toBe(false);
   });
 
-  it("the tap runs the plan's batch step narrowed to the ticked ids; after the settle and the walk tick the 022 card lands idle and nothing else starts", async () => {
+  it("the tap runs the plan's batch step narrowed to the ticked ids; after the settle and the walk tick the firewall's card lands idle and nothing else starts", async () => {
     vi.useFakeTimers();
     const h = harness();
     act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     const card = live(h);
-    const [a, b, c, d] = card.card.ruleIds as [RuleId, RuleId, RuleId, RuleId];
+    const [a, b] = card.card.ruleIds as [RuleId, RuleId];
     act(() => h.hook.result.current.controller.toggleRecipe(card.id, b));
-    act(() => h.hook.result.current.controller.toggleRecipe(card.id, d));
-    expect(live(h).recipe?.ticked).toEqual([a, c]);
+    expect(live(h).recipe?.ticked).toEqual([a]);
     act(() => h.hook.result.current.controller.primary(card.id));
     expect(h.bridge.run).toHaveBeenCalledTimes(1);
     const step = vi.mocked(h.bridge.run).mock.calls[0]?.[0];
-    expect(step).toMatchObject({ id: "batch", kind: "batch", ruleIds: [a, c] });
+    expect(step).toMatchObject({ id: "batch", kind: "batch", ruleIds: [a] });
     expect(h.hook.result.current.state.working).toBe(card.id);
     expect(h.hook.result.current.chips).toEqual([]);
-    settleRecipe(h, step!, "Done. 2 things fixed.", [{ ruleId: a, ok: true }, { ruleId: c, ok: true }], [b, d]);
+    settleRecipe(h, step!, "Done. 1 thing fixed.", [{ ruleId: a, ok: true }], [b]);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10);
     });
-    expect(cards(h.hook.result.current.state.messages).find((x) => x.id === card.id)).toMatchObject({ state: "resolved", result: "Done. 2 things fixed." });
-    // The two unticked rows stay pending in the checklist (walk.ts); only the ran rows count as done.
-    expect(walkOf(h)?.checklist?.done).toBe(2);
-    expect(walkOf(h)?.checklist?.rows.filter((r) => r.stepId === "batch" && r.icon === "pending").map((r) => r.ruleId)).toEqual([b, d]);
+    expect(cards(h.hook.result.current.state.messages).find((x) => x.id === card.id)).toMatchObject({ state: "resolved", result: "Done. 1 thing fixed." });
+    // The unticked row stays pending in the checklist (walk.ts); only the ran row counts as done.
+    expect(walkOf(h)?.checklist?.done).toBe(1);
+    expect(walkOf(h)?.checklist?.rows.filter((r) => r.stepId === "batch" && r.icon === "pending").map((r) => r.ruleId)).toEqual([b]);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(autoAdvanceMs(false) + 1);
     });
     const next = live(h);
     expect(next.id).not.toBe(card.id);
     expect(next.state).toBe("idle");
-    expect(next.card.kind).toBe("fix");
-    expect(next.card.ruleId).toBe("TL-MAC-022");
-    // fix_preview waits for the 022 card's own primary: the bridge ran once.
+    expect(next.card.kind).toBe("show");
+    expect(next.card.ruleId).toBe("TL-MAC-002");
+    // The firewall's pane waits for its card's own primary: the bridge ran once.
     expect(h.bridge.run).toHaveBeenCalledTimes(1);
     expect(h.explainer.calls).toHaveLength(0);
   });
 
   it("an accepted rule leaves the recipe's rows and ticks; with every row gone the card collapses to the stale line and nothing runs", () => {
-    const h = harness();
+    // The technical profile adds 030, so one accept still leaves a batch of two.
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { ...PROFILE, technical: "high" });
     act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     const card = live(h);
-    expect(card.card.ruleIds[0]).toBe("TL-MAC-002");
+    const ids = card.card.ruleIds;
+    expect(ids).toEqual(["TL-MAC-013", "TL-MAC-030", "TL-MAC-032"]);
     // The accept grammar lands the accept card (the recipe demotes to a row); its primary accepts through the bridge.
-    act(() => h.hook.result.current.controller.send("leave the firewall alone"));
+    act(() => h.hook.result.current.controller.send("leave the screen saver alone"));
     const accept = live(h);
-    expect(accept.card).toMatchObject({ kind: "accept", ruleId: "TL-MAC-002" });
+    expect(accept.card).toMatchObject({ kind: "accept", ruleId: "TL-MAC-013" });
     act(() => h.hook.result.current.controller.primary(accept.id));
     expect(h.bridge.accept).toHaveBeenCalled();
     // The accepted id reaches allowed.batch through plan.accepted on the next render (refuter finding 1: the hook narrows, not the controller).
-    h.hook.rerender(acceptedBridge(h, ["TL-MAC-002"]));
+    h.hook.rerender(acceptedBridge(h, ["TL-MAC-013"]));
     const row = h.hook.result.current.state.messages.find((m) => m.kind === "row" && m.seed.step?.id === "batch");
     if (row !== undefined) act(() => h.hook.result.current.controller.promote(row.id));
     const back = live(h);
     expect(back.card.kind).toBe("batch");
-    expect(back.card.ruleIds).toEqual(BATCH_IDS.filter((id) => id !== "TL-MAC-002"));
-    expect(back.recipe?.ticked).toEqual(BATCH_IDS.filter((id) => id !== "TL-MAC-002"));
+    expect(back.card.ruleIds).toEqual(ids.filter((id) => id !== "TL-MAC-013"));
+    expect(back.recipe?.ticked).toEqual(ids.filter((id) => id !== "TL-MAC-013"));
     expect(h.hook.result.current.chips.length).toBeLessThanOrEqual(4);
     // Every row gone: the card is stale with "That one is done." and the primary starts nothing.
-    h.hook.rerender(acceptedBridge(h, BATCH_IDS));
+    h.hook.rerender(acceptedBridge(h, ids));
     act(() => h.hook.result.current.controller.primary(back.id));
     expect(cards(h.hook.result.current.state.messages).find((x) => x.id === back.id)).toMatchObject({ state: "stale", result: CHAT.staleDone });
     expect(h.bridge.run).not.toHaveBeenCalled();
@@ -218,9 +220,9 @@ describe("the recipe card (DESIGN-ITERATION-5 section 8)", () => {
     const ids = card.card.ruleIds;
     act(() => h.hook.result.current.controller.primary(card.id));
     const failed = ids[1]!;
-    // Three of four ran; the failed one is routed to its own show step and nothing is left in the batch.
-    settleRecipe(h, card.step!, "3 of 4 fixed.", ids.map((ruleId) => ({ ruleId, ok: ruleId !== failed, ...(ruleId === failed ? { tag: "I'll show you where" } : {}) })), [], failed);
-    expect(cards(h.hook.result.current.state.messages).find((x) => x.id === card.id)?.result).toBe("3 of 4 fixed.");
+    // One of two ran; the failed one is routed to its own show step and nothing is left in the batch.
+    settleRecipe(h, card.step!, "1 of 2 fixed.", ids.map((ruleId) => ({ ruleId, ok: ruleId !== failed, ...(ruleId === failed ? { tag: "I'll show you where" } : {}) })), [], failed);
+    expect(cards(h.hook.result.current.state.messages).find((x) => x.id === card.id)?.result).toBe("1 of 2 fixed.");
     act(() => h.hook.result.current.controller.chip("whats_next"));
     const next = cards(h.hook.result.current.state.messages).at(-1)!;
     expect(next.card.kind).toBe("show");
@@ -234,23 +236,22 @@ describe("the recipe card (DESIGN-ITERATION-5 section 8)", () => {
     expect(h.explainer.calls).toHaveLength(0);
   });
 
-  it("after a partial run of two ticked rows, a second Do it for me lists only the unattempted ids", () => {
+  it("after a partial run of one ticked row, a second Do it for me lists only the unattempted id", () => {
     const h = harness();
     act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     const card = live(h);
-    const [a, b, c, d] = card.card.ruleIds as [RuleId, RuleId, RuleId, RuleId];
-    act(() => h.hook.result.current.controller.toggleRecipe(card.id, c));
-    act(() => h.hook.result.current.controller.toggleRecipe(card.id, d));
+    const [a, b] = card.card.ruleIds as [RuleId, RuleId];
+    act(() => h.hook.result.current.controller.toggleRecipe(card.id, b));
     act(() => h.hook.result.current.controller.primary(card.id));
-    // a ran, b failed and was routed; c and d were never attempted, so the bridge leaves the batch step holding them.
-    settleRecipe(h, vi.mocked(h.bridge.run).mock.calls[0]![0], "1 of 2 fixed.", [{ ruleId: a, ok: true }, { ruleId: b, ok: false, tag: "I'll show you where" }], [c, d], b);
+    // a failed and was routed; b was never attempted, so the bridge leaves the batch step holding it.
+    settleRecipe(h, vi.mocked(h.bridge.run).mock.calls[0]![0], "That did not work.", [{ ruleId: a, ok: false, tag: "I'll show you where" }], [b], a);
     act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     const again = cards(h.hook.result.current.state.messages).filter((x) => x.card.kind === "batch").at(-1)!;
     expect(again.id).not.toBe(card.id);
     expect(again.state).toBe("idle");
-    expect(again.card.ruleIds).toEqual([c, d]);
-    expect(again.recipe?.ticked).toEqual([c, d]);
-    for (const id of again.card.ruleIds) expect([a, b]).not.toContain(id);
+    expect(again.card.ruleIds).toEqual([b]);
+    expect(again.recipe?.ticked).toEqual([b]);
+    expect(again.card.ruleIds).not.toContain(a);
     expect(h.hook.result.current.chips.length).toBeLessThanOrEqual(4);
   });
 
@@ -267,17 +268,17 @@ describe("the recipe card (DESIGN-ITERATION-5 section 8)", () => {
 
   /* The review's fixes: the plain batch card, the all-unticked tap, a recheck, a recipe after another card, the walk lead. */
   it("a plain batch card drawn after an in-chat accept runs only the ids still in allowed.batch, never the accepted one", () => {
-    // The plan is not rebuilt after an accept (useGuided), so the step still carries 002 while the memory bars it.
-    const h = harness({}, true, { ...EMPTY_GUIDED_MEMORY, accepted: { "TL-MAC-002": NOW } }, EMPTY_GUIDED_MEMORY);
+    // The plan is not rebuilt after an accept (useGuided), so the step still carries 013 while the memory bars it.
+    const h = harness({}, true, { ...EMPTY_GUIDED_MEMORY, accepted: { "TL-MAC-013": NOW } }, EMPTY_GUIDED_MEMORY);
     act(() => h.hook.result.current.controller.promoteStep("batch"));
     const card = live(h);
     expect(card.card.kind).toBe("batch");
     expect(card.recipe).toBeNull();
-    expect(card.step?.kind === "batch" && card.step.ruleIds).toContain("TL-MAC-002");
+    expect(card.step?.kind === "batch" && card.step.ruleIds).toContain("TL-MAC-013");
     act(() => h.hook.result.current.controller.primary(card.id));
     expect(h.bridge.run).toHaveBeenCalledTimes(1);
     const step = vi.mocked(h.bridge.run).mock.calls[0]?.[0];
-    expect(step).toMatchObject({ id: "batch", kind: "batch", ruleIds: BATCH_IDS.filter((id) => id !== "TL-MAC-002") });
+    expect(step).toMatchObject({ id: "batch", kind: "batch", ruleIds: BATCH_IDS.filter((id) => id !== "TL-MAC-013") });
   });
 
   it("with every row unticked the primary is a no-op: the card stays idle with no result line and nothing runs", () => {
@@ -311,15 +312,15 @@ describe("the recipe card (DESIGN-ITERATION-5 section 8)", () => {
     rechecking();
     const row = h.hook.result.current.state.messages.find((m) => m.kind === "row" && m.seed.recipe !== undefined);
     expect(row?.kind === "row" && row.seed.recipe?.ticked).toEqual(BATCH_IDS);
-    expect(row?.kind === "row" && row.headline).toBe("I can fix 4 things for you now.");
+    expect(row?.kind === "row" && row.headline).toBe("I can fix 2 things for you now.");
   });
 
-  it("a model reply listing a 022 fix before the recipe lands the recipe first as the link form while the panel is idle, and no walk starts", async () => {
-    const h = harness({ result: { ok: true, value: { reply: "Two of these and the share.", relatedRuleIds: [], outsideScope: false, intents: [{ kind: "fix_rule", ruleId: "TL-MAC-022" }, { kind: "fix_recipe", ruleId: null, ruleIds: BATCH_IDS.slice(0, 2) }], locked: [] } } });
+  it("a model reply listing the 022 pane before the recipe lands the recipe first as the link form while the panel is idle, and no walk starts", async () => {
+    const h = harness({ result: { ok: true, value: { reply: "This one and the share.", relatedRuleIds: [], outsideScope: false, intents: [{ kind: "show_where", ruleId: "TL-MAC-022" }, { kind: "fix_recipe", ruleId: null, ruleIds: BATCH_IDS.slice(0, 1) }], locked: [] } } });
     act(() => h.hook.result.current.controller.send("sort out the share and the network ones"));
     await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
     const card = cards(h.hook.result.current.state.messages).filter((c) => c.card.kind === "batch").at(-1)!;
-    expect(card.recipe?.ticked).toEqual(BATCH_IDS.slice(0, 2));
+    expect(card.recipe?.ticked).toEqual(BATCH_IDS.slice(0, 1));
     expect(card.live).toBe(false);
     expect(h.hook.result.current.state.walking).toBe(false);
     expect(walkOf(h)).toBeUndefined();
@@ -364,7 +365,7 @@ describe("the result card on the panel", () => {
     expect(all).toHaveLength(1);
     expect(result(h)).toMatchObject({ slot: "panel", state: "idle", live: true });
     expect(result(h).recipe?.ticked).toEqual(BATCH_IDS);
-    expect(result(h).recipe?.tickedLater).toEqual(["TL-MAC-022", "TL-MAC-026", "TL-MAC-001", "TL-MAC-010"]);
+    expect(result(h).recipe?.tickedLater).toEqual(["TL-MAC-002", "TL-MAC-022", "TL-MAC-026", "TL-MAC-003", "TL-MAC-001", "TL-MAC-010"]);
     expect(h.hook.result.current.state.live).toBe(result(h).id);
     expect(h.explainer.calls).toHaveLength(0);
   });
@@ -394,12 +395,12 @@ describe("the result card on the panel", () => {
     act(() => h.hook.result.current.controller.toggleRecipe(card.id, "TL-MAC-032"));
     act(() => h.hook.result.current.controller.toggleRecipe(card.id, "TL-MAC-026"));
     expect(result(h).recipe?.ticked).toEqual(BATCH_IDS.filter((id) => id !== "TL-MAC-032"));
-    expect(result(h).recipe?.tickedLater).toEqual(["TL-MAC-022", "TL-MAC-001", "TL-MAC-010"]);
+    expect(result(h).recipe?.tickedLater).toEqual(["TL-MAC-002", "TL-MAC-022", "TL-MAC-003", "TL-MAC-001", "TL-MAC-010"]);
     act(() => h.hook.result.current.controller.primary(card.id));
     expect(h.bridge.run).toHaveBeenCalledTimes(1);
     expect(vi.mocked(h.bridge.run).mock.calls[0]?.[0]).toMatchObject({ id: "batch", kind: "batch", ruleIds: BATCH_IDS.filter((id) => id !== "TL-MAC-032") });
     expect(h.hook.result.current.state.working).toBe(card.id);
-    expect(h.hook.result.current.state.walkFilter).toEqual(["TL-MAC-022", "TL-MAC-001", "TL-MAC-010"]);
+    expect(h.hook.result.current.state.walkFilter).toEqual(["TL-MAC-002", "TL-MAC-022", "TL-MAC-003", "TL-MAC-001", "TL-MAC-010"]);
     expect(h.hook.result.current.state.walking).toBe(true);
     expect(h.bridge.setWalking).toHaveBeenCalledWith(true);
     expect(h.explainer.calls).toHaveLength(0);
@@ -418,7 +419,7 @@ describe("the result card on the panel", () => {
     act(() => h.hook.result.current.controller.primary(accept.id));
     expect(h.bridge.accept).toHaveBeenCalledWith(["TL-MAC-026"]);
     expect(result(h).card.ruleIds).not.toContain("TL-MAC-026");
-    expect(result(h).card.ruleIds).toHaveLength(7);
+    expect(result(h).card.ruleIds).toHaveLength(8);
     expect(cards(h.hook.result.current.state.messages).some((c) => c.card.kind === "accept")).toBe(false);
     // The link: the accept card resolves, the row stays, unticked.
     act(() => h.hook.result.current.controller.toggleRecipe(card.id, "TL-MAC-001"));
@@ -443,18 +444,18 @@ describe("the result card on the panel", () => {
     expect(h.bridge.accept).toHaveBeenCalledWith(["TL-MAC-001"]);
     expect(result(h).id).toBe(card.id);
     expect(result(h).card.ruleIds).not.toContain("TL-MAC-001");
-    expect(result(h).card.ruleIds).toHaveLength(7);
+    expect(result(h).card.ruleIds).toHaveLength(8);
     expect(h.bridge.run).not.toHaveBeenCalled();
   });
 
   it("typed do it for me and fix everything tick every row with no call and no run, answer one line and scroll the list; the sentence goes to the model once the card is gone", async () => {
     const h = harness();
     const card = result(h);
-    act(() => h.hook.result.current.controller.toggleRecipe(card.id, "TL-MAC-003"));
+    act(() => h.hook.result.current.controller.toggleRecipe(card.id, "TL-MAC-032"));
     act(() => h.hook.result.current.controller.toggleRecipe(card.id, "TL-MAC-022"));
     act(() => h.hook.result.current.controller.send("do it for me"));
     expect(result(h).recipe?.ticked).toEqual(BATCH_IDS);
-    expect(result(h).recipe?.tickedLater).toEqual(["TL-MAC-022", "TL-MAC-026", "TL-MAC-001", "TL-MAC-010"]);
+    expect(result(h).recipe?.tickedLater).toEqual(["TL-MAC-002", "TL-MAC-022", "TL-MAC-026", "TL-MAC-003", "TL-MAC-001", "TL-MAC-010"]);
     expect(h.explainer.calls).toHaveLength(0);
     expect(h.bridge.run).not.toHaveBeenCalled();
     // The person bubble, then the one zero-call line; the panel scrolls to the top row of the list.
@@ -481,11 +482,11 @@ describe("the result card on the panel", () => {
     act(() => h.hook.result.current.controller.primary(card.id));
     expect(h.bridge.run).toHaveBeenCalledTimes(1);
     const step = vi.mocked(h.bridge.run).mock.calls[0]![0];
-    // The person closed the password box: nothing ran, the card fails with Try again.
-    h.control.settled = { step, outcome: "did_not_change", state: { kind: "failed", error: "cancelled", step: null, batch: true } };
+    // The Mac did not answer: nothing ran, the card fails with Try again.
+    h.control.settled = { step, outcome: "did_not_change", state: { kind: "failed", error: "timeout", step: null, batch: true } };
     h.holder.scan = { ...h.holder.scan };
     h.hook.rerender(h.control.rebuild());
-    expect(result(h)).toMatchObject({ state: "failed", failure: { error: "cancelled", batch: true } });
+    expect(result(h)).toMatchObject({ state: "failed", failure: { error: "timeout", batch: true } });
     expect(h.hook.result.current.state.working).toBeNull();
     act(() => h.hook.result.current.controller.primary(card.id));
     expect(h.bridge.run).toHaveBeenCalledTimes(2);
@@ -528,26 +529,27 @@ describe("the result card on the panel", () => {
   it("with only pane rows ticked the primary lands the first pane step in the panel slot, resolves the result card and starts the walk over the ticked rows", () => {
     const h = harness();
     const card = result(h);
-    for (const id of [...BATCH_IDS, "TL-MAC-022" as RuleId]) act(() => h.hook.result.current.controller.toggleRecipe(card.id, id));
+    // Every later row on this plan is a pane, so unticking the batch leaves only panes.
+    for (const id of BATCH_IDS) act(() => h.hook.result.current.controller.toggleRecipe(card.id, id));
     expect(result(h).recipe?.ticked).toEqual([]);
     act(() => h.hook.result.current.controller.primary(card.id));
     expect(h.bridge.run).not.toHaveBeenCalled();
     const next = live(h);
-    expect(next.card).toMatchObject({ kind: "show", ruleId: "TL-MAC-026" });
+    expect(next.card).toMatchObject({ kind: "show", ruleId: "TL-MAC-002" });
     expect(next.slot).toBe("panel");
     expect(result(h)).toMatchObject({ state: "resolved", outcome: "checked" });
-    expect(h.hook.result.current.state.walkFilter).toEqual(["TL-MAC-026", "TL-MAC-001", "TL-MAC-010"]);
+    expect(h.hook.result.current.state.walkFilter).toEqual(["TL-MAC-002", "TL-MAC-022", "TL-MAC-026", "TL-MAC-003", "TL-MAC-001", "TL-MAC-010"]);
     expect(h.hook.result.current.state.walking).toBe(true);
   });
 
   it("Unlock opens the field; a valid key removes the locks, ticks the new rows and narrows the batch step to them", () => {
     const h = harness({}, false);
     const card = result(h);
-    expect(card.recipe?.document.locked).toHaveLength(7);
+    expect(card.recipe?.document.locked).toHaveLength(8);
     expect(card.recipe?.tickedLater).toEqual(["TL-MAC-001"]);
     act(() => h.hook.result.current.controller.unlockToggle(card.id));
     expect(h.hook.result.current.state.unlockOpen).toBe(true);
-    const licensedPlan = planFor(true);
+    const licensedPlan = planForBatch(true);
     const locked = card.recipe!.document.locked;
     const unlocked = licensedPlan.steps.filter((s) => s.kind === "batch" || ((s.kind === "fix" || s.kind === "show") && locked.includes(s.ruleId)));
     h.hook.rerender({ ...h.control.rebuild(), unlock: vi.fn(() => unlocked) });
@@ -556,8 +558,11 @@ describe("the result card on the panel", () => {
     expect(after.recipe?.document.locked).toEqual([]);
     expect(after.recipe?.ticked).toEqual(BATCH_IDS);
     // The disk's row stays first; the unlocked later rows follow in step order, the restart pane 010 last.
-    expect(after.recipe?.tickedLater).toEqual(["TL-MAC-001", "TL-MAC-022", "TL-MAC-026", "TL-MAC-010"]);
-    expect(after.card.ruleIds).toHaveLength(8);
+    expect(after.recipe?.tickedLater).toEqual(["TL-MAC-001", "TL-MAC-002", "TL-MAC-022", "TL-MAC-026", "TL-MAC-003", "TL-MAC-010"]);
+    // 011 has no step after the key: it is a by-hand row, drawn with its steps link and never ticked.
+    expect(after.recipe?.document.later).toContainEqual({ ruleId: "TL-MAC-011", reason: "by_hand" });
+    expect(after.card.ruleIds).toContain("TL-MAC-011");
+    expect(after.card.ruleIds).toHaveLength(9);
     expect(after.step).toMatchObject({ kind: "batch", ruleIds: BATCH_IDS });
     expect(h.hook.result.current.state.unlockOpen).toBe(false);
     expect(h.explainer.calls).toHaveLength(0);
@@ -610,7 +615,7 @@ describe("the walk on the panel", () => {
     await runBatch(h);
     expect(result(h).state).toBe("resolved");
     expect(h.hook.result.current.state.walkFilter).toEqual(later);
-    expect(lastApp(h)).toMatchObject({ label: "phase", body: CHAT.lines.done.replace("{n}", "4") });
+    expect(lastApp(h)).toMatchObject({ label: "phase", body: CHAT.lines.done.replace("{n}", "2") });
     expect(h.hook.result.current.state.messages.some((m) => m.kind === "app" && m.label === "walk")).toBe(false);
     for (const ruleId of order) {
       await tick();
@@ -623,9 +628,9 @@ describe("the walk on the panel", () => {
       expect(cards(h.hook.result.current.state.messages).find((c) => c.id === live.id)?.outcome).toBe("snoozed");
     }
     await tick();
-    // Every noted row was put off and the permission step is not an item: nothing is open, four wait for later.
+    // Every noted row was put off and the permission step is not an item; the by-hand 011 has no step, so it is the one still open.
     expect(h.bridge.undone().map((s) => s.kind)).toEqual(["permission"]);
-    expect(lastApp(h)).toMatchObject({ label: "end", headline: null, body: expect.stringMatching(/^All done for now\. 4 put off for later\. /) });
+    expect(lastApp(h)).toMatchObject({ label: "end", headline: null, body: expect.stringMatching(/^2 fixed, 1 still open\. /) });
     expect(h.hook.result.current.state.walking).toBe(false);
     expect(h.hook.result.current.state.walkFilter).toBeNull();
     expect(h.bridge.run).toHaveBeenCalledTimes(1);
@@ -669,7 +674,7 @@ describe("the walk on the panel", () => {
     await tick();
     const onPanel = panelCards(h).at(-1)!;
     expect(onPanel).toMatchObject({ state: "idle", live: true });
-    expect(onPanel.card.ruleId).toBe("TL-MAC-022");
+    expect(onPanel.card.ruleId).toBe("TL-MAC-002");
     // The done chips do not offer What's next? while the card waits; the typed form still answers.
     expect(h.hook.result.current.chips.map((c) => c.id)).toEqual(["check_again", "what_checked"]);
     act(() => h.hook.result.current.controller.chip("whats_next"));
@@ -722,8 +727,8 @@ describe("the walk on the panel", () => {
       act(() => h.hook.result.current.controller.link(card.id));
       await tick();
     }
-    // Every noted row was put off (the backup question's No included), so the closing is the later form.
-    expect(lastApp(h)).toMatchObject({ label: "end", headline: null, body: expect.stringMatching(/^All done for now\. \d put off for later\. /) });
+    // Every noted row was put off (the backup question's No included); the by-hand 011 is the one still open.
+    expect(lastApp(h)).toMatchObject({ label: "end", headline: null, body: expect.stringMatching(/^2 fixed, 1 still open\. /) });
     expect(h.hook.result.current.state.walking).toBe(false);
   });
 
@@ -740,13 +745,13 @@ describe("the walk on the panel", () => {
     expect(h.bridge.transcript.read(h.plan.reportId)?.walking).toBe(false);
     const again = h.remount();
     expect(again.result.current.state.messages.some((m) => m.kind === "app" && m.label === "opening")).toBe(true);
-    expect(again.result.current.state.walkFilter).toEqual(["TL-MAC-022", "TL-MAC-026", "TL-MAC-001", "TL-MAC-010"]);
+    expect(again.result.current.state.walkFilter).toEqual(["TL-MAC-002", "TL-MAC-022", "TL-MAC-026", "TL-MAC-003", "TL-MAC-001", "TL-MAC-010"]);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(autoAdvanceMs(false) + 1);
     });
     const next = cards(again.result.current.state.messages).filter((c) => c.slot === "panel" && c.card.kind !== "result").at(-1)!;
     expect(next).toMatchObject({ slot: "panel", state: "idle", live: true });
-    expect(next.card.ruleId).toBe("TL-MAC-022");
+    expect(next.card.ruleId).toBe("TL-MAC-002");
     expect(h.bridge.run).toHaveBeenCalledTimes(1);
     again.unmount();
   });
@@ -767,12 +772,12 @@ describe("the walk on the panel", () => {
     act(() => h.hook.result.current.controller.link(panelCards(h)[0]!.id));
     await tick();
     expect(panelCards(h)).toHaveLength(1);
-    // The three unticked rows stay open; the permission step is still undone but is not an item, so it does not count.
-    expect(lastApp(h)).toMatchObject({ label: "end", headline: null, body: expect.stringMatching(/^4 fixed, 3 still open\. /) });
-    expect(h.bridge.undone().length).toBe(4);
+    // The five unticked rows and the by-hand 011 stay open; the permission step is still undone but is not an item, so it does not count.
+    expect(lastApp(h)).toMatchObject({ label: "end", headline: null, body: expect.stringMatching(/^2 fixed, 6 still open\. /) });
+    expect(h.bridge.undone().length).toBe(6);
     // The band reads the same title from the same state (N4: both files use the same forms).
-    const tally = chatTally(h.bridge, REPORT, true, PROFILE, h.hook.result.current.state, NOW);
-    const band = panelViewOf({ kind: "chat", plan: h.plan, diff: null, active: null, walking: false, reminders: [] }, h.hook.result.current.state, h.holder.scan, true, { fixed: 4, undone: 4, watchOn: true, tally, settledIds: settledOf(h.bridge) });
+    const tally = chatTally(h.bridge, BATCH_REPORT, true, PROFILE, h.hook.result.current.state, NOW);
+    const band = panelViewOf({ kind: "chat", plan: h.plan, diff: null, active: null, walking: false, reminders: [] }, h.hook.result.current.state, h.holder.scan, true, { fixed: 2, undone: 6, watchOn: true, tally, settledIds: settledOf(h.bridge) });
     expect(band.kind).toBe("closing");
     expect(lastApp(h)?.body?.startsWith(band.band.title)).toBe(true);
   });
@@ -794,7 +799,7 @@ describe("the walk on the panel", () => {
     await runBatch(h, BATCH_IDS.map((ruleId) => ({ ruleId, ok: ruleId !== failed })), failed);
     h.control.done = [stepFor(h, later[0]!).id, "batch"];
     expect(h.hook.result.current.state.walkFilter).toEqual([]);
-    expect(lastApp(h)).toMatchObject({ label: "phase", body: CHAT.lines.done.replace("{n}", "3") });
+    expect(lastApp(h)).toMatchObject({ label: "phase", body: CHAT.lines.done.replace("{n}", "1") });
     await tick();
     const show = panelCards(h).at(-1)!;
     expect(show.card).toMatchObject({ kind: "show", ruleId: failed });
@@ -802,8 +807,8 @@ describe("the walk on the panel", () => {
     h.control.done = [...h.control.done, "batch", show.step!.id];
     act(() => h.hook.result.current.controller.link(show.id));
     await tick();
-    // 3 fixed; the three unticked noted rows stay open; the pane put off and the left-alone row are not counted, nor is the permission step.
-    expect(lastApp(h)).toMatchObject({ label: "end", headline: null, body: expect.stringMatching(/^3 fixed, 3 still open\. /) });
+    // 1 fixed; the five unticked noted rows and the by-hand 011 stay open; the pane put off and the left-alone row are not counted, nor is the permission step.
+    expect(lastApp(h)).toMatchObject({ label: "end", headline: null, body: expect.stringMatching(/^1 fixed, 6 still open\. /) });
     expect(h.bridge.undone().some((s) => (s.kind === "fix" || s.kind === "show") && s.ruleId === later[0])).toBe(false);
   });
 });

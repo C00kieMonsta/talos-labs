@@ -58,7 +58,6 @@ export const TL_MAC_030: Rule = {
       kind: "in_app",
       choice: "all_ssh_keys",
       passphrase: false,
-      needsPassword: false,
       recheck: ["ssh"],
       confirmTitle: "Make your SSH folder private?",
       confirmVerb: "Make private",

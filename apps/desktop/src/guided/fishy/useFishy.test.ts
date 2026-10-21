@@ -34,7 +34,7 @@ const DETAILS: WatchDetails = {
   wifiAvailable: true,
 };
 
-const PLAN: WatchPlan = { planId: "watch-plan-1", actionId: "watch.stop_user_agent", lines: [{ text: "/bin/launchctl bootout gui/501 /Users/me/Library/LaunchAgents/com.example.helper.plist", privilege: "user" }], needsPassword: false, reversible: null, expiresAt: "2026-10-17T13:40:00.000Z" };
+const PLAN: WatchPlan = { planId: "watch-plan-1", actionId: "watch.stop_user_agent", lines: [{ text: "/bin/launchctl bootout gui/501 /Users/me/Library/LaunchAgents/com.example.helper.plist", privilege: "user" }], reversible: null, expiresAt: "2026-10-17T13:40:00.000Z" };
 
 function state(items: readonly WatchItem[], licensed = true): WatchState {
   return { enabled: true, licensed, firstRun: false, hiddenLaunch: false, rating: items.length > 0 ? "act_now" : "calm", since: null, lastCheckAt: null, checking: false, cycleIndex: 3, everyMinutes: 60, notify: true, pausedUntil: null, closeWatchUntil: null, unavailable: [], gated: [], items, nextCheckAt: null, lastChangeAt: null, ai: { enabled: true, provider: null }, judge: null, recentCount: 0, rulesSince: null, report: null, next: null };
@@ -300,7 +300,7 @@ describe("useFishy", () => {
     const outcomes: FixOutcome[] = [{ ok: true }];
     const onProgressSeen: string[] = [];
     const port: Partial<WatchPort> = {
-      actionPreview: vi.fn(async (actionId) => ({ ...PLAN, actionId, needsPassword: actionId !== "watch.stop_user_agent" })),
+      actionPreview: vi.fn(async (actionId) => ({ ...PLAN, actionId })),
       actionApply: vi.fn(async (_planId, options): Promise<FixOutcome> => {
         options?.onProgress?.({ planId: PLAN.planId, phase: "running", step: 1, of: 1 });
         onProgressSeen.push("running");
@@ -327,7 +327,7 @@ describe("useFishy", () => {
     expect(hook.result.current.stage).toBe("eradicate");
   });
 
-  it("the stop row runs with no password step, and a failed apply keeps the screen with the error", async () => {
+  it("the stop row runs as the person, and a failed apply keeps the screen with the error", async () => {
     let resolveApply: (outcome: FixOutcome) => void = () => undefined;
     const port: Partial<WatchPort> = {
       actionApply: vi.fn(() => new Promise<FixOutcome>((resolve) => (resolveApply = resolve))),

@@ -248,7 +248,6 @@ export function FixCard({ finding, fixing, watching, busy = false, inApp = true,
             aria-disabled={busy || choice === null}
           >
             <Icon icon={ICONS.fix} /> {verb}
-            {apply.needsPassword ? "…" : ""}
           </button>
         )}
         {apply.kind === "deep_link" && (
@@ -265,11 +264,6 @@ export function FixCard({ finding, fixing, watching, busy = false, inApp = true,
           <button type="button" className="button" onClick={onWatch}>
             <Icon icon={ICONS.clock} /> {WATCH_LABEL}
           </button>
-        )}
-        {appFix && (
-          <span className="fix-action-caption muted small">
-            {apply.needsPassword ? "macOS may ask for your password." : "No password is needed."}
-          </span>
         )}
       </div>
       <p className="fix-meta">

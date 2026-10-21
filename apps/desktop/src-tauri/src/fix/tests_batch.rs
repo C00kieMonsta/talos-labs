@@ -63,7 +63,7 @@ fn preview_batch_keeps_catalog_order_and_unions_recheck() {
     let order: Vec<&str> = plan.items.iter().map(|p| p.spec.rule).collect();
     assert_eq!(order, ["TL-MAC-013", "TL-MAC-032"]);
     let json = serde_json::to_value(plan.wire()).unwrap();
-    assert_eq!(json["needsPassword"], false);
+    assert!(json.get("needsPassword").is_none());
     assert_eq!(
         json["recheck"],
         serde_json::json!(["screenLock", "remoteAccess"])

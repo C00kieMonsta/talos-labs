@@ -776,11 +776,11 @@ describe("fixInFlight", () => {
   const ready = (over: Partial<Extract<ScanState, { kind: "ready" }>> = {}): ScanState => ({ kind: "ready", report, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF, ...over });
   const fixing = (phase: FixingPhase): Extract<ScanState, { kind: "ready" }>["fixing"] => ({ kind: "single", plan: fakePlan({ ruleId: "TL-MAC-002" }), phase, step: 0, of: 0, error: null, result: null });
 
-  it("is true while a fix waits for the password, runs or rechecks, while a watcher waits, and during a recheck; false otherwise", async () => {
+  it("is true while a fix is confirmed, runs or rechecks, while a watcher waits, and during a recheck; false otherwise", async () => {
     const { fixInFlight } = await import("../scan/machine");
     expect(fixInFlight({ kind: "idle", last: null })).toBe(false);
     expect(fixInFlight(ready())).toBe(false);
-    for (const phase of ["confirm", "waiting_for_password", "running", "rechecking"] as const) expect(fixInFlight(ready({ fixing: fixing(phase) })), phase).toBe(true);
+    for (const phase of ["confirm", "running", "rechecking"] as const) expect(fixInFlight(ready({ fixing: fixing(phase) })), phase).toBe(true);
     for (const phase of ["done", "failed"] as const) expect(fixInFlight(ready({ fixing: fixing(phase) })), phase).toBe(false);
     expect(fixInFlight(ready({ watching: { ruleId: "TL-MAC-026", since: "2026-10-17T12:00:00.000Z", stale: false, passedAt: null } as never }))).toBe(true);
     // A watcher that already passed is finished; the reopen launch scan may run.

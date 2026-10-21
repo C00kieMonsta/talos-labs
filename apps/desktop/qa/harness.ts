@@ -292,11 +292,10 @@ async function assertCountedGroup(page: Page, selector: string, ids: readonly st
   if ((await group.getByRole("button", { name: "Unlock" }).count()) !== (unlock ? 1 : 0)) throw new Error(`${selector} ${unlock ? "has no" : "has an"} Unlock`);
 }
 
-/** The fix card's action row by button text; free has no apply button and no password caption. */
+/** The fix card's action row by button text. */
 async function assertActions(page: Page, names: readonly string[]): Promise<void> {
   const got = (await page.locator(".fix-card .fix-action-row button").allTextContents()).map((t) => t.trim());
   if (JSON.stringify(got) !== JSON.stringify(names)) throw new Error(`the fix card's actions read ${JSON.stringify(got)}, expected ${JSON.stringify(names)}`);
-  if ((await page.locator(".fix-card .fix-action-caption").count()) !== 0) throw new Error("a password caption without an apply button");
 }
 
 /** Every screen the QA scripts cover, in order. The walk keeps SPA state between shots. */
@@ -487,10 +486,10 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await openFindings(page);
     await heading(page, "All checks");
     await openFixSheet(page, SCREEN_LOCK, /./);
-    await page.getByRole("dialog").getByText("No password is needed.").waitFor({ timeout: STEP_TIMEOUT });
+    await page.getByRole("dialog").getByText(/^Talos Labs will run (one command|\d+ commands) on this Mac\.$/).waitFor({ timeout: STEP_TIMEOUT });
     await page.getByRole("dialog").getByText(/^Currently /).waitFor({ timeout: STEP_TIMEOUT });
     await assertAboveFold(page.getByRole("dialog").locator(".sheet-actions .button-primary"), "the sheet's primary button");
-    if ((await page.getByRole("dialog").getByText("The dialog is macOS's own", { exact: false }).count()) !== 0) throw new Error("a user-level sheet names macOS's password dialog");
+    if ((await page.getByRole("dialog").getByText(/password/i).count()) !== 0) throw new Error("a fix sheet mentions a password");
     await assertRecorded(page, "fixPreview", "TL-MAC-013");
   });
   await visit({ name: "fix-running", volatile: true }, async () => {
@@ -501,7 +500,6 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await openFixSheet(page, SCREEN_LOCK, /./);
     await page.getByRole("dialog").locator(".sheet-actions .button-primary").click();
     await page.getByText(/^Running \(1 of/).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.getByText("Waiting for macOS to check your password").count()) !== 0) throw new Error("a user-level fix waits for the password");
   });
   await visit({ name: "fix-done" }, async () => {
     await page.getByText(/^Done\./).waitFor({ timeout: STEP_TIMEOUT });
@@ -1012,8 +1010,9 @@ export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Pro
     if (panel === null || chat === null) throw new Error("no panel or chat pane at 1512");
     if (panel.width < 740 || panel.width > 840) throw new Error(`the panel is ${panel.width} px wide at 1512, expected about 800`);
     if (chat.width < 600 || chat.width > 700) throw new Error(`the chat pane is ${chat.width} px wide at 1512, expected about 650`);
-    // The foot is one row at 1400 and wider: the password line and the primary share a baseline.
-    const line = await page.locator(".panel-foot .password").boundingBox();
+    // The foot is one row at 1400 and wider: the primary and "Full check-up" share a baseline, with no password line (V1 runs no administrator command).
+    if ((await page.locator(".panel-foot .password").count()) !== 0) throw new Error("the foot draws a password line");
+    const line = await page.locator(".panel-foot .guided-link").filter({ hasText: FULL_CHECK_UP }).boundingBox();
     const primary = await page.locator(".panel-foot .button-primary").boundingBox();
     if (line === null || primary === null || Math.abs(line.y + line.height / 2 - (primary.y + primary.height / 2)) > 6) throw new Error(`the foot is not one row at 1512: ${JSON.stringify(line)} against ${JSON.stringify(primary)}`);
     await assertHome(page, { calls: 0 });
@@ -1404,7 +1403,6 @@ const COVERAGE_TURN_ON = "Turn the watch on";
 const NOT_ANTIVIRUS = "I'm not antivirus. I read your Mac's settings and the list of programs that start on their own, then tell you when something changed. I never read your files. macOS's own virus checks do that part.";
 const EVIDENCE = "I have not deleted anything. The file is still there for an expert to look at.";
 const NOTICED_SOURCE = "SANS calls this identification, the step after preparation.";
-const ADMIN_PASSWORD_LINE = "Your Mac will ask for your password.";
 
 /** Layout facts the walk reports without stopping; snap and axe print them, and the QA report lists them. */
 export const WARNINGS: string[] = [];
@@ -1724,8 +1722,6 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await page.locator(".guided-source").filter({ hasText: "CISA's ransomware checklist, step 1. NIST SP 800-61 (2012 edition), section 3.3.1." }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".guided-body").getByText("Do not switch the Mac off. Experts keep it running so the trace is not lost.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".guided-source").filter({ hasText: "CISA's ransomware checklist, step 2." }).waitFor({ timeout: STEP_TIMEOUT });
-    // V1 runs no administrator command: the person turns Wi-Fi off in the Network pane.
-    if ((await page.locator(".guided-meta-line").filter({ hasText: ADMIN_PASSWORD_LINE }).count()) !== 0) throw new Error("the disconnect screen promises the password dialog");
     await assertFishyScreen(page, { primary: "Show me where", link: "Not now", sources: 2 });
     await assertNotRecorded(page, "watch_action_preview");
   });
@@ -1734,8 +1730,6 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await assertNotRecorded(page, "watch_action_preview");
     await page.locator(".guided-body").getByText("I'll stop it from running. I won't delete anything, so an expert can still look at it.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".guided-source").filter({ hasText: "CISA's ransomware checklist, step 11. NIST SP 800-61 (2012 edition), section 3.3.2." }).waitFor({ timeout: STEP_TIMEOUT });
-    // A user-level row: no password line.
-    if ((await page.locator(".guided-meta-line").filter({ hasText: ADMIN_PASSWORD_LINE }).count()) !== 0) throw new Error("stopping a user agent needs no password");
     await assertFishyScreen(page, { primary: "Stop it", link: "Not now", sources: 1 });
   });
   await visit({ name: "guided-fishy-eradicate" }, async () => {
@@ -1788,7 +1782,6 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await guidedTitle(page, "When you're done, turn Wi-Fi back on");
     await page.locator(".guided-body").getByText('In Network, click "Wi-Fi" and switch it back on. I\'ll keep watching more closely for a day.', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".guided-source").filter({ hasText: "NIST SP 800-61 (2025), RC.RP-04. SANS says the same." }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".guided-meta-line").filter({ hasText: ADMIN_PASSWORD_LINE }).count()) !== 0) throw new Error("the recover screen promises the password dialog");
     await assertFishyScreen(page, { primary: "Show me where", link: "Not now", sources: 1 });
   });
   // The variants: a wired Mac, a listener with no start-up entry, the ransom row, a model sentence, "Not now".
@@ -1797,7 +1790,10 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await primary(page, "Show me where");
     await assertRecorded(page, "openSettingsPane", "network");
     await assertRecorded(page, "watch_close_watch", 1440);
-    await assertNotRecorded(page, "watch_action_apply");
+    // The stop screen applied watch.stop_user_agent earlier; the recover route itself applies nothing.
+    const calls = await demoCalls(page);
+    const recover = calls.map((c) => c.kind).lastIndexOf("watch_open_source");
+    if (calls.slice(recover).some((c) => c.kind === "watch_action_apply")) throw new Error(`the recover screen applied a watch action: ${JSON.stringify(calls)}`);
     await openFishy("watch=act&fishy=persistence&fishyWired=1");
     await primary(page, "See what to do");
     await guidedTitle(page, "First, cut it off from the internet");
@@ -2404,7 +2400,6 @@ const CHAT_TICKED_ALREADY_LINE = "They are all ticked. Tap Fix these for me.";
 const CHAT_DONE_LINE = /^\d+ fixed\. The rest need a tap from you, one at a time, in your check-up\.$/;
 const RESULT_TITLE = /^8 things to fix\. Your Mac: (Poor|At risk)\.$/;
 const RESULT_URGENT = "One of these is urgent.";
-const RESULT_PASSWORD = "macOS asks for your password once. I never see it.";
 const RESULT_NOTHING = /^Nothing to fix\. Your Mac: (Good|Fair)\.$/;
 /** The free count line under the dev machine's one drawn row (DESIGN-TIERS 1.1). */
 const RESULT_UNLOCK_LINE = "7 more things to fix in the full version.";
@@ -2421,7 +2416,12 @@ const THEN_LABEL = "Then, one at a time";
 const RESULT_CHIPS = "What is urgent? · What did you check? · Your week";
 // While the walk's card waits in the panel, What's next? is not offered: the card is the next step.
 const DONE_CHIPS = "Check again · What did you check?";
-const LICENSED_BATCH_IDS = ["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"];
+/** The one batch V1 draws on the dev machine, with fail=TL-MAC-013: the screen saver, then AirDrop (docs/DESIGN-V1-NO-ADMIN.md). */
+const LICENSED_BATCH_IDS = ["TL-MAC-013", "TL-MAC-032"];
+/** The licensed dev machine draws eight rows; the by-hand row has no tick, so seven are ticked. */
+const RESULT_ROWS = 8;
+const RESULT_TICKED = 7;
+const SHOW_HOW = "Show me how";
 
 /** The chat's composer field: the textarea labelled Message inside the rounded box. */
 function composer(page: Page) {
@@ -2481,7 +2481,7 @@ async function assertPanelView(page: Page, view: string, title: string | RegExp)
  * Every home shot (DESIGN-HOME-V2 sections 1 to 3): exactly `primaries` `.button-primary:not(.quiet)` in the whole window (the panel foot, a walk card, a chat
  * card or the folded bar; one by default), the panel foot's primary inside the window, one live region (the chat's status, outside the log), every model turn
  * with its hidden mark and no badge, at most one primary and one link per chat card and no primary on a card the panel lists, none in the composer, the activity
- * rows each with a state word and at most one running, never a spinner beside "your password", `calls` chat calls recorded, never a URL or a path.
+ * rows each with a state word and at most one running, no password line (V1 runs no administrator command), `calls` chat calls recorded, never a URL or a path.
  */
 async function assertHome(page: Page, options: { primaries?: number; calls?: number } = {}): Promise<void> {
   const want = options.primaries ?? 1;
@@ -2517,9 +2517,8 @@ async function assertHome(page: Page, options: { primaries?: number; calls?: num
     const row = rows.nth(i);
     const word = (await row.locator(".activity-word").textContent())?.trim() ?? "";
     if (word.length === 0) throw new Error(`activity row ${i} has no state word`);
-    if (word === "your password" && (await row.locator(".spin").count()) !== 0) throw new Error("a spinner turns beside the word your password");
   }
-  if ((await page.locator(".panel .activity > li[data-s='working'] .spin").count()) !== 0 && (await page.locator(".panel .activity > li[data-s='working'] .word").filter({ hasText: "your password" }).count()) !== 0) throw new Error("a spinner turns beside the panel's password row");
+  if ((await page.locator(".panel .password").count()) !== 0) throw new Error("the panel draws a password line; V1 runs no administrator command");
   // DESIGN-AGENT 2b: the judge's grey line draws only inside the investigation message, with no badge, never inside a card.
   if ((await page.locator(".chat-card p.guided-model-line").count()) !== 0) throw new Error("a model line sits inside a card");
   const modelLines = page.locator("p.guided-model-line");
@@ -2657,6 +2656,8 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   // C_FREE: the free version on this Mac's AI. The launch check-up lands the result panel; pace=0 collapses every timer.
   const C = "reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=chatgpt&ai=available&licensed=1";
   const C_LICENSED = C;
+  // C_BATCH: the only batch V1 draws on the dev machine, the screen saver forced to fail beside AirDrop (docs/DESIGN-V1-NO-ADMIN.md).
+  const C_BATCH = `${C_LICENSED}&fail=TL-MAC-013`;
   const C_FREE = "reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=apple&ai=available";
   const HARDENED = "reset=1&fixture=hardened&onboarded=1&delay=0&provider=chatgpt&ai=available";
   const goto = async (query: string, options: { reducedMotion?: boolean; paced?: boolean } = {}) => {
@@ -2671,8 +2672,8 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await page.locator('.panel[data-view="result"], .panel[data-view="closing"]').first().waitFor({ timeout: STEP_TIMEOUT });
     await page.locator('.chat-app[data-label="opening"]').first().waitFor({ timeout: STEP_TIMEOUT });
   };
-  /** The licensed result with the batch started at once; `fix_delay=0` settles it on the next tick. */
-  const batchDone = async (query: string = `${C_LICENSED}&fix_delay=0`) => {
+  /** The batch base's result with the batch started at once; `fix_delay=0` settles it on the next tick. */
+  const batchDone = async (query: string = `${C_BATCH}&fix_delay=0`) => {
     await result(query);
     await footPrimary(page).filter({ hasText: BATCH_BUTTON }).click();
     await page.locator('.panel[data-view="done"], .panel[data-view="closing"]').first().waitFor({ timeout: STEP_TIMEOUT });
@@ -2698,20 +2699,27 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   const WALK = ".panel .walk";
 
   await visit({ name: "home-result", ...HOME }, async () => {
-    // The licensed dev machine: eight rows ticked, the urgent line and the ring in the band, the password line and "Fix these for me" in the foot, three chips, no call and nothing previewed.
+    // The licensed dev machine: eight rows, seven ticked, the by-hand row with "Show me how", the urgent line and the ring in the band, "Fix these for me" in the foot and no password line, three chips, no call and nothing previewed.
     await result(C_LICENSED);
     await assertPanelView(page, "result", RESULT_TITLE);
     await page.locator(".panel-head .panel-urgent").filter({ hasText: RESULT_URGENT }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".panel-head .ring .ring-value").count()) !== 1) throw new Error("the band draws no grade ring");
     // N7: "Your check-up" alone or before the since line; "Today:" before the daily line.
     if ((await page.locator(".panel-head .eyebrow").filter({ hasText: /^(Your check-up|Today: )/ }).count()) !== 1) throw new Error("the eyebrow is missing");
-    if ((await resultRows(page).count()) !== 8) throw new Error(`expected eight rows, found ${await resultRows(page).count()}`);
-    if ((await tickedCount(page)) !== 8) throw new Error(`expected every row ticked, found ${await tickedCount(page)}`);
+    if ((await resultRows(page).count()) !== RESULT_ROWS) throw new Error(`expected eight rows, found ${await resultRows(page).count()}`);
+    if ((await tickedCount(page)) !== RESULT_TICKED) throw new Error(`expected every row but the by-hand one ticked, found ${await tickedCount(page)}`);
     if ((await page.locator(".panel .row-locked, .panel .unlock").count()) !== 0) throw new Error("the licensed result draws a lock");
     if ((await page.locator(".panel .row[data-sev='critical'] svg.sev").count()) !== 1) throw new Error("the critical row draws no octagon");
-    if ((await page.locator(".panel .row[data-rule-id='TL-MAC-001'] .row-note").filter({ hasText: "I'll show you where" }).count()) !== 1) throw new Error("the disk row has no pane note");
-    if ((await page.locator(".panel .row[data-rule-id='TL-MAC-022'] .row-note").filter({ hasText: "needs a choice" }).count()) !== 1) throw new Error("the shared folder row has no choice note");
-    await page.locator(".panel-foot .password").filter({ hasText: RESULT_PASSWORD }).waitFor({ timeout: STEP_TIMEOUT });
+    // Every password fix is a pane now: six rows read the pane note, AirDrop is a plain fix with none.
+    for (const id of ["TL-MAC-001", "TL-MAC-002", "TL-MAC-010", "TL-MAC-022", "TL-MAC-026", "TL-MAC-003"]) {
+      if ((await page.locator(`.panel .row[data-rule-id='${id}'] .row-note`).filter({ hasText: /^I'll show you where$/ }).count()) !== 1) throw new Error(`the ${id} row has no pane note`);
+    }
+    if ((await page.locator(".panel .row[data-rule-id='TL-MAC-032'] .row-note").count()) !== 0) throw new Error("the AirDrop row carries a note");
+    // The by-hand row: no tick, its one link opens the finding's steps.
+    const steps = page.locator(".panel .row.row-steps[data-rule-id='TL-MAC-011']");
+    if ((await steps.locator("input.cb").count()) !== 0) throw new Error("the by-hand row draws a tick");
+    await steps.locator("button.row-link").filter({ hasText: new RegExp(`^${SHOW_HOW}$`) }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel .password").count()) !== 0) throw new Error("the result draws a password line");
     await footPrimary(page).filter({ hasText: BATCH_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".panel-foot .guided-link").filter({ hasText: FULL_CHECK_UP }).waitFor({ timeout: STEP_TIMEOUT });
     const text = (await page.locator(".panel").textContent()) ?? "";
@@ -2777,26 +2785,28 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertHome(page, { calls: 0 });
   });
   await visit({ name: "home-result-unlocked", volatile: true, viewport: true }, async () => {
-    // The pasted demo key verifies on its own: the count line goes, the eight rows are drawn and ticked, the primary is the batch's; no fix call.
+    // The pasted demo key verifies on its own: the count line goes, the eight rows are drawn and seven ticked (the by-hand row has none), the primary is "Fix these for me"; no fix call.
     await result(C_FREE);
     await page.locator(".panel .unlock button.row-link").filter({ hasText: /^Unlock$/ }).click();
     await page.locator(".panel .unlock div.licence").getByPlaceholder("Paste your licence key").fill(DEMO_LICENSE_KEY_PASTED);
     await page.waitForFunction(() => document.querySelectorAll(".panel .rows[data-result] li.row").length === 8, undefined, { timeout: STEP_TIMEOUT });
     if ((await page.locator(".panel .unlock").count()) !== 0) throw new Error("the count line stays after the key");
-    if ((await tickedCount(page)) !== 8) throw new Error(`expected every row ticked after the key, found ${await tickedCount(page)}`);
+    if ((await tickedCount(page)) !== RESULT_TICKED) throw new Error(`expected seven rows ticked after the key, found ${await tickedCount(page)}`);
+    // The by-hand row 011 reads as on the licensed card: no tick, its Show me how link.
+    if ((await page.locator(".panel li.row-steps[data-rule-id='TL-MAC-011'] button.row-link").filter({ hasText: new RegExp(`^${SHOW_HOW}$`) }).count()) !== 1) throw new Error("the by-hand row has no Show me how after the key");
     await footPrimary(page).filter({ hasText: BATCH_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
     await assertNoFixCalls(page);
     await assertHome(page, { calls: 0 });
   });
   await visit({ name: "home-result-untick", viewport: true }, async () => {
-    // Licensed: unticking the firewall draws "Leave it alone" on its row; the other batch rows stay ticked, so the primary stays the batch's; no call.
+    // Licensed: unticking the firewall's pane draws "Leave it alone" on its row; AirDrop stays ticked, so the primary stays "Fix these for me"; no call.
     await result(C_LICENSED);
     await untick(page, "TL-MAC-002");
     const row = page.locator(".panel .row[data-rule-id='TL-MAC-002']");
     if (!(await row.evaluate((el) => el.classList.contains("row-unticked")))) throw new Error("the unticked row is not marked");
     await row.locator("button.row-link").filter({ hasText: LEAVE_ALONE }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await row.locator(".row-note").count()) !== 0) throw new Error("the unticked row keeps its note");
-    if ((await tickedCount(page)) !== 7) throw new Error(`expected seven ticked rows, found ${await tickedCount(page)}`);
+    if ((await tickedCount(page)) !== RESULT_TICKED - 1) throw new Error(`expected six ticked rows, found ${await tickedCount(page)}`);
     await footPrimary(page).filter({ hasText: BATCH_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
     await assertNoFixCalls(page);
     await assertHome(page, { calls: 0 });
@@ -2831,13 +2841,13 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertHome(page, { calls: 0 });
   });
   await visit({ name: "home-result-do-it-typed", viewport: true }, async () => {
-    // Licensed: a typed "do it for me" ticks every row and starts nothing: the person's bubble, eight ticked rows, the batch label, no call.
+    // Licensed: a typed "do it for me" ticks every row that has a tick and starts nothing: the person's bubble, seven ticked rows, "Fix these for me", no call.
     await result(C_LICENSED);
     await untick(page, "TL-MAC-002");
     await untick(page, "TL-MAC-001");
-    if ((await tickedCount(page)) !== 6) throw new Error(`expected six ticked rows before the sentence, found ${await tickedCount(page)}`);
+    if ((await tickedCount(page)) !== RESULT_TICKED - 2) throw new Error(`expected five ticked rows before the sentence, found ${await tickedCount(page)}`);
     await sendText(page, "do it for me");
-    await page.waitForFunction(() => document.querySelectorAll(".panel .rows[data-result] input.cb:checked").length === 8, undefined, { timeout: STEP_TIMEOUT });
+    await page.waitForFunction((n) => document.querySelectorAll(".panel .rows[data-result] input.cb:checked").length === n, RESULT_TICKED, { timeout: STEP_TIMEOUT });
     if ((await page.locator(".msg-person .bubble").count()) !== 1) throw new Error("the typed sentence drew no bubble");
     if ((await page.locator(".guided-model").count()) !== 0) throw new Error("the typed form went to the model");
     await footPrimary(page).filter({ hasText: BATCH_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
@@ -2865,7 +2875,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertHome(page, { primaries: 0, calls: 0 });
   });
   await visit({ name: "home-result-stale", viewport: true }, async () => {
-    // A row whose id leaves allowed.batch leaves the list: the typed accept form on the firewall, its card's primary, then seven rows and no firewall. No call.
+    // A row whose id leaves the allow-lists leaves the list: the typed accept form on the firewall, its card's primary, then seven rows and no firewall. No call.
     await result(C_LICENSED);
     await sendText(page, "leave the firewall alone");
     const accept = card(page, "accept");
@@ -2887,37 +2897,37 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   });
   /* The batch and the walk (DESIGN-HOME-V2 section 2, WORKING, DONE and CLOSING; DESIGN-SIMPLE section 3). */
   await visit({ name: "home-working", volatile: true, viewport: true }, async () => {
-    // AirDrop unticked, then the primary: the working band with the password line, the three ticked batch rows with their words, the activity rows, the noted rows under their label, no primary anywhere; one preview with the ticked ids only.
-    await result(`${C_LICENSED}&fix_delay=60000`);
-    await untick(page, "TL-MAC-032");
+    // The batch base, the shared folder's pane unticked, then the primary: "Fixing 2 things." with no password line, the two batch rows with their words, the activity rows, the five ticked panes under their label, no primary anywhere; one preview with the batch ids only.
+    // The unticked row is a pane, so the batch stays two.
+    await result(`${C_BATCH}&fix_delay=60000`);
+    await untick(page, "TL-MAC-022");
     await footPrimary(page).filter({ hasText: BATCH_BUTTON }).click();
-    await assertPanelView(page, "working", /^Fixing 3 things\.$/);
-    await page.locator(".panel-head .password").filter({ hasText: RESULT_PASSWORD }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".panel .rows[data-record] > li.row").count()) < 3) throw new Error("the working body draws fewer than three batch rows");
-    if ((await page.locator(".panel .rows[data-record] li[data-rule-id='TL-MAC-032']").count()) !== 0) throw new Error("the unticked AirDrop row is in the batch");
+    await assertPanelView(page, "working", /^Fixing 2 things\.$/);
+    if ((await page.locator(".panel .password").count()) !== 0) throw new Error("the working band draws a password line");
+    if ((await page.locator(".panel .rows[data-record] > li.row:not(.dim)").count()) !== 2) throw new Error(`expected the two batch rows, found ${await page.locator(".panel .rows[data-record] > li.row:not(.dim)").count()}`);
+    if ((await page.locator(".panel .rows[data-record] li[data-rule-id='TL-MAC-022']").count()) !== 0) throw new Error("the unticked shared folder row is in the batch or waiting");
     await page.locator(".panel .activity > li").first().waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".panel .activity > li").count()) !== 3) throw new Error(`expected three activity rows, found ${await page.locator(".panel .activity > li").count()}`);
     await page.locator(".panel .label").filter({ hasText: THEN_LABEL }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".panel .rows li.row.dim").count()) !== 4) throw new Error(`expected the four noted rows waiting, found ${await page.locator(".panel .rows li.row.dim").count()}`);
+    if ((await page.locator(".panel .rows li.row.dim").count()) !== 5) throw new Error(`expected the five noted rows waiting, found ${await page.locator(".panel .rows li.row.dim").count()}`);
     if ((await page.locator(".panel input.cb, .panel-foot").count()) !== 0) throw new Error("the working panel keeps its checkboxes or its foot");
     await page.locator('.chat-app[data-label="phase"] .chat-app-body').filter({ hasText: CHAT_WORKING_LINE }).waitFor({ timeout: STEP_TIMEOUT });
     const previews = (await demoCalls(page)).filter((c) => c.kind === "fixPreviewBatch");
     if (previews.length !== 1) throw new Error(`expected one batch preview, recorded ${previews.length}`);
-    const wanted = ["TL-MAC-002", "TL-MAC-003", "TL-MAC-011"];
-    if (JSON.stringify(previews[0]?.arg) !== JSON.stringify(wanted)) throw new Error(`the batch preview did not carry the ticked ids ${JSON.stringify(wanted)}: ${JSON.stringify(previews[0]?.arg)}`);
+    if (JSON.stringify(previews[0]?.arg) !== JSON.stringify(LICENSED_BATCH_IDS)) throw new Error(`the batch preview did not carry the batch ids ${JSON.stringify(LICENSED_BATCH_IDS)}: ${JSON.stringify(previews[0]?.arg)}`);
     if ((await demoCalls(page)).some((c) => c.kind === "fixPreview")) throw new Error("a single fix was previewed by the batch");
     await assertHome(page, { primaries: 0, calls: 0 });
   });
   await visit({ name: "home-done-walk", viewport: true, reveal: WALK }, async () => {
-    // The settled batch: the done band and lead, the four rows reading done, the walk's first card (the shared folder, a choice) with its own primary and "Do this later", no foot; one preview with the four ids, one apply.
+    // The settled batch: the done band and lead, the two rows reading done, the walk's first card (the firewall's pane) with its own primary and "Do this later", no foot; one preview with the two ids, one apply.
     await batchDone();
-    await assertPanelView(page, "done", /^Done\. 4 things fixed\.$/);
-    await page.locator(".panel-head .panel-lead").filter({ hasText: /^Now the 4 that need you, one at a time\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".panel .rows[data-record] li[data-s='done']").count()) !== 4) throw new Error(`expected four done rows, found ${await page.locator(".panel .rows[data-record] li[data-s='done']").count()}`);
+    await assertPanelView(page, "done", /^Done\. 2 things fixed\.$/);
+    await page.locator(".panel-head .panel-lead").filter({ hasText: /^Now the 6 that need you, one at a time\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel .rows[data-record] li[data-s='done']").count()) !== 2) throw new Error(`expected two done rows, found ${await page.locator(".panel .rows[data-record] li[data-s='done']").count()}`);
     const walk = walkCard(page);
-    if ((await walk.getAttribute("data-kind")) !== "fix" || (await walk.getAttribute("data-cue")) !== "high") throw new Error("the walk's first card is not the shared folder's fix with the high cue");
-    await walk.locator(".meta").filter({ hasText: /^1 of 4 · needs a choice$/ }).waitFor({ timeout: STEP_TIMEOUT });
-    await walk.locator("h2.walk-headline").filter({ hasText: /^A shared folder has no password/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await walk.getAttribute("data-kind")) !== "show" || (await walk.getAttribute("data-cue")) !== "high") throw new Error("the walk's first card is not the firewall's pane with the high cue");
+    await walk.locator(".meta").filter({ hasText: /^1 of 6 · I'll show you where$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await walk.locator("h2.walk-headline").filter({ hasText: /^The firewall is off/ }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await walk.locator(".button-primary").count()) !== 1) throw new Error("the walk card draws no primary of its own");
     await walk.locator(".guided-link").filter({ hasText: DO_LATER }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".panel-foot").count()) !== 0) throw new Error("the done panel draws a foot");
@@ -2932,7 +2942,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   });
   await visit({ name: "home-done-partial", viewport: true, reveal: WALK }, async () => {
     // A batch row that did not change (batch=partial fails AirDrop) is routed to its pane: the row reads did not change and the walk's first card is that show step.
-    await batchDone(`${C_LICENSED}&fix_delay=0&batch=partial`);
+    await batchDone(`${C_BATCH}&fix_delay=0&batch=partial`);
     await assertPanelView(page, "done", /^Done\. 1 thing fixed\.$/);
     if ((await page.locator(".panel .rows[data-record] li[data-rule-id='TL-MAC-032'][data-s='did_not_change']").count()) !== 1) throw new Error("the failed AirDrop row does not read did not change");
     const walk = walkCard(page);
@@ -2941,22 +2951,26 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertHome(page, { calls: 0 });
   });
   await visit({ name: "home-walk-show", viewport: true, reveal: WALK }, async () => {
-    // "Do this later" on the choice: the backup's pane step takes the slot, "2 of 4", the deferred row stays in the record.
+    // "Do this later" on the firewall's pane: the shared folder's pane step takes the slot, "2 of 6", the deferred row stays in the record.
     await batchDone();
     await later();
     const walk = walkCard(page);
     if ((await walk.getAttribute("data-kind")) !== "show") throw new Error("the second walk card is not a pane step");
-    await walk.locator(".meta").filter({ hasText: /^2 of 4 · I'll show you where$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await walk.locator(".meta").filter({ hasText: /^2 of 6 · I'll show you where$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await walk.locator("h2.walk-headline").filter({ hasText: /^A shared folder has no password/ }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await walk.locator(".button-primary").count()) !== 1) throw new Error("the pane step draws no primary");
-    if ((await page.locator(".panel .rows[data-record] li[data-rule-id='TL-MAC-022'][data-s='still_open']").count()) !== 1) throw new Error("the deferred folder row is not in the record as still open");
+    if ((await page.locator(".panel .rows[data-record] li[data-rule-id='TL-MAC-002'][data-s='still_open']").count()) !== 1) throw new Error("the deferred firewall row is not in the record as still open");
     await assertHome(page, { calls: 0 });
   });
   await visit({ name: "home-walk-later", viewport: true, reveal: WALK }, async () => {
-    // "Do this later" again: the disk's pane step with the critical cue, "3 of 4".
+    // "Do this later" until the disk: the backup's question, the network step, then the disk's pane step with the critical cue, "5 of 6".
     await designSize();
     await later();
+    await later();
+    await later();
     const walk = walkCard(page);
-    await walk.locator(".meta").filter({ hasText: /^3 of 4 · I'll show you where$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await walk.locator(".meta").filter({ hasText: /^5 of 6 · I'll show you where$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await walk.locator("h2.walk-headline").filter({ hasText: /^Your disk is not locked/ }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await walk.getAttribute("data-cue")) !== "critical") throw new Error("the disk's card has no critical cue");
     await walk.locator(".button-primary").filter({ hasText: SHOW_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
     await assertHome(page, { calls: 0 });
@@ -2964,8 +2978,9 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   await visit({ name: "home-walk-watching", volatile: true, viewport: true, reveal: WALK }, async () => {
     // "Show me where" on the disk's pane step opens the pane: the card works with the watching row and keeps a "See if it worked" link; no primary in the window. Volatile, so the walk is reached again before every capture.
     await batchDone();
-    await later();
-    await later();
+    // Four steps come before the disk's: the firewall, the shared folder, the backup and the network.
+    for (let i = 0; i < 4; i += 1) await later();
+    await walkCard(page).locator("h2.walk-headline").filter({ hasText: /^Your disk is not locked/ }).waitFor({ timeout: STEP_TIMEOUT });
     await walkCard(page).locator(".button-primary").filter({ hasText: SHOW_BUTTON }).click();
     await page.locator(".panel .walk[data-state='working']").waitFor({ timeout: STEP_TIMEOUT });
     if (!(await demoCalls(page)).some((c) => c.kind === "openSettingsPane")) throw new Error("no pane was opened");
@@ -2994,14 +3009,14 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   });
   await visit({ name: "home-closing", viewport: true }, async () => {
     // Two rows unticked before the batch stay undone: after the walk the closing band counts them, the still-open rows are drawn, "Check again" and Details in the foot, the end line in the chat.
-    await result(`${C_LICENSED}&fix_delay=0`);
+    await result(`${C_BATCH}&fix_delay=0`);
     await untick(page, "TL-MAC-022");
     await untick(page, "TL-MAC-026");
     await footPrimary(page).filter({ hasText: BATCH_BUTTON }).click();
     await page.locator('.panel[data-view="done"]').waitFor({ timeout: STEP_TIMEOUT });
     await walkCard(page).waitFor({ timeout: STEP_TIMEOUT });
     while ((await page.locator('.panel[data-view="closing"]').count()) === 0) await later();
-    await assertPanelView(page, "closing", /^4 fixed, \d still open\.$/);
+    await assertPanelView(page, "closing", /^2 fixed, \d still open\.$/);
     await page.locator(".panel-head .panel-lead").filter({ hasText: /^I'll (keep checking from the menu bar|check again next time you open me)\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".panel-head .ring").count()) !== 1) throw new Error("the closing band draws no ring");
     const open = page.locator(".panel .rows[data-record] li[data-s='still_open']");
@@ -3011,7 +3026,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await footPrimary(page).filter({ hasText: CHECK_AGAIN }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".panel-foot .guided-link").filter({ hasText: FULL_CHECK_UP }).waitFor({ timeout: STEP_TIMEOUT });
     // The closing is one plain body line (the band draws the bold title): the counts, then the next-time line.
-    await page.locator('.chat-app[data-label="end"] .chat-app-body').filter({ hasText: /^4 fixed, \d still open\. I'll / }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator('.chat-app[data-label="end"] .chat-app-body').filter({ hasText: /^2 fixed, \d still open\. I'll / }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator('.chat-app[data-label="end"] .chat-headline').count()) !== 0) throw new Error("the closing line is drawn as a headline");
     if ((await chipRow(page)) !== "Write this up · Check again · What did you check?") throw new Error(`the closing chips are ${await chipRow(page)}`);
     await assertCheckupCalls(page, ["plan"]);
@@ -3024,7 +3039,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await page.locator('.chat-app[data-label="opening"]').first().evaluate((el) => el.setAttribute("data-qa-old", "1"));
     await footPrimary(page).filter({ hasText: CHECK_AGAIN }).click();
     await page.waitForFunction(() => document.querySelector('.chat-app[data-label="opening"]') !== null && !document.querySelector('.chat-app[data-label="opening"]')!.hasAttribute("data-qa-old"), undefined, { timeout: STEP_TIMEOUT });
-    // The batch fixed four things, so the fresh result counts fewer.
+    // The batch fixed two things, so the fresh result counts fewer.
     await assertPanelView(page, "result", /^\d things? to fix\. Your Mac: (Poor|At risk|Fair|Good)\.$/);
     if ((await page.locator('.chat-app[data-label="opening"]').count()) !== 1) throw new Error("the transcript holds two openings after Check again");
     if ((await page.locator('.chat-app[data-label="end"], .msg-person').count()) !== 0) throw new Error("the old transcript survived Check again");
@@ -3052,7 +3067,9 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await page.locator(".panel-head button.panel-aside").filter({ hasText: /^10 set aside still count in the grade\./ }).waitFor({ timeout: STEP_TIMEOUT });
     const rows = page.locator(".panel ul.aside-list > li.row-aside");
     if ((await rows.count()) !== 9) throw new Error(`expected nine set-aside rows, found ${await rows.count()}`);
-    if ((await page.locator(".row-aside .row-link").filter({ hasText: /^Do it now$/ }).count()) !== 8) throw new Error("expected Do it now on the eight put-off rows");
+    // The by-hand row has no step to plan, so it opens its steps instead.
+    if ((await page.locator(".row-aside .row-link").filter({ hasText: /^Do it now$/ }).count()) !== 7) throw new Error("expected Do it now on the seven put-off rows with a step");
+    if ((await page.locator(".row-aside[data-rule-id='TL-MAC-011'] .row-link").filter({ hasText: new RegExp(`^${SHOW_HOW}$`) }).count()) !== 1) throw new Error("the put-off by-hand row has no Show me how");
     if ((await page.locator(".row-aside[data-sev='critical'] svg.sev").count()) !== 1) throw new Error("the critical set-aside row draws no octagon");
     if ((await page.locator(".row-aside[data-rule-id='TL-MAC-014'] .row-note").textContent())?.trim() !== "I leave this one to you") throw new Error("the left-alone row lost its reason");
     await page.locator(".panel-note[data-note='hidden']").filter({ hasText: /^1 more is hidden for your level\./ }).waitFor({ timeout: STEP_TIMEOUT });
@@ -3210,7 +3227,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await untick(page, "TL-MAC-002");
     await sendText(page, "do it for me");
     await page.locator(".msg-app .chat-app-body").filter({ hasText: CHAT_TICKED_LINE }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await tickedCount(page)) !== 8) throw new Error(`the typed form left ${await tickedCount(page)} rows ticked, expected 8`);
+    if ((await tickedCount(page)) !== RESULT_TICKED) throw new Error(`the typed form left ${await tickedCount(page)} rows ticked, expected ${RESULT_TICKED}`);
     await sendText(page, "do it for me");
     await page.locator(".msg-app .chat-app-body").filter({ hasText: CHAT_TICKED_ALREADY_LINE }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".msg-person .bubble").count()) !== 2) throw new Error(`expected two bubbles, found ${await page.locator(".msg-person .bubble").count()}`);

@@ -135,11 +135,11 @@ function fixSteps(row: Row): GuidedStep[] {
   }
   const steps: GuidedStep[] = [];
   for (const entry of row.result.evidence) {
-    if (entry.value.kind !== "path" || (apply.choice === "share" && entry.key !== "sharePath")) {
+    if (entry.value.kind !== "path") {
       continue;
     }
     const path = entry.value.value;
-    const choice: FixChoice = apply.choice === "share" ? { kind: "share", path } : { kind: "ssh_key", path };
+    const choice: FixChoice = { kind: "ssh_key", path };
     steps.push({ id: `fix:${row.rule.id}:${path}`, kind: "fix", ruleId: row.rule.id, choice, passphrase: apply.passphrase });
   }
   return steps;

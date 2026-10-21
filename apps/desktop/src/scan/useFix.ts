@@ -66,13 +66,9 @@ async function reread(internals: ScanInternals, from: SystemState, keys: readonl
   return { state, report, byRule, order, priority, unreadable };
 }
 
-/** The recheck verdict of one fix. 017's undo passes when the app's entry is gone, though the check goes back to review. */
+/** The recheck verdict of one fix. */
 export function verdictFor(plan: FixPlan, result: { readonly state: SystemState; readonly report: ScanReport; readonly unreadable: boolean }): RecheckResult {
   if (result.unreadable) return "unreadable";
-  if (plan.policy?.direction === "remove") {
-    const section = result.state.sections.passwordPolicy;
-    return section.status === "ok" && !section.data.setByApp ? "pass" : "still_failing";
-  }
   return rulePasses(result.report, plan.ruleId) ? "pass" : "still_failing";
 }
 
@@ -104,7 +100,7 @@ export function useFixActions(internals: ScanInternals): FixActions {
       const gen = generation.current;
       const controller = new AbortController();
       applyAbortRef.current = controller;
-      dispatch({ type: "fix_progress", phase: plan.needsPassword ? "waiting_for_password" : "running", step: 1, of: plan.lines.length });
+      dispatch({ type: "fix_progress", phase: "running", step: 1, of: plan.lines.length });
       const input = passphrase === undefined ? {} : { passphrase };
       const outcome = await deps.adapters.fixes.apply(plan.planId, input, {
         signal: controller.signal,
@@ -152,7 +148,7 @@ export function useFixActions(internals: ScanInternals): FixActions {
     const controller = new AbortController();
     applyAbortRef.current = controller;
     const of = plan.items.reduce((sum, item) => sum + item.lines.length, 0);
-    dispatch({ type: "fix_progress", phase: plan.needsPassword ? "waiting_for_password" : "running", step: 1, of });
+    dispatch({ type: "fix_progress", phase: "running", step: 1, of });
     let outcome: BatchOutcome;
     try {
       outcome = await deps.adapters.fixes.applyBatch(plan.planId, {
@@ -186,7 +182,7 @@ export function useFixActions(internals: ScanInternals): FixActions {
     const current = scanRef.current;
     if (current.kind !== "ready" || current.fixing === null) return;
     const phase = current.fixing.phase;
-    if (phase === "waiting_for_password" || phase === "running") {
+    if (phase === "running") {
       applyAbortRef.current?.abort();
       return;
     }

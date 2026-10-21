@@ -40,7 +40,6 @@ describe("a demo fix changes only what its catalogue row changes", () => {
     expect(before.get("TL-MAC-032")).toBe("fail");
     const plan = await adapters.fixes.preview("TL-MAC-032", { kind: "none" });
     expect(plan.recheck).toEqual(["remoteAccess"]);
-    expect(plan.needsPassword).toBe(false);
     expect(await adapters.fixes.apply(plan.planId, {})).toEqual({ ok: true });
     const after = statuses(await adapters.systemState.collect());
     expect(after.get("TL-MAC-032")).toBe("pass");

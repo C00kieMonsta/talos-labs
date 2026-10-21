@@ -33,10 +33,10 @@ export const FIX_ERRORS: readonly FixError[] = [
   "busy",
 ];
 
-const CHOICE_KINDS = ["none", "share", "ssh_key", "plist", "file", "login_item"] as const;
+const CHOICE_KINDS = ["none", "ssh_key", "plist", "file", "login_item"] as const;
 /** Rust binds a login item only under this rule; anything else is refused here first. */
 const LOGIN_ITEM_NAME = /^[A-Za-z0-9 ._-]{1,64}$/;
-const PHASES = ["waiting_for_password", "running"] as const;
+const PHASES = ["running"] as const;
 const BATCH_STATUSES: readonly BatchItemStatus[] = ["done", "failed", "not_run"];
 /** Longest list of rule ids sent in one batch; the catalog has 3 batchable rules. */
 export const MAX_BATCH_RULES = 32;
@@ -57,14 +57,14 @@ function isSectionKey(value: unknown): value is SectionKey {
 function toLine(value: unknown): FixPlanLine | null {
   if (!isRecord(value)) return null;
   const { text, privilege } = value;
-  if (typeof text !== "string" || (privilege !== "user" && privilege !== "admin")) return null;
+  if (typeof text !== "string" || privilege !== "user") return null;
   return { text, privilege };
 }
 
 /** Every field is checked before the plan is shown; a malformed plan is a command_failed outcome, never a sheet. */
 export function toFixPlan(value: unknown): FixPlan | null {
   if (!isRecord(value)) return null;
-  const { planId, ruleId, lines, needsPassword, needsPassphrase, recheck, reversible, previous, expiresAt } = value;
+  const { planId, ruleId, lines, needsPassphrase, recheck, reversible, previous, expiresAt } = value;
   if (typeof planId !== "string" || planId.length === 0 || planId.length > 128) return null;
   if (typeof ruleId !== "string" || !RULE_ID_PATTERN.test(ruleId)) return null;
   if (!Array.isArray(lines) || lines.length === 0) return null;
@@ -74,7 +74,7 @@ export function toFixPlan(value: unknown): FixPlan | null {
     if (parsed === null) return null;
     parsedLines.push(parsed);
   }
-  if (typeof needsPassword !== "boolean" || typeof needsPassphrase !== "boolean") return null;
+  if (typeof needsPassphrase !== "boolean") return null;
   if (!Array.isArray(recheck) || !recheck.every(isSectionKey)) return null;
   if (reversible !== null && typeof reversible !== "string") return null;
   if (previous !== null && typeof previous !== "string") return null;
@@ -83,7 +83,6 @@ export function toFixPlan(value: unknown): FixPlan | null {
     planId,
     ruleId: ruleId as RuleId,
     lines: parsedLines,
-    needsPassword,
     needsPassphrase,
     recheck: recheck as SectionKey[],
     reversible,
@@ -122,7 +121,7 @@ function toBatchItem(value: unknown): BatchPlanItem | null {
 /** Checked like a FixPlan: every item, every excluded row, no duplicate rule across the two lists. */
 export function toBatchPlan(value: unknown): BatchPlan | null {
   if (!isRecord(value)) return null;
-  const { planId, items, excluded, needsPassword, recheck, expiresAt } = value;
+  const { planId, items, excluded, recheck, expiresAt } = value;
   if (typeof planId !== "string" || planId.length === 0 || planId.length > 128) return null;
   if (!Array.isArray(items) || items.length === 0 || items.length > MAX_BATCH_RULES) return null;
   const parsedItems: BatchPlanItem[] = [];
@@ -141,10 +140,9 @@ export function toBatchPlan(value: unknown): BatchPlan | null {
     seen.add(row["ruleId"]);
     parsedExcluded.push({ ruleId: row["ruleId"] as RuleId, error: row["error"] });
   }
-  if (typeof needsPassword !== "boolean") return null;
   if (!Array.isArray(recheck) || !recheck.every(isSectionKey)) return null;
   if (typeof expiresAt !== "string" || Number.isNaN(Date.parse(expiresAt))) return null;
-  return { planId, items: parsedItems, excluded: parsedExcluded, needsPassword, recheck: recheck as SectionKey[], expiresAt };
+  return { planId, items: parsedItems, excluded: parsedExcluded, recheck: recheck as SectionKey[], expiresAt };
 }
 
 function failedBatch(error: FixError): BatchOutcome {

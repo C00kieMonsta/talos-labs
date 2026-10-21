@@ -8,7 +8,7 @@ import { probeEvent, useFixActivity, useWatchActivity } from "./useActivity";
 
 afterEach(cleanup);
 
-const plan = fakePlan({ ruleId: "TL-MAC-002", needsPassword: true });
+const plan = fakePlan({ ruleId: "TL-MAC-032" });
 
 function single(phase: FixingState["phase"], extra: Partial<Extract<FixingState, { kind: "single" }>> = {}): FixingState {
   return { kind: "single", plan, phase, step: 1, of: 1, error: null, result: null, ...extra };
@@ -36,7 +36,7 @@ describe("useFixActivity", () => {
     expect(hook.result.current.map((r) => r.kind)).toEqual(["preparing"]);
     const firstAt = hook.result.current[0]?.at;
     hook.rerender({ cardId: "s1", fixing: single("confirm"), preparing: true });
-    hook.rerender({ cardId: "s1", fixing: single("waiting_for_password"), preparing: false });
+    hook.rerender({ cardId: "s1", fixing: single("running"), preparing: false });
     hook.rerender({ cardId: "s1", fixing: single("rechecking"), preparing: false });
     hook.rerender({ cardId: "s1", fixing: single("done", { result: "pass" }), preparing: false });
     expect(hook.result.current.map((r) => `${r.kind}:${r.status}`)).toEqual(["preparing:done", "fixing:done", "rechecking:done"]);
@@ -46,7 +46,7 @@ describe("useFixActivity", () => {
   });
 
   it("clears on a new card", () => {
-    const hook = setup({ cardId: "s1", fixing: single("waiting_for_password"), preparing: false });
+    const hook = setup({ cardId: "s1", fixing: single("running"), preparing: false });
     expect(hook.result.current.length).toBe(2);
     hook.rerender({ cardId: "s2", fixing: null, preparing: false });
     expect(hook.result.current).toEqual([]);
@@ -73,9 +73,9 @@ describe("useFixActivity", () => {
   });
 
   it("returns the same array when nothing changed", () => {
-    const hook = setup({ cardId: "s1", fixing: single("waiting_for_password"), preparing: false });
+    const hook = setup({ cardId: "s1", fixing: single("running"), preparing: false });
     const first = hook.result.current;
-    hook.rerender({ cardId: "s1", fixing: single("waiting_for_password"), preparing: false });
+    hook.rerender({ cardId: "s1", fixing: single("running"), preparing: false });
     expect(hook.result.current).toEqual(first);
   });
 });

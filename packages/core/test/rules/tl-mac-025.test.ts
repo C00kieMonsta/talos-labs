@@ -24,13 +24,12 @@ describe("TL-MAC-025 in-app fix", () => {
     if (apply.kind !== "in_app") return;
     expect(apply.choice).toBe("login_item");
     expect(apply.passphrase).toBe(false);
-    expect(apply.needsPassword).toBe(false);
     expect(apply.recheck).toEqual(["loginItems"]);
     expect(TL_MAC_025.evidenceKeys).toContain("loginItemName");
     // The pane stays so a fix that cannot bind the name falls back to Login Items.
     expect(TL_MAC_025.fix.settingsPane).toBe("login_items");
     expect(TL_MAC_025.guided.where).toBeNull();
     const entry = fixCatalogEntries({ ...MACOS_CATALOG, rules: [TL_MAC_025] })[0];
-    expect(entry).toMatchObject({ kind: "in_app", choice: "login_item", batchable: false, needsPassword: false });
+    expect(entry).toMatchObject({ kind: "in_app", choice: "login_item", batchable: false });
   });
 });

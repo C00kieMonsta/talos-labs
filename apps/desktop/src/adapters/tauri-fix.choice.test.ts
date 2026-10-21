@@ -13,7 +13,6 @@ const PLAN = {
   planId: "p1",
   ruleId: "TL-MAC-025",
   lines: [{ text: "/usr/bin/osascript -e 'tell application \"System Events\" to delete login item \"Slack\"'", privilege: "user" }],
-  needsPassword: false,
   needsPassphrase: false,
   recheck: ["loginItems"],
   reversible: null,

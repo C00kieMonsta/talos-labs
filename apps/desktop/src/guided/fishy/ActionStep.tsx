@@ -36,7 +36,7 @@ export function ActionStep({ title, body, actionId, primaryLabel, notNowAction, 
     );
   }
   const running = busy !== "idle";
-  const status = busy === "password" ? STATUS.password : busy === "working" ? STATUS.working : null;
+  const status = busy === "working" ? STATUS.working : null;
   return (
     <StepFrame
       progress={null}

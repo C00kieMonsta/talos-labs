@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { DEV_MACHINE, FILEVAULT_ON, MACOS_CATALOG, SECTION_KEYS, buildAllowed, buildGuidedPlan, evaluate } from "@talos/core";
+import { BATCH_MACHINE, DEV_MACHINE, FILEVAULT_ON, MACOS_CATALOG, SECTION_KEYS, buildAllowed, buildGuidedPlan, evaluate } from "@talos/core";
 import type { GuidedMemory, GuidedPlan, RuleId } from "@talos/core";
 import { AppContext } from "../app/context";
 import { GRADE_LABELS, SCAN_ERROR_LABELS } from "../app/labels";
@@ -10,7 +10,7 @@ import { fakeAdapters, fakeContextValue } from "../app/testing";
 import type { ChatController } from "../chat/controller";
 import { reduce } from "../chat/reduce";
 import type { ChatState } from "../chat/state";
-import { AT, NOW, PROFILE, READING, REPORT, allowedFor, openedAction, planFor, run, stepById, undoneOf } from "../chat/testing";
+import { AT, BATCH_REPORT, NOW, PROFILE, READING, REPORT, allowedFor, allowedForBatch, openedAction, planFor, planForBatch, run, stepById, undoneOf } from "../chat/testing";
 import type { UseChat } from "../chat/useChat";
 import { ACCEPT, ACTIVITY, BATCH, CHAT, CHECKUP, DAILY, END, FAILED, FIRST_RUN, PERMISSION, QUESTION, RECIPE, RESULT, SHOW, STOPPED, WATCH_ON } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
@@ -37,6 +37,8 @@ afterEach(() => {
 });
 
 const READY: ScanState = { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF };
+/** The batch machine's scan: its plan starts with batch [TL-MAC-013, TL-MAC-032]; the dev machine's has no batch. */
+const READY_B: ScanState = { ...READY, report: BATCH_REPORT, state: BATCH_MACHINE };
 
 function stubController(): ChatController {
   return { send: vi.fn(() => true), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn(), toggleRecipe: vi.fn(), toggleLater: vi.fn(), leaveAloneRow: vi.fn(), unlockToggle: vi.fn(), scrollToRow: vi.fn(), permission: vi.fn(), reopen: vi.fn(), settled: vi.fn(), afterSettle: vi.fn(), walkNext: vi.fn(() => false), endIfDone: vi.fn(), resend: vi.fn(), resume: vi.fn() };
@@ -81,9 +83,10 @@ function draw(phase: GuidedPhase, chat: UseChat, options: DrawOptions = {}) {
 
 const CHAT_PHASE = (plan: GuidedPlan): GuidedPhase => ({ kind: "chat", plan, diff: null, active: null, walking: false, reminders: [] });
 
-function resultState(licensed: boolean): { state: ChatState; plan: GuidedPlan; id: string } {
-  const plan = planFor(licensed);
-  const state = run([openedAction(plan, { resultSeed: resultSeed(plan, allowedFor(plan, licensed), REPORT, licensed) })]);
+function resultState(licensed: boolean, batch = false): { state: ChatState; plan: GuidedPlan; id: string } {
+  const plan = batch ? planForBatch(licensed) : planFor(licensed);
+  const seed = batch ? resultSeed(plan, allowedForBatch(plan, licensed), BATCH_REPORT, licensed) : resultSeed(plan, allowedFor(plan, licensed), REPORT, licensed);
+  const state = run([openedAction(plan, { resultSeed: seed })]);
   const card = state.messages.find((m) => m.kind === "card" && m.card.kind === "result");
   if (card === undefined) throw new Error("no result card");
   return { state, plan, id: card.id };
@@ -208,7 +211,7 @@ describe("CheckUpPanel: one spinner and the focus after a primary", () => {
 });
 
 describe("CheckUpPanel: result", () => {
-  it("licensed: the title with the grade, the urgent line and its icon, the ring, eight rows ticked with their notes, the password line, one primary, Details", () => {
+  it("licensed: the title with the grade, the urgent line and its icon, the ring, eight rows with seven ticked and their notes, the by-hand row's Show me how, one primary, Details", () => {
     const { state, plan, id } = resultState(true);
     const controller = stubController();
     const { container } = draw(CHAT_PHASE(plan), chatOf(state, controller));
@@ -218,11 +221,13 @@ describe("CheckUpPanel: result", () => {
     expect(container.querySelector(".panel-urgent svg")).not.toBeNull();
     expect(container.querySelector(".ring .ring-value")?.textContent).toBeTruthy();
     expect(container.querySelectorAll("ul.rows[data-result] li.row")).toHaveLength(8);
-    expect(container.querySelectorAll("li.row input[type='checkbox']:checked")).toHaveLength(8);
+    expect(container.querySelectorAll("li.row input[type='checkbox']:checked")).toHaveLength(7);
     expect(container.querySelector("li.row[data-sev='critical'] .sev")).not.toBeNull();
-    expect(container.querySelectorAll(".row-note")).toHaveLength(4);
-    expect(container.querySelectorAll(".row-link")).toHaveLength(0);
-    expect(container.querySelector(".panel-foot .password")?.textContent).toBe(RESULT.password);
+    // Six panes carry their note; 032 is a plain fix. 011 is fixed by hand: no tick, its link opens the finding.
+    expect(container.querySelectorAll(".row-note")).toHaveLength(6);
+    expect(container.querySelectorAll(".row-link")).toHaveLength(1);
+    expect(container.querySelector("li.row-steps[data-rule-id='TL-MAC-011'] .row-link")?.textContent).toBe(RESULT.showHow);
+    expect(container.querySelector(".password")).toBeNull();
     expect(primaries(container)).toHaveLength(1);
     expect(primaries(container)[0]?.textContent).toBe(BATCH.button);
     // The permission line adds its own link under the rows; the foot holds Details alone.
@@ -234,6 +239,8 @@ describe("CheckUpPanel: result", () => {
     expect(controller.navigate).toHaveBeenCalledWith({ name: "overview" });
     fireEvent.click(container.querySelectorAll("li.row input")[1] as HTMLInputElement);
     expect(controller.toggleRecipe).toHaveBeenCalledWith(id, "TL-MAC-002");
+    fireEvent.click(screen.getByRole("button", { name: RESULT.showHow }));
+    expect(controller.navigate).toHaveBeenCalledWith({ name: "finding", ruleId: "TL-MAC-011" });
   });
 
   it("marks the body while rows sit below its fold and drops the mark once scrolled to the end", () => {
@@ -254,14 +261,14 @@ describe("CheckUpPanel: result", () => {
     expect(body.classList.contains("scrolled")).toBe(true);
   });
 
-  it("an unticked row draws Leave it alone in place of its note and the link lands the accept card; the row link count equals the unticked rows", () => {
+  it("an unticked row draws Leave it alone in place of its note and the link lands the accept card; the row link count is the unticked rows plus the by-hand row", () => {
     const { state, plan, id } = resultState(true);
     const controller = stubController();
     const unticked = reduce(reduce(state, { type: "recipe_toggled", cardId: id, ruleId: "TL-MAC-026" }), { type: "recipe_toggled", cardId: id, ruleId: "TL-MAC-003" });
     const { container } = draw(CHAT_PHASE(plan), chatOf(unticked, controller));
     expect(container.querySelectorAll("li.row.row-unticked")).toHaveLength(2);
-    expect(container.querySelectorAll(".row-link")).toHaveLength(2);
-    expect(container.querySelectorAll(".row-note")).toHaveLength(3);
+    expect(container.querySelectorAll(".row-link")).toHaveLength(3);
+    expect(container.querySelectorAll(".row-note")).toHaveLength(4);
     fireEvent.click(container.querySelector("li.row.row-unticked .row-link") as HTMLButtonElement);
     expect(controller.leaveAloneRow).toHaveBeenCalledWith(id, "TL-MAC-026");
   });
@@ -344,10 +351,11 @@ describe("CheckUpPanel: result", () => {
 
   it("with nothing ticked the primary is disabled; with nothing to fix the band names the grade and the foot holds Details only", () => {
     const { state, plan, id } = resultState(true);
-    const none = ["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026", "TL-MAC-001", "TL-MAC-010"].reduce((s, ruleId) => reduce(s, { type: "recipe_toggled", cardId: id, ruleId: ruleId as never }), state);
+    // 011 is fixed by hand and has no tick to toggle.
+    const none = ["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-022", "TL-MAC-026", "TL-MAC-001", "TL-MAC-010"].reduce((s, ruleId) => reduce(s, { type: "recipe_toggled", cardId: id, ruleId: ruleId as never }), state);
     const { container } = draw(CHAT_PHASE(plan), chatOf(none));
     expect((container.querySelector(".panel-foot .button-primary") as HTMLButtonElement).disabled).toBe(true);
-    expect(container.querySelector(".panel-foot .password")).toBeNull();
+    // Seven Leave it alone links and the by-hand row's Show me how.
     expect(container.querySelectorAll(".row-link")).toHaveLength(8);
     cleanup();
     const seed = resultSeed(plan, allowedFor(plan, true), REPORT, true);
@@ -408,63 +416,59 @@ describe("CheckUpPanel: the eyebrow and the aside", () => {
 });
 
 describe("CheckUpPanel: working, done, closing, the bar", () => {
-  const RUN = ["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"] as RuleId[];
-  const batchPlan = fakeBatchPlan({ items: RUN.map((ruleId, i) => ({ ruleId, lines: [{ text: "x", privilege: i < 2 ? ("admin" as const) : ("user" as const) }], recheck: [], previous: null })) });
-  const fixing = (phase: "waiting_for_password" | "running", item: number | null): ScanState => ({ ...READY, fixing: { kind: "batch", plan: batchPlan, phase, step: 1, of: 4, item, error: null, outcome: null, byRule: {} } });
+  const RUN = ["TL-MAC-013", "TL-MAC-032"] as RuleId[];
+  const batchPlan = fakeBatchPlan({ items: RUN.map((ruleId) => ({ ruleId, lines: [{ text: "x", privilege: "user" as const }], recheck: [], previous: null })) });
+  const fixing = (item: number | null): ScanState => ({ ...READY_B, fixing: { kind: "batch", plan: batchPlan, phase: "running", step: 1, of: 2, item, error: null, outcome: null, byRule: {} } });
 
-  it("working: no checkbox and no primary; the batch rows carry their words; three activity rows with at most one running and the key, not a spinner, beside your password; the noted rows wait under the label", () => {
-    const { state, plan, id } = resultState(true);
+  it("working: no checkbox and no primary; the batch rows carry their words; activity rows with at most one running; no password line; the noted rows wait under the label", () => {
+    const { state, plan, id } = resultState(true, true);
     const working = reduce(state, { type: "card_started", cardId: id });
-    const { container } = draw(CHAT_PHASE(plan), chatOf(working), { scan: fixing("waiting_for_password", null) });
+    const { container } = draw(CHAT_PHASE(plan), chatOf(working), { plan, scan: fixing(0) });
     expect(container.querySelector(".panel")?.getAttribute("data-view")).toBe("working");
-    expect(container.querySelector("h1.panel-title")?.textContent).toBe(BATCH.title.replace("{n}", "4"));
-    expect(container.querySelector(".panel-head .password")?.textContent).toBe(RESULT.password);
+    expect(container.querySelector("h1.panel-title")?.textContent).toBe(BATCH.title.replace("{n}", "2"));
+    expect(container.querySelector(".password")).toBeNull();
     expect(container.querySelector(".panel-count .meta")?.textContent).toBe(CHECKUP.doneWord);
     expect(container.querySelectorAll("input[type='checkbox']")).toHaveLength(0);
     expect(container.querySelector(".button-primary")).toBeNull();
     expect(container.querySelector(".panel-foot")).toBeNull();
     const batch = container.querySelectorAll("ul.rows[data-record] li.row:not(.dim)");
-    expect(batch).toHaveLength(4);
-    expect([...batch].map((li) => li.getAttribute("data-s"))).toEqual(["working", "working", "pending", "pending"]);
+    expect(batch).toHaveLength(2);
+    expect([...batch].map((li) => li.getAttribute("data-s"))).toEqual(["working", "pending"]);
     expect(batch[0]?.querySelector(".word")?.textContent).toBe(ACTIVITY.words.working);
-    expect(batch[3]?.querySelector(".word")).toBeNull();
+    expect(batch[1]?.querySelector(".word")).toBeNull();
     const activity = container.querySelectorAll("ul.activity li");
-    expect(activity).toHaveLength(3);
-    expect([...activity].map((li) => li.getAttribute("data-s"))).toEqual(["done", "working", "pending"]);
-    expect(activity[1]?.querySelector(".activity-label")?.textContent).toBe("Fixing 4 things");
-    expect(activity[1]?.querySelector(".word")?.textContent).toBe(ACTIVITY.words.password);
-    expect(activity[1]?.querySelector(".spin")).toBeNull();
-    // A done activity row draws the tick alone, as the mock does.
-    expect(activity[0]?.querySelector(".word")).toBeNull();
+    expect(activity.length).toBeGreaterThan(0);
+    expect([...activity].filter((li) => li.getAttribute("data-s") === "working").length).toBeLessThanOrEqual(1);
+    expect(container.querySelector("ul.activity")?.textContent).not.toMatch(/password/i);
     expect(container.querySelector("p.label")?.textContent).toBe(BATCH.thenLabel);
     const noted = container.querySelectorAll("li.row.dim");
-    expect(noted).toHaveLength(4);
-    expect(noted[0]?.querySelector(".row-note")?.textContent).toBe(RESULT.noteChoice);
+    expect(noted).toHaveLength(6);
+    expect(noted[0]?.querySelector(".row-note")?.textContent).toBe(RESULT.noteShow);
     expect(container.querySelectorAll("[role='status']")).toHaveLength(0);
     cleanup();
-    const later = draw(CHAT_PHASE(plan), chatOf(working), { scan: fixing("running", 3) });
-    expect([...later.container.querySelectorAll("ul.rows[data-record] li.row:not(.dim)")].map((li) => li.getAttribute("data-s"))).toEqual(["done", "done", "done", "working"]);
-    expect(later.container.querySelector(".panel-count .count")?.textContent).toContain("3");
+    const later = draw(CHAT_PHASE(plan), chatOf(working), { plan, scan: fixing(1) });
+    expect([...later.container.querySelectorAll("ul.rows[data-record] li.row:not(.dim)")].map((li) => li.getAttribute("data-s"))).toEqual(["done", "working"]);
+    expect(later.container.querySelector(".panel-count .count")?.textContent).toContain("1");
     expect(later.container.querySelectorAll("ul.activity li.spin, ul.activity .spin").length).toBeLessThanOrEqual(1);
   });
 
   it("done: the record rows with their words, the walk card with its meta, why, one primary and Do this later; the foot draws none", () => {
-    const { state, plan, id } = resultState(true);
+    const { state, plan, id } = resultState(true, true);
     const controller = stubController();
-    // 003 did not change; it has a pane, so its routed show step joins the walk's count.
-    const rows = RUN.map((ruleId, i) => ({ ruleId, ok: i !== 2, text: "" }));
-    const resolved = reduce(reduce(state, { type: "card_started", cardId: id }), { type: "card_result", at: AT, cardId: id, outcome: "fixed", line: "3 of 4 fixed.", rows });
+    // 032 did not change; it has a pane, so its routed show step joins the walk's six.
+    const rows = RUN.map((ruleId, i) => ({ ruleId, ok: i !== 1, text: "" }));
+    const resolved = reduce(reduce(state, { type: "card_started", cardId: id }), { type: "card_result", at: AT, cardId: id, outcome: "fixed", line: "1 of 2 fixed.", rows });
     const landed = reduce({ ...resolved, walkFilter: [], walking: true }, { type: "card_appended", at: AT, seed: { ...seedForStep(stepById(plan, "show:TL-MAC-026")), slot: "panel" } });
-    const { container } = draw(CHAT_PHASE(plan), chatOf(landed, controller), { done: ["batch"], fixed: RUN.slice(0, 3) });
+    const { container } = draw(CHAT_PHASE(plan), chatOf(landed, controller), { plan, scan: READY_B, done: ["batch"], fixed: RUN.slice(0, 1) });
     expect(container.querySelector(".panel")?.getAttribute("data-view")).toBe("done");
-    expect(container.querySelector("h1.panel-title")?.textContent).toBe(BATCH.done.replace("{n}", "3"));
-    expect(container.querySelector(".panel-lead")?.textContent).toBe(BATCH.walkLead.replace("{n}", "5"));
+    expect(container.querySelector("h1.panel-title")?.textContent).toBe(BATCH.doneOne);
+    expect(container.querySelector(".panel-lead")?.textContent).toBe(BATCH.walkLead.replace("{n}", "7"));
     expect(container.querySelector(".panel-count .meta")?.textContent).toBe(CHECKUP.leftWithYou);
     const record = container.querySelectorAll("ul.rows[data-record] li.row");
-    expect(record).toHaveLength(4);
-    expect([...record].map((li) => li.querySelector(".word")?.textContent)).toEqual([ACTIVITY.words.done, ACTIVITY.words.done, ACTIVITY.words.didNotChange, ACTIVITY.words.done]);
+    expect(record).toHaveLength(2);
+    expect([...record].map((li) => li.querySelector(".word")?.textContent)).toEqual([ACTIVITY.words.done, ACTIVITY.words.didNotChange]);
     expect(container.querySelector(".walk")?.getAttribute("data-cue")).toBe("none");
-    expect(container.querySelector(".walk .meta")?.textContent).toBe("1 of 5 · I'll show you where");
+    expect(container.querySelector(".walk .meta")?.textContent).toBe("1 of 7 · I'll show you where");
     expect(container.querySelector(".walk h2.walk-headline")?.textContent).toBe(guidedFor("TL-MAC-026").headline);
     expect(container.querySelector(".walk .walk-why")?.textContent).toBeTruthy();
     expect(container.querySelectorAll(".button-primary")).toHaveLength(1);
@@ -482,22 +486,24 @@ describe("CheckUpPanel: working, done, closing, the bar", () => {
   });
 
   it("closing: the still-open rows with their word and the left-alone row absent; Check again licensed only, quiet while a chat card is live; nothing to fix draws Full check-up alone", () => {
-    const { state, plan, id } = resultState(true);
+    const { state, plan, id } = resultState(true, true);
     const controller = stubController();
     const rows = RUN.map((ruleId) => ({ ruleId, ok: true, text: "" }));
     const resolved = reduce(reduce(state, { type: "card_started", cardId: id }), { type: "card_result", at: AT, cardId: id, outcome: "fixed", line: "Done.", rows });
     const ended = reduce(resolved, { type: "end_reached", at: AT, title: "x", body: null, groups: [], brief: null });
-    // 022 was left alone (its step settled), 001 was put off a week; 026 and 010 stay open. The permission step is not an item, so it never counts.
-    const done = ["batch", plan.steps.find((s) => s.kind === "fix" && s.ruleId === "TL-MAC-022")!.id, "show:TL-MAC-001"];
-    const closingOptions = { done, fixed: RUN, leftAlone: ["TL-MAC-022" as const], memory: { ...EMPTY_GUIDED_MEMORY, snoozed: { "TL-MAC-001": "2099-01-01T00:00:00.000Z" } } };
+    // The batch and the panes for 002 and 003 fixed four; 022 was left alone (its step settled), 001 was put off a week; 026, 010 and 011 (by hand) stay open.
+    // The permission step is not an item, so it never counts.
+    const done = ["batch", "show:TL-MAC-002", "show:TL-MAC-003", "show:TL-MAC-022", "show:TL-MAC-001"];
+    const fixed = [...RUN, "TL-MAC-002", "TL-MAC-003"] as RuleId[];
+    const closingOptions = { plan, scan: READY_B, done, fixed, leftAlone: ["TL-MAC-022" as const], memory: { ...EMPTY_GUIDED_MEMORY, snoozed: { "TL-MAC-001": "2099-01-01T00:00:00.000Z" } } };
     const { container } = draw(CHAT_PHASE(plan), chatOf(ended, controller), closingOptions);
     expect(container.querySelector(".panel")?.getAttribute("data-view")).toBe("closing");
-    expect(container.querySelector("h1.panel-title")?.textContent).toBe("4 fixed, 2 still open.");
+    expect(container.querySelector("h1.panel-title")?.textContent).toBe("4 fixed, 3 still open.");
     // The test settings keep the watch on, so the next-time line is the watch's.
     expect(container.querySelector(".panel-lead")?.textContent).toBe(WATCH_ON.nextTime);
     expect(container.querySelector(".ring")).not.toBeNull();
     const open = container.querySelectorAll("ul.rows[data-record] li.row");
-    expect([...open].map((li) => li.getAttribute("data-rule-id"))).toEqual(["TL-MAC-010", "TL-MAC-026"]);
+    expect([...open].map((li) => li.getAttribute("data-rule-id"))).toEqual(["TL-MAC-010", "TL-MAC-026", "TL-MAC-011"]);
     expect(open[0]?.querySelector(".word")?.textContent).toBe(CHECKUP.stillOpen);
     expect(container.querySelector("li.row[data-rule-id='TL-MAC-022']")).toBeNull();
     expect(primaries(container)).toHaveLength(1);
@@ -513,7 +519,7 @@ describe("CheckUpPanel: working, done, closing, the bar", () => {
     expect(free.container.querySelector(".button-primary")).toBeNull();
     expect(free.container.querySelector(".panel-foot .guided-link")?.textContent).toBe(END.fullCheckUp);
     cleanup();
-    const nothing = draw(CHAT_PHASE(plan), chatOf(run([openedAction(plan)]), controller), { done: plan.steps.map((s) => s.id) });
+    const nothing = draw(CHAT_PHASE(plan), chatOf(run([openedAction(plan)]), controller), { plan, scan: READY_B, done: plan.steps.map((s) => s.id) });
     expect(nothing.container.querySelector(".panel")?.getAttribute("data-view")).toBe("closing");
     expect(nothing.container.querySelectorAll("li.row")).toHaveLength(0);
     expect(nothing.container.querySelector(".button-primary")).toBeNull();
@@ -526,7 +532,7 @@ describe("CheckUpPanel: working, done, closing, the bar", () => {
     const { container, onShowList } = draw(CHAT_PHASE(plan), chatOf(state, controller), { folded: true, bar: true });
     expect(container.querySelector(".panel-bar")).not.toBeNull();
     expect(container.querySelector(".panel-bar-text")?.textContent).toMatch(/^8 things to fix · /);
-    expect(container.querySelector(".panel-bar-text small")?.textContent).toBe("8 ticked · 1 urgent");
+    expect(container.querySelector(".panel-bar-text small")?.textContent).toBe("7 ticked · 1 urgent");
     expect(container.querySelector(".panel-bar .badge")?.textContent).toBe("1 urgent");
     expect(primaries(container)).toHaveLength(1);
     expect(container.querySelector(".panel-bar .button-primary")?.textContent).toBe(BATCH.button);

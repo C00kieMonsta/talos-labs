@@ -341,7 +341,7 @@ pub const KEY_FORMAT_FLAGS: [(&str, &[&str]); 3] = [
     ("pkcs8", &["-m", "PKCS8"]),
 ];
 
-/// The table as JSON: rule, lines with placeholders, privilege, choice, needsPassword, needsPassphrase, recheck.
+/// The table as JSON: rule, lines with placeholders, privilege, choice, needsPassphrase, recheck.
 pub fn dump_json() -> String {
     dump_specs(FIX_CATALOG)
 }
@@ -382,8 +382,6 @@ fn dump_specs(specs: &[FixSpec]) -> String {
                 "rule": spec.rule,
                 "lines": dump_lines(spec),
                 "choice": spec.choice,
-                // The TypeScript side drops it in a later step; no row asks for a password.
-                "needsPassword": false,
                 "needsPassphrase": spec.needs_passphrase(),
                 "recheck": spec.recheck.iter().map(|k| k.as_str()).collect::<Vec<_>>(),
                 "reversible": spec.reversible_text(),
@@ -444,7 +442,7 @@ mod tests {
         }
         let dump: serde_json::Value = serde_json::from_str(&dump_json()).unwrap();
         for row in dump.as_array().unwrap() {
-            assert_eq!(row["needsPassword"], false, "{}", row["rule"]);
+            assert!(row.get("needsPassword").is_none(), "{}", row["rule"]);
             for line in row["lines"].as_array().unwrap() {
                 assert_eq!(line["privilege"], "user", "{}", row["rule"]);
             }
@@ -613,7 +611,7 @@ mod tests {
             "/bin/launchctl bootout gui/<uid> <plist>"
         );
         assert_eq!(dump[0]["batchable"], false);
-        assert_eq!(dump[0]["needsPassword"], false);
+        assert!(dump[0].get("needsPassword").is_none());
     }
 
     #[test]

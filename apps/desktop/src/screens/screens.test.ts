@@ -22,7 +22,6 @@ import { FindingDetail, HIDDEN_FINDING_TITLE, LOCKED_FIX_BODY, LOCKED_FIX_TITLE 
 import { ALL_CHECKS_LINK, Overview, SuggestedOrderBody } from "./Overview";
 import { TALLY_COPY } from "./SetAside";
 import { AI_UNAVAILABLE_COPY } from "../components/AiCard";
-import { PASSWORD_SENTENCE, NO_PASSWORD_SENTENCE } from "../components/fix-copy";
 import { ChatLiveContext } from "../chat/ChatLive";
 import type { ChatLive } from "../chat/ChatLive";
 import type { UseChat } from "../chat/useChat";
@@ -437,13 +436,13 @@ describe("Overview", () => {
   });
 
   it("opens the confirmation sheet for the fix the scan state holds", () => {
-    const plan: FixPlan = fakePlan({ ruleId: "TL-MAC-032", recheck: ["remoteAccess"], needsPassword: false, lines: [{ text: "defaults write com.apple.sharingd DiscoverableMode -string Off", privilege: "user" }] });
+    const plan: FixPlan = fakePlan({ ruleId: "TL-MAC-032", recheck: ["remoteAccess"], lines: [{ text: "defaults write com.apple.sharingd DiscoverableMode -string Off", privilege: "user" }] });
     const fixing: FixingState = { kind: "single", plan, phase: "confirm", step: 0, of: 1, error: null, result: null };
     const value = readyContext({ state: DEV_MACHINE, license: VALID, fixing });
     render(createElement(AppContext.Provider, { value }, createElement(Overview)));
     const sheet = screen.getByRole("dialog");
-    expect(sheet.textContent).toContain(NO_PASSWORD_SENTENCE);
-    expect(sheet.textContent).not.toContain(PASSWORD_SENTENCE);
+    expect(sheet.textContent).toContain("Talos Labs will run one command on this Mac.");
+    expect(sheet.textContent).not.toMatch(/password/i);
     fireEvent.click(screen.getByRole("button", { name: "Turn it off" }));
     expect(value.scan.applyFix).toHaveBeenCalledWith(undefined);
   });
@@ -597,25 +596,24 @@ describe("FindingDetail", () => {
     expect(screen.queryByText(/This check passed/)).toBeNull();
   });
 
-  it("leads an in-app fix card with its action and the no-password caption", () => {
+  it("leads an in-app fix card with its action", () => {
     const value = readyContext({ state: DEV_MACHINE, license: VALID });
     renderDetail(value, "TL-MAC-032");
     const card = screen.getByRole("heading", { name: "How to fix it" }).closest("section") as HTMLElement;
     const action = card.querySelector(".fix-action-row button") as HTMLButtonElement;
     expect(action.textContent).toContain("Turn it off");
     expect(action.textContent).not.toContain("…");
-    expect(card.querySelector(".fix-action-caption")?.textContent).toBe("No password is needed.");
+    expect(card.textContent).not.toMatch(/password/i);
     fireEvent.click(action);
     expect(value.scan.previewFix).toHaveBeenCalledWith("TL-MAC-032", { kind: "none" });
   });
 
-  it("leads the firewall's card with the pane and watches the firewall; no apply button, no password caption", () => {
+  it("leads the firewall's card with the pane and watches the firewall; no apply button", () => {
     const value = readyContext({ state: DEV_MACHINE, license: VALID });
     renderDetail(value, "TL-MAC-002");
     const card = screen.getByRole("heading", { name: "How to fix it" }).closest("section") as HTMLElement;
     const buttons = Array.from(card.querySelectorAll(".fix-action-row button")).map((b) => b.textContent?.trim());
     expect(buttons).toEqual(["Open System Settings"]);
-    expect(card.querySelector(".fix-action-caption")).toBeNull();
     fireEvent.click(within(card).getByRole("button", { name: /Open System Settings/ }));
     expect(value.adapters.openSettingsPane).toHaveBeenCalledWith("firewall");
     expect(value.scan.startWatch).toHaveBeenCalledWith("TL-MAC-002");
@@ -854,10 +852,10 @@ describe("FindingDetail", () => {
   });
 
   it("renders the fix sheet states: user-level confirm, running, done, and an error with its actions", () => {
-    const plan: FixPlan = fakePlan({ ruleId: "TL-MAC-032", needsPassword: false, recheck: ["remoteAccess"], lines: [{ text: "defaults write x", privilege: "user" }] });
+    const plan: FixPlan = fakePlan({ ruleId: "TL-MAC-032", recheck: ["remoteAccess"], lines: [{ text: "defaults write x", privilege: "user" }] });
     const confirm: SingleFixingState = { kind: "single", plan, phase: "confirm", step: 0, of: 1, error: null, result: null };
     const { rerender } = renderDetail(readyContext({ state: DEV_MACHINE, license: VALID, fixing: confirm }), "TL-MAC-032");
-    expect(screen.getByRole("dialog").textContent).toContain(NO_PASSWORD_SENTENCE);
+    expect(screen.getByRole("dialog").textContent).not.toMatch(/password/i);
     expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Turn it off" })).toBeTruthy();
     const show = (fixing: FixingState) =>
       rerender(createElement(AppContext.Provider, { value: readyContext({ state: DEV_MACHINE, license: VALID, fixing }) }, createElement(FindingDetail, { ruleId: "TL-MAC-032" })));
@@ -870,8 +868,8 @@ describe("FindingDetail", () => {
     expect(screen.getByRole("dialog").textContent).not.toMatch(/points/);
     show({ ...confirm, phase: "done", result: "still_failing" });
     expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
-    show({ ...confirm, phase: "failed", error: "wrong_password", step: 1 });
-    expect(screen.getByRole("alert").textContent).toBe("macOS did not accept the password. Nothing was changed.");
+    show({ ...confirm, phase: "failed", error: "cancelled", step: 1 });
+    expect(screen.getByRole("alert").textContent).toBe("The fix was stopped. Nothing further was run.");
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     const actionNames = () => Array.from(document.querySelectorAll(".sheet-actions button")).map((b) => b.textContent);
     expect(actionNames()).toEqual(["Try again", "Close"]);

@@ -603,8 +603,9 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
       const later = [...new Set(action.later)].filter((id) => !document.run.includes(id));
       const rows = [...document.run, ...later];
       const ticked = action.ticked.filter((id) => document.run.includes(id));
-      // A row already on the card keeps the person's tick; only the unlocked rows come ticked.
-      const tickedLater = later.filter((id) => (card.card.ruleIds.includes(id) ? card.recipe.tickedLater.includes(id) : true));
+      // A row already on the card keeps the person's tick; only the unlocked rows come ticked, never a by-hand row.
+      const byHand = new Set(document.later.filter((l) => l.reason === "by_hand").map((l) => l.ruleId));
+      const tickedLater = later.filter((id) => (card.card.ruleIds.includes(id) ? card.recipe.tickedLater.includes(id) : !byHand.has(id)));
       const unlocked = withRecipe({ ...card, step: action.step }, rows, { document, ticked, tickedLater });
       return { ...patch(state, card.id, (m) => (m.kind === "card" ? unlocked : m)), unlockOpen: false };
     }
@@ -613,7 +614,7 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
     case "walk_filter_set":
       return { ...state, walkFilter: action.filter, walking: action.filter === null ? state.walking : true };
     case "recipe_narrowed":
-      return narrowRecipes(state, action.at, action.ruleIds);
+      return narrowRecipes(state, action.at, action.ruleIds, action.single ?? []);
     case "end_reached": {
       const [id, s1] = alloc(state);
       // The closing is one plain line like the other state lines (the panel's band already draws the bold title).
@@ -724,23 +725,26 @@ function resultCard(state: ChatState, cardId: string): (Card & { readonly recipe
 }
 
 /** The result card follows allowed.batch on its run rows only; its later rows stay, so it never goes stale while one remains. */
-function narrowResult(state: ChatState, at: number, m: Card & { readonly recipe: RecipeCardState }, ruleIds: readonly RuleId[]): ChatState {
+function narrowResult(state: ChatState, at: number, m: Card & { readonly recipe: RecipeCardState }, ruleIds: readonly RuleId[], single: readonly RuleId[]): ChatState {
   const run = m.recipe.document.run.filter((id) => ruleIds.includes(id));
   if (run.length === m.recipe.document.run.length) return state;
-  const later = m.card.ruleIds.filter((id) => !m.recipe.document.run.includes(id));
+  // A batch shrunk to one id leaves it as its own fix step: the row stays, as a later row with its tick.
+  const moved = m.recipe.document.run.filter((id) => !run.includes(id) && single.includes(id));
+  const later = [...m.card.ruleIds.filter((id) => !m.recipe.document.run.includes(id)), ...moved];
   if (run.length === 0 && later.length === 0) return staleCard(state, at, m.id, CHAT.staleDone);
-  const recipe: RecipeCardState = { ...m.recipe, document: { ...m.recipe.document, run }, ticked: m.recipe.ticked.filter((id) => run.includes(id)) };
+  const tickedLater = [...m.recipe.tickedLater, ...moved.filter((id) => m.recipe.ticked.includes(id))];
+  const recipe: RecipeCardState = { ...m.recipe, document: { ...m.recipe.document, run }, ticked: m.recipe.ticked.filter((id) => run.includes(id)), tickedLater };
   return patch(state, m.id, (c) => (c.kind === "card" ? withRecipe(c, [...run, ...later], recipe) : c));
 }
 
-/** Every idle recipe card and row keeps only the rows still in `ruleIds` (allowed.batch); a card left with no row collapses, a row goes. */
-function narrowRecipes(state: ChatState, at: number, ruleIds: readonly RuleId[]): ChatState {
+/** Every idle recipe card and row keeps only the rows still in `ruleIds` (allowed.batch); a card left with no row collapses, a row goes. The result card also keeps `single` (allowed.fix). */
+function narrowRecipes(state: ChatState, at: number, ruleIds: readonly RuleId[], single: readonly RuleId[]): ChatState {
   let next = state;
   for (const m of state.messages) {
     const recipe = m.kind === "card" && m.state === "idle" ? m.recipe : m.kind === "row" ? (m.seed.recipe ?? null) : null;
     if (recipe === null || recipe === undefined) continue;
     if (m.kind === "card" && m.card.kind === "result") {
-      next = narrowResult(next, at, m as Card & { readonly recipe: RecipeCardState }, ruleIds);
+      next = narrowResult(next, at, m as Card & { readonly recipe: RecipeCardState }, ruleIds, single);
       continue;
     }
     const before = m.kind === "card" ? m.card.ruleIds : m.kind === "row" ? m.seed.card.ruleIds : [];

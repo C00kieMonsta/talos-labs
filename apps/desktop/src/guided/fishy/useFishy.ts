@@ -229,10 +229,9 @@ export function useFishy(deps: FishyDeps): FishyController {
       try {
         const plan = await adapters.watch.actionPreview(actionId, choice);
         if (!live()) return;
-        setBusy(plan.needsPassword ? "password" : "working");
         const outcome = await adapters.watch.actionApply(plan.planId, {
-          onProgress: (progress) => {
-            if (live()) setBusy(progress.phase === "waiting_for_password" ? "password" : "working");
+          onProgress: () => {
+            if (live()) setBusy("working");
           },
         });
         if (!live()) return;

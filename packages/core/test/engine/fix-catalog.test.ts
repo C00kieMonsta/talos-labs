@@ -56,12 +56,9 @@ describe("FixApply catalog invariants", () => {
     }
   });
 
-  it("in the app: 013, 025, 029, 030 and 032, none behind the administrator password", () => {
+  it("in the app: 013, 025, 029, 030 and 032", () => {
     const inApp = MACOS_CATALOG.rules.filter((r) => r.fix.apply.kind === "in_app").map((r) => r.id);
     expect(inApp).toEqual(["TL-MAC-013", "TL-MAC-025", "TL-MAC-029", "TL-MAC-030", "TL-MAC-032"]);
-    for (const entry of fixCatalogEntries(MACOS_CATALOG)) {
-      expect(entry.needsPassword, entry.ruleId).toBe(false);
-    }
   });
 
   it("a watch is a subset of requires plus the sections the old in-app fix changed", () => {
@@ -134,7 +131,7 @@ describe("packages/core/fixtures/fix-catalog.json", () => {
     const entries = fixCatalogEntries(MACOS_CATALOG);
     expect(entries.map((e) => e.ruleId)).toEqual(MACOS_CATALOG.rules.map((r) => r.id));
     for (const entry of entries) {
-      expect(Object.keys(entry)).toEqual(["ruleId", "kind", "choice", "passphrase", "needsPassword", "recheck", "pane", "watch", "batchable"]);
+      expect(Object.keys(entry)).toEqual(["ruleId", "kind", "choice", "passphrase", "recheck", "pane", "watch", "batchable"]);
     }
   });
 

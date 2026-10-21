@@ -153,7 +153,6 @@ export const ICONS = {
   close: CloseIcon,
   copy: Copy,
   info: InfoIcon,
-  password: KeyIcon,
   clock: WatchIcon,
   watch: WatchIcon,
   rescan: UpdatesIcon,

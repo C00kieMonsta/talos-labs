@@ -63,7 +63,7 @@ describe("TL-MAC-017 by hand", () => {
     expect(TL_MAC_017.guided.where).toBeNull();
     expect(TL_MAC_017.guided.done).toBe("Done. New passwords need 15 or more characters.");
     const entry = fixCatalogEntries({ ...MACOS_CATALOG, rules: [TL_MAC_017] })[0];
-    expect(entry).toMatchObject({ kind: "manual", choice: null, batchable: false, needsPassword: false, watch: ["passwordPolicy"] });
+    expect(entry).toMatchObject({ kind: "manual", choice: null, batchable: false, watch: ["passwordPolicy"] });
   });
 
   it("stays left alone by the guided plan; test/guided/plan.test.ts covers the steps", () => {

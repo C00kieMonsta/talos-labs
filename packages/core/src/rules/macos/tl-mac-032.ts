@@ -39,7 +39,6 @@ export const TL_MAC_032: Rule = {
       kind: "in_app",
       choice: "none",
       passphrase: false,
-      needsPassword: false,
       recheck: ["remoteAccess"],
       confirmTitle: "Turn AirDrop off?",
       confirmVerb: "Turn it off",

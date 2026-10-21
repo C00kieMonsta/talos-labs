@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, waitFor } from "@testing-library/react";
 import type { BatchOutcome } from "@talos/core";
-import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, HARDENED } from "@talos/core";
+import { BATCH_MACHINE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, HARDENED } from "@talos/core";
 import { fakeAdapters, fakeBatchPlan, fakeFixPort, fakePlan, fakeSystemState } from "../app/testing";
 import { DEFAULT_SETTINGS } from "../settings";
 import type { AppSettings } from "../settings";
@@ -16,8 +16,10 @@ afterEach(() => {
 });
 
 const CHAT_SETTINGS: Partial<AppSettings> = { explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } };
-/** Licensed, with the other batch rules accepted, the firewall is its own fix step; the free version runs no fix (DESIGN-TIERS F2). */
-const FIREWALL_ALONE = { "TL-MAC-003": NOW, "TL-MAC-011": NOW, "TL-MAC-032": NOW };
+/** Licensed, the dev machine's one in-app fix is AirDrop (032), its own fix step; the free version runs no fix (DESIGN-TIERS F2). */
+const AIRDROP_OFF = { ...DEV_MACHINE, sections: { ...DEV_MACHINE.sections, remoteAccess: HARDENED.sections.remoteAccess } };
+/** The batch machine's plan starts with batch [TL-MAC-013, TL-MAC-032]; its screen lock passes again on the dev machine's. */
+const SCREEN_LOCK_ON = { ...BATCH_MACHINE, sections: { ...BATCH_MACHINE.sections, screenLock: DEV_MACHINE.sections.screenLock } };
 
 async function scanToReady(hook: ReturnType<typeof renderGuided>["hook"]) {
   await act(async () => {
@@ -101,11 +103,10 @@ describe("the chat home", () => {
   });
 
   it("runs a fix card through Core and settles it: the plan and allowed both see it done", async () => {
-    const passing = { ...DEV_MACHINE, sections: { ...DEV_MACHINE.sections, firewall: HARDENED.sections.firewall } };
-    const h = await renderChat({ licensed: true, memory: { ...EMPTY_GUIDED_MEMORY, accepted: FIREWALL_ALONE }, adapters: fakeAdapters({ systemState: fakeSystemState(DEV_MACHINE, {}, passing), fixes: fakeFixPort(fakePlan({ ruleId: "TL-MAC-002" })) }) });
+    const h = await renderChat({ licensed: true, adapters: fakeAdapters({ systemState: fakeSystemState(DEV_MACHINE, {}, AIRDROP_OFF), fixes: fakeFixPort(fakePlan({ ruleId: "TL-MAC-032", lines: [{ text: "x", privilege: "user" }], recheck: ["remoteAccess"] })) }) });
     const { chat } = h.hook.result.current.guided;
     const step = chat.nextUndone();
-    expect(step?.id).toBe("fix:TL-MAC-002");
+    expect(step?.id).toBe("fix:TL-MAC-032");
     if (step === null) return;
     await act(async () => {
       chat.run(step);
@@ -119,12 +120,12 @@ describe("the chat home", () => {
     act(() => {
       landed = h.hook.result.current.guided.chat.settle();
     });
-    expect(landed).toMatchObject({ step: { id: "fix:TL-MAC-002" }, outcome: "fixed", state: { kind: "done" } });
+    expect(landed).toMatchObject({ step: { id: "fix:TL-MAC-032" }, outcome: "fixed", state: { kind: "done" } });
     const after = h.hook.result.current.guided;
     expect(after.chat.active).toBeNull();
-    expect(after.chat.fixed).toEqual(["TL-MAC-002"]);
-    expect(after.chat.doneStepIds).toContain("fix:TL-MAC-002");
-    expect(after.chat.undone().map((s) => s.id)).not.toContain("fix:TL-MAC-002");
+    expect(after.chat.fixed).toEqual(["TL-MAC-032"]);
+    expect(after.chat.doneStepIds).toContain("fix:TL-MAC-032");
+    expect(after.chat.undone().map((s) => s.id)).not.toContain("fix:TL-MAC-032");
   });
 
   it("unlicensed, the paywall step is never open: the closing count equals the still-open rows", async () => {
@@ -150,24 +151,24 @@ describe("the chat home", () => {
 
 describe("putting a card off", () => {
   it("later snoozes the card's rules for 7 days and asks about accepting on the third; accept clears the rule for good", async () => {
-    const h = await renderChat({ licensed: true, memory: { ...EMPTY_GUIDED_MEMORY, accepted: FIREWALL_ALONE, laterCount: { "TL-MAC-001": 2 } } });
+    const h = await renderChat({ licensed: true, memory: { ...EMPTY_GUIDED_MEMORY, laterCount: { "TL-MAC-001": 2 } } });
     const { chat } = h.hook.result.current.guided;
     const disk = chat.undone().find((s) => s.id === "show:TL-MAC-001");
-    const firewall = chat.undone().find((s) => s.id === "fix:TL-MAC-002");
-    if (disk === undefined || firewall === undefined) throw new Error("steps missing");
+    const airdrop = chat.undone().find((s) => s.id === "fix:TL-MAC-032");
+    if (disk === undefined || airdrop === undefined) throw new Error("steps missing");
     let asked: readonly string[] = [];
     act(() => {
-      asked = h.hook.result.current.guided.chat.later(firewall);
+      asked = h.hook.result.current.guided.chat.later(airdrop);
     });
     expect(asked).toEqual([]);
-    expect(h.saved.at(-1)?.snoozed["TL-MAC-002"]).toBe(new Date(Date.parse(h.saved.at(-1)?.snoozed["TL-MAC-002"] ?? "")).toISOString());
+    expect(h.saved.at(-1)?.snoozed["TL-MAC-032"]).toBe(new Date(Date.parse(h.saved.at(-1)?.snoozed["TL-MAC-032"] ?? "")).toISOString());
     act(() => {
       asked = h.hook.result.current.guided.chat.later(disk);
     });
     expect(asked).toEqual(["TL-MAC-001"]);
     act(() => h.hook.result.current.guided.chat.accept(["TL-MAC-001"]));
-    expect(Object.keys(h.saved.at(-1)?.accepted ?? {})).toEqual([...Object.keys(FIREWALL_ALONE), "TL-MAC-001"]);
-    expect(h.hook.result.current.guided.chat.doneStepIds).toEqual(expect.arrayContaining(["fix:TL-MAC-002", "show:TL-MAC-001"]));
+    expect(Object.keys(h.saved.at(-1)?.accepted ?? {})).toEqual(["TL-MAC-001"]);
+    expect(h.hook.result.current.guided.chat.doneStepIds).toEqual(expect.arrayContaining(["fix:TL-MAC-032", "show:TL-MAC-001"]));
     expect(h.adapters.fixes.apply).not.toHaveBeenCalled();
     void NOW;
   });
@@ -211,7 +212,7 @@ describe("bringing a put-off rule back", () => {
   });
 
   it("a rule put off from the batch leaves the batch and is offered once, as its own fix", async () => {
-    const h = await renderChat({ licensed: true });
+    const h = await renderChat({ licensed: true, adapters: fakeAdapters({ systemState: fakeSystemState(BATCH_MACHINE) }) });
     const batch = h.hook.result.current.guided.chat.undone().find((s) => s.kind === "batch");
     if (batch === undefined || batch.kind !== "batch") throw new Error("no batch");
     const back = batch.ruleIds[0]!;
@@ -259,16 +260,16 @@ describe("the chat home's reminders", () => {
   const yesterday = new Date(Date.now() - 86_400_000).toISOString();
 
   it("remind writes snoozed and reminders to 09:00 that day and leaves laterCount alone; the step counts as done", async () => {
-    const h = await renderChat({ licensed: true, memory: { ...EMPTY_GUIDED_MEMORY, accepted: FIREWALL_ALONE, laterCount: { "TL-MAC-002": 1 } } });
-    const firewall = h.hook.result.current.guided.chat.undone().find((s) => s.id === "fix:TL-MAC-002");
-    if (firewall === undefined) throw new Error("step missing");
-    act(() => h.hook.result.current.guided.chat.remind(firewall, "tomorrow"));
+    const h = await renderChat({ licensed: true, memory: { ...EMPTY_GUIDED_MEMORY, laterCount: { "TL-MAC-032": 1 } } });
+    const airdrop = h.hook.result.current.guided.chat.undone().find((s) => s.id === "fix:TL-MAC-032");
+    if (airdrop === undefined) throw new Error("step missing");
+    act(() => h.hook.result.current.guided.chat.remind(airdrop, "tomorrow"));
     const saved = h.saved.at(-1);
-    expect(saved?.reminders["TL-MAC-002"]).toBeDefined();
-    expect(saved?.snoozed["TL-MAC-002"]).toBe(saved?.reminders["TL-MAC-002"]);
-    expect(new Date(saved?.reminders["TL-MAC-002"] ?? "").getHours()).toBe(9);
-    expect(saved?.laterCount["TL-MAC-002"]).toBe(1);
-    expect(h.hook.result.current.guided.chat.doneStepIds).toContain("fix:TL-MAC-002");
+    expect(saved?.reminders["TL-MAC-032"]).toBeDefined();
+    expect(saved?.snoozed["TL-MAC-032"]).toBe(saved?.reminders["TL-MAC-032"]);
+    expect(new Date(saved?.reminders["TL-MAC-032"] ?? "").getHours()).toBe(9);
+    expect(saved?.laterCount["TL-MAC-032"]).toBe(1);
+    expect(h.hook.result.current.guided.chat.doneStepIds).toContain("fix:TL-MAC-032");
     expect(h.adapters.fixes.apply).not.toHaveBeenCalled();
   });
 
@@ -320,23 +321,20 @@ describe("the chat's transcript store", () => {
 /* Iteration 5 part 2 (2026-10-18): the owner's live-build report, "What's next?" brought the same batch card back after a partial run. */
 describe("a partial batch in the chat", () => {
   it("after settle the batch is done, no attempted id is offered again, and the failed item's show step is among the undone steps", async () => {
-    const ruleIds = ["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"] as const;
-    // As demo-fix.ts does for batch=partial: the second item fails, the rest ran; the firewall rules pass on the recheck, AirDrop and 011 do not.
+    const ruleIds = ["TL-MAC-013", "TL-MAC-032"] as const;
+    // As demo-fix.ts does for batch=partial: the second item fails; the screen lock passes on the recheck, AirDrop does not.
     const outcome: BatchOutcome = {
       ok: false,
       error: null,
       items: [
-        { ruleId: "TL-MAC-002", status: "done", error: null, step: null },
+        { ruleId: "TL-MAC-013", status: "done", error: null, step: null },
         { ruleId: "TL-MAC-032", status: "failed", error: "command_failed", step: 0 },
-        { ruleId: "TL-MAC-003", status: "done", error: null, step: null },
-        { ruleId: "TL-MAC-011", status: "not_run", error: null, step: null },
       ],
     };
-    const passing = { ...DEV_MACHINE, sections: { ...DEV_MACHINE.sections, firewall: HARDENED.sections.firewall } };
     const adapters = fakeAdapters({
-      systemState: fakeSystemState(DEV_MACHINE, {}, passing),
+      systemState: fakeSystemState(BATCH_MACHINE, {}, SCREEN_LOCK_ON),
       fixes: fakeFixPort(fakePlan(), {
-        previewBatch: vi.fn(async () => fakeBatchPlan({ items: ruleIds.map((ruleId) => ({ ruleId: ruleId as "TL-MAC-002", lines: [{ text: "x", privilege: "admin" }], recheck: ["firewall"], previous: null })), recheck: ["firewall"] })),
+        previewBatch: vi.fn(async () => fakeBatchPlan({ items: ruleIds.map((ruleId) => ({ ruleId: ruleId as "TL-MAC-013", lines: [{ text: "x", privilege: "user" }], recheck: ["screenLock", "remoteAccess"], previous: null })), recheck: ["screenLock", "remoteAccess"] })),
         applyBatch: vi.fn(async () => outcome),
       }),
     });
@@ -358,13 +356,12 @@ describe("a partial batch in the chat", () => {
     act(() => {
       landed = h.hook.result.current.guided.chat.settle();
     });
-    expect(landed).toMatchObject({ step: { id: "batch" }, state: { kind: "done", line: "2 of 4 fixed." } });
+    expect(landed).toMatchObject({ step: { id: "batch" }, state: { kind: "done", line: "1 of 2 fixed." } });
     const rows = landed!.state.kind === "done" ? landed!.state.rows : [];
-    expect(rows.map((r) => r.ok)).toEqual([true, false, true, false]);
+    expect(rows.map((r) => r.ok)).toEqual([true, false]);
     const after = h.hook.result.current.guided.chat;
     expect(after.active).toBeNull();
-    expect(after.fixed).toEqual(["TL-MAC-002", "TL-MAC-003"]);
-    expect(after.leftAlone).toContain("TL-MAC-011");
+    expect(after.fixed).toEqual(["TL-MAC-013"]);
     // The recheck is over: nothing is in flight on the scan machine.
     const scan = h.hook.result.current.scan.scan;
     expect(scan.kind === "ready" && scan.fixing).toBeNull();
@@ -377,7 +374,7 @@ describe("a partial batch in the chat", () => {
     const next = after.nextUndone();
     expect(next?.kind).not.toBe("batch");
     expect(next?.id).toBe(after.plan?.steps.find((s) => !after.doneStepIds.includes(s.id))?.id);
-    // The walk's count does not jump: the batch step stays in the plan with its four ids.
+    // The walk's count does not jump: the batch step stays in the plan with its two ids.
     expect(after.plan?.steps.find((s) => s.id === "batch")).toEqual(batch);
     // A second settle with nothing in flight changes nothing.
     let again: ReturnType<typeof chat.settle> = null;
@@ -391,32 +388,25 @@ describe("a partial batch in the chat", () => {
 
 /* Iteration 5 section 8: a recipe runs the batch step narrowed to the ticked ids; the plan's batch step then keeps only what nobody settled. */
 describe("a recipe's run in the chat", () => {
-  it("after two of four ids run and pass, the chat plan's batch step holds the other two, the batch stays undone and allowed.batch would list only those", async () => {
-    const outcome: BatchOutcome = {
-      ok: true,
-      error: null,
-      items: [
-        { ruleId: "TL-MAC-002", status: "done", error: null, step: null },
-        { ruleId: "TL-MAC-003", status: "done", error: null, step: null },
-      ],
-    };
-    const passing = { ...DEV_MACHINE, sections: { ...DEV_MACHINE.sections, firewall: HARDENED.sections.firewall } };
+  it("after one of three ids runs and passes, the chat plan's batch step holds the other two, the batch stays undone and allowed.batch would list only those", async () => {
+    const outcome: BatchOutcome = { ok: true, error: null, items: [{ ruleId: "TL-MAC-013", status: "done", error: null, step: null }] };
     const adapters = fakeAdapters({
-      systemState: fakeSystemState(DEV_MACHINE, {}, passing),
+      systemState: fakeSystemState(BATCH_MACHINE, {}, SCREEN_LOCK_ON),
       fixes: fakeFixPort(fakePlan(), {
-        previewBatch: vi.fn(async (rules: readonly string[]) => fakeBatchPlan({ items: rules.map((ruleId) => ({ ruleId: ruleId as "TL-MAC-002", lines: [{ text: "x", privilege: "admin" }], recheck: ["firewall"], previous: null })), recheck: ["firewall"] })),
+        previewBatch: vi.fn(async (rules: readonly string[]) => fakeBatchPlan({ items: rules.map((ruleId) => ({ ruleId: ruleId as "TL-MAC-013", lines: [{ text: "x", privilege: "user" }], recheck: ["screenLock"], previous: null })), recheck: ["screenLock"] })),
         applyBatch: vi.fn(async () => outcome),
       }),
     });
-    const h = await renderChat({ adapters, licensed: true });
+    // At the medium level the batch machine's batch is three: the screen saver, the SSH folder and AirDrop.
+    const h = await renderChat({ adapters, licensed: true, settings: { ...CHAT_SETTINGS, profile: { ...DEFAULT_SETTINGS.profile, technical: "medium" } } });
     const { chat } = h.hook.result.current.guided;
     const batch = chat.nextUndone();
     if (batch === null || batch.kind !== "batch") throw new Error("no batch");
-    expect(batch.ruleIds).toEqual(["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"]);
+    expect(batch.ruleIds).toEqual(["TL-MAC-013", "TL-MAC-030", "TL-MAC-032"]);
     await act(async () => {
-      chat.run({ ...batch, ruleIds: ["TL-MAC-002", "TL-MAC-003"] });
+      chat.run({ ...batch, ruleIds: ["TL-MAC-013"] });
     });
-    expect(adapters.fixes.previewBatch).toHaveBeenCalledWith(["TL-MAC-002", "TL-MAC-003"]);
+    expect(adapters.fixes.previewBatch).toHaveBeenCalledWith(["TL-MAC-013"]);
     await waitFor(() => {
       const s = h.hook.result.current.scan.scan;
       expect(s.kind === "ready" && (s.fixing?.phase === "done" || s.fixing?.phase === "failed")).toBe(true);
@@ -425,22 +415,22 @@ describe("a recipe's run in the chat", () => {
     act(() => {
       landed = h.hook.result.current.guided.chat.settle();
     });
-    expect(landed).toMatchObject({ step: { id: "batch", ruleIds: ["TL-MAC-002", "TL-MAC-003"] }, outcome: "fixed", state: { kind: "done", line: "Done. 2 things fixed." } });
+    expect(landed).toMatchObject({ step: { id: "batch", ruleIds: ["TL-MAC-013"] }, outcome: "fixed", state: { kind: "done" } });
     const after = h.hook.result.current.guided.chat;
     expect(after.active).toBeNull();
-    expect(after.fixed).toEqual(["TL-MAC-002", "TL-MAC-003"]);
+    expect(after.fixed).toEqual(["TL-MAC-013"]);
     // The plan's batch step narrows to the ids nobody settled; the walk-through and the chat read the same plan.
-    expect(after.plan?.steps.find((s) => s.id === "batch")).toMatchObject({ kind: "batch", ruleIds: ["TL-MAC-032", "TL-MAC-011"] });
+    expect(after.plan?.steps.find((s) => s.id === "batch")).toMatchObject({ kind: "batch", ruleIds: ["TL-MAC-030", "TL-MAC-032"] });
     expect(after.doneStepIds).not.toContain("batch");
     const undone = after.undone();
-    expect(undone[0]).toMatchObject({ id: "batch", ruleIds: ["TL-MAC-032", "TL-MAC-011"] });
-    for (const step of undone) for (const id of step.kind === "batch" ? step.ruleIds : step.kind === "fix" ? [step.ruleId] : []) expect(["TL-MAC-002", "TL-MAC-003"]).not.toContain(id);
+    expect(undone[0]).toMatchObject({ id: "batch", ruleIds: ["TL-MAC-030", "TL-MAC-032"] });
+    for (const step of undone) for (const id of step.kind === "batch" ? step.ruleIds : step.kind === "fix" ? [step.ruleId] : []) expect(id).not.toBe("TL-MAC-013");
     // A second settle changes nothing.
     let again: ReturnType<typeof chat.settle> = null;
     act(() => {
       again = h.hook.result.current.guided.chat.settle();
     });
     expect(again).toBeNull();
-    expect(h.hook.result.current.guided.chat.plan?.steps.find((s) => s.id === "batch")).toMatchObject({ ruleIds: ["TL-MAC-032", "TL-MAC-011"] });
+    expect(h.hook.result.current.guided.chat.plan?.steps.find((s) => s.id === "batch")).toMatchObject({ ruleIds: ["TL-MAC-030", "TL-MAC-032"] });
   });
 });

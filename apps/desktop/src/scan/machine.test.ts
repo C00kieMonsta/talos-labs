@@ -545,7 +545,7 @@ describe("survivingPriority", () => {
     const rechecking = reduce(ready(), { type: "recheck_started", key: "ssh" });
     const done = reduce(rechecking, { type: "recheck_done", state: DEV_MACHINE, report: REPORT_B, byRule: {}, ...kept });
     expect(done.kind === "ready" && done.explain).toEqual({ kind: "ready", byRule: {}, ...kept });
-    const plan = { planId: "p", ruleId: "TL-MAC-001" as RuleId, lines: [], needsPassword: false, needsPassphrase: false, recheck: [], reversible: null, previous: null, expiresAt: "" };
+    const plan = { planId: "p", ruleId: "TL-MAC-001" as RuleId, lines: [], needsPassphrase: false, recheck: [], reversible: null, previous: null, expiresAt: "" };
     const fixing = reduce(ready(), { type: "fix_previewed", plan });
     const fixed = reduce(fixing, { type: "fix_done", state: DEV_MACHINE, report: REPORT_B, result: "pass", byRule: {}, ...kept });
     expect(fixed.kind === "ready" && fixed.explain).toEqual({ kind: "ready", byRule: {}, ...kept });

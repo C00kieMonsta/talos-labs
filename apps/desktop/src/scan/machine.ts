@@ -54,7 +54,7 @@ export interface LastRecheck {
   readonly at: string;
 }
 
-export type FixingPhase = "confirm" | "waiting_for_password" | "running" | "rechecking" | "done" | "failed";
+export type FixingPhase = "confirm" | "running" | "rechecking" | "done" | "failed";
 
 export type RecheckResult = "pass" | "still_failing" | "unreadable";
 
@@ -77,7 +77,7 @@ export interface BatchFixingState {
   readonly phase: FixingPhase;
   readonly step: number;
   readonly of: number;
-  /** The user-level item being run, 0-based as Rust emits it; null during the password dialog. */
+  /** The item being run, 0-based as Rust emits it; null before the first one starts. */
   readonly item: number | null;
   readonly error: FixError | null;
   readonly outcome: BatchOutcome | null;
@@ -191,7 +191,7 @@ export type ScanAction =
   /** The preview itself was refused, so the sheet opens straight on the error. */
   | { type: "fix_preview_failed"; ruleId: RuleId; error: FixError }
   /** `item` lands on the batch variant and is ignored on the single one. */
-  | { type: "fix_progress"; phase: "waiting_for_password" | "running"; step: number; of: number; item?: number }
+  | { type: "fix_progress"; phase: "running"; step: number; of: number; item?: number }
   | { type: "fix_rechecking"; outcome?: BatchOutcome }
   | {
       type: "fix_done";
@@ -373,7 +373,7 @@ export function rulePasses(report: ScanReport, ruleId: RuleId): boolean {
 
 /** Stands in for a plan the engine refused to build. */
 export function emptyPlan(ruleId: RuleId): FixPlan {
-  return { planId: "", ruleId, lines: [], needsPassword: false, needsPassphrase: false, recheck: [], reversible: null, previous: null, expiresAt: "" };
+  return { planId: "", ruleId, lines: [], needsPassphrase: false, recheck: [], reversible: null, previous: null, expiresAt: "" };
 }
 
 function freshReady(report: ScanReport, state: SystemState): ReadyState {

@@ -1,5 +1,7 @@
 # The admin helper: remembering the administrator approval for a week
 
+Status, 2026-10-21: the planned route for in-app admin fixes after V1 (owner, 2026-10-21; `docs/DESIGN-V1-NO-ADMIN.md`). Nothing is built. The eight changes of the 2026-10-19 review are written into the text below and still have to be applied when the helper is built. Section 2 describes the Route C engine that V1 removed, and section 5 quotes `docs/SECURITY-MODEL.md` bullets that have changed since.
+
 Status: PROPOSAL, 2026-10-19. Reviewed the same day by the watch-side session (talos-labs-77 owns `src-tauri/src/fix/**`): not for V1; a post-V1 option to put to the owner, with that review's eight changes applied below. Nothing is built. Nothing in the tree changes because of this document. It reopens Route B of `docs/DESIGN-ADMIN-DIALOG.md` section 4, which was refused on 2026-10-18, and says what would have to be true to build it.
 
 Each section marks what is a fact (read in the tree or in Apple's documentation, with the source) and what is a proposal.

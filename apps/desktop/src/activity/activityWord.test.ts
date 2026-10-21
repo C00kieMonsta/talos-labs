@@ -23,7 +23,6 @@ function event(overrides: Partial<ActivityEvent>): ActivityEvent {
 }
 
 const CASES: readonly [string, Partial<ActivityEvent>, string][] = [
-  ["running while macOS asks", { status: "running", outcome: "waiting_for_password" }, "your password"],
   ["running step of steps", { status: "running", step: 1, of: 2 }, "1 of 2"],
   ["running watcher", { status: "running", kind: "watching" }, "watching"],
   ["running stale watcher", { status: "running", kind: "watching", outcome: "stale" }, "no change yet"],

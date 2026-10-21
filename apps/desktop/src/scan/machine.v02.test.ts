@@ -75,9 +75,8 @@ describe("fixing", () => {
   it("progress, rechecking and done replace the report and keep surviving explanations, with no rechecking state", () => {
     let s = reduce(ready(), { type: "explain_ready", byRule: { "TL-MAC-001": EXPLANATION }, order: ["TL-MAC-001"] });
     s = reduce(s, { type: "fix_previewed", plan });
-    s = reduce(s, { type: "fix_progress", phase: "waiting_for_password", step: 1, of: 1 });
-    expect(s.kind === "ready" && s.fixing?.phase).toBe("waiting_for_password");
     s = reduce(s, { type: "fix_progress", phase: "running", step: 1, of: 1 });
+    expect(s.kind === "ready" && s.fixing?.phase).toBe("running");
     s = reduce(s, { type: "fix_rechecking" });
     expect(s.kind === "ready" && s.fixing?.phase).toBe("rechecking");
     s = reduce(s, { type: "fix_done", state: FIXED_STATE, report: FIXED, result: "pass", byRule: { "TL-MAC-001": EXPLANATION } });
@@ -92,8 +91,8 @@ describe("fixing", () => {
 
   it("fix_failed records the error and step; fix_dismissed clears the sub-state", () => {
     let s = reduce(ready(), { type: "fix_previewed", plan });
-    s = reduce(s, { type: "fix_failed", error: "wrong_password", step: 1 });
-    expect(s.kind === "ready" && s.fixing).toMatchObject({ phase: "failed", error: "wrong_password", step: 1 });
+    s = reduce(s, { type: "fix_failed", error: "cancelled", step: 1 });
+    expect(s.kind === "ready" && s.fixing).toMatchObject({ phase: "failed", error: "cancelled", step: 1 });
     s = reduce(s, { type: "fix_dismissed" });
     expect(s.kind === "ready" && s.fixing).toBeNull();
   });

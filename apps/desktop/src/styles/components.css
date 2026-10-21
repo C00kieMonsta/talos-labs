@@ -965,14 +965,6 @@ button.finding-row:focus-visible,
   gap: var(--space-1) var(--space-2);
 }
 
-.fix-action-caption {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-0);
-  color: var(--fg-secondary);
-  font: var(--text-meta);
-}
-
 .fix-settings,
 .settings-path {
   display: flex;

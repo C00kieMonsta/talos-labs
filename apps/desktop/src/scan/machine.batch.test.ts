@@ -37,8 +37,8 @@ describe("batch fixing state", () => {
 
   it("fix_progress sets item on the batch variant and ignores it on the single one", () => {
     let s = reduce(ready(), { type: "batch_previewed", plan: PLAN });
-    s = reduce(s, { type: "fix_progress", phase: "waiting_for_password", step: 1, of: 2, item: 1 });
-    expect(s.kind === "ready" && s.fixing).toMatchObject({ kind: "batch", phase: "waiting_for_password", step: 1, item: 1 });
+    s = reduce(s, { type: "fix_progress", phase: "running", step: 1, of: 2, item: 1 });
+    expect(s.kind === "ready" && s.fixing).toMatchObject({ kind: "batch", phase: "running", step: 1, item: 1 });
     s = reduce(s, { type: "fix_progress", phase: "running", step: 2, of: 2 });
     expect(s.kind === "ready" && s.fixing).toMatchObject({ phase: "running", step: 2, item: 1 });
     s = reduce(s, { type: "fix_progress", phase: "running", step: 2, of: 2, item: 2 });
