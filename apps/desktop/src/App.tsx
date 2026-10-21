@@ -21,6 +21,7 @@ import type { ChatDraft, ChatDraftSlot } from "./chat/draft";
 import { chatProcessOff } from "./chat/useChat";
 import { ChatLiveProvider } from "./chat/ChatLive";
 import { AiConnectContext, CONNECT_POLL_MS, useConnect } from "./scan/ai-connect";
+import type { AiConnectController } from "./scan/ai-connect";
 import { useAiConnect } from "./scan/useAiConnect";
 import type { PermissionKind } from "./scan/useCapabilityPoll";
 import { readContinue } from "./guided/continue";
@@ -195,7 +196,12 @@ export function readLaunchLicence(limitMs: number = LAUNCH_LICENCE_MS): Promise<
   });
 }
 
-export default function App({ launchLicence }: { readonly launchLicence?: LaunchLicence } = {}) {
+export interface AppProps {
+  /** main.tsx's read before the first render; absent, App reads the licence after it mounts. */
+  readonly launchLicence?: LaunchLicence;
+}
+
+export default function App({ launchLicence }: AppProps) {
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [license, setLicense] = useState<LicenseState>(launchLicence?.state ?? { status: "none" });
   // True once a licence read has resolved; a rejected or timed-out read never pushes a gate to Rust.
@@ -218,7 +224,7 @@ export default function App({ launchLicence }: { readonly launchLicence?: Launch
   const inactive = useWindowInactive();
   const reducedMotion = typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  const updateSettings = useCallback((patch: Partial<AppSettings>) => {
+  const updateSettings = useCallback((patch: Partial<Omit<AppSettings, "explainer">>) => {
     setSettings((prev) => {
       const next = { ...prev, ...patch };
       saveSettings(next);
@@ -287,7 +293,10 @@ export default function App({ launchLicence }: { readonly launchLicence?: Launch
     void Promise.all([loadLast(), held, hidden]).then(([, , hiddenLaunch]) => {
       if (!hiddenLaunch) launchScan();
     });
-    // A licence read before the first render is kept; without one, the read happens here, as before.
+  }, [loadLast, launchScan]);
+  // The licence is read once per mount: the explainer in use follows it, so a read tied to the launch effect would run again on every change.
+  // A licence read before the first render is kept.
+  useEffect(() => {
     if (launchRead.current) return;
     void adapters.license
       .current()
@@ -296,7 +305,7 @@ export default function App({ launchLicence }: { readonly launchLicence?: Launch
         setLicenseRead(true);
       })
       .catch(() => setLicense({ status: "none" }));
-  }, [loadLast, launchScan]);
+  }, []);
 
   const report = lastReport(scan.scan);
   const gate = useMemo(() => buildGate(report, license), [report, license]);
@@ -712,6 +721,12 @@ function Screen({ launchKey, guided, onResetMemory }: { launchKey: { current: st
   );
 }
 
+/** True when the Connect screen has a row to show: anything offered to pick, On this Mac, or, unlicensed, the locked rows with Unlock. */
+export function canChangeAi(connect: Pick<AiConnectController, "offered" | "connectable" | "locked">): boolean {
+  const { offered } = connect;
+  return offered === null || connect.connectable || offered.apple || (connect.locked && (offered.chatgpt || offered.claude_plan));
+}
+
 /** Settings with the live AI and permission state. */
 function SettingsRoute({ guided, onResetMemory }: { guided: GuidedController; onResetMemory(): void }) {
   const { adapters: ports, ai, capabilities, refreshCapabilities, scan, settings } = useApp();
@@ -762,7 +777,8 @@ function SettingsRoute({ guided, onResetMemory }: { guided: GuidedController; on
       guided={{ controller: guided, onResetMemory, onSkipCooldown: resetLaunchGuard }}
       onChangeAi={() => connect.open({ name: "settings" })}
       // With nothing to connect and On this Mac hidden the Connect screen has no row, so Change is not offered.
-      canChangeAi={connect.offered === null || connect.connectable || connect.offered.apple}
+      // Unlicensed, the locked rows with their note and Unlock are a row to show (DESIGN-TIERS 1.7).
+      canChangeAi={canChangeAi(connect)}
       // The chat stays the home with or without an AI (DESIGN-SIMPLE section 1); Disconnect ends the provider's process and the readings.
       onDisconnect={async () => {
         const cleared = await connect.disconnect();

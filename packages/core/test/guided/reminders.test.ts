@@ -4,14 +4,13 @@ import { DEV_MACHINE } from "../../src/fixtures/dev-machine";
 import { EMPTY_GUIDED_MEMORY, type GuidedMemory } from "../../src/guided/memory";
 import { buildGuidedPlan, type GuidedStep } from "../../src/guided/plan";
 import { REMINDER_HOUR, clearReminders, dueFirst, reminderDate, reminderDue, remindRules } from "../../src/guided/reminders";
-import { freeFixRuleIds } from "../../src/license/entitled";
 import type { ExplainerProfile } from "../../src/ports/explainer-port";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
 import { ctxFor, NOW } from "../helpers";
 
 const DEV = evaluate(DEV_MACHINE, MACOS_CATALOG, ctxFor(DEV_MACHINE));
 const PROFILE: ExplainerProfile = { role: "individual", technical: "low", handlesClientData: false, laptopLeavesHome: true };
-const PLAN = buildGuidedPlan(DEV, { freeFixes: freeFixRuleIds(DEV), licensed: true }, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+const PLAN = buildGuidedPlan(DEV, { licensed: true }, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
 
 /** Local noon on the given calendar day, so the day arithmetic is the local one. */
 function localNoon(year: number, monthIndex: number, day: number): string {

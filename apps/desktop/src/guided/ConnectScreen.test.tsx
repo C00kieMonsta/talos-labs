@@ -116,14 +116,59 @@ describe("ConnectScreen, choosing", () => {
 
   it("lists the rows from the offered flags", () => {
     expect(connectRows(ALL)).toEqual([
-      { key: "chatgpt", enabled: true },
-      { key: "claude_plan", enabled: true },
-      { key: "apple", enabled: true },
+      { key: "chatgpt", enabled: true, locked: false },
+      { key: "claude_plan", enabled: true, locked: false },
+      { key: "apple", enabled: true, locked: false },
     ]);
     expect(connectRows({ chatgpt: false, claude_plan: true, apple: false })).toEqual([
-      { key: "chatgpt", enabled: false },
-      { key: "claude_plan", enabled: true },
+      { key: "chatgpt", enabled: false, locked: false },
+      { key: "claude_plan", enabled: true, locked: false },
     ]);
+    // Unlicensed, an offered subscription row is locked; a row the build does not offer stays "Not available yet".
+    expect(connectRows({ chatgpt: false, claude_plan: true, apple: true }, true)).toEqual([
+      { key: "chatgpt", enabled: false, locked: false },
+      { key: "claude_plan", enabled: false, locked: true },
+      { key: "apple", enabled: true, locked: false },
+    ]);
+  });
+});
+
+/* DESIGN-TIERS 1.7: ChatGPT and Claude are in the full version. */
+describe("ConnectScreen, unlicensed", () => {
+  it("draws the locked rows with their plans, On this Mac selected, the note, the billing line and Unlock", () => {
+    renderConnect({ locked: true, connectable: false });
+    const plan = (name: string) => screen.getByRole("radio", { name: new RegExp(name) }).closest("label")?.querySelector(".guided-choice-plan")?.textContent;
+    expect(plan(CONNECT.rows.chatgpt)).toBe("Plus or Pro, in the full version");
+    expect(plan(CONNECT.rows.claude_plan)).toBe("Pro or Max, in the full version");
+    expect((screen.getByRole("radio", { name: new RegExp(CONNECT.rows.chatgpt) }) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole("radio", { name: new RegExp(CONNECT.rows.apple) }) as HTMLInputElement).checked).toBe(true);
+    expect(primaries()).toEqual([CONNECT.primary.apple]);
+    expect(screen.getByText("ChatGPT and Claude are in the full version.")).toBeTruthy();
+    expect(screen.getByText("ChatGPT or Claude use is billed to your own plan.")).toBeTruthy();
+    expect(links()).toContain("Unlock");
+    fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
+    expect(document.querySelector(".guided-connect-locked .licence input")).not.toBeNull();
+  });
+
+  it("names only the offered provider, and draws no note and no Unlock with neither offered", () => {
+    renderConnect({ locked: true, connectable: false, offered: { chatgpt: true, claude_plan: false, apple: true } });
+    expect(screen.getByText("ChatGPT is in the full version.")).toBeTruthy();
+    expect(screen.getByText("ChatGPT use is billed to your own plan.")).toBeTruthy();
+    cleanup();
+    renderConnect({ locked: true, connectable: false, offered: { chatgpt: false, claude_plan: true, apple: true } });
+    expect(screen.getByText("Claude is in the full version.")).toBeTruthy();
+    expect(screen.getByText("Claude use is billed to your own plan.")).toBeTruthy();
+    cleanup();
+    renderConnect({ locked: true, connectable: false, offered: { chatgpt: false, claude_plan: false, apple: true } });
+    expect(document.querySelector(".guided-connect-locked")).toBeNull();
+    expect(links()).not.toContain("Unlock");
+  });
+
+  it("on a Mac that cannot run Apple Intelligence: the two locked rows, the note and Unlock, and no primary", () => {
+    renderConnect({ locked: true, connectable: false, offered: { chatgpt: true, claude_plan: true, apple: false } });
+    expect(screen.getAllByRole("radio")).toHaveLength(2);
+    expect(primaries()).toEqual([]);
+    expect(links()).toContain("Unlock");
   });
 });
 

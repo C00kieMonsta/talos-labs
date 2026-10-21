@@ -59,8 +59,6 @@ export interface GuidedPlan {
 }
 
 export interface GuidedGate {
-  /** Ignored; goes in step 9 of docs/DESIGN-TIERS.md section 3.4. */
-  readonly freeFixes?: readonly RuleId[];
   readonly licensed: boolean;
 }
 

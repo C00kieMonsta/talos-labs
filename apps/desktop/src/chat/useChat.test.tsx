@@ -12,7 +12,7 @@ import { HOME } from "../app/router";
 import type { Route } from "../app/router";
 import type { AppContextValue } from "../app/context";
 import { fakeAdapters, fakeContextValue, fakeDailyPort, fakeJournalPort, fakeWatchController, fakeWatchPort, fakeWatchState } from "../app/testing";
-import { formatTime } from "../app/labels";
+import { AI_OPEN_APPLE_SETTINGS, formatTime } from "../app/labels";
 import { weekSeed } from "../adapters/demo-journal-seed";
 import { bindJournalPort } from "../journal/record";
 import { invalidateScope, readScope } from "../journal/scope";
@@ -38,7 +38,7 @@ import type { ChatMessage } from "./state";
 import { ACT_ITEM, NOW, REPLY, REPORT, allowedFor, fakeBridge, planFor, scriptedExplainer } from "./testing";
 import { visibleWalkRows } from "./walk";
 import type { ScriptedChat } from "./testing";
-import { CHAT_BUSY_RETRY_MS, CHAT_STILL_WAITING_MS, CHAT_WATCH_CHECK_MS, roundRating, useChat } from "./useChat";
+import { CHAT_BUSY_RETRY_MS, CHAT_STILL_WAITING_MS, CHAT_WATCH_CHECK_MS, noAiRefusal, roundRating, useChat } from "./useChat";
 import { stubGate } from "../app/gate.testing";
 
 afterEach(() => {
@@ -58,6 +58,8 @@ interface Holder {
   consume: (seq: number) => void;
   licensed: boolean;
   provider: AppSettings["explainer"]["provider"];
+  /** The stored provider when it differs from the one in use (DESIGN-TIERS 2.7); absent, the same. */
+  stored?: AppSettings["explainer"]["provider"];
   /** The route the chat lives under; the act-now card and the walk wait for the home. */
   route: Route;
 }
@@ -100,7 +102,7 @@ function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemor
   const wrapper = ({ children }: { children: ReactNode }) => {
     const settings: AppSettings = { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: holder.provider }, watch: { ...DEFAULT_SETTINGS.watch, enabled: true } };
     const base = fakeContextValue({ adapters, license: { status: "none" }, gate: stubGate(holder.licensed), scanState: holder.scan, settings, guidedMemory: memory });
-    const value: AppContextValue = { ...base, router: { ...base.router, route: holder.route }, ai: { ...base.ai, availability: holder.availability }, scan: { ...base.scan, brief: holder.brief, withPersonRequest: holder.withPersonRequest } };
+    const value: AppContextValue = { ...base, storedExplainer: { ...settings.explainer, provider: holder.stored ?? holder.provider }, router: { ...base.router, route: holder.route }, ai: { ...base.ai, availability: holder.availability }, scan: { ...base.scan, brief: holder.brief, withPersonRequest: holder.withPersonRequest } };
     return createElement(AppContext.Provider, { value }, createElement(WatchControllerContext.Provider, { value: { ...watch, state: holder.watch } }, createElement(ChatDraftContext.Provider, { value: { draft: holder.draft, consume: holder.consume } }, children)));
   };
   // `rerender(nextBridge)` hands the hook a new bridge object the way useGuided does; a bare `rerender()` keeps the last one.
@@ -496,6 +498,75 @@ describe("useChat: the free version", () => {
     act(() => h.hook.result.current.controller.primary(card.id));
     expect(h.bridge.run).not.toHaveBeenCalled();
     expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", body: CHAT.lines.doItFree });
+  });
+});
+
+/* DESIGN-TIERS 2.7 and 1.10: a key pasted or removed relabels the provider in use; the transcript stays. */
+describe("useChat: the provider relabel", () => {
+  it("a key pasted with ChatGPT stored keeps the transcript, says answers now leave this Mac, and the first remote turn carries no earlier history", async () => {
+    const h = harness({}, false, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { provider: "apple" });
+    h.holder.stored = "chatgpt";
+    h.hook.rerender();
+    act(() => h.hook.result.current.controller.send("Why does my disk matter?"));
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(1));
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    const before = h.hook.result.current.state.messages;
+    const card = before.find((m) => m.kind === "card" && m.card.kind === "result");
+    h.holder.licensed = true;
+    h.holder.provider = "chatgpt";
+    h.hook.rerender();
+    const after = h.hook.result.current.state;
+    expect(after.provider).toBe("chatgpt");
+    expect(after.messages.slice(0, before.length)).toEqual(before);
+    expect(after.messages.at(-1)).toMatchObject({ kind: "notice", text: "Answers now come from ChatGPT. What you ask leaves this Mac." });
+    if (card !== undefined) expect(after.messages.some((m) => m.id === card.id)).toBe(true);
+    act(() => h.hook.result.current.controller.send("And the firewall?"));
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(2));
+    expect(h.explainer.calls[1]?.input.history).toEqual([]);
+  });
+
+  it("a key removed relabels to On this Mac with no line and keeps the history start", () => {
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { provider: "chatgpt" });
+    const before = h.hook.result.current.state.messages.length;
+    h.holder.licensed = false;
+    h.holder.stored = "chatgpt";
+    h.holder.provider = "apple";
+    h.hook.rerender();
+    expect(h.hook.result.current.state.provider).toBe("apple");
+    expect(h.hook.result.current.state.messages).toHaveLength(before);
+    expect(h.hook.result.current.state.historyFrom).toBe(0);
+  });
+
+  it("another provider chosen still starts the transcript over", () => {
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { provider: "chatgpt" });
+    const before = h.hook.result.current.state.messages.map((m) => m.id);
+    h.holder.provider = "claude_plan";
+    h.hook.rerender();
+    expect(h.hook.result.current.state.provider).toBe("claude_plan");
+    // The old turns go; the opening lands again as a new message.
+    for (const id of before) expect(h.hook.result.current.state.messages.some((m) => m.id === id)).toBe(false);
+  });
+});
+
+/* DESIGN-TIERS 1.3: unlicensed with no usable AI, the refusal names the route that works. */
+describe("noAiRefusal", () => {
+  const BOTH = { chatgpt: true, claude_plan: true, apple: false };
+  it("licensed or with an AI state the rules do not name: null", () => {
+    expect(noAiRefusal(true, "device_not_eligible", BOTH, "chatgpt")).toBeNull();
+    expect(noAiRefusal(false, "model_not_ready", { ...BOTH, apple: true }, "apple")).toBeNull();
+  });
+
+  it("Apple Intelligence off on a Mac that can run it: turn it on, with the pane", () => {
+    expect(noAiRefusal(false, "apple_intelligence_not_enabled", { ...BOTH, apple: true }, "chatgpt")).toEqual({ text: "Turn on Apple Intelligence and I can answer that.", wayOut: { kind: "pane", label: AI_OPEN_APPLE_SETTINGS, pane: "apple_intelligence" } });
+  });
+
+  it("a Mac that cannot run it: the stored provider, then the offered ones, then none", () => {
+    const unlock = { kind: "link", label: RESULT.unlock, route: { name: "settings" } };
+    expect(noAiRefusal(false, "device_not_eligible", BOTH, "chatgpt")).toEqual({ text: "I answer with ChatGPT again once you have a licence.", wayOut: unlock });
+    expect(noAiRefusal(false, "device_not_eligible", BOTH, "claude_plan")?.text).toBe("I answer with Claude again once you have a licence.");
+    expect(noAiRefusal(false, "device_not_eligible", BOTH, "apple")).toEqual({ text: "I can answer that with ChatGPT or Claude in the full version.", wayOut: unlock });
+    expect(noAiRefusal(false, "device_not_eligible", { ...BOTH, claude_plan: false }, "apple")?.text).toBe("I can answer that with ChatGPT in the full version.");
+    expect(noAiRefusal(false, "device_not_eligible", { chatgpt: false, claude_plan: false, apple: false }, "apple")).toEqual({ text: "I can't answer that on this Mac.", wayOut: null });
   });
 });
 

@@ -44,7 +44,6 @@ import { ANSWER_JSON_SCHEMA, CHAT_JSON_SCHEMA, CHECKUP_JSON_SCHEMA, EXPLANATION_
 import { ACCEPTED_SENTENCE, buildExplainerSystemPrompt, buildSystemPrompt } from "../../src/explainer/system-prompt";
 import { EMPTY_GUIDED_MEMORY } from "../../src/guided/memory";
 import { buildGuidedPlan } from "../../src/guided/plan";
-import { freeFixRuleIds } from "../../src/license/entitled";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
 import { ctxFor, NOW } from "../helpers";
 import { EMPTY_WATCH_MEMORY } from "../../src/watch/memory";
@@ -92,7 +91,7 @@ const ASK: AskInput = { context, history: HISTORY, question: "What about backups
 
 /** The chat input on the canary report: the scoped context, the plan and allow-lists from the real builders, every event once, the watch ids only. */
 function chatInputFor(question: string): ChatInput {
-  const gate = { freeFixes: freeFixRuleIds(report), licensed: true };
+  const gate = { licensed: true };
   const plan = buildGuidedPlan(report, gate, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
   const watchItems = watchContext.signals.map((signal) => signal.signalId);
   const allowed = buildAllowed({ plan, report, gate, scanReady: true, watchEnabled: true, memory: EMPTY_GUIDED_MEMORY, doneStepIds: [], watchItems });

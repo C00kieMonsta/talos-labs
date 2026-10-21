@@ -6,17 +6,19 @@ import { readScope } from "../journal/scope";
 import type { Adapters } from "../adapters";
 import { useApp } from "../app/context";
 import { watchActive } from "../app/gate";
+import { AI_OPEN_APPLE_SETTINGS, PROVIDER_NAMES } from "../app/labels";
 import { motionOff } from "../app/motion";
 import { HOME } from "../app/router";
 import { useDaily } from "../daily/useDaily";
 import { useConnect } from "../scan/ai-connect";
+import type { ConnectOffered } from "../scan/ai-connect";
 import { limitReprobeMs } from "../scan/useAiAvailability";
 import { lastReport } from "../scan/machine";
 import { useBrief } from "../scan/useBrief";
 import type { BriefView } from "../scan/useBrief";
 import type { ScanController } from "../scan/useScan";
 import { useFishyController } from "../guided/fishy/controller";
-import { ACTIVITY, CHAT, CHECKUP, FISHY, SHOW, WATCH } from "../guided/copy";
+import { ACTIVITY, CHAT, CHECKUP, FISHY, RESULT, SHOW, WATCH } from "../guided/copy";
 import type { ChatBridge, GuidedPhase } from "../guided/state";
 import { useScanPacer } from "../scan/useScanPacer";
 import type { PacerView } from "../scan/useScanPacer";
@@ -35,7 +37,7 @@ import { resultSeed } from "../checkup/rows";
 import { chatTally } from "../checkup/tally";
 import { paneFor, ruleIdsOf } from "../guided/plan";
 import type { ExplainerProvider, ExplainerSettings } from "../settings";
-import type { ChatMessage, ChatState, WatchCardRating } from "./state";
+import type { ChatMessage, ChatState, WatchCardRating, WayOut } from "./state";
 import { initialChatState, reduce } from "./state";
 
 /** The still-waiting line after this long with no partial. */
@@ -140,8 +142,24 @@ export interface ChatHooks {
   scrollToRow?(ruleId: RuleId): void;
 }
 
+/**
+ * Unlicensed with no usable AI, the refusal names the route that works, first match wins (DESIGN-TIERS 1.3): Apple Intelligence off on a Mac
+ * that can run it, then a stored remote provider, then the providers this build offers; null licensed or in any other state.
+ */
+export function noAiRefusal(licensed: boolean, availability: AiAvailability | null, offered: ConnectOffered | null, stored: ExplainerProvider): { readonly text: string; readonly wayOut: WayOut } | null {
+  if (licensed) return null;
+  if (availability === "apple_intelligence_not_enabled") return { text: CHAT.noAiAppleOff, wayOut: { kind: "pane", label: AI_OPEN_APPLE_SETTINGS, pane: "apple_intelligence" } };
+  if (availability !== "device_not_eligible" && offered?.apple !== false) return null;
+  const unlock: WayOut = { kind: "link", label: RESULT.unlock, route: { name: "settings" } };
+  // Unknown until the Connect port answers: the generic refusal leads to the Connect screen, which shows the locked rows.
+  if (offered === null) return stored === "apple" ? null : { text: CHAT.noAiStored.replace("{name}", PROVIDER_NAMES[stored]), wayOut: unlock };
+  if (stored !== "apple") return { text: CHAT.noAiStored.replace("{name}", PROVIDER_NAMES[stored]), wayOut: unlock };
+  const names = offered?.chatgpt === true && offered.claude_plan ? "ChatGPT or Claude" : offered?.chatgpt === true ? "ChatGPT" : offered?.claude_plan === true ? "Claude" : null;
+  return names === null ? { text: CHAT.noAiNone, wayOut: null } : { text: CHAT.noAiFull.replace("{names}", names), wayOut: unlock };
+}
+
 export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: ChatHooks = {}): UseChat {
-  const { adapters, settings, scan, ai, gate, router, guidedMemory } = useApp();
+  const { adapters, settings, storedExplainer, scan, ai, gate, router, guidedMemory } = useApp();
   const hooksRef = useRef(hooks);
   hooksRef.current = hooks;
   const watch = useWatchController();
@@ -174,8 +192,8 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
   const [scrolledTo, setScrolledTo] = useState<{ id: string; seq: number } | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
-  const live = useRef({ bridge, settings, scan, ai, gate, router, guidedMemory, watch, fishy, connect, adapters });
-  live.current = { bridge, settings, scan, ai, gate, router, guidedMemory, watch, fishy, connect, adapters };
+  const live = useRef({ bridge, settings, storedExplainer, scan, ai, gate, router, guidedMemory, watch, fishy, connect, adapters });
+  live.current = { bridge, settings, storedExplainer, scan, ai, gate, router, guidedMemory, watch, fishy, connect, adapters };
   // The chat lives across routes (ChatLive.tsx); what lands a card or moves the walk waits for the home.
   const onHome = router.route.name === "home";
   // The bridge object is rebuilt per phase, so the controller reads the live one on every call.
@@ -336,6 +354,7 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
       report: () => lastReport(live.current.scan.scan),
       allowed,
       licensed: () => live.current.gate.licensed,
+      noAiRefusal: () => noAiRefusal(live.current.gate.licensed, live.current.ai.availability, live.current.connect.offered, live.current.storedExplainer.provider),
       watchOn: () => watchActive(live.current.settings, live.current.gate),
       context: () => {
         const report = lastReport(live.current.scan.scan);
@@ -448,11 +467,21 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
   // Another provider chosen while the chat lives on (Settings, Connect): the turn stops, the transcript starts over and the opening lands again.
   const providerNow = settings.explainer.provider;
   const providerSeen = useRef(providerNow);
+  const storedNow = storedExplainer.provider;
+  const storedSeen = useRef(storedNow);
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   useEffect(() => {
+    const storedSame = storedSeen.current === storedNow;
+    storedSeen.current = storedNow;
     if (providerSeen.current === providerNow) return;
     providerSeen.current = providerNow;
+    // A key pasted or removed: the stored choice stands and only the provider in use changed, so the transcript stays (DESIGN-TIERS 2.7).
+    if (storedSame) {
+      const leaves = providerNow === "chatgpt" || providerNow === "claude_plan" || providerNow === "claude";
+      dispatch({ type: "provider_relabelled", at: Date.now(), provider: providerNow, line: leaves ? CHAT.lines.nowRemote.replace("{name}", PROVIDER_NAMES[providerNow === "claude" ? "claude_plan" : providerNow]) : null });
+      return;
+    }
     abort.current?.abort();
     clearRounds();
     setExtras({});
@@ -465,7 +494,7 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
     dispatch({ type: "provider_changed", provider: providerNow });
     const linePhase = chipPhaseOf(phaseRef.current);
     if (linePhase !== null) dispatch({ type: "phase_opened", at: Date.now(), phase: linePhase });
-  }, [providerNow, clearRounds]);
+  }, [providerNow, storedNow, clearRounds]);
   useEffect(() => {
     if (plan === null || openedFor.current === plan.reportId) return;
     // A later report on the same mount: the resident chat process starts over with the transcript.
@@ -790,5 +819,11 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
   const nearLimit = useCallback((left: number) => dispatch({ type: "counter_near_limit", left }), []);
 
   const noAi = !aiUsableFrom(settings.explainer.aiEnabled, ai.availability);
+  // The free refusal names the providers this build offers, so the chat asks for them once it has no AI to answer with.
+  const { ensureOffered } = connect;
+  const askOffered = noAi && !gate.licensed;
+  useEffect(() => {
+    if (askOffered) ensureOffered();
+  }, [askOffered, ensureOffered]);
   return { state, chips, controller, busy: state.stream.kind !== "idle", extras, forced, promoted, scrolledTo, reducedMotion, restored: restored !== null && state === restored, nearLimit, pacer, noAi };
 }

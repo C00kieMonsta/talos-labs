@@ -4,15 +4,14 @@ import { evaluate } from "../../src/engine/evaluate";
 import { DEV_MACHINE } from "../../src/fixtures/dev-machine";
 import { EMPTY_GUIDED_MEMORY, type GuidedMemory } from "../../src/guided/memory";
 import { buildGuidedPlan, convertedShowStep, planLocked, KEEP_ACCEPTED_THROUGH_PASS, LATER_ASK_COUNT, WATCH_EVERY_MS } from "../../src/guided/plan";
-import { freeFixRuleIds } from "../../src/license/entitled";
 import type { ExplainerProfile } from "../../src/ports/explainer-port";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
 import { ctxFor, NOW } from "../helpers";
 
 const PROFILE: ExplainerProfile = { role: "individual", technical: "low", handlesClientData: false, laptopLeavesHome: true };
 const DEV = evaluate(DEV_MACHINE, MACOS_CATALOG, ctxFor(DEV_MACHINE));
-const LICENSED = { freeFixes: freeFixRuleIds(DEV), licensed: true };
-const FREE = { freeFixes: freeFixRuleIds(DEV), licensed: false };
+const LICENSED = { licensed: true };
+const FREE = { licensed: false };
 
 function daysFrom(now: string, days: number): string {
   return new Date(Date.parse(now) + days * 24 * 60 * 60 * 1000).toISOString();

@@ -837,6 +837,11 @@ export const CHAT = {
   waitForResult: "I'll answer that once the check is done.",
   placeholderNoAi: "Ask what is urgent, or what I checked.",
   noAi: "I can answer that once your AI is connected.",
+  /** Unlicensed with no usable AI (DESIGN-TIERS 1.3), first match wins: Apple Intelligence off on a Mac that can run it, a stored remote provider, the offered ones, none. */
+  noAiAppleOff: "Turn on Apple Intelligence and I can answer that.",
+  noAiStored: "I answer with {name} again once you have a licence.",
+  noAiFull: "I can answer that with {names} in the full version.",
+  noAiNone: "I can't answer that on this Mac.",
   connectLine: "Connect your AI to ask me things from here.",
   connectLink: "Connect my AI",
   /** "What are you reading?" while the check runs; {area} is CHECKUP.areas' noun. */

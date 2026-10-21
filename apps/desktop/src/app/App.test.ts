@@ -11,6 +11,7 @@ import { scriptedExplainer } from "../chat/testing";
 import { DEFAULT_SETTINGS } from "../settings";
 import { FISHY, WATCH_SETTINGS } from "../guided/copy";
 import { resetLaunchGuard } from "../guided/timing";
+import type { LaunchLicence } from "../App";
 
 // The provider the settings mock reads; the not-connected test swaps in ChatGPT with developer mode off. onboarded false draws the first run.
 const providerFlags = vi.hoisted(() => ({ provider: "claude" as "claude" | "chatgpt", developer: true, onboarded: true }));
@@ -118,9 +119,10 @@ function armLaunchScan(): void {
   vi.mocked(adapters.systemState.collect).mockClear();
 }
 
-async function boot(): Promise<void> {
+/** Renders App; a launchLicence stands in for main.tsx's read before the first render. */
+async function boot(launchLicence?: LaunchLicence): Promise<void> {
   const { default: App } = await import("../App");
-  render(createElement(App));
+  render(launchLicence === undefined ? createElement(App) : createElement(App, { launchLicence }));
 }
 
 /** The panel foot's "Full check-up" link is the way into the Overview (DESIGN-HOME-V2 section 2); the panel lands once the launch check-up has. */
@@ -332,12 +334,14 @@ describe("App", () => {
 
   /* AI presence region (C7): the readings and the resident chat process go with the connection. */
   it("Settings Disconnect clears the readings once and ends the provider's chat process", async () => {
+    // Licensed, as main.tsx reads it before the first render: unlicensed the stored ChatGPT is not in use and Your AI shows On this Mac (DESIGN-TIERS 1.6).
+    vi.mocked(adapters.license.current).mockResolvedValue(VALID);
     providerFlags.provider = "chatgpt";
     const off = vi.fn(async () => undefined);
     const scripted = scriptedExplainer();
     vi.mocked(adapters.createExplainer).mockResolvedValue({ ...scripted.port, off });
     vi.mocked(adapters.briefs.clear).mockClear();
-    await boot();
+    await boot({ state: VALID, read: true });
     await openSettings();
     const disconnect = await waitFor(() => screen.getByRole("button", { name: "Disconnect" }));
     off.mockClear();
@@ -347,11 +351,13 @@ describe("App", () => {
   });
 
   it("turning the AI switch off clears the readings once and ends the chat process; so does choosing another provider", async () => {
+    // Licensed, as main.tsx reads it before the first render: unlicensed the Claude API key and ChatGPT both read as On this Mac, so choosing changes nothing in use (DESIGN-TIERS 2.7).
+    vi.mocked(adapters.license.current).mockResolvedValue(VALID);
     const off = vi.fn(async () => undefined);
     const scripted = scriptedExplainer();
     vi.mocked(adapters.createExplainer).mockResolvedValue({ ...scripted.port, off });
     vi.mocked(adapters.briefs.clear).mockClear();
-    await boot();
+    await boot({ state: VALID, read: true });
     await openSettings();
     off.mockClear();
     fireEvent.click(screen.getByRole("radio", { name: "ChatGPT" }));
@@ -456,9 +462,9 @@ describe("App", () => {
     await boot();
     await waitFor(() => expect(watch.setProfile).toHaveBeenCalled());
     expect(watch.status).toHaveBeenCalled();
-    // Developer mode with the Claude API provider: the AI layer is on in the webview, but the watch has no consumer provider to call. No licence: false.
+    // Developer mode with the Claude API provider stored: without a licence the provider in use is On this Mac, so the watch's AI is Apple's (DESIGN-TIERS 2.7). No licence: false.
     // The fifth argument is null until the launch check-up lands a plan (the case below covers the row).
-    expect(watch.setProfile).toHaveBeenCalledWith(expect.objectContaining({ role: "individual" }), { enabled: false, provider: null }, false, [], null);
+    expect(watch.setProfile).toHaveBeenCalledWith(expect.objectContaining({ role: "individual" }), { enabled: true, provider: "apple" }, false, [], null);
     expect(watch.setEnabled).not.toHaveBeenCalled();
     expect(watch.setInterval).not.toHaveBeenCalled();
     expect(watch.setNotify).not.toHaveBeenCalled();
@@ -513,6 +519,68 @@ describe("App", () => {
     await paste();
     await act(async () => undefined);
     expect(watch.requestNotifyPermission).toHaveBeenCalledTimes(1);
+  });
+
+  /* DESIGN-TIERS 2.7: the explainer in use follows the licence; the stored choice is kept. */
+  it("boots unlicensed with ChatGPT stored on the Apple port and keeps ChatGPT stored", async () => {
+    providerFlags.provider = "chatgpt";
+    providerFlags.developer = false;
+    const { saveSettings } = await import("../settings");
+    vi.mocked(saveSettings).mockClear();
+    await boot();
+    await waitFor(() => expect(adapters.createExplainer).toHaveBeenCalled());
+    for (const [explainer] of vi.mocked(adapters.createExplainer).mock.calls) expect(explainer.provider).toBe("apple");
+    // Nothing writes On this Mac over the stored choice.
+    for (const [saved] of vi.mocked(saveSettings).mock.calls) expect(saved.explainer.provider).toBe("chatgpt");
+  });
+
+  it("a licensed launch with ChatGPT stored does not clear the readings", async () => {
+    providerFlags.provider = "chatgpt";
+    providerFlags.developer = false;
+    vi.mocked(adapters.briefs.clear).mockClear();
+    await boot({ state: VALID, read: true });
+    await waitFor(() => expect(adapters.createExplainer).toHaveBeenCalled());
+    await act(async () => undefined);
+    expect(adapters.briefs.clear).not.toHaveBeenCalled();
+    for (const [explainer] of vi.mocked(adapters.createExplainer).mock.calls) expect(explainer.provider).toBe("chatgpt");
+  });
+
+  it("a launch read that failed mounts free and never pushes licensed false to the watch", async () => {
+    const { default: App } = await import("../App");
+    render(createElement(App, { launchLicence: { state: { status: "none" }, read: false } }));
+    await waitFor(() => expect(watch.status).toHaveBeenCalled());
+    await waitFor(() => expect(adapters.license.current).toHaveBeenCalled());
+    await act(async () => undefined);
+    // The read after mount answers none here; only that resolved read may push, and it says false.
+    for (const call of vi.mocked(watch.setProfile).mock.calls) expect(call[2]).toBe(false);
+    cleanup();
+    vi.mocked(watch.setProfile).mockClear();
+    vi.mocked(adapters.license.current).mockReset().mockRejectedValue("command_failed");
+    armLaunchScan();
+    render(createElement(App, { launchLicence: { state: { status: "none" }, read: false } }));
+    await waitFor(() => expect(watch.status).toHaveBeenCalled());
+    await act(async () => undefined);
+    expect(watch.setProfile).not.toHaveBeenCalled();
+  });
+
+  it("canChangeAi offers Change while the Connect screen has a row: unlicensed, the locked rows count (DESIGN-TIERS 1.7)", async () => {
+    const { canChangeAi } = await import("../App");
+    const noMac = { chatgpt: true, claude_plan: true, apple: false };
+    expect(canChangeAi({ offered: null, connectable: false, locked: true })).toBe(true);
+    expect(canChangeAi({ offered: noMac, connectable: false, locked: true })).toBe(true);
+    expect(canChangeAi({ offered: noMac, connectable: true, locked: false })).toBe(true);
+    expect(canChangeAi({ offered: { chatgpt: false, claude_plan: false, apple: false }, connectable: false, locked: true })).toBe(false);
+    expect(canChangeAi({ offered: { chatgpt: false, claude_plan: false, apple: true }, connectable: false, locked: true })).toBe(true);
+  });
+
+  it("readLaunchLicence answers the read, or none unread once it runs past its limit", async () => {
+    const { readLaunchLicence } = await import("../App");
+    vi.mocked(adapters.license.current).mockResolvedValueOnce(VALID);
+    await expect(readLaunchLicence(50)).resolves.toEqual({ state: VALID, read: true });
+    vi.mocked(adapters.license.current).mockImplementationOnce(() => new Promise<LicenseState>(() => undefined));
+    await expect(readLaunchLicence(50)).resolves.toEqual({ state: { status: "none" }, read: false });
+    vi.mocked(adapters.license.current).mockRejectedValueOnce("command_failed");
+    await expect(readLaunchLicence(50)).resolves.toEqual({ state: { status: "none" }, read: false });
   });
 
   it("a boot with a licence pushes true and never asks for notification permission", async () => {

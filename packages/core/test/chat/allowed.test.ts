@@ -5,7 +5,6 @@ import { evaluate } from "../../src/engine/evaluate";
 import { DEV_MACHINE } from "../../src/fixtures/dev-machine";
 import { EMPTY_GUIDED_MEMORY, type GuidedMemory } from "../../src/guided/memory";
 import { buildGuidedPlan, type GuidedGate, type GuidedPlan } from "../../src/guided/plan";
-import { freeFixRuleIds } from "../../src/license/entitled";
 import type { ExplainerProfile } from "../../src/ports/explainer-port";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
 import { WATCH_AGENT_PORTS_READY, buildAllowed, cardsFromRelated, lockedFor, stillAllowed, toAllowedInput, type Allowed, type AllowedSource } from "../../src/chat/allowed";
@@ -17,12 +16,12 @@ const AT = "2026-10-10T09:00:00.000Z";
 const WATCH_ITEMS = ["sig.persistence_new", "sig.persistence_in_temp_or_hidden"] as const;
 const AGENT_KINDS = ["investigate", "close_watch", "remind_rule", "write_up", "what_if"] as const;
 
-function gateFor(report: ScanReport, licensed: boolean): GuidedGate {
-  return { freeFixes: freeFixRuleIds(report), licensed };
+function gateFor(licensed: boolean): GuidedGate {
+  return { licensed };
 }
 
 function sourceFor(licensed: boolean, memory: GuidedMemory = EMPTY_GUIDED_MEMORY, overrides: Partial<AllowedSource> = {}): AllowedSource {
-  const gate = gateFor(DEV, licensed);
+  const gate = gateFor(licensed);
   const plan = buildGuidedPlan(DEV, gate, PROFILE, memory, NOW);
   return { plan, report: DEV, gate, scanReady: true, watchEnabled: true, memory, doneStepIds: [], watchItems: WATCH_ITEMS, ...overrides };
 }

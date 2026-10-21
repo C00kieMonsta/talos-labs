@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GuidedMemory, GuidedPlan, RuleId, ScanReport, SystemState } from "@talos/core";
-import { ALL_UNAVAILABLE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, FRESH_INSTALL, HARDENED, MACOS_CATALOG, buildAllowed, buildGuidedPlan, drawnIds, evaluate, freeFixRuleIds, hiddenCount, setAsideCount, tallyOf } from "@talos/core";
+import { ALL_UNAVAILABLE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, FRESH_INSTALL, HARDENED, MACOS_CATALOG, buildAllowed, buildGuidedPlan, drawnIds, evaluate, hiddenCount, setAsideCount, tallyOf } from "@talos/core";
 import { reduce } from "../chat/reduce";
 import { NOW, PROFILE, fakeBridge, openedAction, run } from "../chat/testing";
 import { CHAT, END, RESULT } from "../guided/copy";
@@ -27,7 +27,7 @@ const FIXTURES: ReadonlyArray<readonly [string, SystemState]> = [
 const reportOf = (state: SystemState): ScanReport => evaluate(state, MACOS_CATALOG, { now: NOW, os: "macos" });
 
 function landing(report: ScanReport, licensed: boolean, memory: GuidedMemory = EMPTY_GUIDED_MEMORY) {
-  const gate = { freeFixes: freeFixRuleIds(report), licensed };
+  const gate = { licensed };
   const plan = buildGuidedPlan(report, gate, PROFILE, memory, NOW);
   const allowed = buildAllowed({ plan, report, gate, scanReady: true, watchEnabled: true, memory, doneStepIds: [], watchItems: [] });
   const seed = resultSeed(plan, allowed, report, licensed);
@@ -66,7 +66,7 @@ describe("liveTally", () => {
   const report = reportOf(DEV_MACHINE);
 
   it("follows a put-off the landing plan still holds as a step: the rule moves to later and leaves toFix", () => {
-    const plan = buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed: true }, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    const plan = buildGuidedPlan(report, { licensed: true }, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
     const memory = { ...EMPTY_GUIDED_MEMORY, snoozed: { "TL-MAC-001": LATER } };
     // tallyOf over the landing plan still counts it; the rebuild does not.
     expect(tallyOf(plan, report).toFix).toContain("TL-MAC-001");
@@ -76,7 +76,7 @@ describe("liveTally", () => {
   });
 
   it("moves the rules left alone this check-up out of the steps and into leftAlone, a batch row included", () => {
-    const plan = buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed: true }, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    const plan = buildGuidedPlan(report, { licensed: true }, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
     const live = liveTally(plan, report, true, PROFILE, EMPTY_GUIDED_MEMORY, NOW, ["TL-MAC-022", "TL-MAC-002"]);
     expect(live.toFix).not.toContain("TL-MAC-022");
     expect(live.toFix).not.toContain("TL-MAC-002");
@@ -86,7 +86,7 @@ describe("liveTally", () => {
   });
 
   it("keeps the frozen free set: unlicensed, a fourth rule never joins the free rows when one of them passes", () => {
-    const plan = buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed: false }, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    const plan = buildGuidedPlan(report, { licensed: false }, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
     const live = liveTally(plan, report, false, PROFILE, EMPTY_GUIDED_MEMORY, NOW, []);
     expect(live.toFix).toEqual(tallyOf(plan, report).toFix);
   });

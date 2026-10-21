@@ -1,4 +1,4 @@
-import type { AiAvailability, ChatCard, ChatOutcome, ChatResult, DailyReading, ExplainerFailure, FixError, GuidedPlan, GuidedStep, RecipeDocument, ReportDiff, RuleId, SignalId, WatchItem } from "@talos/core";
+import type { AiAvailability, ChatCard, ChatOutcome, ChatResult, DailyReading, ExplainerFailure, FixError, GuidedPlan, GuidedStep, RecipeDocument, ReportDiff, RuleId, SettingsPane, SignalId, WatchItem } from "@talos/core";
 import type { Route } from "../app/router";
 import type { GuidedRowIcon } from "../guided/GuidedList";
 import type { DoneRow } from "../guided/state";
@@ -112,7 +112,12 @@ export interface CardFailure {
   readonly batch: boolean;
 }
 
-export type WayOut = { readonly kind: "chip"; readonly label: string; readonly action: ChipId } | { readonly kind: "link"; readonly label: string; readonly route: Route } | null;
+export type WayOut =
+  | { readonly kind: "chip"; readonly label: string; readonly action: ChipId }
+  | { readonly kind: "link"; readonly label: string; readonly route: Route }
+  /** Opens a System Settings pane and changes nothing in the app. */
+  | { readonly kind: "pane"; readonly label: string; readonly pane: SettingsPane }
+  | null;
 
 export type ChatMessage =
   | {

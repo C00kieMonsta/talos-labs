@@ -1057,8 +1057,9 @@ function limitUntil(): string {
 export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise<void> {
   // Base G: a dev-machine check-up with the Welcome skipped and every timer collapsed; the provider is seeded as not connected.
   const G = "reset=1&onboarded=1&delay=0";
-  const CHATGPT = `${G}&provider=chatgpt&ai=not_connected`;
-  const CLAUDE = `${G}&provider=claude_plan&ai=not_connected`;
+  // Licensed: unlicensed, ChatGPT and Claude are locked rows on the Connect screen (DESIGN-TIERS 1.7); connect-free covers that.
+  const CHATGPT = `${G}&provider=chatgpt&ai=not_connected&licensed=1`;
+  const CLAUDE = `${G}&provider=claude_plan&ai=not_connected&licensed=1`;
   // Licensed: unlicensed, a stored ChatGPT reads as On this Mac and every probe is Apple's (DESIGN-TIERS 2.7).
   const EXPERT = `${G}&provider=chatgpt&licensed=1`;
   const EXPERT_FREE = `${G}&provider=chatgpt`;
@@ -1133,7 +1134,7 @@ export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise
     await assertGuidedScreen(page);
   });
   await visit({ name: "guided-connect-not-offered" }, async () => {
-    await openConnect(`${G}&provider=chatgpt&ai=not_offered`);
+    await openConnect(`${G}&provider=chatgpt&ai=not_offered&licensed=1`);
     if (!(await radio("chatgpt").isDisabled())) throw new Error("the ChatGPT row is disabled when the build cannot offer it");
     const row = page.locator(".guided-choice-row[aria-disabled='true']");
     if ((await row.count()) !== 1) throw new Error("one row is marked aria-disabled");
@@ -1216,6 +1217,20 @@ export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise
     await heading(page, "Settings");
     const memory = await page.evaluate(() => localStorage.getItem("talos.guided"));
     if (!/"aiAskedAt":"\d{4}-/.test(memory ?? "")) throw new Error(`aiAskedAt was not written: ${memory}`);
+  });
+  await visit({ name: "connect-free" }, async () => {
+    // DESIGN-TIERS 1.7: unlicensed, ChatGPT and Claude are locked rows that keep their plans; On this Mac is selected; the note, the billing line and Unlock under the rows.
+    await openConnect(`${G}&provider=apple&ai=available`);
+    for (const value of ["chatgpt", "claude_plan"] as const) if (!(await radio(value).isDisabled())) throw new Error(`the ${value} row is selectable without a licence`);
+    if (!(await radio("apple").isChecked())) throw new Error("On this Mac is not the default row unlicensed");
+    await page.locator(".guided-choice-row").filter({ hasText: "ChatGPT" }).locator(".guided-choice-plan").filter({ hasText: /^Plus or Pro, in the full version$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".guided-choice-row").filter({ hasText: "Claude" }).locator(".guided-choice-plan").filter({ hasText: /^Pro or Max, in the full version$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".guided-connect-locked").getByText("ChatGPT and Claude are in the full version.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".guided-connect-locked").getByText("ChatGPT or Claude use is billed to your own plan.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".guided-connect-locked .guided-link").filter({ hasText: /^Unlock$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await primaryLabel()) !== "Use this Mac") throw new Error(`the primary reads "${await primaryLabel()}", expected "Use this Mac"`);
+    await assertNoUrlRecorded(page);
+    await assertGuidedScreen(page);
   });
 
   // Expert shell: Settings, Ask and the Overview card, ChatGPT seeded in each state.
@@ -2357,13 +2372,18 @@ const CHAT_SHOW_IN_LIST = "Show me in the list";
 const CHAT_TICK_LINE = "Tick what you want done in the list, then tap Fix these for me.";
 const CHAT_WORKING_LINE = "On it. I'll say when each one is done.";
 const CHAT_TICKED_LINE = "All ticked. Tap Fix these for me when you're ready.";
+/** The free forms (DESIGN-TIERS 1.3): the tick lines name "Show me where", and an in-app fix is refused. */
+const CHAT_TICK_LINE_FREE = "Tick what you want done in the list, then tap Show me where.";
+const CHAT_TICKED_LINE_FREE = "All ticked. Tap Show me where when you're ready.";
+const CHAT_DO_IT_FREE = "I fix things for you in the full version.";
 const CHAT_TICKED_ALREADY_LINE = "They are all ticked. Tap Fix these for me.";
 const CHAT_DONE_LINE = /^\d+ fixed\. The rest need a tap from you, one at a time, in your check-up\.$/;
 const RESULT_TITLE = /^8 things to fix\. Your Mac: (Poor|At risk)\.$/;
 const RESULT_URGENT = "One of these is urgent.";
 const RESULT_PASSWORD = "macOS asks for your password once. I never see it.";
 const RESULT_NOTHING = /^Nothing to fix\. Your Mac: (Good|Fair)\.$/;
-const RESULT_UNLOCK_LINE = "5 more in the full version.";
+/** The free count line under the dev machine's one drawn row (DESIGN-TIERS 1.1). */
+const RESULT_UNLOCK_LINE = "7 more things to fix in the full version.";
 const BATCH_BUTTON = "Fix these for me";
 const SHOW_BUTTON = "Show me where";
 const LEAVE_ALONE = "Leave it alone";
@@ -2609,9 +2629,11 @@ async function assertRoundTrip(page: Page, question: string): Promise<void> {
 }
 /** The home's result and chat states (DESIGN-HOME-V2 sections 2 and 3), light and dark, the two app sizes and 1512x900, axe on all. */
 export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promise<void> {
-  // Base C: ChatGPT connected, the free version; C_LICENSED every fix. The launch check-up lands the result panel; pace=0 collapses every timer.
-  const C = "reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=chatgpt&ai=available";
-  const C_LICENSED = `${C}&licensed=1`;
+  // Base C: ChatGPT connected under a licence (unlicensed, ChatGPT is not in use and nothing is fixed in the app; DESIGN-TIERS 2.7). C_LICENSED names the same base.
+  // C_FREE: the free version on this Mac's AI. The launch check-up lands the result panel; pace=0 collapses every timer.
+  const C = "reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=chatgpt&ai=available&licensed=1";
+  const C_LICENSED = C;
+  const C_FREE = "reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=apple&ai=available";
   const HARDENED = "reset=1&fixture=hardened&onboarded=1&delay=0&provider=chatgpt&ai=available";
   const goto = async (query: string, options: { reducedMotion?: boolean; paced?: boolean } = {}) => {
     await page.emulateMedia({ reducedMotion: options.reducedMotion === true ? "reduce" : "no-preference" });
@@ -2702,19 +2724,24 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertHome(page, { calls: 0 });
   });
   await visit({ name: "home-result-free", ...HOME }, async () => {
-    // No licence: three ticked rows, five locked rows without a checkbox, the unlock row; the composer stays enabled and no licence field is open.
-    await result(C);
+    // DESIGN-TIERS 1.1, no licence: the disk's row alone, ticked, with its pane note; "7 more things to fix in the full version." with Unlock; "Show me where".
+    await result(C_FREE);
     await assertPanelView(page, "result", RESULT_TITLE);
-    if ((await resultRows(page).count()) !== 8) throw new Error(`expected eight rows, found ${await resultRows(page).count()}`);
-    if ((await tickedCount(page)) !== 3) throw new Error(`expected three ticked rows, found ${await tickedCount(page)}`);
-    if ((await page.locator(".panel .row-locked").count()) !== 5) throw new Error(`expected five locked rows, found ${await page.locator(".panel .row-locked").count()}`);
-    if ((await page.locator(".panel .row-locked input, .panel .row-locked .row-note").count()) !== 0) throw new Error("a locked row draws a checkbox or a note");
+    if ((await resultRows(page).count()) !== 1) throw new Error(`expected the disk's row alone, found ${await resultRows(page).count()}`);
+    if ((await tickedCount(page)) !== 1) throw new Error(`expected the one row ticked, found ${await tickedCount(page)}`);
+    if ((await page.locator(".panel .row[data-rule-id='TL-MAC-001'] .row-note").filter({ hasText: "I'll show you where" }).count()) !== 1) throw new Error("the disk row has no pane note");
+    if ((await page.locator(".panel .row-locked").count()) !== 0) throw new Error("the free result draws a locked row");
     await page.locator(".panel .unlock").filter({ hasText: RESULT_UNLOCK_LINE }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".panel .unlock button.row-link").filter({ hasText: /^Unlock$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel-note[data-note='hidden']").count()) !== 0) throw new Error("the free result draws the hidden-for-your-level line");
+    await page.locator(".panel-head .panel-urgent").filter({ hasText: "This one is urgent." }).waitFor({ timeout: STEP_TIMEOUT });
+    await footPrimary(page).filter({ hasText: SHOW_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.getByText(BATCH_BUTTON, { exact: true }).count()) !== 0) throw new Error("the free version draws Fix these for me");
     if ((await page.getByPlaceholder("Paste your licence key").count()) !== 0) throw new Error("the licence field is open before Unlock");
     if (await composer(page).isDisabled()) throw new Error("the free version's composer is disabled");
-    // The opening counts the locked rows with the band: eight, not the three the free version can tick.
+    // The opening counts every item to fix with the band: eight, and the tick line names the free primary.
     await page.locator('.chat-app[data-label="opening"] .chat-app-body').filter({ hasText: /^I found 8 things\. One is urgent: your disk is not locked\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator('.chat-app[data-label="opening"] .chat-app-body').filter({ hasText: CHAT_TICK_LINE_FREE }).waitFor({ timeout: STEP_TIMEOUT });
     await assertNoFixCalls(page);
     await assertHome(page, { calls: 0 });
   });
@@ -2726,28 +2753,27 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertHome(page, { calls: 0 });
   });
   await visit({ name: "home-result-unlocked", volatile: true, viewport: true }, async () => {
-    // The pasted demo key verifies on its own: the locks go, every row is ticked, the unlock row is gone, no fix call.
-    await result(C);
+    // The pasted demo key verifies on its own: the count line goes, the eight rows are drawn and ticked, the primary is the batch's; no fix call.
+    await result(C_FREE);
     await page.locator(".panel .unlock button.row-link").filter({ hasText: /^Unlock$/ }).click();
     await page.locator(".panel .unlock div.licence").getByPlaceholder("Paste your licence key").fill(DEMO_LICENSE_KEY_PASTED);
-    await page.waitForFunction(() => document.querySelectorAll(".panel .row-locked").length === 0, undefined, { timeout: STEP_TIMEOUT });
-    if ((await page.locator(".panel .unlock").count()) !== 0) throw new Error("the unlock row stays after the key");
+    await page.waitForFunction(() => document.querySelectorAll(".panel .rows[data-result] li.row").length === 8, undefined, { timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel .unlock").count()) !== 0) throw new Error("the count line stays after the key");
     if ((await tickedCount(page)) !== 8) throw new Error(`expected every row ticked after the key, found ${await tickedCount(page)}`);
     await footPrimary(page).filter({ hasText: BATCH_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
     await assertNoFixCalls(page);
     await assertHome(page, { calls: 0 });
   });
   await visit({ name: "home-result-untick", viewport: true }, async () => {
-    // Unticking the firewall draws "Leave it alone" on its row; only pane rows stay ticked, so the primary reads "Show me where"; no call.
-    await result(C);
+    // Licensed: unticking the firewall draws "Leave it alone" on its row; the other batch rows stay ticked, so the primary stays the batch's; no call.
+    await result(C_LICENSED);
     await untick(page, "TL-MAC-002");
     const row = page.locator(".panel .row[data-rule-id='TL-MAC-002']");
     if (!(await row.evaluate((el) => el.classList.contains("row-unticked")))) throw new Error("the unticked row is not marked");
     await row.locator("button.row-link").filter({ hasText: LEAVE_ALONE }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await row.locator(".row-note").count()) !== 0) throw new Error("the unticked row keeps its note");
-    if ((await tickedCount(page)) !== 2) throw new Error(`expected two ticked rows, found ${await tickedCount(page)}`);
-    await footPrimary(page).filter({ hasText: SHOW_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".panel-foot .password").count()) !== 0) throw new Error("the password line is drawn with only pane rows ticked");
+    if ((await tickedCount(page)) !== 7) throw new Error(`expected seven ticked rows, found ${await tickedCount(page)}`);
+    await footPrimary(page).filter({ hasText: BATCH_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
     await assertNoFixCalls(page);
     await assertHome(page, { calls: 0 });
   });
@@ -2781,13 +2807,13 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertHome(page, { calls: 0 });
   });
   await visit({ name: "home-result-do-it-typed", viewport: true }, async () => {
-    // A typed "do it for me" ticks every row and starts nothing: the person's bubble, three ticked rows, the batch label back, no call.
-    await result(C);
+    // Licensed: a typed "do it for me" ticks every row and starts nothing: the person's bubble, eight ticked rows, the batch label, no call.
+    await result(C_LICENSED);
     await untick(page, "TL-MAC-002");
     await untick(page, "TL-MAC-001");
-    if ((await tickedCount(page)) !== 1) throw new Error(`expected one ticked row before the sentence, found ${await tickedCount(page)}`);
+    if ((await tickedCount(page)) !== 6) throw new Error(`expected six ticked rows before the sentence, found ${await tickedCount(page)}`);
     await sendText(page, "do it for me");
-    await page.waitForFunction(() => document.querySelectorAll(".panel .rows[data-result] input.cb:checked").length === 3, undefined, { timeout: STEP_TIMEOUT });
+    await page.waitForFunction(() => document.querySelectorAll(".panel .rows[data-result] input.cb:checked").length === 8, undefined, { timeout: STEP_TIMEOUT });
     if ((await page.locator(".msg-person .bubble").count()) !== 1) throw new Error("the typed sentence drew no bubble");
     if ((await page.locator(".guided-model").count()) !== 0) throw new Error("the typed form went to the model");
     await footPrimary(page).filter({ hasText: BATCH_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
@@ -2796,11 +2822,11 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertHome(page, { calls: 0 });
   });
   await visit({ name: "home-result-only-panes", viewport: true }, async () => {
-    // The firewall left alone before the check: the two free rows are panes, so the primary reads "Show me where".
-    await result(`${C}&memory=${encodeURIComponent(JSON.stringify({ version: 1, accepted: { "TL-MAC-002": "2026-10-10T09:00:00.000Z" } }))}`);
+    // Free, the firewall left alone before the check: the one drawn row is the disk's pane, so the primary reads "Show me where".
+    await result(`${C_FREE}&memory=${encodeURIComponent(JSON.stringify({ version: 1, accepted: { "TL-MAC-002": "2026-10-10T09:00:00.000Z" } }))}`);
     await footPrimary(page).filter({ hasText: SHOW_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".panel .row[data-rule-id='TL-MAC-002']").count()) !== 0) throw new Error("the accepted firewall is a row");
-    if ((await tickedCount(page)) !== 2) throw new Error(`expected the two pane rows ticked, found ${await tickedCount(page)}`);
+    if ((await tickedCount(page)) !== 1) throw new Error(`expected the disk's pane row ticked, found ${await tickedCount(page)}`);
     await assertNoFixCalls(page);
     await assertHome(page, { calls: 0 });
   });
@@ -2924,9 +2950,8 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertHome(page, { primaries: 0, calls: 0 });
   });
   await visit({ name: "home-later-typed", viewport: true }, async () => {
-    // The owner's case on the panel: the disk's pane step watching after "Show me where"; a typed "i will do this later" defers it at once, no call, the snooze in talos.guided.
-    await result(C);
-    await untick(page, "TL-MAC-002");
+    // The owner's case on the panel, free: the disk's pane step watching after "Show me where"; a typed "i will do this later" defers it at once, no call, the snooze in talos.guided.
+    await result(C_FREE);
     await footPrimary(page).filter({ hasText: SHOW_BUTTON }).click();
     await walkCard(page).locator(".button-primary").filter({ hasText: SHOW_BUTTON }).click();
     await page.locator(".panel .walk[data-state='working']").waitFor({ timeout: STEP_TIMEOUT });
@@ -2934,7 +2959,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await page.waitForFunction(() => document.querySelector(".panel .walk[data-state='working']") === null, undefined, { timeout: STEP_TIMEOUT });
     // The card leaves the slot (its line, LATER_FLASH, is announced, then the notice); the turn gets the app's short line under it, so a typed message never ends on nothing.
     await page.locator(".chat-notice").last().filter({ hasText: /^OK\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
-    // The walk goes on: the slot holds the next ticked row's card (the update's pane step), never the deferred disk again.
+    // The walk goes on with whatever is ticked next, never the deferred disk again.
     if ((await page.locator(".panel .walk h2.walk-headline").filter({ hasText: "Your disk is not locked" }).count()) !== 0) throw new Error("the deferred card stays in the slot");
     if ((await page.locator(".guided-model").count()) !== 0) throw new Error("the typed later form drew a model block");
     const memory = await guidedMemory(page);
@@ -3019,6 +3044,42 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertPanelView(page, "result", /^1 thing to fix\. Your Mac: At risk\.$/);
     if ((await page.locator(".panel ul.aside-list").count()) !== 0) throw new Error("the set-aside rows stay with something to fix");
     await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-set-aside-free", ...HOME }, async () => {
+    // DESIGN-TIERS 1.2, no licence: the same ten set aside; the disk and the admin account drawn by name, eight in the count line, no hidden line.
+    await result(`${C_FREE}&memory=${ALL_PUT_OFF}`);
+    await assertPanelView(page, "result", /^Nothing for me to fix now\. 10 wait on you\. Your Mac: At risk\.$/);
+    await page.locator(".panel-head .panel-urgent").filter({ hasText: /^Still urgent: your disk is not locked\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    const rows = page.locator(".panel ul.aside-list > li.row-aside");
+    if ((await rows.count()) !== 2) throw new Error(`expected two set-aside rows, found ${await rows.count()}`);
+    if ((await page.locator(".row-aside[data-rule-id='TL-MAC-001'] .row-link").filter({ hasText: /^Do it now$/ }).count()) !== 1) throw new Error("the put-off disk has no Do it now");
+    if ((await page.locator(".row-aside[data-rule-id='TL-MAC-014'] .row-note").textContent())?.trim() !== "I leave this one to you") throw new Error("the left-alone row lost its reason");
+    await page.locator(".panel .unlock").filter({ hasText: /^8 more in the full version\./ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".panel-note[data-note='hidden']").count()) !== 0) throw new Error("the free list draws the hidden-for-your-level line");
+    await assertHome(page, { primaries: 0, calls: 0 });
+  });
+  await visit({ name: "home-set-aside-do-now-free", ...HOME }, async () => {
+    // Do it now on the disk, free: its show card lands in the panel slot and the list counts one; nothing runs.
+    await result(`${C_FREE}&memory=${ALL_PUT_OFF}`);
+    await page.locator(".row-aside[data-rule-id='TL-MAC-001'] .row-link").filter({ hasText: /^Do it now$/ }).click();
+    await walkCard(page).waitFor({ timeout: STEP_TIMEOUT });
+    await assertPanelView(page, "result", /^1 thing to fix\. Your Mac: At risk\.$/);
+    await walkCard(page).locator(".button-primary").filter({ hasText: SHOW_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertNoFixCalls(page);
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-closing-free", viewport: true }, async () => {
+    // DESIGN-TIERS 1.1, the free closing: the disk put off from its card; nothing fixed, the hidden items one count line, no Check again.
+    await result(C_FREE);
+    await footPrimary(page).filter({ hasText: SHOW_BUTTON }).click();
+    await walkCard(page).waitFor({ timeout: STEP_TIMEOUT });
+    while ((await page.locator('.panel[data-view="closing"]').count()) === 0) await later();
+    await assertPanelView(page, "closing", /^Nothing fixed, \d still open\.$/);
+    await page.locator(".panel .unlock").filter({ hasText: /in the full version\./ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.getByRole("button", { name: CHECK_AGAIN }).count()) !== 0) throw new Error("the free closing offers Check again");
+    await page.locator(".panel-foot .guided-link").filter({ hasText: FULL_CHECK_UP }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertNoFixCalls(page);
+    await assertHome(page, { primaries: 0, calls: 0 });
   });
   await visit({ name: "home-hidden-level", viewport: true }, async () => {
     // The SSH key is hidden at the default level: one line says so and opens Settings; Back returns to the result.

@@ -16,7 +16,8 @@ export interface AppContextValue {
   readonly storedExplainer: ExplainerSettings;
   /** Merges a patch into the stored explainer and saves it; the one writer of the explainer. */
   updateExplainer(patch: Partial<ExplainerSettings>): void;
-  updateSettings(patch: Partial<AppSettings>): void;
+  /** Every other settings patch; the explainer goes through updateExplainer only (DESIGN-TIERS 2.7, step 8). */
+  updateSettings(patch: Partial<Omit<AppSettings, "explainer">>): void;
   readonly license: LicenseState;
   setLicense(state: LicenseState): void;
   readonly gate: Gate;

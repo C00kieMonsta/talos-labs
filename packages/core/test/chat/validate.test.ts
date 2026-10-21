@@ -8,7 +8,6 @@ import { validateChat, validateChatAnswer } from "../../src/explainer/validate";
 import { DEV_MACHINE } from "../../src/fixtures/dev-machine";
 import { EMPTY_GUIDED_MEMORY } from "../../src/guided/memory";
 import { buildGuidedPlan, type GuidedGate } from "../../src/guided/plan";
-import { freeFixRuleIds } from "../../src/license/entitled";
 import type { ExplainerProfile } from "../../src/ports/explainer-port";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
 import { ctxFor, NOW } from "../helpers";
@@ -23,7 +22,7 @@ const WATCH_ITEMS = ["sig.persistence_new", "sig.persistence_in_temp_or_hidden"]
 const N = { signalId: null, when: null };
 
 function allowedFor(report: ScanReport, licensed: boolean, portsReady = WATCH_AGENT_PORTS_READY, profile: ExplainerProfile = PROFILE): { allowed: Allowed; locked: readonly RuleId[] } {
-  const gate: GuidedGate = { freeFixes: freeFixRuleIds(report), licensed };
+  const gate: GuidedGate = { licensed };
   const plan = buildGuidedPlan(report, gate, profile, EMPTY_GUIDED_MEMORY, NOW);
   const allowed = buildAllowed({ plan, report, gate, scanReady: true, watchEnabled: true, memory: EMPTY_GUIDED_MEMORY, doneStepIds: [], watchItems: WATCH_ITEMS }, portsReady);
   return { allowed, locked: licensed ? [] : plan.locked };
@@ -169,7 +168,7 @@ describe("validateChat fix_recipe (DESIGN-ITERATION-5 section 8)", () => {
   it("is kept only when the scan is ready, so fix_recipe is in allowed.kinds", () => {
     expect(LICENSED.allowed.kinds).toContain("fix_recipe");
     expect(intentsOf([recipe(["TL-MAC-002"])])).toEqual([{ kind: "fix_recipe", ruleId: null, ...N, ruleIds: ["TL-MAC-002"] }]);
-    const gate: GuidedGate = { freeFixes: freeFixRuleIds(DEV), licensed: true };
+    const gate: GuidedGate = { licensed: true };
     const plan = buildGuidedPlan(DEV, gate, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
     const notReady = buildAllowed({ plan, report: DEV, gate, scanReady: false, watchEnabled: true, memory: EMPTY_GUIDED_MEMORY, doneStepIds: [], watchItems: WATCH_ITEMS });
     expect(notReady.kinds).not.toContain("fix_recipe");

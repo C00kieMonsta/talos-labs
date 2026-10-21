@@ -8,7 +8,6 @@ import { validateChat } from "../../src/explainer/validate";
 import { DEV_MACHINE } from "../../src/fixtures/dev-machine";
 import { EMPTY_GUIDED_MEMORY } from "../../src/guided/memory";
 import { buildGuidedPlan, type GuidedGate, type GuidedPlan, type GuidedStep } from "../../src/guided/plan";
-import { freeFixRuleIds } from "../../src/license/entitled";
 import type { ExplainerProfile } from "../../src/ports/explainer-port";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
 import { ctxFor, NOW } from "../helpers";
@@ -18,7 +17,7 @@ const PROFILE: ExplainerProfile = { role: "individual", technical: "high", handl
 const DEV = evaluate(DEV_MACHINE, MACOS_CATALOG, ctxFor(DEV_MACHINE));
 
 function sourceFor(licensed: boolean, overrides: Partial<AllowedSource> = {}): AllowedSource {
-  const gate: GuidedGate = { freeFixes: freeFixRuleIds(DEV), licensed };
+  const gate: GuidedGate = { licensed };
   const plan = buildGuidedPlan(DEV, gate, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
   return { plan, report: DEV, gate, scanReady: true, watchEnabled: true, memory: EMPTY_GUIDED_MEMORY, doneStepIds: [], ...overrides };
 }

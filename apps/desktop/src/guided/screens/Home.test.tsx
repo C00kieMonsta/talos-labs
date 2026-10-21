@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, FRESH_INSTALL, MACOS_CATALOG, SECTION_KEYS, buildAllowed, buildGuidedPlan, evaluate, freeFixRuleIds } from "@talos/core";
+import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, FRESH_INSTALL, MACOS_CATALOG, SECTION_KEYS, buildAllowed, buildGuidedPlan, evaluate } from "@talos/core";
 import type { GuidedMemory, GuidedPlan } from "@talos/core";
 import { GRADE_LABELS } from "../../app/labels";
 import { AppContext } from "../../app/context";
@@ -197,7 +197,7 @@ describe("Home", () => {
     stacked = true;
     const report = evaluate(FRESH_INSTALL, MACOS_CATALOG, { now: NOW, os: "macos" });
     const memory: GuidedMemory = { ...EMPTY_GUIDED_MEMORY, snoozed: { "TL-MAC-001": "2099-01-01T00:00:00.000Z", "TL-MAC-002": "2099-01-01T00:00:00.000Z" }, accepted: { "TL-MAC-003": NOW } };
-    const gateIn = { freeFixes: freeFixRuleIds(report), licensed: true };
+    const gateIn = { licensed: true };
     const plan = buildGuidedPlan(report, gateIn, PROFILE, memory, NOW);
     const allowed = buildAllowed({ plan, report, gate: gateIn, scanReady: true, watchEnabled: true, memory, doneStepIds: [], watchItems: [] });
     const state = run([openedAction(plan, { resultSeed: resultSeed(plan, allowed, report, true) })]);

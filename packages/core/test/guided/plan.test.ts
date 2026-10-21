@@ -8,7 +8,6 @@ import { FILEVAULT_ON } from "../../src/fixtures/filevault-on";
 import { HARDENED } from "../../src/fixtures/hardened";
 import { EMPTY_GUIDED_MEMORY } from "../../src/guided/memory";
 import { buildGuidedPlan, LEFT_ALONE } from "../../src/guided/plan";
-import { freeFixRuleIds } from "../../src/license/entitled";
 import type { ExplainerProfile } from "../../src/ports/explainer-port";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
 import { ctxFor, NOW } from "../helpers";
@@ -21,15 +20,15 @@ const UNAVAILABLE = evaluate(ALL_UNAVAILABLE, MACOS_CATALOG, ctxFor(ALL_UNAVAILA
 const LOCKED: RuleId[] = ["TL-MAC-002", "TL-MAC-003", "TL-MAC-010", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026", "TL-MAC-032"];
 const FILEVAULT = evaluate(FILEVAULT_ON, MACOS_CATALOG, ctxFor(FILEVAULT_ON));
 
-function gateFor(report: ScanReport, licensed: boolean) {
-  return { freeFixes: freeFixRuleIds(report), licensed };
+function gateFor(licensed: boolean) {
+  return { licensed };
 }
 
 
 
 describe("buildGuidedPlan on dev-machine", () => {
   it("unlicensed: the critical disk as a show step, permission, paywall; every other item locked and hidden", () => {
-    const plan = buildGuidedPlan(DEV, gateFor(DEV, false), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    const plan = buildGuidedPlan(DEV, gateFor(false), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
     expect(plan.steps.map((s) => s.id)).toEqual(["show:TL-MAC-001", "permission:full_disk_access", "paywall"]);
     const paywall = plan.steps[2];
     expect(paywall?.kind === "paywall" && paywall.lockedRuleIds).toEqual(LOCKED);
@@ -49,16 +48,16 @@ describe("buildGuidedPlan on dev-machine", () => {
   });
 
   it("unlicensed on filevault-on: no step for a rule, the same seven locked; licensed: hidden is empty", () => {
-    const plan = buildGuidedPlan(FILEVAULT, gateFor(FILEVAULT, false), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    const plan = buildGuidedPlan(FILEVAULT, gateFor(false), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
     expect(plan.steps.map((s) => s.id)).toEqual(["permission:full_disk_access", "paywall"]);
     expect(plan.locked).toEqual(LOCKED);
-    const paid = buildGuidedPlan(DEV, gateFor(DEV, true), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    const paid = buildGuidedPlan(DEV, gateFor(true), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
     expect(paid.hidden).toEqual([]);
     expect(paid.manual).toEqual([]);
   });
 
   it("licensed: batch with AirDrop in it, the share fix, the backup question, the restart shows, permission, no paywall", () => {
-    const plan = buildGuidedPlan(DEV, gateFor(DEV, true), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    const plan = buildGuidedPlan(DEV, gateFor(true), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
     expect(plan.steps.map((s) => s.id)).toEqual([
       "batch",
       "fix:TL-MAC-022:/Users/alice/Public",
@@ -80,7 +79,7 @@ describe("buildGuidedPlan on dev-machine", () => {
   });
 
   it("licensed, technical medium: one fix step per unprotected key after 022", () => {
-    const plan = buildGuidedPlan(DEV, gateFor(DEV, true), MEDIUM, EMPTY_GUIDED_MEMORY, NOW);
+    const plan = buildGuidedPlan(DEV, gateFor(true), MEDIUM, EMPTY_GUIDED_MEMORY, NOW);
     expect(plan.steps.slice(1, 4).map((s) => s.id)).toEqual([
       "fix:TL-MAC-022:/Users/alice/Public",
       "fix:TL-MAC-029:/Users/alice/.ssh/id_ed25519",
@@ -94,14 +93,14 @@ describe("buildGuidedPlan on dev-machine", () => {
 
 describe("buildGuidedPlan on the other fixtures", () => {
   it("hardened: no steps, nothing to list", () => {
-    const plan = buildGuidedPlan(HARD, gateFor(HARD, false), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    const plan = buildGuidedPlan(HARD, gateFor(false), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
     expect(plan.steps).toEqual([]);
     expect([plan.leftAlone, plan.worthALook, plan.technical, plan.later, plan.locked]).toEqual([[], [], [], [], []]);
     expect(plan.unreadable).toBe(0);
   });
 
   it("all-unavailable: the permission step only, 36 unreadable", () => {
-    const plan = buildGuidedPlan(UNAVAILABLE, gateFor(UNAVAILABLE, false), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    const plan = buildGuidedPlan(UNAVAILABLE, gateFor(false), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
     expect(plan.steps.map((s) => s.id)).toEqual(["permission:full_disk_access"]);
     expect(plan.unreadable).toBe(36);
   });
@@ -117,12 +116,12 @@ describe("LEFT_ALONE and the reveal-only rules 035 and 036", () => {
   });
 
   it("017 at review is only worth a look, and a failing 017 is never a step or a batch item", () => {
-    const review = buildGuidedPlan(DEV, gateFor(DEV, true), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    const review = buildGuidedPlan(DEV, gateFor(true), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
     expect(review.worthALook).toContain("TL-MAC-017");
     expect(JSON.stringify(review.steps)).not.toContain("TL-MAC-017");
     const report = failing("TL-MAC-017");
     for (const licensed of [true, false]) {
-      const plan = buildGuidedPlan(report, gateFor(report, licensed), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+      const plan = buildGuidedPlan(report, gateFor(licensed), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
       expect(plan.leftAlone, `${licensed}`).toEqual(["TL-MAC-017"]);
       expect(JSON.stringify(plan.steps), `${licensed}`).not.toContain("TL-MAC-017");
     }
@@ -132,7 +131,7 @@ describe("LEFT_ALONE and the reveal-only rules 035 and 036", () => {
     for (const ruleId of ["TL-MAC-035", "TL-MAC-036"] as const) {
       const report = failing(ruleId);
       for (const licensed of [true, false]) {
-        const plan = buildGuidedPlan(report, gateFor(report, licensed), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+        const plan = buildGuidedPlan(report, gateFor(licensed), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
         expect(plan.leftAlone, `${ruleId} ${licensed}`).toEqual([ruleId]);
         expect(plan.steps.map((s) => s.id), `${ruleId} ${licensed}`).toEqual([]);
         expect(plan.locked, `${ruleId} ${licensed}`).toEqual([]);

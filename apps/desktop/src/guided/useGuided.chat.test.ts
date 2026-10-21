@@ -309,7 +309,7 @@ describe("the chat's transcript store", () => {
     const { chat } = h.hook.result.current.guided;
     const plan = chat.plan;
     if (plan === null) throw new Error("no plan");
-    const state = { messages: [], stream: { kind: "idle" as const }, composer: { kind: "ready" as const }, draft: null, live: null, working: null, walking: false, calls: 3, announce: { text: "", seq: 0 }, provider: "chatgpt" as const, seq: 1, walkFilter: null, unlockOpen: false };
+    const state = { messages: [], stream: { kind: "idle" as const }, composer: { kind: "ready" as const }, draft: null, live: null, working: null, walking: false, calls: 3, announce: { text: "", seq: 0 }, provider: "chatgpt" as const, seq: 1, walkFilter: null, unlockOpen: false, historyFrom: 0 };
     chat.transcript.write(plan.reportId, state);
     expect(h.hook.result.current.guided.chat.transcript.read(plan.reportId)).toBe(state);
     act(() => h.hook.result.current.guided.chat.rescan());

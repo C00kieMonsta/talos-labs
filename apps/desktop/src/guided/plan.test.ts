@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GuidedPlan, GuidedStep, ScanReport } from "@talos/core";
-import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, buildGuidedPlan, evaluate, freeFixRuleIds } from "@talos/core";
+import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, buildGuidedPlan, evaluate } from "@talos/core";
 import { mergePlan, planCounts, planText, ruleIdsOf, withoutAccepted } from "./plan";
 
 const NOW = "2026-10-16T10:00:00.000Z";
@@ -8,7 +8,7 @@ const PROFILE = { role: "individual" as const, technical: "low" as const, handle
 const report: ScanReport = evaluate(DEV_MACHINE, MACOS_CATALOG, { now: NOW, os: "macos" });
 
 function plan(licensed: boolean): GuidedPlan {
-  return buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed }, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+  return buildGuidedPlan(report, { licensed }, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
 }
 
 describe("plan helpers", () => {

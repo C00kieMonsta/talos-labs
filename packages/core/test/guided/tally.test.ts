@@ -10,7 +10,6 @@ import { HARDENED } from "../../src/fixtures/hardened";
 import { EMPTY_GUIDED_MEMORY, type GuidedMemory } from "../../src/guided/memory";
 import { buildGuidedPlan, LEFT_ALONE } from "../../src/guided/plan";
 import { bySeverity, drawnIds, hiddenCount, setAsideCount, tallyOf } from "../../src/guided/tally";
-import { freeFixRuleIds } from "../../src/license/entitled";
 import type { ExplainerProfile } from "../../src/ports/explainer-port";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
 import { ctxFor, NOW } from "../helpers";
@@ -46,7 +45,7 @@ describe("tallyOf: every failing item is counted once", () => {
         ["put off and accepted", LOW, memoryWith(report)],
       ] as const) {
         it(`${name}, ${licensed ? "licensed" : "unlicensed"}, ${label}`, () => {
-          const plan = buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed }, profile, memory, NOW);
+          const plan = buildGuidedPlan(report, { licensed }, profile, memory, NOW);
           const tally = tallyOf(plan, report);
           const aside = Object.values(tally.setAside).flat();
           // Disjoint groups whose union is exactly the failing set, and the score agrees.
@@ -85,7 +84,7 @@ describe("tallyOf: the owner's state", () => {
       snoozed: { "TL-MAC-001": LATER, "TL-MAC-002": LATER },
       accepted: { "TL-MAC-003": NOW },
     };
-    const plan = buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed: true }, LOW, memory, NOW);
+    const plan = buildGuidedPlan(report, { licensed: true }, LOW, memory, NOW);
     const tally = tallyOf(plan, report);
     expect(tally.setAside.later).toEqual(expect.arrayContaining(["TL-MAC-001", "TL-MAC-002"]));
     expect(tally.setAside.accepted).toContain("TL-MAC-003");
@@ -95,7 +94,7 @@ describe("tallyOf: the owner's state", () => {
 
   it("names a set-aside critical item as holding the grade only while the score is capped", () => {
     for (const [, report] of REPORTS) {
-      const plan = buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed: true }, LOW, memoryWith(report), NOW);
+      const plan = buildGuidedPlan(report, { licensed: true }, LOW, memoryWith(report), NOW);
       const tally = tallyOf(plan, report);
       if (!report.score.cappedByCritical) expect(tally.capHeldBy).toEqual([]);
       for (const id of tally.capHeldBy) {
@@ -125,11 +124,11 @@ function stepRuleIds(plan: ReturnType<typeof buildGuidedPlan>): RuleId[] {
 describe("tallyOf: memory, locks and order", () => {
   it("puts a rule the watcher is still waiting on under later", () => {
     const report = reportOf("fresh-install");
-    const plan1 = buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed: true }, LOW, EMPTY_GUIDED_MEMORY, NOW);
+    const plan1 = buildGuidedPlan(report, { licensed: true }, LOW, EMPTY_GUIDED_MEMORY, NOW);
     const [waited] = tallyOf(plan1, report).toFix;
     if (waited === undefined) throw new Error("no rule to wait on");
     const memory: GuidedMemory = { ...EMPTY_GUIDED_MEMORY, waiting: { [waited]: LATER } };
-    const tally = tallyOf(buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed: true }, LOW, memory, NOW), report);
+    const tally = tallyOf(buildGuidedPlan(report, { licensed: true }, LOW, memory, NOW), report);
     expect(tally.setAside.later).toContain(waited);
     expect(tally.toFix).not.toContain(waited);
     expect(tally.toFix.length + setAsideCount(tally)).toBe(report.score.counts.fail);
@@ -138,7 +137,7 @@ describe("tallyOf: memory, locks and order", () => {
   it("puts the locked rules last, after the step rules, each part most severe first, when unlicensed", () => {
     for (const name of ["dev-machine", "fresh-install"]) {
       const report = reportOf(name);
-      const plan = buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed: false }, LOW, EMPTY_GUIDED_MEMORY, NOW);
+      const plan = buildGuidedPlan(report, { licensed: false }, LOW, EMPTY_GUIDED_MEMORY, NOW);
       expect(plan.locked.length).toBeGreaterThan(0);
       const tally = tallyOf(plan, report);
       expect(tally.toFix).toEqual([...bySeverity(stepRuleIds(plan)), ...bySeverity(plan.locked)]);
@@ -150,7 +149,7 @@ describe("tallyOf: memory, locks and order", () => {
     for (const [, report] of REPORTS) {
       for (const licensed of [true, false]) {
         for (const profile of [LOW, HIGH]) {
-          const plan = buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed }, profile, memoryWith(report), NOW);
+          const plan = buildGuidedPlan(report, { licensed }, profile, memoryWith(report), NOW);
           expect(tallyOf(plan, report).toFix).toEqual([...bySeverity(stepRuleIds(plan)), ...bySeverity(plan.locked)]);
         }
       }
@@ -159,7 +158,7 @@ describe("tallyOf: memory, locks and order", () => {
 
   it("counts no rule for the permission or paywall steps", () => {
     const report = reportOf("dev-machine");
-    const plan = buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed: false }, LOW, EMPTY_GUIDED_MEMORY, NOW);
+    const plan = buildGuidedPlan(report, { licensed: false }, LOW, EMPTY_GUIDED_MEMORY, NOW);
     const permission = plan.steps.find((step) => step.kind === "permission");
     expect(permission).toBeDefined();
     const tally = tallyOf(plan, report);
@@ -170,7 +169,7 @@ describe("tallyOf: memory, locks and order", () => {
 
   it("moves the landing plan's locked rules into the steps once licensed, with no lock left", () => {
     const report = reportOf("dev-machine");
-    const landing = buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed: false }, LOW, EMPTY_GUIDED_MEMORY, NOW);
+    const landing = buildGuidedPlan(report, { licensed: false }, LOW, EMPTY_GUIDED_MEMORY, NOW);
     const licensed = buildGuidedPlan(report, { licensed: true }, LOW, EMPTY_GUIDED_MEMORY, NOW);
     expect(licensed.locked).toEqual([]);
     const tally = tallyOf(licensed, report);
@@ -210,7 +209,7 @@ describe("tallyOf: memory, locks and order", () => {
 describe("tallyOf: one order with the home panel", () => {
   it("puts a critical item first even when the plan runs the batch first (the dev machine's disk)", () => {
     const report = reportOf("dev-machine");
-    const plan = buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed: true }, LOW, EMPTY_GUIDED_MEMORY, NOW);
+    const plan = buildGuidedPlan(report, { licensed: true }, LOW, EMPTY_GUIDED_MEMORY, NOW);
     const [first] = tallyOf(plan, report).toFix;
     expect(MACOS_CATALOG.rules.find((r) => r.id === first)?.severity).toBe("critical");
   });

@@ -6,7 +6,6 @@ import { DEV_MACHINE } from "../../src/fixtures/dev-machine";
 import { containsMachineText } from "../../src/explainer/prose";
 import { EMPTY_GUIDED_MEMORY, type GuidedMemory } from "../../src/guided/memory";
 import { buildGuidedPlan, type GuidedPlan } from "../../src/guided/plan";
-import { freeFixRuleIds } from "../../src/license/entitled";
 import type { ExplainerProfile } from "../../src/ports/explainer-port";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
 import { DONE_PREFIX, buildWriteUp, type WriteUpInput, type WriteUpStrings } from "../../src/chat/writeup";
@@ -37,7 +36,7 @@ const STRINGS: WriteUpStrings = {
 };
 
 function planFor(memory: GuidedMemory = EMPTY_GUIDED_MEMORY, report: ScanReport = DEV): GuidedPlan {
-  return buildGuidedPlan(report, { freeFixes: freeFixRuleIds(report), licensed: true }, PROFILE, memory, NOW);
+  return buildGuidedPlan(report, { licensed: true }, PROFILE, memory, NOW);
 }
 
 function inputFor(overrides: Partial<WriteUpInput> = {}): WriteUpInput {

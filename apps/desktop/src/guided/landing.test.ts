@@ -85,7 +85,7 @@ describe("landed() requests the plan reading", () => {
 
   it("stepRuleIdsOf takes the step's rule or a batch's first, in order, at most ten; planKeyFor names what the model saw", () => {
     const report = reportFor(DEV_MACHINE);
-    const plan = buildGuidedPlan(report, { freeFixes: [], licensed: true }, DEFAULT_SETTINGS.profile, EMPTY_GUIDED_MEMORY, NOW);
+    const plan = buildGuidedPlan(report, { licensed: true }, DEFAULT_SETTINGS.profile, EMPTY_GUIDED_MEMORY, NOW);
     const ids = stepRuleIdsOf(plan);
     expect(ids.length).toBeGreaterThan(0);
     expect(ids.length).toBeLessThanOrEqual(10);

@@ -5,14 +5,13 @@ import { EMPTY_GUIDED_MEMORY } from "../../src/guided/memory";
 import { nextAction } from "../../src/guided/next";
 import { buildGuidedPlan } from "../../src/guided/plan";
 import type { GuidedPlan } from "../../src/guided/plan";
-import { freeFixRuleIds } from "../../src/license/entitled";
 import type { ExplainerProfile } from "../../src/ports/explainer-port";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
 import { ctxFor, NOW } from "../helpers";
 
 const PROFILE: ExplainerProfile = { role: "individual", technical: "low", handlesClientData: false, laptopLeavesHome: true };
 const DEV = evaluate(DEV_MACHINE, MACOS_CATALOG, ctxFor(DEV_MACHINE));
-const BASE = buildGuidedPlan(DEV, { freeFixes: freeFixRuleIds(DEV), licensed: false }, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+const BASE = buildGuidedPlan(DEV, { licensed: false }, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
 
 function plan(overrides: Partial<GuidedPlan>): GuidedPlan {
   return { ...BASE, ...overrides };
@@ -71,7 +70,7 @@ describe("nextAction", () => {
 
   it("never picks an accepted rule, even the one with the most points", () => {
     const AT = "2026-10-10T09:00:00.000Z";
-    const licensed = { freeFixes: freeFixRuleIds(DEV), licensed: true };
+    const licensed = { licensed: true };
     // 001 is accepted and still failing; 010 is snoozed. The card is 010.
     const withLater = buildGuidedPlan(DEV, licensed, PROFILE, { ...EMPTY_GUIDED_MEMORY, accepted: { "TL-MAC-001": AT }, snoozed: { "TL-MAC-010": "2026-10-22T10:00:00.000Z" } }, NOW);
     expect(withLater.accepted).toEqual(["TL-MAC-001"]);

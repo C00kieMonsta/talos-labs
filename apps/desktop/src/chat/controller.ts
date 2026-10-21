@@ -17,7 +17,7 @@ import { hasWords, machineText } from "./guard";
 import type { ChatHandlers } from "./handlers";
 import { readScope } from "../journal/scope";
 import { scopeLines } from "./scope-lines";
-import type { CardFailure, CardSeed, ChatAction, ChatMessage, ChatState, ChipId, RecipeCardState, RoundRefusal } from "./state";
+import type { CardFailure, CardSeed, ChatAction, ChatMessage, ChatState, ChipId, RecipeCardState, RoundRefusal, WayOut } from "./state";
 import { openingLines } from "./reduce";
 import { nextWalkStep, walkChecklist } from "./walk";
 import { closingTitle, laterRowIds, orderRows, plainFixIds, primaryLabel, resultRows, settledOf, stillOpen } from "../checkup/rows";
@@ -38,6 +38,8 @@ export interface ControllerDeps {
   report(): ScanReport | null;
   allowed(): Allowed;
   licensed(): boolean;
+  /** Unlicensed, the no-AI refusal that names the route that works (DESIGN-TIERS 1.3); absent or null keeps CHAT.noAi with Connect. */
+  noAiRefusal?(): { readonly text: string; readonly wayOut: WayOut } | null;
   watchOn(): boolean;
   context(): ExplainerContext | null;
   explainer(): Promise<ExplainerPort>;
@@ -719,7 +721,11 @@ export function createChatController(deps: ControllerDeps): ChatController {
     lines(p.area === null ? counts(CHAT.readingNowNone) : counts(CHAT.readingNow).replace("{area}", p.area));
   };
   /** No AI connected: the one refusal line with the Connect link; never a call. */
-  const refuseNoAi = () => notice(CHAT.noAi, { kind: "link", label: CHAT.connectLink, route: { name: "connect", returnTo: HOME } });
+  const refuseNoAi = () => {
+    const free = deps.noAiRefusal?.() ?? null;
+    if (free !== null) notice(free.text, free.wayOut);
+    else notice(CHAT.noAi, { kind: "link", label: CHAT.connectLink, route: { name: "connect", returnTo: HOME } });
+  };
 
   /**
    * A typed "later" (zero calls). The rule's step card, idle or still watching (the owner's case), is put off at once as its link would;
