@@ -33,27 +33,6 @@ pub(crate) fn fresh_plists() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// 024: the plist paths of a fresh persistence scan whose program is missing, and only those.
-#[cfg(target_os = "macos")]
-pub(crate) fn fresh_orphan_plists() -> Vec<String> {
-    use crate::collect::macos::persistence;
-    persistence::collect(&AtomicBool::new(false))
-        .as_ok()
-        .map(|p| {
-            p.items
-                .iter()
-                .filter(|i| i.program_exists == Some(false))
-                .map(|i| i.plist_path.clone())
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn fresh_orphan_plists() -> Vec<String> {
-    Vec::new()
-}
-
 #[cfg(target_os = "macos")]
 fn fresh_hits() -> Vec<String> {
     use crate::collect::macos::dotfiles;
@@ -101,11 +80,7 @@ pub fn resolve(rule: &str, choice: &FixChoice) -> Result<PathBuf, FixError> {
             match_path(path, &fresh_bundles())
         }
         FixChoice::Plist { .. } | FixChoice::File { .. } => Err(FixError::InvalidChoice),
-        FixChoice::None
-        | FixChoice::Share { .. }
-        | FixChoice::SshKey { .. }
-        | FixChoice::LoginItem { .. }
-        | FixChoice::Revert => {
+        FixChoice::None | FixChoice::SshKey { .. } | FixChoice::LoginItem { .. } => {
             if PLIST_RULES.contains(&rule)
                 || FILE_RULES.contains(&rule)
                 || BUNDLE_RULES.contains(&rule)

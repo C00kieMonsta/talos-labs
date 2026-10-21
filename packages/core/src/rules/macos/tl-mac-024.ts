@@ -18,7 +18,7 @@ export const TL_MAC_024: Rule = {
   guided: {
     headline: "A background program looks for a file that is missing",
     why: "A bad program could put itself in that spot later.",
-    verb: "Move it aside",
+    verb: "Details",
     done: "Done. The item is moved aside.",
     where: null,
   },
@@ -36,16 +36,10 @@ export const TL_MAC_024: Rule = {
     effort: "two_minutes",
     sideEffects: "none",
     apply: {
-      kind: "in_app",
-      choice: "plist",
-      passphrase: false,
-      // macOS asks only for the two system folders; each plan says which.
-      needsPassword: true,
-      recheck: ["persistence"],
-      confirmTitle: "Move this start-up item aside?",
-      confirmVerb: "Move it aside",
-      confirmNote: "Nothing is deleted. Talos Labs keeps it in its own folder.",
-      reversible: "You can put it back from Developer mode in Settings.",
+      kind: "manual",
+      watch: ["persistence"],
+      watchEvery: 3,
+      reveal: "plist",
     },
   },
   evaluate(state) {

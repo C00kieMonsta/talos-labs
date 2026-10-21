@@ -19,22 +19,26 @@ fn ids_are_random_hex() {
 
 #[test]
 fn wire_shape_matches_the_contract() {
-    let p = plan("TL-MAC-019");
-    let json = serde_json::to_value(p.wire()).unwrap();
-    assert_eq!(json["ruleId"], "TL-MAC-019");
-    assert_eq!(json["needsPassword"], true);
-    assert_eq!(json["needsPassphrase"], false);
-    assert_eq!(
-        json["recheck"],
-        serde_json::json!(["remoteAccess", "listeners"])
+    let p = Plan::new(
+        spec_for("TL-MAC-032").unwrap(),
+        Bound {
+            gui_domain: Some("gui/501".into()),
+            ..Bound::default()
+        },
+        None,
     );
+    let json = serde_json::to_value(p.wire()).unwrap();
+    assert_eq!(json["ruleId"], "TL-MAC-032");
+    assert_eq!(json["needsPassword"], false);
+    assert_eq!(json["needsPassphrase"], false);
+    assert_eq!(json["recheck"], serde_json::json!(["remoteAccess"]));
     assert_eq!(json["previous"], serde_json::Value::Null);
     assert_eq!(
         json["lines"][1]["text"],
-        "/bin/launchctl bootout system/com.apple.screensharing"
-            .replace("com.apple.screensharing", "com.openssh.sshd")
+        "/bin/launchctl kickstart -k gui/501/com.apple.sharingd"
     );
-    assert_eq!(json["lines"][1]["privilege"], "admin");
+    assert_eq!(json["lines"][1]["privilege"], "user");
+    assert!(json.get("policy").is_none(), "017's block left the wire");
     assert!(json["expiresAt"].as_str().unwrap().ends_with('Z'));
     assert!(json["planId"].as_str().unwrap().len() == 32);
 }
@@ -43,7 +47,7 @@ fn wire_shape_matches_the_contract() {
 fn unknown_and_expired_ids_are_plan_expired() {
     let store = PlanStore::default();
     assert_eq!(store.start("nope").err(), Some(FixError::PlanExpired));
-    let mut stale = plan("TL-MAC-002");
+    let mut stale = plan("TL-MAC-013");
     stale.created = Instant::now() - PLAN_TTL - Duration::from_secs(1);
     assert!(stale.expired());
     let id = store.insert(stale).plan_id;
@@ -54,8 +58,8 @@ fn unknown_and_expired_ids_are_plan_expired() {
 #[test]
 fn a_plan_runs_once_and_a_second_apply_is_busy() {
     let store = PlanStore::default();
-    let first = store.insert(plan("TL-MAC-002")).plan_id;
-    let second = store.insert(plan("TL-MAC-003")).plan_id;
+    let first = store.insert(plan("TL-MAC-013")).plan_id;
+    let second = store.insert(plan("TL-MAC-032")).plan_id;
     let (_plan, running) = store.start(&first).unwrap();
     assert!(store.is_running());
     assert_eq!(store.start(&second).err(), Some(FixError::Busy));

@@ -18,9 +18,9 @@ export const TL_MAC_021: Rule = {
   guided: {
     headline: "Your Mac can be controlled from elsewhere",
     why: "Remote Management hands your whole Mac to whoever has the key.",
-    verb: "Turn it off",
+    verb: "Show me where",
     done: "Done. Remote Management is off.",
-    where: null,
+    where: "Switch off \"Remote Management\".",
   },
   fix: {
     summary: "Turn off Remote Management in the Sharing settings.",
@@ -40,15 +40,11 @@ export const TL_MAC_021: Rule = {
     effort: "two_minutes",
     sideEffects: "none",
     apply: {
-      kind: "in_app",
-      choice: "none",
-      passphrase: false,
-      needsPassword: true,
-      recheck: ["remoteAccess", "listeners"],
-      confirmTitle: "Turn Remote Management off?",
-      confirmVerb: "Turn off",
-      confirmNote: null,
-      reversible: "You can switch it on again in System Settings > General > Sharing.",
+      kind: "deep_link",
+      pane: "sharing",
+      watch: ["remoteAccess", "listeners"],
+      watchEvery: 3,
+      reveal: null,
     },
   },
   evaluate(state) {

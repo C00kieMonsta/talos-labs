@@ -10,9 +10,7 @@ import { FindingDetail, HIDDEN_FINDING_BODY, HIDDEN_FINDING_TITLE, LOCKED_FIX_BO
 import { Findings } from "../screens/Findings";
 import { Overview } from "../screens/Overview";
 import { TALLY_COPY } from "../screens/SetAside";
-import { OPEN_SETTINGS_LABEL } from "../components/FixCard";
-import { POLICY_UNDO_HEADING } from "../components/PolicyUndo";
-import { POLICY_UNDO } from "../components/fix-copy";
+import { OPEN_SETTINGS_LABEL, WATCH_LABEL } from "../components/FixCard";
 import { StatefulProvider, fakeAdapters, fakeContextValue } from "./testing";
 import { DEFAULT_SETTINGS } from "../settings";
 import { EMPTY_BRIEF } from "../scan/machine";
@@ -147,27 +145,24 @@ describe("FindingDetail, free", () => {
     expect(value.scan.startWatch).toHaveBeenCalledWith("TL-MAC-025", { sections: rule.fix.apply.recheck, everyMs: WATCH_EVERY_MS });
   });
 
-  it("017, a review item with an in-app fix and no pane: the steps are open, no button, the offer", () => {
-    renderDetail("TL-MAC-017", NONE);
-    const card = fixCard();
-    expect(actionNames(card)).toEqual([]);
-    expect(card.querySelector(".fix-unfolded .fix-steps li")).not.toBeNull();
-    expect(card.querySelector("details.fix-manual")).toBeNull();
-    expect(offer()).not.toBeNull();
-    cleanup();
-    // Licensed, the apply button leads and the steps fold away.
-    renderDetail("TL-MAC-017", VALID);
-    expect(actionNames(fixCard()).length).toBe(1);
-    expect(fixCard().querySelector("details.fix-manual")).not.toBeNull();
-    expect(offer()).toBeNull();
+  it("017, by hand: the steps and the watch button, no apply button and no offer, licensed or not", () => {
+    for (const license of [NONE, VALID]) {
+      renderDetail("TL-MAC-017", license);
+      const card = fixCard();
+      expect(actionNames(card)).toEqual([WATCH_LABEL]);
+      expect(card.querySelector(".fix-steps li")).not.toBeNull();
+      expect(card.querySelector("details.fix-manual")).toBeNull();
+      expect(card.querySelector(".fix-action-caption")).toBeNull();
+      expect(offer()).toBeNull();
+      cleanup();
+    }
   });
 
-  it("017's Undo card is drawn unlicensed when the app set the minimum, and previews the revert", () => {
+  it("017 draws no undo card, even when the app set the minimum under an earlier build", () => {
     const setByApp: SystemState = { ...DEV_MACHINE, sections: { ...DEV_MACHINE.sections, passwordPolicy: { status: "ok", data: { minLength: 15, maxFailedAttempts: null, setByApp: true } } } };
     const value = renderDetail("TL-MAC-017", NONE, { state: setByApp });
-    expect(screen.getByRole("heading", { name: POLICY_UNDO_HEADING })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: `${POLICY_UNDO.verb}…` }));
-    expect(value.scan.previewFix).toHaveBeenCalledWith("TL-MAC-017", { kind: "revert" });
+    expect(screen.queryByRole("heading", { name: "Set by Talos Labs" })).toBeNull();
+    expect(value.scan.previewFix).not.toHaveBeenCalled();
   });
 
   it("023, a deep link: unchanged and no offer", () => {
@@ -178,9 +173,9 @@ describe("FindingDetail, free", () => {
 
   it("a critical in-app rule (synthetic): its pane and steps, never an offer", () => {
     const dev = devReport();
-    const findings: Finding[] = dev.findings.map((f) => (f.ruleId === "TL-MAC-002" ? { ...f, severity: "critical" } : f));
+    const findings: Finding[] = dev.findings.map((f) => (f.ruleId === "TL-MAC-032" ? { ...f, severity: "critical" } : f));
     const report: ScanReport = { ...dev, findings };
-    renderDetail("TL-MAC-002", NONE, { report });
+    renderDetail("TL-MAC-032", NONE, { report });
     const card = fixCard();
     expect(actionNames(card)).toEqual([OPEN_SETTINGS_LABEL]);
     expect(card.querySelector(".fix-unfolded .fix-steps li")).not.toBeNull();

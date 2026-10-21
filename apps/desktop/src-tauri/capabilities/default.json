@@ -81,9 +81,6 @@
     "allow-journal-read",
     "allow-journal-export",
     "allow-journal-clear",
-    "allow-quarantine-list",
-    "allow-quarantine-restore-preview",
-    "allow-quarantine-restore-apply",
     "allow-remove-talos-data",
     "allow-app-quit"
   ]

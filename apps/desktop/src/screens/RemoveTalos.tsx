@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { RemovalItem, RemovalSummary } from "../adapters/removal";
 import { useApp } from "../app/context";
 import { Sheet } from "../components/Sheet";
@@ -36,13 +36,6 @@ function listOf(parts: readonly string[]): string {
   return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1] ?? ""}`;
 }
 
-/** The confirm sheet's note when the 024 fix moved files aside. */
-export function movedAsideNote(count: number): string {
-  return count === 1
-    ? "Talos moved one start-up file aside. Removing Talos keeps it. The next screen shows where."
-    : `Talos moved ${count} start-up files aside. Removing Talos keeps them. The next screen shows where.`;
-}
-
 /** The final line before the kept folder's path. */
 export function keptLine(count: number): string {
   return count === 1 ? "The start-up file Talos moved aside is still in this folder:" : `The ${count} start-up files Talos moved aside are still in this folder:`;
@@ -56,40 +49,27 @@ export function removedLine(failed: readonly RemovalItem[]): string {
 
 type Phase =
   | { readonly kind: "closed" }
-  | { readonly kind: "confirm"; readonly movedAside: number; readonly error: string | null }
-  | { readonly kind: "running"; readonly movedAside: number }
+  | { readonly kind: "confirm"; readonly error: string | null }
+  | { readonly kind: "running" }
   | { readonly kind: "done"; readonly summary: RemovalSummary };
 
 /**
  * The last row of Privacy: one confirm sheet with Cancel focused first, then a final sheet that
- * cannot be closed, only quit. The moved-aside count comes from the quarantine list, never a path.
+ * cannot be closed, only quit. A quarantine folder an earlier build filled is named on the final sheet.
  */
 export function RemoveTalos() {
   const { adapters } = useApp();
   const [phase, setPhase] = useState<Phase>({ kind: "closed" });
-  const opening = useRef(false);
 
-  async function open() {
-    if (opening.current) return;
-    opening.current = true;
-    let movedAside = 0;
-    try {
-      movedAside = (await adapters.fixes.listQuarantined?.())?.length ?? 0;
-    } catch {
-      movedAside = 0;
-    } finally {
-      opening.current = false;
-    }
-    setPhase({ kind: "confirm", movedAside, error: null });
-  }
+  const open = () => setPhase({ kind: "confirm", error: null });
 
-  async function remove(movedAside: number) {
-    setPhase({ kind: "running", movedAside });
+  async function remove() {
+    setPhase({ kind: "running" });
     try {
       const summary = await adapters.removal.remove();
       setPhase({ kind: "done", summary });
     } catch (error) {
-      setPhase({ kind: "confirm", movedAside, error: error === "busy" ? REMOVE_TALOS.busy : REMOVE_TALOS.failed });
+      setPhase({ kind: "confirm", error: error === "busy" ? REMOVE_TALOS.busy : REMOVE_TALOS.failed });
     }
   }
 
@@ -102,7 +82,7 @@ export function RemoveTalos() {
           <strong>{REMOVE_TALOS.row}</strong>
           <small>{REMOVE_TALOS.rowHint}</small>
         </span>
-        <button type="button" className="toolbar-button" onClick={() => void open()}>
+        <button type="button" className="toolbar-button" onClick={open}>
           {REMOVE_TALOS.open}
         </button>
       </div>
@@ -122,7 +102,7 @@ export function RemoveTalos() {
                 className="button button-danger"
                 aria-disabled={phase.kind === "running"}
                 onClick={() => {
-                  if (phase.kind === "confirm") void remove(phase.movedAside);
+                  if (phase.kind === "confirm") void remove();
                 }}
               >
                 {phase.kind === "running" ? REMOVE_TALOS.removing : REMOVE_TALOS.remove}
@@ -131,7 +111,6 @@ export function RemoveTalos() {
           }
         >
           <p>{REMOVE_TALOS.body}</p>
-          {phase.movedAside > 0 && <p>{movedAsideNote(phase.movedAside)}</p>}
           {phase.kind === "confirm" && phase.error !== null && <p role="alert">{phase.error}</p>}
         </Sheet>
       )}

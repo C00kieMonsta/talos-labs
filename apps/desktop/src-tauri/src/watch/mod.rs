@@ -324,7 +324,7 @@ closed_enum! {
 }
 
 closed_enum! {
-    /// WATCH_ACTION_IDS, the WATCH_CATALOG rows.
+    /// The watch.* ids a journal line may carry: WATCH_CATALOG's one row, then five earlier builds ran.
     WatchActionId {
         WifiOff = "watch.wifi_off",
         WifiOn = "watch.wifi_on",

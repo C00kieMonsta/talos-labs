@@ -1,10 +1,6 @@
 //! In-app fix engine. The webview picks a catalog row; Rust binds every argument from its own listings.
+//! Every row runs at user level; V1 runs no administrator command (docs/DESIGN-V1-NO-ADMIN.md).
 
-pub mod account_policy;
-pub mod admin;
-pub mod admin_authorization;
-#[cfg(any(test, feature = "admin-osascript"))]
-pub mod admin_osascript;
 pub mod batch;
 pub mod catalog;
 pub mod inputs;
@@ -12,20 +8,15 @@ pub mod login_item;
 pub mod plan;
 pub mod privileged;
 pub mod pty;
-pub mod quarantine;
 pub mod reveal;
 pub mod run;
 
-#[cfg(test)]
-mod tests_account_policy;
-#[cfg(test)]
-mod tests_admin;
 #[cfg(test)]
 mod tests_batch;
 #[cfg(test)]
 mod tests_inputs;
 #[cfg(test)]
-mod tests_orphan;
+mod tests_login_item;
 #[cfg(test)]
 mod tests_plan;
 #[cfg(test)]
@@ -33,15 +24,7 @@ mod tests_privileged;
 #[cfg(test)]
 mod tests_pty;
 
-use serde::{Deserialize, Serialize, Serializer};
-
-use crate::fix::admin_authorization::Exit;
-use crate::journal::ExitWord;
-
-/// The wire keeps only the exit's word; the journal also keeps the code or signal number.
-pub(crate) fn exit_word<S: Serializer>(exit: &Option<Exit>, s: S) -> Result<S::Ok, S::Error> {
-    exit.map(ExitWord::from).serialize(s)
-}
+use serde::{Deserialize, Serialize};
 
 /// Every error the fix surface can report. Serialised as the snake_case string the frontend matches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,8 +35,10 @@ pub enum FixError {
     InvalidInput,
     PlanExpired,
     Busy,
+    /// No V1 row has a precondition; old journal lines still carry the word.
     PreconditionChanged,
     Cancelled,
+    /// No V1 row asks for a password; old journal lines still carry the word.
     WrongPassword,
     CommandFailed,
     Timeout,
@@ -87,9 +72,6 @@ impl From<FixError> for String {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FixChoice {
     None,
-    Share {
-        path: String,
-    },
     SshKey {
         path: String,
     },
@@ -103,25 +85,20 @@ pub enum FixChoice {
     LoginItem {
         name: String,
     },
-    /// 017 undo: no payload. Only `fix_preview` serves it, through `revert_spec_for`.
-    Revert,
 }
 
 impl FixChoice {
     pub fn path(&self) -> Option<&str> {
         match self {
-            FixChoice::None | FixChoice::LoginItem { .. } | FixChoice::Revert => None,
-            FixChoice::Share { path }
-            | FixChoice::SshKey { path }
-            | FixChoice::Plist { path }
-            | FixChoice::File { path } => Some(path),
+            FixChoice::None | FixChoice::LoginItem { .. } => None,
+            FixChoice::SshKey { path } | FixChoice::Plist { path } | FixChoice::File { path } => {
+                Some(path)
+            }
         }
     }
 }
 
 /// Result of a run. Pre-run errors never reach this shape; they reject the invoke instead.
-/// `exit` is the admin engine's reaped exit, on a failed admin step only; the webview gets its
-/// word and ignores it, and the journal keeps the word with the code or signal number.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
 pub enum FixOutcome {
@@ -132,8 +109,6 @@ pub enum FixOutcome {
         ok: bool,
         error: FixError,
         step: Option<usize>,
-        #[serde(skip_serializing_if = "Option::is_none", serialize_with = "exit_word")]
-        exit: Option<Exit>,
     },
 }
 
@@ -147,26 +122,14 @@ impl FixOutcome {
             ok: false,
             error,
             step,
-            exit: None,
         }
     }
 
-    pub fn failed_with_exit(error: FixError, step: Option<usize>, exit: Exit) -> Self {
-        FixOutcome::Failed {
-            ok: false,
-            error,
-            step,
-            exit: Some(exit),
-        }
-    }
-
-    /// The error, the step and the exit of a failed run; `None` for an ok one.
-    pub fn failure(&self) -> Option<(FixError, Option<usize>, Option<Exit>)> {
+    /// The error and the step of a failed run; `None` for an ok one.
+    pub fn failure(&self) -> Option<(FixError, Option<usize>)> {
         match self {
             FixOutcome::Ok { .. } => None,
-            FixOutcome::Failed {
-                error, step, exit, ..
-            } => Some((*error, *step, *exit)),
+            FixOutcome::Failed { error, step, .. } => Some((*error, *step)),
         }
     }
 }
@@ -177,12 +140,12 @@ mod tests {
 
     #[test]
     fn choice_wire_shape_round_trips() {
-        let json = serde_json::json!({ "kind": "share", "path": "/Users/alice/Public" });
+        let json = serde_json::json!({ "kind": "ssh_key", "path": "/Users/alice/.ssh/id_ed25519" });
         let choice: FixChoice = serde_json::from_value(json.clone()).unwrap();
         assert_eq!(
             choice,
-            FixChoice::Share {
-                path: "/Users/alice/Public".into()
+            FixChoice::SshKey {
+                path: "/Users/alice/.ssh/id_ed25519".into()
             }
         );
         assert_eq!(serde_json::to_value(&choice).unwrap(), json);
@@ -205,14 +168,15 @@ mod tests {
             )
             .is_err()
         );
-        let revert: FixChoice =
-            serde_json::from_value(serde_json::json!({ "kind": "revert" })).unwrap();
-        assert_eq!(revert, FixChoice::Revert);
-        assert_eq!(
-            serde_json::to_value(&revert).unwrap(),
-            serde_json::json!({ "kind": "revert" })
-        );
-        assert_eq!(revert.path(), None);
+        for gone in ["revert", "share"] {
+            assert!(
+                serde_json::from_value::<FixChoice>(
+                    serde_json::json!({ "kind": gone, "path": "/Users/alice/Public" })
+                )
+                .is_err(),
+                "{gone}"
+            );
+        }
         let plist =
             serde_json::json!({ "kind": "plist", "path": "/Library/LaunchDaemons/com.old.plist" });
         let choice: FixChoice = serde_json::from_value(plist.clone()).unwrap();

@@ -11,7 +11,7 @@ use crate::exec::Bin;
 use crate::state::{PasswordPolicy, Section};
 
 static MIN_LENGTH_RE: LazyLock<Regex> = LazyLock::new(|| lit(r"\.\{(\d+),\}"));
-/// The identifier of the entry the 017 fix adds; a test pins it to `fix::account_policy::IDENTIFIER`.
+/// The identifier of the entry earlier builds' 017 fix added; a Mac may still carry it.
 const APP_IDENTIFIER: &str = "com.taloslabs.minimumlength";
 static MAX_FAILED_RE: LazyLock<Regex> =
     LazyLock::new(|| lit(r"policyAttributeFailedAuthentications\s*<\s*(\d+)"));
@@ -191,6 +191,6 @@ mod tests {
             "second in the array, still read"
         );
         assert!(policy.set_by_app);
-        assert_eq!(APP_IDENTIFIER, crate::fix::account_policy::IDENTIFIER);
+        assert_eq!(APP_IDENTIFIER, "com.taloslabs.minimumlength");
     }
 }

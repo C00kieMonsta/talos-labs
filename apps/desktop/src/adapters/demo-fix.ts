@@ -10,7 +10,6 @@ import type {
   FixOutcome,
   FixPlan,
   FixPlanLine,
-  FixPlanPolicy,
   FixPort,
   Rule,
   RuleCatalog,
@@ -64,91 +63,29 @@ function choiceMatches(rule: Rule, choice: FixChoice): boolean {
     case "none":
     case "all_ssh_keys":
       return choice.kind === "none";
-    case "share":
-      return choice.kind === "share";
     case "ssh_key":
       return choice.kind === "ssh_key";
-    case "plist":
-      return choice.kind === "plist";
     case "login_item":
       return choice.kind === "login_item";
-    case "account_policy":
-      return choice.kind === "none" || choice.kind === "revert";
+    default:
+      // No in-app rule takes a share, a plist or the password rules any more.
+      return false;
   }
 }
 
-/** The path or the login item name a choice carries; empty for none and revert. */
+/** The path or the login item name a choice carries; empty for none. */
 function chosenValue(choice: FixChoice): string {
-  if (choice.kind === "none" || choice.kind === "revert") return "";
+  if (choice.kind === "none") return "";
   return choice.kind === "login_item" ? choice.name : choice.path;
 }
 
-const DEMO_POLICY_HEAD = [
-  `<?xml version="1.0" encoding="UTF-8"?>`,
-  `<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">`,
-  `<plist version="1.0">`,
-  `<dict>`,
-  `\t<key>policyCategoryPasswordContent</key>`,
-  `\t<array>`,
-];
-const DEMO_POLICY_OURS = [
-  `\t\t<dict>`,
-  `\t\t\t<key>policyContent</key>`,
-  `\t\t\t<string>policyAttributePassword matches &apos;.{15,}+&apos;</string>`,
-  `\t\t\t<key>policyContentDescription</key>`,
-  `\t\t\t<dict>`,
-  `\t\t\t\t<key>en</key>`,
-  `\t\t\t\t<string>Enter a password that is 15 characters or more.</string>`,
-  `\t\t\t</dict>`,
-  `\t\t\t<key>policyIdentifier</key>`,
-  `\t\t\t<string>com.taloslabs.minimumlength</string>`,
-  `\t\t\t<key>policyParameters</key>`,
-  `\t\t\t<dict>`,
-  `\t\t\t\t<key>minimumLength</key>`,
-  `\t\t\t\t<integer>15</integer>`,
-  `\t\t\t</dict>`,
-  `\t\t</dict>`,
-];
-const DEMO_POLICY_STOCK = [
-  `\t\t<dict>`,
-  `\t\t\t<key>policyContent</key>`,
-  `\t\t\t<string>policyAttributePassword matches &apos;^$|.{4,}+&apos;</string>`,
-  `\t\t\t<key>policyIdentifier</key>`,
-  `\t\t\t<string>com.apple.defaultpasswordpolicy</string>`,
-  `\t\t</dict>`,
-];
-const DEMO_POLICY_TAIL = [`\t</array>`, `</dict>`, `</plist>`, ``];
-
-/** 017 in the demo: the stock rules plus the app's entry, as Rust would build them, with their sha256. */
-export const DEMO_POLICY: Readonly<Record<FixPlanPolicy["direction"], FixPlanPolicy>> = {
-  add: {
-    direction: "add",
-    minLength: 15,
-    currentMinLength: 4,
-    kept: 0,
-    sha256: "b9e8d92b2ce49558221879d03b883b945da77e5f4491e634db7c8768cc7ec6b3",
-    text: [...DEMO_POLICY_HEAD, ...DEMO_POLICY_OURS, ...DEMO_POLICY_STOCK, ...DEMO_POLICY_TAIL].join("\n"),
-  },
-  remove: {
-    direction: "remove",
-    minLength: 4,
-    currentMinLength: 15,
-    kept: 0,
-    sha256: "823da1d2a3169da5298131427e6008136e7519e6e93dc8990a403171af5f2744",
-    text: [...DEMO_POLICY_HEAD, ...DEMO_POLICY_STOCK, ...DEMO_POLICY_TAIL].join("\n"),
-  },
-};
-
-const PWPOLICY_LINE: FixPlanLine = { text: "/usr/bin/pwpolicy -n /Local/Default -setaccountpolicies /dev/stdin", privilege: "admin" };
-const UNDO_REVERSIBLE = "Set the minimum again on this check's page.";
-
 /** Mirrors Rust's batchable(): in-app, no path, no passphrase. */
 function batchable(rule: Rule): boolean {
-  return rule.fix.apply.kind === "in_app" && rule.fix.apply.choice === "none" && !rule.fix.apply.passphrase;
+  const apply = rule.fix.apply;
+  return apply.kind === "in_app" && (apply.choice === "none" || apply.choice === "all_ssh_keys") && !apply.passphrase;
 }
 
 function lines(rule: Rule, choice: FixChoice): FixPlanLine[] {
-  if (rule.fix.apply.kind === "in_app" && rule.fix.apply.choice === "account_policy") return [PWPOLICY_LINE];
   const path = chosenValue(choice);
   const rendered = rule.fix.commands.map(
     (command): FixPlanLine => ({
@@ -182,7 +119,6 @@ export class DemoFixPort implements FixPort {
     if (rule === undefined || rule.fix.apply.kind !== "in_app") throw "not_in_catalog";
     if (!choiceMatches(rule, choice)) throw "invalid_choice";
     this.counter += 1;
-    const policy = rule.fix.apply.choice === "account_policy" ? DEMO_POLICY[choice.kind === "revert" ? "remove" : "add"] : null;
     const plan: FixPlan = {
       planId: `demo-${this.counter}`,
       ruleId,
@@ -190,9 +126,8 @@ export class DemoFixPort implements FixPort {
       needsPassword: rule.fix.apply.needsPassword,
       needsPassphrase: rule.fix.apply.passphrase,
       recheck: rule.fix.apply.recheck,
-      reversible: policy?.direction === "remove" ? UNDO_REVERSIBLE : rule.fix.apply.reversible,
+      reversible: rule.fix.apply.reversible,
       previous: ruleId === "TL-MAC-013" ? "60" : null,
-      ...(policy === null ? {} : { policy }),
       expiresAt: new Date(Date.now() + DEMO_PLAN_TTL_MS).toISOString(),
     };
     this.plans.set(plan.planId, plan);

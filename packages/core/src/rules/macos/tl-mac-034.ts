@@ -17,9 +17,9 @@ export const TL_MAC_034: Rule = {
   guided: {
     headline: "Your Mac is passing its internet on to others",
     why: "Anyone on your network could use that to get in.",
-    verb: "Turn it off",
+    verb: "Show me where",
     done: "Done. Your Mac keeps its internet to itself now.",
-    where: null,
+    where: "Switch off \"Internet Sharing\".",
   },
   fix: {
     summary: "Turn Internet Sharing off.",
@@ -31,15 +31,11 @@ export const TL_MAC_034: Rule = {
     effort: "two_minutes",
     sideEffects: "workflow",
     apply: {
-      kind: "in_app",
-      choice: "none",
-      passphrase: false,
-      needsPassword: true,
-      recheck: ["remoteAccess"],
-      confirmTitle: "Keep its internet to itself?",
-      confirmVerb: "Turn it off",
-      confirmNote: "Devices that share this Mac's internet drop off.",
-      reversible: "You can switch it on again in System Settings > General > Sharing.",
+      kind: "deep_link",
+      pane: "sharing",
+      watch: ["remoteAccess"],
+      watchEvery: 3,
+      reveal: null,
     },
   },
   evaluate(state) {

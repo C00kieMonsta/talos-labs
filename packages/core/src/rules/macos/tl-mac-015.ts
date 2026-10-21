@@ -17,9 +17,9 @@ export const TL_MAC_015: Rule = {
   guided: {
     headline: "The Guest account is on",
     why: "Anyone can use your Mac without a password.",
-    verb: "Turn it off",
+    verb: "Show me where",
     done: "Done. The Guest account is off.",
-    where: null,
+    where: "Click the (i) next to \"Guest User\" and switch off \"Allow guests to log in\".",
   },
   fix: {
     summary: "Turn off guest login in Users & Groups.",
@@ -42,15 +42,11 @@ export const TL_MAC_015: Rule = {
     effort: "two_minutes",
     sideEffects: "none",
     apply: {
-      kind: "in_app",
-      choice: "none",
-      passphrase: false,
-      needsPassword: true,
-      recheck: ["accounts"],
-      confirmTitle: "Turn the Guest account off?",
-      confirmVerb: "Turn off",
-      confirmNote: null,
-      reversible: "You can switch it on again in System Settings > Users & Groups.",
+      kind: "deep_link",
+      pane: "users_groups",
+      watch: ["accounts"],
+      watchEvery: 3,
+      reveal: null,
     },
   },
   evaluate(state) {

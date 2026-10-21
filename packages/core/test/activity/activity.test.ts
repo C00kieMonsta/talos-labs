@@ -35,18 +35,18 @@ const STRINGS: ActivityStrings = {
   checking: "Checking it worked",
   watching: "Watching for the change",
   watchCheck: "Checking your Mac",
-  verbs: { "Turn it on": "Turning it on" },
+  verbs: { "Turn it off": "Turning it off" },
   probes,
   sections,
 };
 
-const TURN_IT_ON = MACOS_CATALOG.rules.find((r) => r.guided.verb === "Turn it on")?.id ?? "TL-MAC-002";
+const TURN_IT_OFF = MACOS_CATALOG.rules.find((r) => r.guided.verb === "Turn it off")?.id ?? "TL-MAC-032";
 const SHOW_ME_WHERE = MACOS_CATALOG.rules.find((r) => r.guided.verb === "Show me where")?.id ?? "TL-MAC-001";
 
 describe("reduceActivity", () => {
   it("upserts by id, keeps the first `at`, never re-orders, and returns the same object on a no-op", () => {
     const a = event({ id: "a", kind: "preparing", at: 10 });
-    const b = event({ id: "b", kind: "fixing", at: 20, ruleId: TURN_IT_ON });
+    const b = event({ id: "b", kind: "fixing", at: 20, ruleId: TURN_IT_OFF });
     let state = reduceActivity(reduceActivity(EMPTY_ACTIVITY, a), b);
     expect(state.events.map((e) => e.id)).toEqual(["a", "b"]);
     const aDone = event({ id: "a", kind: "preparing", at: 99, status: "done", endedAt: 30 });
@@ -79,7 +79,7 @@ describe("activityLabel", () => {
     expect(activityLabel(event({ id: "1", kind: "preparing" }), STRINGS)).toBe("Getting ready");
     expect(activityLabel(event({ id: "2", kind: "fixing", ruleId: null, count: 3 }), STRINGS)).toBe("Fixing 3 things");
     expect(activityLabel(event({ id: "2b", kind: "fixing", ruleId: null, count: 1 }), STRINGS)).toBe("Fixing 1 thing");
-    expect(activityLabel(event({ id: "3", kind: "fixing", ruleId: TURN_IT_ON }), STRINGS)).toBe("Turning it on");
+    expect(activityLabel(event({ id: "3", kind: "fixing", ruleId: TURN_IT_OFF }), STRINGS)).toBe("Turning it off");
     expect(activityLabel(event({ id: "4", kind: "rechecking" }), STRINGS)).toBe("Checking it worked");
     expect(activityLabel(event({ id: "5", kind: "watching" }), STRINGS)).toBe("Watching for the change");
     expect(activityLabel(event({ id: "6", kind: "watch_check" }), STRINGS)).toBe("Checking your Mac");
@@ -107,7 +107,7 @@ describe("activityLabel", () => {
     const line = "INJECT this reason";
     const kinds: ActivityEvent["kind"][] = ["preparing", "fixing", "rechecking", "watching", "watch_check", "probe", "section"];
     for (const kind of kinds) {
-      const label = activityLabel(event({ id: kind, kind, probeId: "probe.firewall", sectionKey: "firewall", ruleId: kind === "fixing" ? TURN_IT_ON : null, modelLine: line }), STRINGS);
+      const label = activityLabel(event({ id: kind, kind, probeId: "probe.firewall", sectionKey: "firewall", ruleId: kind === "fixing" ? TURN_IT_OFF : null, modelLine: line }), STRINGS);
       expect(label).not.toContain("INJECT");
     }
   });

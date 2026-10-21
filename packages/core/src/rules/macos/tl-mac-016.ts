@@ -17,9 +17,9 @@ export const TL_MAC_016: Rule = {
   guided: {
     headline: "Your Mac logs in without a password",
     why: "Anyone who turns it on is straight in.",
-    verb: "Turn it off",
+    verb: "Show me where",
     done: "Done. Your Mac asks for a password at start.",
-    where: null,
+    where: "Set \"Automatically log in as\" to \"Off\".",
   },
   fix: {
     summary: "Ask for a password when the Mac starts.",
@@ -42,15 +42,11 @@ export const TL_MAC_016: Rule = {
     effort: "two_minutes",
     sideEffects: "reauth",
     apply: {
-      kind: "in_app",
-      choice: "none",
-      passphrase: false,
-      needsPassword: true,
-      recheck: ["accounts"],
-      confirmTitle: "Turn automatic login off?",
-      confirmVerb: "Turn off",
-      confirmNote: null,
-      reversible: "You can choose an account again in System Settings > Users & Groups.",
+      kind: "deep_link",
+      pane: "users_groups",
+      watch: ["accounts"],
+      watchEvery: 3,
+      reveal: null,
     },
   },
   evaluate(state) {

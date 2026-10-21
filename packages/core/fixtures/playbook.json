@@ -5,8 +5,8 @@
     "step": "CISA #StopRansomware v3.0, Part 2, step 1",
     "url": "https://www.cisa.gov/sites/default/files/2025-03/StopRansomware-Guide%20508.pdf",
     "kind": {
-      "kind": "fix",
-      "spec": "watch.wifi_off"
+      "kind": "pane",
+      "pane": "network"
     },
     "floor": "act_now",
     "triggers": [
@@ -55,8 +55,8 @@
     "step": "CISA #StopRansomware v3.0, Part 2, step 1",
     "url": "https://www.cisa.gov/sites/default/files/2025-03/StopRansomware-Guide%20508.pdf",
     "kind": {
-      "kind": "fix",
-      "spec": "watch.block_incoming"
+      "kind": "pane",
+      "pane": "firewall"
     },
     "floor": "act_now",
     "triggers": [
@@ -306,8 +306,8 @@
     "step": "CISA #StopRansomware v3.0, Part 2, step 13",
     "url": "https://www.cisa.gov/sites/default/files/2025-03/StopRansomware-Guide%20508.pdf",
     "kind": {
-      "kind": "fix",
-      "spec": "TL-MAC-019"
+      "kind": "pane",
+      "pane": "sharing"
     },
     "floor": "keep_an_eye",
     "triggers": [
@@ -327,8 +327,8 @@
     "step": "NIST SP 800-61 (2025), RS.MI-02",
     "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf",
     "kind": {
-      "kind": "fix",
-      "spec": "TL-MAC-022"
+      "kind": "pane",
+      "pane": "sharing"
     },
     "floor": "keep_an_eye",
     "triggers": [
@@ -346,8 +346,8 @@
     "step": "NIST SP 800-61 (2012 edition), section 3.3.4",
     "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r2.pdf",
     "kind": {
-      "kind": "fix",
-      "spec": "TL-MAC-002"
+      "kind": "pane",
+      "pane": "firewall"
     },
     "floor": "keep_an_eye",
     "triggers": [
@@ -832,8 +832,8 @@
     "step": "NIST SP 800-61 (2012 edition), section 3.3.4",
     "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r2.pdf",
     "kind": {
-      "kind": "fix",
-      "spec": "watch.wifi_on"
+      "kind": "pane",
+      "pane": "network"
     },
     "floor": "keep_an_eye",
     "triggers": [

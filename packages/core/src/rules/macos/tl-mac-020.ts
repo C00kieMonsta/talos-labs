@@ -18,9 +18,9 @@ export const TL_MAC_020: Rule = {
   guided: {
     headline: "Others can see your screen over the network",
     why: "Screen Sharing lets someone watch and control your Mac.",
-    verb: "Turn it off",
+    verb: "Show me where",
     done: "Done. Screen Sharing is off.",
-    where: null,
+    where: "If \"Remote Management\" is on, switch it off first. Then switch off \"Screen Sharing\".",
   },
   fix: {
     summary: "Turn off Screen Sharing in the Sharing settings.",
@@ -36,15 +36,11 @@ export const TL_MAC_020: Rule = {
     effort: "two_minutes",
     sideEffects: "none",
     apply: {
-      kind: "in_app",
-      choice: "none",
-      passphrase: false,
-      needsPassword: true,
-      recheck: ["remoteAccess", "listeners"],
-      confirmTitle: "Turn Screen Sharing off?",
-      confirmVerb: "Turn off",
-      confirmNote: null,
-      reversible: "You can switch it on again in System Settings > General > Sharing.",
+      kind: "deep_link",
+      pane: "sharing",
+      watch: ["remoteAccess", "listeners"],
+      watchEvery: 3,
+      reveal: null,
     },
   },
   evaluate(state) {

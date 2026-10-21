@@ -14,10 +14,8 @@ import type {
   FixOutcome,
   FixPlan,
   FixPlanLine,
-  FixPlanPolicy,
   FixPort,
   FixProgress,
-  QuarantinedItem,
   RuleId,
   SectionKey,
 } from "@talos/core";
@@ -35,13 +33,12 @@ export const FIX_ERRORS: readonly FixError[] = [
   "busy",
 ];
 
-const CHOICE_KINDS = ["none", "share", "ssh_key", "plist", "file", "login_item", "revert"] as const;
+const CHOICE_KINDS = ["none", "share", "ssh_key", "plist", "file", "login_item"] as const;
 /** Rust binds a login item only under this rule; anything else is refused here first. */
 const LOGIN_ITEM_NAME = /^[A-Za-z0-9 ._-]{1,64}$/;
-const QUARANTINE_SCOPES = ["user_agent", "system_agent", "system_daemon"] as const;
 const PHASES = ["waiting_for_password", "running"] as const;
 const BATCH_STATUSES: readonly BatchItemStatus[] = ["done", "failed", "not_run"];
-/** Longest list of rule ids sent in one batch; the catalog has 16 batchable rules. */
+/** Longest list of rule ids sent in one batch; the catalog has 3 batchable rules. */
 export const MAX_BATCH_RULES = 32;
 const RULE_ID_PATTERN = /^TL-MAC-\d{3}$/;
 
@@ -64,34 +61,10 @@ function toLine(value: unknown): FixPlanLine | null {
   return { text, privilege };
 }
 
-/** The 017 document is at most 32 KiB; Rust refuses a larger one before it gets here. */
-const MAX_POLICY_TEXT = 32 * 1024;
-const SHA256_HEX = /^[0-9a-f]{64}$/;
-
-function isCount(value: unknown): value is number {
-  return Number.isInteger(value) && (value as number) >= 0;
-}
-
-/** 017's block: absent or null on every other plan; a malformed one fails the whole plan. */
-export function toFixPlanPolicy(value: unknown): FixPlanPolicy | null | undefined {
-  if (value === undefined || value === null) return null;
-  if (!isRecord(value)) return undefined;
-  const { direction, minLength, currentMinLength, kept, sha256, text } = value;
-  if (direction !== "add" && direction !== "remove") return undefined;
-  if (minLength !== null && !isCount(minLength)) return undefined;
-  if (currentMinLength !== null && !isCount(currentMinLength)) return undefined;
-  if (!isCount(kept)) return undefined;
-  if (typeof sha256 !== "string" || !SHA256_HEX.test(sha256)) return undefined;
-  if (typeof text !== "string" || text.length === 0 || text.length > MAX_POLICY_TEXT) return undefined;
-  return { direction, minLength, currentMinLength, kept, sha256, text };
-}
-
 /** Every field is checked before the plan is shown; a malformed plan is a command_failed outcome, never a sheet. */
 export function toFixPlan(value: unknown): FixPlan | null {
   if (!isRecord(value)) return null;
   const { planId, ruleId, lines, needsPassword, needsPassphrase, recheck, reversible, previous, expiresAt } = value;
-  const policy = toFixPlanPolicy(value.policy);
-  if (policy === undefined || (policy !== null && ruleId !== "TL-MAC-017")) return null;
   if (typeof planId !== "string" || planId.length === 0 || planId.length > 128) return null;
   if (typeof ruleId !== "string" || !RULE_ID_PATTERN.test(ruleId)) return null;
   if (!Array.isArray(lines) || lines.length === 0) return null;
@@ -115,7 +88,6 @@ export function toFixPlan(value: unknown): FixPlan | null {
     recheck: recheck as SectionKey[],
     reversible,
     previous,
-    ...(policy === null ? {} : { policy }),
     expiresAt,
   };
 }
@@ -222,24 +194,13 @@ export function rejectionToOutcome(error: unknown): FixOutcome {
 
 function validChoice(choice: FixChoice): boolean {
   if (!(CHOICE_KINDS as readonly string[]).includes(choice.kind)) return false;
-  if (choice.kind === "none" || choice.kind === "revert") return true;
+  if (choice.kind === "none") return true;
   if (choice.kind === "login_item") return typeof choice.name === "string" && LOGIN_ITEM_NAME.test(choice.name);
   return typeof choice.path === "string" && choice.path.length > 0 && choice.path.length <= 1024;
 }
 
-/** One quarantine row, every field checked; a malformed row is dropped, not the list. */
-export function toQuarantinedItem(value: unknown): QuarantinedItem | null {
-  if (!isRecord(value)) return null;
-  const { path, name, scope, movedAt } = value;
-  if (typeof path !== "string" || !path.startsWith("/") || path.length > 1024) return null;
-  if (typeof name !== "string" || name.length === 0 || name.length > 255 || !path.endsWith(`/${name}`)) return null;
-  if (typeof scope !== "string" || !(QUARANTINE_SCOPES as readonly string[]).includes(scope)) return null;
-  if (typeof movedAt !== "string" || Number.isNaN(Date.parse(movedAt))) return null;
-  return { path, name, scope: scope as QuarantinedItem["scope"], movedAt };
-}
-
-/** Runs a stored single plan through `command`, with the fix:status events and fix_cancel on abort. */
-async function applyPlan(command: "fix_apply" | "quarantine_restore_apply", planId: string, input: FixApplyInput, options?: FixApplyOptions): Promise<FixOutcome> {
+/** Runs a stored single plan through fix_apply, with the fix:status events and fix_cancel on abort. */
+async function applyPlan(planId: string, input: FixApplyInput, options?: FixApplyOptions): Promise<FixOutcome> {
   const signal = options?.signal;
   if (signal?.aborted) return { ok: false, error: "cancelled", step: null };
   let unlisten: UnlistenFn | null = null;
@@ -254,7 +215,7 @@ async function applyPlan(command: "fix_apply" | "quarantine_restore_apply", plan
     });
     const payload: { plan: string; passphrase?: string } = { plan: planId };
     if (input.passphrase !== undefined) payload.passphrase = input.passphrase;
-    return toFixOutcome(await invoke<unknown>(command, payload));
+    return toFixOutcome(await invoke<unknown>("fix_apply", payload));
   } catch (error) {
     return rejectionToOutcome(error);
   } finally {
@@ -281,7 +242,7 @@ export class TauriFixAdapter implements FixPort {
   }
 
   async apply(planId: string, input: FixApplyInput, options?: FixApplyOptions): Promise<FixOutcome> {
-    return applyPlan("fix_apply", planId, input, options);
+    return applyPlan(planId, input, options);
   }
 
   async previewBatch(ruleIds: readonly RuleId[]): Promise<BatchPlan> {
@@ -326,26 +287,6 @@ export class TauriFixAdapter implements FixPort {
 
   async openBuyPage(): Promise<void> {
     await invoke("open_buy_page");
-  }
-
-  /** Developer mode only. The rows are machine text: drawn there, never sent to a model. */
-  async listQuarantined(): Promise<readonly QuarantinedItem[]> {
-    const rows = await invoke<unknown>("quarantine_list");
-    if (!Array.isArray(rows)) return [];
-    return rows.map(toQuarantinedItem).filter((row): row is QuarantinedItem => row !== null);
-  }
-
-  /** The path is the plist's old one; Rust binds the quarantined copy from its own listing. */
-  async previewPutBack(path: string): Promise<FixPlan> {
-    const choice: FixChoice = { kind: "plist", path };
-    if (!validChoice(choice)) throw "invalid_choice";
-    const plan = toFixPlan(await invoke<unknown>("quarantine_restore_preview", { choice }));
-    if (plan === null) throw "command_failed";
-    return plan;
-  }
-
-  async applyPutBack(planId: string, options?: FixApplyOptions): Promise<FixOutcome> {
-    return applyPlan("quarantine_restore_apply", planId, {}, options);
   }
 }
 

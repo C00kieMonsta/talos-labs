@@ -2,13 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { GUIDED_BANNED_WORDS } from "@talos/core";
-import type { Capabilities, LicenseState, QuarantinedItem } from "@talos/core";
+import type { Capabilities, LicenseState } from "@talos/core";
 import type { Adapters } from "../adapters";
 import { stubGate } from "../app/gate.testing";
 import type { RemovalSummary } from "../adapters/removal";
 import { AppContext } from "../app/context";
-import { fakeAdapters, fakeContextValue, fakeFixPort, fakePlan, fakeRemovalPort } from "../app/testing";
-import { REMOVAL_LABELS, REMOVE_TALOS, keptLine, movedAsideNote, removedLine } from "./RemoveTalos";
+import { fakeAdapters, fakeContextValue, fakeRemovalPort } from "../app/testing";
+import { REMOVAL_LABELS, REMOVE_TALOS, keptLine, removedLine } from "./RemoveTalos";
 import { Settings } from "./Settings";
 
 afterEach(cleanup);
@@ -20,8 +20,6 @@ const VALID: LicenseState = {
 };
 const caps: Capabilities = { fullDiskAccess: true, automation: "granted", bundled: true };
 const gate = (licensed: boolean) => stubGate(licensed);
-
-const PLIST: QuarantinedItem = { path: "/Users/a/Library/LaunchAgents/com.old.helper.plist", name: "com.old.helper.plist", scope: "user_agent", movedAt: "2026-10-18T09:00:00.000Z" };
 
 function mount(adapters: Adapters = fakeAdapters(), license: LicenseState = NONE) {
   const value = fakeContextValue({ adapters, license, gate: gate(license.status === "valid"), scanState: { kind: "idle", report: null, last: null } });
@@ -65,17 +63,10 @@ describe("Remove Talos from this Mac", () => {
     expect(adapters.removal.remove).not.toHaveBeenCalled();
   });
 
-  it("says the moved-aside files stay when the quarantine holds any", async () => {
-    const listQuarantined = vi.fn(async () => [PLIST, { ...PLIST, movedAt: "2026-10-17T09:00:00.000Z" }]);
-    mount(fakeAdapters({ fixes: fakeFixPort(fakePlan(), { listQuarantined }) }));
+  it("the confirm sheet says only what goes; no moved-aside line", async () => {
+    mount();
     const dialog = await openSheet();
-    expect(within(dialog).getByText(movedAsideNote(2))).toBeTruthy();
-    expect(dialog.textContent).not.toContain("com.old.helper");
-    expect(dialog.textContent).not.toContain("/Users/");
-    cleanup();
-    mount(fakeAdapters({ fixes: fakeFixPort(fakePlan(), { listQuarantined: vi.fn(async () => Promise.reject(new Error("x"))) }) }));
-    const plain = await openSheet();
-    expect(plain.querySelectorAll(".sheet-body p")).toHaveLength(1);
+    expect(dialog.querySelectorAll(".sheet-body p")).toHaveLength(1);
   });
 
   it("Remove runs once, locks the sheet, then says Talos is removed with Quit focused; the final sheet cannot be closed and Quit quits", async () => {
@@ -142,7 +133,7 @@ describe("Remove Talos from this Mac", () => {
   it("the copy is plain: no banned or never-word, no em-dash, and every list reads in plain English", () => {
     const banned = new RegExp(`\\b(${GUIDED_BANNED_WORDS.join("|")})\\b`, "i");
     const never = /\b(safe|fine|points|clean|secure|protected)\b/i;
-    const texts = [...Object.values(REMOVE_TALOS), ...Object.values(REMOVAL_LABELS), movedAsideNote(1), movedAsideNote(3), keptLine(1), keptLine(3), removedLine(["caches"]), removedLine(["caches", "logs", "keychain"])];
+    const texts = [...Object.values(REMOVE_TALOS), ...Object.values(REMOVAL_LABELS), keptLine(1), keptLine(3), removedLine(["caches"]), removedLine(["caches", "logs", "keychain"])];
     for (const text of texts) {
       expect(text, text).not.toMatch(banned);
       expect(text, text).not.toMatch(never);
@@ -150,6 +141,5 @@ describe("Remove Talos from this Mac", () => {
     }
     expect(removedLine([])).toBe("Talos is removed.");
     expect(removedLine(["caches", "logs", "keychain"])).toBe("Talos is removed, except for its caches, its logs and the saved keys and sign-ins.");
-    expect(movedAsideNote(1)).toBe("Talos moved one start-up file aside. Removing Talos keeps it. The next screen shows where.");
   });
 });

@@ -15,6 +15,7 @@ import { FISHY, FIX, SHOW, STATUS, WATCH, failureCopy } from "./copy";
 import { EXPERT_ROWS, expertRows } from "./fishy/ExpertsScreen";
 import type { FishyController, FishyStage } from "./fishy/controller";
 import { FishyContext, INERT_FISHY } from "./fishy/controller";
+import { FISHY_PANES } from "./fishy/copy";
 import { stubGate } from "../app/gate.testing";
 
 const require = createRequire(import.meta.url);
@@ -59,6 +60,7 @@ function fakeFishy(overrides: Partial<FishyController>): FishyController {
     answerGate: vi.fn(),
     runAction: vi.fn(async () => undefined),
     showPane: vi.fn(),
+    reconnect: vi.fn(),
     reveal: vi.fn(),
     openSource: vi.fn(),
     done: vi.fn(),
@@ -186,17 +188,19 @@ describe("FishyFlow, what I noticed", () => {
 });
 
 describe("FishyFlow, disconnect", () => {
-  it("turns Wi-Fi off after the password line, with both source lines and the keep-it-running sentence", () => {
+  it("Show me where opens Network and moves on, with both source lines and the keep-it-running sentence; no password line", () => {
     const { fishy } = renderFlow("disconnect");
     expect(screen.getByRole("heading", { level: 1, name: FISHY.disconnect.title })).toBeTruthy();
-    expect(screen.getByText(FISHY.disconnect.body)).toBeTruthy();
+    expect(screen.getByText(FISHY_PANES.disconnect.body)).toBeTruthy();
     expect(screen.getByText(FISHY.disconnect.keepOn)).toBeTruthy();
     expect(sources()).toEqual([FISHY.disconnect.source, FISHY.disconnect.keepOnSource]);
-    expect(screen.getByText(FIX.password).className).toBe("guided-meta-line");
-    expect(primaries()).toEqual([FISHY.disconnect.primary]);
+    expect(screen.queryByText(FIX.password)).toBeNull();
+    expect(primaries()).toEqual([FIX.showWhere]);
     expect(links()).toEqual([FISHY.disconnect.link]);
-    fireEvent.click(screen.getByRole("button", { name: FISHY.disconnect.primary }));
-    expect(fishy.runAction).toHaveBeenCalledWith("watch.wifi_off");
+    fireEvent.click(screen.getByRole("button", { name: FIX.showWhere }));
+    expect(fishy.showPane).toHaveBeenCalledWith("network");
+    expect(fishy.next).toHaveBeenCalledTimes(1);
+    expect(fishy.runAction).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: FISHY.disconnect.link }));
     expect(fishy.notNow).toHaveBeenCalledWith("act.disconnect_network");
     const details = openDetails();
@@ -204,85 +208,95 @@ describe("FishyFlow, disconnect", () => {
     expect(fishy.openSource).toHaveBeenCalledWith("act.disconnect_network");
   });
 
-  it("on a wired Mac says unplug the cable and blocks incoming connections instead", () => {
+  it("on a wired Mac says unplug the cable and opens Firewall instead", () => {
     const { fishy } = renderFlow("disconnect", { wired: true });
-    expect(screen.getByText(FISHY.disconnect.bodyWired)).toBeTruthy();
-    expect(screen.queryByText(FISHY.disconnect.body)).toBeNull();
+    expect(screen.getByText(FISHY_PANES.disconnect.bodyWired)).toBeTruthy();
+    expect(screen.queryByText(FISHY_PANES.disconnect.body)).toBeNull();
     expect(screen.getByText(FISHY.disconnect.keepOn)).toBeTruthy();
-    expect(primaries()).toEqual([FISHY.disconnect.primaryWired]);
-    fireEvent.click(screen.getByRole("button", { name: FISHY.disconnect.primaryWired }));
-    expect(fishy.runAction).toHaveBeenCalledWith("watch.block_incoming");
-    fireEvent.click(screen.getByRole("button", { name: FISHY.disconnect.link }));
-    expect(fishy.notNow).toHaveBeenCalledWith("act.block_incoming");
-  });
-
-  it("shows the status line and disables both controls while the row runs, the password sentence while macOS asks", () => {
-    renderFlow("disconnect", { busy: "password" });
-    expect(document.querySelector(".guided-status[role='status']")?.textContent).toBe(STATUS.password);
-    expect((document.querySelector(".button-primary") as HTMLButtonElement).disabled).toBe(true);
-    expect((document.querySelector(".guided-link") as HTMLButtonElement).disabled).toBe(true);
-    cleanup();
-    renderFlow("disconnect", { busy: "working" });
-    expect(document.querySelector(".guided-status[role='status']")?.textContent).toBe(STATUS.working);
-  });
-
-  it("shows the failure table on error: Try again runs the same row, Not now stays the link", () => {
-    const { fishy } = renderFlow("disconnect", { error: "cancelled" });
-    const copy = failureCopy("cancelled", false, false, true);
-    expect(screen.getByRole("heading", { level: 1, name: copy.title })).toBeTruthy();
-    expect(screen.getByText(copy.body as string)).toBeTruthy();
-    expect(primaries()).toEqual([FIX.tryAgain]);
-    expect(links()).toEqual([FISHY.disconnect.link]);
-    fireEvent.click(screen.getByRole("button", { name: FIX.tryAgain }));
-    expect(fishy.runAction).toHaveBeenCalledWith("watch.wifi_off");
-    fireEvent.click(screen.getByRole("button", { name: FISHY.disconnect.link }));
-    expect(fishy.notNow).toHaveBeenCalledWith("act.disconnect_network");
-    cleanup();
-    // A row that cannot run from here hands over with Next; a stop row hands over to the "Show me where" screen.
-    const failed = renderFlow("disconnect", { error: "command_failed" });
-    expect(primaries()).toEqual([FIX.next]);
-    expect(links()).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: FIX.next }));
-    expect(failed.fishy.next).toHaveBeenCalledTimes(1);
-    cleanup();
-    const stop = renderFlow("stop", { error: "command_failed" });
+    expect(sources()).toEqual([FISHY.disconnect.source, FISHY.disconnect.keepOnSource]);
     expect(primaries()).toEqual([FIX.showWhere]);
     fireEvent.click(screen.getByRole("button", { name: FIX.showWhere }));
-    expect(stop.fishy.next).toHaveBeenCalledTimes(1);
+    expect(fishy.showPane).toHaveBeenCalledWith("firewall");
+    expect(fishy.next).toHaveBeenCalledTimes(1);
+    expect(fishy.runAction).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: FISHY.disconnect.link }));
+    expect(fishy.notNow).toHaveBeenCalledWith("act.block_incoming");
   });
 });
 
 describe("FishyFlow, stop the program", () => {
-  it("stops a user start-up entry with no password, a system daemon with the password line", () => {
+  it("stops an entry in the person's own folder with no password line; a system daemon reads Reveal in Finder with its body and the advice line", () => {
     const { fishy } = renderFlow("stop");
     expect(screen.getByRole("heading", { level: 1, name: FISHY.stop.title })).toBeTruthy();
     expect(screen.getByText(FISHY.stop.body)).toBeTruthy();
     expect(sources()).toEqual([FISHY.stop.source]);
     expect(screen.queryByText(FIX.password)).toBeNull();
     expect(primaries()).toEqual([FISHY.stop.primary]);
+    expect(links()).toEqual([FISHY.stop.link]);
     fireEvent.click(screen.getByRole("button", { name: FISHY.stop.primary }));
     expect(fishy.runAction).toHaveBeenCalledWith("watch.stop_user_agent");
     fireEvent.click(screen.getByRole("button", { name: FISHY.stop.link }));
     expect(fishy.notNow).toHaveBeenCalledWith("act.stop_background_program");
     cleanup();
     const daemon = renderFlow("stop", { details: { items: [{ signalId: "sig.persistence_new", plistPath: "/Library/LaunchDaemons/com.example.plist", scope: "system_daemon" }], wifiAvailable: true } });
-    expect(screen.getByText(FIX.password)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: FISHY.stop.primary }));
-    expect(daemon.fishy.runAction).toHaveBeenCalledWith("watch.stop_daemon");
+    expect(screen.getByText(FISHY_PANES.stop.bodyDaemon)).toBeTruthy();
+    expect(screen.getByText(FISHY.experts.rows.getHelp.text)).toBeTruthy();
+    expect(screen.queryByText(FISHY.stop.body)).toBeNull();
+    expect(screen.queryByText(FIX.password)).toBeNull();
+    expect(sources()).toEqual([FISHY.stop.source]);
+    expect(primaries()).toEqual([REVEAL_LABEL]);
+    expect(links()).toEqual([FISHY.stop.link]);
+    fireEvent.click(screen.getByRole("button", { name: REVEAL_LABEL }));
+    expect(daemon.fishy.reveal).toHaveBeenCalledTimes(1);
+    expect(daemon.fishy.next).toHaveBeenCalledTimes(1);
+    expect(daemon.fishy.runAction).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: FISHY.stop.link }));
+    expect(daemon.fishy.notNow).toHaveBeenCalledWith("act.stop_background_program");
   });
 
-  it("for a listener with no start-up entry asks the person to quit it and blocks incoming connections", () => {
+  it("for a listener with no start-up entry asks the person to quit it and opens Firewall", () => {
     const { fishy } = renderFlow("stop", { item: { ...ITEM, kind: "listener", signalId: "sig.listener_new_ports", hasStartupEntry: false, isListener: true }, details: { items: [{ signalId: "sig.listener_new_ports", port: 4444, processName: "helper" }], wifiAvailable: true } });
     expect(screen.getByText(FISHY.stop.bodyNoEntry)).toBeTruthy();
+    expect(screen.getByText(FISHY_PANES.stop.blockNoEntry)).toBeTruthy();
     expect(screen.queryByText(FISHY.stop.body)).toBeNull();
-    expect(screen.getByText(FIX.password)).toBeTruthy();
-    expect(primaries()).toEqual([FISHY.stop.primaryNoEntry]);
-    fireEvent.click(screen.getByRole("button", { name: FISHY.stop.primaryNoEntry }));
-    expect(fishy.runAction).toHaveBeenCalledWith("watch.block_incoming");
+    expect(screen.queryByText(FIX.password)).toBeNull();
+    expect(primaries()).toEqual([FIX.showWhere]);
+    fireEvent.click(screen.getByRole("button", { name: FIX.showWhere }));
+    expect(fishy.showPane).toHaveBeenCalledWith("firewall");
+    expect(fishy.next).toHaveBeenCalledTimes(1);
+    expect(fishy.runAction).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: FISHY.stop.link }));
     expect(fishy.notNow).toHaveBeenCalledWith("act.block_incoming");
     openDetails();
     expect(Array.from(document.querySelectorAll(".fishy-detail-lines li")).map((li) => li.textContent)).toEqual(["Port 4444", "helper"]);
+  });
+
+  it("shows the status line and disables both controls while the stop row runs", () => {
+    renderFlow("stop", { busy: "working" });
+    expect(document.querySelector(".guided-status[role='status']")?.textContent).toBe(STATUS.working);
+    expect((document.querySelector(".button-primary") as HTMLButtonElement).disabled).toBe(true);
+    expect((document.querySelector(".guided-link") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(FIX.password)).toBeNull();
+  });
+
+  it("shows the failure table on error: Try again runs the stop row, Not now stays the link, a row that cannot run hands over to Show me where", () => {
+    const { fishy } = renderFlow("stop", { error: "timeout" });
+    const copy = failureCopy("timeout", false, true, true);
+    expect(screen.getByRole("heading", { level: 1, name: copy.title })).toBeTruthy();
+    expect(screen.getByText(copy.body as string)).toBeTruthy();
+    expect(primaries()).toEqual([FIX.tryAgain]);
+    expect(links()).toEqual([FISHY.stop.link]);
+    fireEvent.click(screen.getByRole("button", { name: FIX.tryAgain }));
+    expect(fishy.runAction).toHaveBeenCalledWith("watch.stop_user_agent");
+    fireEvent.click(screen.getByRole("button", { name: FISHY.stop.link }));
+    expect(fishy.notNow).toHaveBeenCalledWith("act.stop_background_program");
+    cleanup();
+    const failed = renderFlow("stop", { error: "command_failed" });
+    expect(primaries()).toEqual([FIX.showWhere]);
+    expect(links()).toEqual([FISHY.stop.link]);
+    fireEvent.click(screen.getByRole("button", { name: FIX.showWhere }));
+    expect(failed.fishy.next).toHaveBeenCalledTimes(1);
+    expect(failed.fishy.runAction).not.toHaveBeenCalled();
   });
 });
 
@@ -376,23 +390,25 @@ describe("FishyFlow, what experts do next", () => {
 });
 
 describe("FishyFlow, back to normal", () => {
-  it("turns Wi-Fi on, or allows incoming again on a wired Mac, after the password line", () => {
+  it("Show me where reconnects through Network, or Firewall on a wired Mac; no password line", () => {
     const { fishy } = renderFlow("recover");
     expect(screen.getByRole("heading", { level: 1, name: FISHY.recover.title })).toBeTruthy();
-    expect(screen.getByText(FISHY.recover.body)).toBeTruthy();
+    expect(screen.getByText(FISHY_PANES.recover.body)).toBeTruthy();
     expect(sources()).toEqual([FISHY.recover.source]);
-    expect(screen.getByText(FIX.password)).toBeTruthy();
-    expect(primaries()).toEqual([FISHY.recover.primary]);
+    expect(screen.queryByText(FIX.password)).toBeNull();
+    expect(primaries()).toEqual([FIX.showWhere]);
     expect(links()).toEqual([FISHY.recover.link]);
-    fireEvent.click(screen.getByRole("button", { name: FISHY.recover.primary }));
-    expect(fishy.runAction).toHaveBeenCalledWith("watch.wifi_on");
+    fireEvent.click(screen.getByRole("button", { name: FIX.showWhere }));
+    expect(fishy.reconnect).toHaveBeenCalledWith("network");
+    expect(fishy.runAction).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: FISHY.recover.link }));
     expect(fishy.notNow).toHaveBeenCalledWith("act.reconnect_and_watch");
     cleanup();
     const wired = renderFlow("recover", { wired: true });
-    expect(primaries()).toEqual([FISHY.recover.primaryWired]);
-    fireEvent.click(screen.getByRole("button", { name: FISHY.recover.primaryWired }));
-    expect(wired.fishy.runAction).toHaveBeenCalledWith("watch.allow_incoming");
+    expect(screen.getByRole("heading", { level: 1, name: FISHY_PANES.recover.titleWired })).toBeTruthy();
+    expect(screen.getByText(FISHY_PANES.recover.bodyWired)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: FIX.showWhere }));
+    expect(wired.fishy.reconnect).toHaveBeenCalledWith("firewall");
   });
 });
 

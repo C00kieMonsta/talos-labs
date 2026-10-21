@@ -17,7 +17,7 @@ export const TL_MAC_011: Rule = {
   guided: {
     headline: "App Store apps do not update on their own",
     why: "Old apps have holes that new versions close.",
-    verb: "Turn it on",
+    verb: "Details",
     done: "Done. App Store apps update on their own.",
     where: null,
   },
@@ -43,15 +43,10 @@ export const TL_MAC_011: Rule = {
     effort: "two_minutes",
     sideEffects: "none",
     apply: {
-      kind: "in_app",
-      choice: "none",
-      passphrase: false,
-      needsPassword: true,
-      recheck: ["updates"],
-      confirmTitle: "Update App Store apps automatically?",
-      confirmVerb: "Turn on",
-      confirmNote: null,
-      reversible: "You can switch it off again in App Store > Settings.",
+      kind: "manual",
+      watch: ["updates"],
+      watchEvery: 3,
+      reveal: null,
     },
   },
   evaluate(state) {

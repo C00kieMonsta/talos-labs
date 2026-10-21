@@ -21,7 +21,7 @@ export const TL_MAC_017: Rule = {
   guided: {
     headline: "Your Mac allows short passwords",
     why: "A longer password is much harder to guess.",
-    verb: `Set it to ${N}`,
+    verb: "Details",
     done: `Done. New passwords need ${N} or more characters.`,
     where: null,
   },
@@ -38,17 +38,11 @@ export const TL_MAC_017: Rule = {
       `Run the check-up again; the minimum password length shows ${N} or more.`,
     effort: "two_minutes",
     sideEffects: "workflow",
-    // Expert only: offered on this check's page, never a guided step, never in a batch.
     apply: {
-      kind: "in_app",
-      choice: "account_policy",
-      passphrase: false,
-      needsPassword: true,
-      recheck: ["passwordPolicy"],
-      confirmTitle: `Make new passwords ${N} or longer?`,
-      confirmVerb: `Set it to ${N}`,
-      confirmNote: "Every account on this Mac gets the new minimum at its next password change. Passwords in use now keep working.",
-      reversible: "Undo it on this check's page.",
+      kind: "manual",
+      watch: ["passwordPolicy"],
+      watchEvery: 3,
+      reveal: null,
     },
   },
   evaluate(state) {

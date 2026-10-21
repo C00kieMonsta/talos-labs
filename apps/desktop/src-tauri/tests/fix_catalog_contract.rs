@@ -30,15 +30,10 @@ fn fixture() -> Option<serde_json::Value> {
 fn choice_name(choice: Choice) -> &'static str {
     match choice {
         Choice::None => "none",
-        Choice::Share => "share",
         Choice::SshKey => "ssh_key",
         Choice::AllSshKeys => "all_ssh_keys",
-        Choice::Plist | Choice::OrphanPlist => "plist",
-        Choice::WifiDevice => "wifi_device",
+        Choice::Plist => "plist",
         Choice::LoginItem => "login_item",
-        Choice::Quarantined => "quarantined",
-        Choice::AccountPolicy => "account_policy",
-        Choice::AccountPolicyRevert => "account_policy_revert",
     }
 }
 
@@ -63,11 +58,7 @@ fn rust_catalog_matches_the_core_fixture() {
         let rule = entry["ruleId"].as_str().unwrap();
         let spec = FIX_CATALOG.iter().find(|s| s.rule == rule).unwrap();
         assert_eq!(entry["choice"], choice_name(spec.choice), "{rule}: choice");
-        assert_eq!(
-            entry["needsPassword"],
-            spec.needs_password(),
-            "{rule}: needsPassword"
-        );
+        assert_eq!(entry["needsPassword"], false, "{rule}: needsPassword");
         assert_eq!(
             entry["passphrase"],
             spec.needs_passphrase(),
@@ -91,10 +82,15 @@ fn dump_json_is_an_array_with_one_entry_per_rule() {
     let dump: serde_json::Value = serde_json::from_str(&dump_json()).unwrap();
     let rows = dump.as_array().unwrap();
     assert_eq!(rows.len(), FIX_CATALOG.len());
-    assert_eq!(rows[0]["rule"], "TL-MAC-002");
+    assert_eq!(rows[0]["rule"], "TL-MAC-013");
     assert_eq!(
         rows[0]["lines"][0]["text"],
-        "/usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate on"
+        "/usr/bin/defaults -currentHost write com.apple.screensaver idleTime -int 1200"
     );
-    assert_eq!(rows[0]["lines"][0]["privilege"], "admin");
+    for row in rows {
+        assert_eq!(row["needsPassword"], false, "{}", row["rule"]);
+        for line in row["lines"].as_array().unwrap() {
+            assert_eq!(line["privilege"], "user", "{}", row["rule"]);
+        }
+    }
 }

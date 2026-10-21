@@ -178,12 +178,7 @@ function outcomeFor(param: WatchDemoInvestigate | null): WatchProbeOutcome {
 }
 
 const PREVIEW_LINES: Readonly<Record<WatchActionId, { readonly lines: readonly FixPlanLine[]; readonly needsPassword: boolean; readonly reversible: string | null }>> = {
-  "watch.wifi_off": { lines: [{ text: "/usr/sbin/networksetup -setairportpower en0 off", privilege: "admin" }], needsPassword: true, reversible: "Turn Wi-Fi on from the last screen, or from the menu bar." },
-  "watch.wifi_on": { lines: [{ text: "/usr/sbin/networksetup -setairportpower en0 on", privilege: "admin" }], needsPassword: true, reversible: null },
-  "watch.block_incoming": { lines: [{ text: "/usr/libexec/ApplicationFirewall/socketfilterfw --setblockall on", privilege: "admin" }], needsPassword: true, reversible: "Allow incoming again from the last screen." },
-  "watch.allow_incoming": { lines: [{ text: "/usr/libexec/ApplicationFirewall/socketfilterfw --setblockall off", privilege: "admin" }], needsPassword: true, reversible: null },
   "watch.stop_user_agent": { lines: [{ text: "/bin/launchctl bootout gui/501 {path}", privilege: "user" }], needsPassword: false, reversible: "The file is still there; it starts again at the next login unless you switch it off." },
-  "watch.stop_daemon": { lines: [{ text: "/bin/launchctl bootout system {path}", privilege: "admin" }], needsPassword: true, reversible: "The file is still there; it starts again at the next restart unless you switch it off." },
 };
 
 function isWatchActionId(value: string): value is WatchActionId {
@@ -526,8 +521,8 @@ export class DemoWatch implements WatchPort {
   async actionPreview(actionId: WatchActionId, choice: FixChoice): Promise<WatchPlan> {
     recordDemoCall({ kind: "watch_action_preview", arg: actionId });
     if (!isWatchActionId(actionId)) throw "not_in_catalog";
-    const needsPlist = actionId === "watch.stop_user_agent" || actionId === "watch.stop_daemon";
-    if (needsPlist ? choice.kind !== "plist" : choice.kind !== "none") throw "invalid_choice";
+    // The one row stops a start-up entry, so it always takes the entry's path.
+    if (choice.kind !== "plist") throw "invalid_choice";
     const path = choice.kind === "plist" ? choice.path : "";
     const spec = PREVIEW_LINES[actionId];
     this.counter += 1;
@@ -560,9 +555,6 @@ export class DemoWatch implements WatchPort {
       }
     } catch {
       return { ok: false, error: "cancelled", step: 1 };
-    }
-    if (plan.actionId === "watch.wifi_on" || plan.actionId === "watch.allow_incoming") {
-      this.set({ closeWatchUntil: this.closeWatchFrom(1440), everyMinutes: CLOSE_WATCH_EVERY_MINUTES });
     }
     return { ok: true };
   }

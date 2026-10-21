@@ -25,9 +25,9 @@ export const TL_MAC_022: Rule = {
   guided: {
     headline: "A shared folder has no password",
     why: "Anyone on your network can open it without a password.",
-    verb: "Ask for a password",
+    verb: "Show me where",
     done: "Done. The folder needs a password now.",
-    where: null,
+    where: "Click the (i) next to \"File Sharing\", pick the folder and set Everyone to \"No Access\".",
   },
   fix: {
     summary: "Set Everyone to No Access on the folder, or turn File Sharing off.",
@@ -42,15 +42,11 @@ export const TL_MAC_022: Rule = {
     effort: "two_minutes",
     sideEffects: "workflow",
     apply: {
-      kind: "in_app",
-      choice: "share",
-      passphrase: false,
-      needsPassword: true,
-      recheck: ["fileSharing", "listeners"],
-      confirmTitle: "Make this folder ask for a password?",
-      confirmVerb: "Ask for a password",
-      confirmNote: "People will still be able to open it with a password.",
-      reversible: "You can open it to everyone again under General > Sharing > File Sharing.",
+      kind: "deep_link",
+      pane: "sharing",
+      watch: ["fileSharing", "listeners"],
+      watchEvery: 3,
+      reveal: null,
     },
   },
   evaluate(state) {

@@ -383,7 +383,7 @@ describe("DemoWatch recorded calls", () => {
     await port.snooze("sig.listener_new_ports");
     await port.acknowledge("sig.listener_new_ports");
     await port.openSource("act.report");
-    const plan = await port.actionPreview("watch.wifi_off", { kind: "none" });
+    const plan = await port.actionPreview("watch.stop_user_agent", { kind: "plist", path: "/Users/demo/Library/LaunchAgents/com.example.helper.plist" });
     expect(await port.actionApply(plan.planId)).toEqual({ ok: true });
     expect((await port.investigate("sig.persistence_new")).reason).toBe("watch_off");
     await port.closeWatch(60);
@@ -398,8 +398,8 @@ describe("DemoWatch recorded calls", () => {
       { kind: "watch_snooze", arg: "sig.listener_new_ports" },
       { kind: "watch_acknowledge", arg: "sig.listener_new_ports" },
       { kind: "watch_open_source", arg: "act.report" },
-      { kind: "watch_action_preview", arg: "watch.wifi_off" },
-      { kind: "watch_action_apply", arg: "watch.wifi_off" },
+      { kind: "watch_action_preview", arg: "watch.stop_user_agent" },
+      { kind: "watch_action_apply", arg: "watch.stop_user_agent" },
       { kind: "watch_investigate", arg: "sig.persistence_new" },
       { kind: "watch_close_watch", arg: 60 },
     ]);
@@ -559,46 +559,39 @@ describe("DemoWatch recorded calls", () => {
 });
 
 describe("DemoWatch plans", () => {
-  it("previews the six watch actions with the right choice, refuses the wrong one, and never a rule id", async () => {
+  it("previews the one watch action with the entry's path, refuses no path, and never a removed row or a rule id", async () => {
     const port = make({ watch: "act" });
     const plist = "/Users/demo/Library/LaunchAgents/com.example.helper.plist";
-    for (const id of ["watch.wifi_off", "watch.wifi_on", "watch.block_incoming", "watch.allow_incoming"] as const) {
-      const plan = await port.actionPreview(id, { kind: "none" });
-      expect(plan.actionId).toBe(id);
-      expect(plan.needsPassword).toBe(true);
-      expect(plan.lines[0]?.privilege).toBe("admin");
-      expect(Date.parse(plan.expiresAt) - Date.parse(NOW)).toBe(DEMO_WATCH_PLAN_TTL_MS);
-      await expect(port.actionPreview(id, { kind: "plist", path: plist })).rejects.toBe("invalid_choice");
-    }
     const agent = await port.actionPreview("watch.stop_user_agent", { kind: "plist", path: plist });
+    expect(agent.actionId).toBe("watch.stop_user_agent");
     expect(agent.needsPassword).toBe(false);
+    expect(agent.lines.map((line) => line.privilege)).toEqual(["user"]);
     expect(agent.lines[0]?.text).toContain(plist);
-    const daemon = await port.actionPreview("watch.stop_daemon", { kind: "plist", path: "/Library/LaunchDaemons/x.plist" });
-    expect(daemon.needsPassword).toBe(true);
-    await expect(port.actionPreview("watch.stop_daemon", { kind: "none" })).rejects.toBe("invalid_choice");
-    await expect(port.actionPreview("TL-MAC-002" as never, { kind: "none" })).rejects.toBe("not_in_catalog");
+    expect(Date.parse(agent.expiresAt) - Date.parse(NOW)).toBe(DEMO_WATCH_PLAN_TTL_MS);
+    await expect(port.actionPreview("watch.stop_user_agent", { kind: "none" })).rejects.toBe("invalid_choice");
+    for (const id of ["watch.wifi_off", "watch.wifi_on", "watch.block_incoming", "watch.allow_incoming", "watch.stop_daemon", "TL-MAC-002"]) {
+      await expect(port.actionPreview(id as never, { kind: "none" }), id).rejects.toBe("not_in_catalog");
+    }
     expect(JSON.stringify(window.__talosDemoCalls)).not.toMatch(/\.plist/);
   });
 
-  it("apply reports progress, expires after five minutes, cancels on abort, and the recover actions close the watch", async () => {
+  it("apply reports progress, expires after five minutes, cancels on abort, and leaves the closer watch to the recover screen", async () => {
     let now = Date.parse(NOW);
     const port = new DemoWatch(flags({ watch: "act" }), 0, () => new Date(now).toISOString());
-    const plan = await port.actionPreview("watch.wifi_on", { kind: "none" });
+    const plist = { kind: "plist", path: "/Users/demo/Library/LaunchAgents/com.example.helper.plist" } as const;
+    const plan = await port.actionPreview("watch.stop_user_agent", plist);
     const seen: FixProgress[] = [];
     expect(await port.actionApply(plan.planId, { onProgress: (p) => seen.push(p) })).toEqual({ ok: true });
-    expect(seen).toEqual([
-      { planId: plan.planId, phase: "waiting_for_password", step: 1, of: 1 },
-      { planId: plan.planId, phase: "running", step: 1, of: 1 },
-    ]);
-    expect(await port.status()).toMatchObject({ everyMinutes: 15, closeWatchUntil: "2026-10-18T12:00:00.000Z" });
+    expect(seen).toEqual([{ planId: plan.planId, phase: "running", step: 1, of: 1 }]);
+    expect((await port.status()).closeWatchUntil).toBeNull();
     expect(await port.actionApply(plan.planId)).toEqual({ ok: false, error: "plan_expired", step: null });
 
-    const stale = await port.actionPreview("watch.wifi_off", { kind: "none" });
+    const stale = await port.actionPreview("watch.stop_user_agent", plist);
     now += DEMO_WATCH_PLAN_TTL_MS;
     expect(await port.actionApply(stale.planId)).toEqual({ ok: false, error: "plan_expired", step: null });
 
     const slow = new DemoWatch(flags({ watch: "act" }), 50, () => new Date(now).toISOString());
-    const cancelled = await slow.actionPreview("watch.block_incoming", { kind: "none" });
+    const cancelled = await slow.actionPreview("watch.stop_user_agent", plist);
     const controller = new AbortController();
     const pending = slow.actionApply(cancelled.planId, { signal: controller.signal });
     controller.abort();
@@ -607,9 +600,6 @@ describe("DemoWatch plans", () => {
     vi.restoreAllMocks();
   });
 });
-
-
-/* DESIGN-AGENT watch side: the investigation round and the closer watch. */
 
 describe("DemoWatch investigate", () => {
   afterEach(() => {
@@ -781,11 +771,10 @@ describe("DemoWatch closeWatch", () => {
     ]);
   });
 
-  it("the recover action keeps a day already running and extends an hour to the day", async () => {
+  it("the recover screen's day keeps a day already running and extends an hour to the day", async () => {
     const port = make({ watch: "act", closeWatch: 60 });
     expect((await port.status()).closeWatchUntil).toBe("2026-10-17T13:00:00.000Z");
-    const plan = await port.actionPreview("watch.wifi_on", { kind: "none" });
-    expect(await port.actionApply(plan.planId)).toEqual({ ok: true });
+    await port.closeWatch(1440);
     expect((await port.status()).closeWatchUntil).toBe("2026-10-18T12:00:00.000Z");
     await port.closeWatch(60);
     expect((await port.status()).closeWatchUntil).toBe("2026-10-18T12:00:00.000Z");

@@ -58,7 +58,7 @@ function fileName(path: string): string {
 /** The rows of the select: 024's orphan plists by file name, 025's bindable login items, else every evidence path. */
 export function choiceOptions(finding: Finding): readonly ChoiceOption[] {
   const apply = finding.fix.apply;
-  if (apply.kind === "in_app" && apply.choice === "plist") {
+  if (apply.kind === "manual" && apply.reveal === "plist") {
     const paths = finding.evidence.flatMap((e) => (e.key === "orphanPlist" && e.value.kind === "path" ? [e.value.value] : []));
     const unique = [...new Set(paths)];
     const names = unique.map(fileName);
@@ -74,19 +74,12 @@ export function choiceOptions(finding: Finding): readonly ChoiceOption[] {
 export function choiceFor(finding: Finding, value: string | null): FixChoice | null {
   const apply = finding.fix.apply;
   if (apply.kind === "in_app") {
-    // 017 takes nothing from the webview: Rust reads the rules itself.
-    if (apply.choice === "none" || apply.choice === "all_ssh_keys" || apply.choice === "account_policy") return { kind: "none" };
+    if (apply.choice === "none" || apply.choice === "all_ssh_keys") return { kind: "none" };
     if (value === null) return null;
-    switch (apply.choice) {
-      case "login_item":
-        return { kind: "login_item", name: value };
-      case "plist":
-        return { kind: "plist", path: value };
-      case "share":
-        return { kind: "share", path: value };
-      case "ssh_key":
-        return { kind: "ssh_key", path: value };
-    }
+    if (apply.choice === "login_item") return { kind: "login_item", name: value };
+    if (apply.choice === "ssh_key") return { kind: "ssh_key", path: value };
+    // No in-app rule takes a share, a plist or the password rules any more.
+    return null;
   }
   if (apply.reveal === null || value === null) return null;
   return { kind: apply.reveal, path: value };
@@ -96,7 +89,7 @@ export function choiceFor(finding: Finding, value: string | null): FixChoice | n
 function needsPick(finding: Finding): boolean {
   const apply = finding.fix.apply;
   if (apply.kind !== "in_app") return apply.reveal !== null;
-  return apply.choice !== "none" && apply.choice !== "all_ssh_keys" && apply.choice !== "account_policy";
+  return apply.choice !== "none" && apply.choice !== "all_ssh_keys";
 }
 
 /** The fold's one line: the app the manual route starts in, Terminal for lines only, else plain steps. */
@@ -140,9 +133,7 @@ export function FixCard({ finding, fixing, watching, busy = false, inApp = true,
   useEffect(() => {
     if (passedAt !== null) strip.current?.focus();
   }, [passedAt]);
-  // 017's undo passing takes the check back to worth a look, so it never says "Now passes".
-  const donePass =
-    fixing?.kind === "single" && fixing.plan.ruleId === finding.ruleId && fixing.phase === "done" && fixing.result === "pass" && fixing.plan.policy?.direction !== "remove";
+  const donePass = fixing?.kind === "single" && fixing.plan.ruleId === finding.ruleId && fixing.phase === "done" && fixing.result === "pass";
 
   // A pane button opens the pane itself, so the path is not repeated; the steps say what to do inside it.
   const breadcrumb = fix.settingsPath !== null && apply.kind !== "deep_link" && !(byHand && leadPane) && (

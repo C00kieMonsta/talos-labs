@@ -6,6 +6,7 @@ import type { Route, Router } from "../../app/router";
 import type { AppSettings } from "../../settings";
 import type { WatchController } from "../../watch/watch-controller";
 import type { FishyBusy, FishyController, FishyStage, FishyStart } from "./controller";
+import { RECOVER_CLOSE_WATCH_MINUTES } from "./copy";
 
 export interface FishyDeps {
   readonly watch: WatchController;
@@ -70,14 +71,14 @@ export function detailsItemFor(details: WatchDetails | null, item: WatchItem | n
   return details.items.find((row) => group.includes(row.signalId)) ?? null;
 }
 
-/** The stop row for the entry's scope: daemons need the admin row, everything else the user one. */
-export function stopActionFor(row: WatchDetailsItem | null): WatchActionId {
-  return row?.scope === "system_daemon" ? "watch.stop_daemon" : "watch.stop_user_agent";
+/** True when the app can stop the entry as the person: anything but a system daemon, which is shown in Finder instead. */
+export function stopsHere(row: WatchDetailsItem | null): boolean {
+  return row?.scope !== "system_daemon";
 }
 
-/** The two stop rows take the start-up entry's path; the four network rows take no choice. */
+/** The stop row takes the start-up entry's path. */
 export function choiceFor(actionId: WatchActionId, row: WatchDetailsItem | null): FixChoice {
-  if ((actionId === "watch.stop_user_agent" || actionId === "watch.stop_daemon") && row?.plistPath !== undefined) return { kind: "plist", path: row.plistPath };
+  if (actionId === "watch.stop_user_agent" && row?.plistPath !== undefined) return { kind: "plist", path: row.plistPath };
   return { kind: "none" };
 }
 
@@ -254,6 +255,16 @@ export function useFishy(deps: FishyDeps): FishyController {
     watch.checkNow();
   }, []);
 
+  // Rust started the closer watch after its own Wi-Fi row; the pane route starts it here.
+  const reconnect = useCallback(
+    (pane: SettingsPane) => {
+      showPane(pane);
+      void depsRef.current.adapters.watch.closeWatch(RECOVER_CLOSE_WATCH_MINUTES).catch(noop);
+      done();
+    },
+    [done, showPane],
+  );
+
   // A start-up entry reveals through 023 or 024 by scope; an app bundle (a signature word with its path) through 035.
   const reveal = useCallback(() => {
     const row = detailsItemFor(detailsRef.current, itemRef.current);
@@ -275,7 +286,7 @@ export function useFishy(deps: FishyDeps): FishyController {
   const wired = details !== null && !details.wifiAvailable;
 
   return useMemo(
-    () => ({ stage, item, details, wired, ransomNote, setRansomNote, busy, error, resolved, open, next, notNow, thisIsFine, answerGate, runAction, showPane, reveal, openSource, done }),
-    [stage, item, details, wired, ransomNote, busy, error, resolved, open, next, notNow, thisIsFine, answerGate, runAction, showPane, reveal, openSource, done],
+    () => ({ stage, item, details, wired, ransomNote, setRansomNote, busy, error, resolved, open, next, notNow, thisIsFine, answerGate, runAction, showPane, reconnect, reveal, openSource, done }),
+    [stage, item, details, wired, ransomNote, busy, error, resolved, open, next, notNow, thisIsFine, answerGate, runAction, showPane, reconnect, reveal, openSource, done],
   );
 }

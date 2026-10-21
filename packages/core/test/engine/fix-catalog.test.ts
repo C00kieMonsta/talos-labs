@@ -46,12 +46,33 @@ describe("FixApply catalog invariants", () => {
     }
   });
 
-  it("019 to 022 and 033 recheck listeners as well as their own section", () => {
+  it("019 to 022 and 033 open their pane and watch listeners as well as their own section", () => {
     for (const id of Object.keys(COMMAND_SIDE_EFFECTS)) {
       const rule = MACOS_CATALOG.rules.find((r) => r.id === id);
-      expect(rule?.fix.apply.kind, id).toBe("in_app");
-      if (rule?.fix.apply.kind === "in_app") {
-        expect(rule.fix.apply.recheck, id).toContain("listeners");
+      expect(rule?.fix.apply.kind, id).toBe("deep_link");
+      if (rule?.fix.apply.kind === "deep_link") {
+        expect(rule.fix.apply.watch, id).toContain("listeners");
+      }
+    }
+  });
+
+  it("in the app: 013, 025, 029, 030 and 032, none behind the administrator password", () => {
+    const inApp = MACOS_CATALOG.rules.filter((r) => r.fix.apply.kind === "in_app").map((r) => r.id);
+    expect(inApp).toEqual(["TL-MAC-013", "TL-MAC-025", "TL-MAC-029", "TL-MAC-030", "TL-MAC-032"]);
+    for (const entry of fixCatalogEntries(MACOS_CATALOG)) {
+      expect(entry.needsPassword, entry.ruleId).toBe(false);
+    }
+  });
+
+  it("a watch is a subset of requires plus the sections the old in-app fix changed", () => {
+    for (const rule of MACOS_CATALOG.rules) {
+      const apply = rule.fix.apply;
+      if (apply.kind === "in_app") {
+        continue;
+      }
+      const allowed = new Set<SectionKey>([...rule.requires, ...(COMMAND_SIDE_EFFECTS[rule.id] ?? [])]);
+      for (const section of apply.watch) {
+        expect(allowed.has(section), `${rule.id} watches ${section}`).toBe(true);
       }
     }
   });
@@ -95,17 +116,11 @@ describe("FixApply catalog invariants", () => {
 });
 
 describe("batchable", () => {
-  it("is true for the 16 in_app rules with no choice or secret and false for 022 and 029", () => {
+  it("is true for 013, 030 and 032, the in_app rules with no choice or secret, and false for 025 and 029", () => {
     const batchable = fixCatalogEntries(MACOS_CATALOG)
       .filter((entry) => entry.batchable)
       .map((entry) => entry.ruleId);
-    expect(batchable).toHaveLength(16);
-    expect(batchable).toContain("TL-MAC-032");
-    expect(batchable).toContain("TL-MAC-034");
-    expect(batchable).not.toContain("TL-MAC-022");
-    expect(batchable).not.toContain("TL-MAC-029");
-    expect(batchable).toContain("TL-MAC-030");
-    expect(batchable).toContain("TL-MAC-033");
+    expect(batchable).toEqual(["TL-MAC-013", "TL-MAC-030", "TL-MAC-032"]);
     for (const entry of fixCatalogEntries(MACOS_CATALOG)) {
       if (entry.kind !== "in_app") {
         expect(entry.batchable, entry.ruleId).toBe(false);

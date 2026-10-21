@@ -466,39 +466,42 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await page.locator(".ai-card[data-ai-state='failed']").waitFor({ timeout: STEP_TIMEOUT });
   });
 
-  // Fix sheet. Rule 002 is an admin fix; 013 (forced to fail) needs no password; 029 takes a passphrase.
-  await visit({ name: "fix-confirm-admin" }, async () => {
+  // Fix sheet. V1 runs no administrator command: the firewall is a pane route, 013 (forced to fail) is the in-app sheet, 029 takes a passphrase.
+  await visit({ name: "finding-firewall-pane" }, async () => {
     await goto(LICENSED);
     await openOverview(page);
     await openFindings(page);
     await heading(page, "All checks");
-    await openFixSheet(page, /The firewall is off/, /^Turn on/);
-    // The sheet's own sentence; the card's caption says "may ask" too.
-    await page.getByText("The dialog is macOS's own", { exact: false }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertAboveFold(page.getByRole("dialog").locator(".sheet-actions .button-primary"), "the sheet's primary button");
-    const calls = await demoCalls(page);
-    if (!calls.some((c) => c.kind === "fixPreview" && c.arg === "TL-MAC-002")) throw new Error(`no fixPreview recorded: ${JSON.stringify(calls)}`);
+    await openCard(page, /The firewall is off/);
+    await heading(page, "How to fix it", 2);
+    await assertActions(page, ["Open System Settings"]);
+    await page.locator(".fix-action-row").getByRole("button", { name: "Open System Settings" }).click();
+    await page.getByText(/Watching for the change/).waitFor({ timeout: STEP_TIMEOUT });
+    await assertRecorded(page, "openSettingsPane", "firewall");
+    if ((await callsOf(page, "fixPreview")).length !== 0) throw new Error("the firewall's page previewed a fix");
   });
+  const SCREEN_LOCK = /Your screen stays on too long/;
   await visit({ name: "fix-confirm-user" }, async () => {
     await goto(`${LICENSED}&fail=013`);
     await openOverview(page);
     await openFindings(page);
     await heading(page, "All checks");
-    await openFixSheet(page, /Your screen stays on too long/, /./);
+    await openFixSheet(page, SCREEN_LOCK, /./);
     await page.getByRole("dialog").getByText("No password is needed.").waitFor({ timeout: STEP_TIMEOUT });
     await page.getByRole("dialog").getByText(/^Currently /).waitFor({ timeout: STEP_TIMEOUT });
+    await assertAboveFold(page.getByRole("dialog").locator(".sheet-actions .button-primary"), "the sheet's primary button");
+    if ((await page.getByRole("dialog").getByText("The dialog is macOS's own", { exact: false }).count()) !== 0) throw new Error("a user-level sheet names macOS's password dialog");
+    await assertRecorded(page, "fixPreview", "TL-MAC-013");
   });
-  await visit({ name: "fix-waiting-password", volatile: true }, async () => {
-    await goto(`${LICENSED}&fix_delay=4000`);
+  await visit({ name: "fix-running", volatile: true }, async () => {
+    await goto(`${LICENSED}&fail=013&fix_delay=4000`);
     await openOverview(page);
     await openFindings(page);
     await heading(page, "All checks");
-    await openFixSheet(page, /The firewall is off/, /^Turn on/);
-    await page.getByRole("dialog").getByRole("button", { name: /^Turn on/ }).click();
-    await page.getByText("Waiting for macOS to check your password").waitFor({ timeout: STEP_TIMEOUT });
-  });
-  await visit({ name: "fix-running", volatile: true }, async () => {
+    await openFixSheet(page, SCREEN_LOCK, /./);
+    await page.getByRole("dialog").locator(".sheet-actions .button-primary").click();
     await page.getByText(/^Running \(1 of/).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.getByText("Waiting for macOS to check your password").count()) !== 0) throw new Error("a user-level fix waits for the password");
   });
   await visit({ name: "fix-done" }, async () => {
     await page.getByText(/^Done\./).waitFor({ timeout: STEP_TIMEOUT });
@@ -506,25 +509,26 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     if (!calls.some((c) => c.kind === "fixApply")) throw new Error(`no fixApply recorded: ${JSON.stringify(calls)}`);
     await assertNoUrlRecorded(page);
   });
-  const ERRORS = ["cancelled", "wrong_password", "command_failed", "timeout", "precondition_changed", "plan_expired", "invalid_choice", "invalid_input", "not_in_catalog", "busy"] as const;
+  // wrong_password has no shot: no in-app fix raises the password dialog.
+  const ERRORS = ["cancelled", "command_failed", "timeout", "precondition_changed", "plan_expired", "invalid_choice", "invalid_input", "not_in_catalog", "busy"] as const;
   for (const error of ERRORS) {
     await visit({ name: `fix-${error.replace(/_/g, "-")}` }, async () => {
-      await goto(`${LICENSED}&fix=${error}&fix_delay=0`);
+      await goto(`${LICENSED}&fail=013&fix=${error}&fix_delay=0`);
       await openOverview(page);
       await openFindings(page);
       await heading(page, "All checks");
-      await openFixSheet(page, /The firewall is off/, /^Turn on/);
-      await page.getByRole("dialog").getByRole("button", { name: /^Turn on/ }).click();
+      await openFixSheet(page, SCREEN_LOCK, /./);
+      await page.getByRole("dialog").locator(".sheet-actions .button-primary").click();
       await page.getByRole("dialog").getByRole("alert").waitFor({ timeout: STEP_TIMEOUT });
     });
   }
   await visit({ name: "fix-still-failing" }, async () => {
-    await goto(`${LICENSED}&fix=still_failing&fix_delay=0`);
+    await goto(`${LICENSED}&fail=013&fix=still_failing&fix_delay=0`);
     await openOverview(page);
     await openFindings(page);
     await heading(page, "All checks");
-    await openFixSheet(page, /The firewall is off/, /^Turn on/);
-    await page.getByRole("dialog").getByRole("button", { name: /^Turn on/ }).click();
+    await openFixSheet(page, SCREEN_LOCK, /./);
+    await page.getByRole("dialog").locator(".sheet-actions .button-primary").click();
     await page.getByText(/the check still fails/).waitFor({ timeout: STEP_TIMEOUT });
   });
   await visit({ name: "fix-passphrase" }, async () => {
@@ -555,7 +559,7 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await page.locator(".status-strip-passed").waitFor({ timeout: STEP_TIMEOUT });
   });
 
-  // Iteration 5, watch side: the two new in-app rows (032 fails on the dev machine; 034 is forced), the code blocks, and the Full Disk Access lines of a test build.
+  // Iteration 5, watch side: 032 in the app (it fails on the dev machine), 034 a Sharing pane route (forced), the code blocks, and the Full Disk Access lines of a test build.
   await visit({ name: "finding-032-fix" }, async () => {
     await goto(LICENSED);
     await openOverview(page);
@@ -572,8 +576,9 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     await heading(page, "All checks");
     await openCard(page, /Your Mac is passing its internet on to others/);
     await heading(page, "How to fix it", 2);
-    // The admin row's primary carries the password ellipsis.
-    await page.locator(".fix-action-row").getByRole("button", { name: /^Turn it off…$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertActions(page, ["Open System Settings"]);
+    await page.locator(".fix-action-row").getByRole("button", { name: "Open System Settings" }).click();
+    await assertRecorded(page, "openSettingsPane", "sharing");
   });
   await visit({ name: "finding-ssh-keys" }, async () => {
     await goto(LICENSED);
@@ -601,15 +606,15 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     if ((await card.locator(".code-block-caption").count()) > 0) throw new Error("csrutil enable is a user line with no caption");
   });
   await visit({ name: "fix-sheet-what-will-run" }, async () => {
-    await goto(`${LICENSED}&dev=1`);
+    await goto(`${LICENSED}&fail=013&dev=1`);
     await openOverview(page);
     await openFindings(page);
     await heading(page, "All checks");
-    await openFixSheet(page, /The firewall is off/, /^Turn on/);
+    await openFixSheet(page, SCREEN_LOCK, /./);
     const plan = page.getByRole("dialog").locator("details.fix-plan");
     if ((await plan.getAttribute("open")) === null) throw new Error("Developer mode opens the What will run disclosure");
     await assertCodeBlocks(plan, 1, false);
-    await plan.locator(".code-block-caption").filter({ hasText: "Needs your password" }).first().waitFor({ timeout: STEP_TIMEOUT });
+    if ((await plan.locator(".code-block-caption").filter({ hasText: "Needs your password" }).count()) !== 0) throw new Error("an in-app line needs the password");
   });
   await visit({ name: "settings-permissions-dev" }, async () => {
     await goto("reset=1&fixture=dev-machine&onboarded=1&delay=0&bundled=0");
@@ -1504,6 +1509,13 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await assertRecorded(page, "watch_action_apply", actionId);
     await assertNoUrlRecorded(page);
   };
+  /** A pane route: the primary opens the pane and carries on; nothing is previewed or applied. */
+  const showPrimary = async (pane: string, nextTitle: string | RegExp) => {
+    await primary(page, "Show me where");
+    await guidedTitle(page, nextTitle);
+    await assertRecorded(page, "openSettingsPane", pane);
+    await assertNoUrlRecorded(page);
+  };
   /** The demo's login item, which follows the switch and the licence as Rust's watch::sync_login_item does; null with no demo watch. */
   const loginItem = () => page.evaluate(async () => (await (window as unknown as { __talosDemoWatch?: { autostartIsEnabled(): Promise<boolean> } }).__talosDemoWatch?.autostartIsEnabled()) ?? null);
 
@@ -1682,7 +1694,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await guidedTitle(page, FISHY_HEADLINES.app);
     await primary(page, "See what to do");
     await guidedTitle(page, "First, cut it off from the internet");
-    await runPrimary("Turn Wi-Fi off", "watch.wifi_off", "What experts do next");
+    await showPrimary("network", "What experts do next");
     if ((await page.locator(".guided h1").filter({ hasText: /Stop the program|Keep it from starting again/ }).count()) !== 0) throw new Error("an app item visits neither the stop nor the eradicate screen");
     if ((await expertRows().count()) !== 7) throw new Error(`expected 7 expert rows for an app item, found ${await expertRows().count()}`);
     await assertFishyScreen(page, { primary: "Done", link: null, sources: 0, fold: false });
@@ -1708,16 +1720,18 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await openFishy("watch=act&fishy=persistence");
     await primary(page, "See what to do");
     await guidedTitle(page, "First, cut it off from the internet");
-    await page.locator(".guided-body").getByText("I'll turn Wi-Fi off. Nothing else changes, and you can turn it back on from here. This may not stop everything, but experts say do it first and do not wait.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".guided-body").getByText('In Network, click "Wi-Fi" and switch it off. This may not stop everything, but experts say do it first and do not wait.', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".guided-source").filter({ hasText: "CISA's ransomware checklist, step 1. NIST SP 800-61 (2012 edition), section 3.3.1." }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".guided-body").getByText("Do not switch the Mac off. Experts keep it running so the trace is not lost.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".guided-source").filter({ hasText: "CISA's ransomware checklist, step 2." }).waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".guided-meta-line").filter({ hasText: ADMIN_PASSWORD_LINE }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertFishyScreen(page, { primary: "Turn Wi-Fi off", link: "Not now", sources: 2 });
+    // V1 runs no administrator command: the person turns Wi-Fi off in the Network pane.
+    if ((await page.locator(".guided-meta-line").filter({ hasText: ADMIN_PASSWORD_LINE }).count()) !== 0) throw new Error("the disconnect screen promises the password dialog");
+    await assertFishyScreen(page, { primary: "Show me where", link: "Not now", sources: 2 });
     await assertNotRecorded(page, "watch_action_preview");
   });
   await visit({ name: "guided-fishy-stop" }, async () => {
-    await runPrimary("Turn Wi-Fi off", "watch.wifi_off", "Stop the program");
+    await showPrimary("network", "Stop the program");
+    await assertNotRecorded(page, "watch_action_preview");
     await page.locator(".guided-body").getByText("I'll stop it from running. I won't delete anything, so an expert can still look at it.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".guided-source").filter({ hasText: "CISA's ransomware checklist, step 11. NIST SP 800-61 (2012 edition), section 3.3.2." }).waitFor({ timeout: STEP_TIMEOUT });
     // A user-level row: no password line.
@@ -1772,27 +1786,33 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
   await visit({ name: "guided-fishy-recover" }, async () => {
     await primary(page, "Done");
     await guidedTitle(page, "When you're done, turn Wi-Fi back on");
-    await page.locator(".guided-body").getByText("I'll keep watching more closely for a day.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".guided-body").getByText('In Network, click "Wi-Fi" and switch it back on. I\'ll keep watching more closely for a day.', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".guided-source").filter({ hasText: "NIST SP 800-61 (2025), RC.RP-04. SANS says the same." }).waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".guided-meta-line").filter({ hasText: ADMIN_PASSWORD_LINE }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertFishyScreen(page, { primary: "Turn Wi-Fi on", link: "Not now", sources: 1 });
+    if ((await page.locator(".guided-meta-line").filter({ hasText: ADMIN_PASSWORD_LINE }).count()) !== 0) throw new Error("the recover screen promises the password dialog");
+    await assertFishyScreen(page, { primary: "Show me where", link: "Not now", sources: 1 });
   });
   // The variants: a wired Mac, a listener with no start-up entry, the ransom row, a model sentence, "Not now".
   await visit({ name: "guided-fishy-disconnect-wired" }, async () => {
+    // The recover screen above: its pane route opens Network and sets the closer watch for a day.
+    await primary(page, "Show me where");
+    await assertRecorded(page, "openSettingsPane", "network");
+    await assertRecorded(page, "watch_close_watch", 1440);
+    await assertNotRecorded(page, "watch_action_apply");
     await openFishy("watch=act&fishy=persistence&fishyWired=1");
     await primary(page, "See what to do");
     await guidedTitle(page, "First, cut it off from the internet");
-    await page.locator(".guided-body").getByText("Unplug the network cable. Then I'll block all incoming connections. Some things you use may stop working until you allow them again.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertFishyScreen(page, { primary: "Block incoming connections", link: "Not now", sources: 2 });
+    await page.locator(".guided-body").getByText('Unplug the network cable. Then in Firewall, turn the firewall on, click "Options" and switch on "Block all incoming connections". Some things you use may stop working until you allow them again.', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertFishyScreen(page, { primary: "Show me where", link: "Not now", sources: 2 });
   });
   await visit({ name: "guided-fishy-recover-wired" }, async () => {
-    await runPrimary("Block incoming connections", "watch.block_incoming", "Stop the program");
+    await showPrimary("firewall", "Stop the program");
     await runPrimary("Stop it", "watch.stop_user_agent", "Keep it from starting again");
     await primary(page, "Show me where");
     await guidedTitle(page, "What experts do next");
     await primary(page, "Done");
-    await guidedTitle(page, "When you're done, turn Wi-Fi back on");
-    await assertFishyScreen(page, { primary: "Allow incoming again", link: "Not now", sources: 1 });
+    await guidedTitle(page, "When you're done, allow incoming connections again");
+    await page.locator(".guided-body").getByText('Plug the cable back in. In Firewall, click "Options" and switch off "Block all incoming connections". I\'ll keep watching more closely for a day.', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertFishyScreen(page, { primary: "Show me where", link: "Not now", sources: 1 });
   });
   await visit({ name: "guided-fishy-stop-no-entry" }, async () => {
     await openFishy("watch=act&fishy=listener");
@@ -1804,9 +1824,10 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     if ((await page.locator(".fishy-details[open] .fishy-reveal").count()) !== 0) throw new Error("no start-up entry, so nothing to reveal");
     await primary(page, "See what to do");
     await guidedTitle(page, "First, cut it off from the internet");
-    await runPrimary("Turn Wi-Fi off", "watch.wifi_off", "Stop the program");
+    await showPrimary("network", "Stop the program");
     await page.locator(".guided-body").getByText("Quit the program named in Details. I can't stop it for you, because it has no start-up entry I can switch off.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertFishyScreen(page, { primary: "Block incoming connections", link: "Not now", sources: 1 });
+    await page.locator(".guided-body").getByText('Then in Firewall, turn the firewall on, click "Options" and switch on "Block all incoming connections".', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertFishyScreen(page, { primary: "Show me where", link: "Not now", sources: 1 });
   });
   await visit({ name: "guided-fishy-experts-ransom" }, async () => {
     // A flip with no start-up entry goes straight from disconnect to the experts; the ransom box adds the do-not-pay row.
@@ -1816,7 +1837,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     if (!(await page.locator(".fishy-details[open] .fishy-ransom input[type='checkbox']").isChecked())) throw new Error("ransomNote=1 ticks the box");
     await primary(page, "See what to do");
     await guidedTitle(page, "First, cut it off from the internet");
-    await runPrimary("Turn Wi-Fi off", "watch.wifi_off", "What experts do next");
+    await showPrimary("network", "What experts do next");
     const rows = expertRows();
     if ((await rows.count()) !== 8) throw new Error(`expected 8 expert rows with the ransom row, found ${await rows.count()}`);
     await rows.filter({ hasText: "If a message asks for money, do not pay." }).waitFor({ timeout: STEP_TIMEOUT });
@@ -1826,7 +1847,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     // With ChatGPT connected the chosen Advise row carries the model's sentence, then the model's name alone; the sentence is never above a fix button.
     await openFishy("watch=act&fishy=dns&watchAi=chatgpt");
     await primary(page, "See what to do");
-    await runPrimary("Turn Wi-Fi off", "watch.wifi_off", "What experts do next");
+    await showPrimary("network", "What experts do next");
     await expertRows().first().click();
     const details = page.locator(".guided-fishy-experts .fishy-details[open]");
     await details.locator(".fishy-model").waitFor({ timeout: STEP_TIMEOUT });

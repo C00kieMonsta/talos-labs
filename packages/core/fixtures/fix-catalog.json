@@ -14,29 +14,29 @@
   },
   {
     "ruleId": "TL-MAC-002",
-    "kind": "in_app",
-    "choice": "none",
+    "kind": "deep_link",
+    "choice": null,
     "passphrase": false,
-    "needsPassword": true,
-    "recheck": [
+    "needsPassword": false,
+    "recheck": [],
+    "pane": "firewall",
+    "watch": [
       "firewall"
     ],
-    "pane": null,
-    "watch": [],
-    "batchable": true
+    "batchable": false
   },
   {
     "ruleId": "TL-MAC-003",
-    "kind": "in_app",
-    "choice": "none",
+    "kind": "deep_link",
+    "choice": null,
     "passphrase": false,
-    "needsPassword": true,
-    "recheck": [
+    "needsPassword": false,
+    "recheck": [],
+    "pane": "firewall",
+    "watch": [
       "firewall"
     ],
-    "pane": null,
-    "watch": [],
-    "batchable": true
+    "batchable": false
   },
   {
     "ruleId": "TL-MAC-004",
@@ -77,42 +77,42 @@
   },
   {
     "ruleId": "TL-MAC-007",
-    "kind": "in_app",
-    "choice": "none",
+    "kind": "deep_link",
+    "choice": null,
     "passphrase": false,
-    "needsPassword": true,
-    "recheck": [
+    "needsPassword": false,
+    "recheck": [],
+    "pane": "software_update",
+    "watch": [
       "updates"
     ],
-    "pane": null,
-    "watch": [],
-    "batchable": true
+    "batchable": false
   },
   {
     "ruleId": "TL-MAC-008",
-    "kind": "in_app",
-    "choice": "none",
+    "kind": "deep_link",
+    "choice": null,
     "passphrase": false,
-    "needsPassword": true,
-    "recheck": [
+    "needsPassword": false,
+    "recheck": [],
+    "pane": "software_update",
+    "watch": [
       "updates"
     ],
-    "pane": null,
-    "watch": [],
-    "batchable": true
+    "batchable": false
   },
   {
     "ruleId": "TL-MAC-009",
-    "kind": "in_app",
-    "choice": "none",
+    "kind": "deep_link",
+    "choice": null,
     "passphrase": false,
-    "needsPassword": true,
-    "recheck": [
+    "needsPassword": false,
+    "recheck": [],
+    "pane": "software_update",
+    "watch": [
       "updates"
     ],
-    "pane": null,
-    "watch": [],
-    "batchable": true
+    "batchable": false
   },
   {
     "ruleId": "TL-MAC-010",
@@ -129,16 +129,16 @@
   },
   {
     "ruleId": "TL-MAC-011",
-    "kind": "in_app",
-    "choice": "none",
+    "kind": "manual",
+    "choice": null,
     "passphrase": false,
-    "needsPassword": true,
-    "recheck": [
+    "needsPassword": false,
+    "recheck": [],
+    "pane": null,
+    "watch": [
       "updates"
     ],
-    "pane": null,
-    "watch": [],
-    "batchable": true
+    "batchable": false
   },
   {
     "ruleId": "TL-MAC-012",
@@ -181,41 +181,41 @@
   },
   {
     "ruleId": "TL-MAC-015",
-    "kind": "in_app",
-    "choice": "none",
+    "kind": "deep_link",
+    "choice": null,
     "passphrase": false,
-    "needsPassword": true,
-    "recheck": [
+    "needsPassword": false,
+    "recheck": [],
+    "pane": "users_groups",
+    "watch": [
       "accounts"
     ],
-    "pane": null,
-    "watch": [],
-    "batchable": true
+    "batchable": false
   },
   {
     "ruleId": "TL-MAC-016",
-    "kind": "in_app",
-    "choice": "none",
+    "kind": "deep_link",
+    "choice": null,
     "passphrase": false,
-    "needsPassword": true,
-    "recheck": [
+    "needsPassword": false,
+    "recheck": [],
+    "pane": "users_groups",
+    "watch": [
       "accounts"
     ],
-    "pane": null,
-    "watch": [],
-    "batchable": true
+    "batchable": false
   },
   {
     "ruleId": "TL-MAC-017",
-    "kind": "in_app",
-    "choice": "account_policy",
+    "kind": "manual",
+    "choice": null,
     "passphrase": false,
-    "needsPassword": true,
-    "recheck": [
+    "needsPassword": false,
+    "recheck": [],
+    "pane": null,
+    "watch": [
       "passwordPolicy"
     ],
-    "pane": null,
-    "watch": [],
     "batchable": false
   },
   {
@@ -233,58 +233,58 @@
   },
   {
     "ruleId": "TL-MAC-019",
-    "kind": "in_app",
-    "choice": "none",
+    "kind": "deep_link",
+    "choice": null,
     "passphrase": false,
-    "needsPassword": true,
-    "recheck": [
+    "needsPassword": false,
+    "recheck": [],
+    "pane": "sharing",
+    "watch": [
       "remoteAccess",
       "listeners"
     ],
-    "pane": null,
-    "watch": [],
-    "batchable": true
+    "batchable": false
   },
   {
     "ruleId": "TL-MAC-020",
-    "kind": "in_app",
-    "choice": "none",
+    "kind": "deep_link",
+    "choice": null,
     "passphrase": false,
-    "needsPassword": true,
-    "recheck": [
+    "needsPassword": false,
+    "recheck": [],
+    "pane": "sharing",
+    "watch": [
       "remoteAccess",
       "listeners"
     ],
-    "pane": null,
-    "watch": [],
-    "batchable": true
+    "batchable": false
   },
   {
     "ruleId": "TL-MAC-021",
-    "kind": "in_app",
-    "choice": "none",
+    "kind": "deep_link",
+    "choice": null,
     "passphrase": false,
-    "needsPassword": true,
-    "recheck": [
+    "needsPassword": false,
+    "recheck": [],
+    "pane": "sharing",
+    "watch": [
       "remoteAccess",
       "listeners"
     ],
-    "pane": null,
-    "watch": [],
-    "batchable": true
+    "batchable": false
   },
   {
     "ruleId": "TL-MAC-022",
-    "kind": "in_app",
-    "choice": "share",
+    "kind": "deep_link",
+    "choice": null,
     "passphrase": false,
-    "needsPassword": true,
-    "recheck": [
+    "needsPassword": false,
+    "recheck": [],
+    "pane": "sharing",
+    "watch": [
       "fileSharing",
       "listeners"
     ],
-    "pane": null,
-    "watch": [],
     "batchable": false
   },
   {
@@ -302,15 +302,15 @@
   },
   {
     "ruleId": "TL-MAC-024",
-    "kind": "in_app",
-    "choice": "plist",
+    "kind": "manual",
+    "choice": null,
     "passphrase": false,
-    "needsPassword": true,
-    "recheck": [
+    "needsPassword": false,
+    "recheck": [],
+    "pane": null,
+    "watch": [
       "persistence"
     ],
-    "pane": null,
-    "watch": [],
     "batchable": false
   },
   {
@@ -419,30 +419,30 @@
   },
   {
     "ruleId": "TL-MAC-033",
-    "kind": "in_app",
-    "choice": "none",
+    "kind": "deep_link",
+    "choice": null,
     "passphrase": false,
-    "needsPassword": true,
-    "recheck": [
+    "needsPassword": false,
+    "recheck": [],
+    "pane": "sharing",
+    "watch": [
       "remoteAccess",
       "listeners"
     ],
-    "pane": null,
-    "watch": [],
-    "batchable": true
+    "batchable": false
   },
   {
     "ruleId": "TL-MAC-034",
-    "kind": "in_app",
-    "choice": "none",
+    "kind": "deep_link",
+    "choice": null,
     "passphrase": false,
-    "needsPassword": true,
-    "recheck": [
+    "needsPassword": false,
+    "recheck": [],
+    "pane": "sharing",
+    "watch": [
       "remoteAccess"
     ],
-    "pane": null,
-    "watch": [],
-    "batchable": true
+    "batchable": false
   },
   {
     "ruleId": "TL-MAC-035",

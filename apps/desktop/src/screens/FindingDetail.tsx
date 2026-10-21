@@ -11,7 +11,6 @@ import { LicenceField } from "../components/LicenceField";
 import { Lock } from "../components/Lock";
 import { ModelText } from "../components/ModelText";
 import { PermissionCard } from "../components/PermissionCard";
-import { PolicyUndoCard, setByApp } from "../components/PolicyUndo";
 import { SeverityBadge } from "../components/SeverityBadge";
 import { Icon } from "../components/Icon";
 import { useApp } from "../app/context";
@@ -225,10 +224,6 @@ export function FindingDetail({ ruleId }: { ruleId: RuleId }) {
       )}
 
       {fullOffer && <Lock title={LOCKED_FIX_TITLE} body={LOCKED_FIX_BODY} action={<LicenceField onBuy={() => void adapters.fixes.openBuyPage()} />} />}
-
-      {view.ruleId === "TL-MAC-017" && setByApp(view.evidence) && (
-        <PolicyUndoCard busy={busy || !live} onUndo={() => void scan.previewFix(view.ruleId, { kind: "revert" })} />
-      )}
 
       {offered && <AcceptOffer onAccept={() => acceptRule(view.ruleId)} focusRef={offer} />}
 

@@ -185,19 +185,20 @@ describe("startWatch with a watch argument", () => {
   });
 
   it("polls the given sections for an in_app rule, which the bare call refuses", async () => {
-    const { hook, adapters } = await readyHook({ after: FIXED });
+    const airdropOff: SystemState = { ...DEV_MACHINE, sections: { ...DEV_MACHINE.sections, remoteAccess: HARDENED.sections.remoteAccess } };
+    const { hook, adapters } = await readyHook({ after: airdropOff });
     vi.spyOn(document, "hasFocus").mockReturnValue(false);
-    act(() => hook.result.current.startWatch("TL-MAC-002"));
+    act(() => hook.result.current.startWatch("TL-MAC-032"));
     expect(hook.result.current.scan.kind === "ready" && hook.result.current.scan.watching).toBeNull();
-    act(() => hook.result.current.startWatch("TL-MAC-002", { sections: ["firewall"], everyMs: 3000 }));
-    expect(hook.result.current.scan.kind === "ready" && hook.result.current.scan.watching).toMatchObject({ ruleId: "TL-MAC-002", sections: ["firewall"], everyMs: 3000 });
+    act(() => hook.result.current.startWatch("TL-MAC-032", { sections: ["remoteAccess"], everyMs: 3000 }));
+    expect(hook.result.current.scan.kind === "ready" && hook.result.current.scan.watching).toMatchObject({ ruleId: "TL-MAC-032", sections: ["remoteAccess"], everyMs: 3000 });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
-    expect(vi.mocked(adapters.systemState.collectSection)).toHaveBeenCalledWith("firewall");
+    expect(vi.mocked(adapters.systemState.collectSection)).toHaveBeenCalledWith("remoteAccess");
     const s = hook.result.current.scan;
     expect(s.kind === "ready" && s.watching?.passedAt).toBe(NOW);
-    expect(s.kind === "ready" && s.report.findings.some((f) => f.ruleId === "TL-MAC-002")).toBe(false);
+    expect(s.kind === "ready" && s.report.findings.some((f) => f.ruleId === "TL-MAC-032")).toBe(false);
   });
 
   it("falls back to the default interval for a zero everyMs and refuses an empty section list", async () => {

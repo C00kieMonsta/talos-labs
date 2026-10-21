@@ -17,27 +17,17 @@ pub const PLAN_TTL: Duration = Duration::from_secs(5 * 60);
 /// Everything Rust bound from its own listings. Lives in memory only; never returned to the webview.
 #[derive(Debug, Clone, Default)]
 pub struct Bound {
-    pub share_name: Option<String>,
     pub key_paths: Vec<PathBuf>,
     pub ssh_dir: Option<PathBuf>,
     pub key_format_flags: &'static [&'static str],
     /// 030: the modes before the change, kept so the plan documents its own reversal.
     pub previous_modes: Vec<(PathBuf, String)>,
-    /// watch.stop_*: the plist bound from the fresh listing.
+    /// watch.stop_user_agent: the plist bound from the fresh listing.
     pub plist_path: Option<PathBuf>,
-    /// watch.wifi_*: the device bound from the hardware-ports listing.
-    pub wifi_device: Option<String>,
     /// watch.stop_user_agent and 032: `gui/<uid>`.
     pub gui_domain: Option<String>,
-    /// 024: the quarantine folder this plan moves the plist into, made at apply.
-    pub quarantine_dir: Option<PathBuf>,
-    /// 024 put back: the quarantined file and the folder it goes back to.
-    pub quarantined_plist: Option<PathBuf>,
-    pub launch_folder: Option<PathBuf>,
     /// 025: the login item name bound from the fresh System Events listing.
     pub login_item: Option<String>,
-    /// 017: the policy document and its digests, built from Rust's own read of the rules.
-    pub account_policy: Option<super::account_policy::PolicyInput>,
 }
 
 fn path_text(path: Option<&PathBuf>) -> String {
@@ -60,7 +50,6 @@ impl Bound {
         for arg in step.args {
             match arg {
                 Arg::Lit(text) => out.push((*text).to_owned()),
-                Arg::ShareName => out.push(self.share_name.clone().unwrap_or_default()),
                 Arg::KeyPath => out.push(
                     first_key
                         .map(|p| p.to_string_lossy().into_owned())
@@ -75,37 +64,21 @@ impl Bound {
                 Arg::KeyFormatFlags => {
                     out.extend(self.key_format_flags.iter().map(|t| (*t).to_owned()))
                 }
-                Arg::WifiDevice => out.push(self.wifi_device.clone().unwrap_or_default()),
                 Arg::GuiDomain => out.push(self.gui_domain.clone().unwrap_or_default()),
                 Arg::GuiService(label) => out.push(format!(
                     "{}/{label}",
                     self.gui_domain.clone().unwrap_or_else(gui_domain)
                 )),
                 Arg::PlistPath => out.push(path_text(self.plist_path.as_ref())),
-                Arg::QuarantineDir => out.push(path_text(self.quarantine_dir.as_ref())),
-                Arg::QuarantinedPlist => out.push(path_text(self.quarantined_plist.as_ref())),
-                Arg::LaunchFolder => out.push(path_text(self.launch_folder.as_ref())),
             }
         }
         out
     }
 
-    /// The script a user-level step writes to stdin; `None` when the step reads no script.
+    /// The script a step writes to stdin; `None` when the step reads no script.
     pub fn stdin(&self, step: &Step) -> Option<String> {
         match step.stdin? {
             Stdin::DeleteLoginItem => super::login_item::delete_script(self.login_item.as_ref()?),
-            Stdin::AccountPolicy => None,
-        }
-    }
-
-    /// The bytes an admin step writes on the launch's socket; only the 017 step has any.
-    pub fn stdin_bytes(&self, step: &Step) -> Option<std::sync::Arc<[u8]>> {
-        match step.stdin? {
-            Stdin::AccountPolicy => self
-                .account_policy
-                .as_ref()
-                .map(|p| std::sync::Arc::clone(&p.payload)),
-            Stdin::DeleteLoginItem => None,
         }
     }
 
@@ -140,14 +113,13 @@ pub struct FixPlan {
     pub plan_id: String,
     pub rule_id: String,
     pub lines: Vec<PlanLine>,
+    /// Always false: no row asks for a password. The TypeScript side drops it in a later step.
     pub needs_password: bool,
     pub needs_passphrase: bool,
     pub recheck: Vec<&'static str>,
     pub reversible: Option<&'static str>,
     /// 013: the idle time before the fix, digits only; null when unset.
     pub previous: Option<String>,
-    /// 017: the minimums, the kept count and the exact document; null on every other row.
-    pub policy: Option<super::account_policy::PolicyPlan>,
     /// ISO 8601, five minutes after preview.
     pub expires_at: String,
 }
@@ -190,7 +162,7 @@ impl Plan {
                             Some(script) => super::login_item::with_stdin(&argv, script),
                             None => argv,
                         },
-                        privilege: step.privilege,
+                        privilege: Privilege::User,
                     }
                 })
             })
@@ -205,12 +177,11 @@ impl Plan {
             plan_id: self.id.clone(),
             rule_id: self.spec.rule.to_owned(),
             lines: self.lines(),
-            needs_password: self.spec.needs_password(),
+            needs_password: false,
             needs_passphrase: self.spec.needs_passphrase(),
             recheck: self.spec.recheck.iter().map(|k| k.as_str()).collect(),
             reversible: self.spec.reversible_text(),
             previous: self.previous.clone(),
-            policy: self.bound.account_policy.as_ref().map(|p| p.wire()),
             expires_at: expires.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
         }
     }

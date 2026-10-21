@@ -88,8 +88,9 @@ describe("DemoProviderExplainer.chat", () => {
   it("inject keeps one card and too_many keeps three; the reply text stays", async () => {
     vi.useFakeTimers();
     const injected = await run(provider({ reply: "inject" }).chat(CALL));
-    expect(injected.ok && injected.value.intents).toEqual([{ kind: "show_where", ruleId: "TL-MAC-026", signalId: null, when: null }]);
-    expect(injected.ok && injected.value.relatedRuleIds).toEqual(["TL-MAC-026"]);
+    // The firewall is a pane route now, so it is the first show card on the dev machine.
+    expect(injected.ok && injected.value.intents).toEqual([{ kind: "show_where", ruleId: "TL-MAC-002", signalId: null, when: null }]);
+    expect(injected.ok && injected.value.relatedRuleIds).toEqual(["TL-MAC-002"]);
     const many = await run(provider({ reply: "too_many" }).chat(CALL));
     expect(many.ok && many.value.intents.length).toBe(3);
   });

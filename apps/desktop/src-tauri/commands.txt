@@ -69,8 +69,5 @@ journal_append
 journal_read
 journal_export
 journal_clear
-quarantine_list
-quarantine_restore_preview
-quarantine_restore_apply
 remove_talos_data
 app_quit

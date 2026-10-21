@@ -17,9 +17,9 @@ export const TL_MAC_009: Rule = {
   guided: {
     headline: "Safety fixes do not install on their own",
     why: "Apple sends small urgent fixes between updates, and these should just happen.",
-    verb: "Turn it on",
+    verb: "Show me where",
     done: "Done. Safety fixes install on their own.",
-    where: null,
+    where: "Click the (i) next to \"Automatic Updates\", then switch on \"Install Security Responses\".",
   },
   fix: {
     summary: "Let Apple's urgent fixes install on their own.",
@@ -49,15 +49,11 @@ export const TL_MAC_009: Rule = {
     effort: "two_minutes",
     sideEffects: "none",
     apply: {
-      kind: "in_app",
-      choice: "none",
-      passphrase: false,
-      needsPassword: true,
-      recheck: ["updates"],
-      confirmTitle: "Install security fixes automatically?",
-      confirmVerb: "Turn on",
-      confirmNote: null,
-      reversible: "You can switch it off again in System Settings > General > Software Update.",
+      kind: "deep_link",
+      pane: "software_update",
+      watch: ["updates"],
+      watchEvery: 3,
+      reveal: null,
     },
   },
   evaluate(state) {

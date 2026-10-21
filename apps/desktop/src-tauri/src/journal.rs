@@ -17,7 +17,6 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::fix::FixError;
-use crate::fix::admin_authorization::Exit;
 use crate::report_store;
 use crate::state::{Os, SectionKey, UnavailableReason};
 use crate::watch::notify::Grade as NotificationGrade;
@@ -369,6 +368,7 @@ closed_words! {
 }
 
 closed_words! {
+    /// V1 writes `user`; lines from earlier builds may carry the two admin words.
     FixBackend { Authorization = "authorization", Osascript = "osascript", User = "user" }
 }
 
@@ -377,41 +377,13 @@ closed_words! {
 }
 
 closed_words! {
-    /// The admin engine's `Exit`, word for word.
+    /// The exit word earlier builds' admin engine wrote; V1 writes none, old lines still carry it.
     ExitWord {
         Zero = "zero",
         Nonzero = "nonzero",
         Signal = "signal",
         Pending = "pending",
         Unknown = "unknown",
-    }
-}
-
-impl From<Exit> for ExitWord {
-    fn from(exit: Exit) -> Self {
-        match exit {
-            Exit::Code(0) => ExitWord::Zero,
-            Exit::Code(_) => ExitWord::Nonzero,
-            Exit::Signal(_) => ExitWord::Signal,
-            Exit::Pending => ExitWord::Pending,
-            Exit::Unknown => ExitWord::Unknown,
-        }
-    }
-}
-
-/// The exit status when the tool exited; `waitpid` gives 0 to 255, so nothing else is kept.
-pub fn exit_code(exit: Exit) -> Option<u8> {
-    match exit {
-        Exit::Code(code) => u8::try_from(code).ok(),
-        _ => None,
-    }
-}
-
-/// The signal number when the tool died on a signal.
-pub fn exit_signal(exit: Exit) -> Option<u8> {
-    match exit {
-        Exit::Signal(signal) => u8::try_from(signal).ok(),
-        _ => None,
     }
 }
 
@@ -2368,29 +2340,6 @@ mod tests {
             Stamp::of(utc("2026-10-18T09:12:00.345+02:00")).as_str(),
             "2026-10-18T07:12:00.345Z"
         );
-    }
-
-    #[test]
-    fn exit_words_map_the_admin_engine_exit() {
-        assert_eq!(ExitWord::from(Exit::Code(0)), ExitWord::Zero);
-        assert_eq!(ExitWord::from(Exit::Code(1)), ExitWord::Nonzero);
-        assert_eq!(ExitWord::from(Exit::Code(-1)), ExitWord::Nonzero);
-        assert_eq!(ExitWord::from(Exit::Signal(9)), ExitWord::Signal);
-        assert_eq!(ExitWord::from(Exit::Pending), ExitWord::Pending);
-        assert_eq!(ExitWord::from(Exit::Unknown), ExitWord::Unknown);
-    }
-
-    #[test]
-    fn exit_code_and_signal_come_only_from_their_own_exit() {
-        assert_eq!(exit_code(Exit::Code(0)), Some(0));
-        assert_eq!(exit_code(Exit::Code(255)), Some(255));
-        assert_eq!(exit_code(Exit::Code(256)), None);
-        assert_eq!(exit_code(Exit::Code(-1)), None);
-        assert_eq!(exit_code(Exit::Signal(9)), None);
-        assert_eq!(exit_signal(Exit::Signal(9)), Some(9));
-        assert_eq!(exit_signal(Exit::Code(9)), None);
-        assert_eq!(exit_signal(Exit::Pending), None);
-        assert_eq!(exit_signal(Exit::Unknown), None);
     }
 
     #[test]

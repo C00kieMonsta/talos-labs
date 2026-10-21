@@ -16,13 +16,9 @@ import {
   AFTERWARDS_SENTENCE,
   NO_PASSWORD_SENTENCE,
   PASSWORD_SENTENCE,
-  POLICY_KEPT,
-  POLICY_UNDO,
   RESTART_SENTENCE,
   doneLabel,
   fixErrorCopy,
-  policyInputLine,
-  policyNumbers,
   recheckCopy,
   runningLabel,
   type FixCopy,
@@ -58,11 +54,9 @@ export function FixSheet(props: FixSheetProps) {
   const { finding, fixing, developer, onApply, onCancel, onClose, onRetry, onOpenPane, onCheckAgain, onRescan } = props;
   const apply = finding.fix.apply;
   const { plan, phase } = fixing;
-  // 017's undo is the same rule with its own words.
-  const undo = plan.policy?.direction === "remove";
-  const title = undo ? POLICY_UNDO.title : apply.kind === "in_app" ? apply.confirmTitle : finding.fix.summary;
-  const verb = undo ? POLICY_UNDO.verb : apply.kind === "in_app" ? apply.confirmVerb : "Apply";
-  const note = undo ? POLICY_UNDO.note : apply.kind === "in_app" ? apply.confirmNote : null;
+  const title = apply.kind === "in_app" ? apply.confirmTitle : finding.fix.summary;
+  const verb = apply.kind === "in_app" ? apply.confirmVerb : "Apply";
+  const note = apply.kind === "in_app" ? apply.confirmNote : null;
   const running = phase === "waiting_for_password" || phase === "running" || phase === "rechecking";
   const pane = finding.fix.settingsPane;
   const act = (action: FixSheetAction) => {
@@ -126,7 +120,7 @@ export function FixSheet(props: FixSheetProps) {
       body = (
         <p className="sheet-result" role="status" tabIndex={-1} autoFocus>
           <Icon icon={ICONS.check} size={20} />
-          <span>{doneLabel(plan.ruleId, finding.title, plan.policy)}</span>
+          <span>{doneLabel(plan.ruleId, finding.title)}</span>
         </p>
       );
       actions = (
@@ -152,10 +146,7 @@ export function FixSheet(props: FixSheetProps) {
       );
     }
   } else {
-    const copy = fixErrorCopy(fixing.error ?? "command_failed", fixing.step, developer.enabled, pane !== null, {
-      ruleId: plan.ruleId,
-      atPreview: plan.planId === "",
-    });
+    const copy = fixErrorCopy(fixing.error ?? "command_failed", fixing.step, developer.enabled, pane !== null);
     body = (
       <p className="sheet-result" role="alert">
         <Icon icon={ICONS.alert} size={20} />
@@ -185,7 +176,6 @@ function Confirm({
 }) {
   const count = plan.lines.length;
   const previous = previousLine(plan);
-  const policy = plan.policy ?? null;
   const reversible = plan.reversible === null ? "Reversible: no." : `Reversible: yes. ${plan.reversible}`;
   return (
     <div className="fix-confirm">
@@ -195,17 +185,9 @@ function Confirm({
       </p>
       {note !== null && <p>{note}</p>}
       {previous !== null && <p className="muted">{previous}</p>}
-      {policy !== null && <p className="muted">{policyNumbers(policy)}</p>}
-      {policy !== null && policy.kept > 0 && <p className="muted">{POLICY_KEPT}</p>}
       <details className="fix-plan" open={developer.showPlanExpanded && developer.enabled}>
         <summary>What will run</summary>
         <CodeBlock lines={plan.lines.map((line) => ({ text: line.text, privilege: line.privilege }))} copy={false} />
-        {policy !== null && (
-          <>
-            <p className="muted small">{policyInputLine(policy)}</p>
-            <CodeBlock lines={[{ text: policy.text, privilege: "user" }]} copy={false} subject="document" />
-          </>
-        )}
       </details>
       <p className="muted small">
         Side effects: {sideEffects === "none" ? "none" : SIDE_EFFECT_LABELS[sideEffects].toLowerCase()}. {reversible}
@@ -249,7 +231,7 @@ export function FixFlow() {
   if (finding === null) return null;
   const retry = () => {
     scan.dismissFix();
-    const choice = fixing.plan.policy?.direction === "remove" ? { kind: "revert" as const } : choiceFor(finding, choiceOptions(finding)[0]?.value ?? null);
+    const choice = choiceFor(finding, choiceOptions(finding)[0]?.value ?? null);
     void scan.previewFix(finding.ruleId, choice ?? { kind: "none" });
   };
   return (

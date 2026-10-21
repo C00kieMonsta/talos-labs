@@ -76,12 +76,12 @@ const DETAILS = {
 
 const PLAN = {
   planId: "w1",
-  ruleId: "watch.wifi_off",
-  lines: [{ text: "/usr/sbin/networksetup -setairportpower en0 off", privilege: "admin" }],
-  needsPassword: true,
+  ruleId: "watch.stop_user_agent",
+  lines: [{ text: "/bin/launchctl bootout gui/501 /Users/x/Library/LaunchAgents/a.plist", privilege: "user" }],
+  needsPassword: false,
   needsPassphrase: false,
   recheck: [],
-  reversible: "Turn Wi-Fi on from the last screen.",
+  reversible: "The file is still there; it starts again at the next login unless you switch it off.",
   previous: null,
   expiresAt: "2026-10-17T12:05:00.000Z",
 };
@@ -257,12 +257,16 @@ describe("toWatchDetails", () => {
 });
 
 describe("toWatchPlan", () => {
+  it("refuses a row the watch catalogue no longer has", () => {
+    for (const ruleId of ["watch.wifi_off", "watch.wifi_on", "watch.block_incoming", "watch.allow_incoming", "watch.stop_daemon"]) expect(toWatchPlan({ ...PLAN, ruleId }), ruleId).toBeNull();
+  });
+
   it("maps the FixPlan wire's ruleId to actionId", () => {
     expect(toWatchPlan(PLAN)).toEqual({
       planId: "w1",
-      actionId: "watch.wifi_off",
+      actionId: "watch.stop_user_agent",
       lines: PLAN.lines,
-      needsPassword: true,
+      needsPassword: false,
       reversible: PLAN.reversible,
       expiresAt: PLAN.expiresAt,
     });
@@ -314,7 +318,7 @@ describe("TauriWatchAdapter", () => {
     expect(await port.details()).toEqual(DETAILS as unknown as WatchDetails);
     await port.openMain("noticed");
     await port.openSource("act.report");
-    expect((await port.actionPreview("watch.stop_user_agent", { kind: "plist", path: "/Users/x/Library/LaunchAgents/a.plist" })).actionId).toBe("watch.wifi_off");
+    expect((await port.actionPreview("watch.stop_user_agent", { kind: "plist", path: "/Users/x/Library/LaunchAgents/a.plist" })).actionId).toBe("watch.stop_user_agent");
     expect(await port.actionApply("w1")).toEqual({ ok: true });
     expect(invoke.mock.calls).toEqual([
       ["watch_status", {}],
@@ -451,9 +455,10 @@ describe("TauriWatchAdapter", () => {
     await expect(port.status()).rejects.toBe("command_failed");
     await expect(port.context()).rejects.toBe("command_failed");
     await expect(port.details()).rejects.toBe("command_failed");
-    await expect(port.actionPreview("watch.wifi_off", { kind: "none" })).rejects.toBe("command_failed");
+    await expect(port.actionPreview("watch.stop_user_agent", { kind: "plist", path: "/Users/x/Library/LaunchAgents/a.plist" })).rejects.toBe("command_failed");
     await expect(port.actionPreview("watch.nope" as never, { kind: "none" })).rejects.toBe("not_in_catalog");
-    await expect(port.actionPreview("watch.wifi_off", { kind: "share", path: "/x" })).rejects.toBe("invalid_choice");
+    await expect(port.actionPreview("watch.wifi_off" as never, { kind: "none" })).rejects.toBe("not_in_catalog");
+    await expect(port.actionPreview("watch.stop_user_agent", { kind: "share", path: "/x" })).rejects.toBe("invalid_choice");
     await expect(port.acknowledge("sig.nope" as never)).rejects.toBe("invalid_input");
     await expect(port.openSource("http://x" as never)).rejects.toBe("invalid_input");
     await expect(port.openMain("about" as never)).rejects.toBe("invalid_input");
@@ -550,7 +555,7 @@ describe("TauriWatchAdapter", () => {
       port.context(),
       port.details(),
       port.openSource("act.report"),
-      port.actionPreview("watch.wifi_off", { kind: "none" }),
+      port.actionPreview("watch.stop_user_agent", { kind: "plist", path: "/Users/x/Library/LaunchAgents/a.plist" }),
     ];
     for (const call of forbidden) await expect(call).rejects.toBe(FORBIDDEN_WINDOW);
     expect(await port.actionApply("w1")).toEqual({ ok: false, error: "command_failed", step: null });

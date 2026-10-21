@@ -55,27 +55,15 @@ describe("TL-MAC-017 fix text", () => {
   });
 });
 
-describe("TL-MAC-017 in-app fix", () => {
-  it("is an admin fix Rust binds itself, rechecks the password rules, and never batches", () => {
-    const apply = TL_MAC_017.fix.apply;
-    expect(apply.kind).toBe("in_app");
-    if (apply.kind !== "in_app") return;
-    expect(apply.choice).toBe("account_policy");
-    expect(apply.passphrase).toBe(false);
-    expect(apply.needsPassword).toBe(true);
-    expect(apply.recheck).toEqual(["passwordPolicy"]);
-    expect(apply.confirmTitle).toBe("Make new passwords 15 or longer?");
-    expect(apply.confirmTitle.endsWith("?")).toBe(true);
-    expect(apply.confirmTitle.length).toBeLessThanOrEqual(40);
-    expect(apply.confirmVerb).toBe("Set it to 15");
-    expect(apply.confirmNote).toBe(
-      "Every account on this Mac gets the new minimum at its next password change. Passwords in use now keep working.",
-    );
-    expect(apply.reversible).toBe("Undo it on this check's page.");
-    expect(TL_MAC_017.guided.verb).toBe("Set it to 15");
+describe("TL-MAC-017 by hand", () => {
+  it("is a by-hand rule that watches the password rules and never batches", () => {
+    expect(TL_MAC_017.fix.apply).toEqual({ kind: "manual", watch: ["passwordPolicy"], watchEvery: 3, reveal: null });
+    expect(TL_MAC_017.fix.settingsPane).toBeNull();
+    expect(TL_MAC_017.guided.verb).toBe("Details");
+    expect(TL_MAC_017.guided.where).toBeNull();
     expect(TL_MAC_017.guided.done).toBe("Done. New passwords need 15 or more characters.");
     const entry = fixCatalogEntries({ ...MACOS_CATALOG, rules: [TL_MAC_017] })[0];
-    expect(entry).toMatchObject({ kind: "in_app", choice: "account_policy", batchable: false, needsPassword: true });
+    expect(entry).toMatchObject({ kind: "manual", choice: null, batchable: false, needsPassword: false, watch: ["passwordPolicy"] });
   });
 
   it("stays left alone by the guided plan; test/guided/plan.test.ts covers the steps", () => {

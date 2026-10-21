@@ -82,7 +82,8 @@ export type SettingsPane =
   | "full_disk_access"
   | "automation"
   | "apple_intelligence"
-  | "airdrop";
+  | "airdrop"
+  | "network";
 
 /**
  * A command shown to the user with a copy button. The app never runs it.

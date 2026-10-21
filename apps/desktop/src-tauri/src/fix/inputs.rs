@@ -7,7 +7,6 @@ use super::FixError;
 use super::catalog::KEY_FORMAT_FLAGS;
 use crate::state::{SshKey, SshKeyFormat};
 
-pub const SHARE_NAME_MAX: usize = 64;
 pub const PASSPHRASE_MIN: usize = 8;
 pub const PASSPHRASE_MAX: usize = 256;
 
@@ -17,31 +16,6 @@ pub fn check_slot(value: &str) -> Result<(), FixError> {
         return Err(FixError::InvalidInput);
     }
     Ok(())
-}
-
-pub fn valid_share_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.chars().count() <= SHARE_NAME_MAX
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-'))
-}
-
-/// The record-level share name whose `path` equals `chosen`, from `sharing -l -f json` output.
-pub fn bind_share(chosen: &str, listing_json: &str) -> Result<String, FixError> {
-    check_slot(chosen).map_err(|_| FixError::InvalidChoice)?;
-    let listing: serde_json::Value =
-        serde_json::from_str(listing_json).map_err(|_| FixError::InvalidChoice)?;
-    let shares = listing.as_object().ok_or(FixError::InvalidChoice)?;
-    let name = shares
-        .iter()
-        .find(|(_, share)| share.get("path").and_then(|p| p.as_str()) == Some(chosen))
-        .map(|(name, _)| name.clone())
-        .ok_or(FixError::InvalidChoice)?;
-    if !valid_share_name(&name) {
-        return Err(FixError::InvalidChoice);
-    }
-    Ok(name)
 }
 
 /// The tokens `ssh-keygen -p` needs to keep the key in its current container format.
@@ -163,19 +137,9 @@ pub fn valid_wifi_device(device: &str) -> bool {
     })
 }
 
-/// The Wi-Fi device from Rust's own `networksetup -listallhardwareports` listing.
-pub fn bind_wifi_device(listing_text: &str) -> Result<String, FixError> {
-    let device =
-        crate::watch::probes::parse_wifi_device(listing_text).ok_or(FixError::InvalidChoice)?;
-    if !valid_wifi_device(&device) {
-        return Err(FixError::InvalidChoice);
-    }
-    Ok(device)
-}
-
-/// True when the listing has a Wi-Fi port the catalogue could switch.
+/// True when Rust's own `networksetup -listallhardwareports` listing has a Wi-Fi port with a well-formed device.
 pub fn wifi_available(listing_text: &str) -> bool {
-    bind_wifi_device(listing_text).is_ok()
+    crate::watch::probes::parse_wifi_device(listing_text).is_some_and(|d| valid_wifi_device(&d))
 }
 
 /// 013: the digits of `defaults read` output, or null when the key is unset or not an integer.
@@ -262,29 +226,17 @@ mod watch_tests {
     #[test]
     fn the_wifi_device_must_read_en_and_one_or_two_digits() {
         let listing = include_str!("../../tests/fixtures/networksetup-hardwareports.txt");
-        assert_eq!(bind_wifi_device(listing), Ok("en0".into()));
         assert!(wifi_available(listing));
-        assert_eq!(
-            bind_wifi_device("Hardware Port: Wi-Fi\nDevice: en12\n"),
-            Ok("en12".into())
-        );
-        assert_eq!(
-            bind_wifi_device("Hardware Port: Wi-Fi\nDevice: en123\n"),
-            Err(FixError::InvalidChoice)
-        );
-        assert_eq!(
-            bind_wifi_device("Hardware Port: Wi-Fi\nDevice: bridge0\n"),
-            Err(FixError::InvalidChoice)
-        );
-        assert_eq!(
-            bind_wifi_device("Hardware Port: Wi-Fi\nDevice: en0; rm -rf /\n"),
-            Err(FixError::InvalidChoice)
-        );
-        assert_eq!(
-            bind_wifi_device("Hardware Port: Ethernet\nDevice: en4\n"),
-            Err(FixError::InvalidChoice)
-        );
-        assert!(!wifi_available(""));
+        assert!(wifi_available("Hardware Port: Wi-Fi\nDevice: en12\n"));
+        for refused in [
+            "Hardware Port: Wi-Fi\nDevice: en123\n",
+            "Hardware Port: Wi-Fi\nDevice: bridge0\n",
+            "Hardware Port: Wi-Fi\nDevice: en0; rm -rf /\n",
+            "Hardware Port: Ethernet\nDevice: en4\n",
+            "",
+        ] {
+            assert!(!wifi_available(refused), "{refused:?}");
+        }
         assert!(valid_wifi_device("en0") && !valid_wifi_device("en") && !valid_wifi_device("eth0"));
     }
 }

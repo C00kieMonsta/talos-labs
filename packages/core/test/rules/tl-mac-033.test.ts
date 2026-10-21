@@ -24,20 +24,10 @@ describeRule(TL_MAC_033, [
 ]);
 
 describe("TL-MAC-033 text", () => {
-  it("cites 2.3.3.6, runs in the app through the admin dialog and rechecks listeners", () => {
+  it("cites 2.3.3.6, opens the Sharing pane and watches listeners", () => {
     expect(TL_MAC_033.cis).toBe("2.3.3.6");
-    expect(TL_MAC_033.fix.apply).toEqual({
-      kind: "in_app",
-      choice: "none",
-      passphrase: false,
-      needsPassword: true,
-      recheck: ["remoteAccess", "listeners"],
-      confirmTitle: "Turn Remote Apple Events off?",
-      confirmVerb: "Turn off",
-      confirmNote: null,
-      reversible: "You can switch it on again in System Settings > General > Sharing.",
-    });
-    expect(TL_MAC_033.guided.verb).toBe("Turn it off");
+    expect(TL_MAC_033.fix.apply).toEqual({ kind: "deep_link", pane: "sharing", watch: ["remoteAccess", "listeners"], watchEvery: 3, reveal: null });
+    expect(TL_MAC_033.guided.verb).toBe("Show me where");
     expect(TL_MAC_033.explanation).toContain("tell its apps what to do");
   });
 });

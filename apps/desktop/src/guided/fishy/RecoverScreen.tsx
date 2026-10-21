@@ -1,27 +1,29 @@
-import { FISHY } from "../copy";
-import { ActionStep } from "./ActionStep";
+import { StepFrame } from "../StepFrame";
+import { FISHY, FIX } from "../copy";
+import { FISHY_PANES } from "./copy";
 import { DetailsDisclosure } from "./DetailsDisclosure";
 import { SourceLine } from "./SourceLine";
+import { useFishyController } from "./controller";
 
-/** Screen 6: back to normal. Wi-Fi on, or allow incoming again on a wired Mac. */
+/** Screen 6: back to normal. Opens Network for Wi-Fi, or Firewall on a wired Mac, and starts the closer watch. */
 export function RecoverScreen({ wired }: { wired: boolean }) {
+  const fishy = useFishyController();
   const copy = FISHY.recover;
   return (
-    <ActionStep
-      title={copy.title}
+    <StepFrame
+      progress={null}
+      title={wired ? FISHY_PANES.recover.titleWired : copy.title}
       body={
         <>
-          <p>{copy.body}</p>
+          <p>{wired ? FISHY_PANES.recover.bodyWired : FISHY_PANES.recover.body}</p>
           <SourceLine text={copy.source} />
         </>
       }
-      actionId={wired ? "watch.allow_incoming" : "watch.wifi_on"}
-      primaryLabel={wired ? copy.primaryWired : copy.primary}
-      notNowAction="act.reconnect_and_watch"
-      linkLabel={copy.link}
-      hasPane={false}
+      primary={{ label: FIX.showWhere, onClick: () => fishy.reconnect(wired ? "firewall" : "network") }}
+      link={{ label: copy.link, onClick: () => fishy.notNow("act.reconnect_and_watch") }}
+      className="guided-fishy"
     >
       <DetailsDisclosure actionId="act.reconnect_and_watch" />
-    </ActionStep>
+    </StepFrame>
   );
 }

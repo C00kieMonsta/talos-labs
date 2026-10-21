@@ -217,9 +217,9 @@ describe("parseJournalEntry drops", () => {
   });
 
   it("a watch action id is a fix id but never a rule id", () => {
-    expect(parseJournalEntry({ ...sample("fix_applied"), id: "watch.wifi_off", table: "watch" }, MACOS_CATALOG)?.kind).toBe("fix_applied");
-    expect(parseJournalEntry({ ...sample("rule_action"), ruleId: "watch.wifi_off" }, MACOS_CATALOG)).toBeNull();
-    expect(parseJournalEntry(withValue(sample("report_saved"), ["rules", 0, "ruleId"], "watch.wifi_off"), MACOS_CATALOG)).toBeNull();
+    expect(parseJournalEntry({ ...sample("fix_applied"), id: "watch.stop_user_agent", table: "watch" }, MACOS_CATALOG)?.kind).toBe("fix_applied");
+    expect(parseJournalEntry({ ...sample("rule_action"), ruleId: "watch.stop_user_agent" }, MACOS_CATALOG)).toBeNull();
+    expect(parseJournalEntry(withValue(sample("report_saved"), ["rules", 0, "ruleId"], "watch.stop_user_agent"), MACOS_CATALOG)).toBeNull();
   });
 
   it("an absent optional field and a null one both read as absent", () => {

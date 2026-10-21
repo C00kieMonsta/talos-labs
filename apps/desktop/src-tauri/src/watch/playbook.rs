@@ -276,9 +276,7 @@ pub static PLAYBOOK: [PlaybookAction; 26] = [
         ActionId::DisconnectNetwork,
         Source::CSr,
         "CISA #StopRansomware v3.0, Part 2, step 1",
-        ActionKind::Fix {
-            spec: "watch.wifi_off",
-        },
+        ActionKind::Pane(SettingsPane::Network),
         Rating::ActNow,
         &ALARM,
         "Cut it off from the internet",
@@ -290,9 +288,7 @@ pub static PLAYBOOK: [PlaybookAction; 26] = [
         ActionId::BlockIncoming,
         Source::CSr,
         "CISA #StopRansomware v3.0, Part 2, step 1",
-        ActionKind::Fix {
-            spec: "watch.block_incoming",
-        },
+        ActionKind::Pane(SettingsPane::Firewall),
         Rating::ActNow,
         &ALARM,
         "Block incoming connections",
@@ -366,7 +362,7 @@ pub static PLAYBOOK: [PlaybookAction; 26] = [
         ActionId::TurnOffRemoteAccess,
         Source::CSr,
         "CISA #StopRansomware v3.0, Part 2, step 13",
-        ActionKind::Fix { spec: "TL-MAC-019" },
+        ActionKind::Pane(SettingsPane::Sharing),
         Rating::KeepAnEye,
         &REMOTE,
         "Turn off remote access",
@@ -378,7 +374,7 @@ pub static PLAYBOOK: [PlaybookAction; 26] = [
         ActionId::StopGuestSharing,
         Source::N3,
         "NIST SP 800-61 (2025), RS.MI-02",
-        ActionKind::Fix { spec: "TL-MAC-022" },
+        ActionKind::Pane(SettingsPane::Sharing),
         Rating::KeepAnEye,
         &GUEST,
         "Stop guest sharing",
@@ -390,7 +386,7 @@ pub static PLAYBOOK: [PlaybookAction; 26] = [
         ActionId::TurnOnFirewall,
         Source::N2,
         "NIST SP 800-61 (2012 edition), section 3.3.4",
-        ActionKind::Fix { spec: "TL-MAC-002" },
+        ActionKind::Pane(SettingsPane::Firewall),
         Rating::KeepAnEye,
         &FIREWALL,
         "Turn the firewall on",
@@ -522,9 +518,7 @@ pub static PLAYBOOK: [PlaybookAction; 26] = [
         ActionId::ReconnectAndWatch,
         Source::N2,
         "NIST SP 800-61 (2012 edition), section 3.3.4",
-        ActionKind::Fix {
-            spec: "watch.wifi_on",
-        },
+        ActionKind::Pane(SettingsPane::Network),
         Rating::KeepAnEye,
         &ALARM,
         "Turn Wi-Fi back on",
@@ -671,6 +665,33 @@ mod tests {
         let review = action_for(ActionId::ReviewBackgroundPrograms).unwrap();
         assert_eq!(review.triggers.len(), 15);
         assert_eq!(review.triggers.get(11..), Some(APPS.as_slice()));
+        let fixes: Vec<&str> = PLAYBOOK
+            .iter()
+            .filter_map(|row| match row.kind {
+                ActionKind::Fix { spec } => Some(spec),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            fixes,
+            ["watch.stop_user_agent"],
+            "the one fix row runs at user level"
+        );
+        for (id, pane) in [
+            (ActionId::DisconnectNetwork, SettingsPane::Network),
+            (ActionId::ReconnectAndWatch, SettingsPane::Network),
+            (ActionId::BlockIncoming, SettingsPane::Firewall),
+            (ActionId::TurnOnFirewall, SettingsPane::Firewall),
+            (ActionId::TurnOffRemoteAccess, SettingsPane::Sharing),
+            (ActionId::StopGuestSharing, SettingsPane::Sharing),
+        ] {
+            assert_eq!(
+                action_for(id).map(|r| r.kind),
+                Some(ActionKind::Pane(pane)),
+                "{}",
+                id.as_str()
+            );
+        }
         let help = action_for(ActionId::GetHelp).unwrap();
         assert_eq!(help.triggers.len(), 35);
         assert_eq!(
@@ -730,7 +751,11 @@ mod tests {
         }
         assert_eq!(
             first["kind"],
-            serde_json::json!({ "kind": "fix", "spec": "watch.wifi_off" })
+            serde_json::json!({ "kind": "pane", "pane": "network" })
+        );
+        assert_eq!(
+            dump[5]["kind"],
+            serde_json::json!({ "kind": "fix", "spec": "watch.stop_user_agent" })
         );
         assert_eq!(
             dump[6]["kind"],

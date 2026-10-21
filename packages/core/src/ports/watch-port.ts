@@ -157,14 +157,7 @@ export const ACTION_IDS = [
 ] as const;
 export type ActionId = (typeof ACTION_IDS)[number];
 
-export const WATCH_ACTION_IDS = [
-  "watch.wifi_off",
-  "watch.wifi_on",
-  "watch.block_incoming",
-  "watch.allow_incoming",
-  "watch.stop_user_agent",
-  "watch.stop_daemon",
-] as const;
+export const WATCH_ACTION_IDS = ["watch.stop_user_agent"] as const;
 export type WatchActionId = (typeof WATCH_ACTION_IDS)[number];
 
 export type FishyKind = "persistence" | "listener" | "guard" | "remote" | "admin" | "dns" | "backup" | "app" | "shell" | "exposure";

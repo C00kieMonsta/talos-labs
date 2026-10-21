@@ -103,10 +103,12 @@ describe("PLAYBOOK", () => {
       }
       if (row.kind.kind === "reveal") expect(["TL-MAC-023", "TL-MAC-024"]).toContain(row.kind.rule);
     }
-    expect(playbookRow("act.disconnect_network")?.kind).toEqual({ kind: "fix", spec: "watch.wifi_off" });
-    expect(playbookRow("act.reconnect_and_watch")?.kind).toEqual({ kind: "fix", spec: "watch.wifi_on" });
-    expect(playbookRow("act.block_incoming")?.kind).toEqual({ kind: "fix", spec: "watch.block_incoming" });
+    expect(playbookRow("act.disconnect_network")?.kind).toEqual({ kind: "pane", pane: "network" });
+    expect(playbookRow("act.reconnect_and_watch")?.kind).toEqual({ kind: "pane", pane: "network" });
+    expect(playbookRow("act.block_incoming")?.kind).toEqual({ kind: "pane", pane: "firewall" });
     expect(playbookRow("act.stop_background_program")?.kind).toEqual({ kind: "fix", spec: "watch.stop_user_agent" });
+    expect(PLAYBOOK.filter((row) => row.kind.kind === "fix").map((row) => row.id)).toEqual(["act.stop_background_program"]);
+    expect(WATCH_ACTION_IDS).toEqual(["watch.stop_user_agent"]);
     expect(playbookRow("act.run_full_checkup")?.kind).toEqual({ kind: "recheck" });
   });
 

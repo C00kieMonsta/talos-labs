@@ -32,9 +32,9 @@ export const TL_MAC_019: Rule = {
   guided: {
     headline: "Other computers can log in to your Mac",
     why: "Remote Login lets someone with your password use your Mac from elsewhere.",
-    verb: "Turn it off",
+    verb: "Show me where",
     done: "Done. Remote Login is off.",
-    where: null,
+    where: "Switch off \"Remote Login\".",
   },
   fix: {
     summary: "Turn off Remote Login in the Sharing settings.",
@@ -46,15 +46,11 @@ export const TL_MAC_019: Rule = {
     effort: "two_minutes",
     sideEffects: "none",
     apply: {
-      kind: "in_app",
-      choice: "none",
-      passphrase: false,
-      needsPassword: true,
-      recheck: ["remoteAccess", "listeners"],
-      confirmTitle: "Turn Remote Login off?",
-      confirmVerb: "Turn off",
-      confirmNote: null,
-      reversible: "You can switch it on again in System Settings > General > Sharing.",
+      kind: "deep_link",
+      pane: "sharing",
+      watch: ["remoteAccess", "listeners"],
+      watchEvery: 3,
+      reveal: null,
     },
   },
   evaluate(state) {

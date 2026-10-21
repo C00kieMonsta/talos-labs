@@ -19,10 +19,11 @@ pub enum SettingsPane {
     AppleIntelligence,
     #[serde(rename = "airdrop")]
     AirDrop,
+    Network,
 }
 
 impl SettingsPane {
-    pub const ALL: [SettingsPane; 13] = [
+    pub const ALL: [SettingsPane; 14] = [
         SettingsPane::Filevault,
         SettingsPane::Firewall,
         SettingsPane::Security,
@@ -36,6 +37,7 @@ impl SettingsPane {
         SettingsPane::Automation,
         SettingsPane::AppleIntelligence,
         SettingsPane::AirDrop,
+        SettingsPane::Network,
     ];
 
     pub fn parse(text: &str) -> Option<Self> {
@@ -84,6 +86,10 @@ impl SettingsPane {
             SettingsPane::AirDrop => {
                 "x-apple.systempreferences:com.apple.AirDrop-Handoff-Settings.extension"
             }
+            // Not verified on a real Mac (docs/DESIGN-V1-NO-ADMIN.md, what stays unverified).
+            SettingsPane::Network => {
+                "x-apple.systempreferences:com.apple.Network-Settings.extension"
+            }
         }
     }
 }
@@ -108,6 +114,7 @@ mod tests {
             "automation",
             "apple_intelligence",
             "airdrop",
+            "network",
         ];
         for (name, pane) in names.iter().zip(SettingsPane::ALL) {
             assert_eq!(SettingsPane::parse(name), Some(pane));

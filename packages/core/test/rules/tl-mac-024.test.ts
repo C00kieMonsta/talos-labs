@@ -46,27 +46,19 @@ describeRule(TL_MAC_024, [
   },
 ]);
 
-describe("TL-MAC-024 in-app fix", () => {
-  it("binds one orphan plist per fix from the orphanPlist evidence, never batches, and may ask for the password", () => {
-    const apply = TL_MAC_024.fix.apply;
-    expect(apply.kind).toBe("in_app");
-    if (apply.kind !== "in_app") return;
-    expect(apply.choice).toBe("plist");
-    expect(apply.passphrase).toBe(false);
-    expect(apply.needsPassword).toBe(true);
-    expect(apply.recheck).toEqual(["persistence"]);
+describe("TL-MAC-024 by hand", () => {
+  it("is a by-hand rule that reveals the orphan plist, watches persistence and never batches", () => {
+    expect(TL_MAC_024.fix.apply).toEqual({ kind: "manual", watch: ["persistence"], watchEvery: 3, reveal: "plist" });
     expect(TL_MAC_024.evidenceKeys).toContain("orphanPlist");
+    expect(TL_MAC_024.guided.verb).toBe("Details");
     expect(TL_MAC_024.guided.where).toBeNull();
     const entry = fixCatalogEntries({ ...MACOS_CATALOG, rules: [TL_MAC_024] })[0];
-    expect(entry).toMatchObject({ kind: "in_app", choice: "plist", batchable: false, needsPassword: true });
+    expect(entry).toMatchObject({ kind: "manual", choice: null, batchable: false, needsPassword: false, watch: ["persistence"] });
   });
 
-  it("says the item is moved aside, never deleted", () => {
-    const apply = TL_MAC_024.fix.apply;
-    if (apply.kind !== "in_app") throw new Error("in_app");
-    for (const text of [TL_MAC_024.fix.summary, apply.confirmTitle, apply.confirmVerb, apply.reversible ?? "", TL_MAC_024.guided.verb, TL_MAC_024.guided.done]) {
-      expect(text, text).not.toMatch(/\b(delete|deleted|Bin|Trash)\b/i);
-    }
-    expect(apply.confirmNote).toBe("Nothing is deleted. Talos Labs keeps it in its own folder.");
+  it("the steps are the whole route: find the file, move it to the Bin, restart", () => {
+    expect(TL_MAC_024.fix.steps).toHaveLength(3);
+    expect(TL_MAC_024.fix.steps[1]).toContain("Bin");
+    expect(TL_MAC_024.fix.steps.join(" ")).not.toMatch(/Talos Labs|Developer mode|put it back/i);
   });
 });

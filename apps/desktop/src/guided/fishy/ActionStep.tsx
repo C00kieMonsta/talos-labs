@@ -8,13 +8,6 @@ import { useFishyController } from "./controller";
 
 const PRIMARY_LABELS = { try_again: FIX.tryAgain, show_where: FIX.showWhere, next: FIX.next, check_again: FIX.checkAgain } as const;
 
-/** The five catalogue rows that ask for the admin password through macOS's own dialog; watch.stop_user_agent runs as the user. */
-const ADMIN_ACTIONS: readonly WatchActionId[] = ["watch.wifi_off", "watch.wifi_on", "watch.block_incoming", "watch.allow_incoming", "watch.stop_daemon"];
-
-export function isAdminAction(actionId: WatchActionId): boolean {
-  return ADMIN_ACTIONS.includes(actionId);
-}
-
 export interface ActionStepProps {
   readonly title: string;
   /** The sentences and their source lines. */
@@ -30,7 +23,7 @@ export interface ActionStepProps {
   readonly children?: ReactNode;
 }
 
-/** A screen whose one primary runs a catalogue row: the password line for admin rows, the status line while it runs, the failure table on error. */
+/** A screen whose one primary runs a catalogue row: the status line while it runs, the failure table on error. */
 export function ActionStep({ title, body, actionId, primaryLabel, notNowAction, linkLabel, hasPane, children }: ActionStepProps) {
   const { settings, gate } = useApp();
   const fishy = useFishyController();
@@ -48,12 +41,7 @@ export function ActionStep({ title, body, actionId, primaryLabel, notNowAction, 
     <StepFrame
       progress={null}
       title={title}
-      body={
-        <>
-          {body}
-          {isAdminAction(actionId) && <p className="guided-meta-line">{FIX.password}</p>}
-        </>
-      }
+      body={body}
       status={status}
       primary={{ label: primaryLabel, onClick: () => void fishy.runAction(actionId), disabled: running }}
       link={{ label: linkLabel, onClick: () => fishy.notNow(notNowAction), disabled: running }}

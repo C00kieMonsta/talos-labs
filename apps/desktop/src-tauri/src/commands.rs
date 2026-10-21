@@ -16,15 +16,14 @@ use tauri_plugin_opener::OpenerExt;
 use crate::automation::AutomationStatus;
 use crate::capabilities::{self, Capabilities};
 use crate::collect::{self, AnySection, CollectError, ProgressStatus};
-use crate::fix::admin;
 use crate::fix::batch::{self, BatchItemOutcome, BatchOutcome, BatchPlan, BatchPlanWire};
-use crate::fix::catalog::{Choice, FixSpec, LaunchFolder, spec_for, watch_spec_for};
+use crate::fix::catalog::{FixSpec, spec_for, watch_spec_for};
 use crate::fix::plan::{FixPlan, PlanStore};
 use crate::fix::run::{self as fix_run, FixStatus, STATUS_EVENT};
 use crate::fix::{FixChoice, FixError, FixOutcome};
 use crate::journal::{
     self, ApplyOutcome, AutomationWord, BatchApplied, BatchItem, BatchPreviewed, CheckupFinished,
-    CheckupStarted, Excluded, ExitWord, ExportMade, ExportOutcome, ExportWhat, FixApplied, FixId,
+    CheckupStarted, ExportMade, ExportOutcome, ExportWhat, FixApplied, FixBackend, FixId,
     FixPreviewed, FixResult, FixTable, FullDiskWord, ItemStatus, JournalEvent, OkWord, OpenHow,
     PermissionAsk, PermissionAsked, PermissionChecked, RuleId, SectionRechecked, SectionRow,
 };
@@ -254,12 +253,12 @@ pub(crate) fn preview_event(
             Ok(_) => FixResult::Ok(OkWord::Ok),
             Err(err) => FixResult::Failed(err),
         },
-        admin: spec.is_some_and(|s| s.needs_password()),
+        admin: false,
         steps: spec.map_or(0, |s| u32::try_from(s.steps.len()).unwrap_or(u32::MAX)),
     }))
 }
 
-/// The `batch_previewed` line: the items in run order, the excluded rows, the admin count.
+/// The `batch_previewed` line: the items in run order. No V1 row is excluded or needs admin.
 pub(crate) fn batch_preview_event(plan: &BatchPlan) -> JournalEvent {
     JournalEvent::BatchPreviewed(BatchPreviewed {
         ids: plan
@@ -267,28 +266,9 @@ pub(crate) fn batch_preview_event(plan: &BatchPlan) -> JournalEvent {
             .iter()
             .filter_map(|p| rule_id(p.spec.rule))
             .collect(),
-        excluded: plan
-            .excluded
-            .iter()
-            .filter_map(|e| {
-                Some(Excluded {
-                    id: rule_id(&e.rule_id)?,
-                    error: e.error,
-                })
-            })
-            .collect(),
-        admin: admin_count(plan),
+        excluded: Vec::new(),
+        admin: 0,
     })
-}
-
-fn admin_count(plan: &BatchPlan) -> u32 {
-    u32::try_from(
-        plan.items
-            .iter()
-            .filter(|p| p.spec.needs_password())
-            .count(),
-    )
-    .unwrap_or(u32::MAX)
 }
 
 /// The `fix_applied` line: the run's outcome, or the pre-run error that refused it.
@@ -300,35 +280,31 @@ pub(crate) fn applied_event(
 ) -> Option<JournalEvent> {
     let id = fix_id(spec.rule)?;
     let table_word = table.journal()?;
-    let admin = spec.needs_password();
-    let (word, error, step, exit) = match outcome {
+    let (word, error, step) = match outcome {
         Ok(outcome) => match outcome.failure() {
-            None => (ApplyOutcome::Ok, None, None, None),
-            Some((error, step, exit)) => (ApplyOutcome::Failed, Some(error), step, exit),
+            None => (ApplyOutcome::Ok, None, None),
+            Some((error, step)) => (ApplyOutcome::Failed, Some(error), step),
         },
-        Err(err) => (ApplyOutcome::Failed, Some(*err), None, None),
+        Err(err) => (ApplyOutcome::Failed, Some(*err), None),
     };
     Some(JournalEvent::FixApplied(FixApplied {
         id,
         table: table_word,
-        admin,
-        backend: admin::backend_word(admin),
+        admin: false,
+        backend: FixBackend::User,
         outcome: word,
         error,
         step: step_index(step),
-        exit: exit.map(ExitWord::from),
-        exit_code: exit.and_then(journal::exit_code),
-        exit_signal: exit.and_then(journal::exit_signal),
+        exit: None,
+        exit_code: None,
+        exit_signal: None,
         duration_ms,
     }))
 }
 
-/// The rule and privilege of every batch item, in run order, taken before the plan moves.
-pub(crate) fn batch_rows(plan: &BatchPlan) -> Vec<(&'static str, bool)> {
-    plan.items
-        .iter()
-        .map(|p| (p.spec.rule, p.spec.needs_password()))
-        .collect()
+/// The rule of every batch item, in run order, taken before the plan moves.
+pub(crate) fn batch_rows(plan: &BatchPlan) -> Vec<&'static str> {
+    plan.items.iter().map(|p| p.spec.rule).collect()
 }
 
 fn batch_item(item: &BatchItemOutcome) -> Option<BatchItem> {
@@ -341,20 +317,19 @@ fn batch_item(item: &BatchItemOutcome) -> Option<BatchItem> {
         },
         error: item.error,
         step: step_index(item.step),
-        exit: item.exit.map(ExitWord::from),
-        exit_code: item.exit.and_then(journal::exit_code),
-        exit_signal: item.exit.and_then(journal::exit_signal),
+        exit: None,
+        exit_code: None,
+        exit_signal: None,
     })
 }
 
-/// The `batch_applied` line: every item's status, error, step and exit; on a pre-run
+/// The `batch_applied` line: every item's status, error and step; on a pre-run
 /// error every item is `not_run` under that error.
 pub(crate) fn batch_applied_event(
-    rows: &[(&str, bool)],
+    rows: &[&str],
     outcome: &Result<BatchOutcome, FixError>,
     duration_ms: u64,
 ) -> JournalEvent {
-    let admin = u32::try_from(rows.iter().filter(|(_, admin)| *admin).count()).unwrap_or(u32::MAX);
     let (items, error) = match outcome {
         Ok(outcome) => (
             outcome.items.iter().filter_map(batch_item).collect(),
@@ -362,7 +337,7 @@ pub(crate) fn batch_applied_event(
         ),
         Err(err) => (
             rows.iter()
-                .filter_map(|(rule, _)| {
+                .filter_map(|rule| {
                     Some(BatchItem {
                         id: rule_id(rule)?,
                         status: ItemStatus::NotRun,
@@ -380,8 +355,8 @@ pub(crate) fn batch_applied_event(
     JournalEvent::BatchApplied(BatchApplied {
         items,
         error,
-        admin,
-        backend: admin::backend_word(admin > 0),
+        admin: 0,
+        backend: FixBackend::User,
         duration_ms,
     })
 }
@@ -505,13 +480,9 @@ pub async fn fix_preview(
 ) -> Result<FixPlan, String> {
     main_only(&window)?;
     let id = rule.clone();
-    // 024 names its quarantine folder under app data; every other row ignores it.
-    let data = app_data_dir(window.app_handle()).ok();
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        fix_run::preview_in(&rule, &choice, data.as_deref())
-    })
-    .await
-    .map_err(|e| e.to_string())?;
+    let result = tauri::async_runtime::spawn_blocking(move || fix_run::preview(&rule, &choice))
+        .await
+        .map_err(|e| e.to_string())?;
     if let Some(event) = preview_event(
         &id,
         Table::Fix,
@@ -529,17 +500,13 @@ pub enum Table {
     Fix,
     /// `WATCH_CATALOG`, keyed by `watch.*` id.
     Watch,
-    /// `RESTORE_CATALOG`, 024's way back from Developer mode; never journaled.
-    Restore,
 }
 
 impl Table {
     fn holds(self, spec: &FixSpec) -> bool {
-        let restore = spec.choice == Choice::Quarantined;
         match self {
-            Table::Fix => spec_for(spec.rule).is_some() && !restore,
-            Table::Watch => WatchActionId::parse(spec.rule).is_some(),
-            Table::Restore => restore,
+            Table::Fix => spec_for(spec.rule).is_some(),
+            Table::Watch => watch_spec_for(spec.rule).is_some(),
         }
     }
 
@@ -548,16 +515,14 @@ impl Table {
         match self {
             Table::Fix => spec_for(rule),
             Table::Watch => watch_spec_for(rule),
-            Table::Restore => None,
         }
     }
 
-    /// The journal's table word; the way back writes no line.
+    /// The journal's table word.
     fn journal(self) -> Option<FixTable> {
         match self {
             Table::Fix => Some(FixTable::Fix),
             Table::Watch => Some(FixTable::Watch),
-            Table::Restore => None,
         }
     }
 }
@@ -591,7 +556,7 @@ async fn apply_single(
     plan: &str,
     passphrase: Option<String>,
     table: Table,
-) -> Result<(FixOutcome, &'static str), String> {
+) -> Result<FixOutcome, String> {
     let passphrase = passphrase.map(zeroize::Zeroizing::new);
     let (single, running) = take_single(state, plan, table)?;
     // Checked after the plan counts as running, so the removal sees it busy or this sees it removed.
@@ -600,7 +565,6 @@ async fn apply_single(
         return Err("removed".to_owned());
     }
     let spec = single.spec;
-    let rule = spec.rule;
     let emitter = app.clone();
     let emit = move |status: FixStatus| {
         let _ = emitter.emit(STATUS_EVENT, status);
@@ -617,7 +581,7 @@ async fn apply_single(
     if let Some(event) = applied_event(spec, table, &outcome, millis(started.elapsed())) {
         note(app, event);
     }
-    Ok((outcome.map_err(String::from)?, rule))
+    outcome.map_err(String::from)
 }
 
 /// Runs a stored plan. Pre-run errors reject; run-time errors resolve `{ ok: false }`.
@@ -630,9 +594,7 @@ pub async fn fix_apply(
     passphrase: Option<String>,
 ) -> Result<FixOutcome, String> {
     main_only(&window)?;
-    apply_single(&app, &state, &plan, passphrase, Table::Fix)
-        .await
-        .map(|(outcome, _)| outcome)
+    apply_single(&app, &state, &plan, passphrase, Table::Fix).await
 }
 
 /// Builds and stores a batch for five minutes. Rejects with `invalid_choice` or `not_in_catalog`.
@@ -693,81 +655,12 @@ pub async fn fix_apply_batch(
     outcome.map_err(String::from)
 }
 
-/// Sets the cancel flag: a user-level child is killed; an admin launch already running finishes and the next one is refused.
+/// Sets the cancel flag: the running child is killed and no later command starts.
 #[tauri::command]
 pub fn fix_cancel(window: Window, state: State<'_, PlanStore>, plan: String) -> Result<(), String> {
     main_only(&window)?;
     state.cancel(&plan);
     Ok(())
-}
-
-/// One row of Developer mode's moved-aside list. Machine text: never journaled, never sent to a model.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct QuarantinedRow {
-    /// The plist path before the move; `quarantine_restore_preview` takes it back as the choice.
-    pub path: String,
-    pub name: String,
-    pub scope: LaunchFolder,
-    pub moved_at: String,
-}
-
-/// The quarantine as rows, newest first.
-pub(crate) fn quarantine_rows(data: &Path) -> Vec<QuarantinedRow> {
-    crate::fix::quarantine::list(data)
-        .into_iter()
-        .filter_map(|entry| {
-            Some(QuarantinedRow {
-                path: entry.original()?.to_str()?.to_owned(),
-                moved_at: entry
-                    .moved_at
-                    .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-                name: entry.name,
-                scope: entry.folder,
-            })
-        })
-        .collect()
-}
-
-/// Developer mode: the plists 024 moved aside. Nothing is written to the journal.
-#[tauri::command]
-pub async fn quarantine_list(window: Window) -> Result<Vec<QuarantinedRow>, String> {
-    main_only(&window)?;
-    let data = app_data_dir(window.app_handle())?;
-    tauri::async_runtime::spawn_blocking(move || quarantine_rows(&data))
-        .await
-        .map_err(|e| e.to_string())
-}
-
-/// Developer mode's "Put it back": a plan for the newest quarantined copy of the plist that sat at the chosen path.
-#[tauri::command]
-pub async fn quarantine_restore_preview(
-    window: Window,
-    state: State<'_, PlanStore>,
-    choice: FixChoice,
-) -> Result<FixPlan, String> {
-    main_only(&window)?;
-    let data = app_data_dir(window.app_handle())?;
-    let plan =
-        tauri::async_runtime::spawn_blocking(move || fix_run::preview_restore(&choice, &data))
-            .await
-            .map_err(|e| e.to_string())?
-            .map_err(String::from)?;
-    Ok(state.insert(plan))
-}
-
-/// Runs a put-back plan; `fix:status` and `fix_cancel` work as for a fix. Refuses any other plan.
-#[tauri::command]
-pub async fn quarantine_restore_apply(
-    window: Window,
-    app: AppHandle,
-    state: State<'_, PlanStore>,
-    plan: String,
-) -> Result<FixOutcome, String> {
-    main_only(&window)?;
-    apply_single(&app, &state, &plan, None, Table::Restore)
-        .await
-        .map(|(outcome, _)| outcome)
 }
 
 /// Finder reveal for 023, 024 and 031 after the same validation as a preview.
@@ -1102,7 +995,6 @@ pub async fn watch_action_preview(
 }
 
 /// The WATCH_CATALOG twin of `fix_apply`: `fix:status` events as usual, `fix_cancel` cancels.
-/// Turning Wi-Fi or incoming connections back on starts the close watch for a day.
 #[tauri::command]
 pub async fn watch_action_apply(
     window: Window,
@@ -1111,13 +1003,7 @@ pub async fn watch_action_apply(
     plan: String,
 ) -> Result<FixOutcome, String> {
     main_only(&window)?;
-    let (outcome, rule) = apply_single(&app, &state, &plan, None, Table::Watch).await?;
-    if matches!(outcome, FixOutcome::Ok { .. })
-        && matches!(rule, "watch.wifi_on" | "watch.allow_incoming")
-    {
-        watch::close_watch(&app, cycle::CLOSE_WATCH_DAY_MINUTES);
-    }
-    Ok(outcome)
+    apply_single(&app, &state, &plan, None, Table::Watch).await
 }
 
 // ---------- the agent (docs/DESIGN-AGENT.md section 4) ----------
@@ -1457,8 +1343,8 @@ mod tests {
     fn each_apply_path_refuses_a_plan_from_the_other_table_before_it_runs() {
         use crate::fix::plan::{Bound, Plan};
         let state = PlanStore::default();
-        let watch_spec = crate::fix::catalog::watch_spec_for("watch.block_incoming").unwrap();
-        let fix_spec = crate::fix::catalog::spec_for("TL-MAC-002").unwrap();
+        let watch_spec = crate::fix::catalog::watch_spec_for("watch.stop_user_agent").unwrap();
+        let fix_spec = crate::fix::catalog::spec_for("TL-MAC-013").unwrap();
         let watch_plan = state
             .insert(Plan::new(watch_spec, Bound::default(), None))
             .plan_id;
@@ -1490,82 +1376,12 @@ mod tests {
             .insert(Plan::new(watch_spec, Bound::default(), None))
             .plan_id;
         let (plan, _running) = take_single(&state, &again, Table::Watch).unwrap();
-        assert_eq!(plan.spec.rule, "watch.block_incoming");
+        assert_eq!(plan.spec.rule, "watch.stop_user_agent");
         assert!(state.is_running());
         state.finish(&again);
         assert!(!state.is_running());
-        let wifi = crate::fix::catalog::watch_spec_for("watch.wifi_on").unwrap();
-        assert!(Table::Fix.holds(fix_spec) && !Table::Fix.holds(wifi));
-        assert!(Table::Watch.holds(wifi) && !Table::Watch.holds(fix_spec));
-    }
-
-    #[test]
-    fn the_way_back_is_served_only_by_its_own_apply_command_and_writes_no_journal_line() {
-        use crate::fix::catalog::{LaunchFolder, RESTORE_CATALOG};
-        use crate::fix::plan::{Bound, Plan};
-        let state = PlanStore::default();
-        let [back, ..] = &RESTORE_CATALOG;
-        let orphan = LaunchFolder::SystemDaemon.orphan_spec();
-        assert!(Table::Restore.holds(back));
-        assert!(!Table::Fix.holds(back) && !Table::Watch.holds(back));
-        assert!(Table::Fix.holds(orphan) && !Table::Restore.holds(orphan));
-        let restore_plan = state
-            .insert(Plan::new(back, Bound::default(), None))
-            .plan_id;
-        assert_eq!(
-            take_single(&state, &restore_plan, Table::Fix)
-                .err()
-                .as_deref(),
-            Some("not_in_catalog"),
-            "fix_apply never runs a put-back plan"
-        );
-        let fix_plan = state
-            .insert(Plan::new(orphan, Bound::default(), None))
-            .plan_id;
-        assert_eq!(
-            take_single(&state, &fix_plan, Table::Restore)
-                .err()
-                .as_deref(),
-            Some("not_in_catalog"),
-            "the put-back command never runs a fix"
-        );
-        assert!(!state.is_running());
-        assert!(applied_event(back, Table::Restore, &Ok(FixOutcome::ok()), 1).is_none());
-        assert!(preview_event("TL-MAC-024", Table::Restore, Ok(back)).is_none());
-        assert!(applied_event(orphan, Table::Fix, &Ok(FixOutcome::ok()), 1).is_some());
-    }
-
-    #[test]
-    fn the_moved_aside_rows_carry_the_old_path_and_nothing_else_from_the_folder() {
-        let data = std::env::temp_dir().join(format!(
-            "talos-commands-quarantine-{}",
-            crate::fix::plan::new_id()
-        ));
-        std::fs::create_dir_all(&data).unwrap();
-        let data = data.canonicalize().unwrap();
-        let now = chrono::DateTime::parse_from_rfc3339("2026-10-19T09:00:00Z")
-            .unwrap()
-            .with_timezone(&chrono::Utc);
-        let dir = crate::fix::quarantine::dir_for(
-            &data,
-            crate::fix::catalog::LaunchFolder::UserAgent,
-            now,
-        )
-        .unwrap();
-        crate::fix::quarantine::create(&dir).unwrap();
-        std::fs::write(dir.join("com.old.helper.plist"), b"<plist/>").unwrap();
-        let rows = quarantine_rows(&data);
-        let home = dirs::home_dir().unwrap();
-        assert_eq!(
-            serde_json::to_value(&rows).unwrap(),
-            serde_json::json!([{
-                "path": home.join("Library/LaunchAgents/com.old.helper.plist").to_string_lossy(),
-                "name": "com.old.helper.plist",
-                "scope": "user_agent",
-                "movedAt": "2026-10-19T09:00:00.000Z",
-            }])
-        );
-        let _ = std::fs::remove_dir_all(&data);
+        assert!(Table::Fix.holds(fix_spec) && !Table::Fix.holds(watch_spec));
+        assert!(Table::Watch.holds(watch_spec) && !Table::Watch.holds(fix_spec));
     }
 
     #[test]
@@ -2011,27 +1827,26 @@ mod tests {
     }
 
     #[test]
-    fn fix_lines_carry_the_id_table_backend_step_and_exit_words() {
-        use crate::fix::admin_authorization::Exit;
+    fn fix_lines_carry_the_id_table_and_step_with_the_user_backend() {
         use crate::fix::plan::{Bound, Plan};
         let dir = scratch("fix-lines");
-        let fix_spec = spec_for("TL-MAC-002").unwrap();
-        let watch_spec = watch_spec_for("watch.block_incoming").unwrap();
+        let fix_spec = spec_for("TL-MAC-013").unwrap();
+        let watch_spec = watch_spec_for("watch.stop_user_agent").unwrap();
         // A preview that built, one the catalogue refused, one from the watch table, one with
         // an id outside both patterns (no line).
         journal::append(
             &dir,
-            preview_event("TL-MAC-002", Table::Fix, Ok(fix_spec)).unwrap(),
+            preview_event("TL-MAC-013", Table::Fix, Ok(fix_spec)).unwrap(),
         )
         .unwrap();
         journal::append(
             &dir,
-            preview_event("TL-MAC-002", Table::Fix, Err(FixError::PreconditionChanged)).unwrap(),
+            preview_event("TL-MAC-002", Table::Fix, Err(FixError::NotInCatalog)).unwrap(),
         )
         .unwrap();
         journal::append(
             &dir,
-            preview_event("watch.block_incoming", Table::Watch, Ok(watch_spec)).unwrap(),
+            preview_event("watch.stop_user_agent", Table::Watch, Ok(watch_spec)).unwrap(),
         )
         .unwrap();
         assert_eq!(
@@ -2046,17 +1861,13 @@ mod tests {
             ),
             None
         );
-        // An apply that failed on an admin step with a reaped exit, and one refused before it ran.
+        // An apply that failed on a step, and one refused before it ran.
         journal::append(
             &dir,
             applied_event(
                 fix_spec,
                 Table::Fix,
-                &Ok(FixOutcome::failed_with_exit(
-                    FixError::CommandFailed,
-                    Some(0),
-                    Exit::Code(3),
-                )),
+                &Ok(FixOutcome::failed(FixError::CommandFailed, Some(0))),
                 3200,
             )
             .unwrap(),
@@ -2064,34 +1875,29 @@ mod tests {
         .unwrap();
         journal::append(
             &dir,
-            applied_event(
-                watch_spec,
-                Table::Watch,
-                &Err(FixError::PreconditionChanged),
-                7,
-            )
-            .unwrap(),
+            applied_event(watch_spec, Table::Watch, &Err(FixError::Busy), 7).unwrap(),
         )
         .unwrap();
         let plan = BatchPlan {
             id: crate::fix::plan::new_id(),
             items: vec![Plan::new(fix_spec, Bound::default(), None)],
-            excluded: vec![batch::BatchExcluded {
-                rule_id: "TL-MAC-029".into(),
-                error: FixError::PreconditionChanged,
-            }],
             created: Instant::now(),
         };
         journal::append(&dir, batch_preview_event(&plan)).unwrap();
+        journal::append(
+            &dir,
+            batch_applied_event(&batch_rows(&plan), &Err(FixError::Busy), 5),
+        )
+        .unwrap();
         let lines = events(&dir);
         let rule = |id: &str| FixId::Rule(RuleId::parse(id).unwrap());
         assert_eq!(
             lines[0],
             JournalEvent::FixPreviewed(FixPreviewed {
-                id: rule("TL-MAC-002"),
+                id: rule("TL-MAC-013"),
                 table: FixTable::Fix,
                 result: FixResult::Ok(OkWord::Ok),
-                admin: true,
+                admin: false,
                 steps: 1,
             })
         );
@@ -2100,33 +1906,34 @@ mod tests {
             JournalEvent::FixPreviewed(FixPreviewed {
                 id: rule("TL-MAC-002"),
                 table: FixTable::Fix,
-                result: FixResult::Failed(FixError::PreconditionChanged),
-                admin: true,
-                steps: 1,
-            })
+                result: FixResult::Failed(FixError::NotInCatalog),
+                admin: false,
+                steps: 0,
+            }),
+            "a rule that left the catalogue writes its id and no shape"
         );
         assert!(matches!(
             &lines[2],
             JournalEvent::FixPreviewed(FixPreviewed {
-                id: FixId::Watch(WatchActionId::BlockIncoming),
+                id: FixId::Watch(WatchActionId::StopUserAgent),
                 table: FixTable::Watch,
                 result: FixResult::Ok(OkWord::Ok),
-                admin: true,
+                admin: false,
                 ..
             })
         ));
         assert_eq!(
             lines[3],
             JournalEvent::FixApplied(FixApplied {
-                id: rule("TL-MAC-002"),
+                id: rule("TL-MAC-013"),
                 table: FixTable::Fix,
-                admin: true,
-                backend: admin::default_backend_word(),
+                admin: false,
+                backend: FixBackend::User,
                 outcome: ApplyOutcome::Failed,
                 error: Some(FixError::CommandFailed),
                 step: Some(0),
-                exit: Some(ExitWord::Nonzero),
-                exit_code: Some(3),
+                exit: None,
+                exit_code: None,
                 exit_signal: None,
                 duration_ms: 3200,
             })
@@ -2134,71 +1941,42 @@ mod tests {
         assert!(matches!(
             &lines[4],
             JournalEvent::FixApplied(FixApplied {
-                id: FixId::Watch(WatchActionId::BlockIncoming),
+                id: FixId::Watch(WatchActionId::StopUserAgent),
                 table: FixTable::Watch,
+                backend: FixBackend::User,
                 outcome: ApplyOutcome::Failed,
-                error: Some(FixError::PreconditionChanged),
+                error: Some(FixError::Busy),
                 step: None,
                 exit: None,
-                exit_code: None,
-                exit_signal: None,
                 ..
             })
         ));
         assert_eq!(
             lines[5],
             JournalEvent::BatchPreviewed(BatchPreviewed {
-                ids: vec![rule("TL-MAC-002")],
-                excluded: vec![Excluded {
-                    id: rule("TL-MAC-029"),
-                    error: FixError::PreconditionChanged,
+                ids: vec![rule("TL-MAC-013")],
+                excluded: Vec::new(),
+                admin: 0,
+            })
+        );
+        assert_eq!(
+            lines[6],
+            JournalEvent::BatchApplied(BatchApplied {
+                items: vec![BatchItem {
+                    id: rule("TL-MAC-013"),
+                    status: ItemStatus::NotRun,
+                    error: None,
+                    step: None,
+                    exit: None,
+                    exit_code: None,
+                    exit_signal: None,
                 }],
-                admin: 1,
+                error: Some(FixError::Busy),
+                admin: 0,
+                backend: FixBackend::User,
+                duration_ms: 5,
             })
         );
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn fix_applied_keeps_the_exit_code_or_the_signal_number() {
-        use crate::fix::admin_authorization::Exit;
-        let spec = spec_for("TL-MAC-002").unwrap();
-        let line = |exit: Exit| {
-            let outcome = Ok(FixOutcome::failed_with_exit(
-                FixError::CommandFailed,
-                None,
-                exit,
-            ));
-            match applied_event(spec, Table::Fix, &outcome, 1) {
-                Some(JournalEvent::FixApplied(line)) => {
-                    (line.exit, line.exit_code, line.exit_signal)
-                }
-                other => panic!("{other:?}"),
-            }
-        };
-        assert_eq!(line(Exit::Code(0)), (Some(ExitWord::Zero), Some(0), None));
-        assert_eq!(
-            line(Exit::Code(255)),
-            (Some(ExitWord::Nonzero), Some(255), None)
-        );
-        assert_eq!(
-            line(Exit::Signal(9)),
-            (Some(ExitWord::Signal), None, Some(9))
-        );
-        assert_eq!(line(Exit::Pending), (Some(ExitWord::Pending), None, None));
-        assert_eq!(line(Exit::Unknown), (Some(ExitWord::Unknown), None, None));
-        // `waitpid` never gives these; the word stays and the number is left out.
-        assert_eq!(line(Exit::Code(-1)), (Some(ExitWord::Nonzero), None, None));
-        assert_eq!(line(Exit::Code(256)), (Some(ExitWord::Nonzero), None, None));
-        let ok = applied_event(spec, Table::Fix, &Ok(FixOutcome::ok()), 1);
-        assert!(matches!(
-            ok,
-            Some(JournalEvent::FixApplied(FixApplied {
-                exit: None,
-                exit_code: None,
-                exit_signal: None,
-                ..
-            }))
-        ));
     }
 }

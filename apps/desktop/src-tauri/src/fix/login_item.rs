@@ -2,14 +2,20 @@
 //! tests/fix_no_shell.rs keeps this the only module that names it.
 
 use super::FixError;
-use super::inputs::{check_slot, valid_share_name};
+use super::inputs::check_slot;
 
 const PREFIX: &str = "tell application \"System Events\" to delete login item \"";
 const SUFFIX: &str = "\"";
 
-/// `^[A-Za-z0-9 ._-]{1,64}$`, the share-name rule: no quote, no backslash, no line break, ASCII only.
+pub const NAME_MAX: usize = 64;
+
+/// `^[A-Za-z0-9 ._-]{1,64}$`: no quote, no backslash, no line break, ASCII only.
 pub fn valid_name(name: &str) -> bool {
-    valid_share_name(name)
+    !name.is_empty()
+        && name.chars().count() <= NAME_MAX
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-'))
 }
 
 /// The name from Rust's own listing, when it passes `valid_name` and appears there exactly once.

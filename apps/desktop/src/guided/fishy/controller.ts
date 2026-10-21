@@ -38,10 +38,12 @@ export interface FishyController {
   thisIsFine(): void;
   /** "Yes, that was me" re-baselines and goes back; "No, I didn't" carries on to the noticed screen. */
   answerGate(mine: boolean): void;
-  /** Preview then apply of one WATCH_CATALOG row; advances on success. */
+  /** Preview then apply of the one WATCH_CATALOG row, watch.stop_user_agent; advances on success. */
   runAction(actionId: WatchActionId): Promise<void>;
   /** Opens the pane, then asks the watch to re-read. */
   showPane(pane: SettingsPane): void;
+  /** The recover screen: opens the pane, starts the day-long closer watch and ends the flow. */
+  reconnect(pane: SettingsPane): void;
   /** Finder reveal of the item's start-up entry. */
   reveal(): void;
   /** Opens the playbook URL from Rust, by action id. */
@@ -69,6 +71,7 @@ export const INERT_FISHY: FishyController = {
   answerGate: noop,
   runAction: async () => undefined,
   showPane: noop,
+  reconnect: noop,
   reveal: noop,
   openSource: noop,
   done: noop,

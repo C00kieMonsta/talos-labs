@@ -14,25 +14,15 @@ describeRule(TL_MAC_034, [
 ]);
 
 describe("TL-MAC-034 text", () => {
-  it("cites 2.3.3.7 with an admin in-app fix that keeps the Sharing pane and the tri vocabulary declared", () => {
+  it("cites 2.3.3.7 with a Sharing pane route and the tri vocabulary declared", () => {
     expect(TL_MAC_034.cis).toBe("2.3.3.7");
-    expect(TL_MAC_034.fix.apply).toEqual({
-      kind: "in_app",
-      choice: "none",
-      passphrase: false,
-      needsPassword: true,
-      recheck: ["remoteAccess"],
-      confirmTitle: "Keep its internet to itself?",
-      confirmVerb: "Turn it off",
-      confirmNote: "Devices that share this Mac's internet drop off.",
-      reversible: "You can switch it on again in System Settings > General > Sharing.",
-    });
+    expect(TL_MAC_034.fix.apply).toEqual({ kind: "deep_link", pane: "sharing", watch: ["remoteAccess"], watchEvery: 3, reveal: null });
     expect(TL_MAC_034.fix.sideEffects).toBe("workflow");
     expect(TL_MAC_034.fix.settingsPane).toBe("sharing");
     expect(TL_MAC_034.fix.summary).toBe("Turn Internet Sharing off.");
     expect(TL_MAC_034.evidenceVocabulary["internetSharing"]).toEqual(["true", "false", "unset"]);
     expect(TL_MAC_034.guided.headline).toBe("Your Mac is passing its internet on to others");
-    expect(TL_MAC_034.guided.verb).toBe("Turn it off");
-    expect(TL_MAC_034.guided.where).toBeNull();
+    expect(TL_MAC_034.guided.verb).toBe("Show me where");
+    expect(TL_MAC_034.guided.where).toBe('Switch off "Internet Sharing".');
   });
 });

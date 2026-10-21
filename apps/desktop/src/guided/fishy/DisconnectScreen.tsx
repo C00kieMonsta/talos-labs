@@ -1,31 +1,36 @@
-import { FISHY } from "../copy";
-import { ActionStep } from "./ActionStep";
+import { StepFrame } from "../StepFrame";
+import { FISHY, FIX } from "../copy";
+import { FISHY_PANES } from "./copy";
 import { DetailsDisclosure } from "./DetailsDisclosure";
 import { SourceLine } from "./SourceLine";
+import { useFishyController } from "./controller";
 
-/** Screen 2: cut it off from the internet. Wi-Fi off, or block incoming on a wired Mac. */
+/** Screen 2: cut it off from the internet. Opens Network for Wi-Fi, or Firewall on a wired Mac, then carries on. */
 export function DisconnectScreen({ wired }: { wired: boolean }) {
+  const fishy = useFishyController();
   const copy = FISHY.disconnect;
-  const actionId = wired ? "watch.block_incoming" : "watch.wifi_off";
   const notNowAction = wired ? "act.block_incoming" : "act.disconnect_network";
+  const show = () => {
+    fishy.showPane(wired ? "firewall" : "network");
+    fishy.next();
+  };
   return (
-    <ActionStep
+    <StepFrame
+      progress={null}
       title={copy.title}
       body={
         <>
-          <p>{wired ? copy.bodyWired : copy.body}</p>
+          <p>{wired ? FISHY_PANES.disconnect.bodyWired : FISHY_PANES.disconnect.body}</p>
           <SourceLine text={copy.source} />
           <p>{copy.keepOn}</p>
           <SourceLine text={copy.keepOnSource} />
         </>
       }
-      actionId={actionId}
-      primaryLabel={wired ? copy.primaryWired : copy.primary}
-      notNowAction={notNowAction}
-      linkLabel={copy.link}
-      hasPane={false}
+      primary={{ label: FIX.showWhere, onClick: show }}
+      link={{ label: copy.link, onClick: () => fishy.notNow(notNowAction) }}
+      className="guided-fishy"
     >
       <DetailsDisclosure actionId={notNowAction} />
-    </ActionStep>
+    </StepFrame>
   );
 }

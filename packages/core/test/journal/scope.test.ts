@@ -256,7 +256,7 @@ describe("the verification words", () => {
           { id: "TL-MAC-001", status: "done", exit: "zero" },
           { id: "TL-MAC-003", status: "failed", error: "timeout", step: 1, exit: "signal" },
           { id: "TL-MAC-005", status: "not_run" },
-          { id: "watch.wifi_off", status: "done" },
+          { id: "watch.stop_user_agent", status: "done" },
         ],
         error: "timeout",
         admin: 0,
@@ -264,7 +264,7 @@ describe("the verification words", () => {
         durationMs: 500,
       }),
       at(T - 3 * HOUR + MINUTE, reportSaved("batch", 70, { ...WEEK_STATUSES, "TL-MAC-001": "pass", "TL-MAC-005": "pass" }, [], [])),
-      at(T - 2 * HOUR, { ...applied("TL-MAC-020"), id: "watch.block_incoming", table: "watch" }),
+      at(T - 2 * HOUR, { ...applied("TL-MAC-020"), id: "watch.stop_user_agent", table: "watch" }),
     ]);
     const fixes = buildScope(entries, null, NOW).fixes;
     expect(fixes.map((fix) => [fix.ruleId, fix.outcome, fix.error, fix.admin])).toEqual([

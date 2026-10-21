@@ -1,4 +1,4 @@
-//! User-level runner and the shared timeouts; the admin backends are `admin_*`.
+//! The user-level runner and its timeouts. No command runs as root.
 
 use std::io::Write;
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -10,19 +10,10 @@ use super::FixError;
 use super::plan::Running;
 
 pub const PATH_ENV: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
-/// Long enough for the password dialog to sit open while the user types.
-pub const ADMIN_TIMEOUT: Duration = Duration::from_secs(120);
 pub const USER_TIMEOUT: Duration = Duration::from_secs(30);
-/// How long one admin launch may hold its pipe open after the dialog.
-pub const STEP_TIMEOUT: Duration = Duration::from_secs(15);
 /// 025: the first System Events call can wait on the Automation prompt, as the collector's does.
 pub const AUTOMATION_TIMEOUT: Duration = Duration::from_secs(45);
 const POLL: Duration = Duration::from_millis(200);
-
-/// `ADMIN_TIMEOUT` plus 15 s per admin item: 17 items give 375 s. The osascript fallback's child timeout.
-pub fn batch_timeout(admin_items: usize) -> Duration {
-    ADMIN_TIMEOUT + STEP_TIMEOUT * admin_items as u32
-}
 
 enum Stop {
     Timeout,

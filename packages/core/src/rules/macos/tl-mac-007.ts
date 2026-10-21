@@ -17,9 +17,9 @@ export const TL_MAC_007: Rule = {
   guided: {
     headline: "Updates are not fetched on their own",
     why: "Updates close holes that bad software uses, and they are easy to forget.",
-    verb: "Turn it on",
+    verb: "Show me where",
     done: "Done. Updates are fetched on their own.",
-    where: null,
+    where: "Click the (i) next to \"Automatic Updates\", then switch on checking and downloading.",
   },
   fix: {
     summary: "Let your Mac fetch updates on its own.",
@@ -49,15 +49,11 @@ export const TL_MAC_007: Rule = {
     effort: "two_minutes",
     sideEffects: "none",
     apply: {
-      kind: "in_app",
-      choice: "none",
-      passphrase: false,
-      needsPassword: true,
-      recheck: ["updates"],
-      confirmTitle: "Let your Mac fetch updates on its own?",
-      confirmVerb: "Turn on",
-      confirmNote: null,
-      reversible: "You can switch it off again in System Settings > General > Software Update.",
+      kind: "deep_link",
+      pane: "software_update",
+      watch: ["updates"],
+      watchEvery: 3,
+      reveal: null,
     },
   },
   evaluate(state) {

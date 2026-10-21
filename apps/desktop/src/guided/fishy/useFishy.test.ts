@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS } from "../../settings";
 import type { WatchController } from "../../watch/watch-controller";
 import { INERT_WATCH } from "../../watch/watch-controller";
 import { EMPTY_WATCH_MEMORY } from "@talos/core";
-import { NO_DISCONNECT_KINDS, choiceFor, detailsItemFor, isGatedKind, stagesFor, stagesFrom, stopActionFor, useFishy } from "./useFishy";
+import { NO_DISCONNECT_KINDS, choiceFor, detailsItemFor, isGatedKind, stagesFor, stagesFrom, stopsHere, useFishy } from "./useFishy";
 
 afterEach(cleanup);
 
@@ -34,7 +34,7 @@ const DETAILS: WatchDetails = {
   wifiAvailable: true,
 };
 
-const PLAN: WatchPlan = { planId: "watch-plan-1", actionId: "watch.wifi_off", lines: [{ text: "/usr/sbin/networksetup -setairportpower en0 off", privilege: "admin" }], needsPassword: true, reversible: null, expiresAt: "2026-10-17T13:40:00.000Z" };
+const PLAN: WatchPlan = { planId: "watch-plan-1", actionId: "watch.stop_user_agent", lines: [{ text: "/bin/launchctl bootout gui/501 /Users/me/Library/LaunchAgents/com.example.helper.plist", privilege: "user" }], needsPassword: false, reversible: null, expiresAt: "2026-10-17T13:40:00.000Z" };
 
 function state(items: readonly WatchItem[], licensed = true): WatchState {
   return { enabled: true, licensed, firstRun: false, hiddenLaunch: false, rating: items.length > 0 ? "act_now" : "calm", since: null, lastCheckAt: null, checking: false, cycleIndex: 3, everyMinutes: 60, notify: true, pausedUntil: null, closeWatchUntil: null, unavailable: [], gated: [], items, nextCheckAt: null, lastChangeAt: null, ai: { enabled: true, provider: null }, judge: null, recentCount: 0, rulesSince: null, report: null, next: null };
@@ -177,7 +177,7 @@ describe("stagesFor and the choice helpers", () => {
     expect(stagesFor(ITEM, recent, now, true)).toEqual(["noticed", "disconnect", "stop", "eradicate", "experts", "recover"]);
   });
 
-  it("binds the start-up entry's path to the two stop rows only, and picks the daemon row by scope", () => {
+  it("binds the start-up entry's path to the stop row, and leaves a system daemon to Finder", () => {
     const row = detailsItemFor(DETAILS, ITEM);
     expect(row?.plistPath).toBe(DETAILS.items[0]?.plistPath);
     expect(detailsItemFor(null, ITEM)).toBeNull();
@@ -187,11 +187,11 @@ describe("stagesFor and the choice helpers", () => {
     expect(detailsItemFor({ items: [{ signalId: "sig.persistence_new", plistPath: "/Library/LaunchAgents/other.plist" }], wifiAvailable: true }, { ...ITEM, signalId: "sig.helper_tools_count" })).toBeNull();
     expect(choiceFor("watch.stop_user_agent", detailsItemFor({ items: [{ signalId: "sig.persistence_new", plistPath: "/Library/LaunchAgents/other.plist" }], wifiAvailable: true }, { ...ITEM, signalId: "sig.listener_new_ports", kind: "listener" }))).toEqual({ kind: "none" });
     expect(choiceFor("watch.stop_user_agent", row)).toEqual({ kind: "plist", path: DETAILS.items[0]?.plistPath });
-    expect(choiceFor("watch.stop_daemon", null)).toEqual({ kind: "none" });
-    expect(choiceFor("watch.wifi_off", row)).toEqual({ kind: "none" });
-    expect(stopActionFor(row)).toBe("watch.stop_user_agent");
-    expect(stopActionFor({ signalId: "sig.persistence_new", scope: "system_daemon", plistPath: "/Library/LaunchDaemons/x.plist" })).toBe("watch.stop_daemon");
-    expect(stopActionFor(null)).toBe("watch.stop_user_agent");
+    expect(choiceFor("watch.stop_user_agent", null)).toEqual({ kind: "none" });
+    expect(stopsHere(row)).toBe(true);
+    expect(stopsHere({ signalId: "sig.persistence_new", scope: "system_agent", plistPath: "/Library/LaunchAgents/x.plist" })).toBe(true);
+    expect(stopsHere({ signalId: "sig.persistence_new", scope: "system_daemon", plistPath: "/Library/LaunchDaemons/x.plist" })).toBe(false);
+    expect(stopsHere(null)).toBe(true);
   });
 });
 
@@ -296,7 +296,7 @@ describe("useFishy", () => {
     expect(watch.notNow).not.toHaveBeenCalled();
   });
 
-  it("runAction previews with the plist choice for a stop row, applies with the password line, then moves on", async () => {
+  it("runAction previews with the plist choice for the stop row, applies as the person, then moves on", async () => {
     const outcomes: FixOutcome[] = [{ ok: true }];
     const onProgressSeen: string[] = [];
     const port: Partial<WatchPort> = {
@@ -327,48 +327,62 @@ describe("useFishy", () => {
     expect(hook.result.current.stage).toBe("eradicate");
   });
 
-  it("an admin row shows the password line while macOS asks, and a failed apply keeps the screen with the error", async () => {
+  it("the stop row runs with no password step, and a failed apply keeps the screen with the error", async () => {
     let resolveApply: (outcome: FixOutcome) => void = () => undefined;
     const port: Partial<WatchPort> = {
       actionApply: vi.fn(() => new Promise<FixOutcome>((resolve) => (resolveApply = resolve))),
     };
     const { hook, port: watchPort } = setup({ port });
     act(() => hook.result.current.open(GUIDED));
+    await waitFor(() => expect(hook.result.current.details).toEqual(DETAILS));
     act(() => hook.result.current.next());
+    act(() => hook.result.current.next());
+    expect(hook.result.current.stage).toBe("stop");
     let run: Promise<void> = Promise.resolve();
     act(() => {
-      run = hook.result.current.runAction("watch.wifi_off");
+      run = hook.result.current.runAction("watch.stop_user_agent");
     });
-    await waitFor(() => expect(hook.result.current.busy).toBe("password"));
-    expect(watchPort.actionPreview).toHaveBeenCalledWith("watch.wifi_off", { kind: "none" });
+    await waitFor(() => expect(watchPort.actionApply).toHaveBeenCalledTimes(1));
+    expect(hook.result.current.busy).toBe("working");
+    expect(watchPort.actionPreview).toHaveBeenCalledWith("watch.stop_user_agent", { kind: "plist", path: DETAILS.items[0]?.plistPath });
     act(() => resolveApply({ ok: false, error: "cancelled", step: null }));
     await act(async () => run);
     expect(hook.result.current.busy).toBe("idle");
     expect(hook.result.current.error).toBe("cancelled");
-    expect(hook.result.current.stage).toBe("disconnect");
+    expect(hook.result.current.stage).toBe("stop");
     // A rejected preview lands as a fix error too; unknown text becomes command_failed.
     watchPort.actionPreview = vi.fn(async () => {
       throw "not_in_catalog";
     });
-    await act(async () => hook.result.current.runAction("watch.wifi_off"));
+    await act(async () => hook.result.current.runAction("watch.stop_user_agent"));
     expect(hook.result.current.error).toBe("not_in_catalog");
     watchPort.actionPreview = vi.fn(async () => {
       throw new Error("boom");
     });
-    await act(async () => hook.result.current.runAction("watch.wifi_off"));
+    await act(async () => hook.result.current.runAction("watch.stop_user_agent"));
     expect(hook.result.current.error).toBe("command_failed");
   });
 
-  it("the recover screen's action ends the flow: fishyRanAt is written and the route goes back", async () => {
-    const { hook, watch, router } = setup({ items: [{ ...ITEM, kind: "dns", signalId: "sig.dns_manual", hasStartupEntry: false }] });
+  it("the recover screen's pane route opens the pane, starts the day-long closer watch and ends the flow", async () => {
+    const closeWatch = vi.fn(async () => undefined);
+    const { hook, watch, router, adapters } = setup({ items: [{ ...ITEM, kind: "dns", signalId: "sig.dns_manual", hasStartupEntry: false }], port: { closeWatch } });
     act(() => hook.result.current.open(GUIDED));
     for (const stage of ["disconnect", "experts", "recover"]) {
       act(() => hook.result.current.next());
       expect(hook.result.current.stage).toBe(stage);
     }
-    await act(async () => hook.result.current.runAction("watch.wifi_on"));
+    act(() => hook.result.current.reconnect("network"));
+    expect(adapters.openSettingsPane).toHaveBeenCalledWith("network");
+    expect(watch.checkNow).toHaveBeenCalledTimes(1);
+    expect(closeWatch).toHaveBeenCalledWith(1440);
     expect(watch.markFishyRan).toHaveBeenCalledTimes(1);
     expect(router.back).toHaveBeenCalledTimes(1);
+    // A refused closer watch still ends the flow.
+    act(() => hook.result.current.open(GUIDED));
+    closeWatch.mockRejectedValueOnce("forbidden_window");
+    act(() => hook.result.current.reconnect("firewall"));
+    expect(adapters.openSettingsPane).toHaveBeenLastCalledWith("firewall");
+    expect(router.back).toHaveBeenCalledTimes(2);
   });
 
   it("Not now on the last screen still records that the flow ran; next past the last screen is done", () => {
@@ -472,7 +486,7 @@ describe("useFishy", () => {
     expect(hook.result.current.stage).toBe("recover");
     const after = hook.result.current.resolved;
     expect([...after]).toEqual(["sig.dns_manual"]);
-    await act(async () => hook.result.current.runAction("watch.wifi_on"));
+    act(() => hook.result.current.reconnect("network"));
     expect(router.back).toHaveBeenCalledTimes(1);
     expect(hook.result.current.resolved).toBe(after);
     // A second flow for the same signal leaves the set as it was.

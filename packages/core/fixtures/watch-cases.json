@@ -19392,25 +19392,21 @@
                 "effort": "two_minutes",
                 "sideEffects": "none",
                 "apply": {
-                  "kind": "in_app",
-                  "choice": "none",
-                  "passphrase": false,
-                  "needsPassword": true,
-                  "recheck": [
+                  "kind": "deep_link",
+                  "pane": "firewall",
+                  "watch": [
                     "firewall"
                   ],
-                  "confirmTitle": "Turn the firewall on?",
-                  "confirmVerb": "Turn on",
-                  "confirmNote": null,
-                  "reversible": "You can switch it off again in System Settings > Network > Firewall."
+                  "watchEvery": 3,
+                  "reveal": null
                 }
               },
               "guided": {
                 "headline": "The firewall is off",
                 "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
-                "verb": "Turn it on",
+                "verb": "Show me where",
                 "done": "Done. The firewall is on.",
-                "where": null
+                "where": "Switch \"Firewall\" on."
               }
             },
             {
@@ -19466,25 +19462,21 @@
                 "effort": "two_minutes",
                 "sideEffects": "none",
                 "apply": {
-                  "kind": "in_app",
-                  "choice": "none",
-                  "passphrase": false,
-                  "needsPassword": true,
-                  "recheck": [
+                  "kind": "deep_link",
+                  "pane": "firewall",
+                  "watch": [
                     "firewall"
                   ],
-                  "confirmTitle": "Turn stealth mode on?",
-                  "confirmVerb": "Turn on",
-                  "confirmNote": null,
-                  "reversible": "You can switch it off again in System Settings > Network > Firewall > Options."
+                  "watchEvery": 3,
+                  "reveal": null
                 }
               },
               "guided": {
                 "headline": "Your Mac answers strangers on the network",
                 "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
-                "verb": "Make it quiet",
+                "verb": "Show me where",
                 "done": "Done. Your Mac stays quiet.",
-                "where": null
+                "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
               }
             },
             {
@@ -19613,23 +19605,18 @@
                 "effort": "two_minutes",
                 "sideEffects": "none",
                 "apply": {
-                  "kind": "in_app",
-                  "choice": "none",
-                  "passphrase": false,
-                  "needsPassword": true,
-                  "recheck": [
+                  "kind": "manual",
+                  "watch": [
                     "updates"
                   ],
-                  "confirmTitle": "Update App Store apps automatically?",
-                  "confirmVerb": "Turn on",
-                  "confirmNote": null,
-                  "reversible": "You can switch it off again in App Store > Settings."
+                  "watchEvery": 3,
+                  "reveal": null
                 }
               },
               "guided": {
                 "headline": "App Store apps do not update on their own",
                 "why": "Old apps have holes that new versions close.",
-                "verb": "Turn it on",
+                "verb": "Details",
                 "done": "Done. App Store apps update on their own.",
                 "where": null
               }
@@ -19755,23 +19742,18 @@
                 "effort": "two_minutes",
                 "sideEffects": "workflow",
                 "apply": {
-                  "kind": "in_app",
-                  "choice": "account_policy",
-                  "passphrase": false,
-                  "needsPassword": true,
-                  "recheck": [
+                  "kind": "manual",
+                  "watch": [
                     "passwordPolicy"
                   ],
-                  "confirmTitle": "Make new passwords 15 or longer?",
-                  "confirmVerb": "Set it to 15",
-                  "confirmNote": "Every account on this Mac gets the new minimum at its next password change. Passwords in use now keep working.",
-                  "reversible": "Undo it on this check's page."
+                  "watchEvery": 3,
+                  "reveal": null
                 }
               },
               "guided": {
                 "headline": "Your Mac allows short passwords",
                 "why": "A longer password is much harder to guess.",
-                "verb": "Set it to 15",
+                "verb": "Details",
                 "done": "Done. New passwords need 15 or more characters.",
                 "where": null
               }
@@ -19844,26 +19826,22 @@
                 "effort": "two_minutes",
                 "sideEffects": "workflow",
                 "apply": {
-                  "kind": "in_app",
-                  "choice": "share",
-                  "passphrase": false,
-                  "needsPassword": true,
-                  "recheck": [
+                  "kind": "deep_link",
+                  "pane": "sharing",
+                  "watch": [
                     "fileSharing",
                     "listeners"
                   ],
-                  "confirmTitle": "Make this folder ask for a password?",
-                  "confirmVerb": "Ask for a password",
-                  "confirmNote": "People will still be able to open it with a password.",
-                  "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
+                  "watchEvery": 3,
+                  "reveal": null
                 }
               },
               "guided": {
                 "headline": "A shared folder has no password",
                 "why": "Anyone on your network can open it without a password.",
-                "verb": "Ask for a password",
+                "verb": "Show me where",
                 "done": "Done. The folder needs a password now.",
-                "where": null
+                "where": "Click the (i) next to \"File Sharing\", pick the folder and set Everyone to \"No Access\"."
               }
             },
             {
@@ -22844,25 +22822,21 @@
                 "effort": "two_minutes",
                 "sideEffects": "none",
                 "apply": {
-                  "kind": "in_app",
-                  "choice": "none",
-                  "passphrase": false,
-                  "needsPassword": true,
-                  "recheck": [
+                  "kind": "deep_link",
+                  "pane": "firewall",
+                  "watch": [
                     "firewall"
                   ],
-                  "confirmTitle": "Turn the firewall on?",
-                  "confirmVerb": "Turn on",
-                  "confirmNote": null,
-                  "reversible": "You can switch it off again in System Settings > Network > Firewall."
+                  "watchEvery": 3,
+                  "reveal": null
                 }
               },
               "guided": {
                 "headline": "The firewall is off",
                 "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
-                "verb": "Turn it on",
+                "verb": "Show me where",
                 "done": "Done. The firewall is on.",
-                "where": null
+                "where": "Switch \"Firewall\" on."
               }
             },
             {
@@ -22918,25 +22892,21 @@
                 "effort": "two_minutes",
                 "sideEffects": "none",
                 "apply": {
-                  "kind": "in_app",
-                  "choice": "none",
-                  "passphrase": false,
-                  "needsPassword": true,
-                  "recheck": [
+                  "kind": "deep_link",
+                  "pane": "firewall",
+                  "watch": [
                     "firewall"
                   ],
-                  "confirmTitle": "Turn stealth mode on?",
-                  "confirmVerb": "Turn on",
-                  "confirmNote": null,
-                  "reversible": "You can switch it off again in System Settings > Network > Firewall > Options."
+                  "watchEvery": 3,
+                  "reveal": null
                 }
               },
               "guided": {
                 "headline": "Your Mac answers strangers on the network",
                 "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
-                "verb": "Make it quiet",
+                "verb": "Show me where",
                 "done": "Done. Your Mac stays quiet.",
-                "where": null
+                "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
               }
             },
             {
@@ -23065,23 +23035,18 @@
                 "effort": "two_minutes",
                 "sideEffects": "none",
                 "apply": {
-                  "kind": "in_app",
-                  "choice": "none",
-                  "passphrase": false,
-                  "needsPassword": true,
-                  "recheck": [
+                  "kind": "manual",
+                  "watch": [
                     "updates"
                   ],
-                  "confirmTitle": "Update App Store apps automatically?",
-                  "confirmVerb": "Turn on",
-                  "confirmNote": null,
-                  "reversible": "You can switch it off again in App Store > Settings."
+                  "watchEvery": 3,
+                  "reveal": null
                 }
               },
               "guided": {
                 "headline": "App Store apps do not update on their own",
                 "why": "Old apps have holes that new versions close.",
-                "verb": "Turn it on",
+                "verb": "Details",
                 "done": "Done. App Store apps update on their own.",
                 "where": null
               }
@@ -23207,23 +23172,18 @@
                 "effort": "two_minutes",
                 "sideEffects": "workflow",
                 "apply": {
-                  "kind": "in_app",
-                  "choice": "account_policy",
-                  "passphrase": false,
-                  "needsPassword": true,
-                  "recheck": [
+                  "kind": "manual",
+                  "watch": [
                     "passwordPolicy"
                   ],
-                  "confirmTitle": "Make new passwords 15 or longer?",
-                  "confirmVerb": "Set it to 15",
-                  "confirmNote": "Every account on this Mac gets the new minimum at its next password change. Passwords in use now keep working.",
-                  "reversible": "Undo it on this check's page."
+                  "watchEvery": 3,
+                  "reveal": null
                 }
               },
               "guided": {
                 "headline": "Your Mac allows short passwords",
                 "why": "A longer password is much harder to guess.",
-                "verb": "Set it to 15",
+                "verb": "Details",
                 "done": "Done. New passwords need 15 or more characters.",
                 "where": null
               }
@@ -23296,26 +23256,22 @@
                 "effort": "two_minutes",
                 "sideEffects": "workflow",
                 "apply": {
-                  "kind": "in_app",
-                  "choice": "share",
-                  "passphrase": false,
-                  "needsPassword": true,
-                  "recheck": [
+                  "kind": "deep_link",
+                  "pane": "sharing",
+                  "watch": [
                     "fileSharing",
                     "listeners"
                   ],
-                  "confirmTitle": "Make this folder ask for a password?",
-                  "confirmVerb": "Ask for a password",
-                  "confirmNote": "People will still be able to open it with a password.",
-                  "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
+                  "watchEvery": 3,
+                  "reveal": null
                 }
               },
               "guided": {
                 "headline": "A shared folder has no password",
                 "why": "Anyone on your network can open it without a password.",
-                "verb": "Ask for a password",
+                "verb": "Show me where",
                 "done": "Done. The folder needs a password now.",
-                "where": null
+                "where": "Click the (i) next to \"File Sharing\", pick the folder and set Everyone to \"No Access\"."
               }
             },
             {
@@ -35799,25 +35755,21 @@
                 "effort": "two_minutes",
                 "sideEffects": "none",
                 "apply": {
-                  "kind": "in_app",
-                  "choice": "none",
-                  "passphrase": false,
-                  "needsPassword": true,
-                  "recheck": [
+                  "kind": "deep_link",
+                  "pane": "firewall",
+                  "watch": [
                     "firewall"
                   ],
-                  "confirmTitle": "Turn the firewall on?",
-                  "confirmVerb": "Turn on",
-                  "confirmNote": null,
-                  "reversible": "You can switch it off again in System Settings > Network > Firewall."
+                  "watchEvery": 3,
+                  "reveal": null
                 }
               },
               "guided": {
                 "headline": "The firewall is off",
                 "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
-                "verb": "Turn it on",
+                "verb": "Show me where",
                 "done": "Done. The firewall is on.",
-                "where": null
+                "where": "Switch \"Firewall\" on."
               }
             },
             {
@@ -35873,25 +35825,21 @@
                 "effort": "two_minutes",
                 "sideEffects": "none",
                 "apply": {
-                  "kind": "in_app",
-                  "choice": "none",
-                  "passphrase": false,
-                  "needsPassword": true,
-                  "recheck": [
+                  "kind": "deep_link",
+                  "pane": "firewall",
+                  "watch": [
                     "firewall"
                   ],
-                  "confirmTitle": "Turn stealth mode on?",
-                  "confirmVerb": "Turn on",
-                  "confirmNote": null,
-                  "reversible": "You can switch it off again in System Settings > Network > Firewall > Options."
+                  "watchEvery": 3,
+                  "reveal": null
                 }
               },
               "guided": {
                 "headline": "Your Mac answers strangers on the network",
                 "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
-                "verb": "Make it quiet",
+                "verb": "Show me where",
                 "done": "Done. Your Mac stays quiet.",
-                "where": null
+                "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
               }
             },
             {
@@ -36020,23 +35968,18 @@
                 "effort": "two_minutes",
                 "sideEffects": "none",
                 "apply": {
-                  "kind": "in_app",
-                  "choice": "none",
-                  "passphrase": false,
-                  "needsPassword": true,
-                  "recheck": [
+                  "kind": "manual",
+                  "watch": [
                     "updates"
                   ],
-                  "confirmTitle": "Update App Store apps automatically?",
-                  "confirmVerb": "Turn on",
-                  "confirmNote": null,
-                  "reversible": "You can switch it off again in App Store > Settings."
+                  "watchEvery": 3,
+                  "reveal": null
                 }
               },
               "guided": {
                 "headline": "App Store apps do not update on their own",
                 "why": "Old apps have holes that new versions close.",
-                "verb": "Turn it on",
+                "verb": "Details",
                 "done": "Done. App Store apps update on their own.",
                 "where": null
               }
@@ -36162,23 +36105,18 @@
                 "effort": "two_minutes",
                 "sideEffects": "workflow",
                 "apply": {
-                  "kind": "in_app",
-                  "choice": "account_policy",
-                  "passphrase": false,
-                  "needsPassword": true,
-                  "recheck": [
+                  "kind": "manual",
+                  "watch": [
                     "passwordPolicy"
                   ],
-                  "confirmTitle": "Make new passwords 15 or longer?",
-                  "confirmVerb": "Set it to 15",
-                  "confirmNote": "Every account on this Mac gets the new minimum at its next password change. Passwords in use now keep working.",
-                  "reversible": "Undo it on this check's page."
+                  "watchEvery": 3,
+                  "reveal": null
                 }
               },
               "guided": {
                 "headline": "Your Mac allows short passwords",
                 "why": "A longer password is much harder to guess.",
-                "verb": "Set it to 15",
+                "verb": "Details",
                 "done": "Done. New passwords need 15 or more characters.",
                 "where": null
               }
@@ -36251,26 +36189,22 @@
                 "effort": "two_minutes",
                 "sideEffects": "workflow",
                 "apply": {
-                  "kind": "in_app",
-                  "choice": "share",
-                  "passphrase": false,
-                  "needsPassword": true,
-                  "recheck": [
+                  "kind": "deep_link",
+                  "pane": "sharing",
+                  "watch": [
                     "fileSharing",
                     "listeners"
                   ],
-                  "confirmTitle": "Make this folder ask for a password?",
-                  "confirmVerb": "Ask for a password",
-                  "confirmNote": "People will still be able to open it with a password.",
-                  "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
+                  "watchEvery": 3,
+                  "reveal": null
                 }
               },
               "guided": {
                 "headline": "A shared folder has no password",
                 "why": "Anyone on your network can open it without a password.",
-                "verb": "Ask for a password",
+                "verb": "Show me where",
                 "done": "Done. The folder needs a password now.",
-                "where": null
+                "where": "Click the (i) next to \"File Sharing\", pick the folder and set Everyone to \"No Access\"."
               }
             },
             {
@@ -40410,25 +40344,21 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "firewall",
+                "watch": [
                   "firewall"
                 ],
-                "confirmTitle": "Turn the firewall on?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in System Settings > Network > Firewall."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "The firewall is off",
               "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
-              "verb": "Turn it on",
+              "verb": "Show me where",
               "done": "Done. The firewall is on.",
-              "where": null
+              "where": "Switch \"Firewall\" on."
             }
           },
           {
@@ -40484,25 +40414,21 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "firewall",
+                "watch": [
                   "firewall"
                 ],
-                "confirmTitle": "Turn stealth mode on?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in System Settings > Network > Firewall > Options."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "Your Mac answers strangers on the network",
               "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
-              "verb": "Make it quiet",
+              "verb": "Show me where",
               "done": "Done. Your Mac stays quiet.",
-              "where": null
+              "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
             }
           },
           {
@@ -40631,23 +40557,18 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "manual",
+                "watch": [
                   "updates"
                 ],
-                "confirmTitle": "Update App Store apps automatically?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in App Store > Settings."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "App Store apps do not update on their own",
               "why": "Old apps have holes that new versions close.",
-              "verb": "Turn it on",
+              "verb": "Details",
               "done": "Done. App Store apps update on their own.",
               "where": null
             }
@@ -40773,23 +40694,18 @@
               "effort": "two_minutes",
               "sideEffects": "workflow",
               "apply": {
-                "kind": "in_app",
-                "choice": "account_policy",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "manual",
+                "watch": [
                   "passwordPolicy"
                 ],
-                "confirmTitle": "Make new passwords 15 or longer?",
-                "confirmVerb": "Set it to 15",
-                "confirmNote": "Every account on this Mac gets the new minimum at its next password change. Passwords in use now keep working.",
-                "reversible": "Undo it on this check's page."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "Your Mac allows short passwords",
               "why": "A longer password is much harder to guess.",
-              "verb": "Set it to 15",
+              "verb": "Details",
               "done": "Done. New passwords need 15 or more characters.",
               "where": null
             }
@@ -40862,26 +40778,22 @@
               "effort": "two_minutes",
               "sideEffects": "workflow",
               "apply": {
-                "kind": "in_app",
-                "choice": "share",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "sharing",
+                "watch": [
                   "fileSharing",
                   "listeners"
                 ],
-                "confirmTitle": "Make this folder ask for a password?",
-                "confirmVerb": "Ask for a password",
-                "confirmNote": "People will still be able to open it with a password.",
-                "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "A shared folder has no password",
               "why": "Anyone on your network can open it without a password.",
-              "verb": "Ask for a password",
+              "verb": "Show me where",
               "done": "Done. The folder needs a password now.",
-              "where": null
+              "where": "Click the (i) next to \"File Sharing\", pick the folder and set Everyone to \"No Access\"."
             }
           },
           {
@@ -42510,25 +42422,21 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "firewall",
+                "watch": [
                   "firewall"
                 ],
-                "confirmTitle": "Turn the firewall on?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in System Settings > Network > Firewall."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "The firewall is off",
               "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
-              "verb": "Turn it on",
+              "verb": "Show me where",
               "done": "Done. The firewall is on.",
-              "where": null
+              "where": "Switch \"Firewall\" on."
             }
           },
           {
@@ -42584,25 +42492,21 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "firewall",
+                "watch": [
                   "firewall"
                 ],
-                "confirmTitle": "Turn stealth mode on?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in System Settings > Network > Firewall > Options."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "Your Mac answers strangers on the network",
               "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
-              "verb": "Make it quiet",
+              "verb": "Show me where",
               "done": "Done. Your Mac stays quiet.",
-              "where": null
+              "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
             }
           },
           {
@@ -42731,23 +42635,18 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "manual",
+                "watch": [
                   "updates"
                 ],
-                "confirmTitle": "Update App Store apps automatically?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in App Store > Settings."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "App Store apps do not update on their own",
               "why": "Old apps have holes that new versions close.",
-              "verb": "Turn it on",
+              "verb": "Details",
               "done": "Done. App Store apps update on their own.",
               "where": null
             }
@@ -42873,23 +42772,18 @@
               "effort": "two_minutes",
               "sideEffects": "workflow",
               "apply": {
-                "kind": "in_app",
-                "choice": "account_policy",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "manual",
+                "watch": [
                   "passwordPolicy"
                 ],
-                "confirmTitle": "Make new passwords 15 or longer?",
-                "confirmVerb": "Set it to 15",
-                "confirmNote": "Every account on this Mac gets the new minimum at its next password change. Passwords in use now keep working.",
-                "reversible": "Undo it on this check's page."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "Your Mac allows short passwords",
               "why": "A longer password is much harder to guess.",
-              "verb": "Set it to 15",
+              "verb": "Details",
               "done": "Done. New passwords need 15 or more characters.",
               "where": null
             }
@@ -42962,26 +42856,22 @@
               "effort": "two_minutes",
               "sideEffects": "workflow",
               "apply": {
-                "kind": "in_app",
-                "choice": "share",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "sharing",
+                "watch": [
                   "fileSharing",
                   "listeners"
                 ],
-                "confirmTitle": "Make this folder ask for a password?",
-                "confirmVerb": "Ask for a password",
-                "confirmNote": "People will still be able to open it with a password.",
-                "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "A shared folder has no password",
               "why": "Anyone on your network can open it without a password.",
-              "verb": "Ask for a password",
+              "verb": "Show me where",
               "done": "Done. The folder needs a password now.",
-              "where": null
+              "where": "Click the (i) next to \"File Sharing\", pick the folder and set Everyone to \"No Access\"."
             }
           },
           {
@@ -44597,25 +44487,21 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "firewall",
+                "watch": [
                   "firewall"
                 ],
-                "confirmTitle": "Turn the firewall on?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in System Settings > Network > Firewall."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "The firewall is off",
               "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
-              "verb": "Turn it on",
+              "verb": "Show me where",
               "done": "Done. The firewall is on.",
-              "where": null
+              "where": "Switch \"Firewall\" on."
             }
           },
           {
@@ -44671,25 +44557,21 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "firewall",
+                "watch": [
                   "firewall"
                 ],
-                "confirmTitle": "Turn stealth mode on?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in System Settings > Network > Firewall > Options."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "Your Mac answers strangers on the network",
               "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
-              "verb": "Make it quiet",
+              "verb": "Show me where",
               "done": "Done. Your Mac stays quiet.",
-              "where": null
+              "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
             }
           },
           {
@@ -44818,23 +44700,18 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "manual",
+                "watch": [
                   "updates"
                 ],
-                "confirmTitle": "Update App Store apps automatically?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in App Store > Settings."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "App Store apps do not update on their own",
               "why": "Old apps have holes that new versions close.",
-              "verb": "Turn it on",
+              "verb": "Details",
               "done": "Done. App Store apps update on their own.",
               "where": null
             }
@@ -44960,23 +44837,18 @@
               "effort": "two_minutes",
               "sideEffects": "workflow",
               "apply": {
-                "kind": "in_app",
-                "choice": "account_policy",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "manual",
+                "watch": [
                   "passwordPolicy"
                 ],
-                "confirmTitle": "Make new passwords 15 or longer?",
-                "confirmVerb": "Set it to 15",
-                "confirmNote": "Every account on this Mac gets the new minimum at its next password change. Passwords in use now keep working.",
-                "reversible": "Undo it on this check's page."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "Your Mac allows short passwords",
               "why": "A longer password is much harder to guess.",
-              "verb": "Set it to 15",
+              "verb": "Details",
               "done": "Done. New passwords need 15 or more characters.",
               "where": null
             }
@@ -45049,26 +44921,22 @@
               "effort": "two_minutes",
               "sideEffects": "workflow",
               "apply": {
-                "kind": "in_app",
-                "choice": "share",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "sharing",
+                "watch": [
                   "fileSharing",
                   "listeners"
                 ],
-                "confirmTitle": "Make this folder ask for a password?",
-                "confirmVerb": "Ask for a password",
-                "confirmNote": "People will still be able to open it with a password.",
-                "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "A shared folder has no password",
               "why": "Anyone on your network can open it without a password.",
-              "verb": "Ask for a password",
+              "verb": "Show me where",
               "done": "Done. The folder needs a password now.",
-              "where": null
+              "where": "Click the (i) next to \"File Sharing\", pick the folder and set Everyone to \"No Access\"."
             }
           },
           {
@@ -46697,25 +46565,21 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "firewall",
+                "watch": [
                   "firewall"
                 ],
-                "confirmTitle": "Turn the firewall on?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in System Settings > Network > Firewall."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "The firewall is off",
               "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
-              "verb": "Turn it on",
+              "verb": "Show me where",
               "done": "Done. The firewall is on.",
-              "where": null
+              "where": "Switch \"Firewall\" on."
             }
           },
           {
@@ -46771,25 +46635,21 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "firewall",
+                "watch": [
                   "firewall"
                 ],
-                "confirmTitle": "Turn stealth mode on?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in System Settings > Network > Firewall > Options."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "Your Mac answers strangers on the network",
               "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
-              "verb": "Make it quiet",
+              "verb": "Show me where",
               "done": "Done. Your Mac stays quiet.",
-              "where": null
+              "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
             }
           },
           {
@@ -46918,23 +46778,18 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "manual",
+                "watch": [
                   "updates"
                 ],
-                "confirmTitle": "Update App Store apps automatically?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in App Store > Settings."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "App Store apps do not update on their own",
               "why": "Old apps have holes that new versions close.",
-              "verb": "Turn it on",
+              "verb": "Details",
               "done": "Done. App Store apps update on their own.",
               "where": null
             }
@@ -47060,23 +46915,18 @@
               "effort": "two_minutes",
               "sideEffects": "workflow",
               "apply": {
-                "kind": "in_app",
-                "choice": "account_policy",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "manual",
+                "watch": [
                   "passwordPolicy"
                 ],
-                "confirmTitle": "Make new passwords 15 or longer?",
-                "confirmVerb": "Set it to 15",
-                "confirmNote": "Every account on this Mac gets the new minimum at its next password change. Passwords in use now keep working.",
-                "reversible": "Undo it on this check's page."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "Your Mac allows short passwords",
               "why": "A longer password is much harder to guess.",
-              "verb": "Set it to 15",
+              "verb": "Details",
               "done": "Done. New passwords need 15 or more characters.",
               "where": null
             }
@@ -47149,26 +46999,22 @@
               "effort": "two_minutes",
               "sideEffects": "workflow",
               "apply": {
-                "kind": "in_app",
-                "choice": "share",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "sharing",
+                "watch": [
                   "fileSharing",
                   "listeners"
                 ],
-                "confirmTitle": "Make this folder ask for a password?",
-                "confirmVerb": "Ask for a password",
-                "confirmNote": "People will still be able to open it with a password.",
-                "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "A shared folder has no password",
               "why": "Anyone on your network can open it without a password.",
-              "verb": "Ask for a password",
+              "verb": "Show me where",
               "done": "Done. The folder needs a password now.",
-              "where": null
+              "where": "Click the (i) next to \"File Sharing\", pick the folder and set Everyone to \"No Access\"."
             }
           },
           {
@@ -48797,25 +48643,21 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "firewall",
+                "watch": [
                   "firewall"
                 ],
-                "confirmTitle": "Turn the firewall on?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in System Settings > Network > Firewall."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "The firewall is off",
               "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
-              "verb": "Turn it on",
+              "verb": "Show me where",
               "done": "Done. The firewall is on.",
-              "where": null
+              "where": "Switch \"Firewall\" on."
             }
           },
           {
@@ -48871,25 +48713,21 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "firewall",
+                "watch": [
                   "firewall"
                 ],
-                "confirmTitle": "Turn stealth mode on?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in System Settings > Network > Firewall > Options."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "Your Mac answers strangers on the network",
               "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
-              "verb": "Make it quiet",
+              "verb": "Show me where",
               "done": "Done. Your Mac stays quiet.",
-              "where": null
+              "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
             }
           },
           {
@@ -49018,23 +48856,18 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "manual",
+                "watch": [
                   "updates"
                 ],
-                "confirmTitle": "Update App Store apps automatically?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in App Store > Settings."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "App Store apps do not update on their own",
               "why": "Old apps have holes that new versions close.",
-              "verb": "Turn it on",
+              "verb": "Details",
               "done": "Done. App Store apps update on their own.",
               "where": null
             }
@@ -49160,23 +48993,18 @@
               "effort": "two_minutes",
               "sideEffects": "workflow",
               "apply": {
-                "kind": "in_app",
-                "choice": "account_policy",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "manual",
+                "watch": [
                   "passwordPolicy"
                 ],
-                "confirmTitle": "Make new passwords 15 or longer?",
-                "confirmVerb": "Set it to 15",
-                "confirmNote": "Every account on this Mac gets the new minimum at its next password change. Passwords in use now keep working.",
-                "reversible": "Undo it on this check's page."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "Your Mac allows short passwords",
               "why": "A longer password is much harder to guess.",
-              "verb": "Set it to 15",
+              "verb": "Details",
               "done": "Done. New passwords need 15 or more characters.",
               "where": null
             }
@@ -49249,26 +49077,22 @@
               "effort": "two_minutes",
               "sideEffects": "workflow",
               "apply": {
-                "kind": "in_app",
-                "choice": "share",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "sharing",
+                "watch": [
                   "fileSharing",
                   "listeners"
                 ],
-                "confirmTitle": "Make this folder ask for a password?",
-                "confirmVerb": "Ask for a password",
-                "confirmNote": "People will still be able to open it with a password.",
-                "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "A shared folder has no password",
               "why": "Anyone on your network can open it without a password.",
-              "verb": "Ask for a password",
+              "verb": "Show me where",
               "done": "Done. The folder needs a password now.",
-              "where": null
+              "where": "Click the (i) next to \"File Sharing\", pick the folder and set Everyone to \"No Access\"."
             }
           },
           {
@@ -50897,25 +50721,21 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "firewall",
+                "watch": [
                   "firewall"
                 ],
-                "confirmTitle": "Turn the firewall on?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in System Settings > Network > Firewall."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "The firewall is off",
               "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
-              "verb": "Turn it on",
+              "verb": "Show me where",
               "done": "Done. The firewall is on.",
-              "where": null
+              "where": "Switch \"Firewall\" on."
             }
           },
           {
@@ -50971,25 +50791,21 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "firewall",
+                "watch": [
                   "firewall"
                 ],
-                "confirmTitle": "Turn stealth mode on?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in System Settings > Network > Firewall > Options."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "Your Mac answers strangers on the network",
               "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
-              "verb": "Make it quiet",
+              "verb": "Show me where",
               "done": "Done. Your Mac stays quiet.",
-              "where": null
+              "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
             }
           },
           {
@@ -51118,23 +50934,18 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "manual",
+                "watch": [
                   "updates"
                 ],
-                "confirmTitle": "Update App Store apps automatically?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in App Store > Settings."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "App Store apps do not update on their own",
               "why": "Old apps have holes that new versions close.",
-              "verb": "Turn it on",
+              "verb": "Details",
               "done": "Done. App Store apps update on their own.",
               "where": null
             }
@@ -51260,23 +51071,18 @@
               "effort": "two_minutes",
               "sideEffects": "workflow",
               "apply": {
-                "kind": "in_app",
-                "choice": "account_policy",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "manual",
+                "watch": [
                   "passwordPolicy"
                 ],
-                "confirmTitle": "Make new passwords 15 or longer?",
-                "confirmVerb": "Set it to 15",
-                "confirmNote": "Every account on this Mac gets the new minimum at its next password change. Passwords in use now keep working.",
-                "reversible": "Undo it on this check's page."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "Your Mac allows short passwords",
               "why": "A longer password is much harder to guess.",
-              "verb": "Set it to 15",
+              "verb": "Details",
               "done": "Done. New passwords need 15 or more characters.",
               "where": null
             }
@@ -51349,26 +51155,22 @@
               "effort": "two_minutes",
               "sideEffects": "workflow",
               "apply": {
-                "kind": "in_app",
-                "choice": "share",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "sharing",
+                "watch": [
                   "fileSharing",
                   "listeners"
                 ],
-                "confirmTitle": "Make this folder ask for a password?",
-                "confirmVerb": "Ask for a password",
-                "confirmNote": "People will still be able to open it with a password.",
-                "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "A shared folder has no password",
               "why": "Anyone on your network can open it without a password.",
-              "verb": "Ask for a password",
+              "verb": "Show me where",
               "done": "Done. The folder needs a password now.",
-              "where": null
+              "where": "Click the (i) next to \"File Sharing\", pick the folder and set Everyone to \"No Access\"."
             }
           },
           {
@@ -52992,25 +52794,21 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "firewall",
+                "watch": [
                   "firewall"
                 ],
-                "confirmTitle": "Turn the firewall on?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in System Settings > Network > Firewall."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "The firewall is off",
               "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
-              "verb": "Turn it on",
+              "verb": "Show me where",
               "done": "Done. The firewall is on.",
-              "where": null
+              "where": "Switch \"Firewall\" on."
             }
           },
           {
@@ -53066,25 +52864,21 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "firewall",
+                "watch": [
                   "firewall"
                 ],
-                "confirmTitle": "Turn stealth mode on?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in System Settings > Network > Firewall > Options."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "Your Mac answers strangers on the network",
               "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
-              "verb": "Make it quiet",
+              "verb": "Show me where",
               "done": "Done. Your Mac stays quiet.",
-              "where": null
+              "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
             }
           },
           {
@@ -53213,23 +53007,18 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "manual",
+                "watch": [
                   "updates"
                 ],
-                "confirmTitle": "Update App Store apps automatically?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in App Store > Settings."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "App Store apps do not update on their own",
               "why": "Old apps have holes that new versions close.",
-              "verb": "Turn it on",
+              "verb": "Details",
               "done": "Done. App Store apps update on their own.",
               "where": null
             }
@@ -53355,23 +53144,18 @@
               "effort": "two_minutes",
               "sideEffects": "workflow",
               "apply": {
-                "kind": "in_app",
-                "choice": "account_policy",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "manual",
+                "watch": [
                   "passwordPolicy"
                 ],
-                "confirmTitle": "Make new passwords 15 or longer?",
-                "confirmVerb": "Set it to 15",
-                "confirmNote": "Every account on this Mac gets the new minimum at its next password change. Passwords in use now keep working.",
-                "reversible": "Undo it on this check's page."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "Your Mac allows short passwords",
               "why": "A longer password is much harder to guess.",
-              "verb": "Set it to 15",
+              "verb": "Details",
               "done": "Done. New passwords need 15 or more characters.",
               "where": null
             }
@@ -53444,26 +53228,22 @@
               "effort": "two_minutes",
               "sideEffects": "workflow",
               "apply": {
-                "kind": "in_app",
-                "choice": "share",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "sharing",
+                "watch": [
                   "fileSharing",
                   "listeners"
                 ],
-                "confirmTitle": "Make this folder ask for a password?",
-                "confirmVerb": "Ask for a password",
-                "confirmNote": "People will still be able to open it with a password.",
-                "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "A shared folder has no password",
               "why": "Anyone on your network can open it without a password.",
-              "verb": "Ask for a password",
+              "verb": "Show me where",
               "done": "Done. The folder needs a password now.",
-              "where": null
+              "where": "Click the (i) next to \"File Sharing\", pick the folder and set Everyone to \"No Access\"."
             }
           },
           {
@@ -55087,25 +54867,21 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "firewall",
+                "watch": [
                   "firewall"
                 ],
-                "confirmTitle": "Turn the firewall on?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in System Settings > Network > Firewall."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "The firewall is off",
               "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
-              "verb": "Turn it on",
+              "verb": "Show me where",
               "done": "Done. The firewall is on.",
-              "where": null
+              "where": "Switch \"Firewall\" on."
             }
           },
           {
@@ -55161,25 +54937,21 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "firewall",
+                "watch": [
                   "firewall"
                 ],
-                "confirmTitle": "Turn stealth mode on?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in System Settings > Network > Firewall > Options."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "Your Mac answers strangers on the network",
               "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
-              "verb": "Make it quiet",
+              "verb": "Show me where",
               "done": "Done. Your Mac stays quiet.",
-              "where": null
+              "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
             }
           },
           {
@@ -55308,23 +55080,18 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "manual",
+                "watch": [
                   "updates"
                 ],
-                "confirmTitle": "Update App Store apps automatically?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in App Store > Settings."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "App Store apps do not update on their own",
               "why": "Old apps have holes that new versions close.",
-              "verb": "Turn it on",
+              "verb": "Details",
               "done": "Done. App Store apps update on their own.",
               "where": null
             }
@@ -55450,23 +55217,18 @@
               "effort": "two_minutes",
               "sideEffects": "workflow",
               "apply": {
-                "kind": "in_app",
-                "choice": "account_policy",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "manual",
+                "watch": [
                   "passwordPolicy"
                 ],
-                "confirmTitle": "Make new passwords 15 or longer?",
-                "confirmVerb": "Set it to 15",
-                "confirmNote": "Every account on this Mac gets the new minimum at its next password change. Passwords in use now keep working.",
-                "reversible": "Undo it on this check's page."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "Your Mac allows short passwords",
               "why": "A longer password is much harder to guess.",
-              "verb": "Set it to 15",
+              "verb": "Details",
               "done": "Done. New passwords need 15 or more characters.",
               "where": null
             }
@@ -55539,26 +55301,22 @@
               "effort": "two_minutes",
               "sideEffects": "workflow",
               "apply": {
-                "kind": "in_app",
-                "choice": "share",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "sharing",
+                "watch": [
                   "fileSharing",
                   "listeners"
                 ],
-                "confirmTitle": "Make this folder ask for a password?",
-                "confirmVerb": "Ask for a password",
-                "confirmNote": "People will still be able to open it with a password.",
-                "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "A shared folder has no password",
               "why": "Anyone on your network can open it without a password.",
-              "verb": "Ask for a password",
+              "verb": "Show me where",
               "done": "Done. The folder needs a password now.",
-              "where": null
+              "where": "Click the (i) next to \"File Sharing\", pick the folder and set Everyone to \"No Access\"."
             }
           },
           {
@@ -57181,25 +56939,21 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "firewall",
+                "watch": [
                   "firewall"
                 ],
-                "confirmTitle": "Turn the firewall on?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in System Settings > Network > Firewall."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "The firewall is off",
               "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
-              "verb": "Turn it on",
+              "verb": "Show me where",
               "done": "Done. The firewall is on.",
-              "where": null
+              "where": "Switch \"Firewall\" on."
             }
           },
           {
@@ -57255,25 +57009,21 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "firewall",
+                "watch": [
                   "firewall"
                 ],
-                "confirmTitle": "Turn stealth mode on?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in System Settings > Network > Firewall > Options."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "Your Mac answers strangers on the network",
               "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
-              "verb": "Make it quiet",
+              "verb": "Show me where",
               "done": "Done. Your Mac stays quiet.",
-              "where": null
+              "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
             }
           },
           {
@@ -57402,23 +57152,18 @@
               "effort": "two_minutes",
               "sideEffects": "none",
               "apply": {
-                "kind": "in_app",
-                "choice": "none",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "manual",
+                "watch": [
                   "updates"
                 ],
-                "confirmTitle": "Update App Store apps automatically?",
-                "confirmVerb": "Turn on",
-                "confirmNote": null,
-                "reversible": "You can switch it off again in App Store > Settings."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "App Store apps do not update on their own",
               "why": "Old apps have holes that new versions close.",
-              "verb": "Turn it on",
+              "verb": "Details",
               "done": "Done. App Store apps update on their own.",
               "where": null
             }
@@ -57544,23 +57289,18 @@
               "effort": "two_minutes",
               "sideEffects": "workflow",
               "apply": {
-                "kind": "in_app",
-                "choice": "account_policy",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "manual",
+                "watch": [
                   "passwordPolicy"
                 ],
-                "confirmTitle": "Make new passwords 15 or longer?",
-                "confirmVerb": "Set it to 15",
-                "confirmNote": "Every account on this Mac gets the new minimum at its next password change. Passwords in use now keep working.",
-                "reversible": "Undo it on this check's page."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "Your Mac allows short passwords",
               "why": "A longer password is much harder to guess.",
-              "verb": "Set it to 15",
+              "verb": "Details",
               "done": "Done. New passwords need 15 or more characters.",
               "where": null
             }
@@ -57633,26 +57373,22 @@
               "effort": "two_minutes",
               "sideEffects": "workflow",
               "apply": {
-                "kind": "in_app",
-                "choice": "share",
-                "passphrase": false,
-                "needsPassword": true,
-                "recheck": [
+                "kind": "deep_link",
+                "pane": "sharing",
+                "watch": [
                   "fileSharing",
                   "listeners"
                 ],
-                "confirmTitle": "Make this folder ask for a password?",
-                "confirmVerb": "Ask for a password",
-                "confirmNote": "People will still be able to open it with a password.",
-                "reversible": "You can open it to everyone again under General > Sharing > File Sharing."
+                "watchEvery": 3,
+                "reveal": null
               }
             },
             "guided": {
               "headline": "A shared folder has no password",
               "why": "Anyone on your network can open it without a password.",
-              "verb": "Ask for a password",
+              "verb": "Show me where",
               "done": "Done. The folder needs a password now.",
-              "where": null
+              "where": "Click the (i) next to \"File Sharing\", pick the folder and set Everyone to \"No Access\"."
             }
           },
           {

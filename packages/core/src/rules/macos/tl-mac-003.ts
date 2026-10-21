@@ -17,9 +17,9 @@ export const TL_MAC_003: Rule = {
   guided: {
     headline: "Your Mac answers strangers on the network",
     why: "Staying quiet makes your Mac harder to find on public Wi-Fi.",
-    verb: "Make it quiet",
+    verb: "Show me where",
     done: "Done. Your Mac stays quiet.",
-    where: null,
+    where: "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\".",
   },
   fix: {
     summary: "Turn on stealth mode in the firewall options.",
@@ -42,15 +42,11 @@ export const TL_MAC_003: Rule = {
     effort: "two_minutes",
     sideEffects: "none",
     apply: {
-      kind: "in_app",
-      choice: "none",
-      passphrase: false,
-      needsPassword: true,
-      recheck: ["firewall"],
-      confirmTitle: "Turn stealth mode on?",
-      confirmVerb: "Turn on",
-      confirmNote: null,
-      reversible: "You can switch it off again in System Settings > Network > Firewall > Options.",
+      kind: "deep_link",
+      pane: "firewall",
+      watch: ["firewall"],
+      watchEvery: 3,
+      reveal: null,
     },
   },
   evaluate(state) {

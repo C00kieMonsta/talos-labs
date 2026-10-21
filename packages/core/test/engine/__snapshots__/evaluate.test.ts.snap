@@ -77,17 +77,13 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
     "explanation": "The firewall decides which programs may accept connections from other computers on the network. With it off, any program that opens a port is reachable from the cafe Wi-Fi or hotel network you are on.",
     "fix": {
       "apply": {
-        "choice": "none",
-        "confirmNote": null,
-        "confirmTitle": "Turn the firewall on?",
-        "confirmVerb": "Turn on",
-        "kind": "in_app",
-        "needsPassword": true,
-        "passphrase": false,
-        "recheck": [
+        "kind": "deep_link",
+        "pane": "firewall",
+        "reveal": null,
+        "watch": [
           "firewall",
         ],
-        "reversible": "You can switch it off again in System Settings > Network > Firewall.",
+        "watchEvery": 3,
       },
       "commands": [
         {
@@ -119,8 +115,8 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
     "guided": {
       "done": "Done. The firewall is on.",
       "headline": "The firewall is off",
-      "verb": "Turn it on",
-      "where": null,
+      "verb": "Show me where",
+      "where": "Switch "Firewall" on.",
       "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
     },
     "headline": "The firewall is off",
@@ -150,17 +146,13 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
     "explanation": "Stealth mode makes your Mac ignore the probes that attackers and automated scanners send to find computers on a network. With it off, your Mac answers those probes and confirms it is there.",
     "fix": {
       "apply": {
-        "choice": "none",
-        "confirmNote": null,
-        "confirmTitle": "Turn stealth mode on?",
-        "confirmVerb": "Turn on",
-        "kind": "in_app",
-        "needsPassword": true,
-        "passphrase": false,
-        "recheck": [
+        "kind": "deep_link",
+        "pane": "firewall",
+        "reveal": null,
+        "watch": [
           "firewall",
         ],
-        "reversible": "You can switch it off again in System Settings > Network > Firewall > Options.",
+        "watchEvery": 3,
       },
       "commands": [
         {
@@ -193,8 +185,8 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
     "guided": {
       "done": "Done. Your Mac stays quiet.",
       "headline": "Your Mac answers strangers on the network",
-      "verb": "Make it quiet",
-      "where": null,
+      "verb": "Show me where",
+      "where": "Click "Options", switch on the mode that hides your Mac from strangers, then click "OK".",
       "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
     },
     "headline": "Your Mac answers strangers on the network",
@@ -294,17 +286,12 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
     "explanation": "Apps from the App Store get their own security fixes, separate from macOS. With automatic updates off, an old browser or messaging app can stay vulnerable for months.",
     "fix": {
       "apply": {
-        "choice": "none",
-        "confirmNote": null,
-        "confirmTitle": "Update App Store apps automatically?",
-        "confirmVerb": "Turn on",
-        "kind": "in_app",
-        "needsPassword": true,
-        "passphrase": false,
-        "recheck": [
+        "kind": "manual",
+        "reveal": null,
+        "watch": [
           "updates",
         ],
-        "reversible": "You can switch it off again in App Store > Settings.",
+        "watchEvery": 3,
       },
       "commands": [
         {
@@ -340,7 +327,7 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
     "guided": {
       "done": "Done. App Store apps update on their own.",
       "headline": "App Store apps do not update on their own",
-      "verb": "Turn it on",
+      "verb": "Details",
       "where": null,
       "why": "Old apps have holes that new versions close.",
     },
@@ -455,17 +442,12 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
     "explanation": "This checks the password rule set on the Mac itself, not your actual password. The benchmark asks for at least 15 characters, and your Mac does not enforce that, so a short password is allowed.",
     "fix": {
       "apply": {
-        "choice": "account_policy",
-        "confirmNote": "Every account on this Mac gets the new minimum at its next password change. Passwords in use now keep working.",
-        "confirmTitle": "Make new passwords 15 or longer?",
-        "confirmVerb": "Set it to 15",
-        "kind": "in_app",
-        "needsPassword": true,
-        "passphrase": false,
-        "recheck": [
+        "kind": "manual",
+        "reveal": null,
+        "watch": [
           "passwordPolicy",
         ],
-        "reversible": "Undo it on this check's page.",
+        "watchEvery": 3,
       },
       "commands": [],
       "effort": "two_minutes",
@@ -482,7 +464,7 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
     "guided": {
       "done": "Done. New passwords need 15 or more characters.",
       "headline": "Your Mac allows short passwords",
-      "verb": "Set it to 15",
+      "verb": "Details",
       "where": null,
       "why": "A longer password is much harder to guess.",
     },
@@ -539,18 +521,14 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
     "explanation": "File Sharing is on and a shared folder gives Everyone access, so a guest with no password can open it over the network. On a cafe or hotel network that means strangers.",
     "fix": {
       "apply": {
-        "choice": "share",
-        "confirmNote": "People will still be able to open it with a password.",
-        "confirmTitle": "Make this folder ask for a password?",
-        "confirmVerb": "Ask for a password",
-        "kind": "in_app",
-        "needsPassword": true,
-        "passphrase": false,
-        "recheck": [
+        "kind": "deep_link",
+        "pane": "sharing",
+        "reveal": null,
+        "watch": [
           "fileSharing",
           "listeners",
         ],
-        "reversible": "You can open it to everyone again under General > Sharing > File Sharing.",
+        "watchEvery": 3,
       },
       "commands": [],
       "effort": "two_minutes",
@@ -572,8 +550,8 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
     "guided": {
       "done": "Done. The folder needs a password now.",
       "headline": "A shared folder has no password",
-      "verb": "Ask for a password",
-      "where": null,
+      "verb": "Show me where",
+      "where": "Click the (i) next to "File Sharing", pick the folder and set Everyone to "No Access".",
       "why": "Anyone on your network can open it without a password.",
     },
     "headline": "A shared folder has no password",

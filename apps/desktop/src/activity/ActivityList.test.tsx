@@ -40,11 +40,11 @@ describe("ActivityList", () => {
   });
 
   it("spins any other running row, crosses a failed one, and announces the newest row only when asked", () => {
-    const rows = [event({ id: "1", kind: "fixing", status: "failed", ruleId: "TL-MAC-002", outcome: "command_failed" }), event({ id: "2", kind: "rechecking", status: "running", count: 1 })];
+    const rows = [event({ id: "1", kind: "fixing", status: "failed", ruleId: "TL-MAC-032", outcome: "command_failed" }), event({ id: "2", kind: "rechecking", status: "running", count: 1 })];
     const { container } = render(createElement(ActivityList, { rows, listClass: "chat-activity", announce: true }));
     expect(container.querySelector("ul.chat-activity")).not.toBeNull();
     const items = Array.from(container.querySelectorAll("li.chat-activity-row"));
-    expect(items[0]?.textContent).toBe("Turning it ondid not change");
+    expect(items[0]?.textContent).toBe("Turning it offdid not change");
     expect(items[1]?.querySelector(".activity-icon .spin")).not.toBeNull();
     for (const item of items) expect(item.querySelector(".activity-word")?.textContent?.length ?? 0).toBeGreaterThan(0);
     const status = container.querySelectorAll("[role='status']");

@@ -12,21 +12,14 @@ function statuses(state: SystemState): Map<RuleId, string> {
 
 const IN_APP: readonly Rule[] = MACOS_CATALOG.rules.filter((rule) => rule.fix.apply.kind === "in_app");
 
-/** In-app rules that still take the hardened-section fallback: the orphan plist and login item fixes, whose choices were changing while this was written. */
-const NO_EFFECT_YET: readonly RuleId[] = ["TL-MAC-024", "TL-MAC-025"];
+/** The in-app rule that still takes the hardened-section fallback: the login item fix. */
+const NO_EFFECT_YET: readonly RuleId[] = ["TL-MAC-025"];
 
-/** Rules another fix moves by design. 018 reports port 445 once no share is open to Everyone (tl-mac-018.ts). */
-const MOVES: Readonly<Partial<Record<RuleId, readonly RuleId[]>>> = { "TL-MAC-022": ["TL-MAC-018"] };
-
-/** Every path a person could pick on the dev machine, one fix each: the shares open to Everyone, the keys without a passphrase. */
+/** Every path a person could pick on the dev machine, one fix each: the keys without a passphrase. */
 function choicesFor(rule: Rule): FixChoice[] {
   if (rule.fix.apply.kind !== "in_app") return [{ kind: "none" }];
   const { sections } = DEV_MACHINE;
   switch (rule.fix.apply.choice) {
-    case "share":
-      return sections.fileSharing.status === "ok"
-        ? sections.fileSharing.data.shares.filter((s) => s.guestAccess).map((s) => ({ kind: "share", path: s.path }))
-        : [];
     case "ssh_key":
       return sections.ssh.status === "ok"
         ? sections.ssh.data.keys.filter((k) => k.encrypted === false).map((k) => ({ kind: "ssh_key", path: k.path }))
@@ -41,29 +34,33 @@ afterEach(() => {
 });
 
 describe("a demo fix changes only what its catalogue row changes", () => {
-  it("fixing TL-MAC-011 passes 011 and leaves the waiting update (010) failing", async () => {
+  it("fixing TL-MAC-032 passes 032 and leaves the rest of remote access as it was", async () => {
     const adapters = createDemoAdapters({ fixture: "dev-machine", fixDelayMs: 0, collectDelayMs: 0 });
     const before = statuses(await adapters.systemState.collect());
-    expect(before.get("TL-MAC-010")).toBe("fail");
-    expect(before.get("TL-MAC-011")).toBe("fail");
-    const plan = await adapters.fixes.preview("TL-MAC-011", { kind: "none" });
-    expect(plan.recheck).toEqual(["updates"]);
+    expect(before.get("TL-MAC-032")).toBe("fail");
+    const plan = await adapters.fixes.preview("TL-MAC-032", { kind: "none" });
+    expect(plan.recheck).toEqual(["remoteAccess"]);
+    expect(plan.needsPassword).toBe(false);
     expect(await adapters.fixes.apply(plan.planId, {})).toEqual({ ok: true });
     const after = statuses(await adapters.systemState.collect());
-    expect(after.get("TL-MAC-011")).toBe("pass");
-    expect(after.get("TL-MAC-010")).toBe("fail");
-    const updates = await adapters.systemState.collectSection("updates");
-    expect(updates.status === "ok" && updates.data.pendingCount).toBe(1);
+    expect(after.get("TL-MAC-032")).toBe("pass");
+    for (const id of ["TL-MAC-019", "TL-MAC-020", "TL-MAC-033", "TL-MAC-034"] as const) expect([id, after.get(id)]).toEqual([id, before.get(id)]);
   });
 
-  it("the same holds when 011 lands in a batch", async () => {
+  it("the same holds when 032 lands in a batch", async () => {
     const adapters = createDemoAdapters({ fixture: "dev-machine", fixDelayMs: 0, collectDelayMs: 0 });
-    const plan = await adapters.fixes.previewBatch(["TL-MAC-002", "TL-MAC-011"]);
+    const plan = await adapters.fixes.previewBatch(["TL-MAC-013", "TL-MAC-032"]);
     expect((await adapters.fixes.applyBatch(plan.planId)).ok).toBe(true);
     const after = statuses(await adapters.systemState.collect());
-    expect(after.get("TL-MAC-002")).toBe("pass");
-    expect(after.get("TL-MAC-011")).toBe("pass");
-    expect(after.get("TL-MAC-010")).toBe("fail");
+    expect(after.get("TL-MAC-013")).toBe("pass");
+    expect(after.get("TL-MAC-032")).toBe("pass");
+    expect(after.get("TL-MAC-002")).toBe("fail");
+  });
+
+  it("a pane route changes nothing: 002 has no demo effect and its preview is refused", async () => {
+    expect(DEMO_FIX_EFFECTS["TL-MAC-002"]).toBeUndefined();
+    const adapters = createDemoAdapters({ fixture: "dev-machine", fixDelayMs: 0, collectDelayMs: 0 });
+    await expect(adapters.fixes.preview("TL-MAC-002", { kind: "none" })).rejects.toBe("not_in_catalog");
   });
 
   it("every in-app rule has an effect that passes its rule and moves no other rule on the dev machine", () => {
@@ -78,7 +75,7 @@ describe("a demo fix changes only what its catalogue row changes", () => {
       const after = statuses({ ...DEV_MACHINE, sections });
       expect([after.get(rule.id), rule.id]).toEqual([base.get(rule.id) === "not_applicable" ? "not_applicable" : "pass", rule.id]);
       for (const [id, status] of base) {
-        if (id === rule.id || MOVES[rule.id]?.includes(id)) continue;
+        if (id === rule.id) continue;
         expect([id, after.get(id)], `fixing ${rule.id}`).toEqual([id, status]);
       }
     }
@@ -96,7 +93,7 @@ describe("a demo fix changes only what its catalogue row changes", () => {
   it("a rule with no effect, or a section with no data, falls back to the hardened section", () => {
     const sections = applyDemoFix(DEV_MACHINE.sections, { ruleId: "TL-MAC-999", choice: { kind: "none" }, recheck: ["updates"] });
     expect(sections.updates).toBe(HARDENED.sections.updates);
-    const unavailable = { ...DEV_MACHINE.sections, updates: { status: "unavailable", reason: "timeout", detail: null } } as const;
-    expect(applyDemoFix(unavailable, { ruleId: "TL-MAC-011", choice: { kind: "none" }, recheck: ["updates"] }).updates).toBe(HARDENED.sections.updates);
+    const unavailable = { ...DEV_MACHINE.sections, screenLock: { status: "unavailable", reason: "timeout", detail: null } } as const;
+    expect(applyDemoFix(unavailable, { ruleId: "TL-MAC-013", choice: { kind: "none" }, recheck: ["screenLock"] }).screenLock).toBe(HARDENED.sections.screenLock);
   });
 });

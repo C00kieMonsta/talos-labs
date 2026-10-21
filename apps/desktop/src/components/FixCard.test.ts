@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Evidence, Fix } from "@talos/core";
-import { FixCard, TERMINAL_LABEL, choiceFor, choiceOptions, codeLinesByStep } from "./FixCard";
+import { FixCard, REVEAL_LABEL, TERMINAL_LABEL, WATCH_LABEL, choiceFor, choiceOptions, codeLinesByStep } from "./FixCard";
 import { ADMIN_CAPTION, INTERACTIVE_CAPTION } from "./CodeBlock";
 import { PEM_NOTE } from "./fix-copy";
 
@@ -254,7 +254,7 @@ describe("FixCard choices for 024 and 025", () => {
     settingsPath: null,
     settingsPane: null,
     commands: [],
-    apply: { kind: "in_app", choice: "plist", passphrase: false, needsPassword: true, recheck: ["persistence"], confirmTitle: "Move this start-up item aside?", confirmVerb: "Move it aside", confirmNote: null, reversible: null },
+    apply: { kind: "manual", watch: ["persistence"], watchEvery: 3, reveal: "plist" },
   };
   const LOGIN: Fix = {
     ...BASE,
@@ -266,7 +266,7 @@ describe("FixCard choices for 024 and 025", () => {
   const path = (key: string, value: string): Evidence => ({ key, label: key, value: { kind: "path", value } });
   const name = (value: string): Evidence => ({ key: "loginItemName", label: "App", value: { kind: "text", value } });
 
-  it("lists only the orphan plists, by file name, and applies the picked one as a plist choice", () => {
+  it("024 by hand: lists only the orphan plists, by file name, and reveals the picked one; no apply button", () => {
     const evidence = [
       path("orphanPlist", "/Users/a/Library/LaunchAgents/com.old.helper.plist"),
       path("orphanProgram", "/Applications/Old.app/Contents/MacOS/helper"),
@@ -278,9 +278,12 @@ describe("FixCard choices for 024 and 025", () => {
     const select = screen.getByRole("combobox") as HTMLSelectElement;
     expect([...select.options].map((o) => o.textContent)).toEqual(["com.old.helper.plist", "com.gone.daemon.plist"]);
     fireEvent.change(select, { target: { value: "/Library/LaunchDaemons/com.gone.daemon.plist" } });
-    fireEvent.click(screen.getByRole("button", { name: /Move it aside/ }));
-    expect(props.onApply).toHaveBeenCalledWith({ kind: "plist", path: "/Library/LaunchDaemons/com.gone.daemon.plist" });
-    expect(screen.getByText("macOS may ask for your password.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Move it aside/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(REVEAL_LABEL) }));
+    expect(props.onReveal).toHaveBeenCalledWith({ kind: "plist", path: "/Library/LaunchDaemons/com.gone.daemon.plist" });
+    expect(props.onApply).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: new RegExp(WATCH_LABEL) })).toBeTruthy();
+    expect(document.querySelector(".fix-action-caption")).toBeNull();
   });
 
   it("names two plists that share a file name by their full path", () => {

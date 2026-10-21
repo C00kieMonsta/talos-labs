@@ -1,4 +1,4 @@
-import type { FixError, FixPlanPolicy } from "@talos/core";
+import type { FixError } from "@talos/core";
 import type { RecheckResult } from "../scan/machine";
 
 export const PASSWORD_SENTENCE =
@@ -14,21 +14,8 @@ export interface FixCopy {
   readonly actions: readonly FixSheetAction[];
 }
 
-/** 017: Rust refused to build the plan because the rules are outside the shape it knows, or the Mac is managed. */
-export const POLICY_REFUSED = "Someone already set this Mac's password requirements in a way Talos Labs leaves alone.";
-
-/** Where an error came from; 017 words a refusal at preview differently from one at apply. */
-export interface FixErrorContext {
-  readonly ruleId: string;
-  /** True when the plan was never built, so nothing was shown or run. */
-  readonly atPreview: boolean;
-}
-
 /** Error copy from the design table; the bracket only in Developer mode, Open System Settings only with a pane. `step` is 0-based. */
-export function fixErrorCopy(error: FixError, step: number | null, developer: boolean, hasPane: boolean, context?: FixErrorContext): FixCopy {
-  if (error === "precondition_changed" && context?.ruleId === "TL-MAC-017" && context.atPreview) {
-    return { text: POLICY_REFUSED, actions: ["close"] };
-  }
+export function fixErrorCopy(error: FixError, step: number | null, developer: boolean, hasPane: boolean): FixCopy {
   switch (error) {
     case "cancelled":
       return { text: "You closed the password dialog, so nothing was changed.", actions: ["try_again", "close"] };
@@ -88,35 +75,8 @@ export function runningLabel(phase: "waiting_for_password" | "running" | "rechec
   return `Running (${step} of ${of})`;
 }
 
-/** 017's undo: the sheet's own title, note, button and done line. */
-export const POLICY_UNDO = {
-  title: "Take the minimum off again?",
-  note: "Only the minimum Talos Labs set goes. Everything else on this Mac stays as it is.",
-  verb: "Take it off",
-  done: "Done. The minimum is gone.",
-} as const;
-
-/** 017: shown when the plan keeps rules other than Apple's default. */
-export const POLICY_KEPT = "The other password rules on this Mac stay as they are.";
-
-/** 017: the numbers line, from the minimums Rust read and built. */
-export function policyNumbers(policy: FixPlanPolicy): string {
-  const next = policy.minLength === null ? "New passwords: no minimum." : `New passwords: ${policy.minLength} characters or more.`;
-  const now = policy.currentMinLength === null ? "Now: no minimum." : `Now: ${policy.currentMinLength} or more.`;
-  return `${next} ${now}`;
-}
-
-/** 017: the line above the document in "What will run". */
-export function policyInputLine(policy: FixPlanPolicy): string {
-  return `On its input, sha256 ${policy.sha256}:`;
-}
-
-/** The sheet's done line; 017, 029 and 032 say what changed rather than the title, which the fix goes past. */
-export function doneLabel(ruleId: string, title: string, policy?: FixPlanPolicy | null): string {
-  if (ruleId === "TL-MAC-017" && policy) {
-    if (policy.direction === "remove") return POLICY_UNDO.done;
-    if (policy.minLength !== null) return `Done. New passwords need ${policy.minLength} or more characters.`;
-  }
+/** The sheet's done line; 029 and 032 say what changed rather than the title, which the fix goes past. */
+export function doneLabel(ruleId: string, title: string): string {
   if (ruleId === "TL-MAC-029") return "Done. The key has a passphrase.";
   if (ruleId === "TL-MAC-032") return "Done. AirDrop is off, so nobody can send files.";
   return `Done. ${title}.`;

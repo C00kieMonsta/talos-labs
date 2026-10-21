@@ -29,7 +29,8 @@ function walk(phases: readonly (FixingState | null)[], preparingFirst = true): s
   return seen;
 }
 
-const admin = fakePlan({ ruleId: "TL-MAC-002", needsPassword: true });
+// A synthetic plan with the password phase, on an in-app rule.
+const admin = fakePlan({ ruleId: "TL-MAC-032", needsPassword: true });
 const userLevel = fakePlan({ ruleId: "TL-MAC-013", needsPassword: false, lines: [{ text: "a", privilege: "user" }, { text: "b", privilege: "user" }] });
 
 function single(plan = admin, phase: FixingState["phase"], extra: Partial<Extract<FixingState, { kind: "single" }>> = {}): FixingState {
@@ -40,10 +41,10 @@ describe("fixEvents, single", () => {
   it("an admin fix: preparing, the verb row with your password, checking, then done", () => {
     const seen = walk([single(admin, "confirm"), single(admin, "waiting_for_password"), single(admin, "running"), single(admin, "rechecking"), single(admin, "done", { result: "pass" })]);
     expect(seen[0]).toEqual(["Getting ready · working"]);
-    expect(seen[2]).toEqual(["Getting ready · done", "Turning it on · your password"]);
-    expect(seen[3]).toEqual(["Getting ready · done", "Turning it on · your password"]);
-    expect(seen[4]).toEqual(["Getting ready · done", "Turning it on · done", "Checking it worked · working"]);
-    expect(seen[5]).toEqual(["Getting ready · done", "Turning it on · done", "Checking it worked · done"]);
+    expect(seen[2]).toEqual(["Getting ready · done", "Turning it off · your password"]);
+    expect(seen[3]).toEqual(["Getting ready · done", "Turning it off · your password"]);
+    expect(seen[4]).toEqual(["Getting ready · done", "Turning it off · done", "Checking it worked · working"]);
+    expect(seen[5]).toEqual(["Getting ready · done", "Turning it off · done", "Checking it worked · done"]);
   });
 
   it("a user-level fix counts its steps", () => {
@@ -56,7 +57,7 @@ describe("fixEvents, single", () => {
     const failing = walk([single(admin, "rechecking"), single(admin, "done", { result: "still_failing" })]);
     expect(failing[2]?.at(-1)).toBe("Checking it worked · not changed yet");
     const broken = walk([single(admin, "running"), single(admin, "failed", { error: "command_failed" })]);
-    expect(broken[2]).toEqual(["Getting ready · done", "Turning it on · did not change"]);
+    expect(broken[2]).toEqual(["Getting ready · done", "Turning it off · did not change"]);
     const expired = walk([single(admin, "failed", { error: "plan_expired" })]);
     expect(expired[1]).toEqual(["Getting ready · did not change"]);
   });

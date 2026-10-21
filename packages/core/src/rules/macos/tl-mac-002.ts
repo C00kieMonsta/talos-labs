@@ -17,9 +17,9 @@ export const TL_MAC_002: Rule = {
   guided: {
     headline: "The firewall is off",
     why: "It keeps other computers on the same Wi-Fi from reaching your Mac.",
-    verb: "Turn it on",
+    verb: "Show me where",
     done: "Done. The firewall is on.",
-    where: null,
+    where: "Switch \"Firewall\" on.",
   },
   fix: {
     summary: "Turn the firewall on in System Settings.",
@@ -39,15 +39,11 @@ export const TL_MAC_002: Rule = {
     effort: "two_minutes",
     sideEffects: "none",
     apply: {
-      kind: "in_app",
-      choice: "none",
-      passphrase: false,
-      needsPassword: true,
-      recheck: ["firewall"],
-      confirmTitle: "Turn the firewall on?",
-      confirmVerb: "Turn on",
-      confirmNote: null,
-      reversible: "You can switch it off again in System Settings > Network > Firewall.",
+      kind: "deep_link",
+      pane: "firewall",
+      watch: ["firewall"],
+      watchEvery: 3,
+      reveal: null,
     },
   },
   evaluate(state) {

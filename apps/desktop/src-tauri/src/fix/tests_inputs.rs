@@ -21,35 +21,14 @@ fn key(path: &Path, format: SshKeyFormat, encrypted: Option<bool>) -> SshKey {
     }
 }
 
-const LISTING: &str = r#"{"Public":{"path":"/Users/alice/Public","smb_name":"Alice's Public Folder","smb_guest_access":1},"Bad'Name":{"path":"/Users/alice/Bad","smb_guest_access":1}}"#;
-
 #[test]
-fn share_names_bind_from_the_listing_and_reject_bad_ones() {
-    assert_eq!(
-        bind_share("/Users/alice/Public", LISTING),
-        Ok("Public".into())
-    );
-    assert_eq!(
-        bind_share("/Users/alice/Bad", LISTING),
-        Err(FixError::InvalidChoice)
-    );
-    assert_eq!(
-        bind_share("/Users/alice/Other", LISTING),
-        Err(FixError::InvalidChoice)
-    );
-    assert_eq!(
-        bind_share("/Users/alice/Public\n", LISTING),
-        Err(FixError::InvalidChoice)
-    );
-    assert_eq!(
-        bind_share("/Users/alice/Public", "not json"),
-        Err(FixError::InvalidChoice)
-    );
-    assert!(valid_share_name("My Share_1.0-x"));
-    assert!(!valid_share_name(""));
-    assert!(!valid_share_name(&"a".repeat(65)));
-    assert!(!valid_share_name("quote'"));
-    assert!(!valid_share_name("semi;colon"));
+fn login_item_names_take_the_fixed_character_set() {
+    use super::login_item::valid_name;
+    assert!(valid_name("My Share_1.0-x"));
+    assert!(!valid_name(""));
+    assert!(!valid_name(&"a".repeat(65)));
+    assert!(!valid_name("quote'"));
+    assert!(!valid_name("semi;colon"));
 }
 
 #[test]

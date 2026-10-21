@@ -12,8 +12,10 @@ use tauri::{AppHandle, Manager};
 use crate::ai::chatgpt_oauth;
 use crate::ai::claude_code::Dirs;
 use crate::ai::provider::{ProviderState, Providers};
-use crate::fix::quarantine;
 use crate::secret;
+
+/// The folder under app data where earlier builds moved 024's plists aside; it is kept when it holds anything.
+const QUARANTINE: &str = "quarantine";
 
 /// Set by `remove_talos_data`; from then on `commands::app_data_dir` refuses, so nothing writes the folder again.
 static REMOVED: AtomicBool = AtomicBool::new(false);
@@ -209,7 +211,7 @@ fn clear_root(root: &Path) -> Cleared {
             continue;
         };
         let path = entry.path();
-        if entry.file_name() == quarantine::ROOT {
+        if entry.file_name() == QUARANTINE {
             let held = held_files(&path, COUNT_DEPTH);
             if held > 0 {
                 kept_files = kept_files.saturating_add(held);
@@ -288,7 +290,7 @@ pub fn run(bases: &Bases, effects: &dyn Effects) -> RemovalSummary {
         tally.note(item, cleared.ok);
         if cleared.kept_files > 0 {
             kept_files = kept_files.saturating_add(cleared.kept_files);
-            kept.get_or_insert_with(|| shown(&root.join(quarantine::ROOT), &bases.home));
+            kept.get_or_insert_with(|| shown(&root.join(QUARANTINE), &bases.home));
         }
     }
     tally.note(Item::WebviewData, effects.clear_webview().is_ok());

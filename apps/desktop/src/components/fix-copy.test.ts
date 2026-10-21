@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hasBannedGuidedWord, type FixError } from "@talos/core";
-import { ACTION_LABELS, POLICY_REFUSED, fixErrorCopy, recheckCopy, type FixErrorContext } from "./fix-copy";
+import { ACTION_LABELS, fixErrorCopy, recheckCopy } from "./fix-copy";
 
 /** Every FixError word; the Record type fails to compile when a word is added or removed. */
 const ERRORS: Readonly<Record<FixError, true>> = {
@@ -19,13 +19,6 @@ const ERRORS: Readonly<Record<FixError, true>> = {
 /** The never list from the copy rules; "command" and "points" come from hasBannedGuidedWord. */
 const NEVER = /\b(safe|protected|secure|clean|fine)\b/i;
 
-const CONTEXTS: readonly (FixErrorContext | undefined)[] = [
-  undefined,
-  { ruleId: "TL-MAC-017", atPreview: true },
-  { ruleId: "TL-MAC-017", atPreview: false },
-  { ruleId: "TL-MAC-002", atPreview: true },
-];
-
 /** Every text fixErrorCopy and recheckCopy can return, with the inputs that produced it. */
 function everyText(): { readonly label: string; readonly text: string }[] {
   const out: { label: string; text: string }[] = [];
@@ -33,10 +26,8 @@ function everyText(): { readonly label: string; readonly text: string }[] {
     for (const step of [null, 0, 1, 4]) {
       for (const developer of [false, true]) {
         for (const hasPane of [false, true]) {
-          for (const context of CONTEXTS) {
-            const label = `${error} step=${String(step)} dev=${String(developer)} pane=${String(hasPane)} ${context?.ruleId ?? "-"}/${String(context?.atPreview)}`;
-            out.push({ label, text: fixErrorCopy(error, step, developer, hasPane, context).text });
-          }
+          const label = `${error} step=${String(step)} dev=${String(developer)} pane=${String(hasPane)}`;
+          out.push({ label, text: fixErrorCopy(error, step, developer, hasPane).text });
         }
       }
     }
@@ -76,7 +67,7 @@ describe("fix error copy", () => {
   it("keeps the actions of each branch", () => {
     expect(fixErrorCopy("command_failed", 0, true, true).actions).toEqual(["open_settings", "close"]);
     expect(fixErrorCopy("command_failed", 0, true, false).actions).toEqual(["close"]);
-    expect(fixErrorCopy("precondition_changed", null, false, false, { ruleId: "TL-MAC-017", atPreview: true })).toEqual({ text: POLICY_REFUSED, actions: ["close"] });
+    expect(fixErrorCopy("precondition_changed", null, false, false).actions).toEqual(["rescan"]);
     expect(recheckCopy("still_failing", true).actions).toEqual(["check_again", "open_settings"]);
     expect(recheckCopy("still_failing", false).actions).toEqual(["check_again"]);
     expect(recheckCopy("unreadable", true).actions).toEqual(["check_again"]);
