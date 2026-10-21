@@ -562,6 +562,8 @@ pub struct WatchStore {
     baseline: Mutex<Option<Baseline>>,
     /// True from `begin_cycle` to `finish_cycle`; set and cleared under the baseline lock.
     cycle_running: AtomicBool,
+    /// Set by the webview's first `watch_set_profile` of this process; until then no cycle calls a model.
+    gate_pushed: AtomicBool,
     /// Edits made while a cycle ran, replayed onto its copy by `finish_cycle`.
     edits: Mutex<Vec<Edit>>,
     settings: Mutex<Option<WatchSettingsFile>>,
@@ -643,6 +645,16 @@ pub fn settings_line(file: &WatchSettingsFile) -> WatchSettings {
 }
 
 impl WatchStore {
+    /// The licence the webview read has reached Rust at least once in this process.
+    pub fn mark_gate_pushed(&self) {
+        self.gate_pushed.store(true, Ordering::SeqCst);
+    }
+
+    /// No model call before the webview pushed the licence it read; the stored flag may be stale.
+    pub fn judge_held(&self) -> bool {
+        !self.gate_pushed.load(Ordering::SeqCst)
+    }
+
     pub fn snapshot(&self) -> WatchState {
         lock(&self.state).clone()
     }
@@ -1621,6 +1633,7 @@ pub fn set_profile(
     store.set_settings(app, |s| {
         clears = apply_profile(s, profile, ai, licensed, accepted, next);
     })?;
+    store.mark_gate_pushed();
     if clears {
         store.update(|s| s.judge = None);
     }
@@ -1793,6 +1806,17 @@ pub fn details(app: &AppHandle) -> WatchDetails {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_model_call_before_the_webview_pushes_the_licence_it_read() {
+        let store = WatchStore::default();
+        assert!(store.judge_held(), "a fresh process holds every model call");
+        store.mark_gate_pushed();
+        assert!(
+            !store.judge_held(),
+            "the first push lifts the hold for the process"
+        );
+    }
 
     #[test]
     fn a_main_window_open_asks_for_a_full_check_and_wakes_the_loop_without_a_manual_flag() {

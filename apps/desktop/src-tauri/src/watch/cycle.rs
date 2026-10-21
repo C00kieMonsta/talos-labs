@@ -1392,6 +1392,10 @@ impl Judge for AppleJudge {
 /// first connected one in the order ChatGPT, Claude plan, on this Mac.
 fn choose_judge(app: &AppHandle, settings: &WatchSettingsFile) -> Option<Box<dyn Judge>> {
     use crate::ai::provider::ProviderState;
+    // A remote call needs the licence (DESIGN-TIERS 2.7); the stored flag can predate an expired key.
+    if app.state::<super::WatchStore>().judge_held() {
+        return None;
+    }
     let dir = crate::commands::app_data_dir(app).ok()?;
     let providers = app.state::<crate::ai::provider::Providers>();
     let ai = app.state::<crate::ai::AiState>();
