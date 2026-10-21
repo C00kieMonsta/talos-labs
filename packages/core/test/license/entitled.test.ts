@@ -8,7 +8,7 @@ import type { Feature, LicenseState } from "../../src/ports/license-port";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
 import { ctxFor } from "../helpers";
 
-const FEATURES: readonly Feature[] = ["all_fixes", "recheck", "watch"];
+const FEATURES: readonly Feature[] = ["all_fixes", "recheck", "watch", "remote_ai"];
 
 describe("entitled", () => {
   const valid: LicenseState = {

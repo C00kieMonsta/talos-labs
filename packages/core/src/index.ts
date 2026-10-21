@@ -90,7 +90,7 @@ export {
 } from "./explainer/index";
 export type { KnownRules, CheckupValidationInput, ChatHistoryTarget, OnDevicePrompt, OnDeviceTask, OnDeviceExtra, RemoteTask, RemoteTurn, ResponsesRequest, ResponsesOptions, ResponsesEvent, ResponsesError, WatchContextInput, WatchOnDevicePrompt } from "./explainer/index";
 
-export { parseLicense, entitled, freeFixRuleIds, FREE_FIX_COUNT, LICENSE_PREFIX, LICENSE_PRODUCT } from "./license/index";
+export { parseLicense, entitled, freeFixRuleIds, FREE_FIX_COUNT, LICENSE_PREFIX, LICENSE_PRODUCT, shownInFull, hiddenRuleIds, providerEntitled } from "./license/index";
 
 export { buildGuidedPlan, planLocked, convertedShowStep, nextAction, LEFT_ALONE, WATCH_EVERY_MS, diffReports, EMPTY_GUIDED_MEMORY, parseGuidedMemory, AI_ASK_AGAIN_MS, aiAskedRecently } from "./guided/index";
 export type { GuidedStep, GuidedPlan, GuidedGate, NextAction, NextActionKind, ReportDiff, GuidedMemory, PermissionKind, AiProviderId } from "./guided/index";

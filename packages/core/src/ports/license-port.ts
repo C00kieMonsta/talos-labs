@@ -29,7 +29,11 @@ export type LicenseState =
   | { readonly status: "invalid"; readonly reason: LicenseInvalidReason }
   | { readonly status: "valid"; readonly payload: LicensePayload };
 
-export type Feature = "all_fixes" | "recheck" | "watch";
+/**
+ * What a licence unlocks; any valid licence unlocks every value (license/entitled.ts).
+ * Planned, not a value yet: the malware features, under research (docs/DESIGN-TIERS.md, P1).
+ */
+export type Feature = "all_fixes" | "recheck" | "watch" | "remote_ai";
 
 /** Injected by the adapter so core license policy is testable without crypto. */
 export type SignatureVerifier = (message: Uint8Array, signature: Uint8Array) => boolean;
