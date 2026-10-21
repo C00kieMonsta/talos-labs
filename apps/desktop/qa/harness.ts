@@ -419,6 +419,8 @@ export async function walk(page: Page, baseUrl: string, visit: Visit): Promise<v
     const card = page.locator(".ai-card[data-ai-state='available_idle']");
     await card.waitFor({ timeout: STEP_TIMEOUT });
     await card.getByRole("button", { name: "Explain this for me" }).waitFor({ timeout: STEP_TIMEOUT });
+    // ChatGPT is stored but free uses On this Mac (DESIGN-TIERS F4), so the card never names ChatGPT.
+    if (((await card.textContent()) ?? "").includes("ChatGPT")) throw new Error("the free AI card names ChatGPT, not Apple Intelligence");
     if ((await page.locator(".ai-card.ai-locked").count()) !== 0) throw new Error("the AI card is locked");
     if ((await page.locator(".lock").count()) !== 0) throw new Error("a critical item carries an offer");
     if ((await page.getByPlaceholder("Paste your licence key").count()) !== 0) throw new Error("a licence field on a critical item's page");
