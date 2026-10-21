@@ -10,7 +10,7 @@ import { HOME } from "../app/router";
 import type { Route } from "../app/router";
 import type { AppContextValue } from "../app/context";
 import { fakeAdapters, fakeContextValue, fakeWatchController, fakeWatchState } from "../app/testing";
-import { ACTIVITY, CHAT } from "../guided/copy";
+import { ACTIVITY, BATCH, CHAT } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
 import type { ChatBridge, ChatSettled } from "../guided/state";
 import { autoAdvanceMs } from "../guided/timing";
@@ -459,13 +459,13 @@ describe("the result card on the panel", () => {
     expect(h.bridge.run).not.toHaveBeenCalled();
     // The person bubble, then the one zero-call line; the panel scrolls to the top row of the list.
     expect(h.hook.result.current.state.messages.at(-2)).toMatchObject({ kind: "person", source: "chip" });
-    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "result", headline: null, body: CHAT.lines.ticked });
+    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "result", headline: null, body: CHAT.lines.ticked.replace("{button}", BATCH.button) });
     expect(h.hook.result.current.chips.map((c) => c.id)).toEqual(["whats_next", "check_again"]);
     expect(h.scrollToRow).toHaveBeenCalledTimes(1);
     expect(h.scrollToRow).toHaveBeenCalledWith("TL-MAC-001");
     // Everything ticked already: the other line, still no call and no run.
     act(() => h.hook.result.current.controller.send("fix everything"));
-    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "result", body: CHAT.lines.tickedAlready });
+    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", label: "result", body: CHAT.lines.tickedAlready.replace("{button}", BATCH.button) });
     expect(h.scrollToRow).toHaveBeenCalledTimes(2);
     expect(h.explainer.calls).toHaveLength(0);
     expect(h.bridge.run).not.toHaveBeenCalled();

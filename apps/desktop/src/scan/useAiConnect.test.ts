@@ -83,6 +83,8 @@ interface HarnessProps {
   memory?: GuidedMemory;
   windowFocused?: boolean;
   reducedMotion?: boolean;
+  /** Default true; false locks ChatGPT and Claude (DESIGN-TIERS 2.7). */
+  licensed?: boolean;
 }
 
 function harness(initialRoute: Route = GUIDED, props: HarnessProps = { availability: null }) {
@@ -102,7 +104,8 @@ function harness(initialRoute: Route = GUIDED, props: HarnessProps = { availabil
         port,
         router,
         settings,
-        updateSettings: (patch) => setSettings((prev) => ({ ...prev, ...patch })),
+        licensed: p.licensed ?? true,
+        updateExplainer: (patch) => setSettings((prev) => ({ ...prev, explainer: { ...prev.explainer, ...patch } })),
         memory,
         saveMemory: setMemory,
         ai: { availability: p.availability, until: null, probe, reprobe: () => () => undefined, report },
@@ -681,5 +684,41 @@ describe("useAiConnect not now and disconnect", () => {
     h.unmount();
     await tick(CONNECT_POLL_MS * 3);
     expect(h.port.poll).toHaveBeenCalledTimes(polls);
+  });
+});
+
+/* DESIGN-TIERS 2.7 and 1.7: ChatGPT and Claude are in the full version; the stored choice is kept. */
+describe("useAiConnect unlicensed", () => {
+  it("is locked and not connectable, and start runs no job for ChatGPT or Claude", async () => {
+    const h = harness(GUIDED, { availability: null, licensed: false });
+    act(() => h.result.current.connect.ensureOffered());
+    await tick(0);
+    expect(h.result.current.connect.locked).toBe(true);
+    expect(h.result.current.connect.connectable).toBe(false);
+    act(() => h.result.current.connect.start("chatgpt"));
+    act(() => h.result.current.connect.start("claude_plan"));
+    await tick(CONNECT_POLL_MS);
+    expect(h.port.start).not.toHaveBeenCalled();
+    expect(h.result.current.connect.stage).toEqual({ kind: "choose" });
+  });
+
+  it("Use this Mac turns the AI on and keeps the stored provider and its sign-in", async () => {
+    const h = harness(GUIDED, { availability: null, licensed: false, provider: "chatgpt", aiEnabled: false });
+    act(() => h.result.current.connect.useThisMac());
+    expect(h.result.current.settings.explainer.provider).toBe("chatgpt");
+    expect(h.result.current.settings.explainer.aiEnabled).toBe(true);
+    expect(h.port.disconnect).not.toHaveBeenCalled();
+    expect(h.result.current.connect.stage).toEqual({ kind: "done", provider: "apple" });
+  });
+
+  it("Disconnect clears the stored sign-in, then writes On this Mac", async () => {
+    const h = harness(GUIDED, { availability: null, licensed: false, provider: "claude_plan" });
+    let cleared = false;
+    await act(async () => {
+      cleared = await h.result.current.connect.disconnect();
+    });
+    expect(cleared).toBe(true);
+    expect(h.port.disconnect).toHaveBeenCalledWith("claude_plan");
+    expect(h.result.current.settings.explainer.provider).toBe("apple");
   });
 });

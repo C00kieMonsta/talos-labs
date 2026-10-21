@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { DEV_MACHINE, SECTION_KEYS } from "@talos/core";
+import { DEV_MACHINE, FILEVAULT_ON, MACOS_CATALOG, SECTION_KEYS, buildAllowed, buildGuidedPlan, evaluate } from "@talos/core";
 import type { GuidedMemory, GuidedPlan, RuleId } from "@talos/core";
 import { AppContext } from "../app/context";
 import { GRADE_LABELS, SCAN_ERROR_LABELS } from "../app/labels";
@@ -10,7 +10,7 @@ import { fakeAdapters, fakeContextValue } from "../app/testing";
 import type { ChatController } from "../chat/controller";
 import { reduce } from "../chat/reduce";
 import type { ChatState } from "../chat/state";
-import { AT, READING, REPORT, allowedFor, openedAction, planFor, run, stepById, undoneOf } from "../chat/testing";
+import { AT, NOW, PROFILE, READING, REPORT, allowedFor, openedAction, planFor, run, stepById, undoneOf } from "../chat/testing";
 import type { UseChat } from "../chat/useChat";
 import { ACCEPT, ACTIVITY, BATCH, CHAT, CHECKUP, DAILY, END, FAILED, FIRST_RUN, PERMISSION, QUESTION, RECIPE, RESULT, SHOW, STOPPED, WATCH_ON } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
@@ -266,21 +266,24 @@ describe("CheckUpPanel: result", () => {
     expect(controller.leaveAloneRow).toHaveBeenCalledWith(id, "TL-MAC-026");
   });
 
-  it("free: the disk's row ticked, seven locked rows with the lock and no input, the unlock row; Unlock toggles the field, which draws Buy a licence", () => {
+  it("free: the disk's row alone, ticked, then the count line with Unlock and no hidden line; Unlock toggles the field, which draws Buy a licence", () => {
     const { state, plan, id } = resultState(false);
     const controller = stubController();
     const { container } = draw(CHAT_PHASE(plan), chatOf(state, controller), { licensed: false });
-    expect(container.querySelectorAll("li.row")).toHaveLength(8);
-    expect(container.querySelectorAll("li.row-locked")).toHaveLength(7);
-    expect(container.querySelectorAll("li.row-locked input")).toHaveLength(0);
-    expect(container.querySelectorAll("li.row-locked svg")).toHaveLength(7);
+    expect(container.querySelector("h1.panel-title")?.textContent).toMatch(/^8 things to fix\. Your Mac: /);
+    expect(container.querySelector(".panel-urgent")?.textContent).toBe(RESULT.urgentOne);
+    expect(container.querySelectorAll("li.row")).toHaveLength(1);
+    expect(container.querySelectorAll("li.row-locked")).toHaveLength(0);
     expect(container.querySelectorAll("li.row input:checked")).toHaveLength(1);
-    expect(container.querySelector(".unlock span")?.textContent).toBe("7 more in the full version.");
-    // The row link count: the unticked rows (none) plus one for Unlock while the locks draw.
+    expect(container.querySelector("li.row .row-note")?.textContent).toBe(RESULT.noteShow);
+    expect(container.querySelector(".unlock span")?.textContent).toBe("7 more things to fix in the full version.");
+    expect(container.querySelector(".panel-note[data-note='hidden']")).toBeNull();
+    // The row link count: the unticked rows (none) plus one for Unlock.
     expect(container.querySelectorAll(".row-link")).toHaveLength(1);
     expect(container.querySelector(".licence")).toBeNull();
-    // The one ticked row is a pane, so the primary shows where (DESIGN-TIERS 1.1).
+    // The one ticked row is a pane, so the primary shows where; free never draws Fix these for me (DESIGN-TIERS 1.1).
     expect(primaries(container)[0]?.textContent).toBe(SHOW.button);
+    expect(container.textContent).not.toContain(BATCH.button);
     fireEvent.click(screen.getByRole("button", { name: RESULT.unlock }));
     expect(controller.unlockToggle).toHaveBeenCalledWith(id);
     cleanup();
@@ -289,6 +292,36 @@ describe("CheckUpPanel: result", () => {
     expect(open.container.querySelector(".licence .licence-buy")?.textContent).toBe("Buy a licence");
     expect(open.container.querySelectorAll(".row-link")).toHaveLength(0);
     expect(primaries(open.container)).toHaveLength(1);
+  });
+
+  it("free with the disk unticked: the primary is a disabled Show me where", () => {
+    const { state, plan, id } = resultState(false);
+    const unticked = reduce(state, { type: "recipe_toggled", cardId: id, ruleId: "TL-MAC-001" });
+    const { container } = draw(CHAT_PHASE(plan), chatOf(unticked), { licensed: false });
+    const disabled = container.querySelector(".panel-foot .button-primary[disabled]");
+    expect(disabled?.textContent).toBe(SHOW.button);
+  });
+
+  it("free on filevault-on: no row, the alone count line, no urgent line, and the Full check-up as the one primary", () => {
+    const report = evaluate(FILEVAULT_ON, MACOS_CATALOG, { now: NOW, os: "macos" });
+    const plan = buildGuidedPlan(report, { licensed: false }, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    const allowed = buildAllowed({ plan, report, gate: { licensed: false }, scanReady: true, watchEnabled: false, memory: EMPTY_GUIDED_MEMORY, doneStepIds: [] });
+    const state = run([openedAction(plan, { resultSeed: resultSeed(plan, allowed, report, false), licensed: false })]);
+    const controller = stubController();
+    const scan: ScanState = { ...READY, report, state: FILEVAULT_ON };
+    const { container } = draw(CHAT_PHASE(plan), chatOf(state, controller), { licensed: false, plan, scan });
+    expect(container.querySelector("h1.panel-title")?.textContent).toBe(`7 things to fix. Your Mac: ${GRADE_LABELS[report.score.grade ?? "poor"]}.`);
+    expect(container.querySelector(".panel-urgent")).toBeNull();
+    expect(container.querySelectorAll("li.row")).toHaveLength(0);
+    expect(container.querySelector(".unlock span")?.textContent).toBe("All 7 are in the full version.");
+    expect(primaries(container)).toHaveLength(1);
+    expect(primaries(container)[0]?.textContent).toBe(END.fullCheckUp);
+    fireEvent.click(primaries(container)[0] as HTMLElement);
+    expect(controller.navigate).toHaveBeenCalledWith({ name: "overview" });
+    // The chat's opening: the count, then the alone line with Unlock in place of the tick line (DESIGN-TIERS 1.1).
+    const opening = state.messages.find((m) => m.kind === "app" && m.label === "opening");
+    expect(opening?.kind === "app" && opening.body).toBe("I found 7 things.");
+    expect(state.messages.find((m) => m.kind === "notice")).toMatchObject({ text: "All 7 are in the full version.", wayOut: { kind: "link", label: RESULT.unlock, route: { name: "settings" } } });
   });
 
   it("the accept card in the panel slot holds the one primary and the foot's goes quiet; the folded bar quiets it too", () => {

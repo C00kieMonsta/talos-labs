@@ -7,7 +7,7 @@ import { formatDate } from "../app/labels";
 import type { ChatLive } from "../chat/ChatLive";
 import { chatTally } from "../checkup/tally";
 import { LicenceField } from "../components/LicenceField";
-import { RESULT } from "../guided/copy";
+import { CHAT, RESULT } from "../guided/copy";
 
 /** The expert screens' words for the one count (docs/TASKS.md, the owner's report of 2026-10-19). */
 export const TALLY_COPY = {
@@ -28,14 +28,14 @@ export const TALLY_COPY = {
   laterNoDate: "Put off for now",
   /** Under the Set aside heading while a set-aside critical item holds the score cap. */
   capHeld: "A critical item here keeps the grade capped.",
-  /** The count lines of the free version (DESIGN-TIERS 1.4); the alone forms when no row is drawn above. */
+  /** The count lines of the free version (DESIGN-TIERS 1.4), read from the home's copy so both say the same; the alone forms when no row is drawn above. */
   locked: {
-    toFix: "{n} more things to fix in the full version.",
-    toFixOne: "1 more thing to fix in the full version.",
-    aside: "{n} more in the full version.",
-    asideOne: "1 more in the full version.",
-    alone: "All {n} are in the full version.",
-    aloneOne: "It is in the full version.",
+    toFix: CHAT.moreLocked,
+    toFixOne: CHAT.moreLockedOne,
+    aside: RESULT.asideLocked,
+    asideOne: RESULT.asideLockedOne,
+    alone: RESULT.lockedAlone,
+    aloneOne: RESULT.lockedAloneOne,
   },
 } as const;
 

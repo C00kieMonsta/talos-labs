@@ -54,6 +54,17 @@ export function PanelFootDisabled({ label, handlers }: { label: string; handlers
   );
 }
 
+/** The free foot with no drawn row: the Full check-up as the one primary (DESIGN-TIERS 1.1). */
+export function PanelFootFullCheckUp({ quiet, handlers }: { quiet: boolean; handlers: Pick<ChatHandlers, "navigate"> }) {
+  return (
+    <div className="panel-foot">
+      <button type="button" className={quiet ? "button button-primary quiet" : "button button-primary"} onClick={() => handlers.navigate({ name: "overview" })}>
+        {END.fullCheckUp}
+      </button>
+    </div>
+  );
+}
+
 /** The closing foot: Check again (licensed only, through the chip so the gate applies), Details. */
 export function ClosingFoot({ licensed, quiet, handlers }: { licensed: boolean; quiet: boolean; handlers: Pick<ChatHandlers, "chip" | "navigate"> }) {
   return (

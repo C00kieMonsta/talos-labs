@@ -2,13 +2,13 @@ import type { AiAvailability, DailyReading, ExplainerFailure, GuidedStep, Report
 import type { ChatCard as CatalogueCard } from "@talos/core";
 import { AI_UNAVAILABLE_COPY, formatTime } from "../app/labels";
 import { HOME } from "../app/router";
-import { ACTIVITY, CHAT, EXPLAIN, FISHY, SHOW } from "../guided/copy";
+import { ACTIVITY, CHAT, EXPLAIN, FISHY, RESULT, SHOW } from "../guided/copy";
 import { guidedFor, ruleIdsOf, severityFor } from "../guided/plan";
 import { cardHeadline, lowerFirst, seedForStep, severityOf, things, watchCard } from "./cards";
 import { remoteOf, waitingKey } from "./providers";
 import type { AppAnswer, CardSeed, ChatAction, ChatAppRow, ChatMessage, ChatState, RecipeCardState, RoundRefusal, WayOut } from "./state";
 import { sameChecklist, syncWalk } from "./walk";
-import { primaryLabel, resultRows } from "../checkup/rows";
+import { lockedLineOf, primaryLabel, resultRows } from "../checkup/rows";
 
 /** The pure reducer of docs/DESIGN-CHAT-UI.md section 4. An event that does not apply is ignored, never thrown. */
 
@@ -211,7 +211,7 @@ function opened(state: ChatState, action: Extract<ChatAction, { type: "opened" }
   // The seed's locked rows count with the band's (resultSeed empties them when licensed); the urgent headline is searched over the unlocked rows.
   const locked = seed?.recipe === undefined ? 0 : seed.recipe.document.locked.filter((id) => !ruleIds.includes(id)).length;
   // The tick line names the primary the panel draws for the same rows and licence.
-  const button = seed?.recipe === undefined ? null : primaryLabel(resultRows(ruleIds, seed.recipe, action.licensed ?? true));
+  const button = seed?.recipe === undefined ? null : primaryLabel(resultRows(ruleIds, seed.recipe));
   const lines = openingLines(ruleIds, ruleIds.length + locked, button, action.aside ?? 0);
   const [id, s1] = alloc(base);
   // A due reminder is one line before the sentence, one per id (2f).
@@ -224,6 +224,12 @@ function opened(state: ChatState, action: Extract<ChatAction, { type: "opened" }
   };
   // The diff and the reading ride on the message for the panel's eyebrow; the chat draws neither.
   let next = push(s1, appMessage(id, at, answer, diff, action.reading));
+  // Free with no row to draw, the tick line has no button to name: the count line with Unlock takes its place (DESIGN-TIERS 1.1).
+  const alone = ruleIds.length === 0 ? lockedLineOf(locked, true) : null;
+  if (alone !== null) {
+    const [nid, s2] = alloc(next);
+    next = push(s2, { id: nid, kind: "notice", at, text: alone, wayOut: { kind: "link", label: RESULT.unlock, route: { name: "settings" } } });
+  }
   // CHECKUP region: the result card lands in the panel as the live card; without one the opening step's card lands in the log as before.
   if (action.resultSeed !== null) next = landCards(next, at, [action.resultSeed]);
   else {
@@ -571,7 +577,9 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
       const card = resultCard(state, action.cardId);
       if (card === null) return state;
       const run = card.card.ruleIds.filter((id) => card.recipe.document.run.includes(id));
-      const later = card.card.ruleIds.filter((id) => !card.recipe.document.run.includes(id));
+      // A by-hand row has no tick.
+      const byHand = new Set(card.recipe.document.later.filter((l) => l.reason === "by_hand").map((l) => l.ruleId));
+      const later = card.card.ruleIds.filter((id) => !card.recipe.document.run.includes(id) && !byHand.has(id));
       return patch(state, card.id, (m) => (m.kind === "card" && m.recipe !== null ? withRecipe(m, m.card.ruleIds, { ...m.recipe, ticked: run, tickedLater: later }) : m));
     }
     case "row_left_alone": {
@@ -642,7 +650,14 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
       return announce(state, action.text);
     case "provider_changed":
       // The old provider's turns go; the counters and the composer's line stay, a busy composer is ready again.
-      return { ...state, messages: [], stream: { kind: "idle" }, composer: state.composer.kind === "busy" ? { kind: "ready" } : state.composer, live: null, working: null, walking: false, provider: action.provider, walkFilter: null, unlockOpen: false };
+      return { ...state, messages: [], stream: { kind: "idle" }, composer: state.composer.kind === "busy" ? { kind: "ready" } : state.composer, live: null, working: null, walking: false, provider: action.provider, walkFilter: null, unlockOpen: false, historyFrom: 0 };
+    case "provider_relabelled": {
+      // Every visible message stays; with a line, the remote provider's history starts at it and nothing typed before reaches it.
+      const relabelled = { ...state, provider: action.provider };
+      if (action.line === null) return relabelled;
+      const [id, s1] = alloc({ ...relabelled, historyFrom: action.at });
+      return announce(push(s1, { id, kind: "notice", at: action.at, text: action.line, wayOut: null }), action.line);
+    }
     case "walk_ended":
       return { ...state, walking: false, walkFilter: null };
     case "card_copied":

@@ -5,7 +5,7 @@ import { useApp } from "../app/context";
 import { motionOff } from "../app/motion";
 import type { ChatHandlers } from "../chat/handlers";
 import type { UseChat } from "../chat/useChat";
-import { BATCH, CHECKUP, RESULT } from "../guided/copy";
+import { BATCH, CHECKUP, RESULT, SHOW } from "../guided/copy";
 import type { GuidedController } from "../guided/state";
 import { ClosingBody } from "./ClosingBody";
 import { panelViewOf } from "./derive";
@@ -15,7 +15,7 @@ import { Diagnosing } from "./DiagnosingBody";
 import { DoneBody } from "./DoneBody";
 import { AsideRows } from "./AsideRows";
 import { PanelBand, openOverviewAt, openSetAside } from "./PanelBand";
-import { ClosingFoot, PanelFoot, PanelFootDisabled } from "./PanelFoot";
+import { ClosingFoot, PanelFoot, PanelFootDisabled, PanelFootFullCheckUp } from "./PanelFoot";
 import { ReadyBody } from "./ReadyBody";
 import { ResultRows } from "./ResultRows";
 import { WalkCard } from "./WalkCard";
@@ -126,13 +126,17 @@ export function CheckUpPanel({ chat, controller, onStart, folded = false, bandRe
                 {view.failure.body !== null && ` ${view.failure.body}`}
               </p>
             )}
-            <ResultRows cardId={view.cardId} rows={view.rows} idle={view.failure === null} unlockOpen={view.unlockOpen} flash={flash} handlers={handlers} />
-            {view.asideRows.length > 0 && (
+            <ResultRows cardId={view.cardId} rows={view.rows} idle={view.failure === null} unlockOpen={view.unlockOpen} lockedCount={view.lockedCount} flash={flash} handlers={handlers} />
+            {(view.asideRows.length > 0 || view.asideLockedCount > 0) && (
               <AsideRows
                 rows={view.asideRows}
                 onDoNow={(ruleId) => {
                   if (handlers.doNow?.(ruleId) !== true) openSetAside(handlers.navigate);
                 }}
+                lockedCount={view.asideLockedCount}
+                cardId={view.cardId}
+                unlockOpen={view.unlockOpen}
+                handlers={handlers}
               />
             )}
             {view.walk !== null && <WalkCard card={view.walk} index={null} extra={chat.extras[view.walk.id] ?? []} handlers={handlers} />}
@@ -156,9 +160,9 @@ export function CheckUpPanel({ chat, controller, onStart, folded = false, bandRe
       )}
       {view.kind === "closing" && (
         <>
-          {view.rows.length > 0 && (
+          {(view.rows.length > 0 || view.lockedCount > 0) && (
             <div key="closing-body" ref={body} className={bodyClass} onScroll={onScroll}>
-              <ClosingBody rows={view.rows} />
+              <ClosingBody rows={view.rows} lockedCount={view.lockedCount} cardId={view.cardId} unlockOpen={view.unlockOpen} handlers={handlers} />
             </div>
           )}
           {permission !== null && <PermissionNotice line={permission} handlers={handlers} />}
@@ -172,7 +176,11 @@ export function CheckUpPanel({ chat, controller, onStart, folded = false, bandRe
 function ResultFoot({ view, quiet, handlers }: { view: Extract<PanelView, { kind: "result" }>; quiet: boolean; handlers: UseChat["controller"] }) {
   // A brought-back row has no tick, so its walk card holds the one primary.
   if (view.nothing || (view.rows.length > 0 && view.rows.every((r) => r.added))) return <PanelFoot cardId={view.cardId} primary={null} quiet={false} password={false} handlers={handlers} />;
-  if (view.primary === null) return <PanelFootDisabled label={BATCH.button} handlers={handlers} />;
+  // Free with no drawn row: the Full check-up is the one next step when something is there to check (DESIGN-TIERS 1.1).
+  if (!view.licensed && view.rows.length === 0) return view.checkMore ? <PanelFootFullCheckUp quiet={quiet} handlers={handlers} /> : <PanelFoot cardId={view.cardId} primary={null} quiet={false} password={false} handlers={handlers} />;
+  // A by-hand row has no tick, so a list of only those has no primary.
+  if (view.rows.every((r) => r.note === "steps")) return <PanelFoot cardId={view.cardId} primary={null} quiet={false} password={false} handlers={handlers} />;
+  if (view.primary === null) return <PanelFootDisabled label={view.licensed ? BATCH.button : SHOW.button} handlers={handlers} />;
   return <PanelFoot cardId={view.cardId} primary={view.primary} quiet={quiet || view.walk !== null} password={view.password} handlers={handlers} />;
 }
 

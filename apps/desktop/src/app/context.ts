@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import type { Capabilities, GuidedMemory, LicenseState, RuleCatalog, RuleId } from "@talos/core";
 import type { Adapters } from "../adapters";
-import type { AppSettings } from "../settings";
+import type { AppSettings, ExplainerSettings } from "../settings";
 import type { ScanController } from "../scan/useScan";
 import type { Router } from "./router";
 import type { AiController } from "../scan/useAiAvailability";
@@ -10,7 +10,12 @@ import type { Gate } from "./gate";
 export interface AppContextValue {
   readonly adapters: Adapters;
   readonly catalog: RuleCatalog;
+  /** settings.explainer is effectiveExplainer(stored, licensed): every AI surface reads it (DESIGN-TIERS 2.7). */
   readonly settings: AppSettings;
+  /** The explainer as stored: the person's choice, kept while unlicensed. Your AI and Developer mode read it. */
+  readonly storedExplainer: ExplainerSettings;
+  /** Merges a patch into the stored explainer and saves it; the one writer of the explainer. */
+  updateExplainer(patch: Partial<ExplainerSettings>): void;
   updateSettings(patch: Partial<AppSettings>): void;
   readonly license: LicenseState;
   setLicense(state: LicenseState): void;

@@ -5,7 +5,7 @@ import type { ChatState } from "../chat/state";
 import { AT, NOW, READING, REPORT, allowedFor, openedAction, planFor, run } from "../chat/testing";
 import { asideRows } from "./aside";
 import { GRADE_LABELS } from "../app/labels";
-import { BATCH, CHECKUP, END, FAILED, FIRST_RUN, FIX, PERMISSION, RESULT, STOPPED, WATCH_ON } from "../guided/copy";
+import { BATCH, CHECKUP, END, FAILED, FIRST_RUN, FIX, PERMISSION, RESULT, SHOW, STOPPED, WATCH_ON } from "../guided/copy";
 import { DEV_BUILD_FDA_COPY } from "../screens/Settings";
 import { seedForStep } from "../chat/cards";
 import { stepById } from "../chat/testing";
@@ -52,7 +52,7 @@ describe("panelViewOf", () => {
     expect(view.primary).toBe(BATCH.button);
     expect(view.password).toBe(true);
     expect(view.quiet).toBe(false);
-    expect(view.locked).toBe(false);
+    expect(view.lockedCount).toBe(0);
     expect(view.walk).toBeNull();
     expect(view.nothing).toBe(false);
   });
@@ -148,7 +148,7 @@ describe("the working, done and closing views", () => {
     expect(w.noted.map((r) => r.ruleId)).toEqual(order.filter((id) => SEED.recipe!.tickedLater.includes(id)));
     expect(w.noted.map((r) => r.note)).toEqual(["choice", "show", "show", "show"]);
     expect(panelViewOf(CHAT_PHASE, working, READY, true)).toMatchObject({ kind: "working", preparing: true, band: { right: { value: 0, of: 4 } } });
-    const rows = resultRows(RUN.concat(SEED.recipe!.tickedLater), SEED.recipe!, true);
+    const rows = resultRows(RUN.concat(SEED.recipe!.tickedLater), SEED.recipe!);
     // With no plan order the noted rows keep the list's severity order.
     expect(notedRows(rows, SEED.recipe!, []).map((r) => r.ruleId)).toEqual(rows.filter((r) => SEED.recipe!.tickedLater.includes(r.ruleId)).map((r) => r.ruleId));
   });
@@ -192,6 +192,68 @@ describe("the working, done and closing views", () => {
     if (closing.kind !== "closing") return;
     expect(closing.rows.map((r) => [r.ruleId, r.word])).toEqual([["TL-MAC-001", "still_open"], ["TL-MAC-010", "still_open"]]);
     expect(panelViewOf(CHAT_PHASE, run([openedAction(PLAN)]), READY, true, { fixed: 0, undone: 0, openIds: ["TL-MAC-001"], watchOn: false })).toMatchObject({ kind: "closing", nothing: true, rows: [] });
+  });
+});
+
+/* DESIGN-TIERS 1.1 and 1.2: the free version's result, closing and set-aside views on the dev machine. */
+describe("the free version's views", () => {
+  const PLAN_F = planFor(false);
+  const SEED_F = resultSeed(PLAN_F, allowedFor(PLAN_F, false), REPORT, false);
+  const PHASE_F = { ...CHAT_PHASE, plan: PLAN_F } as const;
+  const TALLY_F = tallyOf(PLAN_F, REPORT);
+
+  it("the result draws the disk alone, counts 8, holds 7 for the count line and no hidden line", () => {
+    const state = run([openedAction(PLAN_F, { resultSeed: SEED_F, licensed: false })]);
+    const view = panelViewOf(PHASE_F, state, READY, false, { fixed: 0, undone: 1, watchOn: false, tally: TALLY_F });
+    expect(view.kind).toBe("result");
+    if (view.kind !== "result") return;
+    expect(view.rows.map((r) => r.ruleId)).toEqual(["TL-MAC-001"]);
+    expect(view.count).toBe(8);
+    expect(view.lockedCount).toBe(7);
+    expect(view.band.title).toBe(RESULT.title.replace("{n}", "8").replace("{grade}", GRADE));
+    expect(view.band.urgent).toBe(RESULT.urgentOne);
+    expect(view.primary).toBe(SHOW.button);
+    expect(view.password).toBe(false);
+    expect(view.hiddenLine).toBeNull();
+    expect(view.licensed).toBe(false);
+    expect(view.checkMore).toBe(true);
+  });
+
+  it("the closing names the drawn items only and counts the rest", () => {
+    const state = run([openedAction(PLAN_F, { resultSeed: SEED_F, licensed: false })]);
+    const id = resultId(state);
+    const checked = reduce(state, { type: "card_result", at: AT, cardId: id, outcome: "checked", line: "", rows: [] });
+    const ended = reduce(checked, { type: "end_reached", at: AT, title: "x", body: null, groups: [], brief: null });
+    const open = panelViewOf(PHASE_F, ended, READY, false, { fixed: 0, undone: 1, watchOn: false, tally: TALLY_F });
+    expect(open).toMatchObject({ kind: "closing", band: { title: "Nothing fixed, 8 still open." }, lockedCount: 7, cardId: id });
+    if (open.kind === "closing") expect(open.rows.map((r) => r.ruleId)).toEqual(["TL-MAC-001"]);
+    const fixed = panelViewOf(PHASE_F, ended, READY, false, { fixed: 1, settledIds: ["TL-MAC-001"], undone: 0, watchOn: false, tally: TALLY_F });
+    expect(fixed).toMatchObject({ kind: "closing", band: { title: "1 fixed, 7 still open." }, rows: [], lockedCount: 7 });
+  });
+
+  it("everything put off: the disk and 014 are rows, Do it now on the disk alone, eight in the count line, no hidden line", () => {
+    const later = "2099-01-01T00:00:00.000Z";
+    const memory = { ...EMPTY_GUIDED_MEMORY, snoozed: Object.fromEntries(["TL-MAC-001", "TL-MAC-002", "TL-MAC-003", "TL-MAC-010", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026", "TL-MAC-032"].map((r) => [r, later])) };
+    const plan = planFor(false, memory);
+    const tally = tallyOf(plan, REPORT);
+    const aside = asideRows(tally, REPORT, memory, NOW, false);
+    expect(aside.map((r) => [r.ruleId, r.doNow, r.route])).toEqual([
+      ["TL-MAC-001", true, null],
+      ["TL-MAC-014", false, null],
+    ]);
+    const state = run([openedAction(plan, { resultSeed: resultSeed(plan, allowedFor(plan, false), REPORT, false), licensed: false })]);
+    const view = panelViewOf({ ...CHAT_PHASE, plan }, state, READY, false, { fixed: 0, undone: 0, watchOn: false, tally, aside });
+    expect(view).toMatchObject({ kind: "result", count: 0, asideLockedCount: 8, hiddenLine: null });
+    if (view.kind === "result") expect(view.asideRows.map((r) => r.ruleId)).toEqual(["TL-MAC-001", "TL-MAC-014"]);
+  });
+
+  it("a chosen critical row carries the pane route, licensed or not", () => {
+    const memory = { ...EMPTY_GUIDED_MEMORY, accepted: { "TL-MAC-001": NOW } };
+    for (const licensed of [true, false]) {
+      const tally = tallyOf(planFor(licensed, memory), REPORT);
+      const row = asideRows(tally, REPORT, memory, NOW, licensed).find((r) => r.ruleId === "TL-MAC-001");
+      expect(row).toMatchObject({ reason: "accepted", doNow: false, route: "pane", pane: "filevault" });
+    }
   });
 });
 

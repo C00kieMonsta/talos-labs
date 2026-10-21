@@ -230,6 +230,12 @@ export const CONNECT = {
   tryAgain: "Try again",
   chooseAnother: "Choose another",
   done: { chatgpt: "Done. ChatGPT is connected.", claude_plan: "Done. Claude is connected.", apple: "Done. I'll explain things on this Mac." },
+  /** The locked rows' plan slot while unlicensed (DESIGN-TIERS 1.7): the plan stays named, so nobody buys a licence for an account that cannot connect. */
+  fullVersion: { chatgpt: "Plus or Pro, in the full version", claude_plan: "Pro or Max, in the full version" },
+  /** The note under the locked rows; it names only the providers this build offers. */
+  freeNote: { both: "ChatGPT and Claude are in the full version.", chatgpt: "ChatGPT is in the full version.", claude_plan: "Claude is in the full version." },
+  /** Under the note and in Settings > Licence: {names} is "ChatGPT or Claude", "ChatGPT" or "Claude". */
+  billed: "{names} use is billed to your own plan.",
 } as const;
 
 export const CONNECTING = {
@@ -814,6 +820,8 @@ export const CHAT = {
     tickedAlready: "They are all ticked. Tap {button}.",
     /** An in-app fix asked for without a licence (DESIGN-TIERS 1.3). */
     doItFree: "I fix things for you in the full version.",
+    /** A key turned a stored ChatGPT or Claude back on: said before the first remote call (DESIGN-TIERS 1.10). */
+    nowRemote: "Answers now come from {name}. What you ask leaves this Mac.",
     /** "What's next?" while the walk's card is already in the panel: no second card. */
     nextInPanel: "The next one is waiting in your check-up.",
   },

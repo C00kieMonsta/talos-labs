@@ -55,8 +55,10 @@ export interface AiConnectController {
   readonly stage: ConnectStage;
   /** null until offered() has answered. */
   readonly offered: ConnectOffered | null;
-  /** offered is known and at least one subscription row can be connected. */
+  /** offered is known, the person holds a licence, and at least one subscription row can be connected. */
   readonly connectable: boolean;
+  /** True while ChatGPT and Claude are in the full version the person does not hold (DESIGN-TIERS 2.7). */
+  readonly locked: boolean;
   /** "Not now" was pressed in the last 14 days. */
   readonly askedRecently: boolean;
   /** The step whose disclosure asked to connect; opened again after a successful connect. */
@@ -108,6 +110,7 @@ export const INERT_CONNECT: AiConnectController = {
   stage: { kind: "choose" },
   offered: null,
   connectable: false,
+  locked: false,
   askedRecently: false,
   resumeExplain: null,
   ensureOffered: noop,

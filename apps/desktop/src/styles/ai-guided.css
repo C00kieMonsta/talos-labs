@@ -87,6 +87,23 @@
   margin: 12px 0 0;
 }
 
+/* The locked rows' note, the billing line and Unlock under the rows (DESIGN-TIERS 1.7). */
+.guided-connect-locked {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 12px 0 0;
+}
+
+.guided-connect-locked .guided-meta {
+  margin: 0;
+}
+
+.guided-connect-locked .licence {
+  width: 100%;
+}
+
 .guided-connect-status > svg {
   flex: 0 0 16px;
   color: var(--accent);

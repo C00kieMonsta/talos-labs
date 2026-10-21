@@ -122,3 +122,5 @@ What the owner must decide:
 1. Whether to fill in OpenAI's interest form now and wait for an answer.
 2. What the first release ships. The release workflow asks for the choice on every release (`chatgpt` on or off; docs/RELEASE.md). With ChatGPT off, the row reads "Not available yet" and Claude and Apple Intelligence remain.
 3. Claude has its own open question (docs/DESIGN-AI.md line 231: whether an app may start the Claude sign-in for the person is not confirmed by Anthropic). It is outside the scope of this page.
+
+Decided by the owner on 2026-10-21 (docs/DESIGN-TIERS.md section 7, questions 14 and 16): the first release ships with ChatGPT and Claude on. It sets neither `TALOS_CHATGPT_OFF` nor `TALOS_CLAUDE_PLAN_OFF` and does not wait for an answer from OpenAI or Anthropic. The facts above still stand: OpenAI describes the paid, closed-source route as a limited trial by approval.

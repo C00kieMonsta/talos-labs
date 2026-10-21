@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GuidedMemory, GuidedPlan, RuleId, ScanReport, SystemState } from "@talos/core";
-import { ALL_UNAVAILABLE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, FRESH_INSTALL, HARDENED, MACOS_CATALOG, buildAllowed, buildGuidedPlan, evaluate, freeFixRuleIds, setAsideCount, tallyOf } from "@talos/core";
+import { ALL_UNAVAILABLE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, FRESH_INSTALL, HARDENED, MACOS_CATALOG, buildAllowed, buildGuidedPlan, drawnIds, evaluate, freeFixRuleIds, hiddenCount, setAsideCount, tallyOf } from "@talos/core";
 import { reduce } from "../chat/reduce";
 import { NOW, PROFILE, fakeBridge, openedAction, run } from "../chat/testing";
 import { CHAT, END, RESULT } from "../guided/copy";
@@ -46,15 +46,17 @@ describe("the panel's rows are tally.toFix at landing", () => {
         const report = reportOf(state);
         const { plan, seed, recipe } = landing(report, licensed);
         const tally = tallyOf(plan, report);
-        const drawn = resultRows(seed.card.ruleIds, recipe, licensed).map((r) => r.ruleId);
+        const drawn = resultRows(seed.card.ruleIds, recipe).map((r) => r.ruleId);
         const listed = [...seed.card.ruleIds, ...(licensed ? [] : recipe.document.locked.filter((id) => !seed.card.ruleIds.includes(id)))];
         expect(new Set(listed)).toEqual(new Set(tally.toFix));
-        expect(drawn).toEqual(tally.toFix);
-        expect(drawnCount(seed.card.ruleIds, recipe, licensed)).toBe(tally.toFix.length);
-        // The rebuild with the frozen free set agrees at landing.
+        // The drawn rows are toFix less the free version's hidden ones; the count line holds the rest (DESIGN-TIERS 2.4).
+        expect(drawn).toEqual(drawnIds(tally.toFix, tally));
+        expect(drawn.length + hiddenCount(tally.toFix, tally)).toBe(tally.toFix.length);
+        expect(drawnCount(seed.card.ruleIds, recipe)).toBe(tally.toFix.length);
+        // The live rebuild agrees at landing; the band counts the drawn rows and the count line together.
         const live = liveTally(plan, report, licensed, PROFILE, EMPTY_GUIDED_MEMORY, NOW, []);
         expect(live.toFix).toEqual(tally.toFix);
-        expect(countOf(live, -1)).toBe(drawn.length);
+        expect(countOf(live, -1)).toBe(drawn.length + hiddenCount(live.toFix, live));
       });
     }
   }
@@ -176,7 +178,7 @@ describe("the owner's state", () => {
     // The opening's first line carries the same count.
     const opening = run([openedAction(plan, { resultSeed: seed })]).messages[0];
     expect(opening?.kind === "app" && opening.body?.split("\n")[0]).toBe(CHAT.lines.resultCalmOne);
-    const rows = resultRows(seed.card.ruleIds, seed.recipe!, true);
+    const rows = resultRows(seed.card.ruleIds, seed.recipe!);
     expect(rows.map((r) => r.ruleId)).toEqual(tally.toFix);
   });
 

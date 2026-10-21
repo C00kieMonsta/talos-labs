@@ -1,12 +1,12 @@
 import type { Dispatch } from "react";
 import type { Allowed, ChatCall, ChatCardKind, ChatEventInput, ChatInput, ChatIntent, ChatOutcome, ChatResult, ExplainerContext, ExplainerPort, GuidedStep, IntentKind, InvestigateAck, RemindWhen, RuleId, ScanReport, SignalId, Tally, WatchState, WriteUpStrings } from "@talos/core";
-import { CHAT_LIMITS, askWhyQuestion, buildRecipe, buildWriteUp, cardsFromRelated, clampChatHistory, clampChatQuestion, historyFor, lockedFor, setAsideCount, stillAllowed, toAllowedInput, whatIfFor } from "@talos/core";
+import { CHAT_LIMITS, askWhyQuestion, buildRecipe, buildWriteUp, cardsFromRelated, clampChatHistory, clampChatQuestion, convertedShowStep, hiddenCount, historyFor, lockedFor, setAsideCount, stillAllowed, toAllowedInput, whatIfFor } from "@talos/core";
 import { GRADE_LABELS, formatTime } from "../app/labels";
 import { HOME } from "../app/router";
 import type { Route } from "../app/router";
 import { rulePasses } from "../scan/machine";
 import type { ChatBridge, ChatSettled, DoneRow } from "../guided/state";
-import { ACTIVITY, CHAT, END, FIRST_RUN, JOURNAL, LATER_FLASH, QUESTION, SHOW, WATCH, WATCH_ON, failureCopy } from "../guided/copy";
+import { ACTIVITY, CHAT, END, FIRST_RUN, JOURNAL, LATER_FLASH, QUESTION, RESULT, SHOW, WATCH, WATCH_ON, failureCopy } from "../guided/copy";
 import { findingFor, guidedFor, paneFor, ruleIdsOf, severityFor } from "../guided/plan";
 import { acceptMatches } from "./accept-grammar";
 import { cardFor, recipeSeed, seedForStep, severityOf, watchCard, writeUpCard } from "./cards";
@@ -20,7 +20,7 @@ import { scopeLines } from "./scope-lines";
 import type { CardFailure, CardSeed, ChatAction, ChatMessage, ChatState, ChipId, RecipeCardState, RoundRefusal } from "./state";
 import { openingLines } from "./reduce";
 import { nextWalkStep, walkChecklist } from "./walk";
-import { closingTitle, laterRowIds, orderRows, plainFixIds, settledOf, stillOpen } from "../checkup/rows";
+import { closingTitle, laterRowIds, orderRows, plainFixIds, primaryLabel, resultRows, settledOf, stillOpen } from "../checkup/rows";
 
 type Card = Extract<ChatMessage, { kind: "card" }>;
 type Person = Extract<ChatMessage, { kind: "person" }>;
@@ -268,7 +268,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
     const lastCheck = watch?.lastCheckAt ?? null;
     return {
       context,
-      history: clampChatHistory(historyFor(messages), deps.provider()),
+      // A key that turned a remote provider on starts its history there: the on-device turns never leave this Mac (DESIGN-TIERS 2.7).
+      history: clampChatHistory(historyFor(messages.filter((m) => m.at >= getState().historyFrom)), deps.provider()),
       question: clampChatQuestion(question),
       plan: { stepRuleIds, fixed: bridge.fixed, later: plan.later, accepted: plan.accepted, leftAlone: plan.leftAlone },
       allowed: toAllowedInput(deps.allowed()),
@@ -966,7 +967,10 @@ export function createChatController(deps: ControllerDeps): ChatController {
       case "what_is_urgent": {
         const step = urgentStep();
         echo(id);
-        if (step === null) return true;
+        if (step === null) {
+          lines(CHAT.urgentNone);
+          return true;
+        }
         const seed = seedForStep(step);
         const id0 = ruleIdsOf(step)[0];
         const g = id0 === undefined ? null : guidedFor(id0);
@@ -1007,15 +1011,22 @@ export function createChatController(deps: ControllerDeps): ChatController {
         }
         // CHAT LINES region: no settled step answers one line, no heading and no card (the owner's empty "The plan" heading).
         if (rows.length === 0) {
-          // With everything set aside it counts what waits on the person, as the opening does (the owner's report of 2026-10-20).
           const tally = deps.tally();
+          // Free with no row to draw, the items to fix are all in the full version (DESIGN-TIERS 1.3).
+          const hidden = tally === null ? 0 : hiddenCount(tally.toFix, tally);
+          if (hidden > 0) {
+            notice(hidden === 1 ? CHAT.listLockedOne : CHAT.listLocked.replace("{n}", String(hidden)), { kind: "link", label: RESULT.unlock, route: { name: "settings" } });
+            return true;
+          }
+          // With everything set aside it counts what waits on the person, as the opening does (the owner's report of 2026-10-20).
           const aside = tally !== null && tally.toFix.length === 0 ? setAsideCount(tally) : 0;
           lines(aside === 0 ? CHAT.listEmpty : aside === 1 ? CHAT.lines.resultAsideOne : CHAT.lines.resultAside.replace("{n}", String(aside)));
           return true;
         }
-        const plan = bridge.plan;
-        // The locked count follows the rows, and only when no notice in the transcript (the opening's) already says it.
-        const meta = plan === null || deps.licensed() ? null : lockedMeta(plan.locked);
+        // The free version's count follows the rows, and only when no notice in the transcript already says it.
+        const tally = deps.tally();
+        const hidden = tally === null || deps.licensed() ? 0 : hiddenCount(tally.toFix, tally);
+        const meta = hidden === 0 ? null : hidden === 1 ? CHAT.moreLockedOne : CHAT.moreLocked.replace("{n}", String(hidden));
         const said = meta !== null && state.messages.some((m) => m.kind === "notice" && m.text === meta);
         dispatch({ type: "app_answered", at: at(), answer: { headline: CHAT.list, body: said ? null : meta, label: "list", cards: rows, rowsOnly: true } });
         return true;
@@ -1088,11 +1099,25 @@ export function createChatController(deps: ControllerDeps): ChatController {
     });
   };
 
+  /** An in-app fix asked for without a licence (DESIGN-TIERS 1.10): the refusal, and on a critical rule its free route, the pane's card or the link to its steps. */
+  const refuseFix = (ruleIds: readonly RuleId[]) => {
+    const critical = ruleIds.find((id) => severityFor(id) === "critical");
+    const show = critical === undefined ? null : convertedShowStep(critical);
+    if (show !== null) answer([seedForStep(show)], null, CHAT.lines.doItFree);
+    else if (critical !== undefined) notice(CHAT.lines.doItFree, { kind: "link", label: RESULT.showHow, route: { name: "finding", ruleId: critical } });
+    else lines(CHAT.lines.doItFree);
+  };
+
   const primary = (cardId: string, passphrase?: string) => {
     const state = getState();
     const card = cardById(state, cardId);
     if (card === null || (card.state !== "idle" && card.state !== "failed")) return;
     const { step } = card;
+    // A fix card landed under a licence that is gone: nothing runs in the app (DESIGN-TIERS 1.10).
+    if (!deps.licensed() && (card.card.kind === "fix" || card.card.kind === "batch")) {
+      refuseFix(card.card.ruleIds);
+      return;
+    }
     // A failed card's primary reads the failure table: "Check again" is a free recheck, "Next" leaves the rules alone, the rest run again.
     if (card.state === "failed" && card.failure !== null && step !== null) {
       const copy = failureCopy(card.failure.error, card.failure.batch, card.card.ruleId !== null && paneFor(card.card.ruleId) !== null, deps.watchOn());
@@ -1231,8 +1256,11 @@ export function createChatController(deps: ControllerDeps): ChatController {
     const allowed = deps.allowed();
     // A busy scan empties the lists: the tap is a no-op until it is ready.
     if (!allowed.kinds.includes("fix_batch")) return;
-    const run = card.recipe.ticked.filter((id) => allowed.batch.includes(id));
-    const later = card.recipe.tickedLater.filter((id) => allowed.fix.includes(id) || allowed.show.includes(id));
+    const recipe = card.recipe;
+    const run = recipe.ticked.filter((id) => allowed.batch.includes(id));
+    const later = recipe.tickedLater.filter((id) => allowed.fix.includes(id) || allowed.show.includes(id));
+    // Without a licence nothing runs in the app; the ticked panes still walk (DESIGN-TIERS 1.10).
+    if (!deps.licensed() && recipe.ticked.some((id) => recipe.document.run.includes(id))) lines(CHAT.lines.doItFree);
     if (run.length > 0 && card.step?.kind === "batch") {
       // The state lags the dispatch, so whether the step runs is read before startStep; the filter is set only then, so a no-op tap leaves no walk behind.
       const runs = !bridge.doneStepIds.includes(card.step.id) && getState().working === null;
@@ -1275,13 +1303,22 @@ export function createChatController(deps: ControllerDeps): ChatController {
   const tickAll = (): boolean => {
     const card = idleResult();
     if (card === null) return false;
+    // A by-hand row has no tick; with no row to tick, the free version says what it does not do (DESIGN-TIERS 1.3).
+    const byHand = new Set(card.recipe.document.later.filter((l) => l.reason === "by_hand").map((l) => l.ruleId));
+    const tickable = card.card.ruleIds.filter((id) => !byHand.has(id));
+    const button = primaryLabel(resultRows(tickable, { ...card.recipe, ticked: card.recipe.document.run, tickedLater: tickable }));
+    if (button === null) {
+      lines(CHAT.lines.doItFree);
+      return true;
+    }
     const before = card.recipe.ticked.length + card.recipe.tickedLater.length;
     dispatch({ type: "recipe_ticked_all", cardId: card.id });
     // The list scrolls into view (DESIGN-SIMPLE section 3) and the turn gets one zero-call line, so a typed sentence never ends on nothing.
     const top = orderRows(card.card.ruleIds)[0];
     if (top !== undefined) deps.scrollToRow(top);
     // The result label, so the chip row reads What's next? and Check again (DESIGN-SIMPLE section 4) rather than the offer's.
-    dispatch({ type: "app_answered", at: at(), answer: { headline: null, body: before < card.card.ruleIds.length ? CHAT.lines.ticked : CHAT.lines.tickedAlready, label: "result", cards: [] } });
+    const line = before < tickable.length ? CHAT.lines.ticked : CHAT.lines.tickedAlready;
+    dispatch({ type: "app_answered", at: at(), answer: { headline: null, body: line.replace("{button}", button), label: "result", cards: [] } });
     return true;
   };
   /** A valid key on the result card: the locked rules become steps; the card redraws with the locks gone and the new rows ticked. `bridge.plan` lags a render, so the rows come from the steps unlock returned. */

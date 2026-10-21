@@ -283,6 +283,15 @@ describe("the chat home's reminders", () => {
     expect(h.saved.at(-1)?.reminders["TL-MAC-001"]).toBeUndefined();
   });
 
+  it("unlicensed, a due reminder on a hidden item is not said and stays in memory (DESIGN-TIERS 2.6)", async () => {
+    const h = await renderChat({ memory: { ...EMPTY_GUIDED_MEMORY, reminders: { "TL-MAC-002": yesterday } } });
+    const { phase, chat } = h.hook.result.current.guided;
+    if (phase.kind !== "chat") throw new Error("no chat");
+    expect(phase.reminders).toEqual([]);
+    expect(chat.reminders).toEqual([]);
+    expect(h.saved.at(-1)?.reminders["TL-MAC-002"] ?? yesterday).toBe(yesterday);
+  });
+
   it("a due reminder whose rule now passes is cleared silently", async () => {
     const passing = reportFor(DEV_MACHINE).results.find((r) => r.status === "pass")?.ruleId;
     if (passing === undefined) throw new Error("no passing rule");

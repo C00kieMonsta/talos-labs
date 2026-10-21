@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { REPORT, allowedFor, planFor } from "../chat/testing";
-import { BATCH, RESULT, SHOW } from "../guided/copy";
+import { BATCH, CHAT, RESULT, SHOW } from "../guided/copy";
 import type { Tally } from "@talos/core";
-import { asideUrgentOf, criticalAside, drawnCount, hiddenLineOf, laterRowIds, needsPassword, primaryLabel, resultRows, resultSeed, unreadableLineOf, urgentOf } from "./rows";
+import { asideLockedLineOf, asideUrgentOf, criticalAside, drawnCount, hiddenLineOf, laterRowIds, lockedLineOf, needsPassword, primaryLabel, resultRows, resultSeed, unreadableLineOf, urgentOf } from "./rows";
 
 /* DESIGN-SIMPLE section 3, re-targeted on the panel: the result card's rows on the dev-machine fixture, licensed and free. */
 
@@ -11,7 +11,7 @@ function seedFor(licensed: boolean) {
   const allowed = allowedFor(plan, licensed);
   const seed = resultSeed(plan, allowed, REPORT, licensed);
   if (seed.recipe === undefined) throw new Error("no recipe");
-  return { plan, allowed, seed, recipe: seed.recipe, rows: resultRows(seed.card.ruleIds, seed.recipe, licensed) };
+  return { plan, allowed, seed, recipe: seed.recipe, rows: resultRows(seed.card.ruleIds, seed.recipe) };
 }
 
 describe("resultSeed and resultRows", () => {
@@ -21,7 +21,7 @@ describe("resultSeed and resultRows", () => {
     expect(seed.slot).toBe("panel");
     expect(rows.map((r) => r.ruleId)).toEqual(["TL-MAC-001", "TL-MAC-002", "TL-MAC-010", "TL-MAC-022", "TL-MAC-026", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"]);
     expect(rows.map((r) => r.note)).toEqual(["show", null, "show", "choice", "show", null, null, null]);
-    expect(rows.every((r) => r.ticked && !r.locked)).toBe(true);
+    expect(rows.every((r) => r.ticked)).toBe(true);
     expect(rows[0]?.severity).toBe("critical");
     expect(recipe.document.run).toEqual(["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"]);
     expect(recipe.ticked).toEqual(recipe.document.run);
@@ -29,30 +29,40 @@ describe("resultSeed and resultRows", () => {
     // The permission step's ids are never a row.
     expect(laterRowIds(recipe.document)).not.toContain("TL-MAC-028");
     expect(seed.step).toMatchObject({ kind: "batch", ruleIds: recipe.document.run });
-    expect(drawnCount(seed.card.ruleIds, recipe, true)).toBe(8);
+    expect(drawnCount(seed.card.ruleIds, recipe)).toBe(8);
     expect(urgentOf(rows)).toBe(RESULT.urgent);
   });
 
-  it("free: the disk's row ticked first, seven locked rows after it with no note, the count still eight", () => {
+  it("free: the disk's row alone, ticked, with its pane note; the seven others are the document's locked ids, the count still eight", () => {
     const { seed, recipe, rows } = seedFor(false);
-    expect(rows.map((r) => [r.ruleId, r.locked])).toEqual([
-      ["TL-MAC-001", false],
-      ["TL-MAC-002", true],
-      ["TL-MAC-010", true],
-      ["TL-MAC-022", true],
-      ["TL-MAC-026", true],
-      ["TL-MAC-032", true],
-      ["TL-MAC-003", true],
-      ["TL-MAC-011", true],
-    ]);
-    expect(rows.filter((r) => r.ticked)).toHaveLength(1);
-    expect(rows.filter((r) => r.locked).every((r) => r.note === null && !r.ticked)).toBe(true);
+    expect(rows.map((r) => [r.ruleId, r.note, r.ticked])).toEqual([["TL-MAC-001", "show", true]]);
     expect(recipe.document.run).toEqual([]);
+    expect(recipe.document.locked).toEqual(["TL-MAC-002", "TL-MAC-003", "TL-MAC-010", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026", "TL-MAC-032"]);
     expect(recipe.tickedLater).toEqual(["TL-MAC-001"]);
     expect(seed.step).toBeNull();
-    expect(drawnCount(seed.card.ruleIds, recipe, false)).toBe(8);
-    // Licensed, the same document draws no lock.
-    expect(resultRows(seed.card.ruleIds, recipe, true)).toHaveLength(1);
+    expect(drawnCount(seed.card.ruleIds, recipe)).toBe(8);
+    expect(primaryLabel(rows)).toBe(SHOW.button);
+    expect(urgentOf(rows)).toBe(RESULT.urgentOne);
+  });
+
+  it("the free count lines: the more form under a row, the alone form with none, the set-aside form, null with nothing hidden", () => {
+    expect(lockedLineOf(7, false)).toBe("7 more things to fix in the full version.");
+    expect(lockedLineOf(1, false)).toBe(CHAT.moreLockedOne);
+    expect(lockedLineOf(7, true)).toBe("All 7 are in the full version.");
+    expect(lockedLineOf(1, true)).toBe("It is in the full version.");
+    expect(lockedLineOf(0, false)).toBeNull();
+    expect(asideLockedLineOf(8, false)).toBe("8 more in the full version.");
+    expect(asideLockedLineOf(1, false)).toBe("1 more in the full version.");
+    expect(asideLockedLineOf(2, true)).toBe("All 2 are in the full version.");
+    expect(asideLockedLineOf(0, true)).toBeNull();
+  });
+
+  it("a by-hand row has the steps note and no tick, and never counts toward the primary", () => {
+    const { seed } = seedFor(true);
+    const recipe = { ...seed.recipe!, document: { ...seed.recipe!.document, later: [...seed.recipe!.document.later.filter((l) => l.ruleId !== "TL-MAC-001"), { ruleId: "TL-MAC-001" as const, reason: "by_hand" as const }] }, tickedLater: seed.recipe!.tickedLater.filter((id) => id !== "TL-MAC-001") };
+    const rows = resultRows(["TL-MAC-001"], recipe);
+    expect(rows).toMatchObject([{ ruleId: "TL-MAC-001", note: "steps", ticked: false }]);
+    expect(primaryLabel(rows)).toBeNull();
   });
 
   it("the primary reads Fix these for me with a run or a fix row ticked, Show me where with only pane rows, nothing with nothing", () => {

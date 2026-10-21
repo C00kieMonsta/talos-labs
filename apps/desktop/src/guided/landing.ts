@@ -62,7 +62,8 @@ export function landed(core: Core, report: ScanReport): void {
   core.checking = false;
   const changed = diff.fixed.length + diff.appeared.length + diff.unreadable.length > 0;
   /* AGENT part B region (2f): a due reminder is said once in the opening and its step goes first; one whose rule passes is cleared silently. */
-  const due = reminderDue(core.memory, report, now);
+  // A reminder on a hidden item waits for a licence: it is not said and not cleared (DESIGN-TIERS 2.6).
+  const due = reminderDue(core.memory, report, now).filter((id) => !plan.hidden.includes(id));
   const passed = (Object.keys(core.memory.reminders) as RuleId[]).filter((id) => rulePasses(report, id));
   const cleared = clearReminders(core.memory, [...due, ...passed]);
   if (cleared !== core.memory) writeMemory(core, { reminders: cleared.reminders });

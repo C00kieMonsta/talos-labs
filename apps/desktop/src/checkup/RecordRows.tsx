@@ -8,7 +8,7 @@ import { Icon } from "../components/Icon";
 import { ACTIVITY, CHECKUP, RESULT } from "../guided/copy";
 import type { RecordRow, RowWord } from "./derive";
 
-const NOTES = { show: RESULT.noteShow, password: RESULT.notePassword, choice: RESULT.noteChoice } as const;
+const NOTES = { show: RESULT.noteShow, password: RESULT.notePassword, choice: RESULT.noteChoice, steps: RESULT.showHow } as const;
 
 /** The state word of a record row; a pending row draws none. */
 export const ROW_WORDS: Readonly<Record<RowWord, string | null>> = { done: ACTIVITY.words.done, working: ACTIVITY.words.working, pending: null, did_not_change: ACTIVITY.words.didNotChange, still_open: CHECKUP.stillOpen };

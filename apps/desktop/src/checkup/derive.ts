@@ -1,5 +1,5 @@
 import type { DailyReading, Grade, GuidedPlan, ReportDiff, RuleId, Severity, Tally } from "@talos/core";
-import { setAsideCount } from "@talos/core";
+import { drawnIds, hiddenCount, setAsideCount } from "@talos/core";
 import { GRADE_LABELS } from "../app/labels";
 import type { ChatMessage, ChatState, RecipeCardState } from "../chat/state";
 import { BATCH, CHECKUP, END, FAILED, FIRST_RUN, FIX, PERMISSION, RESULT, STOPPED, WATCH_ON, failureCopy } from "../guided/copy";
@@ -10,6 +10,7 @@ import { lastReport } from "../scan/machine";
 import type { PermissionCardState } from "../scan/useCapabilityPoll";
 import { DEV_BUILD_FDA_COPY } from "../screens/Settings";
 import type { AsideRow } from "./aside";
+import { asideHiddenCount } from "./aside";
 import { asideOf, asideUrgentOf, closingTitle, countOf, criticalAside, drawnCount, hiddenLineOf, needsPassword, orderRows, primaryLabel, resultRows, stillOpen, unreadableLineOf, urgentOf, withAddedRows } from "./rows";
 import type { ResultRow, RowNote } from "./rows";
 
@@ -72,8 +73,14 @@ export type PanelView =
       readonly primary: string | null;
       readonly quiet: boolean;
       readonly password: boolean;
-      readonly locked: boolean;
+      /** The free version's to-fix items drawn only as a count line (DESIGN-TIERS 2.6); 0 when licensed. */
+      readonly lockedCount: number;
+      /** The free version's set-aside items drawn only as a count line under the set-aside rows; 0 when licensed. */
+      readonly asideLockedCount: number;
       readonly unlockOpen: boolean;
+      readonly licensed: boolean;
+      /** Something is for you to check or could not be checked: the free foot with no drawn row offers the Full check-up. */
+      readonly checkMore: boolean;
       /** The failure line over the rows after a batch that did not run (the password box closed). */
       readonly failure: { readonly title: string; readonly body: string | null } | null;
       /** The accept card or the walk's live card in the panel slot. */
@@ -111,7 +118,20 @@ export type PanelView =
       readonly index: { readonly i: number; readonly n: number } | null;
       readonly quiet: boolean;
     }
-  | { readonly kind: "closing"; readonly band: PanelBandView; readonly fixed: number; readonly open: number; readonly rows: readonly RecordRow[]; readonly nothing: boolean; readonly quiet: boolean };
+  | {
+      readonly kind: "closing";
+      readonly band: PanelBandView;
+      readonly fixed: number;
+      readonly open: number;
+      readonly rows: readonly RecordRow[];
+      /** The free version's still-open items drawn only as a count line; 0 when licensed. */
+      readonly lockedCount: number;
+      /** The result card the count line's Unlock belongs to; null without one. */
+      readonly cardId: string | null;
+      readonly unlockOpen: boolean;
+      readonly nothing: boolean;
+      readonly quiet: boolean;
+    };
 
 /** What the panel needs beyond the chat state: the bridge's counts, the still-open ids, the plan's order and the watch switch. */
 export interface PanelExtra {
@@ -285,7 +305,7 @@ export function notedRows(rows: readonly ResultRow[], recipe: RecipeCardState, o
     return k === -1 ? order.length : k;
   };
   return rows
-    .filter((r) => !r.locked && recipe.tickedLater.includes(r.ruleId))
+    .filter((r) => recipe.tickedLater.includes(r.ruleId))
     .sort((a, b) => rank(a.ruleId) - rank(b.ruleId))
     .map((r) => recordRow(r.ruleId, "pending", r.note));
 }
@@ -315,7 +335,7 @@ function readyView(phase: GuidedPhase, chat: ChatState): PanelView {
   }
 }
 
-/** The still-open rows of the closing body: the undone steps' rules and the locked ones, in severity order; a left-alone row is not among them. */
+/** The still-open rows of the closing body: the undone steps' rules and, licensed, the locked ones, in severity order; a left-alone row is not among them. */
 function openRows(ids: readonly RuleId[]): RecordRow[] {
   return orderRows([...new Set(ids)]).map((ruleId) => recordRow(ruleId, "still_open"));
 }
@@ -341,13 +361,28 @@ export function panelViewOf(phase: GuidedPhase, chat: ChatState, scan: ScanState
   const asideCount = tally === null ? 0 : setAsideCount(tally);
   const endTitle = closingTitle({ fixed: extra.fixed, open, later: tally?.setAside.later.length ?? 0, aside: asideCount });
   const nextTime = extra.watchOn ? WATCH_ON.nextTime : END.nextTime;
-  const closing = (title: string, nothing: boolean): PanelView => ({ kind: "closing", band: band({ eyebrow: eyebrowOf(chat, false, notCalm), title, lead: nextTime, aside, urgent: asideUrgentOf(tally), right: ring }), fixed: extra.fixed, open, rows: nothing ? [] : openRows(openIds), nothing, quiet });
+  // The free version names the drawn items only; the rest are one count line (DESIGN-TIERS 1.1, the closing).
+  const drawnOpen = tally === null ? openIds : drawnIds(openIds, tally);
+  const closingLocked = tally === null ? 0 : hiddenCount(openIds, tally);
+  const closing = (title: string, nothing: boolean): PanelView => ({
+    kind: "closing",
+    band: band({ eyebrow: eyebrowOf(chat, false, notCalm), title, lead: nextTime, aside, urgent: asideUrgentOf(tally), right: ring }),
+    fixed: extra.fixed,
+    open,
+    rows: nothing ? [] : openRows(drawnOpen),
+    lockedCount: nothing ? 0 : closingLocked,
+    cardId: card?.id ?? null,
+    unlockOpen: chat.unlockOpen,
+    nothing,
+    quiet,
+  });
   if (card === null || card.recipe === null) return closing(titleOf(0, grade, scored, asideCount), true);
   const recipe = card.recipe;
   // The rows are the tally's toFix: a row set aside since the landing leaves, a rule failing since the landing joins.
-  const rows = withAddedRows(resultRows(card.card.ruleIds, recipe, licensed), tally?.toFix ?? null);
+  const rows = withAddedRows(resultRows(card.card.ruleIds, recipe), tally?.toFix ?? null, tally?.hidden ?? []);
   if (card.state === "idle" || card.state === "failed") {
-    const count = countOf(tally, drawnCount(card.card.ruleIds, recipe, licensed));
+    const count = countOf(tally, drawnCount(card.card.ruleIds, recipe));
+    const lockedCount = tally === null ? recipe.document.locked.filter((id) => !card.card.ruleIds.includes(id)).length : hiddenCount(tally.toFix, tally);
     const urgent = urgentOf(rows) ?? asideUrgentOf(tally);
     const drawnAside = count === 0 ? (extra.aside ?? []) : [];
     const failure = card.state === "failed" && card.failure !== null ? failureCopy(card.failure.error, card.failure.batch, card.card.ruleId !== null && paneFor(card.card.ruleId) !== null, extra.watchOn) : null;
@@ -362,16 +397,19 @@ export function panelViewOf(phase: GuidedPhase, chat: ChatState, scan: ScanState
       primary,
       quiet,
       // Every ticked row that runs something asks: the batch rows, a plain fix, a choice, a passphrase; a pane row never does.
-      password: needsPassword(report, rows.filter((r) => r.ticked && !r.locked && r.note !== "show").map((r) => r.ruleId)),
-      locked: !licensed && rows.some((r) => r.locked),
+      password: needsPassword(report, rows.filter((r) => r.ticked && r.note !== "show" && r.note !== "steps").map((r) => r.ruleId)),
+      lockedCount,
+      asideLockedCount: tally === null || count > 0 ? 0 : asideHiddenCount(tally),
       unlockOpen: chat.unlockOpen,
+      licensed,
+      checkMore: report !== null && report.results.some((r) => r.status === "review" || r.status === "unknown"),
       failure: failure === null ? null : { title: failure.title, body: failure.body },
       walk,
       nothing: count === 0,
       asideCount,
       asideRows: drawnAside,
-      // With no row drawn above it the line drops "more".
-      hiddenLine: hiddenLineOf(tally?.setAside.technical.length ?? 0, rows.length === 0 && drawnAside.length === 0),
+      // With no row drawn above it the line drops "more". Free counts the items for tech users in the full-version line instead (DESIGN-TIERS 1.1).
+      hiddenLine: licensed ? hiddenLineOf(tally?.setAside.technical.length ?? 0, rows.length === 0 && drawnAside.length === 0) : null,
       unreadableLine: unreadableLineOf(extra.unreadable ?? 0),
     };
   }

@@ -214,14 +214,14 @@ describe("App", () => {
     expect(document.querySelector(".panel .button-primary")).toBeNull();
   });
 
-  it("Stop lands the stopped panel with Check again, and the gear comes back", async () => {
+  it("Stop lands the stopped panel with Start again, and the gear comes back", async () => {
     vi.mocked(adapters.systemState.collect).mockImplementationOnce(() => new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error("cancelled"), { kind: "cancelled" })), 400)));
     await boot();
     await waitFor(() => expect(document.querySelector(".guided-strip-actions button[title='Stop']")).toBeTruthy());
     fireEvent.click(document.querySelector(".guided-strip-actions button[title='Stop']") as HTMLButtonElement);
     await waitFor(() => expect(document.querySelector(".panel[data-view='ready']")).toBeTruthy(), { timeout: 5000 });
     expect(document.querySelector("h1.panel-title")?.textContent).toBe("I stopped before the end.");
-    expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Start again" })).toBeTruthy();
     expect(gear()).toBeTruthy();
   });
 

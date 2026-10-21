@@ -8,6 +8,7 @@ import {
   SETTINGS_STORAGE_KEY,
   WATCH_INTERVALS,
   aiUsable,
+  effectiveExplainer,
   isDeveloperProvider,
   loadSettings,
   parseSettings,
@@ -228,5 +229,28 @@ describe("aiUsable", () => {
       expect(aiUsable(dev, "needs_sign_in")).toBe(false);
       expect(aiUsable(dev, "available")).toBe(true);
     }
+  });
+});
+
+/* DESIGN-TIERS 2.7: the explainer the app uses. */
+describe("effectiveExplainer", () => {
+  it("reads On this Mac for every remote or developer provider unlicensed, and keeps the rest of the explainer", () => {
+    for (const provider of PROVIDERS) {
+      const stored = { ...DEFAULT_SETTINGS.explainer, provider, aiEnabled: false };
+      const free = effectiveExplainer(stored, false);
+      expect(free.provider, provider).toBe("apple");
+      expect(free.aiEnabled).toBe(false);
+      expect(free.claudeModel).toBe(stored.claudeModel);
+      expect(stored.provider).toBe(provider);
+    }
+  });
+
+  it("keeps the same object licensed, and for On this Mac unlicensed", () => {
+    for (const provider of PROVIDERS) {
+      const stored = { ...DEFAULT_SETTINGS.explainer, provider };
+      expect(effectiveExplainer(stored, true)).toBe(stored);
+    }
+    const apple = { ...DEFAULT_SETTINGS.explainer, provider: "apple" as const };
+    expect(effectiveExplainer(apple, false)).toBe(apple);
   });
 });

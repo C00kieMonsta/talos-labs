@@ -476,11 +476,6 @@
   color: var(--sev-high-fg);
 }
 
-.panel .row-locked {
-  min-height: 36px;
-  color: var(--fg-secondary);
-}
-
 /* The set-aside list under an empty result (the owner's report of 2026-10-20). */
 .panel .aside-list .row-aside {
   min-height: 38px;
@@ -490,14 +485,14 @@
   padding-left: 30px;
 }
 
+/* A row fixed by hand has no tick: its text lines up with the ticked rows' and its link sits where a note would. */
+.panel .row-steps:not(:has(.sev)) .row-text {
+  padding-left: 30px;
+}
+
 /* The notes take the permission line's padding; stacked lines share one gap. */
 :is(.panel-note, .panel-notice) + :is(.panel-note, .panel-notice) {
   padding-top: 0;
-}
-
-.panel .row-locked svg {
-  flex: 0 0 auto;
-  color: var(--fg-tertiary);
 }
 
 .panel .row-unticked .row-text {
@@ -546,16 +541,20 @@
   opacity: 0.7;
 }
 
-/* The unlock row under the locked rows, indented past the lock; the licence field opens in the same row and wraps under the count at 1100. */
+/* The free version's count line under the rows, its text in line with theirs; the licence field opens in the same line and wraps under the count at 1100. */
 .panel .unlock {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
   margin: 0;
-  padding: 10px 0 2px 32px;
+  padding: 10px 0 2px 30px;
   font: var(--text-guided-meta);
   color: var(--fg-secondary);
+}
+
+.panel .unlock.alone {
+  padding-left: 0;
 }
 
 .panel .licence {
@@ -684,10 +683,6 @@
 
   .panel .row {
     min-height: 38px;
-  }
-
-  .panel .row-locked {
-    min-height: 34px;
   }
 
   .panel-foot {

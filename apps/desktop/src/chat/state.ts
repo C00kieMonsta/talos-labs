@@ -226,6 +226,8 @@ export interface ChatState {
   readonly walkFilter: readonly RuleId[] | null;
   /** The result card's licence field is open. */
   readonly unlockOpen: boolean;
+  /** The model's history starts at this time (ms): a key that turns a remote provider on leaves the on-device turns out (DESIGN-TIERS 2.7). 0 by default and after a reset. */
+  readonly historyFrom: number;
 }
 
 /** What an app message carries when appended by app_answered, end_reached or watch_noticed. */
@@ -293,6 +295,8 @@ export type ChatAction =
   | { readonly type: "walk_ended" }
   /** Another provider chosen while the chat lives on: the transcript starts over for it, as a fresh mount would. */
   | { readonly type: "provider_changed"; readonly provider: ExplainerProvider }
+  /** A key pasted or removed changed the provider in use, not the stored one: the transcript stays; a line marks where a remote provider's history starts. */
+  | { readonly type: "provider_relabelled"; readonly at: number; readonly provider: ExplainerProvider; readonly line: string | null }
   /* CHECKUP region (DESIGN-SIMPLE section 3, re-targeted on the panel): the result card's actions. */
   /** A tapped later row on the result card flips its tick; nothing runs. */
   | { readonly type: "recipe_toggled_later"; readonly cardId: string; readonly ruleId: RuleId }
@@ -328,6 +332,7 @@ export function initialChatState(provider: ExplainerProvider): ChatState {
     seq: 1,
     walkFilter: null,
     unlockOpen: false,
+    historyFrom: 0,
   };
 }
 

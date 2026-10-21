@@ -179,17 +179,18 @@ describe("Home", () => {
   });
 
   /* N5: the folded bar's count is the band's, locked rows included, and one item reads in the singular. */
-  it("unlicensed, the folded bar counts what the band counts, the locked rows included", () => {
+  it("unlicensed, one drawn row and no locked row; the band and the folded bar read tally.toFix, 8 (DESIGN-TIERS 1.1)", () => {
     stacked = true;
     const plan = planFor(false);
     const state = run([openedAction(plan, { resultSeed: resultSeed(plan, allowedFor(plan, false), REPORT, false), licensed: false })]);
     const { container } = draw(CHAT(plan), { chat: chatOf(state), plan, scan: READY, licensed: false });
     act(() => FakeObserver.last?.fire(false));
     const grade = GRADE_LABELS[REPORT.score.grade ?? "poor"];
-    const rows = container.querySelectorAll(".panel li.row[data-rule-id]").length;
-    expect(container.querySelectorAll(".panel li.row-locked").length).toBeGreaterThan(0);
-    expect(container.querySelector("h1.panel-title")?.textContent).toBe(`${rows} things to fix. Your Mac: ${grade}.`);
-    expect(container.querySelector(".panel-bar-text")?.firstChild?.textContent).toBe(`${rows} things to fix · ${grade}`);
+    expect(container.querySelectorAll(".panel li.row[data-rule-id]")).toHaveLength(1);
+    expect(container.querySelectorAll(".panel li.row-locked")).toHaveLength(0);
+    expect(container.querySelector(".panel .unlock span")?.textContent).toBe("7 more things to fix in the full version.");
+    expect(container.querySelector("h1.panel-title")?.textContent).toBe(`8 things to fix. Your Mac: ${grade}.`);
+    expect(container.querySelector(".panel-bar-text")?.firstChild?.textContent).toBe(`8 things to fix · ${grade}`);
   });
 
   it("the owner's state (fresh-install, licensed, 001 and 002 put off, 003 left): the band and the folded bar both read 1 thing to fix", () => {

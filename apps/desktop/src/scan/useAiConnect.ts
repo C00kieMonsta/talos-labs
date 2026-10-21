@@ -3,7 +3,7 @@ import type { GuidedMemory, RuleId } from "@talos/core";
 import { aiAskedRecently } from "@talos/core";
 import type { Route, Router } from "../app/router";
 import { autoAdvanceMs } from "../guided/timing";
-import type { AppSettings } from "../settings";
+import type { AppSettings, ExplainerSettings } from "../settings";
 import type { AiConnectController, AiConnectPort, ConnectOffered, ConnectOutcome, ConnectPoll, ConnectProvider, ConnectStage } from "./ai-connect";
 import { CONNECT_BUSY_ATTEMPTS, CONNECT_BUSY_RETRY_MS, CONNECT_POLL_MS, CONNECT_SETTLE_ATTEMPTS, CONNECT_SETTLE_MS, CONNECT_TIMEOUT_MS } from "./ai-connect";
 import type { AiController } from "./useAiAvailability";
@@ -11,8 +11,11 @@ import type { AiController } from "./useAiAvailability";
 export interface AiConnectDeps {
   readonly port: AiConnectPort;
   readonly router: Router;
+  /** The settings as stored: the person's provider, kept while unlicensed (DESIGN-TIERS 2.7). */
   readonly settings: AppSettings;
-  updateSettings(patch: Partial<AppSettings>): void;
+  /** False while ChatGPT and Claude are in the full version the person does not hold. */
+  readonly licensed: boolean;
+  updateExplainer(patch: Partial<ExplainerSettings>): void;
   readonly memory: GuidedMemory;
   saveMemory(next: GuidedMemory): void;
   readonly ai: AiController;
@@ -94,12 +97,19 @@ export function useAiConnect(deps: AiConnectDeps): AiConnectController {
 
   /** Writes the provider and turns the switch on, clears the one it replaces and shows the done tick; the effect below returns. */
   const finishDone = useCallback((provider: ConnectProvider | "apple") => {
-    const { port, settings, updateSettings } = depsRef.current;
+    const { port, settings, updateExplainer, licensed } = depsRef.current;
     const previous = settings.explainer.provider;
+    // Unlicensed, "Use this Mac" turns the AI on and keeps the stored provider and its sign-in for the full version (DESIGN-TIERS 1.7).
+    if (!licensed && provider === "apple" && previous !== "apple") {
+      updateExplainer({ aiEnabled: true });
+      void depsRef.current.ai.probe(true).catch(() => undefined);
+      setStage({ kind: "done", provider });
+      return;
+    }
     // Switching replaces: the old provider's stored sign-in goes with it.
     if (isConnectProvider(previous) && previous !== provider) void port.disconnect(previous).catch(() => undefined);
     // Connecting is the person's request to use an AI: a switch left off would leave Claude connected but every surface hidden.
-    updateSettings({ explainer: { ...settings.explainer, provider, aiEnabled: true } });
+    updateExplainer({ provider, aiEnabled: true });
     pendingProbe.current = provider;
     setStage({ kind: "done", provider });
   }, []);
@@ -231,6 +241,8 @@ export function useAiConnect(deps: AiConnectDeps): AiConnectController {
 
   const start = useCallback(
     (provider: ConnectProvider) => {
+      // ChatGPT and Claude are in the full version: no sign-in starts without a licence (DESIGN-TIERS 2.7).
+      if (!depsRef.current.licensed) return;
       const previous = running.current;
       stopPolling();
       running.current = provider;
@@ -320,13 +332,13 @@ export function useAiConnect(deps: AiConnectDeps): AiConnectController {
     (returnTo: Route, options?: { readonly explainRuleId?: RuleId }) => {
       open(returnTo, options);
       const provider = depsRef.current.settings.explainer.provider;
-      if (isConnectProvider(provider)) start(provider);
+      if (isConnectProvider(provider) && depsRef.current.licensed) start(provider);
     },
     [open, start],
   );
 
   const disconnect = useCallback(async () => {
-    const { port, settings } = depsRef.current;
+    const { port, settings, licensed, updateExplainer } = depsRef.current;
     const provider = settings.explainer.provider;
     if (isConnectProvider(provider)) {
       try {
@@ -335,6 +347,8 @@ export function useAiConnect(deps: AiConnectDeps): AiConnectController {
         // The sign-in is still on this Mac: the probed state stands and the Settings row says so.
         return false;
       }
+      // Unlicensed, the stored choice goes with the sign-in, so Your AI's "stays set up" line goes too (DESIGN-TIERS 1.6).
+      if (!licensed) updateExplainer({ provider: "apple" });
     }
     await depsRef.current.ai.probe(true).catch(() => undefined);
     return true;
@@ -348,13 +362,15 @@ export function useAiConnect(deps: AiConnectDeps): AiConnectController {
   }, []);
 
   const askedRecently = aiAskedRecently(deps.memory, now());
-  const connectable = offered !== null && (offered.chatgpt || offered.claude_plan);
+  const locked = !deps.licensed;
+  const connectable = offered !== null && !locked && (offered.chatgpt || offered.claude_plan);
 
   return useMemo(
     () => ({
       stage,
       offered,
       connectable,
+      locked,
       askedRecently,
       resumeExplain,
       ensureOffered,
@@ -369,6 +385,6 @@ export function useAiConnect(deps: AiConnectDeps): AiConnectController {
       disconnect,
       consumeResume,
     }),
-    [stage, offered, connectable, askedRecently, resumeExplain, ensureOffered, open, start, useThisMac, cancel, tryAgain, chooseAnother, notNow, signInAgain, disconnect, consumeResume],
+    [stage, offered, connectable, locked, askedRecently, resumeExplain, ensureOffered, open, start, useThisMac, cancel, tryAgain, chooseAnother, notNow, signInAgain, disconnect, consumeResume],
   );
 }

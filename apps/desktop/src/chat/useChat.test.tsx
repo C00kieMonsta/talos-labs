@@ -35,7 +35,7 @@ import { WatchControllerContext } from "../watch/watch-controller";
 import { ChatDraftContext, bumpWatchCard } from "./draft";
 import type { ChatDraft } from "./draft";
 import type { ChatMessage } from "./state";
-import { ACT_ITEM, REPLY, REPORT, allowedFor, fakeBridge, planFor, scriptedExplainer } from "./testing";
+import { ACT_ITEM, NOW, REPLY, REPORT, allowedFor, fakeBridge, planFor, scriptedExplainer } from "./testing";
 import { visibleWalkRows } from "./walk";
 import type { ScriptedChat } from "./testing";
 import { CHAT_BUSY_RETRY_MS, CHAT_STILL_WAITING_MS, CHAT_WATCH_CHECK_MS, roundRating, useChat } from "./useChat";
@@ -452,6 +452,53 @@ describe("useChat", () => {
   });
 });
 
+/* DESIGN-TIERS 1.3 and 1.10: the free version's chat on the dev machine. */
+describe("useChat: the free version", () => {
+  // With the disk left by choice nothing is drawn: the seven items to fix are all in the full version.
+  const chosen: GuidedMemory = { ...EMPTY_GUIDED_MEMORY, accepted: { "TL-MAC-001": NOW } };
+
+  it("What is urgent? with no urgent step answers Nothing is urgent right now", () => {
+    const h = harness({}, false, chosen);
+    act(() => h.hook.result.current.controller.chip("what_is_urgent"));
+    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", body: CHAT.urgentNone });
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("Show me the list with no drawn row says all 7 are in the full version, with Unlock to Settings", () => {
+    const h = harness({}, false, chosen);
+    act(() => h.hook.result.current.controller.chip("show_list"));
+    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "notice", text: "All 7 things to fix are in the full version.", wayOut: { kind: "link", label: RESULT.unlock, route: { name: "settings" } } });
+  });
+
+  it("typed do it for me with no row to tick answers I fix things for you in the full version and ticks nothing", () => {
+    const h = harness({}, false, chosen);
+    act(() => h.hook.result.current.controller.send("do it for me"));
+    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", body: CHAT.lines.doItFree });
+    expect(h.explainer.calls).toHaveLength(0);
+    expect(h.bridge.run).not.toHaveBeenCalled();
+  });
+
+  it("typed do it for me on the free dev machine ticks the disk and names Show me where", () => {
+    const h = harness({}, false);
+    act(() => h.hook.result.current.controller.send("do it for me"));
+    expect(h.hook.result.current.state.messages.at(-1)?.kind === "app" && (h.hook.result.current.state.messages.at(-1) as Extract<ChatMessage, { kind: "app" }>).body).toMatch(/Tap Show me where\.?/);
+  });
+
+  it("a fix card landed under a licence that is gone refuses and runs nothing", () => {
+    const h = harness();
+    act(() => h.hook.result.current.controller.chip("show_list"));
+    const firewall = h.hook.result.current.state.messages.find((m) => m.kind === "row" && m.headline === guidedFor("TL-MAC-002").headline)!;
+    act(() => h.hook.result.current.controller.promote(firewall.id));
+    const card = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
+    expect(["batch", "fix"]).toContain(card.card.kind);
+    h.holder.licensed = false;
+    h.hook.rerender();
+    act(() => h.hook.result.current.controller.primary(card.id));
+    expect(h.bridge.run).not.toHaveBeenCalled();
+    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "app", body: CHAT.lines.doItFree });
+  });
+});
+
 describe("useChat: the fixes of the review", () => {
   it("an exact draft sends once and is consumed: a plan rebuild adds no call and the field stays empty", async () => {
     const h = harness();
@@ -556,10 +603,11 @@ describe("useChat: the fixes of the review", () => {
     expect(rows.map((r) => r.headline)).toEqual([guidedFor("TL-MAC-001").headline]);
     const list = messages.find((m) => m.kind === "app" && m.label === "list");
     expect(list?.kind === "app" && list.headline).toBe(CHAT.list);
-    // The opening no longer carries the locked count (the panel draws the lock rows), so the list's own body says it once.
-    const said = messages.filter((m) => (m.kind === "notice" && /more in the full version\.$/.test(m.text)) || (m.kind === "app" && m.body !== null && /more in the full version\.$/.test(m.body)));
+    // The opening carries no count line when a row is drawn, so the list's own body says it once (DESIGN-TIERS 1.3).
+    const said = messages.filter((m) => (m.kind === "notice" && /in the full version\.$/.test(m.text)) || (m.kind === "app" && m.body !== null && /in the full version\.$/.test(m.body)));
     expect(said).toHaveLength(1);
     expect(said[0]?.kind).toBe("app");
+    expect(said[0]?.kind === "app" && said[0].body).toBe("7 more things to fix in the full version.");
     // The list is open, so its chip is not offered again; What's next? is; Check again is the full version's.
     expect(h.hook.result.current.chips.map((c) => c.id)).toEqual(["whats_next"]);
   });

@@ -1,11 +1,13 @@
 import { useEffect, useId, useState } from "react";
+import { useApp } from "../app/context";
 import { ICONS } from "../app/icons";
 import { Icon } from "../components/Icon";
+import { LicenceField } from "../components/LicenceField";
 import type { ConnectOffered, ConnectProvider, ConnectStage } from "../scan/ai-connect";
 import { useConnect } from "../scan/ai-connect";
 import { useGuidedHero } from "./GuidedShell";
 import { StepFrame } from "./StepFrame";
-import { CONNECT, CONNECTING, CONNECT_FAILED } from "./copy";
+import { CONNECT, CONNECTING, CONNECT_FAILED, RESULT } from "./copy";
 
 /** A row of the radiogroup: the two subscription providers and the no-account option. */
 export type ConnectRow = ConnectProvider | "apple";
@@ -16,11 +18,45 @@ const ROW_ICONS = { chatgpt: ICONS.extensions, claude_plan: ICONS.extensions, ap
 interface RowState {
   readonly key: ConnectRow;
   readonly enabled: boolean;
+  /** Offered in this build but in the full version the person does not hold (DESIGN-TIERS 1.7). */
+  readonly locked: boolean;
 }
 
-/** ChatGPT and Claude are always listed (disabled when the build cannot offer them); On this Mac only when the Mac can run it. */
-export function connectRows(offered: ConnectOffered): readonly RowState[] {
-  return ROW_ORDER.filter((key) => key !== "apple" || offered.apple).map((key) => ({ key, enabled: offered[key] }));
+/** ChatGPT and Claude are always listed (disabled when the build cannot offer them or, unlicensed, locked); On this Mac only when the Mac can run it. */
+export function connectRows(offered: ConnectOffered, locked = false): readonly RowState[] {
+  return ROW_ORDER.filter((key) => key !== "apple" || offered.apple).map((key) => {
+    const held = key !== "apple" && offered[key] && locked;
+    return { key, enabled: offered[key] && !held, locked: held };
+  });
+}
+
+/** The locked rows' note and billing line, naming only the providers this build offers; null with neither offered. */
+export function lockedNote(offered: ConnectOffered): { note: string; billed: string } | null {
+  if (offered.chatgpt && offered.claude_plan) return { note: CONNECT.freeNote.both, billed: CONNECT.billed.replace("{names}", "ChatGPT or Claude") };
+  if (offered.chatgpt) return { note: CONNECT.freeNote.chatgpt, billed: CONNECT.billed.replace("{names}", "ChatGPT") };
+  if (offered.claude_plan) return { note: CONNECT.freeNote.claude_plan, billed: CONNECT.billed.replace("{names}", "Claude") };
+  return null;
+}
+
+/** The note under the locked rows, then "Unlock", which opens the licence field in place; a valid key makes the rows selectable at once. */
+function LockedNote({ note, billed }: { note: string; billed: string }) {
+  const { adapters } = useApp();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="guided-connect-locked">
+      <p className="guided-meta">{note}</p>
+      <p className="guided-meta">{billed}</p>
+      {open ? (
+        <div className="licence">
+          <LicenceField autoFocus onUnlocked={() => setOpen(false)} onBuy={() => void adapters.fixes.openBuyPage()} />
+        </div>
+      ) : (
+        <button type="button" className="guided-link" onClick={() => setOpen(true)}>
+          {RESULT.unlock}
+        </button>
+      )}
+    </div>
+  );
 }
 
 /** The spinner line under a connecting headline. */
@@ -88,7 +124,8 @@ export function ConnectScreen() {
     return <StepFrame progress={null} title={copy.title} body={<p>{copy.body}</p>} className="guided-connect" primary={primary} link={{ label: CONNECT.notNow, onClick: connect.notNow }} />;
   }
 
-  const rows = offered === null ? [] : connectRows(offered);
+  const rows = offered === null ? [] : connectRows(offered, connect.locked);
+  const locked = offered !== null && connect.locked ? lockedNote(offered) : null;
   const firstEnabled = rows.find((row) => row.enabled)?.key ?? null;
   // Until start() answers the chosen row stays selected and the primary is disabled.
   const starting = stage.kind === "starting" ? stage.provider : null;
@@ -114,10 +151,11 @@ export function ConnectScreen() {
                 <input type="radio" name="ai-provider" value={row.key} checked={selected === row.key} disabled={!row.enabled || starting !== null} onChange={() => setPicked(row.key)} />
                 <Icon icon={ROW_ICONS[row.key]} size={20} className="guided-choice-icon" />
                 <span className="guided-choice-text">{CONNECT.rows[row.key]}</span>
-                <span className="guided-choice-plan">{row.enabled ? CONNECT.plans[row.key] : CONNECT.notAvailable}</span>
+                <span className="guided-choice-plan">{row.locked && row.key !== "apple" ? CONNECT.fullVersion[row.key] : row.enabled ? CONNECT.plans[row.key] : CONNECT.notAvailable}</span>
               </label>
             ))}
           </div>
+          {locked !== null && <LockedNote note={locked.note} billed={locked.billed} />}
           <p className="guided-meta guided-connect-note">{CONNECT.disclaimer}</p>
           {starting !== null && <ConnectStatus text={CONNECT.loading} />}
         </>

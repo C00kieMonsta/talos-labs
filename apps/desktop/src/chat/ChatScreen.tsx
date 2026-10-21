@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RuleId } from "@talos/core";
 import { useApp } from "../app/context";
+import { useConnect } from "../scan/ai-connect";
 import { CHAT } from "../guided/copy";
 import { ChatFoot } from "./ChatFoot";
 import { ChatMark } from "./ChatMark";
@@ -35,7 +36,10 @@ export interface ChatScreenProps {
 
 /** The home's chat pane (DESIGN-HOME-V2 section 3): the head with the mark, the transcript, the foot, the one status element. */
 export function ChatScreen({ chat, onScrollToRow }: ChatScreenProps) {
-  const { settings, router } = useApp();
+  const { settings, router, ai } = useApp();
+  const connect = useConnect();
+  // Unlicensed on a Mac that cannot run Apple Intelligence, the Connect screen offers nothing without paying (DESIGN-TIERS 1.3).
+  const connectLine = !(connect.locked && (connect.offered?.apple === false || ai.availability === "device_not_eligible"));
   // A round's grey reason lines draw only when the watch has a judge: the provider it asked, else the one it reported (DESIGN-AGENT 2b).
   const watchState = useWatchController().state;
   const provider = watchState?.ai.provider ?? watchState?.judge?.provider ?? null;
@@ -171,6 +175,7 @@ export function ChatScreen({ chat, onScrollToRow }: ChatScreenProps) {
             field.current = el;
           }}
           noAi={chat.noAi}
+          connectLine={connectLine}
         />
       </div>
       <ChatStatus text={state.announce.text} seq={state.announce.seq} />

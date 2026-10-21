@@ -14,17 +14,19 @@ export interface ChatFootProps extends ChatComposerProps {
   onPill(): void;
   /** Developer mode: the call counter under the form; null hides it. */
   readonly calls: number | null;
+  /** False hides the connect line: unlicensed on a Mac that cannot run Apple Intelligence, Connect has nothing to pick (DESIGN-TIERS 1.3). */
+  readonly connectLine?: boolean;
 }
 
 /** The foot (DESIGN-HOME-V2 section 3): the pill straddling its top edge, the chips, the composer, the connect line with no AI, the Developer calls line. */
 export function ChatFoot(props: ChatFootProps) {
-  const { chips, onChip, pill, onPill, calls, ...composer } = props;
+  const { chips, onChip, pill, onPill, calls, connectLine = true, ...composer } = props;
   return (
     <div className="chat-foot">
       {pill && <ChatNewPill onClick={onPill} />}
       <ChatChips chips={chips} onChip={onChip} hidden={composer.streaming} />
       <ChatComposer {...composer} />
-      {composer.noAi === true && (
+      {composer.noAi === true && connectLine && (
         <p className="connect-line">
           <span>{CHAT.connectLine}</span>
           <button type="button" className="guided-link" onClick={() => composer.onNavigate({ name: "connect", returnTo: HOME })}>

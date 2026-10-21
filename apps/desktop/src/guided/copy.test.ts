@@ -66,7 +66,7 @@ describe("guided copy", () => {
   });
 
   it("the first-run body names no AI and reads under 1.6 syllables per word; EXPLAIN carries no lock", () => {
-    expect(FIRST_RUN.body).toBe("I'll look at your Mac's safety settings and fix what I can. Nothing leaves your Mac.");
+    expect(FIRST_RUN.body).toBe("I'll look at your Mac's safety settings and tell you how it stands. Nothing leaves your Mac.");
     expect(syllablesPerWord(FIRST_RUN.body)).toBeLessThanOrEqual(1.6);
     expect("locked" in EXPLAIN).toBe(false);
     expect("unlock" in EXPLAIN).toBe(false);
@@ -462,7 +462,7 @@ describe("chat copy", () => {
 
   /* P0 (DESIGN-SIMPLE section 9): the first run, the stopped line and the progress line. */
   it("the first run is the welcome's sentence and Check my Mac, the stopped line is reworded, and the progress line counts the areas", () => {
-    expect(FIRST_RUN.body).toBe("I'll look at your Mac's safety settings and fix what I can. Nothing leaves your Mac.");
+    expect(FIRST_RUN.body).toBe("I'll look at your Mac's safety settings and tell you how it stands. Nothing leaves your Mac.");
     expect(FIRST_RUN.button).toBe("Check my Mac");
     expect(FIRST_RUN.button.length).toBe(12);
     expect(STOPPED.title).toBe("I stopped before the end.");
@@ -491,12 +491,45 @@ describe("chat copy", () => {
 });
 
 /* CHAT LINES region (DESIGN-HOME-V2 section 3): the lines per panel state, the three chips, the no-AI strings and the look card's link. */
+/* DESIGN-TIERS 1.11: the free version's strings. */
+describe("free version copy", () => {
+  const { RESULT } = copy;
+  it("the strings are the design's", () => {
+    expect(STOPPED.button).toBe("Start again");
+    expect(RESULT.showHow).toBe("Show me how");
+    expect(RESULT.lockedAlone).toBe("All {n} are in the full version.");
+    expect(RESULT.lockedAloneOne).toBe("It is in the full version.");
+    expect(RESULT.asideLocked).toBe("{n} more in the full version.");
+    expect(RESULT.asideLockedOne).toBe("1 more in the full version.");
+    expect(CHAT.moreLocked).toBe("{n} more things to fix in the full version.");
+    expect(CHAT.moreLockedOne).toBe("1 more thing to fix in the full version.");
+    expect(CHAT.listLocked).toBe("All {n} things to fix are in the full version.");
+    expect(CHAT.listLockedOne).toBe("The one thing to fix is in the full version.");
+    expect(CHAT.urgentNone).toBe("Nothing is urgent right now.");
+    expect(CHAT.lines.doItFree).toBe("I fix things for you in the full version.");
+    expect(ACTIVITY.refuse.full_version_recheck).toBe("Checking again is in the full version. I check everything each time you open me.");
+    expect(ACTIVITY.writeUp.locked).toEqual({
+      todo: { one: "1 more thing to fix is not listed in the free version.", many: "{n} more things to fix are not listed in the free version." },
+      aside: { one: "1 more set aside is not listed in the free version.", many: "{n} more set aside are not listed in the free version." },
+    });
+  });
+
+  it("the strings with no number read under 1.6 syllables per word, with no banned word and no price", () => {
+    for (const text of [STOPPED.button, RESULT.showHow, RESULT.lockedAloneOne, CHAT.listLockedOne, CHAT.urgentNone, CHAT.lines.doItFree, ACTIVITY.refuse.full_version_recheck]) {
+      expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
+      expect(text, text).not.toMatch(BANNED_PATTERN);
+      expect(text, text).not.toMatch(/€|EUR|\$|price|every fix/i);
+    }
+  });
+});
+
 describe("chat lines copy", () => {
   const NEVER = /\b(safe|secure|protected|clean|fine)\b/i;
+  const { BATCH, SHOW } = copy;
 
   it("every new sentence reads under 1.6 syllables per word, with no banned word, no never-word, no em-dash and no exclamation mark", () => {
-    const perString = [...CHAT.lines.ready, ...CHAT.lines.diagnosing, CHAT.lines.result.replace("{n}", "8").replace("{headline}", "your disk is not locked"), CHAT.lines.resultCalm.replace("{n}", "8"), CHAT.lines.resultNone, CHAT.lines.tick, CHAT.lines.working, CHAT.lines.done.replace("{n}", "3"), CHAT.lines.ticked, CHAT.lines.tickedAlready, CHAT.lines.nextInPanel, CHAT.listEmpty, CHAT.showInList, CHAT.lookLead.replace("{time}", "13:58"), CHAT.lookLink, CHAT.waitForResult, CHAT.placeholderNoAi, CHAT.noAi, CHAT.connectLine, CHAT.connectLink, CHAT.leavesMac, CHAT.remindWhich];
-    expect(perString.length).toBe(24);
+    const perString = [...CHAT.lines.ready, ...CHAT.lines.diagnosing, CHAT.lines.result.replace("{n}", "8").replace("{headline}", "your disk is not locked"), CHAT.lines.resultCalm.replace("{n}", "8"), CHAT.lines.resultNone, CHAT.lines.tick, CHAT.lines.working, CHAT.lines.done.replace("{n}", "3"), ...[SHOW.button, BATCH.button].flatMap((button) => [CHAT.lines.ticked.replace("{button}", button), CHAT.lines.tickedAlready.replace("{button}", button)]), CHAT.lines.nextInPanel, CHAT.listEmpty, CHAT.showInList, CHAT.lookLead.replace("{time}", "13:58"), CHAT.lookLink, CHAT.waitForResult, CHAT.placeholderNoAi, CHAT.noAi, CHAT.connectLine, CHAT.connectLink, CHAT.leavesMac, CHAT.remindWhich, CHAT.urgentNone, CHAT.lines.doItFree, CHAT.listLockedOne];
+    expect(perString.length).toBe(29);
     for (const text of perString) {
       expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
       expect(text, text).not.toMatch(BANNED_PATTERN);
@@ -524,8 +557,8 @@ describe("chat lines copy", () => {
     expect(CHAT.lines.tick).toBe("Tick what you want done in the list, then tap {button}.");
     expect(CHAT.lines.working).toBe("On it. I'll say when each one is done.");
     expect(CHAT.lines.done).toBe("{n} fixed. The rest need a tap from you, one at a time, in your check-up.");
-    expect(CHAT.lines.ticked).toBe("All ticked. Tap Fix these for me when you're ready.");
-    expect(CHAT.lines.tickedAlready).toBe("They are all ticked. Tap Fix these for me.");
+    expect(CHAT.lines.ticked).toBe("All ticked. Tap {button} when you're ready.");
+    expect(CHAT.lines.tickedAlready).toBe("They are all ticked. Tap {button}.");
     expect(CHAT.lines.nextInPanel).toBe("The next one is waiting in your check-up.");
     expect(CHAT.listEmpty).toBe("Nothing to fix right now. Ask me again after the next check.");
     expect(CHAT.showInList).toBe("Show me in the list");

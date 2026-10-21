@@ -26,7 +26,7 @@ function barTitle(count: number, grade: string, aside: number): string {
 /** The bar's lines from the panel's view: the result's count and grade with the ticked and urgent counts, else the band's title alone; with nothing to fix, no ticked count and the set-aside critical rows as urgent. */
 export function barText(view: PanelView): { title: string; ticked: number | null; urgent: number } {
   if (view.kind !== "result") return { title: view.band.title, ticked: null, urgent: 0 };
-  const rows = view.rows.filter((r) => !r.locked);
+  const { rows } = view;
   const right = view.band.right;
   const title = right !== null && right.kind === "ring" ? barTitle(view.count, GRADE_LABELS[right.grade], view.asideCount) : view.band.title;
   if (view.nothing) return { title, ticked: null, urgent: view.asideRows.filter((r) => r.severity === "critical").length };

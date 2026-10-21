@@ -44,8 +44,8 @@ import { useWatch } from "./watch/useWatch";
 import { WatchControllerContext } from "./watch/watch-controller";
 import { lastReport } from "./scan/machine";
 import type { ScanState } from "./scan/machine";
-import { aiUsable as computeAiUsable } from "./settings";
-import type { AppSettings, WatchSettings } from "./settings";
+import { aiUsable as computeAiUsable, effectiveExplainer } from "./settings";
+import type { AppSettings, ExplainerSettings, WatchSettings } from "./settings";
 import { Brand } from "./components/Brand";
 import { Icon } from "./components/Icon";
 import { GradientDefs } from "./components/GradientDefs";
@@ -168,11 +168,45 @@ function useProviderInfo(enabled: boolean): ProviderInfo {
 /** The continue note is read once per launch, before the first render; readContinue() clears it, so the kind is only read here. */
 let continueNote: ContinuePayload | null | undefined;
 
-export default function App() {
+/** The licence read before the first render (DESIGN-TIERS 2.7); read is false when the read failed or ran past its limit. */
+export interface LaunchLicence {
+  readonly state: LicenseState;
+  readonly read: boolean;
+}
+
+/** How long main.tsx waits for the licence before it mounts App anyway. */
+export const LAUNCH_LICENCE_MS = 3000;
+
+/** Reads the licence before App mounts, so the first render already uses the explainer the licence allows. */
+export function readLaunchLicence(limitMs: number = LAUNCH_LICENCE_MS): Promise<LaunchLicence> {
+  const none: LaunchLicence = { state: { status: "none" }, read: false };
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(none), limitMs);
+    adapters.license.current().then(
+      (state) => {
+        clearTimeout(timer);
+        resolve({ state, read: true });
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(none);
+      },
+    );
+  });
+}
+
+export default function App({ launchLicence }: { readonly launchLicence?: LaunchLicence } = {}) {
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
-  const [license, setLicense] = useState<LicenseState>({ status: "none" });
-  // True once license.current() has resolved; a rejected read never pushes a gate to Rust.
-  const [licenseRead, setLicenseRead] = useState(false);
+  const [license, setLicense] = useState<LicenseState>(launchLicence?.state ?? { status: "none" });
+  // True once a licence read has resolved; a rejected or timed-out read never pushes a gate to Rust.
+  const [licenseRead, setLicenseRead] = useState(launchLicence?.read === true);
+  const launchRead = useRef(launchLicence?.read === true);
+  // F4 (DESIGN-TIERS 2.7): every AI surface reads the explainer the licence allows; the stored choice is kept.
+  const licensed = license.status === "valid";
+  const licensedRef = useRef(licensed);
+  licensedRef.current = licensed;
+  const effective = useMemo(() => effectiveExplainer(settings.explainer, licensed), [settings.explainer, licensed]);
+  const appSettings = useMemo(() => (effective === settings.explainer ? settings : { ...settings, explainer: effective }), [settings, effective]);
   const [memory, setMemory] = useState<GuidedMemory>(() => loadGuidedMemory());
   // Ids only: the model and the watch see which checks were left alone, never why.
   const acceptedIds = useMemo(() => Object.keys(memory.accepted) as RuleId[], [memory]);
@@ -191,6 +225,13 @@ export default function App() {
       return next;
     });
   }, []);
+  const updateExplainer = useCallback((patch: Partial<ExplainerSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, explainer: { ...prev.explainer, ...patch } };
+      saveSettings(next);
+      return next;
+    });
+  }, []);
 
   // AI presence region: the brief's gate reads the AI controller through a ref, since that controller is built after the scan.
   const aiRef = useRef<AiController | null>(null);
@@ -198,8 +239,8 @@ export default function App() {
     (): ScanDeps => ({
       adapters,
       engine: runEngine,
-      createExplainer: () => adapters.createExplainer(settings.explainer),
-      toContext: (report: ScanReport) => buildContext(report, settings.profile, acceptedRef.current),
+      createExplainer: () => adapters.createExplainer(effective),
+      toContext: (report: ScanReport) => buildContext(report, settings.profile, acceptedRef.current, licensedRef.current),
       briefs: adapters.briefs,
       ai: {
         get availability() {
@@ -208,9 +249,9 @@ export default function App() {
         probe: (fresh?: boolean) => aiRef.current?.probe(fresh) ?? Promise.resolve<AiAvailability>("helper_unavailable"),
         report: (detail) => aiRef.current?.report(detail),
       },
-      provider: () => (settings.explainer.aiEnabled ? settings.explainer.provider : null),
+      provider: () => (effective.aiEnabled ? effective.provider : null),
     }),
-    [settings.explainer, settings.profile],
+    [effective, settings.profile],
   );
   const scan = useScan(deps);
   const { loadLast, start } = scan;
@@ -246,6 +287,8 @@ export default function App() {
     void Promise.all([loadLast(), held, hidden]).then(([, , hiddenLaunch]) => {
       if (!hiddenLaunch) launchScan();
     });
+    // A licence read before the first render is kept; without one, the read happens here, as before.
+    if (launchRead.current) return;
     void adapters.license
       .current()
       .then((state) => {
@@ -259,7 +302,7 @@ export default function App() {
   const gate = useMemo(() => buildGate(report, license), [report, license]);
   const ai = useAiAvailability(deps.createExplainer);
   aiRef.current = ai;
-  const aiUsable = computeAiUsable(settings, ai.availability);
+  const aiUsable = computeAiUsable(appSettings, ai.availability);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const refreshCapabilities = useCallback(async () => {
     try {
@@ -298,7 +341,7 @@ export default function App() {
   const acceptRule = useCallback((id: RuleId) => saveMemory(acceptRules(memoryRef.current, [id], new Date().toISOString())), [saveMemory]);
   const unaccept = useCallback((id: RuleId) => saveMemory(unacceptRule(memoryRef.current, id)), [saveMemory]);
   // Lives here, not in the Connect screen, so a running sign-in keeps being polled while the person visits other screens.
-  const connect = useAiConnect({ port: adapters.aiConnect, router, settings, updateSettings, memory, saveMemory, ai, windowFocused: !inactive, reducedMotion });
+  const connect = useAiConnect({ port: adapters.aiConnect, router, settings, licensed, updateExplainer, memory, saveMemory, ai, windowFocused: !inactive, reducedMotion });
   const saveWatch = useCallback((next: WatchMemory) => {
     saveWatchMemory(next);
     setWatchMemory(next);
@@ -312,7 +355,7 @@ export default function App() {
   }, []);
   const guided = useGuided(scan, {
     gate,
-    settings,
+    settings: appSettings,
     memory,
     saveMemory,
     capabilitiesNow: capabilities,
@@ -336,7 +379,7 @@ export default function App() {
     port: adapters.watch,
     settings: settings.watch,
     profile: settings.profile,
-    ai: watchAiFor(settings),
+    ai: watchAiFor(appSettings),
     licensed: licenseRead ? gate.licensed : null,
     accepted: acceptedIds,
     next: watchNext,
@@ -355,7 +398,7 @@ export default function App() {
     licensedBefore.current = gate.licensed;
     if (previous === false && gate.licensed && watchNotify && !notifyAsked) void requestNotify();
   }, [licenseRead, gate.licensed, watchNotify, notifyAsked, requestNotify]);
-  const fishy = useFishy({ watch, adapters, router, settings, ransomNote: demoRansomNote() });
+  const fishy = useFishy({ watch, adapters, router, settings: appSettings, ransomNote: demoRansomNote() });
 
   const scanning = scan.scan.kind === "collecting" || scan.scan.kind === "evaluating" || scan.scan.kind === "presenting";
   // Skip the focus on the screen a launch lands on; keyed on the route so a repeated effect run (StrictMode) skips too.
@@ -427,7 +470,7 @@ export default function App() {
   };
   useEffect(() => adapters.watch.onShown(({ screen }) => onMainShown.current(screen)), []);
   // The switch going off, or another provider chosen, ends the old provider's resident chat process (ExplainerPort.off) wherever the person is; Disconnect does the same below.
-  const explainerSettings = settings.explainer;
+  const explainerSettings = effective;
   const lastExplainer = useRef(explainerSettings);
   const { clearBriefs } = scan;
   useEffect(() => {
@@ -441,7 +484,7 @@ export default function App() {
     }
   }, [explainerSettings, clearBriefs]);
   // AI presence region: the day's paragraph, queued behind the plan brief (DESIGN-DAILY section 4).
-  useDailyBrief({ scan, adapters, settings, memory });
+  useDailyBrief({ scan, adapters, settings: appSettings, memory, licensed: gate.licensed });
   useEffect(() => {
     if (pendingAnchor === null || router.route.name !== "settings") return;
     // Settings sections carry their id on the heading.
@@ -450,8 +493,8 @@ export default function App() {
   }, [pendingAnchor, router.route.name]);
 
   const value: AppContextValue = useMemo(
-    () => ({ adapters, catalog, settings, updateSettings, license, setLicense, gate, scan, router, aiUsable, ai, capabilities, refreshCapabilities, guidedMemory: memory, acceptRule, unacceptRule: unaccept }),
-    [settings, updateSettings, license, gate, scan, router, aiUsable, ai, capabilities, refreshCapabilities, memory, acceptRule, unaccept],
+    () => ({ adapters, catalog, settings: appSettings, storedExplainer: settings.explainer, updateExplainer, updateSettings, license, setLicense, gate, scan, router, aiUsable, ai, capabilities, refreshCapabilities, guidedMemory: memory, acceptRule, unacceptRule: unaccept }),
+    [appSettings, settings.explainer, updateExplainer, updateSettings, license, gate, scan, router, aiUsable, ai, capabilities, refreshCapabilities, memory, acceptRule, unaccept],
   );
 
   // The first run's one button: onboarded is saved, then the check starts (DESIGN-SIMPLE section 1).

@@ -1,5 +1,5 @@
 import type { AiAvailability, ExplainerProfile, WatchInterval } from "@talos/core";
-import { CHATGPT_MODEL_PATTERN, DEFAULT_CHATGPT_MODEL, WATCH_INTERVALS } from "@talos/core";
+import { CHATGPT_MODEL_PATTERN, DEFAULT_CHATGPT_MODEL, WATCH_INTERVALS, providerEntitled } from "@talos/core";
 
 export { WATCH_INTERVALS };
 export type { WatchInterval };
@@ -77,6 +77,11 @@ export const DEVELOPER_PROVIDERS: readonly ExplainerProvider[] = ["claude", "oll
 
 export function isDeveloperProvider(provider: ExplainerProvider): boolean {
   return DEVELOPER_PROVIDERS.includes(provider);
+}
+
+/** F4 (DESIGN-TIERS 2.7): the explainer the app uses. Unlicensed, any provider but On this Mac reads as On this Mac; other fields and the stored value are unchanged. The same object when nothing changes. */
+export function effectiveExplainer(explainer: ExplainerSettings, licensed: boolean): ExplainerSettings {
+  return providerEntitled(explainer.provider, licensed) ? explainer : { ...explainer, provider: "apple" };
 }
 
 const ROLES: readonly ExplainerProfile["role"][] = ["individual", "freelancer", "small_business"];

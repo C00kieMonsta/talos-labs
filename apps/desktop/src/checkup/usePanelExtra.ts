@@ -30,7 +30,7 @@ export function usePanelExtra(controller: GuidedController, chat: UseChat): Pane
       order: (plan?.steps ?? []).flatMap(ruleIdsOf),
       watchOn,
       tally,
-      aside: tally === null || report === null ? [] : asideRows(tally, report, bridge.memory(), new Date().toISOString()),
+      aside: tally === null || report === null ? [] : asideRows(tally, report, bridge.memory(), new Date().toISOString(), licensed),
       unreadable: report === null ? 0 : unreadableCount(report, plan, bridge.permission === "granted"),
     };
   }, [bridge, licensed, watchOn, plan, tally, report]);

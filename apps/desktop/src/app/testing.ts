@@ -29,7 +29,7 @@ import { DEV_MACHINE, EMPTY_DAILY_HISTORY, EMPTY_GUIDED_MEMORY, EMPTY_WATCH_MEMO
 import type { Adapters } from "../adapters";
 import type { BriefStore, StoredBrief } from "../adapters/brief-store";
 import type { RemovalPort, RemovalSummary } from "../adapters/removal";
-import { DEFAULT_SETTINGS } from "../settings";
+import { DEFAULT_SETTINGS, effectiveExplainer } from "../settings";
 import type { AppSettings } from "../settings";
 import type { AppContextValue } from "./context";
 import type { Gate } from "./gate";
@@ -311,10 +311,13 @@ export function fakeContextValue(input: {
 }): AppContextValue {
   const scanState: ScanState =
     input.scanState.kind === "idle" ? { kind: "idle", last: input.scanState.last } : input.scanState;
+  const settings = input.settings ?? { ...DEFAULT_SETTINGS, onboarded: true };
   return {
     adapters: input.adapters,
     catalog: input.catalog ?? MACOS_CATALOG,
-    settings: input.settings ?? { ...DEFAULT_SETTINGS, onboarded: true },
+    settings,
+    storedExplainer: settings.explainer,
+    updateExplainer: vi.fn(),
     updateSettings: vi.fn(),
     license: input.license,
     setLicense: vi.fn(),
@@ -340,12 +343,16 @@ export function StatefulProvider({ value, connect, children }: { value: AppConte
   const [settings, setSettings] = useState<AppSettings>(value.settings);
   // A licence written through the context rebuilds the gate, as App does; until then the test's own gate stands.
   const gate = license === value.license ? value.gate : buildGate(lastReport(value.scan.scan), license);
+  // As App does: the context's explainer is the one the licence allows; the stored one is kept beside it (DESIGN-TIERS 2.7).
+  const effective = effectiveExplainer(settings.explainer, gate.licensed);
   const live: AppContextValue = {
     ...value,
     license,
     setLicense,
     gate,
-    settings,
+    settings: effective === settings.explainer ? settings : { ...settings, explainer: effective },
+    storedExplainer: settings.explainer,
+    updateExplainer: (patch) => setSettings((prev) => ({ ...prev, explainer: { ...prev.explainer, ...patch } })),
     updateSettings: (patch) => setSettings((prev) => ({ ...prev, ...patch })),
   };
   const tree = createElement(AppContext.Provider, { value: live }, children);
