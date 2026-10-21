@@ -2095,3 +2095,23 @@ Not verified here, for the owner on a real Mac:
 - The Network pane URL `x-apple.systempreferences:com.apple.Network-Settings.extension` opens.
 - The pane watcher rechecks after the person changes the setting.
 - The five in-app fixes have not been run on this Mac in this pass.
+
+## ChatGPT diagnostics and login-item planning (2026-10-21)
+
+Checked on the working tree above e42307a.
+
+- ChatGPT failures now write `[talos:chatgpt]` lines to the development Web Inspector console. They identify the failing phase, task, model, HTTP status, error code, parameter, request ID and response shape when available. Error messages, response text, request bodies and credentials are excluded. Token failures have no HTTP status and use fixed local codes. The logger is removed from the production build.
+- A model-access error fetches the current account's model catalog with the same token. The request tries up to three distinct models in catalog order. Hidden models and duplicate ids are skipped. A model-specific unsupported-capability error changes models without dropping the output schema. General permission, quota and stream failures do not switch models. Recovery follows [OpenAI's error guide](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery); model choices come from the [account catalog](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference).
+- Cancellation and the 90-second deadline cover model discovery, retries and streaming. The old request returned the stream promise without awaiting it, which cleared the timer before streaming finished. It now awaits the stream before clearing the timer.
+- A failing TL-MAC-025 gets one `login_item` step per usable `loginItemName`, with duplicate names removed. If no name can be bound, it opens Login Items and watches the recheck. Any eligible rule without a planned step is listed as by hand. The tests also cover licence gating and unrelated evidence.
+- DESIGN-TIERS and TASKS row 49 mark step 10 complete in 7fcc925. DESIGN-V1-NO-ADMIN and TASKS row 50 identify 8f535e7 as the completed cleanup. The removed Wi-Fi strings are no longer an open item. Row 50 remains unverified on a real Mac.
+
+| Check | Result |
+|---|---|
+| `pnpm -r typecheck` | clean, including QA types |
+| `pnpm -r test`, core | 96 files, 1154 passed |
+| `pnpm -r test`, desktop | 141 files, 1860 passed |
+| `pnpm --filter @talos/desktop build` | passes; the existing chunk-size advisory remains |
+| Production JavaScript | `[talos:chatgpt]` absent from all 8 assets |
+
+The live ChatGPT failure has not been reproduced in this pass. Its cause remains unknown. Capture the next development console line or the Network-tab status code. TL-MAC-025 still evaluates to pass or review today; its failure branch was tested with synthetic reports. The real-Mac checks in TASKS remain open.

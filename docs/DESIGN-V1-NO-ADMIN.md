@@ -1,6 +1,6 @@
 # V1 runs no administrator command
 
-Status: design, 2026-10-21, decided by the owner in session talos-labs-02 ("yes" to the plan below). Supersedes the admin path of docs/DESIGN-ADMIN-DIALOG.md for V1. In-app admin fixes return after V1 through docs/DESIGN-ADMIN-HELPER.md.
+Status: built, 2026-10-21, not yet verified by the owner on a real Mac. Decided by the owner in session talos-labs-02 ("yes" to the plan below). Supersedes the admin path of docs/DESIGN-ADMIN-DIALOG.md for V1. In-app admin fixes return after V1 through docs/DESIGN-ADMIN-HELPER.md.
 
 ## Why
 
@@ -37,7 +37,7 @@ Checked against the working tree on 2026-10-21, after steps 1 to 3.
 - 2ff5e43 docs: DESIGN-V1-NO-ADMIN, V1 runs no administrator command (this document).
 - 65bf97a feat: V1 runs no administrator command, step 1 of DESIGN-V1-NO-ADMIN (lane A: the rules, the catalogue, the watch actions, the removals).
 - bb1393c feat: introduce batch machine for handling multiple rule failures (lane B's step 2: the panel and the chat, the smaller batch, the new pane rows, the `BATCH_MACHINE` fixture).
-- The rest of step 2, step 3 and this docs pass (step 4) were in the working tree, not committed, when this section was written.
+- 8f535e7 contains the rest of step 2, step 3 and the step 4 docs and regression, including removal of the unused Wi-Fi strings and the stray probe test.
 - fb5f89c (the ChatGPT Keychain item) landed between them and is not part of this work.
 
 ### The in-app set
@@ -57,7 +57,7 @@ Checked against the working tree on 2026-10-21, after steps 1 to 3.
 ### Removed
 
 - Rust: `fix/admin.rs`, `fix/admin_authorization.rs` (`AS_ROOT`, `CREDENTIAL_TTL`, `end_session`), `fix/admin_osascript.rs` and the `admin-osascript` feature, `fix/account_policy.rs`, `fix/quarantine.rs`, `REVERT_CATALOG`, `RESTORE_CATALOG`, the three `quarantine_*` commands, `prompt_for`, the admin phase of `fix/batch.rs`, the `share` and `revert` wire choices, the `security-framework` crate, `tests/fix_no_disk.rs`, and the `FixBin` entries only admin rows used (`socketfilterfw`, `sysadminctl`, `sharing`, the ARDAgent `kickstart`, `networksetup`, `mv`, `pwpolicy`).
-- Desktop: `components/PolicyUndo.tsx`, `screens/MovedAside.tsx`, and in `components/fix-copy.ts` `PASSWORD_SENTENCE`, `NO_PASSWORD_SENTENCE`, the closed-dialog and wrong-password lines and the `waiting_for_password` phase.
+- Desktop: the seven unused `FISHY` strings that promised in-app Wi-Fi changes, `components/PolicyUndo.tsx`, `screens/MovedAside.tsx`, and in `components/fix-copy.ts` `PASSWORD_SENTENCE`, `NO_PASSWORD_SENTENCE`, the closed-dialog and wrong-password lines and the `waiting_for_password` phase.
 - Core: `needsPassword`, and the `FixApplyChoice` values `share`, `plist` and `account_policy`.
 - `tests/fix_no_shell.rs` now forbids `/bin/sh`, `do shell script`, `with administrator privileges`, `AuthorizationExecuteWithPrivileges`, `AuthorizationCreate`, `security_framework`, `/usr/sbin/chroot` and `sudo` in every non-test file of `src/fix`, asserts the five removed modules do not exist, and asserts `Cargo.toml` names neither `admin-osascript` nor `security-framework`.
 - Rule 6 said `quarantine::ROOT` may stay. It did not: `quarantine.rs` is gone, and `removal.rs` names the folder with its own `QUARANTINE` constant, so a folder an earlier build filled is still kept.
@@ -73,5 +73,4 @@ Checked against the working tree on 2026-10-21, after steps 1 to 3.
 
 - The Network pane URL `x-apple.systempreferences:com.apple.Network-Settings.extension` (`settings_pane.rs`) is unverified on a real Mac.
 - Each pane route's landing and the pane watcher's recheck are unverified on a real Mac.
-- `FISHY.disconnect.body`, `bodyWired`, `primary` and `primaryWired`, and `FISHY.recover.primary` and `primaryWired`, in `apps/desktop/src/guided/copy.ts`, still hold the old in-app lines ("I'll turn Wi-Fi off", "Block incoming connections", "Turn Wi-Fi on"). No screen renders them, since the screens read `FISHY_PANES` and `FIX.showWhere`, but `copy.test.ts` still pins some of them.
 - In-app admin fixes after V1: `docs/DESIGN-ADMIN-HELPER.md`.

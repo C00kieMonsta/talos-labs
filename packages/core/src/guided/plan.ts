@@ -135,12 +135,23 @@ function fixSteps(row: Row): GuidedStep[] {
   }
   const steps: GuidedStep[] = [];
   for (const entry of row.result.evidence) {
-    if (entry.value.kind !== "path") {
+    let choice: FixChoice;
+    let target: string;
+    if (apply.choice === "login_item" && entry.key === "loginItemName" && entry.value.kind === "text" && /^[A-Za-z0-9 ._-]{1,64}$/.test(entry.value.value)) {
+      target = entry.value.value;
+      choice = { kind: "login_item", name: target };
+    } else if (apply.choice === "ssh_key" && entry.value.kind === "path") {
+      target = entry.value.value;
+      choice = { kind: "ssh_key", path: target };
+    } else {
       continue;
     }
-    const path = entry.value.value;
-    const choice: FixChoice = { kind: "ssh_key", path };
-    steps.push({ id: `fix:${row.rule.id}:${path}`, kind: "fix", ruleId: row.rule.id, choice, passphrase: apply.passphrase });
+    const id = `fix:${row.rule.id}:${target}`;
+    if (!steps.some((step) => step.id === id)) steps.push({ id, kind: "fix", ruleId: row.rule.id, choice, passphrase: apply.passphrase });
+  }
+  if (steps.length === 0) {
+    const fallback = yourselfStep(row.rule);
+    if (fallback !== null) steps.push(fallback);
   }
   return steps;
 }
@@ -196,8 +207,16 @@ function yourselfSteps(unlocked: readonly Row[]): GuidedStep[] {
 }
 
 /** The rows that get no step in the gate's mode and are fixed by hand. */
-function byHand(unlocked: readonly Row[], licensed: boolean): RuleId[] {
-  return unlocked.filter((row) => (licensed ? row.rule.fix.apply.kind === "manual" : yourselfStep(row.rule) === null)).map((row) => row.rule.id);
+function byHand(unlocked: readonly Row[], steps: readonly GuidedStep[]): RuleId[] {
+  const planned = new Set<RuleId>();
+  for (const step of steps) {
+    if (step.kind === "batch") {
+      for (const id of step.ruleIds) planned.add(id);
+    } else if (step.kind === "fix" || step.kind === "show") {
+      planned.add(step.ruleId);
+    }
+  }
+  return unlocked.filter((row) => !planned.has(row.rule.id)).map((row) => row.rule.id);
 }
 
 function failing(report: ScanReport, profile: ExplainerProfile, memory: GuidedMemory, now: string): Record<Bucket, Row[]> {
@@ -238,7 +257,7 @@ export function buildGuidedPlan(report: ScanReport, gate: GuidedGate, profile: E
     technical: buckets.technical.map((row) => row.rule.id),
     later: buckets.later.map((row) => row.rule.id),
     locked,
-    manual: byHand(unlocked, gate.licensed),
+    manual: byHand(unlocked, steps),
     hidden: hiddenRuleIds(report, gate.licensed),
     accepted: buckets.accepted.map((row) => row.rule.id),
     unreadable: report.results.filter((result) => result.status === "unknown").length,

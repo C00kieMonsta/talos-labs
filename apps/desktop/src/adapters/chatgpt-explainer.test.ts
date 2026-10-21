@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEV_MACHINE, MACOS_CATALOG, buildChatInstructions, buildCheckupInstructions, buildExplainerSystemPrompt, chatTurns, checkupTurns, evaluate, explainTurns, responsesRequestBody, toExplainerContext } from "@talos/core";
 import type { Checkup, ChatResult, Explanation, SystemState } from "@talos/core";
 import { DEFAULT_SETTINGS } from "../settings";
-import { CHATGPT_PARTIAL_EVERY_MS, CHATGPT_RESPONSES_URL, ChatGptExplainerAdapter, LIMIT_TTL_MS } from "./chatgpt-explainer";
+import { CHATGPT_MODELS_URL, CHATGPT_PARTIAL_EVERY_MS, CHATGPT_REQUEST_TIMEOUT_MS, CHATGPT_RESPONSES_URL, ChatGptExplainerAdapter, LIMIT_TTL_MS } from "./chatgpt-explainer";
 import { TEST_CHAT_CALL, TEST_CHECKUP_INPUT, TEST_CONTEXT, TEST_REPORT, VALID_ANSWER, VALID_CHAT, VALID_CHECKUP, VALID_EXPLANATION, VALID_PRIORITISATION } from "./test-fixtures";
 
 const NOW = "2026-10-16T12:00:00.000Z";
@@ -97,7 +97,7 @@ function harness(options: { model?: string; tokenModel?: string; tokenError?: st
     adapter,
     fetchMock,
     invoke,
-    sentBodies: () => fetchMock.mock.calls.map((c) => String((c[1] as RequestInit).body)),
+    sentBodies: () => fetchMock.mock.calls.filter((c) => c[1]?.method === "POST").map((c) => String((c[1] as RequestInit).body)),
     sentInit: (i = 0) => fetchMock.mock.calls[i]?.[1] as RequestInit,
   };
 }
@@ -108,7 +108,188 @@ const instructions = buildExplainerSystemPrompt(MACOS_CATALOG);
 const ACCEPTED_CONTEXT = { ...TEST_CONTEXT, findings: TEST_CONTEXT.findings.map((f) => (f.ruleId === "TL-MAC-001" ? { ...f, accepted: true } : f)) };
 const PRIORITISATION_WITHOUT_001 = { order: ["TL-MAC-002", "TL-MAC-023"], reasons: [{ ruleId: "TL-MAC-002", reason: "The firewall is quick." }], startWith: ["TL-MAC-002"] } as const;
 
-afterEach(() => vi.useRealTimers());
+beforeEach(() => {
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe("ChatGPT diagnostics and model fallback", () => {
+  function catalog(models: readonly unknown[]): Response {
+    return errorResponse(200, { models });
+  }
+
+  it("logs HTTP identifiers in development without the error message or credentials", async () => {
+    const h = harness();
+    const response = errorResponse(400, { error: { code: "bad_request", param: "input", message: `Private: ${TOKEN} ${SENTINEL}` } });
+    response.headers.set("x-request-id", "req_123");
+    h.fetchMock.mockResolvedValueOnce(response);
+    await h.adapter.explain(explainInput);
+    expect(console.warn).toHaveBeenCalledWith("[talos:chatgpt]", {
+      phase: "http", task: "explain", model: "gpt-5-account", status: 400, code: "bad_request", param: "input", requestId: "req_123", shape: "error",
+    });
+    const logs = JSON.stringify(vi.mocked(console.warn).mock.calls);
+    expect(logs).not.toContain(TOKEN);
+    expect(logs).not.toContain(SENTINEL);
+    expect(logs).not.toContain("Authorization");
+  });
+
+  it("records a direct-admission body as detail without treating it as an ineligible plan", async () => {
+    const h = harness();
+    h.fetchMock.mockResolvedValueOnce(errorResponse(403, { detail: `Private: ${TOKEN}` }));
+    expect(await h.adapter.explain(explainInput)).toEqual({ ok: false, reason: "provider_unavailable" });
+    expect(console.warn).toHaveBeenCalledWith("[talos:chatgpt]", expect.objectContaining({ status: 403, code: null, shape: "detail" }));
+    expect(await h.adapter.availability()).toBe("provider_unavailable");
+    expect(h.fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(TOKEN);
+  });
+
+  it("does not write diagnostics in a production build", async () => {
+    vi.stubEnv("DEV", false);
+    const h = harness();
+    h.fetchMock.mockResolvedValueOnce(errorResponse(503));
+    await h.adapter.explain(explainInput);
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it("identifies token failures without logging an arbitrary IPC error", async () => {
+    const h = harness({ tokenError: `Private: ${TOKEN}` });
+    expect(await h.adapter.explain(explainInput)).toEqual({ ok: false, reason: "provider_unavailable" });
+    expect(console.warn).toHaveBeenCalledWith("[talos:chatgpt]", expect.objectContaining({ phase: "token", status: null, code: "token_unavailable" }));
+    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(TOKEN);
+    expect(h.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("records a stream error code and the HTTP status", async () => {
+    const h = harness();
+    h.fetchMock.mockResolvedValueOnce(sse([`data: ${JSON.stringify({ type: "response.failed", response: { error: { code: "server_error", message: TOKEN } } })}\n\n`]));
+    expect(await h.adapter.explain(explainInput)).toEqual({ ok: false, reason: "provider_unavailable" });
+    expect(console.warn).toHaveBeenCalledWith("[talos:chatgpt]", expect.objectContaining({ phase: "stream", status: 200, code: "server_error" }));
+    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(TOKEN);
+    expect(h.fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the next visible account model when the selected model is unavailable", async () => {
+    const h = harness();
+    h.fetchMock
+      .mockResolvedValueOnce(errorResponse(404, { error: { code: "model_not_found", param: "model" } }))
+      .mockResolvedValueOnce(catalog([{ slug: "hidden", visibility: "hidden" }, { slug: "gpt-5-account", visibility: "list" }, { slug: "gpt-next", visibility: "list" }]))
+      .mockResolvedValueOnce(sse(streamed(VALID_EXPLANATION)));
+    expect(await h.adapter.explain(explainInput)).toEqual({ ok: true, value: VALID_EXPLANATION });
+    expect(h.fetchMock).toHaveBeenNthCalledWith(2, CHATGPT_MODELS_URL, {
+      method: "GET", headers: { Authorization: `Bearer ${TOKEN}`, Accept: "application/json" }, signal: h.sentInit().signal,
+    });
+    const bodies = h.sentBodies().map((text) => JSON.parse(text) as Record<string, unknown>);
+    expect(bodies[1]).toEqual({ ...bodies[0], model: "gpt-next" });
+    expect(h.invoke.mock.calls.filter(([cmd]) => cmd === "chatgpt_token")).toHaveLength(1);
+    expect(await h.adapter.availability()).toBe("available");
+  });
+
+  it("changes the model, not the output format, when unsupported_capability names model", async () => {
+    const h = harness({ model: "dev-model" });
+    h.fetchMock
+      .mockResolvedValueOnce(errorResponse(400, { error: { code: "subscription_sharing_unsupported_capability", param: "model" } }))
+      .mockResolvedValueOnce(catalog([{ slug: "gpt-next", visibility: "list" }]))
+      .mockResolvedValueOnce(sse(streamed(VALID_EXPLANATION)));
+    expect(await h.adapter.explain(explainInput)).toEqual({ ok: true, value: VALID_EXPLANATION });
+    const bodies = h.sentBodies().map((text) => JSON.parse(text) as Record<string, unknown>);
+    expect(bodies[1]).toEqual({ ...bodies[0], model: "gpt-next" });
+    expect(bodies[1]).toHaveProperty("reasoning");
+  });
+
+  it("tries at most three distinct models, preserving catalog order and skipping duplicates", async () => {
+    const h = harness();
+    h.fetchMock
+      .mockResolvedValueOnce(errorResponse(404, { error: { code: "model_not_found" } }))
+      .mockResolvedValueOnce(catalog([{ slug: "gpt-5-account" }, { slug: "" }, { slug: "second" }, { slug: "second" }, { slug: "third" }, { slug: "fourth" }]))
+      .mockResolvedValueOnce(errorResponse(403, { error: { code: "model_access_denied" } }))
+      .mockResolvedValueOnce(errorResponse(404, { error: { code: "model_not_found" } }));
+    expect(await h.adapter.explain(explainInput)).toEqual({ ok: false, reason: "provider_unavailable" });
+    expect(h.sentBodies().map((text) => (JSON.parse(text) as { model: string }).model)).toEqual(["gpt-5-account", "second", "third"]);
+    expect(h.fetchMock).toHaveBeenCalledTimes(4);
+    expect(await h.adapter.availability()).toBe("provider_unavailable");
+  });
+
+  it.each([403, 429, 500])("does not switch models for a general HTTP %i failure", async (status) => {
+    const h = harness();
+    h.fetchMock.mockResolvedValueOnce(errorResponse(status));
+    await h.adapter.explain(explainInput);
+    expect(h.fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops when the catalog fails and logs its status", async () => {
+    const h = harness();
+    h.fetchMock
+      .mockResolvedValueOnce(errorResponse(404, { error: { code: "model_not_found" } }))
+      .mockResolvedValueOnce(errorResponse(503, { error: { code: "subscription_sharing_usage_unavailable" } }));
+    expect(await h.adapter.explain(explainInput)).toEqual({ ok: false, reason: "provider_unavailable" });
+    expect(h.fetchMock).toHaveBeenCalledTimes(2);
+    expect(console.warn).toHaveBeenCalledWith("[talos:chatgpt]", expect.objectContaining({ phase: "models", status: 503, code: "subscription_sharing_usage_unavailable" }));
+  });
+
+  it("does not resend an exhausted model when the catalog has no alternatives", async () => {
+    const h = harness();
+    h.fetchMock
+      .mockResolvedValueOnce(errorResponse(404, { error: { code: "model_not_found" } }))
+      .mockResolvedValueOnce(catalog([{ slug: "gpt-5-account" }, { slug: "hidden", visibility: "hidden" }]));
+    expect(await h.adapter.explain(explainInput)).toEqual({ ok: false, reason: "provider_unavailable" });
+    expect(h.fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("can refresh once after selecting an alternative and keeps that model on the retry", async () => {
+    const h = harness();
+    h.fetchMock
+      .mockResolvedValueOnce(errorResponse(404, { error: { code: "model_not_found" } }))
+      .mockResolvedValueOnce(catalog([{ slug: "second", visibility: "list" }]))
+      .mockResolvedValueOnce(errorResponse(401))
+      .mockResolvedValueOnce(sse(streamed(VALID_EXPLANATION)));
+    expect(await h.adapter.explain(explainInput)).toEqual({ ok: true, value: VALID_EXPLANATION });
+    expect(h.sentBodies().map((text) => (JSON.parse(text) as { model: string }).model)).toEqual(["gpt-5-account", "second", "second"]);
+    expect(h.invoke).toHaveBeenCalledWith("chatgpt_token", { forceRefresh: true });
+  });
+
+  it("cancels while fetching alternatives without sending another inference request", async () => {
+    const h = harness();
+    const controller = new AbortController();
+    h.fetchMock
+      .mockResolvedValueOnce(errorResponse(404, { error: { code: "model_not_found" } }))
+      .mockImplementationOnce(hangUntilAborted);
+    const result = h.adapter.explain(explainInput, { signal: controller.signal });
+    await vi.waitFor(() => expect(h.fetchMock).toHaveBeenCalledTimes(2));
+    controller.abort();
+    expect(await result).toEqual({ ok: false, reason: "cancelled" });
+    expect(h.sentBodies()).toHaveLength(1);
+  });
+
+  it("keeps the request deadline active until streaming finishes", async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    h.fetchMock.mockImplementationOnce(async (_url, init) => new Response(new ReadableStream({
+      start(controller) {
+        init?.signal?.addEventListener("abort", () => controller.error(new Error("aborted")));
+      },
+    }), { status: 200 }));
+    const result = h.adapter.explain(explainInput);
+    await vi.advanceTimersByTimeAsync(CHATGPT_REQUEST_TIMEOUT_MS);
+    expect(await result).toEqual({ ok: false, reason: "timeout" });
+  });
+
+  it("uses the same deadline while fetching model alternatives", async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    h.fetchMock
+      .mockResolvedValueOnce(errorResponse(404, { error: { code: "model_not_found" } }))
+      .mockImplementationOnce(hangUntilAborted);
+    const result = h.adapter.explain(explainInput);
+    await vi.advanceTimersByTimeAsync(CHATGPT_REQUEST_TIMEOUT_MS);
+    expect(await result).toEqual({ ok: false, reason: "timeout" });
+    expect(h.fetchMock).toHaveBeenCalledTimes(2);
+    expect(h.sentBodies()).toHaveLength(1);
+  });
+});
 
 describe("ChatGptExplainerAdapter request shape", () => {
   it("posts the core request body byte for byte with the bearer token and SSE accept header", async () => {

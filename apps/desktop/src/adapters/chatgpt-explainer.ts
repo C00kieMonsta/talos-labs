@@ -59,6 +59,7 @@ import {
 
 /** Fixed so the CSP stays static. */
 export const CHATGPT_RESPONSES_URL = "https://api.openai.com/v1/responses";
+export const CHATGPT_MODELS_URL = "https://api.openai.com/v1/models";
 export const CHATGPT_REQUEST_TIMEOUT_MS = 90_000;
 /** Partial snapshots are forwarded at most this often. */
 export const CHATGPT_PARTIAL_EVERY_MS = 80;
@@ -67,6 +68,7 @@ export const CHATGPT_PARTIAL_EVERY_MS = 80;
 const UNSUPPORTED_CAPABILITY = "subscription_sharing_unsupported_capability";
 /** The response.failed code for a used-up plan allowance; cached as limit_reached for LIMIT_TTL_MS. */
 const USAGE_LIMIT_EXCEEDED = "subscription_sharing_usage_limit_exceeded";
+const MAX_MODEL_ATTEMPTS = 3;
 
 export interface ChatGptExplainerOptions {
   readonly reportSource: ReportSource;
@@ -112,6 +114,54 @@ function limitStillApplies(c: Cache, now: string): boolean {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Diagnostic identifiers only. Never log messages, response text, prompts or credentials. */
+function diagnosticId(value: unknown): string | null {
+  return typeof value === "string" && /^[A-Za-z0-9_.:/-]{1,160}$/.test(value) ? value : null;
+}
+
+function errorDetails(text: string): { param: string | null; shape: "error" | "detail" | "other" } {
+  const parsed = parseJson(text);
+  if (!parsed.ok || !isRecord(parsed.value)) return { param: null, shape: "other" };
+  const error = parsed.value["error"];
+  if (isRecord(error)) return { param: diagnosticId(error["param"]), shape: "error" };
+  return { param: diagnosticId(parsed.value["param"]), shape: "detail" in parsed.value ? "detail" : "other" };
+}
+
+function logFailure(
+  phase: "token" | "http" | "stream" | "models",
+  task: RemoteTask,
+  model: string,
+  status: number | null,
+  code: string | null,
+  response?: Response,
+  details?: ReturnType<typeof errorDetails>,
+): void {
+  if (!import.meta.env.DEV) return;
+  console.warn("[talos:chatgpt]", {
+    phase, task, model: diagnosticId(model), status, code: diagnosticId(code),
+    param: details?.param ?? null,
+    requestId: diagnosticId(response?.headers.get("x-request-id")),
+    shape: details?.shape ?? null,
+  });
+}
+
+function modelRefused(status: number, code: string | null, param: string | null): boolean {
+  if (![400, 403, 404].includes(status)) return false;
+  return code === "model_not_found" || code === "model_not_available" || code === "model_access_denied" || code === "unsupported_model" || (code === UNSUPPORTED_CAPABILITY && param === "model");
+}
+
+/** Preserve the account catalog's order and skip hidden models and duplicate ids. */
+function modelSlugs(raw: unknown): string[] {
+  if (!isRecord(raw)) return [];
+  const list = raw["models"] ?? raw["data"];
+  if (!Array.isArray(list)) return [];
+  return [...new Set(list.flatMap((entry: unknown) => {
+    if (!isRecord(entry) || (entry["visibility"] !== undefined && entry["visibility"] !== "list")) return [];
+    const slug = entry["slug"] ?? entry["id"];
+    return typeof slug === "string" && slug.trim().length > 0 ? [slug] : [];
+  }))];
 }
 
 function toToken(value: unknown): ChatGptToken | null {
@@ -226,12 +276,14 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     return this.request("checkup", checkupTurns(input), checkupValidator(input), options, this.checkupInstructions, { maxOutputTokens: CHECKUP_LIMITS.maxOutputTokens });
   }
 
-  private async token(forceRefresh: boolean): Promise<TokenResult> {
+  private async token(forceRefresh: boolean, task: RemoteTask): Promise<TokenResult> {
     let raw: unknown;
     try {
       raw = await this.invoke("chatgpt_token", { forceRefresh });
     } catch (error) {
       const code = typeof error === "string" ? error : "";
+      const knownCode = ["not_connected", "not_offered", "needs_sign_in", "provider_unavailable"].includes(code) ? code : "token_unavailable";
+      logFailure("token", task, this.model, null, knownCode);
       if (code === "not_connected" || code === "not_offered") return { ok: false, reason: "not_configured" };
       if (code === "needs_sign_in") {
         this.cache.needsSignIn = true;
@@ -242,6 +294,7 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     }
     const token = toToken(raw);
     if (token === null) {
+      logFailure("token", task, this.model, null, "invalid_token_reply");
       this.cache.unavailable = true;
       return { ok: false, reason: "provider_unavailable" };
     }
@@ -271,14 +324,22 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     signal?.addEventListener("abort", onAbort);
 
     try {
-      let tokenResult = await this.token(false);
+      let tokenResult = await this.token(false, task);
       if (!tokenResult.ok) return failure(tokenResult.reason);
       let retried = false;
-      // At most one retry per call: a forced refresh after 401, or a plain body after 400 unsupported_capability.
+      let model = this.model.length > 0 ? this.model : tokenResult.token.model;
+      const attemptedModels = new Set<string>();
+      let alternatives: string[] | null = null;
+      // One auth/capability retry and at most three distinct models, within the same deadline.
       for (;;) {
-        const model = this.model.length > 0 ? this.model : tokenResult.token.model;
+        if (signal?.aborted) return failure("cancelled");
+        if (clock.timedOut) return failure("timeout");
         // Rust returns "" when the account's model list did not parse at connect time; never send an empty id.
-        if (model.length === 0) return failure("provider_unavailable");
+        if (model.length === 0) {
+          logFailure("http", task, model, null, "no_model");
+          return failure("provider_unavailable");
+        }
+        attemptedModels.add(model);
         const body = JSON.stringify(responsesRequestBody(task, model, instructions, turns, { ...responses, plainOutput: this.plainOutput }));
         let response: Response;
         try {
@@ -295,16 +356,30 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
         } catch {
           if (signal?.aborted) return failure("cancelled");
           if (clock.timedOut) return failure("timeout");
+          logFailure("http", task, model, null, "network_error");
           this.cache.unavailable = true;
           return failure("provider_unavailable");
         }
-        if (response.ok) return this.stream(task, response, controller, clock, validate, report, options);
+        if (response.ok) return await this.stream(task, model, response, controller, clock, validate, report, options);
 
         const text = await response.text().catch(() => "");
         const status = response.status;
+        const error = parseResponsesError(text, this.now());
+        const details = errorDetails(text);
+        logFailure("http", task, model, status, error.code, response, details);
+        if (modelRefused(status, error.code, details.param) && attemptedModels.size < MAX_MODEL_ATTEMPTS) {
+          alternatives ??= (await this.models(tokenResult.token.accessToken, controller.signal, task, model)).filter((slug) => !attemptedModels.has(slug));
+          const next = alternatives.shift();
+          if (next !== undefined) {
+            model = next;
+            continue;
+          }
+        }
+        if (signal?.aborted) return failure("cancelled");
+        if (clock.timedOut) return failure("timeout");
         if (status === 401 && !retried) {
           retried = true;
-          tokenResult = await this.token(true);
+          tokenResult = await this.token(true, task);
           if (!tokenResult.ok) return failure(tokenResult.reason);
           continue;
         }
@@ -312,18 +387,17 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
           this.cache.needsSignIn = true;
           return failure("needs_sign_in");
         }
-        if (status === 403) {
+        if (status === 403 && error.code === "subscription_sharing_user_not_eligible") {
           this.cache.planNotEligible = true;
           return failure("provider_unavailable");
         }
         if (status === 429) {
-          const { until } = parseResponsesError(text, this.now());
           this.cache.limitReached = true;
-          this.cache.limitUntil = until;
+          this.cache.limitUntil = error.until;
           this.cache.limitAt = this.now();
           return failure("limit_reached");
         }
-        if (status === 400 && !retried && !this.plainOutput && parseResponsesError(text, this.now()).code === UNSUPPORTED_CAPABILITY) {
+        if (status === 400 && !retried && !this.plainOutput && error.code === UNSUPPORTED_CAPABILITY && details.param !== "model") {
           retried = true;
           this.plainOutput = true;
           continue;
@@ -337,8 +411,28 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     }
   }
 
+  private async models(accessToken: string, signal: AbortSignal, task: RemoteTask, model: string): Promise<string[]> {
+    try {
+      const response = await this.fetchImpl(CHATGPT_MODELS_URL, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+        signal,
+      });
+      if (!response.ok) {
+        const text = await response.text().catch(() => "");
+        logFailure("models", task, model, response.status, parseResponsesError(text, this.now()).code, response, errorDetails(text));
+        return [];
+      }
+      return modelSlugs(await response.json());
+    } catch {
+      if (!signal.aborted) logFailure("models", task, model, null, "catalog_unavailable");
+      return [];
+    }
+  }
+
   private async stream<T>(
     task: RemoteTask,
+    model: string,
     response: Response,
     controller: AbortController,
     clock: { readonly timedOut: boolean },
@@ -348,6 +442,7 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
   ): Promise<ExplainerResult<T>> {
     const reader = response.body?.getReader();
     if (reader === undefined) {
+      logFailure("stream", task, model, response.status, "missing_body", response);
       this.cache.unavailable = true;
       return failure("provider_unavailable");
     }
@@ -377,7 +472,10 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
         for (const block of split.events) {
           const event = parseResponsesEvent(block);
           if (event === null || event.type === "other") continue;
-          if (event.type === "failed") return this.failed(event.code);
+          if (event.type === "failed") {
+            logFailure("stream", task, model, response.status, event.code, response);
+            return this.failed(event.code);
+          }
           if (event.type === "completed") {
             completed = event.text.length > 0 ? event.text : text;
             continue;
@@ -397,6 +495,7 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     } catch {
       if (options?.signal?.aborted) return failure("cancelled");
       if (clock.timedOut) return failure("timeout");
+      logFailure("stream", task, model, response.status, "stream_interrupted", response);
       this.cache.unavailable = true;
       return failure("provider_unavailable");
     } finally {
@@ -406,6 +505,7 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     if (completed === null) {
       if (options?.signal?.aborted) return failure("cancelled");
       if (clock.timedOut) return failure("timeout");
+      logFailure("stream", task, model, response.status, "missing_completed", response);
       this.cache.unavailable = true;
       return failure("provider_unavailable");
     }

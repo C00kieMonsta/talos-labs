@@ -11,6 +11,7 @@ import { EMPTY_GUIDED_MEMORY } from "../../src/guided/memory";
 import { buildGuidedPlan, LEFT_ALONE } from "../../src/guided/plan";
 import type { ExplainerProfile } from "../../src/ports/explainer-port";
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
+import { ev } from "../../src/rules/helpers";
 import { ctxFor, NOW } from "../helpers";
 
 const PROFILE: ExplainerProfile = { role: "individual", technical: "low", handlesClientData: false, laptopLeavesHome: true };
@@ -126,6 +127,54 @@ describe("buildGuidedPlan on the other fixtures", () => {
     const plan = buildGuidedPlan(UNAVAILABLE, gateFor(false), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
     expect(plan.steps.map((s) => s.id)).toEqual(["permission:full_disk_access"]);
     expect(plan.unreadable).toBe(36);
+  });
+});
+
+describe("a failing login-item rule", () => {
+  function reportWithNames(names: readonly string[]): ScanReport {
+    return { ...HARD, results: HARD.results.map((result) => result.ruleId === "TL-MAC-025" ? {
+      ...result,
+      status: "fail",
+      evidence: [ev.number("loginItemCount", "Apps", names.length, "count"), ...names.map((name) => ev.text("loginItemName", "App", name))],
+    } : result) };
+  }
+
+  it("plans one named removal per app, without duplicate steps", () => {
+    const plan = buildGuidedPlan(reportWithNames(["Slack", "Docker Desktop", "Slack"]), gateFor(true), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    expect(plan.steps).toEqual([
+      { id: "fix:TL-MAC-025:Slack", kind: "fix", ruleId: "TL-MAC-025", choice: { kind: "login_item", name: "Slack" }, passphrase: false },
+      { id: "fix:TL-MAC-025:Docker Desktop", kind: "fix", ruleId: "TL-MAC-025", choice: { kind: "login_item", name: "Docker Desktop" }, passphrase: false },
+    ]);
+    expect(plan.manual).toEqual([]);
+  });
+
+  it.each([{ names: [] }, { names: [""] }, { names: ["Bad\nName"] }, { names: ["x".repeat(65)] }])("opens Login Items when there is no usable name: $names", ({ names }) => {
+    const plan = buildGuidedPlan(reportWithNames(names), gateFor(true), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    expect(plan.steps).toEqual([expect.objectContaining({ kind: "show", ruleId: "TL-MAC-025", pane: "login_items", watch: ["loginItems"], watchEvery: 3000 })]);
+    expect(plan.manual).toEqual([]);
+  });
+
+  it("keeps a failing login item behind the licence gate in free mode", () => {
+    const plan = buildGuidedPlan(reportWithNames(["Slack"]), gateFor(false), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    expect(plan.steps).toEqual([{ id: "paywall", kind: "paywall", lockedRuleIds: ["TL-MAC-025"] }]);
+    expect(plan.locked).toEqual(["TL-MAC-025"]);
+  });
+
+  it("does not use unrelated text or a path as a login-item choice", () => {
+    const report = reportWithNames([]);
+    const withOtherEvidence: ScanReport = { ...report, results: report.results.map((result) => result.ruleId === "TL-MAC-025" ? {
+      ...result,
+      evidence: [ev.text("other", "Other", "Slack"), { key: "privateKey", label: "Key", value: { kind: "path", value: "/Users/alice/.ssh/id" } }],
+    } : result) };
+    const plan = buildGuidedPlan(withOtherEvidence, gateFor(true), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    expect(plan.steps).toEqual([expect.objectContaining({ kind: "show", ruleId: "TL-MAC-025", pane: "login_items" })]);
+  });
+
+  it("lists an in-app fix by hand when it has neither choice evidence nor a Settings pane", () => {
+    const report: ScanReport = { ...HARD, results: HARD.results.map((result) => result.ruleId === "TL-MAC-029" ? { ...result, status: "fail", evidence: [] } : result) };
+    const plan = buildGuidedPlan(report, gateFor(true), MEDIUM, EMPTY_GUIDED_MEMORY, NOW);
+    expect(plan.steps).toEqual([]);
+    expect(plan.manual).toEqual(["TL-MAC-029"]);
   });
 });
 

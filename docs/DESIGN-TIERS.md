@@ -2,7 +2,7 @@
 
 ## 0. Status and the owner's rules
 
-Status: design, 2026-10-20, revised on 2026-10-21 after review (section 8). Nothing is built. Both sessions build from this document: lane A (talos-labs-77, the watch and expert side) and lane B (talos-labs-95, the chat and home side).
+Status: built through step 10 on 2026-10-21, with the final regression recorded in 7fcc925 and docs/QA-REPORT.md. Not yet verified by the owner on a real Mac. The site and Creem price release gate remains open (TASKS row 49).
 
 Note, 2026-10-21: `docs/DESIGN-V1-NO-ADMIN.md` changes which fixes run in the app. Five do (013, 025, 029, 030, 032), none with the administrator password. The 16 fixes that needed it open their System Settings pane or give steps, the same in both versions. So P1's "every in-app fix" means those five, the expert 017 fix and its Undo are gone, and no version raises an admin dialog.
 
