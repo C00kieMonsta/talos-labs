@@ -3,6 +3,7 @@ import type { RuleId } from "../../src/domain/finding";
 import type { ScanReport } from "../../src/domain/report";
 import { evaluate } from "../../src/engine/evaluate";
 import { ALL_UNAVAILABLE } from "../../src/fixtures/all-unavailable";
+import { BATCH_MACHINE } from "../../src/fixtures/batch-machine";
 import { DEV_MACHINE } from "../../src/fixtures/dev-machine";
 import { FILEVAULT_ON } from "../../src/fixtures/filevault-on";
 import { HARDENED } from "../../src/fixtures/hardened";
@@ -19,6 +20,7 @@ const HARD = evaluate(HARDENED, MACOS_CATALOG, ctxFor(HARDENED));
 const UNAVAILABLE = evaluate(ALL_UNAVAILABLE, MACOS_CATALOG, ctxFor(ALL_UNAVAILABLE));
 const LOCKED: RuleId[] = ["TL-MAC-002", "TL-MAC-003", "TL-MAC-010", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026", "TL-MAC-032"];
 const FILEVAULT = evaluate(FILEVAULT_ON, MACOS_CATALOG, ctxFor(FILEVAULT_ON));
+const BATCH = evaluate(BATCH_MACHINE, MACOS_CATALOG, ctxFor(BATCH_MACHINE));
 
 function gateFor(licensed: boolean) {
   return { licensed };
@@ -47,45 +49,66 @@ describe("buildGuidedPlan on dev-machine", () => {
     expect(first?.kind === "show" && [first.pane, first.watch, first.watchEvery]).toEqual(["filevault", ["diskEncryption"], 3000]);
   });
 
-  it("unlicensed on filevault-on: no step for a rule, the same seven locked; licensed: hidden is empty", () => {
+  it("unlicensed on filevault-on: no step for a rule, the same seven locked; licensed: hidden is empty and 011 is by hand", () => {
     const plan = buildGuidedPlan(FILEVAULT, gateFor(false), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
     expect(plan.steps.map((s) => s.id)).toEqual(["permission:full_disk_access", "paywall"]);
     expect(plan.locked).toEqual(LOCKED);
     const paid = buildGuidedPlan(DEV, gateFor(true), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
     expect(paid.hidden).toEqual([]);
-    expect(paid.manual).toEqual([]);
+    expect(paid.manual).toEqual(["TL-MAC-011"]);
   });
 
-  it("licensed: batch with AirDrop in it, the share fix, the backup question, the restart shows, permission, no paywall", () => {
+  it("licensed: the AirDrop fix, the panes with the share and the backup question, the restart shows, permission, no paywall", () => {
     const plan = buildGuidedPlan(DEV, gateFor(true), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
     expect(plan.steps.map((s) => s.id)).toEqual([
-      "batch",
-      "fix:TL-MAC-022:/Users/alice/Public",
+      "fix:TL-MAC-032",
+      "show:TL-MAC-002",
+      "show:TL-MAC-022",
       "show:TL-MAC-026",
+      "show:TL-MAC-003",
+      "show:TL-MAC-001",
+      "show:TL-MAC-010",
+      "permission:full_disk_access",
+    ]);
+    const airdrop = plan.steps[0];
+    expect(airdrop?.kind === "fix" && [airdrop.choice, airdrop.passphrase]).toEqual([{ kind: "none" }, false]);
+    const share = plan.steps[2];
+    expect(share?.kind === "show" && share.pane).toBe("sharing");
+    const backup = plan.steps[3];
+    expect(backup?.kind === "show" && backup.question).toBe("backup_disk");
+    const permission = plan.steps[7];
+    expect(permission?.kind === "permission" && permission.unlocks).toEqual(["TL-MAC-028"]);
+    expect(plan.locked).toEqual([]);
+    expect(plan.manual).toEqual(["TL-MAC-011"]);
+    expect(plan.technical).toEqual(["TL-MAC-029"]);
+  });
+
+  it("licensed on the batch machine: a batch of the screen saver and AirDrop, then the same panes", () => {
+    const plan = buildGuidedPlan(BATCH, gateFor(true), PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    expect(plan.steps.map((s) => s.id)).toEqual([
+      "batch",
+      "show:TL-MAC-002",
+      "show:TL-MAC-022",
+      "show:TL-MAC-026",
+      "show:TL-MAC-003",
       "show:TL-MAC-001",
       "show:TL-MAC-010",
       "permission:full_disk_access",
     ]);
     const batch = plan.steps[0];
-    expect(batch?.kind === "batch" && batch.ruleIds).toEqual(["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"]);
-    const share = plan.steps[1];
-    expect(share?.kind === "fix" && share.choice).toEqual({ kind: "share", path: "/Users/alice/Public" });
-    const backup = plan.steps[2];
-    expect(backup?.kind === "show" && backup.question).toBe("backup_disk");
-    const permission = plan.steps[5];
-    expect(permission?.kind === "permission" && permission.unlocks).toEqual(["TL-MAC-028"]);
-    expect(plan.locked).toEqual([]);
-    expect(plan.technical).toEqual(["TL-MAC-029"]);
+    expect(batch?.kind === "batch" && batch.ruleIds).toEqual(["TL-MAC-013", "TL-MAC-032"]);
+    expect(plan.manual).toEqual(["TL-MAC-011"]);
+    expect(plan.technical).toEqual(["TL-MAC-029", "TL-MAC-030"]);
   });
 
-  it("licensed, technical medium: one fix step per unprotected key after 022", () => {
+  it("licensed, technical medium: one fix step per unprotected key after the AirDrop fix", () => {
     const plan = buildGuidedPlan(DEV, gateFor(true), MEDIUM, EMPTY_GUIDED_MEMORY, NOW);
-    expect(plan.steps.slice(1, 4).map((s) => s.id)).toEqual([
-      "fix:TL-MAC-022:/Users/alice/Public",
+    expect(plan.steps.slice(0, 3).map((s) => s.id)).toEqual([
+      "fix:TL-MAC-032",
       "fix:TL-MAC-029:/Users/alice/.ssh/id_ed25519",
       "fix:TL-MAC-029:/Users/alice/.ssh/aws-eu-west-1.pem",
     ]);
-    const key = plan.steps[2];
+    const key = plan.steps[1];
     expect(key?.kind === "fix" && [key.choice, key.passphrase]).toEqual([{ kind: "ssh_key", path: "/Users/alice/.ssh/id_ed25519" }, true]);
     expect(plan.technical).toEqual([]);
   });

@@ -14,7 +14,7 @@ import { ExplainPanel } from "../guided/ExplainPanel";
 import { GuidedList } from "../guided/GuidedList";
 import { useFishyController } from "../guided/fishy/controller";
 import { CHAT, FIX, RECIPE, SHOW, failureCopy } from "../guided/copy";
-import { findingFor, guidedFor, paneFor } from "../guided/plan";
+import { guidedFor, paneFor } from "../guided/plan";
 import { rulePasses } from "../scan/machine";
 import { useWatchController } from "../watch/watch-controller";
 import { stepLineFor, useBrief } from "../scan/useBrief";
@@ -70,11 +70,6 @@ export function ChatCard({ message, handlers, extraRows, headlineRef, panelRows 
   const watchMemory = useWatchController().memory;
   const { card, step, state } = message;
   const report = scan.scan.kind === "ready" || scan.scan.kind === "rechecking" ? scan.scan.report : null;
-  const finding = report !== null && card.ruleId !== null ? findingFor(report, card.ruleId) : null;
-  // Contract 5: a batch asks for the password when any id that will run (the recipe's ticked rows) needs it per fix-catalog.json; unknown reads as asking.
-  const batchIds = message.recipe === null ? card.ruleIds : message.recipe.ticked;
-  const batchPassword = report === null || batchIds.some((id) => findingFor(report, id)?.fix.apply.kind !== "in_app") || batchIds.some((id) => { const f = findingFor(report, id); return f?.fix.apply.kind === "in_app" && f.fix.apply.needsPassword; });
-  const needsPassword = card.kind === "batch" ? batchPassword : finding?.fix.apply.kind === "in_app" ? finding.fix.apply.needsPassword : true;
   const noticedTime = message.noticedAt === null ? null : formatTime(message.noticedAt);
   // A details card for a rule that passes now never says a problem exists.
   const passing = card.kind === "details" && card.ruleId !== null && report !== null && rulePasses(report, card.ruleId);
@@ -82,7 +77,7 @@ export function ChatCard({ message, handlers, extraRows, headlineRef, panelRows 
   const fishy = useFishyController();
   const fishyRanAt = watchMemory.fishyRanAt;
   const fishyClosed = (message.item !== null && fishy.resolved.has(message.item.signalId)) || (fishyRanAt !== null && message.noticedAt !== null && Date.parse(fishyRanAt) >= Date.parse(message.noticedAt));
-  const content = cardContent({ card, step, item: message.item, noticedAt: message.noticedAt, ...(message.recipe === null ? {} : { recipe: message.recipe }), ...(message.rating === undefined ? {} : { rating: message.rating }) }, { needsPassword, noticedTime, passing, fishyClosed });
+  const content = cardContent({ card, step, item: message.item, noticedAt: message.noticedAt, ...(message.recipe === null ? {} : { recipe: message.recipe }), ...(message.rating === undefined ? {} : { rating: message.rating }) }, { noticedTime, passing, fishyClosed });
   const fixing = scan.scan.kind === "ready" ? scan.scan.fixing : null;
   const runs = card.kind === "fix" || card.kind === "batch";
   const working = state === "working";

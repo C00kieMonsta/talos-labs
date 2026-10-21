@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import App, { readLaunchLicence } from "./App";
+import App from "./App";
+import { readLaunchLicence } from "./app/launch-licence";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/components.css";

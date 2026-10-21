@@ -132,3 +132,9 @@ export const AiConnectContext = createContext<AiConnectController>(INERT_CONNECT
 export function useConnect(): AiConnectController {
   return useContext(AiConnectContext);
 }
+
+/** True when the Connect screen has a row to show: anything offered to pick, On this Mac, or, unlicensed, the locked rows with Unlock (DESIGN-TIERS 1.7). */
+export function canChangeAi(connect: Pick<AiConnectController, "offered" | "connectable" | "locked">): boolean {
+  const { offered } = connect;
+  return offered === null || connect.connectable || offered.apple || (connect.locked && (offered.chatgpt || offered.claude_plan));
+}

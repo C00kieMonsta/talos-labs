@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { evaluate } from "../../src/engine/evaluate";
+import { BATCH_MACHINE } from "../../src/fixtures/batch-machine";
 import { DEV_MACHINE } from "../../src/fixtures/dev-machine";
 import { EMPTY_GUIDED_MEMORY } from "../../src/guided/memory";
 import { nextAction } from "../../src/guided/next";
@@ -11,6 +12,7 @@ import { ctxFor, NOW } from "../helpers";
 
 const PROFILE: ExplainerProfile = { role: "individual", technical: "low", handlesClientData: false, laptopLeavesHome: true };
 const DEV = evaluate(DEV_MACHINE, MACOS_CATALOG, ctxFor(DEV_MACHINE));
+const BATCH = evaluate(BATCH_MACHINE, MACOS_CATALOG, ctxFor(BATCH_MACHINE));
 const BASE = buildGuidedPlan(DEV, { licensed: false }, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
 
 function plan(overrides: Partial<GuidedPlan>): GuidedPlan {
@@ -50,11 +52,12 @@ describe("nextAction", () => {
   });
 
   it("cuts a single fix from a batch and builds a fresh step for a rule that never had one", () => {
-    const batched = plan({ later: ["TL-MAC-002"], locked: [], steps: [{ id: "batch", kind: "batch", ruleIds: ["TL-MAC-002", "TL-MAC-003"] }] });
-    expect(nextAction(batched, DEV)?.step).toEqual({ id: "fix:TL-MAC-002", kind: "fix", ruleId: "TL-MAC-002", choice: { kind: "none" }, passphrase: false });
-    const fresh = nextAction(plan({ later: ["TL-MAC-002"], locked: [], steps: [] }), DEV);
+    // The batch machine fails 013 and 032, the two rules of its batch.
+    const batched = plan({ later: ["TL-MAC-032"], locked: [], steps: [{ id: "batch", kind: "batch", ruleIds: ["TL-MAC-013", "TL-MAC-032"] }] });
+    expect(nextAction(batched, BATCH)?.step).toEqual({ id: "fix:TL-MAC-032", kind: "fix", ruleId: "TL-MAC-032", choice: { kind: "none" }, passphrase: false });
+    const fresh = nextAction(plan({ later: ["TL-MAC-013"], locked: [], steps: [] }), BATCH);
     expect(fresh?.kind).toBe("fix");
-    expect(fresh?.step?.id).toBe("fix:TL-MAC-002");
+    expect(fresh?.step?.id).toBe("fix:TL-MAC-013");
     // 001 is critical, left alone and a deep link: a show step with its pane.
     const alone = nextAction(plan({ later: [], locked: [], leftAlone: ["TL-MAC-001"], steps: [] }), DEV);
     expect(alone?.kind).toBe("show");

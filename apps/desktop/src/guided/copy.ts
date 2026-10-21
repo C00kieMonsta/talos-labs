@@ -43,8 +43,6 @@ export const RESULT = {
   noteShow: "I'll show you where",
   notePassword: "needs a password",
   noteChoice: "needs a choice",
-  /** The one password line, on the result foot and the working band; BATCH.password is this by reference. */
-  password: "macOS asks for your password once. I never see it.",
   unlock: "Unlock",
   /** A row fixed by hand, and a set-aside row with no pane: the link to the finding's steps (DESIGN-TIERS 1.1). */
   showHow: "Show me how",
@@ -85,7 +83,6 @@ export const RESULT = {
 } as const;
 
 export const BATCH = {
-  password: RESULT.password,
   button: "Fix these for me",
   later: "Do these later",
   carryOn: "Carry on",
@@ -611,18 +608,13 @@ export const ACTIVITY = {
   },
   /** The participle of every catalogue guided.verb, pinned by a test. */
   verbs: {
-    "Turn it on": "Turning it on",
     "Turn it off": "Turning it off",
-    "Make it quiet": "Making it quiet",
     "Lock it sooner": "Locking it sooner",
-    "Ask for a password": "Asking for a password",
     "Add a password": "Adding a password",
     "Make it private": "Making it private",
     "Show me where": "Showing you where",
     Details: "Showing the details",
-    "Move it aside": "Moving it aside",
     "Remove it": "Removing it",
-    "Set it to 15": "Setting it to 15",
   },
   /** The state words on a row, always lower-case. */
   words: {
@@ -651,7 +643,7 @@ export const ACTIVITY = {
     act: "This needs doing now.",
   },
   plan: {
-    lead: "I'll go one at a time. macOS asks for your password when it needs it.",
+    lead: "I'll go one at a time.",
     progress: "{done} of {of} done",
   },
   closer: {

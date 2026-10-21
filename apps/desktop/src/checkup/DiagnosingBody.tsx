@@ -67,7 +67,6 @@ export function diagnosingBand(pacer: PacerView): PanelBandView {
     lead: prompting ? CHAT.progressPrompting : CHECKUP.progressAreas.replace("{m}", String(m)).replace("{n}", String(pacer.revealed)).replace("{m}", String(m)),
     aside: null,
     urgent: null,
-    password: false,
     right: { kind: "count", value: pacer.found.attention, of: null, word: CHECKUP.foundSoFar, critical: true },
     bar: { fraction: pacer.progress, shimmer: true },
   };

@@ -113,7 +113,7 @@ describe("chipsFor: the rows that follow a log card", () => {
   it("while a turn streams there are no chips; with the composer under a limit Why? goes", () => {
     const streaming = reduce(opened, { type: "person_sent", at: AT, text: "why", turnId: "t1" });
     expect(labels(streaming)).toEqual([]);
-    const ready = reduce(streaming, { type: "model_ready", at: AT, turnId: "t1", result: REPLY, cards: [seedForStep(stepById(PLAN, "batch"))], related: [], lockedMeta: null });
+    const ready = reduce(streaming, { type: "model_ready", at: AT, turnId: "t1", result: REPLY, cards: [seedForStep(stepById(PLAN, "fix:TL-MAC-032"))], related: [], lockedMeta: null });
     expect(labels(ready)[0]).toBe(CHAT.chips.why);
     const limited = reduce(ready, { type: "availability_changed", state: "limit_reached", until: null });
     expect(labels(limited)).toEqual([CHAT.chips.whatsNext, ACTIVITY.chips.whatIf]);

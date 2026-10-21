@@ -11,7 +11,7 @@ import type { PermissionCardState } from "../scan/useCapabilityPoll";
 import { DEV_BUILD_FDA_COPY } from "../screens/Settings";
 import type { AsideRow } from "./aside";
 import { asideHiddenCount } from "./aside";
-import { asideOf, asideUrgentOf, closingTitle, countOf, criticalAside, drawnCount, hiddenLineOf, needsPassword, orderRows, primaryLabel, resultRows, stillOpen, unreadableLineOf, urgentOf, withAddedRows } from "./rows";
+import { asideOf, asideUrgentOf, closingTitle, countOf, criticalAside, drawnCount, hiddenLineOf, orderRows, primaryLabel, resultRows, stillOpen, unreadableLineOf, urgentOf, withAddedRows } from "./rows";
 import type { ResultRow, RowNote } from "./rows";
 
 /** The check-up panel's view (DESIGN-HOME-V2 section 2), derived from the phase, the chat state and the scan machine. Pure; the components only draw it. */
@@ -38,8 +38,6 @@ export interface PanelBandView {
   /** The set-aside line under the title on the result and closing bands, a link to the Full check-up; null with nothing set aside. */
   readonly aside: string | null;
   readonly urgent: string | null;
-  /** The password line as the band's lead (the working band). */
-  readonly password: boolean;
   readonly right: BandRight | null;
   readonly bar: { readonly fraction: number; readonly shimmer: boolean } | null;
 }
@@ -72,7 +70,6 @@ export type PanelView =
       /** BATCH.button, SHOW.button, the failure's Try again, or null with nothing ticked. */
       readonly primary: string | null;
       readonly quiet: boolean;
-      readonly password: boolean;
       /** The free version's to-fix items drawn only as a count line (DESIGN-TIERS 2.6); 0 when licensed. */
       readonly lockedCount: number;
       /** The free version's set-aside items drawn only as a count line under the set-aside rows; 0 when licensed. */
@@ -211,7 +208,7 @@ function eyebrowOf(chat: ChatState, urgent: boolean, notCalm = false): BandEyebr
 const PLAIN_EYEBROW: BandEyebrow = { since: null, reading: null, dropWord: false, dropIcon: false };
 
 function band(partial: Partial<PanelBandView> & { readonly title: string }): PanelBandView {
-  return { eyebrow: PLAIN_EYEBROW, lead: null, aside: null, urgent: null, password: false, right: null, bar: null, ...partial };
+  return { eyebrow: PLAIN_EYEBROW, lead: null, aside: null, urgent: null, right: null, bar: null, ...partial };
 }
 
 export function resultCardOf(chat: ChatState): Card | null {
@@ -235,30 +232,23 @@ export function recordRow(ruleId: RuleId, word: RowWord, note: RowNote = null): 
   return { ruleId, text: guidedFor(ruleId).headline, severity: severityFor(ruleId), word, note };
 }
 
-const isAdmin = (item: BatchFixing["plan"]["items"][number]): boolean => item.lines.some((line) => line.privilege === "admin");
-
-/** One batch row's word from the scan machine: the outcome once reported, else the running position; the admin block runs first behind the one dialog. */
+/** One batch row's word from the scan machine: the outcome once reported, else the running position. Every V1 item runs as the person, one after another (docs/DESIGN-V1-NO-ADMIN.md). */
 function batchWord(ruleId: RuleId, f: BatchFixing): RowWord {
   const verdict = f.byRule[ruleId];
   if (verdict === "still_failing" || verdict === "unreadable") return "did_not_change";
   const outcome = f.outcome?.items.find((o) => o.ruleId === ruleId) ?? null;
   if (outcome !== null) return outcome.status === "done" ? "done" : outcome.status === "failed" ? "did_not_change" : "pending";
   const index = f.plan.items.findIndex((item) => item.ruleId === ruleId);
-  const item = f.plan.items[index];
-  if (item === undefined) return "pending";
-  const admin = isAdmin(item);
+  if (index === -1) return "pending";
   switch (f.phase) {
     case "confirm":
     case "failed":
-      return "pending";
+    // No V1 plan asks for the password; the phase leaves the types in lane A's step 3.
     case "waiting_for_password":
-      return admin ? "working" : "pending";
-    case "running": {
-      const current = f.item === null ? undefined : f.plan.items[f.item];
-      if (f.item === null || current === undefined || isAdmin(current)) return admin ? "working" : "pending";
-      if (admin) return "done";
+      return "pending";
+    case "running":
+      if (f.item === null) return "pending";
       return index === f.item ? "working" : index < f.item ? "done" : "pending";
-    }
     case "rechecking":
     case "done":
       return "done";
@@ -397,7 +387,6 @@ export function panelViewOf(phase: GuidedPhase, chat: ChatState, scan: ScanState
       primary,
       quiet,
       // Every ticked row that runs something asks: the batch rows, a plain fix, a choice, a passphrase; a pane row never does.
-      password: needsPassword(report, rows.filter((r) => r.ticked && r.note !== "show" && r.note !== "steps").map((r) => r.ruleId)),
       lockedCount,
       asideLockedCount: tally === null || count > 0 ? 0 : asideHiddenCount(tally),
       unlockOpen: chat.unlockOpen,
@@ -421,7 +410,7 @@ export function panelViewOf(phase: GuidedPhase, chat: ChatState, scan: ScanState
     const of = batch.length;
     return {
       kind: "working",
-      band: band({ title: of === 1 ? BATCH.titleOne : BATCH.title.replace("{n}", String(of)), password: needsPassword(report, ticked), right: { kind: "count", value: done, of, word: CHECKUP.doneWord, critical: false }, bar: { fraction: of === 0 ? 0 : done / of, shimmer: true } }),
+      band: band({ title: of === 1 ? BATCH.titleOne : BATCH.title.replace("{n}", String(of)), right: { kind: "count", value: done, of, word: CHECKUP.doneWord, critical: false }, bar: { fraction: of === 0 ? 0 : done / of, shimmer: true } }),
       cardId: card.id,
       rows: batch,
       noted: notedRows(rows, recipe, extra.order ?? []),

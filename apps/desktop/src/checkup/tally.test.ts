@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GuidedMemory, GuidedPlan, RuleId, ScanReport, SystemState } from "@talos/core";
-import { ALL_UNAVAILABLE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, FRESH_INSTALL, HARDENED, MACOS_CATALOG, buildAllowed, buildGuidedPlan, drawnIds, evaluate, hiddenCount, setAsideCount, tallyOf } from "@talos/core";
+import { ALL_UNAVAILABLE, BATCH_MACHINE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, FRESH_INSTALL, HARDENED, MACOS_CATALOG, buildAllowed, buildGuidedPlan, drawnIds, evaluate, hiddenCount, setAsideCount, tallyOf } from "@talos/core";
 import { reduce } from "../chat/reduce";
 import { NOW, PROFILE, fakeBridge, openedAction, run } from "../chat/testing";
 import { CHAT, END, RESULT } from "../guided/copy";
@@ -142,12 +142,12 @@ describe("closingTitle and stillOpen", () => {
     expect(closingTitle({ fixed: 0, open: 3, later: 0, aside: 5 })).toBe("Nothing fixed, 3 still open.");
   });
 
-  it("a batch of four left undone reads four, not one; the permission step never counts", () => {
-    const report = reportOf(DEV_MACHINE);
+  it("a batch of two left undone reads two, not one; the permission step never counts", () => {
+    const report = reportOf(BATCH_MACHINE);
     const { plan, seed } = landing(report, true);
     const batch = plan.steps.find((s) => s.kind === "batch");
     if (batch?.kind !== "batch") throw new Error("no batch");
-    expect(batch.ruleIds).toHaveLength(4);
+    expect(batch.ruleIds).toEqual(["TL-MAC-013", "TL-MAC-032"]);
     // Every step settled but the batch and the permission step; the later rows were put off.
     const memory = { ...EMPTY_GUIDED_MEMORY, snoozed: Object.fromEntries(seed.card.ruleIds.filter((id) => !batch.ruleIds.includes(id)).map((id) => [id, LATER])) as GuidedMemory["snoozed"] };
     const { bridge, control } = fakeBridge(plan, { memory: () => memory });
@@ -157,8 +157,8 @@ describe("closingTitle and stillOpen", () => {
     const tally = chatTally(bridge, report, true, PROFILE, state, NOW);
     if (tally === null) throw new Error("no tally");
     const open = stillOpen(tally, settledOf(bridge));
-    expect(open).toHaveLength(4);
-    expect(closingTitle({ fixed: 0, open: open.length, later: tally.setAside.later.length })).toBe("Nothing fixed, 4 still open.");
+    expect(open).toHaveLength(2);
+    expect(closingTitle({ fixed: 0, open: open.length, later: tally.setAside.later.length })).toBe("Nothing fixed, 2 still open.");
   });
 });
 

@@ -635,3 +635,11 @@ export function reduce(state: ScanState, action: ScanAction): ScanState {
   if (state.kind !== "ready") return state;
   return reduceExplain(state, action) ?? reduceFix(state, action) ?? reduceBrief(state, action) ?? state;
 }
+
+/** A fix, a batch, a recheck or a watcher is in flight: the launch scan must not interrupt it (DESIGN-V03 section 4). */
+export function fixInFlight(state: ScanState): boolean {
+  if (state.kind === "rechecking") return true;
+  if (state.kind !== "ready") return false;
+  if (state.watching !== null && state.watching.passedAt === null) return true;
+  return state.fixing !== null && state.fixing.phase !== "done" && state.fixing.phase !== "failed";
+}

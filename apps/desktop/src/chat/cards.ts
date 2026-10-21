@@ -150,8 +150,6 @@ export function lowerFirst(text: string): string {
 }
 
 export interface CardFacts {
-  /** The fix step's finding says whether macOS will ask for the password. */
-  readonly needsPassword: boolean;
   /** Pre-formatted time for the watch card, or null. */
   readonly noticedTime: string | null;
   /** A details card whose rule passes now: the why gives way to the done line. */
@@ -209,7 +207,6 @@ export function cardContent(seed: CardSeed, facts: CardFacts): CardContent {
         ...EMPTY,
         headline,
         body: `${why ?? ""} ${FIX.canFix}`.trim(),
-        meta: facts.needsPassword ? FIX.password : FIX.noPassword,
         primary: fix?.passphrase === true ? null : verb,
         link: FIX.later,
         explainRuleId: card.ruleId,
@@ -219,16 +216,14 @@ export function cardContent(seed: CardSeed, facts: CardFacts): CardContent {
       };
     }
     case "batch": {
-      // Contract 5: the password line follows fix-catalog.json needsPassword over the ids that will run; the recipe draws it under its rows.
-      const password = facts.needsPassword ? BATCH.password : null;
+      // No fix in V1 asks for the password (docs/DESIGN-V1-NO-ADMIN.md), so the batch card draws no password line.
       const base = { ...EMPTY, headline, primary: BATCH.button, link: BATCH.later, explainRuleId: card.ruleIds[0] ?? null };
-      if (seed.recipe === undefined) return { ...base, body: password, list: card.ruleIds.map((id) => guidedFor(id).headline) };
+      if (seed.recipe === undefined) return { ...base, list: card.ruleIds.map((id) => guidedFor(id).headline) };
       const { document, ticked } = seed.recipe;
       // The disclosure explains the first ticked row, so an unticked first row is never the one it speaks for.
       return {
         ...base,
         explainRuleId: ticked[0] ?? base.explainRuleId,
-        meta: password,
         checklist: card.ruleIds.map((id) => ({ ruleId: id, text: guidedFor(id).headline, ticked: ticked.includes(id) })),
         later: recipeLater(document),
         foot: document.later.length === 0 ? null : ACTIVITY.recipe.rest,

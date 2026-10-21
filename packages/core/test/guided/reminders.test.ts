@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { evaluate } from "../../src/engine/evaluate";
+import { BATCH_MACHINE } from "../../src/fixtures/batch-machine";
 import { DEV_MACHINE } from "../../src/fixtures/dev-machine";
 import { EMPTY_GUIDED_MEMORY, type GuidedMemory } from "../../src/guided/memory";
 import { buildGuidedPlan, type GuidedStep } from "../../src/guided/plan";
@@ -11,6 +12,8 @@ import { ctxFor, NOW } from "../helpers";
 const DEV = evaluate(DEV_MACHINE, MACOS_CATALOG, ctxFor(DEV_MACHINE));
 const PROFILE: ExplainerProfile = { role: "individual", technical: "low", handlesClientData: false, laptopLeavesHome: true };
 const PLAN = buildGuidedPlan(DEV, { licensed: true }, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+const BATCH = evaluate(BATCH_MACHINE, MACOS_CATALOG, ctxFor(BATCH_MACHINE));
+const BATCH_PLAN = buildGuidedPlan(BATCH, { licensed: true }, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
 
 /** Local noon on the given calendar day, so the day arithmetic is the local one. */
 function localNoon(year: number, monthIndex: number, day: number): string {
@@ -109,10 +112,12 @@ describe("dueFirst", () => {
     const out = dueFirst(steps, [lastRule]);
     expect(out[0]?.id).toBe(steps.find((step) => (step.kind === "fix" || step.kind === "show") && step.ruleId === lastRule)?.id);
     expect(ids(out).slice(1)).toEqual(ids(steps).filter((id) => id !== out[0]?.id));
-    // A batch step moves when any of its rules is due.
-    const batched = dueFirst(steps, ["TL-MAC-011"]);
+    // A batch step moves when any of its rules is due; reversed, so the batch starts last.
+    const reversed = [...BATCH_PLAN.steps].reverse();
+    expect(reversed[0]?.kind).not.toBe("batch");
+    const batched = dueFirst(reversed, ["TL-MAC-032"]);
     expect(batched[0]?.kind).toBe("batch");
-    expect(ids(batched).length).toBe(ids(steps).length);
+    expect(ids(batched).length).toBe(ids(reversed).length);
   });
 
   it("is the same array when nothing is due or no step names a due id", () => {

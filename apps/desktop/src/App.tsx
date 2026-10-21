@@ -5,6 +5,7 @@ import { EMPTY_GUIDED_MEMORY, acceptRules, nextAction, unacceptRule } from "@tal
 import { AppContext, useApp } from "./app/context";
 import type { AppContextValue } from "./app/context";
 import { adapters, buildContext, catalog, loadSettings, runEngine, saveSettings } from "./app/container";
+import type { LaunchLicence } from "./app/launch-licence";
 import { buildGate } from "./app/gate";
 import { ICONS } from "./app/icons";
 import { parseWatchDemoQuery } from "./app/demo-boot";
@@ -20,8 +21,7 @@ import { ChatDraftContext, bumpWatchCard } from "./chat/draft";
 import type { ChatDraft, ChatDraftSlot } from "./chat/draft";
 import { chatProcessOff } from "./chat/useChat";
 import { ChatLiveProvider } from "./chat/ChatLive";
-import { AiConnectContext, CONNECT_POLL_MS, useConnect } from "./scan/ai-connect";
-import type { AiConnectController } from "./scan/ai-connect";
+import { AiConnectContext, CONNECT_POLL_MS, canChangeAi, useConnect } from "./scan/ai-connect";
 import { useAiConnect } from "./scan/useAiConnect";
 import type { PermissionKind } from "./scan/useCapabilityPoll";
 import { readContinue } from "./guided/continue";
@@ -43,8 +43,7 @@ import { useFishy } from "./guided/fishy/useFishy";
 import { loadWatchMemory, saveWatchMemory } from "./watch/memory";
 import { useWatch } from "./watch/useWatch";
 import { WatchControllerContext } from "./watch/watch-controller";
-import { lastReport } from "./scan/machine";
-import type { ScanState } from "./scan/machine";
+import { fixInFlight, lastReport } from "./scan/machine";
 import { aiUsable as computeAiUsable, effectiveExplainer } from "./settings";
 import type { AppSettings, ExplainerSettings, WatchSettings } from "./settings";
 import { Brand } from "./components/Brand";
@@ -62,14 +61,6 @@ import type { ProviderInfo } from "./screens/Settings";
 /** True inside the Tauri webview; the browser demo and jsdom have no window API. */
 function inTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-}
-
-/** A fix, a batch, a recheck or a watcher is in flight: the launch scan must not interrupt it (DESIGN-V03 section 4). */
-export function fixInFlight(state: ScanState): boolean {
-  if (state.kind === "rechecking") return true;
-  if (state.kind !== "ready") return false;
-  if (state.watching !== null && state.watching.passedAt === null) return true;
-  return state.fixing !== null && state.fixing.phase !== "done" && state.fixing.phase !== "failed";
 }
 
 /** The demo's ?ransomNote=1 ticks the fishy flow's checkbox; a build-time choice, never read in the real app. */
@@ -168,33 +159,6 @@ function useProviderInfo(enabled: boolean): ProviderInfo {
 
 /** The continue note is read once per launch, before the first render; readContinue() clears it, so the kind is only read here. */
 let continueNote: ContinuePayload | null | undefined;
-
-/** The licence read before the first render (DESIGN-TIERS 2.7); read is false when the read failed or ran past its limit. */
-export interface LaunchLicence {
-  readonly state: LicenseState;
-  readonly read: boolean;
-}
-
-/** How long main.tsx waits for the licence before it mounts App anyway. */
-export const LAUNCH_LICENCE_MS = 3000;
-
-/** Reads the licence before App mounts, so the first render already uses the explainer the licence allows. */
-export function readLaunchLicence(limitMs: number = LAUNCH_LICENCE_MS): Promise<LaunchLicence> {
-  const none: LaunchLicence = { state: { status: "none" }, read: false };
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(none), limitMs);
-    adapters.license.current().then(
-      (state) => {
-        clearTimeout(timer);
-        resolve({ state, read: true });
-      },
-      () => {
-        clearTimeout(timer);
-        resolve(none);
-      },
-    );
-  });
-}
 
 export interface AppProps {
   /** main.tsx's read before the first render; absent, App reads the licence after it mounts. */
@@ -719,12 +683,6 @@ function Screen({ launchKey, guided, onResetMemory }: { launchKey: { current: st
       {screenFor(route, guided, onResetMemory)}
     </main>
   );
-}
-
-/** True when the Connect screen has a row to show: anything offered to pick, On this Mac, or, unlicensed, the locked rows with Unlock. */
-export function canChangeAi(connect: Pick<AiConnectController, "offered" | "connectable" | "locked">): boolean {
-  const { offered } = connect;
-  return offered === null || connect.connectable || offered.apple || (connect.locked && (offered.chatgpt || offered.claude_plan));
 }
 
 /** Settings with the live AI and permission state. */

@@ -108,10 +108,6 @@
   color: var(--sev-critical-fg);
 }
 
-.panel-head .password {
-  margin-top: 8px;
-}
-
 /* The body scrolls alone at 1100 and wider; once scrolled, the rows fade under the band as the chat log's turns fade under its head. */
 .panel-body {
   flex: 1 1 auto;
@@ -157,7 +153,7 @@
   margin-left: 6px;
 }
 
-/* The foot: a hairline, the password line on its own row at 1100 to 1399, the primary, Details at the right edge. */
+/* The foot: a hairline, the primary, Details at the right edge. */
 .panel-foot {
   flex: 0 0 auto;
   display: flex;
@@ -169,20 +165,8 @@
   background: var(--bg-elevated);
 }
 
-.panel-foot .password {
-  flex: 1 0 100%;
-  margin: 0;
-}
-
 .panel-foot .guided-link {
   margin-left: auto;
-}
-
-/* One row (the mock at 900 and 1512): the password line at the left, then the primary, then Details. */
-@media (max-width: 1099px), (min-width: 1400px) {
-  .panel-foot .password {
-    flex: 1 1 auto;
-  }
 }
 
 /* The ready foot and the Details-only foot: no hairline, the link at the left. */
@@ -227,8 +211,7 @@
   color: var(--fg-secondary);
 }
 
-.panel .meta-line,
-.panel .password {
+.panel .meta-line {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -237,7 +220,6 @@
   color: var(--fg-secondary);
 }
 
-.panel .password svg,
 .panel .meta-line svg {
   color: var(--fg-tertiary);
   flex: 0 0 auto;

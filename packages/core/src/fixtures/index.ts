@@ -1,5 +1,6 @@
 import type { SystemState } from "../domain/system-state";
 import { ALL_UNAVAILABLE } from "./all-unavailable";
+import { BATCH_MACHINE } from "./batch-machine";
 import { DEV_MACHINE } from "./dev-machine";
 import { FILEVAULT_ON } from "./filevault-on";
 import { FRESH_INSTALL } from "./fresh-install";
@@ -18,4 +19,4 @@ export const FIXTURES: Readonly<Record<string, SystemState>> = {
   "filevault-on": FILEVAULT_ON,
 };
 
-export { ALL_UNAVAILABLE, DEV_MACHINE, FILEVAULT_ON, FRESH_INSTALL, HARDENED, UNSIGNED_BUILD, WINDOWS_MINIMAL };
+export { ALL_UNAVAILABLE, BATCH_MACHINE, DEV_MACHINE, FILEVAULT_ON, FRESH_INSTALL, HARDENED, UNSIGNED_BUILD, WINDOWS_MINIMAL };

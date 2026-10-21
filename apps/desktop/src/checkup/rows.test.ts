@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { REPORT, allowedFor, planFor } from "../chat/testing";
+import { BATCH_MACHINE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, buildAllowed, buildGuidedPlan, evaluate } from "@talos/core";
+import { NOW, PROFILE, REPORT, allowedFor, planFor } from "../chat/testing";
 import { BATCH, CHAT, RESULT, SHOW } from "../guided/copy";
 import type { Tally } from "@talos/core";
-import { asideLockedLineOf, asideUrgentOf, criticalAside, drawnCount, hiddenLineOf, laterRowIds, lockedLineOf, needsPassword, primaryLabel, resultRows, resultSeed, unreadableLineOf, urgentOf } from "./rows";
+import { asideLockedLineOf, asideUrgentOf, criticalAside, drawnCount, hiddenLineOf, laterRowIds, lockedLineOf, primaryLabel, resultRows, resultSeed, unreadableLineOf, urgentOf } from "./rows";
 
 /* DESIGN-SIMPLE section 3, re-targeted on the panel: the result card's rows on the dev-machine fixture, licensed and free. */
 
@@ -15,22 +16,34 @@ function seedFor(licensed: boolean) {
 }
 
 describe("resultSeed and resultRows", () => {
-  it("licensed: eight rows in severity then catalogue order, the notes on 001, 010, 026 and 022, every row ticked, the batch step narrowed to the run", () => {
+  it("licensed: eight rows in severity then catalogue order; the panes note where, 032 a plain fix, 011 by hand with no tick; no batch on the dev machine", () => {
     const { seed, recipe, rows } = seedFor(true);
     expect(seed.card.kind).toBe("result");
     expect(seed.slot).toBe("panel");
     expect(rows.map((r) => r.ruleId)).toEqual(["TL-MAC-001", "TL-MAC-002", "TL-MAC-010", "TL-MAC-022", "TL-MAC-026", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"]);
-    expect(rows.map((r) => r.note)).toEqual(["show", null, "show", "choice", "show", null, null, null]);
-    expect(rows.every((r) => r.ticked)).toBe(true);
+    // No V1 fix needs the password: the former admin fixes are panes (docs/DESIGN-V1-NO-ADMIN.md).
+    expect(rows.map((r) => r.note)).toEqual(["show", "show", "show", "show", "show", null, "show", "steps"]);
+    expect(rows.map((r) => r.ticked)).toEqual([true, true, true, true, true, true, true, false]);
     expect(rows[0]?.severity).toBe("critical");
-    expect(recipe.document.run).toEqual(["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"]);
-    expect(recipe.ticked).toEqual(recipe.document.run);
-    expect(recipe.tickedLater).toEqual(["TL-MAC-022", "TL-MAC-026", "TL-MAC-001", "TL-MAC-010"]);
+    expect(recipe.document.run).toEqual([]);
+    expect(recipe.tickedLater).toEqual(["TL-MAC-002", "TL-MAC-022", "TL-MAC-026", "TL-MAC-003", "TL-MAC-001", "TL-MAC-010", "TL-MAC-032"]);
     // The permission step's ids are never a row.
     expect(laterRowIds(recipe.document)).not.toContain("TL-MAC-028");
-    expect(seed.step).toMatchObject({ kind: "batch", ruleIds: recipe.document.run });
+    expect(seed.step).toBeNull();
     expect(drawnCount(seed.card.ruleIds, recipe)).toBe(8);
     expect(urgentOf(rows)).toBe(RESULT.urgent);
+  });
+
+  it("the batch machine: the screen lock and AirDrop run as one batch, the step narrowed to the run", () => {
+    const report = evaluate(BATCH_MACHINE, MACOS_CATALOG, { now: NOW, os: "macos" });
+    const plan = buildGuidedPlan(report, { licensed: true }, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    const allowed = buildAllowed({ plan, report, gate: { licensed: true }, scanReady: true, watchEnabled: true, memory: EMPTY_GUIDED_MEMORY, doneStepIds: [] });
+    const seed = resultSeed(plan, allowed, report, true);
+    const recipe = seed.recipe!;
+    expect(recipe.document.run).toEqual(["TL-MAC-013", "TL-MAC-032"]);
+    expect(recipe.ticked).toEqual(recipe.document.run);
+    expect(seed.step).toMatchObject({ kind: "batch", ruleIds: ["TL-MAC-013", "TL-MAC-032"] });
+    expect(drawnCount(seed.card.ruleIds, recipe)).toBe(9);
   });
 
   it("free: the disk's row alone, ticked, with its pane note; the seven others are the document's locked ids, the count still eight", () => {
@@ -71,18 +84,12 @@ describe("resultSeed and resultRows", () => {
     const panesOnly = rows.map((r) => ({ ...r, ticked: r.note === "show" }));
     expect(primaryLabel(panesOnly)).toBe(SHOW.button);
     expect(primaryLabel(rows.map((r) => ({ ...r, ticked: false })))).toBeNull();
-    // A ticked choice row alone is a Mac-changing step, so it reads the batch button.
-    expect(primaryLabel(rows.map((r) => ({ ...r, ticked: r.note === "choice" })))).toBe(BATCH.button);
+    // The plain AirDrop fix alone changes the Mac, so it reads the batch button.
+    expect(primaryLabel(rows.map((r) => ({ ...r, ticked: r.ruleId === "TL-MAC-032" })))).toBe(BATCH.button);
     expect(urgentOf(rows.filter((r) => r.severity !== "critical"))).toBeNull();
     expect(urgentOf(rows.slice(0, 1))).toBe(RESULT.urgentOne);
   });
 
-  it("needsPassword follows the catalogue over the ticked rows and never asks with nothing ticked", () => {
-    const { recipe } = seedFor(true);
-    expect(needsPassword(REPORT, recipe.ticked)).toBe(true);
-    expect(needsPassword(REPORT, [])).toBe(false);
-    expect(needsPassword(null, ["TL-MAC-002"])).toBe(true);
-  });
 });
 
 /* The home tells the truth (the owner's report of 2026-10-20): the set-aside helpers. */

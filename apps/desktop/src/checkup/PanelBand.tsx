@@ -1,9 +1,9 @@
 import type { ReactNode, RefObject } from "react";
-import { ICONS, SEVERITY_ICONS } from "../app/icons";
+import { SEVERITY_ICONS } from "../app/icons";
 import { Hero } from "../components/Hero";
 import { Icon } from "../components/Icon";
 import { dailyIcon, drawsDailyLine } from "../daily/DailyCard";
-import { CHECKUP, DAILY, RESULT } from "../guided/copy";
+import { CHECKUP, DAILY } from "../guided/copy";
 import type { PanelBandView } from "./derive";
 import { GradeRing } from "./GradeRing";
 import { PanelBar, PanelCount } from "./PanelCount";
@@ -19,16 +19,6 @@ function Eyebrow({ eyebrow }: { eyebrow: PanelBandView["eyebrow"] }) {
       {!dropIcon && <Icon icon={dailyIcon(reading.kind)} size={16} className="daily-word-icon" />}
       {!dropWord && <span className="daily-word">{reading.word}</span>}
       <span className="daily-clause">{reading.clause}</span>
-    </p>
-  );
-}
-
-/** The password line, on the result foot and as the working band's lead. */
-export function PasswordLine() {
-  return (
-    <p className="password">
-      <Icon icon={ICONS.password} size={16} />
-      {RESULT.password}
     </p>
   );
 }
@@ -70,7 +60,6 @@ export function PanelBand({ band, busy, children, bandRef, titleRef, onAside }: 
               {band.urgent}
             </p>
           )}
-          {band.password && <PasswordLine />}
           {children}
         </div>
         {right !== null && right.kind === "ring" && <GradeRing value={right.value} grade={right.grade} />}

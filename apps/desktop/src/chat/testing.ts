@@ -1,5 +1,5 @@
 import type { Allowed, ChatCall, ChatResult, DailyReading, ExplainOptions, ExplainerFailure, ExplainerPort, ExplainerProfile, ExplainerResult, GuidedMemory, GuidedPlan, GuidedStep, RuleId, ScanReport, SignalId, WatchItem } from "@talos/core";
-import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, buildAllowed, buildGuidedPlan, evaluate } from "@talos/core";
+import { BATCH_MACHINE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, buildAllowed, buildGuidedPlan, evaluate } from "@talos/core";
 import { createElement } from "react";
 import type { ReactElement } from "react";
 import { vi } from "vitest";
@@ -25,6 +25,18 @@ export function planFor(licensed: boolean, memory: GuidedMemory = EMPTY_GUIDED_M
 
 export function allowedFor(plan: GuidedPlan, licensed: boolean, done: readonly string[] = [], watchItems: readonly SignalId[] = []): Allowed {
   return buildAllowed({ plan, report: REPORT, gate: { licensed }, scanReady: true, watchEnabled: true, memory: EMPTY_GUIDED_MEMORY, doneStepIds: done, watchItems });
+}
+
+/** The dev machine with the screen saver at an hour and .ssh open to others: the one fixture whose plan has a batch. */
+export const BATCH_REPORT: ScanReport = evaluate(BATCH_MACHINE, MACOS_CATALOG, { now: NOW, os: "macos" });
+
+/** Licensed with the low profile, the plan starts with batch [TL-MAC-013, TL-MAC-032] and then the dev machine's show steps. */
+export function planForBatch(licensed: boolean, memory: GuidedMemory = EMPTY_GUIDED_MEMORY, profile: ExplainerProfile = PROFILE): GuidedPlan {
+  return buildGuidedPlan(BATCH_REPORT, { licensed }, profile, memory, NOW);
+}
+
+export function allowedForBatch(plan: GuidedPlan, licensed: boolean, done: readonly string[] = [], watchItems: readonly SignalId[] = []): Allowed {
+  return buildAllowed({ plan, report: BATCH_REPORT, gate: { licensed }, scanReady: true, watchEnabled: true, memory: EMPTY_GUIDED_MEMORY, doneStepIds: done, watchItems });
 }
 
 /** The steps a card can be drawn from: batch, fix, show and permission; the paywall is drawn as the result card's lock rows. */

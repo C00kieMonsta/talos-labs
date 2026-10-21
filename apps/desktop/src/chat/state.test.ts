@@ -9,10 +9,12 @@ import { reduce } from "./reduce";
 import type { ChatAction, ChatMessage, ChatState } from "./state";
 import { initialChatState } from "./state";
 import { resultSeed } from "../checkup/rows";
-import { ACT_ITEM, AT, READING, REPLY, REPORT, allowedFor, openedAction, planFor, run, stepById, undoneOf } from "./testing";
+import { ACT_ITEM, AT, BATCH_REPORT, READING, REPLY, REPORT, allowedFor, allowedForBatch, openedAction, planFor, planForBatch, run, stepById, undoneOf } from "./testing";
 
 const PLAN_L = planFor(true);
 const PLAN_F = planFor(false);
+/** The dev machine has no batch since V1 runs no admin command; the batch cases read the batch machine. */
+const PLAN_B = planForBatch(true);
 
 const FAILURES: readonly ExplainerFailure[] = ["not_configured", "no_api_key", "network", "auth", "timeout", "rejected_output", "refused", "unknown", "unavailable", "too_long", "cancelled", "busy", "needs_sign_in", "limit_reached", "provider_unavailable"];
 
@@ -73,13 +75,17 @@ describe("reduce: the opening", () => {
     const live = cards(state).find((c) => c.live);
     expect(live?.card.ruleId).toBe("TL-MAC-001");
     expect(live?.slot).toBe("log");
-    const noCritical = undoneOf(PLAN_L).filter((s) => !(s.kind === "show" && s.ruleId === "TL-MAC-001"));
-    const batch = run([openedAction(PLAN_L, { undone: noCritical })]);
+    // The batch machine's plan has the batch, so with the disk gone it leads.
+    const noCritical = undoneOf(PLAN_B).filter((s) => !(s.kind === "show" && s.ruleId === "TL-MAC-001"));
+    const batch = run([openedAction(PLAN_B, { undone: noCritical })]);
     expect(cards(batch).find((c) => c.live)?.card.kind).toBe("batch");
     expect((batch.messages[0] as Extract<ChatMessage, { kind: "app" }>).body?.split("\n")[0]).toBe(CHAT.lines.resultCalm.replace("{n}", String(noCritical.flatMap((s) => (s.kind === "batch" ? s.ruleIds : s.kind === "fix" || s.kind === "show" ? [s.ruleId] : [])).length)));
     const noBatch = noCritical.filter((s) => s.kind !== "batch");
-    const first = run([openedAction(PLAN_L, { undone: noBatch })]);
+    const first = run([openedAction(PLAN_B, { undone: noBatch })]);
     expect(cards(first).find((c) => c.live)?.step?.id).toBe(noBatch[0]?.id);
+    // The dev machine has no batch: with the disk gone its first step, the AirDrop fix, leads.
+    const devFirst = run([openedAction(PLAN_L, { undone: undoneOf(PLAN_L).filter((s) => !(s.kind === "show" && s.ruleId === "TL-MAC-001")) })]);
+    expect(cards(devFirst).find((c) => c.live)?.step?.id).toBe("fix:TL-MAC-032");
   });
 
   it("with nothing to fix says so in one line and draws no card; the diff and the reading ride on the message, with no rows", () => {
@@ -336,11 +342,11 @@ describe("reduce: model turns", () => {
 describe("reduce: cards, rows, the lock and the watch", () => {
   const opened = run([openedAction(PLAN_L)]);
   const liveId = opened.live as string;
-  const batch = seedForStep(stepById(PLAN_L, "batch"));
-  const share = seedForStep(stepById(PLAN_L, "fix:TL-MAC-022:/Users/alice/Public"));
+  const fix = seedForStep(stepById(PLAN_L, "fix:TL-MAC-032"));
+  const share = seedForStep(stepById(PLAN_L, "show:TL-MAC-022"));
 
   it("app_answered lands the first card live, demotes the old idle card to a row and keeps the rest as rows", () => {
-    const state = reduce(opened, { type: "app_answered", at: AT, answer: { headline: null, body: null, label: "answer", cards: [batch, share] } });
+    const state = reduce(opened, { type: "app_answered", at: AT, answer: { headline: null, body: null, label: "answer", cards: [fix, share] } });
     expect(kinds(state)).toEqual(["app", "row", "app", "card", "row"]);
     expect(cards(state).filter((c) => c.live)).toHaveLength(1);
     expect(state.live).not.toBe(liveId);
@@ -351,25 +357,25 @@ describe("reduce: cards, rows, the lock and the watch", () => {
     const state = reduce(opened, { type: "card_started", cardId: liveId });
     expect(state.working).toBe(liveId);
     expect(state.live).toBeNull();
-    const second = reduce(reduce(state, { type: "card_appended", at: AT, seed: batch }), { type: "card_started", cardId: "m9" });
+    const second = reduce(reduce(state, { type: "card_appended", at: AT, seed: fix }), { type: "card_started", cardId: "m9" });
     expect(second.working).toBe(liveId);
     expect(reduce(state, { type: "card_started", cardId: "nope" })).toBe(state);
   });
 
   it("card_result resolves the working card, announces the line and promotes the next row to live", () => {
-    const listed = reduce(opened, { type: "app_answered", at: AT, answer: { headline: null, body: null, label: "answer", cards: [batch, share] } });
+    const listed = reduce(opened, { type: "app_answered", at: AT, answer: { headline: null, body: null, label: "answer", cards: [fix, share] } });
     const working = reduce(listed, { type: "card_started", cardId: listed.live as string });
-    const done = reduce(working, { type: "card_result", at: AT, cardId: working.working as string, outcome: "fixed", line: "Done. 3 things fixed.", rows: [] });
+    const done = reduce(working, { type: "card_result", at: AT, cardId: working.working as string, outcome: "fixed", line: "Done. 1 thing fixed.", rows: [] });
     expect(done.working).toBeNull();
-    const resolved = cards(done).find((c) => c.result === "Done. 3 things fixed.");
+    const resolved = cards(done).find((c) => c.result === "Done. 1 thing fixed.");
     expect(resolved?.state).toBe("resolved");
     expect(resolved?.live).toBe(false);
-    // The row that came with the batch (022) stepped up as a new live card at the end; the opening's disk row stays a row.
+    // The row that came with the fix (022) stepped up as a new live card at the end; the opening's disk row stays a row.
     expect(done.messages.at(-1)?.kind).toBe("card");
     expect(cards(done).find((c) => c.live)?.card.ruleId).toBe("TL-MAC-022");
     expect(resolved?.outcome).toBe("fixed");
     expect(kinds(done).filter((k) => k === "row")).toHaveLength(1);
-    expect(done.announce.text).toBe("Done. 3 things fixed.");
+    expect(done.announce.text).toBe("Done. 1 thing fixed.");
     // A result for a card that is not working or idle is ignored.
     expect(reduce(done, { type: "card_result", at: AT, cardId: resolved?.id as string, outcome: "fixed", line: "x", rows: [] })).toBe(done);
   });
@@ -382,7 +388,7 @@ describe("reduce: cards, rows, the lock and the watch", () => {
     const paneOpened = reduce(working, { type: "card_result", at: AT, cardId: liveId, outcome: "pane_opened", line: SHOW.opened, rows: [] });
     expect(cards(paneOpened)[0]?.state).toBe("working");
     expect(paneOpened.working).toBe(liveId);
-    const listed = reduce(opened, { type: "app_answered", at: AT, answer: { headline: null, body: null, label: "answer", cards: [batch, share], walking: true } });
+    const listed = reduce(opened, { type: "app_answered", at: AT, answer: { headline: null, body: null, label: "answer", cards: [fix, share], walking: true } });
     expect(listed.walking).toBe(true);
     const walking = reduce(listed, { type: "card_started", cardId: listed.live as string });
     const settled = reduce(walking, { type: "card_result", at: AT, cardId: listed.live as string, outcome: "fixed", line: "Done.", rows: [] });
@@ -448,8 +454,8 @@ describe("reduce: cards, rows, the lock and the watch", () => {
 describe("reduce: promotion after a settled, failed or stale card", () => {
   const opened = run([openedAction(PLAN_L)]);
   const liveId = opened.live as string;
-  const batch = seedForStep(stepById(PLAN_L, "batch"));
-  const share = seedForStep(stepById(PLAN_L, "fix:TL-MAC-022:/Users/alice/Public"));
+  const fix = seedForStep(stepById(PLAN_L, "fix:TL-MAC-032"));
+  const share = seedForStep(stepById(PLAN_L, "show:TL-MAC-022"));
   const failed = reduce(reduce(opened, { type: "card_started", cardId: liveId }), { type: "card_result", at: AT, cardId: liveId, outcome: "did_not_change", line: "That did not work.", rows: [], failure: { error: "command_failed", batch: false } });
 
   it("a failed card takes Do this later or Next as its result and loses its primary", () => {
@@ -468,19 +474,19 @@ describe("reduce: promotion after a settled, failed or stale card", () => {
   });
 
   it("a failed card demotes to a row when a new card lands, so one card holds the primary", () => {
-    const next = reduce(failed, { type: "app_answered", at: AT, answer: { headline: null, body: null, label: "answer", cards: [batch] } });
+    const next = reduce(failed, { type: "app_answered", at: AT, answer: { headline: null, body: null, label: "answer", cards: [fix] } });
     expect(next.messages.filter((m) => m.kind === "card" && m.live)).toHaveLength(1);
     expect(cards(next).filter((c) => c.state === "idle")).toHaveLength(1);
     expect(next.messages[1]?.kind).toBe("row");
   });
 
   it("card_stale promotes the next row and drops rows for the same rule; while walking it leaves live null", () => {
-    const listed = reduce(opened, { type: "app_answered", at: AT, answer: { headline: null, body: null, label: "answer", cards: [batch, share] } });
+    const listed = reduce(opened, { type: "app_answered", at: AT, answer: { headline: null, body: null, label: "answer", cards: [fix, share] } });
     const stale = reduce(listed, { type: "card_stale", at: AT, cardId: listed.live as string, line: CHAT.staleDone });
     expect(stale.live).not.toBeNull();
     expect(cards(stale).find((c) => c.live)?.card.ruleId).toBe("TL-MAC-022");
     expect(cards(stale).find((c) => c.id === listed.live)?.outcome).toBe("stale");
-    const walking = reduce(reduce(opened, { type: "app_answered", at: AT, answer: { headline: null, body: null, label: "answer", cards: [batch, share], walking: true } }), { type: "card_stale", at: AT, cardId: "m4", line: CHAT.staleDone });
+    const walking = reduce(reduce(opened, { type: "app_answered", at: AT, answer: { headline: null, body: null, label: "answer", cards: [fix, share], walking: true } }), { type: "card_stale", at: AT, cardId: "m4", line: CHAT.staleDone });
     expect(walking.live).toBeNull();
     expect(kinds(walking).filter((k) => k === "row")).toHaveLength(2);
   });
@@ -494,7 +500,7 @@ describe("reduce: promotion after a settled, failed or stale card", () => {
   });
 
   it("watch_noticed while a card works lands as a row; the result promotes the watch row before any older row", () => {
-    const listed = reduce(opened, { type: "app_answered", at: AT, answer: { headline: null, body: null, label: "answer", cards: [batch, share] } });
+    const listed = reduce(opened, { type: "app_answered", at: AT, answer: { headline: null, body: null, label: "answer", cards: [fix, share] } });
     const working = reduce(listed, { type: "card_started", cardId: listed.live as string });
     const noticed = reduce(working, { type: "watch_noticed", at: AT, item: ACT_ITEM, changedAt: null });
     expect(noticed.live).toBeNull();
@@ -526,14 +532,14 @@ describe("reduce: the agent's opening lead and the walk checklist", () => {
   });
 
   it("the walk checklist follows the cards: the live row runs, a result ticks it and announces the progress line, a later row reads Another day", () => {
-    const opened = run([openedAction(PLAN_L)]);
-    const steps = undoneOf(PLAN_L);
-    const walking = reduce(opened, { type: "app_answered", at: AT, answer: { headline: CHAT.chips.doItForMe, body: ACTIVITY.plan.lead, label: "walk", checklist: walkChecklist(steps), cards: [seedForStep(stepById(PLAN_L, "batch"))], walking: true } });
+    const opened = run([openedAction(PLAN_B)]);
+    const steps = undoneOf(PLAN_B);
+    const walking = reduce(opened, { type: "app_answered", at: AT, answer: { headline: CHAT.chips.doItForMe, body: ACTIVITY.plan.lead, label: "walk", checklist: walkChecklist(steps), cards: [seedForStep(stepById(PLAN_B, "batch"))], walking: true } });
     const walk = () => {
       const m = walking.messages.find((x) => x.kind === "app" && x.label === "walk");
       return m?.kind === "app" ? m.checklist : null;
     };
-    const batchIds = stepById(PLAN_L, "batch");
+    const batchIds = stepById(PLAN_B, "batch");
     expect(walk()?.of).toBe(walkChecklist(steps).rows.length);
     expect(walk()?.rows.filter((r) => r.icon === "running").map((r) => r.stepId)).toEqual(batchIds.kind === "batch" ? batchIds.ruleIds.map(() => "batch") : []);
     const started = reduce(walking, { type: "card_started", cardId: walking.live as string });
@@ -548,7 +554,7 @@ describe("reduce: the agent's opening lead and the walk checklist", () => {
     expect(done.announce.text).toBe(`1 of ${checklist?.of} done`);
     expect(done.messages[0]).toBe(walking.messages[0]);
     expect(done.walking).toBe(true);
-    const next = reduce(done, { type: "card_appended", at: AT, seed: seedForStep(stepById(PLAN_L, "show:TL-MAC-001")) });
+    const next = reduce(done, { type: "card_appended", at: AT, seed: seedForStep(stepById(PLAN_B, "show:TL-MAC-001")) });
     const snoozed = reduce(next, { type: "card_result", at: AT, cardId: next.live as string, outcome: "snoozed", line: "OK.", rows: [] });
     const later = snoozed.messages.find((x) => x.kind === "app" && x.label === "walk");
     const row = later?.kind === "app" ? later.checklist?.rows.find((r) => r.stepId === "show:TL-MAC-001") : undefined;
@@ -573,7 +579,7 @@ describe("reduce: the seamless chat pass", () => {
     const whatIf = reduce(ready, { type: "app_answered", at: AT, answer: { headline: "x", body: null, label: "what_if", cards: [details("TL-MAC-026")] } });
     expect(rowsFor(whatIf, "TL-MAC-026")).toHaveLength(0);
     expect(cards(whatIf).filter((c) => c.card.ruleId === "TL-MAC-026" && c.live)).toHaveLength(1);
-    const later = reduce(whatIf, { type: "card_appended", at: AT, seed: seedForStep(stepById(PLAN_L, "batch")) });
+    const later = reduce(whatIf, { type: "card_appended", at: AT, seed: seedForStep(stepById(PLAN_L, "fix:TL-MAC-032")) });
     expect(rowsFor(later, "TL-MAC-026")).toHaveLength(1);
   });
 
@@ -620,7 +626,7 @@ describe("reduce: the seamless chat pass", () => {
     const row = rowsFor(done, "TL-MAC-026")[0] as Extract<ChatMessage, { kind: "row" }>;
     const tapped = reduce(done, { type: "row_promoted", at: AT, rowId: row.id });
     expect(cards(tapped).find((c) => c.live)?.card.ruleId).toBe("TL-MAC-026");
-    const withStep = reduce(working, { type: "card_appended", at: AT, seed: seedForStep(stepById(PLAN_L, "fix:TL-MAC-022:/Users/alice/Public")) });
+    const withStep = reduce(working, { type: "card_appended", at: AT, seed: seedForStep(stepById(PLAN_L, "show:TL-MAC-022")) });
     const settled = reduce(withStep, { type: "card_result", at: AT, cardId: opened.live as string, outcome: "fixed", line: "Done.", rows: [] });
     expect(cards(settled).find((c) => c.live)?.card.ruleId).toBe("TL-MAC-022");
   });
@@ -753,37 +759,38 @@ describe("reduce: the readings", () => {
   });
 });
 
-/* Iteration 5 section 8: the recipe card's ticks and rows in the reducer. */
+/* Iteration 5 section 8: the recipe card's ticks and rows in the reducer, over the batch machine's two batch rows. */
 describe("the recipe card in the reducer", () => {
-  const batch = stepById(PLAN_L, "batch");
+  const batch = stepById(PLAN_B, "batch");
   const ids = batch.kind === "batch" ? batch.ruleIds : [];
-  const [a, b, c, d] = ids;
-  const document = { version: 1 as const, reportId: PLAN_L.reportId, source: "app" as const, run: ids, later: [], locked: [] };
+  const [a, b] = ids;
+  const document = { version: 1 as const, reportId: PLAN_B.reportId, source: "app" as const, run: ids, later: [], locked: [] };
   const seed = { ...seedForStep(batch), recipe: { document, ticked: ids, tickedLater: [] } };
-  const opened = run([openedAction(PLAN_L)]);
+  const opened = run([openedAction(PLAN_B)]);
   const landed = reduce(opened, { type: "card_appended", at: AT, seed });
   const id = landed.live as string;
 
   it("a tapped row flips its tick and narrows the step behind the card; ticks keep the row order; a working card ignores the tap", () => {
-    const off = reduce(landed, { type: "recipe_toggled", cardId: id, ruleId: b! });
+    const off = reduce(landed, { type: "recipe_toggled", cardId: id, ruleId: a! });
     const card = cards(off).find((x) => x.id === id)!;
-    expect(card.recipe?.ticked).toEqual([a, c, d]);
+    expect(card.recipe?.ticked).toEqual([b]);
     expect(card.card.ruleIds).toEqual(ids);
-    expect(card.step).toMatchObject({ id: "batch", ruleIds: [a, c, d] });
-    const on = reduce(off, { type: "recipe_toggled", cardId: id, ruleId: b! });
+    expect(card.step).toMatchObject({ id: "batch", ruleIds: [b] });
+    // The first row ticked again goes back first, not after the second.
+    const on = reduce(off, { type: "recipe_toggled", cardId: id, ruleId: a! });
     expect(cards(on).find((x) => x.id === id)?.recipe?.ticked).toEqual(ids);
     const working = reduce(landed, { type: "card_started", cardId: id });
     expect(reduce(working, { type: "recipe_toggled", cardId: id, ruleId: b! })).toBe(working);
   });
 
   it("narrowing drops the rows that left allowed.batch from the card, its ticks and its step; the same list again changes nothing", () => {
-    const narrowed = reduce(landed, { type: "recipe_narrowed", at: AT, ruleIds: [b!, d!] });
+    const narrowed = reduce(landed, { type: "recipe_narrowed", at: AT, ruleIds: [b!] });
     const card = cards(narrowed).find((x) => x.id === id)!;
-    expect(card.card.ruleIds).toEqual([b, d]);
-    expect(card.recipe?.ticked).toEqual([b, d]);
-    expect(card.step).toMatchObject({ ruleIds: [b, d] });
+    expect(card.card.ruleIds).toEqual([b]);
+    expect(card.recipe?.ticked).toEqual([b]);
+    expect(card.step).toMatchObject({ ruleIds: [b] });
     expect(card.state).toBe("idle");
-    expect(reduce(narrowed, { type: "recipe_narrowed", at: AT, ruleIds: [b!, d!] })).toBe(narrowed);
+    expect(reduce(narrowed, { type: "recipe_narrowed", at: AT, ruleIds: [b!] })).toBe(narrowed);
     expect(reduce(landed, { type: "recipe_narrowed", at: AT, ruleIds: ids })).toBe(landed);
   });
 
@@ -793,28 +800,33 @@ describe("the recipe card in the reducer", () => {
     expect(stale.live).not.toBe(id);
     const ticked = reduce(landed, { type: "recipe_toggled", cardId: id, ruleId: a! });
     // Another card lands live: the recipe becomes a row with its ticks.
-    const demoted = reduce(ticked, { type: "card_appended", at: AT, seed: seedForStep(stepById(PLAN_L, "show:TL-MAC-001")) });
+    const demoted = reduce(ticked, { type: "card_appended", at: AT, seed: seedForStep(stepById(PLAN_B, "show:TL-MAC-001")) });
     const row = demoted.messages.find((m) => m.kind === "row" && m.seed.step?.id === "batch");
-    expect(row?.kind === "row" && row.seed.recipe?.ticked).toEqual([b, c, d]);
-    const rowNarrowed = reduce(demoted, { type: "recipe_narrowed", at: AT, ruleIds: [c!, d!] });
+    expect(row?.kind === "row" && row.seed.recipe?.ticked).toEqual([b]);
+    const rowNarrowed = reduce(demoted, { type: "recipe_narrowed", at: AT, ruleIds: [b!] });
     const after = rowNarrowed.messages.find((m) => m.kind === "row" && m.seed.step?.id === "batch");
-    expect(after?.kind === "row" && after.seed.card.ruleIds).toEqual([c, d]);
-    expect(after?.kind === "row" && after.seed.recipe?.ticked).toEqual([c, d]);
+    expect(after?.kind === "row" && after.seed.card.ruleIds).toEqual([b]);
+    expect(after?.kind === "row" && after.seed.recipe?.ticked).toEqual([b]);
     // Promoted back, the card carries the narrowed rows and ticks.
     const back = reduce(rowNarrowed, { type: "row_promoted", at: AT, rowId: after!.id });
-    expect(cards(back).find((x) => x.live)).toMatchObject({ recipe: { ticked: [c, d] } });
+    expect(cards(back).find((x) => x.live)).toMatchObject({ card: { ruleIds: [b] }, recipe: { ticked: [b] } });
     const gone = reduce(demoted, { type: "recipe_narrowed", at: AT, ruleIds: [] });
     expect(gone.messages.some((m) => m.kind === "row" && m.seed.step?.id === "batch")).toBe(false);
   });
 
   it("a demoted recipe row counts its ticked rows in its headline and recounts after narrowing; every row unticked narrows the step to nothing", () => {
-    const ticked = reduce(landed, { type: "recipe_toggled", cardId: id, ruleId: a! });
-    const demoted = reduce(ticked, { type: "card_appended", at: AT, seed: seedForStep(stepById(PLAN_L, "show:TL-MAC-001")) });
-    const row = demoted.messages.find((m) => m.kind === "row" && m.seed.step?.id === "batch");
-    expect(row?.kind === "row" && row.headline).toBe("I can fix 3 things for you now.");
-    const narrowed = reduce(demoted, { type: "recipe_narrowed", at: AT, ruleIds: [c!, d!] });
+    const all = reduce(landed, { type: "card_appended", at: AT, seed: seedForStep(stepById(PLAN_B, "show:TL-MAC-001")) });
+    const allRow = all.messages.find((m) => m.kind === "row" && m.seed.step?.id === "batch");
+    expect(allRow?.kind === "row" && allRow.headline).toBe("I can fix 2 things for you now.");
+    const narrowed = reduce(all, { type: "recipe_narrowed", at: AT, ruleIds: [b!] });
     const after = narrowed.messages.find((m) => m.kind === "row" && m.seed.step?.id === "batch");
-    expect(after?.kind === "row" && after.headline).toBe("I can fix 2 things for you now.");
+    expect(after?.kind === "row" && after.headline).toBe("I can fix 1 thing for you now.");
+    // The count is the ticked rows, not the rows drawn.
+    const ticked = reduce(landed, { type: "recipe_toggled", cardId: id, ruleId: a! });
+    const demoted = reduce(ticked, { type: "card_appended", at: AT, seed: seedForStep(stepById(PLAN_B, "show:TL-MAC-001")) });
+    const row = demoted.messages.find((m) => m.kind === "row" && m.seed.step?.id === "batch");
+    expect(row?.kind === "row" && row.seed.card.ruleIds).toEqual(ids);
+    expect(row?.kind === "row" && row.headline).toBe("I can fix 1 thing for you now.");
     const none = ids.reduce((s, ruleId) => reduce(s, { type: "recipe_toggled", cardId: id, ruleId }), landed);
     expect(cards(none).find((x) => x.id === id)).toMatchObject({ state: "idle", recipe: { ticked: [] }, step: { ruleIds: [] } });
   });
@@ -903,10 +915,10 @@ describe("reduce: the busy slot", () => {
   });
 });
 
-/* CHECKUP region (DESIGN-SIMPLE section 3, re-targeted on the panel): the result card's six actions and the slot rule. */
+/* CHECKUP region (DESIGN-SIMPLE section 3, re-targeted on the panel): the result card's six actions and the slot rule, on the batch machine so run rows exist. */
 describe("the result card", () => {
-  const seedL = resultSeed(PLAN_L, allowedFor(PLAN_L, true), REPORT, true);
-  const opened = () => run([openedAction(PLAN_L, { resultSeed: seedL })]);
+  const seedL = resultSeed(PLAN_B, allowedForBatch(PLAN_B, true), BATCH_REPORT, true);
+  const opened = () => run([openedAction(PLAN_B, { resultSeed: seedL })]);
   const result = (state: ChatState) => cards(state).find((c) => c.card.kind === "result")!;
 
   it("the opening lands the result card in the panel slot as the live card and no step card; a null seed keeps the old opening", () => {
@@ -916,11 +928,11 @@ describe("the result card", () => {
     expect(state.live).toBe(result(state).id);
     expect(state.walkFilter).toBeNull();
     expect(state.unlockOpen).toBe(false);
-    expect(cards(run([openedAction(PLAN_L)]))[0]?.card.kind).not.toBe("result");
+    expect(cards(run([openedAction(PLAN_B)]))[0]?.card.kind).not.toBe("result");
   });
 
   it("a panel card is never demoted to a row: a card landing in the log takes the primary and the result card stays idle", () => {
-    const state = reduce(opened(), { type: "card_appended", at: AT, seed: seedForStep(stepById(PLAN_L, "show:TL-MAC-001")) });
+    const state = reduce(opened(), { type: "card_appended", at: AT, seed: seedForStep(stepById(PLAN_B, "show:TL-MAC-001")) });
     expect(kinds(state).filter((k) => k === "row")).toHaveLength(0);
     expect(result(state)).toMatchObject({ state: "idle", live: false, slot: "panel" });
     expect(state.live).not.toBe(result(state).id);
@@ -930,27 +942,27 @@ describe("the result card", () => {
     const s0 = opened();
     const id = result(s0).id;
     const s1 = reduce(s0, { type: "recipe_toggled", cardId: id, ruleId: "TL-MAC-032" });
-    expect(result(s1).recipe?.ticked).toEqual(["TL-MAC-002", "TL-MAC-003", "TL-MAC-011"]);
-    expect(result(s1).step).toMatchObject({ ruleIds: ["TL-MAC-002", "TL-MAC-003", "TL-MAC-011"] });
+    expect(result(s1).recipe?.ticked).toEqual(["TL-MAC-013"]);
+    expect(result(s1).step).toMatchObject({ ruleIds: ["TL-MAC-013"] });
     const s2 = reduce(s1, { type: "recipe_toggled", cardId: id, ruleId: "TL-MAC-026" });
-    expect(result(s2).recipe?.tickedLater).toEqual(["TL-MAC-022", "TL-MAC-001", "TL-MAC-010"]);
+    expect(result(s2).recipe?.tickedLater).toEqual(["TL-MAC-002", "TL-MAC-022", "TL-MAC-003", "TL-MAC-001", "TL-MAC-010"]);
     expect(result(s2).recipe?.ticked).toEqual(result(s1).recipe?.ticked);
     expect(result(s2).step).toEqual(result(s1).step);
     const s3 = reduce(s2, { type: "recipe_toggled_later", cardId: id, ruleId: "TL-MAC-026" });
-    expect(result(s3).recipe?.tickedLater).toEqual(["TL-MAC-022", "TL-MAC-026", "TL-MAC-001", "TL-MAC-010"]);
+    expect(result(s3).recipe?.tickedLater).toEqual(["TL-MAC-002", "TL-MAC-022", "TL-MAC-026", "TL-MAC-003", "TL-MAC-001", "TL-MAC-010"]);
   });
 
   it("recipe_ticked_all ticks every run and later row; a working card ignores every tick", () => {
     const s0 = opened();
     const id = result(s0).id;
-    const none = ["TL-MAC-002", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011", "TL-MAC-022"].reduce((s, ruleId) => reduce(s, { type: "recipe_toggled", cardId: id, ruleId: ruleId as never }), s0);
+    const none = ["TL-MAC-013", "TL-MAC-032", "TL-MAC-022"].reduce((s, ruleId) => reduce(s, { type: "recipe_toggled", cardId: id, ruleId: ruleId as never }), s0);
     expect(result(none).recipe?.ticked).toEqual([]);
-    expect(result(none).recipe?.tickedLater).toEqual(["TL-MAC-026", "TL-MAC-001", "TL-MAC-010"]);
+    expect(result(none).recipe?.tickedLater).toEqual(["TL-MAC-002", "TL-MAC-026", "TL-MAC-003", "TL-MAC-001", "TL-MAC-010"]);
     const all = reduce(none, { type: "recipe_ticked_all", cardId: id });
     expect(result(all).recipe?.ticked).toEqual(seedL.recipe?.ticked);
     expect(result(all).recipe?.tickedLater).toEqual(seedL.recipe?.tickedLater);
     const working = reduce(all, { type: "card_started", cardId: id });
-    expect(reduce(working, { type: "recipe_toggled", cardId: id, ruleId: "TL-MAC-002" })).toBe(working);
+    expect(reduce(working, { type: "recipe_toggled", cardId: id, ruleId: "TL-MAC-013" })).toBe(working);
   });
 
   it("row_left_alone removes the row from the ids, the ticks and the document, and drops the resolved panel accept card", () => {
@@ -966,23 +978,25 @@ describe("the result card", () => {
     expect(result(s3).recipe?.tickedLater).not.toContain("TL-MAC-026");
     expect(result(s3).recipe?.document.later.map((l) => l.ruleId)).not.toContain("TL-MAC-026");
     expect(cards(s3).some((c) => c.card.kind === "accept")).toBe(false);
-    expect(result(s3).card.ruleIds).toHaveLength(7);
+    expect(result(s3).card.ruleIds).toHaveLength(seedL.card.ruleIds.length - 1);
   });
 
   it("recipe_unlocked redraws the card over the new document with the locks gone and the new rows ticked; unlock_toggled flips the field", () => {
-    const seedF = resultSeed(PLAN_F, allowedFor(PLAN_F, false), REPORT, false);
-    const s0 = run([openedAction(PLAN_F, { resultSeed: seedF })]);
+    // The batch machine unlicensed: the licence brings its batch, so the unlocked card has run rows.
+    const planF = planForBatch(false);
+    const seedF = resultSeed(planF, allowedForBatch(planF, false), BATCH_REPORT, false);
+    const s0 = run([openedAction(planF, { resultSeed: seedF })]);
     const id = result(s0).id;
-    expect(result(s0).recipe?.document.locked).toHaveLength(7);
+    expect(result(s0).recipe?.document.locked).toHaveLength(8);
     const s1 = reduce(s0, { type: "unlock_toggled", cardId: id });
     expect(s1.unlockOpen).toBe(true);
-    const document = { ...seedF.recipe!.document, run: ["TL-MAC-032", "TL-MAC-003", "TL-MAC-011"] as never, later: [...seedF.recipe!.document.later, { ruleId: "TL-MAC-022" as never, reason: "needs_choice" as const }, { ruleId: "TL-MAC-026" as never, reason: "settings_link" as const }], locked: [] };
+    const document = { ...seedF.recipe!.document, run: ["TL-MAC-013", "TL-MAC-032"] as never, later: [...seedF.recipe!.document.later, { ruleId: "TL-MAC-022" as never, reason: "settings_link" as const }, { ruleId: "TL-MAC-026" as never, reason: "settings_link" as const }], locked: [] };
     const s2 = reduce(s1, { type: "recipe_unlocked", at: AT, cardId: id, document, ticked: document.run, later: ["TL-MAC-001", "TL-MAC-010", "TL-MAC-002", "TL-MAC-022", "TL-MAC-026"], step: { id: "batch", kind: "batch", ruleIds: document.run } });
     expect(s2.unlockOpen).toBe(false);
     expect(result(s2).recipe?.document.locked).toEqual([]);
     expect(result(s2).recipe?.ticked).toEqual(document.run);
     expect(result(s2).recipe?.tickedLater).toEqual(["TL-MAC-001", "TL-MAC-010", "TL-MAC-002", "TL-MAC-022", "TL-MAC-026"]);
-    expect(result(s2).card.ruleIds).toHaveLength(8);
+    expect(result(s2).card.ruleIds).toHaveLength(7);
     expect(result(s2).step).toMatchObject({ kind: "batch", ruleIds: document.run });
     // A row unticked before Unlock stays unticked; only the unlocked rows come ticked.
     const unticked = reduce(s1, { type: "recipe_toggled_later", cardId: id, ruleId: "TL-MAC-001" });
@@ -1012,7 +1026,9 @@ describe("the result card", () => {
     expect(result(narrowed).recipe?.ticked).toEqual([]);
     expect(result(narrowed).recipe?.document.run).toEqual([]);
     expect(result(narrowed).recipe?.tickedLater).toEqual(seedL.recipe?.tickedLater);
-    expect(result(narrowed).card.ruleIds).toEqual(seedL.recipe?.tickedLater);
+    // Only the run rows go: the later rows stay, the by-hand 011 with them.
+    expect(result(narrowed).card.ruleIds).toEqual(seedL.card.ruleIds.filter((id) => !seedL.recipe!.document.run.includes(id)));
+    expect(result(narrowed).card.ruleIds).toContain("TL-MAC-011");
     const same = reduce(s0, { type: "recipe_narrowed", at: AT, ruleIds: seedL.recipe!.document.run });
     expect(same).toBe(s0);
   });

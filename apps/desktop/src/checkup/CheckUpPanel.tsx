@@ -175,13 +175,13 @@ export function CheckUpPanel({ chat, controller, onStart, folded = false, bandRe
 
 function ResultFoot({ view, quiet, handlers }: { view: Extract<PanelView, { kind: "result" }>; quiet: boolean; handlers: UseChat["controller"] }) {
   // A brought-back row has no tick, so its walk card holds the one primary.
-  if (view.nothing || (view.rows.length > 0 && view.rows.every((r) => r.added))) return <PanelFoot cardId={view.cardId} primary={null} quiet={false} password={false} handlers={handlers} />;
+  if (view.nothing || (view.rows.length > 0 && view.rows.every((r) => r.added))) return <PanelFoot cardId={view.cardId} primary={null} quiet={false} handlers={handlers} />;
   // Free with no drawn row: the Full check-up is the one next step when something is there to check (DESIGN-TIERS 1.1).
-  if (!view.licensed && view.rows.length === 0) return view.checkMore ? <PanelFootFullCheckUp quiet={quiet} handlers={handlers} /> : <PanelFoot cardId={view.cardId} primary={null} quiet={false} password={false} handlers={handlers} />;
+  if (!view.licensed && view.rows.length === 0) return view.checkMore ? <PanelFootFullCheckUp quiet={quiet} handlers={handlers} /> : <PanelFoot cardId={view.cardId} primary={null} quiet={false} handlers={handlers} />;
   // A by-hand row has no tick, so a list of only those has no primary.
-  if (view.rows.every((r) => r.note === "steps")) return <PanelFoot cardId={view.cardId} primary={null} quiet={false} password={false} handlers={handlers} />;
+  if (view.rows.every((r) => r.note === "steps")) return <PanelFoot cardId={view.cardId} primary={null} quiet={false} handlers={handlers} />;
   if (view.primary === null) return <PanelFootDisabled label={view.licensed ? BATCH.button : SHOW.button} handlers={handlers} />;
-  return <PanelFoot cardId={view.cardId} primary={view.primary} quiet={quiet || view.walk !== null} password={view.password} handlers={handlers} />;
+  return <PanelFoot cardId={view.cardId} primary={view.primary} quiet={quiet || view.walk !== null} handlers={handlers} />;
 }
 
 /** The Full Disk Access line between the rows and the foot: one sentence and at most one way out, a link so the panel keeps its one primary. */

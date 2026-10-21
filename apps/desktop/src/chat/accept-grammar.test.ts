@@ -29,7 +29,7 @@ describe("the accept grammar", () => {
     const two = acceptMatches("ignore the firewall and the disk", PLAN);
     expect(two).toEqual(["TL-MAC-002", "TL-MAC-001"]);
     expect(acceptMatches("leave the disk alone", { ...PLAN, accepted: ["TL-MAC-001"] })).toEqual([]);
-    expect(acceptMatches("leave the firewall alone", PLAN, ["batch"])).toEqual([]);
+    expect(acceptMatches("leave the firewall alone", PLAN, ["show:TL-MAC-002"])).toEqual([]);
   });
 
   it("every synonym key is a catalogue rule and every synonym is lower-case", () => {

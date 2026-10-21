@@ -16,7 +16,7 @@ import { ChatCard } from "./ChatCard";
 import { chatActivityRow } from "./ChatActivity";
 import type { ChatHandlers } from "./handlers";
 import type { ChatMessage } from "./state";
-import { ACT_ITEM, AT, REPORT, planFor, stepById } from "./testing";
+import { ACT_ITEM, AT, REPORT, planFor, planForBatch, stepById } from "./testing";
 import { seedForStep, watchCard, writeUpCard } from "./cards";
 import { stubGate } from "../app/gate.testing";
 
@@ -25,6 +25,8 @@ afterEach(cleanup);
 type Card = Extract<ChatMessage, { kind: "card" }>;
 const HANDLERS: ChatHandlers = { send: vi.fn(), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn(), toggleRecipe: vi.fn(), toggleLater: vi.fn(), leaveAloneRow: vi.fn(), unlockToggle: vi.fn(), scrollToRow: vi.fn(), permission: vi.fn(), reopen: vi.fn() };
 const PLAN = planFor(true);
+/** The dev machine has no batch since V1 runs no admin command; the batch cards come from the batch machine. */
+const BATCH_PLAN = planForBatch(true);
 
 function mount(message: Card, options: { fixing?: FixingState | null; licensed?: boolean; aiEnabled?: boolean; extra?: readonly ActivityEvent[]; brief?: BriefState; fishy?: FishyController; developer?: boolean } = {}) {
   const licensed = options.licensed ?? true;
@@ -39,7 +41,7 @@ function mount(message: Card, options: { fixing?: FixingState | null; licensed?:
   return render(createElement(AppContext.Provider, { value }, createElement(FishyContext.Provider, { value: options.fishy ?? INERT_FISHY }, cardEl)));
 }
 
-function card(seed = seedForStep(stepById(PLAN, "batch")), live = true): Card {
+function card(seed = seedForStep(stepById(BATCH_PLAN, "batch")), live = true): Card {
   return { id: "c1", kind: "card", at: AT, cardId: "c1", card: seed.card, step: seed.step, item: seed.item, noticedAt: null, slot: "log", recipe: seed.recipe ?? null, state: "idle", live, outcome: null, result: null, rows: [], failure: null, writeUpText: null, copiedAt: null, savedAt: null };
 }
 
@@ -52,9 +54,13 @@ describe("ChatCard", () => {
     expect(container.querySelectorAll(".guided-link")).toHaveLength(1);
     expect(container.querySelector(".guided-explain summary")?.textContent).toBe(EXPLAIN.open);
     expect(container.querySelector(".chat-card")?.getAttribute("data-kind")).toBe("batch");
-    expect(container.querySelector(".chat-card-high, .chat-card-critical")).not.toBeNull();
+    // The batch machine's batch is two medium rules, so it draws no cue bar.
+    expect(container.querySelector(".chat-card-high, .chat-card-critical")).toBeNull();
     expect(container.querySelector("h3.chat-headline")?.getAttribute("tabindex")).toBe("-1");
-    expect(container.querySelector(".chat-card")?.getAttribute("data-cue")).toMatch(/^(critical|high)$/);
+    cleanup();
+    const high = mount(card(seedForStep(stepById(PLAN, "show:TL-MAC-002"))));
+    expect(high.container.querySelector(".chat-card-high, .chat-card-critical")).not.toBeNull();
+    expect(high.container.querySelector(".chat-card")?.getAttribute("data-cue")).toMatch(/^(critical|high)$/);
     cleanup();
     const medium = mount(card(seedForStep(stepById(PLAN, "show:TL-MAC-026"))));
     expect(medium.container.querySelector(".chat-card-high, .chat-card-critical")).toBeNull();
@@ -77,15 +83,16 @@ describe("ChatCard", () => {
   });
 
   it("resolved: the result line and the done rows, nothing to press; failed: the failure copy with its one primary and later link", () => {
-    const resolved: Card = { ...card(), state: "resolved", live: false, result: "Done. 2 things fixed.", rows: [{ ruleId: "TL-MAC-002", ok: true, text: "The firewall is on." }, { ruleId: "TL-MAC-003", ok: false, text: "Stealth", tag: "Did not change" }] };
+    const resolved: Card = { ...card(), state: "resolved", live: false, result: "1 of 2 fixed.", rows: [{ ruleId: "TL-MAC-013", ok: true, text: "The screen locks soon." }, { ruleId: "TL-MAC-032", ok: false, text: "AirDrop", tag: "Did not change" }] };
     const { container } = mount(resolved);
-    expect(container.querySelector(".chat-result")?.textContent).toContain("Done. 2 things fixed.");
+    expect(container.querySelector(".chat-result")?.textContent).toContain("1 of 2 fixed.");
     expect(container.querySelectorAll(".guided-row")).toHaveLength(2);
     expect(container.querySelectorAll(".button-primary, .guided-link")).toHaveLength(0);
     cleanup();
-    const failed: Card = { ...card(seedForStep(stepById(PLAN, "fix:TL-MAC-022:/Users/alice/Public"))), state: "failed", live: true, result: "", failure: { error: "cancelled", batch: false } };
+    // No V1 fix asks for a password, so the failure is one a password-free fix can meet.
+    const failed: Card = { ...card(seedForStep(stepById(PLAN, "fix:TL-MAC-032"))), state: "failed", live: true, result: "", failure: { error: "timeout", batch: false } };
     const f = mount(failed);
-    expect(f.container.querySelector(".chat-headline")?.textContent).toBe("You closed the password box.");
+    expect(f.container.querySelector(".chat-headline")?.textContent).toBe("Your Mac did not answer.");
     expect(f.container.querySelector(".button-primary")?.textContent).toBe(FIX.tryAgain);
     expect(f.container.querySelector(".guided-link")?.textContent).toBe(FIX.later);
     cleanup();
@@ -95,9 +102,11 @@ describe("ChatCard", () => {
     expect(s.container.querySelectorAll(".button-primary, .guided-link, .guided-explain")).toHaveLength(0);
   });
 
-  it("the chooser cards: the 022 folder name, the 029 passphrase form in place of the primary; permission and lock cards", () => {
-    const share = mount(card(seedForStep(stepById(PLAN, "fix:TL-MAC-022:/Users/alice/Public"))));
-    expect(share.container.querySelector(".chat-card-folder")?.textContent).toBe("The folder: Public");
+  it("the chooser cards: 022 opens its pane with no folder line, the 029 passphrase form in place of the primary; permission and lock cards", () => {
+    const share = mount(card(seedForStep(stepById(PLAN, "show:TL-MAC-022"))));
+    expect(share.container.querySelector(".chat-card-folder")).toBeNull();
+    expect(share.container.querySelector(".button-primary")?.textContent).toBe(SHOW.button);
+    expect(share.container.querySelector("p.guided-meta-line")).toBeNull();
     cleanup();
     const key = mount(card({ card: { kind: "fix", ruleId: "TL-MAC-029", ruleIds: ["TL-MAC-029"], severity: "high" }, step: { id: "fix:TL-MAC-029:/k", kind: "fix", ruleId: "TL-MAC-029", choice: { kind: "ssh_key", path: "/k" }, passphrase: true }, item: null }));
     expect(key.container.querySelector(".passphrase-form")).not.toBeNull();
@@ -166,8 +175,8 @@ describe("ChatCard: the write-up", () => {
 /* AI presence region (DESIGN-AI-PRESENCE moment 2, the chat's form): the cached step line under the card's link. */
 describe("ChatCard: the step line", () => {
   const LINE = "You work from cafés, so this is the one strangers on the same Wi-Fi can reach.";
-  const batch = stepById(PLAN, "batch");
-  const first = batch.kind === "batch" ? batch.ruleIds[0]! : "TL-MAC-002";
+  const batch = stepById(BATCH_PLAN, "batch");
+  const first = batch.kind === "batch" ? batch.ruleIds[0]! : "TL-MAC-013";
   const brief = (ruleId: string): BriefState => ({ ...EMPTY_BRIEF, plan: { key: "k", kind: "ready", value: { summary: "s", stepLines: [{ ruleId: ruleId as never, line: LINE }] }, provider: "chatgpt", reason: null, fromFile: false } });
 
   it("draws the line after the link and before the Explain disclosure on an idle card, without a badge, never between the body and the primary", () => {
@@ -222,29 +231,29 @@ describe("ChatCard: the step line", () => {
   });
 });
 
-/* Iteration 5 section 8: the recipe card's DOM. */
+/* Iteration 5 section 8: the recipe card's DOM, over the batch machine's batch [TL-MAC-013, TL-MAC-032]. */
 describe("ChatCard: the recipe", () => {
-  const batch = stepById(PLAN, "batch");
+  const batch = stepById(BATCH_PLAN, "batch");
   const ids = batch.kind === "batch" ? batch.ruleIds : [];
-  const recipe = (ticked: readonly string[], later: { ruleId: "TL-MAC-022" | "TL-MAC-001"; reason: "needs_choice" | "settings_link" }[] = [{ ruleId: "TL-MAC-022", reason: "needs_choice" }]) => {
+  const recipe = (ticked: readonly string[], later: { ruleId: "TL-MAC-029" | "TL-MAC-001"; reason: "needs_passphrase" | "settings_link" }[] = [{ ruleId: "TL-MAC-029", reason: "needs_passphrase" }]) => {
     const step = batch.kind === "batch" ? { ...batch, ruleIds: batch.ruleIds.filter((id) => ticked.includes(id)) } : batch;
     return card({ ...seedForStep(step), card: { kind: "batch", ruleId: null, ruleIds: ids, severity: "high" }, recipe: { document: { version: 1, reportId: "r", source: "app", run: ticked as never, later, locked: [] }, ticked: ticked as never, tickedLater: [] } });
   };
 
-  it("idle: the authored headline, one checkbox per row with the model's ticks, the password line under the rows, the 022 row under then, one primary, one link, the foot last; a tap reaches toggleRecipe", () => {
-    const { container } = mount(recipe([ids[0]!, ids[2]!]));
+  it("idle: the authored headline, one checkbox per row with the model's ticks, no meta line, the 029 row under then, one primary, one link, the foot last; a tap reaches toggleRecipe", () => {
+    const { container } = mount(recipe([ids[0]!]));
     const root = container.querySelector(".chat-card") as HTMLElement;
     expect(root.getAttribute("data-kind")).toBe("batch");
     expect(root.getAttribute("data-recipe")).toBe("true");
     expect(container.querySelector(".chat-headline")?.textContent).toBe(RECIPE.title);
     const boxes = [...container.querySelectorAll("ul.guided-list.recipe-list > li > label > input[type=checkbox]")] as HTMLInputElement[];
-    expect(boxes.map((b) => b.checked)).toEqual(ids.map((id) => id === ids[0] || id === ids[2]));
+    expect(boxes.map((b) => b.checked)).toEqual(ids.map((id) => id === ids[0]));
     const list = container.querySelector("ul.recipe-list") as HTMLElement;
-    const meta = container.querySelector("p.chat-card-meta") as HTMLElement;
-    expect(meta.textContent).toBe(BATCH.password);
-    expect(list.compareDocumentPosition(meta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(container.querySelector(".chat-recipe-then")?.textContent).toBe(RECIPE.then);
-    expect([...container.querySelectorAll(".chat-recipe-then + ul.guided-list .guided-row-text")].map((r) => r.textContent)).toEqual([guidedFor("TL-MAC-022").headline]);
+    expect(container.querySelector("p.guided-meta-line")).toBeNull();
+    const then = container.querySelector(".chat-recipe-then") as HTMLElement;
+    expect(then.textContent).toBe(RECIPE.then);
+    expect(list.compareDocumentPosition(then) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect([...container.querySelectorAll(".chat-recipe-then + ul.guided-list .guided-row-text")].map((r) => r.textContent)).toEqual([guidedFor("TL-MAC-029").headline]);
     expect(container.querySelectorAll(".button-primary")).toHaveLength(1);
     expect(container.querySelector(".button-primary")?.textContent).toBe(BATCH.button);
     expect(container.querySelectorAll(".guided-link")).toHaveLength(1);
@@ -257,25 +266,24 @@ describe("ChatCard: the recipe", () => {
     expect(HANDLERS.primary).not.toHaveBeenCalled();
   });
 
-  it("no password line when no ticked id needs one; no foot and no then rows without a later entry; working and resolved draw no checkbox", () => {
-    // TL-MAC-032 (AirDrop) is user level in fix-catalog.json: ticked alone, macOS asks for nothing.
+  it("no meta line, and no foot and no then rows without a later entry; working and resolved draw no checkbox", () => {
     const quiet = mount(recipe(["TL-MAC-032"], []));
     expect(quiet.container.querySelector("p.chat-card-meta")).toBeNull();
     expect(quiet.container.querySelector(".chat-recipe-rest")).toBeNull();
     expect(quiet.container.querySelector(".chat-recipe-then")).toBeNull();
     expect(quiet.container.querySelectorAll("input[type=checkbox]")).toHaveLength(ids.length);
     cleanup();
-    const working = mount({ ...recipe([ids[0]!, ids[2]!]), state: "working", live: false }, { fixing: batchFixing("waiting_for_password") });
+    const working = mount({ ...recipe([ids[0]!]), state: "working", live: false }, { fixing: batchFixing("running") });
     expect(working.container.querySelectorAll("input[type=checkbox]")).toHaveLength(0);
     expect(working.container.querySelectorAll(".button-primary, .guided-link")).toHaveLength(0);
     // The ticked rows stay on the card while it runs, as plain rows, so "these" points at something.
-    expect([...working.container.querySelectorAll("ul.guided-list:not(.recipe-list) .guided-row-text")].map((r) => r.textContent)).toEqual([guidedFor(ids[0]!).headline, guidedFor(ids[2]!).headline]);
+    expect([...working.container.querySelectorAll("ul.guided-list:not(.recipe-list) .guided-row-text")].map((r) => r.textContent)).toEqual([guidedFor(ids[0]!).headline]);
     cleanup();
     const unticked = mount(recipe([]));
     expect((unticked.container.querySelector(".button-primary") as HTMLButtonElement).disabled).toBe(true);
     expect(unticked.container.querySelectorAll("input[type=checkbox]")).toHaveLength(ids.length);
     cleanup();
-    const resolved = mount({ ...recipe(ids), state: "resolved", live: false, outcome: "fixed", result: "Done. 4 things fixed.", rows: ids.map((ruleId) => ({ ruleId, ok: true, text: "x" })) });
+    const resolved = mount({ ...recipe(ids), state: "resolved", live: false, outcome: "fixed", result: "Done. 2 things fixed.", rows: ids.map((ruleId) => ({ ruleId, ok: true, text: "x" })) });
     expect(resolved.container.querySelectorAll("input[type=checkbox]")).toHaveLength(0);
     expect(resolved.container.querySelectorAll(":scope > div > ul.guided-list .guided-row, .guided-row")).toHaveLength(ids.length);
     expect(resolved.container.querySelector(".chat-recipe-rest")).toBeNull();

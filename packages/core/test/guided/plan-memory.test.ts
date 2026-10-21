@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ScanReport } from "../../src/domain/report";
 import { evaluate } from "../../src/engine/evaluate";
+import { BATCH_MACHINE } from "../../src/fixtures/batch-machine";
 import { DEV_MACHINE } from "../../src/fixtures/dev-machine";
 import { EMPTY_GUIDED_MEMORY, type GuidedMemory } from "../../src/guided/memory";
 import { buildGuidedPlan, convertedShowStep, planLocked, KEEP_ACCEPTED_THROUGH_PASS, LATER_ASK_COUNT, WATCH_EVERY_MS } from "../../src/guided/plan";
@@ -10,6 +11,9 @@ import { ctxFor, NOW } from "../helpers";
 
 const PROFILE: ExplainerProfile = { role: "individual", technical: "low", handlesClientData: false, laptopLeavesHome: true };
 const DEV = evaluate(DEV_MACHINE, MACOS_CATALOG, ctxFor(DEV_MACHINE));
+const BATCH = evaluate(BATCH_MACHINE, MACOS_CATALOG, ctxFor(BATCH_MACHINE));
+// The medium profile keeps 030 in the batch machine's batch, so it holds three rules.
+const MEDIUM: ExplainerProfile = { ...PROFILE, technical: "medium" };
 const LICENSED = { licensed: true };
 const FREE = { licensed: false };
 
@@ -47,14 +51,15 @@ describe("buildGuidedPlan and memory", () => {
   });
 
   it("a snoozed batch member shrinks the batch; one left converts to a single fix", () => {
-    const one = { ...EMPTY_GUIDED_MEMORY, snoozed: { "TL-MAC-003": daysFrom(NOW, 7) } };
-    const plan = buildGuidedPlan(DEV, LICENSED, PROFILE, one, NOW);
-    expect(plan.steps[0]).toEqual({ id: "batch", kind: "batch", ruleIds: ["TL-MAC-002", "TL-MAC-032", "TL-MAC-011"] });
-    const two = { ...one, snoozed: { ...one.snoozed, "TL-MAC-011": daysFrom(NOW, 7), "TL-MAC-032": daysFrom(NOW, 7) } };
-    expect(buildGuidedPlan(DEV, LICENSED, PROFILE, two, NOW).steps[0]).toEqual({
-      id: "fix:TL-MAC-002",
+    expect(buildGuidedPlan(BATCH, LICENSED, MEDIUM, EMPTY_GUIDED_MEMORY, NOW).steps[0]).toEqual({ id: "batch", kind: "batch", ruleIds: ["TL-MAC-013", "TL-MAC-030", "TL-MAC-032"] });
+    const one = { ...EMPTY_GUIDED_MEMORY, snoozed: { "TL-MAC-030": daysFrom(NOW, 7) } };
+    const plan = buildGuidedPlan(BATCH, LICENSED, MEDIUM, one, NOW);
+    expect(plan.steps[0]).toEqual({ id: "batch", kind: "batch", ruleIds: ["TL-MAC-013", "TL-MAC-032"] });
+    const two = { ...one, snoozed: { ...one.snoozed, "TL-MAC-013": daysFrom(NOW, 7) } };
+    expect(buildGuidedPlan(BATCH, LICENSED, MEDIUM, two, NOW).steps[0]).toEqual({
+      id: "fix:TL-MAC-032",
       kind: "fix",
-      ruleId: "TL-MAC-002",
+      ruleId: "TL-MAC-032",
       choice: { kind: "none" },
       passphrase: false,
     });
@@ -93,11 +98,11 @@ describe("buildGuidedPlan and accepted", () => {
   });
 
   it("an accepted batch member shrinks the batch; two leave a single fix", () => {
-    const one = buildGuidedPlan(DEV, LICENSED, PROFILE, accepted("TL-MAC-003"), NOW);
-    expect(one.steps[0]).toEqual({ id: "batch", kind: "batch", ruleIds: ["TL-MAC-002", "TL-MAC-032", "TL-MAC-011"] });
-    const two = buildGuidedPlan(DEV, LICENSED, PROFILE, accepted("TL-MAC-003", "TL-MAC-011", "TL-MAC-032"), NOW);
-    expect(two.steps[0]).toEqual({ id: "fix:TL-MAC-002", kind: "fix", ruleId: "TL-MAC-002", choice: { kind: "none" }, passphrase: false });
-    expect(two.accepted).toEqual(["TL-MAC-003", "TL-MAC-011", "TL-MAC-032"]);
+    const one = buildGuidedPlan(BATCH, LICENSED, MEDIUM, accepted("TL-MAC-030"), NOW);
+    expect(one.steps[0]).toEqual({ id: "batch", kind: "batch", ruleIds: ["TL-MAC-013", "TL-MAC-032"] });
+    const two = buildGuidedPlan(BATCH, LICENSED, MEDIUM, accepted("TL-MAC-030", "TL-MAC-013"), NOW);
+    expect(two.steps[0]).toEqual({ id: "fix:TL-MAC-032", kind: "fix", ruleId: "TL-MAC-032", choice: { kind: "none" }, passphrase: false });
+    expect(two.accepted).toEqual(["TL-MAC-013", "TL-MAC-030"]);
   });
 
   it("an accepted locked rule leaves lockedRuleIds but stays hidden; accepting all seven removes the paywall", () => {
@@ -122,9 +127,10 @@ describe("buildGuidedPlan and accepted", () => {
 
 describe("planLocked", () => {
   it("plans the unlocked rules by the same ordering", () => {
-    const steps = planLocked(DEV, ["TL-MAC-003", "TL-MAC-011", "TL-MAC-022", "TL-MAC-026"], LICENSED, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
-    expect(steps.map((s) => s.id)).toEqual(["batch", "fix:TL-MAC-022:/Users/alice/Public", "show:TL-MAC-026"]);
-    expect(steps[0]?.kind === "batch" && steps[0].ruleIds).toEqual(["TL-MAC-003", "TL-MAC-011"]);
+    // 011 is by hand, so it has no step.
+    const steps = planLocked(BATCH, ["TL-MAC-022", "TL-MAC-032", "TL-MAC-011", "TL-MAC-026", "TL-MAC-013"], LICENSED, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    expect(steps.map((s) => s.id)).toEqual(["batch", "show:TL-MAC-022", "show:TL-MAC-026"]);
+    expect(steps[0]?.kind === "batch" && steps[0].ruleIds).toEqual(["TL-MAC-013", "TL-MAC-032"]);
   });
 
   it("ignores rules that are not failing or not eligible", () => {
@@ -159,12 +165,12 @@ describe("the free plan follows the live report", () => {
 
 describe("convertedShowStep", () => {
   it("an in-app rule with a pane watches its recheck sections every 3 s", () => {
-    expect(convertedShowStep("TL-MAC-002")).toEqual({
-      id: "show:TL-MAC-002",
+    expect(convertedShowStep("TL-MAC-013")).toEqual({
+      id: "show:TL-MAC-013",
       kind: "show",
-      ruleId: "TL-MAC-002",
-      pane: "firewall",
-      watch: ["firewall"],
+      ruleId: "TL-MAC-013",
+      pane: "lock_screen",
+      watch: ["screenLock"],
       watchEvery: WATCH_EVERY_MS,
       restart: false,
       question: null,

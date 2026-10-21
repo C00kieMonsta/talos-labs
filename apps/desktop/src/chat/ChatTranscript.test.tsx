@@ -163,7 +163,7 @@ describe("ChatTranscript: the agent's app messages", () => {
     expect(container.querySelectorAll("button.chat-walk-row")).toHaveLength(2);
     expect(container.querySelector(".chat-walk-more")?.textContent).toBe(ACTIVITY.rows.more.replace("{n}", String(of - 3)));
     (container.querySelector("button.chat-walk-row") as HTMLButtonElement).click();
-    expect(HANDLERS.promoteStep).toHaveBeenCalledWith("batch");
+    expect(HANDLERS.promoteStep).toHaveBeenCalledWith("fix:TL-MAC-032");
     expect(container.querySelector("[role='status'], [aria-live]:not([aria-live='off'])")).toBeNull();
   });
 

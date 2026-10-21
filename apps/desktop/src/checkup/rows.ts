@@ -4,7 +4,7 @@ import { GRADE_LABELS } from "../app/labels";
 import { lowerFirst, narrowedBatch, severityOf } from "../chat/cards";
 import type { CardSeed, RecipeCardState } from "../chat/state";
 import { BATCH, CHAT, END, RESULT, SHOW } from "../guided/copy";
-import { findingFor, guidedFor, ruleIdsOf, severityFor } from "../guided/plan";
+import { guidedFor, ruleIdsOf, severityFor } from "../guided/plan";
 import type { ChatBridge } from "../guided/state";
 
 /** The result card's rows (DESIGN-SIMPLE section 3): one list, built from the recipe document and the card's ids, never from the model. */
@@ -96,16 +96,6 @@ export function resultSeed(plan: GuidedPlan, allowed: Allowed, report: ScanRepor
     slot: "panel",
     recipe: { document, ticked: document.run, tickedLater: later.filter((id) => !byHand.has(id)) },
   };
-}
-
-/** Contract 5 of DESIGN-ITERATION-5: macOS asks when any ticked run row is not an in-app fix without a password; nothing ticked asks nothing. */
-export function needsPassword(report: ScanReport | null, ticked: readonly RuleId[]): boolean {
-  if (ticked.length === 0) return false;
-  if (report === null) return true;
-  return ticked.some((id) => {
-    const finding = findingFor(report, id);
-    return finding === null || finding.fix.apply.kind !== "in_app" || finding.fix.apply.needsPassword;
-  });
 }
 
 /** BATCH.button when a ticked row runs or needs a choice or a password; SHOW.button when only pane rows are ticked; null with nothing ticked. */

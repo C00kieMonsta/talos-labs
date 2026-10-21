@@ -11,7 +11,7 @@ import { scriptedExplainer } from "../chat/testing";
 import { DEFAULT_SETTINGS } from "../settings";
 import { FISHY, WATCH_SETTINGS } from "../guided/copy";
 import { resetLaunchGuard } from "../guided/timing";
-import type { LaunchLicence } from "../App";
+import type { LaunchLicence } from "./launch-licence";
 
 // The provider the settings mock reads; the not-connected test swaps in ChatGPT with developer mode off. onboarded false draws the first run.
 const providerFlags = vi.hoisted(() => ({ provider: "claude" as "claude" | "chatgpt", developer: true, onboarded: true }));
@@ -564,7 +564,7 @@ describe("App", () => {
   });
 
   it("canChangeAi offers Change while the Connect screen has a row: unlicensed, the locked rows count (DESIGN-TIERS 1.7)", async () => {
-    const { canChangeAi } = await import("../App");
+    const { canChangeAi } = await import("../scan/ai-connect");
     const noMac = { chatgpt: true, claude_plan: true, apple: false };
     expect(canChangeAi({ offered: null, connectable: false, locked: true })).toBe(true);
     expect(canChangeAi({ offered: noMac, connectable: false, locked: true })).toBe(true);
@@ -574,7 +574,7 @@ describe("App", () => {
   });
 
   it("readLaunchLicence answers the read, or none unread once it runs past its limit", async () => {
-    const { readLaunchLicence } = await import("../App");
+    const { readLaunchLicence } = await import("./launch-licence");
     vi.mocked(adapters.license.current).mockResolvedValueOnce(VALID);
     await expect(readLaunchLicence(50)).resolves.toEqual({ state: VALID, read: true });
     vi.mocked(adapters.license.current).mockImplementationOnce(() => new Promise<LicenseState>(() => undefined));
@@ -777,7 +777,7 @@ describe("fixInFlight", () => {
   const fixing = (phase: FixingPhase): Extract<ScanState, { kind: "ready" }>["fixing"] => ({ kind: "single", plan: fakePlan({ ruleId: "TL-MAC-002" }), phase, step: 0, of: 0, error: null, result: null });
 
   it("is true while a fix waits for the password, runs or rechecks, while a watcher waits, and during a recheck; false otherwise", async () => {
-    const { fixInFlight } = await import("../App");
+    const { fixInFlight } = await import("../scan/machine");
     expect(fixInFlight({ kind: "idle", last: null })).toBe(false);
     expect(fixInFlight(ready())).toBe(false);
     for (const phase of ["confirm", "waiting_for_password", "running", "rechecking"] as const) expect(fixInFlight(ready({ fixing: fixing(phase) })), phase).toBe(true);

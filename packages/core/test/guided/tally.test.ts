@@ -121,6 +121,11 @@ function stepRuleIds(plan: ReturnType<typeof buildGuidedPlan>): RuleId[] {
   return ids;
 }
 
+/** The step rule ids, then the by-hand rules the panel lists beside them. */
+function openRuleIds(plan: ReturnType<typeof buildGuidedPlan>): RuleId[] {
+  return [...new Set([...stepRuleIds(plan), ...plan.manual])];
+}
+
 describe("tallyOf: memory, locks and order", () => {
   it("puts a rule the watcher is still waiting on under later", () => {
     const report = reportOf("fresh-install");
@@ -145,12 +150,12 @@ describe("tallyOf: memory, locks and order", () => {
     }
   });
 
-  it("orders the step rules then the locked rules most severe first for every fixture, licence and profile", () => {
+  it("orders the step and by-hand rules then the locked rules most severe first for every fixture, licence and profile", () => {
     for (const [, report] of REPORTS) {
       for (const licensed of [true, false]) {
         for (const profile of [LOW, HIGH]) {
           const plan = buildGuidedPlan(report, { licensed }, profile, memoryWith(report), NOW);
-          expect(tallyOf(plan, report).toFix).toEqual([...bySeverity(stepRuleIds(plan)), ...bySeverity(plan.locked)]);
+          expect(tallyOf(plan, report).toFix).toEqual([...bySeverity(openRuleIds(plan)), ...bySeverity(plan.locked)]);
         }
       }
     }
@@ -167,14 +172,15 @@ describe("tallyOf: memory, locks and order", () => {
     expect(tally.toFix.length + setAsideCount(tally)).toBe(report.score.counts.fail);
   });
 
-  it("moves the landing plan's locked rules into the steps once licensed, with no lock left", () => {
+  it("moves the landing plan's locked rules into the steps and the by-hand list once licensed, with no lock left", () => {
     const report = reportOf("dev-machine");
     const landing = buildGuidedPlan(report, { licensed: false }, LOW, EMPTY_GUIDED_MEMORY, NOW);
     const licensed = buildGuidedPlan(report, { licensed: true }, LOW, EMPTY_GUIDED_MEMORY, NOW);
     expect(licensed.locked).toEqual([]);
+    expect(licensed.manual).toEqual(["TL-MAC-011"]);
     const tally = tallyOf(licensed, report);
     expect([...tally.toFix].sort()).toEqual([...tallyOf(landing, report).toFix].sort());
-    expect(tally.toFix).toEqual(bySeverity(stepRuleIds(licensed)));
+    expect(tally.toFix).toEqual(bySeverity(openRuleIds(licensed)));
   });
 
   it("unlicensed, plans the critical rule alone and counts every other failing rule as hidden", () => {

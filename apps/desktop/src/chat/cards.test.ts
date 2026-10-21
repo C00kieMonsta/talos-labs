@@ -3,15 +3,19 @@ import { buildRecipe } from "@talos/core";
 import { ACTIVITY, BATCH, CHAT, END, FISHY, FIX, PERMISSION, QUESTION, RECIPE, SHOW, WATCH } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
 import { cardContent, cardFor, cardHeadline, narrowedBatch, recipeSeed, seedForStep, severityOf, stepForIntent, watchCard, writeUpCard } from "./cards";
-import { ACT_ITEM, allowedFor, planFor, stepById } from "./testing";
+import { ACT_ITEM, allowedFor, allowedForBatch, planFor, planForBatch, stepById } from "./testing";
 
 const PLAN = planFor(true);
 const ALLOWED = allowedFor(PLAN, true);
-const FACTS = { needsPassword: true, noticedTime: "14:32" };
+/** The dev machine has no batch since V1 runs no admin command; the batch cases read the batch machine. */
+const BATCH_PLAN = planForBatch(true);
+const BATCH_ALLOWED = allowedForBatch(BATCH_PLAN, true);
+const FACTS = { noticedTime: "14:32" };
 
 describe("cards", () => {
   it("seedForStep maps every step kind and carries the highest severity", () => {
-    expect(seedForStep(stepById(PLAN, "batch")).card).toMatchObject({ kind: "batch", ruleId: null });
+    expect(seedForStep(stepById(BATCH_PLAN, "batch")).card).toMatchObject({ kind: "batch", ruleId: null });
+    expect(seedForStep(stepById(PLAN, "fix:TL-MAC-032")).card).toMatchObject({ kind: "fix", ruleId: "TL-MAC-032" });
     expect(seedForStep(stepById(PLAN, "show:TL-MAC-001")).card).toMatchObject({ kind: "show", ruleId: "TL-MAC-001", severity: "critical" });
     expect(seedForStep(stepById(PLAN, "permission:full_disk_access")).card.kind).toBe("permission");
     expect(seedForStep(stepById(planFor(false), "paywall")).card.kind).toBe("lock");
@@ -20,25 +24,33 @@ describe("cards", () => {
   });
 
   it("cardFor re-checks the live allow-lists: an item that left allowed draws nothing, and show_list draws rows only", () => {
-    expect(cardFor({ kind: "fix_batch", ruleId: null }, PLAN, ALLOWED)?.card.kind).toBe("batch");
+    expect(cardFor({ kind: "fix_batch", ruleId: null }, BATCH_PLAN, BATCH_ALLOWED)?.card.kind).toBe("batch");
     expect(cardFor({ kind: "show_where", ruleId: "TL-MAC-001" }, PLAN, ALLOWED)?.step?.id).toBe("show:TL-MAC-001");
     expect(cardFor({ kind: "show_where", ruleId: "TL-MAC-001" }, PLAN, { ...ALLOWED, show: [] })).toBeNull();
-    expect(cardFor({ kind: "fix_batch", ruleId: null }, PLAN, { ...ALLOWED, batch: [] })).toBeNull();
+    expect(cardFor({ kind: "fix_batch", ruleId: null }, BATCH_PLAN, { ...BATCH_ALLOWED, batch: [] })).toBeNull();
+    // The dev machine's allowed.batch is empty, so a batch intent draws nothing there.
+    expect(cardFor({ kind: "fix_batch", ruleId: null }, PLAN, ALLOWED)).toBeNull();
+    expect(cardFor({ kind: "fix_rule", ruleId: "TL-MAC-032" }, PLAN, ALLOWED)?.step?.id).toBe("fix:TL-MAC-032");
     expect(cardFor({ kind: "show_list", ruleId: null }, PLAN, ALLOWED)).toBeNull();
     expect(cardFor({ kind: "explain_rule", ruleId: "TL-MAC-026" }, PLAN, ALLOWED)?.card).toMatchObject({ kind: "explain", ruleId: "TL-MAC-026", severity: "medium" });
     expect(cardFor({ kind: "open_watch", ruleId: null }, PLAN, ALLOWED)?.card.kind).toBe("watch");
   });
 
-  it("the chooser cards: one 022 card per shared folder with its name, the 029 passphrase form, the 026 question", () => {
-    const share = cardContent(seedForStep(stepById(PLAN, "fix:TL-MAC-022:/Users/alice/Public")), FACTS);
-    expect(share.folder).toBe("Public");
-    expect(share.primary).toBe(guidedFor("TL-MAC-022").verb);
-    expect(share.link).toBe(FIX.later);
-    expect(share.meta).toBe(FIX.password);
+  it("the chooser cards: 022 opens its pane with no folder, the 029 passphrase form, the 026 question; no fix card has a meta line", () => {
+    const share = cardContent(seedForStep(stepById(PLAN, "show:TL-MAC-022")), FACTS);
+    expect(share.folder).toBeNull();
+    expect(share.primary).toBe(SHOW.button);
+    expect(share.link).toBe(SHOW.later);
+    expect(share.meta).toBeNull();
+    const fix = cardContent(seedForStep(stepById(PLAN, "fix:TL-MAC-032")), FACTS);
+    expect(fix.primary).toBe(guidedFor("TL-MAC-032").verb);
+    expect(fix.link).toBe(FIX.later);
+    expect(fix.meta).toBeNull();
     const key = cardContent({ card: { kind: "fix", ruleId: "TL-MAC-029", ruleIds: ["TL-MAC-029"], severity: "high" }, step: { id: "fix:TL-MAC-029:/k", kind: "fix", ruleId: "TL-MAC-029", choice: { kind: "ssh_key", path: "/Users/alice/.ssh/id_ed25519" }, passphrase: true }, item: null }, FACTS);
     expect(key.passphrase).toBe(true);
     expect(key.primary).toBeNull();
     expect(key.keyPath).toBe("/Users/alice/.ssh/id_ed25519");
+    expect(key.meta).toBeNull();
     const backup = cardContent(seedForStep(stepById(PLAN, "show:TL-MAC-026")), FACTS);
     expect(backup.primary).toBe(QUESTION.yes);
     expect(backup.link).toBe(QUESTION.no);
@@ -46,9 +58,10 @@ describe("cards", () => {
   });
 
   it("batch, show, permission, lock and watch cards carry the guided strings and one primary each", () => {
-    const batch = cardContent(seedForStep(stepById(PLAN, "batch")), FACTS);
+    const batch = cardContent(seedForStep(stepById(BATCH_PLAN, "batch")), FACTS);
     expect(batch.headline).toMatch(/^I can fix \d things for you now\.$/);
-    expect(batch.body).toBe(BATCH.password);
+    expect(batch.body).toBeNull();
+    expect(batch.meta).toBeNull();
     expect(batch.primary).toBe(BATCH.button);
     expect(batch.list.length).toBeGreaterThan(1);
     const show = cardContent(seedForStep(stepById(PLAN, "show:TL-MAC-001")), FACTS);
@@ -81,7 +94,8 @@ describe("cards: the agent intents", () => {
     expect(cardFor({ kind: "close_watch", ruleId: null, signalId: null, when: null }, PLAN, agent)).toBeNull();
     expect(cardFor({ kind: "investigate", ruleId: null, signalId: "sig.persistence_new", when: null }, PLAN, agent)).toBeNull();
     expect(cardFor({ kind: "what_if", ruleId: "TL-MAC-001", signalId: null, when: null }, PLAN, ALLOWED)?.step?.id).toBe("show:TL-MAC-001");
-    expect(cardFor({ kind: "what_if", ruleId: "TL-MAC-002", signalId: null, when: null }, PLAN, ALLOWED)?.card.kind).toBe("batch");
+    expect(cardFor({ kind: "what_if", ruleId: "TL-MAC-002", signalId: null, when: null }, PLAN, ALLOWED)?.step?.id).toBe("show:TL-MAC-002");
+    expect(cardFor({ kind: "what_if", ruleId: "TL-MAC-013", signalId: null, when: null }, BATCH_PLAN, BATCH_ALLOWED)?.card.kind).toBe("batch");
     expect(cardFor({ kind: "what_if", ruleId: "TL-MAC-005", signalId: null, when: null }, PLAN, { ...ALLOWED, whatIf: [...ALLOWED.whatIf, "TL-MAC-005"] })?.card).toMatchObject({ kind: "details", ruleId: "TL-MAC-005" });
     expect(cardFor({ kind: "what_if", ruleId: "TL-MAC-001", signalId: null, when: null }, PLAN, { ...ALLOWED, whatIf: [] })).toBeNull();
     const writeUp = cardFor({ kind: "write_up", ruleId: null, signalId: null, when: null }, PLAN, ALLOWED);
@@ -101,42 +115,47 @@ describe("cards: the agent intents", () => {
 
 /* Iteration 5 section 8: the recipe card over the plan's batch step. */
 describe("cards: the recipe", () => {
-  const BATCH_STEP = stepById(PLAN, "batch");
+  const BATCH_STEP = stepById(BATCH_PLAN, "batch");
   const IDS = BATCH_STEP.kind === "batch" ? BATCH_STEP.ruleIds : [];
 
   it("stepForIntent returns the plan's own batch step narrowed to the recipe's ids, never a synthetic step", () => {
-    const step = stepForIntent({ kind: "fix_recipe", ruleId: null, ruleIds: [IDS[0]!, IDS[2]!, "TL-MAC-022"] }, PLAN);
-    expect(step).toMatchObject({ id: "batch", kind: "batch", ruleIds: [IDS[0], IDS[2]] });
-    expect(narrowedBatch(PLAN, [])).toMatchObject({ id: "batch", ruleIds: [] });
-    expect(narrowedBatch(planFor(false), IDS)).toBeNull();
+    expect(IDS).toEqual(["TL-MAC-013", "TL-MAC-032"]);
+    const step = stepForIntent({ kind: "fix_recipe", ruleId: null, ruleIds: [IDS[1]!, "TL-MAC-022"] }, BATCH_PLAN);
+    expect(step).toMatchObject({ id: "batch", kind: "batch", ruleIds: [IDS[1]] });
+    expect(narrowedBatch(BATCH_PLAN, [])).toMatchObject({ id: "batch", ruleIds: [] });
+    expect(narrowedBatch(planForBatch(false), IDS)).toBeNull();
+    expect(narrowedBatch(PLAN, IDS)).toBeNull();
   });
 
-  it("cardFor draws the recipe as a batch card: every allowed.batch id a row, the model's ids ticked, 022 under later; nothing once no id is batchable", () => {
-    const seed = cardFor({ kind: "fix_recipe", ruleId: null, ruleIds: [IDS[1]!, "TL-MAC-022"] }, PLAN, ALLOWED);
+  it("cardFor draws the recipe as a batch card: every allowed.batch id a row, the model's ids ticked, 022 under later as a pane; nothing once no id is batchable", () => {
+    const seed = cardFor({ kind: "fix_recipe", ruleId: null, ruleIds: [IDS[1]!, "TL-MAC-022"] }, BATCH_PLAN, BATCH_ALLOWED);
     expect(seed?.card).toMatchObject({ kind: "batch", ruleId: null, ruleIds: IDS });
     expect(seed?.recipe?.ticked).toEqual([IDS[1]]);
     expect(seed?.recipe?.document).toMatchObject({ source: "model", run: [IDS[1]] });
-    expect(seed?.recipe?.document.later).toContainEqual({ ruleId: "TL-MAC-022", reason: "needs_choice" });
+    expect(seed?.recipe?.document.later).toContainEqual({ ruleId: "TL-MAC-022", reason: "settings_link" });
     expect(seed?.step).toMatchObject({ id: "batch", ruleIds: [IDS[1]] });
-    expect(cardFor({ kind: "fix_recipe", ruleId: null, ruleIds: [IDS[1]!] }, PLAN, { ...ALLOWED, batch: [] })).toBeNull();
-    const app = buildRecipe(PLAN, ALLOWED, { reportId: PLAN.reportId }, null);
-    expect(recipeSeed(app, PLAN, ALLOWED.batch)?.recipe?.ticked).toEqual(IDS);
-    expect(recipeSeed({ ...app, run: [] }, PLAN, ALLOWED.batch)).toBeNull();
+    expect(cardFor({ kind: "fix_recipe", ruleId: null, ruleIds: [IDS[1]!] }, BATCH_PLAN, { ...BATCH_ALLOWED, batch: [] })).toBeNull();
+    const app = buildRecipe(BATCH_PLAN, BATCH_ALLOWED, { reportId: BATCH_PLAN.reportId }, null);
+    expect(recipeSeed(app, BATCH_PLAN, BATCH_ALLOWED.batch)?.recipe?.ticked).toEqual(IDS);
+    expect(recipeSeed({ ...app, run: [] }, BATCH_PLAN, BATCH_ALLOWED.batch)).toBeNull();
   });
 
-  it("the recipe content: the authored headline, a checkbox row per id with its tick, the password line as the meta under the rows, 022 under then, the foot; the plain batch keeps its list and body", () => {
-    const seed = recipeSeed(buildRecipe(PLAN, ALLOWED, { reportId: PLAN.reportId }, { kind: "fix_recipe", ruleId: null, ruleIds: [IDS[0]!, IDS[2]!] }), PLAN, ALLOWED.batch)!;
+  it("the recipe content: the authored headline, a checkbox row per id with its tick, no meta line, a choice or a passphrase under then, the foot; the plain batch keeps its list and has no body", () => {
+    const seed = recipeSeed(buildRecipe(BATCH_PLAN, BATCH_ALLOWED, { reportId: BATCH_PLAN.reportId }, { kind: "fix_recipe", ruleId: null, ruleIds: [IDS[0]!] }), BATCH_PLAN, BATCH_ALLOWED.batch)!;
     const content = cardContent(seed, FACTS);
     expect(content.headline).toBe(RECIPE.title);
     expect(cardHeadline(seed)).toBe(RECIPE.title);
-    expect(content.checklist.map((r) => [r.ruleId, r.ticked])).toEqual(IDS.map((id) => [id, id === IDS[0] || id === IDS[2]]));
+    expect(content.checklist.map((r) => [r.ruleId, r.ticked])).toEqual(IDS.map((id) => [id, id === IDS[0]]));
     expect(content.checklist.map((r) => r.text)).toEqual(IDS.map((id) => guidedFor(id).headline));
     expect(content.list).toEqual([]);
     expect(content.body).toBeNull();
-    expect(content.meta).toBe(BATCH.password);
-    expect(cardContent(seed, { ...FACTS, needsPassword: false }).meta).toBeNull();
-    expect(content.later).toEqual([guidedFor("TL-MAC-022").headline]);
+    expect(content.meta).toBeNull();
+    // Every later entry on this plan is a pane, the permission or by hand, so nothing is asked about under then.
+    expect(content.later).toEqual([]);
     expect(content.foot).toBe(ACTIVITY.recipe.rest);
+    const asked = cardContent({ ...seed, recipe: { ...seed.recipe!, document: { ...seed.recipe!.document, later: [{ ruleId: "TL-MAC-025", reason: "needs_choice" }, { ruleId: "TL-MAC-029", reason: "needs_passphrase" }] } } }, FACTS);
+    expect(asked.later).toEqual([guidedFor("TL-MAC-025").headline, guidedFor("TL-MAC-029").headline]);
+    expect(asked.foot).toBe(ACTIVITY.recipe.rest);
     expect(content.primary).toBe(BATCH.button);
     expect(content.link).toBe(BATCH.later);
     // No later entry at all: no foot and no then rows.
@@ -149,8 +168,9 @@ describe("cards: the recipe", () => {
     expect(shows.later).toEqual([]);
     const plain = cardContent(seedForStep(BATCH_STEP), FACTS);
     expect(plain.checklist).toEqual([]);
-    expect(plain.body).toBe(BATCH.password);
-    expect(cardContent(seedForStep(BATCH_STEP), { ...FACTS, needsPassword: false }).body).toBeNull();
+    expect(plain.list).toEqual(IDS.map((id) => guidedFor(id).headline));
+    expect(plain.body).toBeNull();
+    expect(plain.meta).toBeNull();
   });
 
   it("a details card for a rule that passes now reads the done line, never the why; the primary is still Details", () => {

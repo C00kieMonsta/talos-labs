@@ -2,7 +2,6 @@ import { ICONS } from "../app/icons";
 import { Icon } from "../components/Icon";
 import type { ChatHandlers } from "../chat/handlers";
 import { CHECKUP, END } from "../guided/copy";
-import { PasswordLine } from "./PanelBand";
 
 /** Full check-up: the Overview with Back (DESIGN-SIMPLE section 5). */
 function DetailsLink({ handlers }: { handlers: Pick<ChatHandlers, "navigate"> }) {
@@ -18,12 +17,11 @@ export interface PanelFootProps {
   /** Null draws no primary (nothing to fix); an empty tick set draws it disabled. */
   readonly primary: string | null;
   readonly quiet: boolean;
-  readonly password: boolean;
   readonly handlers: Pick<ChatHandlers, "primary" | "navigate">;
 }
 
-/** The result foot (DESIGN-HOME-V2 section 2): the password line, the one primary, Details at the right edge. */
-export function PanelFoot({ cardId, primary, quiet, password, handlers }: PanelFootProps) {
+/** The result foot (DESIGN-HOME-V2 section 2): the one primary, Details at the right edge. No fix in V1 asks for the password (docs/DESIGN-V1-NO-ADMIN.md). */
+export function PanelFoot({ cardId, primary, quiet, handlers }: PanelFootProps) {
   if (primary === null) {
     return (
       <div className="panel-foot plain">
@@ -33,7 +31,6 @@ export function PanelFoot({ cardId, primary, quiet, password, handlers }: PanelF
   }
   return (
     <div className="panel-foot">
-      {password && <PasswordLine />}
       <button type="button" className={quiet ? "button button-primary quiet" : "button button-primary"} onClick={() => handlers.primary(cardId)}>
         {primary}
       </button>

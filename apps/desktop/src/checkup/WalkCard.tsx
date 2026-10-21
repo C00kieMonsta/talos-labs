@@ -9,7 +9,7 @@ import type { ChatHandlers } from "../chat/handlers";
 import type { ChatMessage } from "../chat/state";
 import { PassphraseForm } from "../components/PassphraseSheet";
 import { ACCEPT, ACTIVITY, CHAT, CHECKUP, FIX, RESULT, SHOW, failureCopy } from "../guided/copy";
-import { findingFor, guidedFor, paneFor } from "../guided/plan";
+import { guidedFor, paneFor } from "../guided/plan";
 import { ActivityRows, activityRow } from "./RecordRows";
 
 type Card = Extract<ChatMessage, { kind: "card" }>;
@@ -55,7 +55,7 @@ export interface WalkCardProps {
  * The choices list draws only when a step offers two actions; the fix engine offers one today, so the step's verb is the primary.
  */
 export function WalkCard({ card, index, extra = [], handlers }: WalkCardProps) {
-  const { scan, settings, gate } = useApp();
+  const { settings, gate } = useApp();
   const headline = useRef<HTMLHeadingElement | null>(null);
   // A card landing in the slot scrolls into view and takes focus, as the chat's promoted card does.
   useEffect(() => {
@@ -88,10 +88,7 @@ export function WalkCard({ card, index, extra = [], handlers }: WalkCardProps) {
   }
   const ruleId = card.card.ruleId ?? card.card.ruleIds[0] ?? null;
   const strings = ruleId === null ? null : guidedFor(ruleId);
-  const report = scan.scan.kind === "ready" || scan.scan.kind === "rechecking" ? scan.scan.report : null;
-  const finding = report !== null && ruleId !== null ? findingFor(report, ruleId) : null;
-  const needsPassword = finding?.fix.apply.kind === "in_app" ? finding.fix.apply.needsPassword : true;
-  const content = cardContent({ card: card.card, step: card.step, item: card.item, noticedAt: card.noticedAt }, { needsPassword, noticedTime: null });
+  const content = cardContent({ card: card.card, step: card.step, item: card.item, noticedAt: card.noticedAt }, { noticedTime: null });
   const cue = card.card.severity === "critical" || card.card.severity === "high" ? card.card.severity : "none";
   const failure = card.state === "failed" && card.failure !== null ? failureCopy(card.failure.error, card.failure.batch, ruleId !== null && paneFor(ruleId) !== null, watchActive(settings, gate)) : null;
   const why = strings === null ? null : content.folder === null ? strings.why : `${strings.why} ${CHAT.folder.replace("{name}", content.folder)}`;
