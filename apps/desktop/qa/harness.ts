@@ -172,7 +172,8 @@ async function goHome(page: Page): Promise<void> {
 async function openOverview(page: Page): Promise<void> {
   await goHome(page);
   await page.locator('.chat-app[data-label="opening"]').first().waitFor({ timeout: STEP_TIMEOUT });
-  await page.locator(".panel-foot button.guided-link", { hasText: "Full check-up" }).click();
+  // The foot's link, or the primary itself when free draws nothing urgent (DESIGN-TIERS 1.1).
+  await page.locator(".panel-foot button", { hasText: "Full check-up" }).first().click();
   await heading(page, "Full check-up");
   await settleScore(page);
 }
@@ -854,7 +855,7 @@ async function link(page: Page, name: string | RegExp): Promise<void> {
 /** The home's result and chat shots are captured at the two app sizes and at 1512x900, always as the window shows them. */
 const HOME_SIZES: readonly { width: number; height: number }[] = [...SIZES, { width: 1512, height: 900 }];
 const FIRST_RUN_TITLE = "Let's check your Mac.";
-const FIRST_RUN_BODY = "I'll look at your Mac's safety settings and fix what I can. Nothing leaves your Mac.";
+const FIRST_RUN_BODY = "I'll look at your Mac's safety settings and tell you how it stands. Nothing leaves your Mac.";
 const FIRST_RUN_META = "About a minute. You can stop at any time.";
 const DIAGNOSING_TITLE = "Checking your Mac.";
 const DIAGNOSING_PRIVACY = "Nothing leaves your Mac. I read settings, never your files.";
