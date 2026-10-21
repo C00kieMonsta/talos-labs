@@ -4,6 +4,8 @@ The app today has two shells, a sidebar with five rows, a guided walk-through of
 
 The owner's words, verbatim (2026-10-18): "i receied a lot of feedback from users saying that it was too complicated, we need to simplify the UI/UX, users expect 1 button and a chat, where the first thing it does it, diagnosis the computer for threats, then select the actions to take like litereally multi select and that's it. then you have a background jobs tha runs in the back and checks regularly for threats and sends light notificatoins depending on the threat." This is TASKS row 40.
 
+Superseded in part on 2026-10-20: the free version and the licence follow `docs/DESIGN-TIERS.md`. The free example in section 3 and section 8 below are rewritten to it; the rest of this document stands.
+
 Nothing in `docs/SECURITY-MODEL.md` moves. Code collects and judges. The model names ids only. Every Mac-changing action is behind the person's tap and macOS's own dialog. The batch engine (`apps/desktop/src-tauri/src/fix/batch.rs`) runs several catalogue entries behind one tap and one dialog, and an item that needs a choice, a passphrase or a System Settings pane is never in a batch. The lines of the security model that change in wording are listed in section 13; none of them loosens a boundary. The owner's licence decisions of 2026-10-17 stand: AI is free once connected; the licence buys fixes beyond the free three, Check again and the menu bar watch.
 
 This document extends `docs/DESIGN-CHAT.md`, `docs/DESIGN-CHAT-UI.md`, `docs/DESIGN-ITERATION-5.md` (sections 2, 7 and 8), `docs/DESIGN-WATCH.md` (section 5) and `docs/DESIGN-WATCH-WINDOW.md`, and retires most of `docs/DESIGN-V03.md` section 1. Where a built thing is deleted, the deletion is listed in section 7 with its tests and shots. Facts about the tree were checked on 2026-10-18 against the files named below, on the uncommitted checkout of both sessions. Line numbers are not quoted, because both sessions are editing.
@@ -197,25 +199,17 @@ Without a diff the one meta line is the daily line. Above this card it reads "Da
 Unlicensed, the same Mac:
 
 > ┌────────────────────────────────────────────────────────────┐
-> │ 8 things to fix. Your Mac: Poor.                           │
-> │ ⛔ One of these is urgent.                                  │
+> │ 8 things to fix. Your Mac: At risk.                        │
+> │ ⛔ This one is urgent.                                      │
 > │                                                            │
 > │  ☑ ⛔ Your disk is not locked              I'll show you where │
-> │  ☑ The firewall is off                                     │
-> │  ☑ An update is waiting                   I'll show you where │
-> │  🔒 A shared folder has no password                        │
-> │  🔒 Your Mac has no backup                                 │
-> │  🔒 Anyone nearby can send you files                       │
-> │  🔒 Your Mac answers strangers on the network              │
-> │  🔒 App Store apps do not update on their own              │
-> │  5 more in the full version. Unlock ›                      │
+> │  7 more things to fix in the full version. Unlock ›        │
 > │                                                            │
-> │  macOS asks for your password once. I never see it.        │
-> │                  [ Fix these for me ]                      │
-> │                        Details                             │
+> │                  [ Show me where ]                         │
+> │                      Full check-up                         │
 > └────────────────────────────────────────────────────────────┘
 
-A locked row is a plain row with the lock glyph, no checkbox and no note; it can be of any class (026, a pane row, is locked on this Mac), because `plan.locked` is every eligible row outside the free three. "5 more" counts every lock drawn. "Unlock" opens, in place under the line, the existing licence field (`components/LicenceField.tsx`) with its own "Buy a licence" link to the shop; there is no second Buy button. A valid key re-draws the card with the locks gone, those rows ticked and their notes drawn.
+As built on 2026-10-21 (`docs/DESIGN-TIERS.md` section 1.1): free names the critical items only, and the person fixes those in System Settings; nothing is fixed in the app. Every other item to fix is one count line. "Unlock" opens, in place under the line, the existing licence field (`components/LicenceField.tsx`) with its own "Buy a licence" link to the shop; there is no second Buy button. A valid key re-draws the card with every row drawn and ticked and the primary "Fix these for me". With nothing critical failing (FileVault on) no row is drawn, the line reads "All 7 are in the full version.", and the primary is "Full check-up".
 
 Tap "Fix these for me": the primary and the link go, the ticked rows become a plain list, the activity rows draw under it ("Getting ready", "Fixing 4 things · your password", "Checking it worked"), macOS asks once, then each batch row reads done or did not change, with "Done. 4 things fixed." Then the noted rows land live as cards, one at a time, each with its own primary and macOS's own dialog where needed, exactly the follow-up cards of DESIGN-ITERATION-5 section 8 ("the walk"): on this Mac the folder choice, then the backup question, then the two panes that may restart the Mac, in plan order. The person never sees the split between the batch and the walk; the controller does. A batch row that did not change becomes a show card in the walk when it has a pane. When the last settles:
 
@@ -462,12 +456,12 @@ Kept in the tree, edited only where named: `guided/{runFix,runBatch,runShow}.ts`
 
 In one sentence each, where it is true:
 
-- **Fixes.** On the result card, under the locked rows: "5 more in the full version. Unlock" (the dev machine's count). The lock is on the rows; `plan.freeFixes` is frozen when the check lands, as today (`buildGuidedPlan` with `gate.freeFixes` in `landed()`), so fixing a free rule does not unlock another.
+- **Fixes.** Rewritten on 2026-10-20 to `docs/DESIGN-TIERS.md`: free names every critical item and shows where to fix it; no fix runs in the app without a licence. The other items to fix are one line under the rows, "7 more things to fix in the full version." with "Unlock" (the dev machine's count). There is no frozen free set: every rebuild reads the live licence, so a critical item that starts failing mid-check-up is drawn at once.
 - **Check again.** Unlicensed, the chip is not offered (section 4), so no row sells. Typed, "check again" answers the one line `ACTIVITY.refuse.full_version_recheck` "Checking again is in the full version." with the link "Unlock" that opens Settings on Licence. The check on every open stays free, and so do the "Check again" and "Try again" buttons of the stopped and failed lines (section 1): they complete the free check, not repeat it. The Overview's Rescan is gone, so no expert screen offers the paid thing for free. The tree does not gate the chat's `rescan()` today (`controller.ts` `rescan` calls `bridge.rescan()` with no licence read); this document applies the owner's decision of 2026-10-17 (TASKS 14), confirmed on 2026-10-18, and `rescan()` gains the gate read. The "Check again" link on a stale show card (`FIX.checkAgain`, one free re-read of the watched sections) stays free: it is part of the fix.
 - **The watch.** The closing line's second sentence is `WATCH_ON.nextTime` "I'll keep checking from the menu bar." only when the watch is active; unlicensed it is `END.nextTime` "I'll check again next time you open me." The Licence section keeps `FREE_LINE` and `PAID_LINE`; the tray item exists only when licensed.
-- **AI.** Free once connected: the composer, every typed turn and every card are there for the free version; no sentence on the card says so, because there is nothing to buy.
+- **AI.** Rewritten on 2026-10-20: Apple Intelligence on this Mac is free; ChatGPT and Claude need a licence (`docs/DESIGN-TIERS.md` F4). A stored ChatGPT or Claude choice is kept and used again once a licence is pasted.
 
-`Gate` (`apps/desktop/src/app/gate.ts`) is unchanged: `licensed`, `freeFixes`, `fixLocked`, `watchLocked`. The chat's `lockedFor(plan, gate)` stays the validator's `locked` list. The `PAYWALL` copy block goes whole: its two readers (`PaywallStep.tsx` and the lock card in `cards.ts`) go, and the unlock disclosure is the licence field with its own "Buy a licence" link.
+`Gate` (`apps/desktop/src/app/gate.ts`) is now `licensed`, `has`, `hidden`, `isHidden` and `watchLocked` (`docs/DESIGN-TIERS.md` section 2.2). The chat's `lockedFor(plan, gate)` returns `plan.hidden`, the validator's `locked` list. The `PAYWALL` copy block goes whole: its two readers (`PaywallStep.tsx` and the lock card in `cards.ts`) go, and the unlock disclosure is the licence field with its own "Buy a licence" link.
 
 ## 9. Copy
 
@@ -502,7 +496,7 @@ Every string lives in `apps/desktop/src/guided/copy.ts` or `apps/desktop/src/app
 | `RESULT.closing` | {f} fixed, {o} still open. | | 1.67, exempt (numbers) | then `END.nextTime` or `WATCH_ON.nextTime` |
 | `RESULT.closingAll` | All done. Nothing left to fix. | 30 | 1.17 | |
 | `RESULT.closingNone` | Nothing fixed, {o} still open. | | 1.75, exempt (numbers) | |
-| `CHAT.moreLocked`, `moreLockedOne` | unchanged | | 1.20, exempt (numbers) | the unlock line |
+| `CHAT.moreLocked`, `moreLockedOne` | {n} more things to fix in the full version. / 1 more thing to fix in the full version. | | 1.11, exempt (numbers) | the unlock line, reworded on 2026-10-20 (`docs/DESIGN-TIERS.md` 1.11) |
 | `LicenceField` buy link | Buy a licence | 13 | 1.33 | the field's own link, unchanged; `PAYWALL` goes |
 | `BATCH.button` | Fix these for me | 16 | 1.00 | the result card's primary |
 | `SHOW.button` | Show me where | 13 | 1.00 | the primary when only pane rows are ticked |

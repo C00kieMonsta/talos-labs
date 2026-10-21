@@ -38,7 +38,7 @@ import type { ChatMessage } from "./state";
 import { ACT_ITEM, NOW, REPLY, REPORT, allowedFor, fakeBridge, planFor, scriptedExplainer } from "./testing";
 import { visibleWalkRows } from "./walk";
 import type { ScriptedChat } from "./testing";
-import { CHAT_BUSY_RETRY_MS, CHAT_STILL_WAITING_MS, CHAT_WATCH_CHECK_MS, noAiRefusal, roundRating, useChat } from "./useChat";
+import { CHAT_BUSY_RETRY_MS, CHAT_STILL_WAITING_MS, CHAT_WATCH_CHECK_MS, aiUsableFrom, noAiRefusal, roundRating, useChat } from "./useChat";
 import { stubGate } from "../app/gate.testing";
 
 afterEach(() => {
@@ -545,6 +545,19 @@ describe("useChat: the provider relabel", () => {
     expect(h.hook.result.current.state.provider).toBe("claude_plan");
     // The old turns go; the opening lands again as a new message.
     for (const id of before) expect(h.hook.result.current.state.messages.some((m) => m.id === id)).toBe(false);
+  });
+});
+
+/* DESIGN-TIERS 1.3: unlicensed, On this Mac is the only provider, so a Mac that cannot run it has no AI. */
+describe("aiUsableFrom", () => {
+  it("free: Apple Intelligence off or out of reach is no AI; licensed keeps today's rule", () => {
+    for (const state of ["device_not_eligible", "apple_intelligence_not_enabled"] as const) {
+      expect(aiUsableFrom(true, state, false)).toBe(false);
+      expect(aiUsableFrom(true, state, true)).toBe(true);
+    }
+    expect(aiUsableFrom(true, "available", false)).toBe(true);
+    expect(aiUsableFrom(true, null, false)).toBe(true);
+    expect(aiUsableFrom(false, "available", true)).toBe(false);
   });
 });
 

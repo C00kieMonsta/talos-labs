@@ -132,7 +132,9 @@ export function chipPhaseOf(phase: GuidedPhase["kind"] | undefined): "ready" | "
 }
 
 /** The AI can answer a free question: the switch is on and a provider is connected. */
-export function aiUsableFrom(aiEnabled: boolean, availability: AiAvailability | null): boolean {
+export function aiUsableFrom(aiEnabled: boolean, availability: AiAvailability | null, licensed = true): boolean {
+  // Unlicensed, On this Mac is the only provider, so a Mac that cannot run it, or has it off, has no AI (DESIGN-TIERS 1.3).
+  if (!licensed && (availability === "device_not_eligible" || availability === "apple_intelligence_not_enabled")) return false;
   return aiEnabled && availability !== "not_connected" && availability !== "off";
 }
 
@@ -400,7 +402,7 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
         const key = (Object.keys(view.rows) as SectionKey[]).find((k) => view.rows[k] === "checking" || view.rows[k] === "prompting") ?? null;
         return { area: key === null ? null : CHECKUP.areas[key], revealed: view.revealed, of: SECTION_KEYS.length };
       },
-      aiUsable: () => aiUsableFrom(live.current.settings.explainer.aiEnabled, live.current.ai.availability),
+      aiUsable: () => aiUsableFrom(live.current.settings.explainer.aiEnabled, live.current.ai.availability, live.current.gate.licensed),
       abort: () => abort.current?.abort(),
       signal: () => {
         abort.current?.abort();
@@ -818,12 +820,18 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
 
   const nearLimit = useCallback((left: number) => dispatch({ type: "counter_near_limit", left }), []);
 
-  const noAi = !aiUsableFrom(settings.explainer.aiEnabled, ai.availability);
+  const noAi = !aiUsableFrom(settings.explainer.aiEnabled, ai.availability, gate.licensed);
   // The free refusal names the providers this build offers, so the chat asks for them once it has no AI to answer with.
   const { ensureOffered } = connect;
   const askOffered = noAi && !gate.licensed;
   useEffect(() => {
     if (askOffered) ensureOffered();
   }, [askOffered, ensureOffered]);
+  // Unlicensed, the one provider is On this Mac: the chat reads whether this Mac can run it, so the first question gets the right answer.
+  const probeFree = !gate.licensed && settings.explainer.aiEnabled && ai.availability === null;
+  const probeAvailability = ai.probe;
+  useEffect(() => {
+    if (probeFree) void probeAvailability().catch(() => undefined);
+  }, [probeFree, probeAvailability]);
   return { state, chips, controller, busy: state.stream.kind !== "idle", extras, forced, promoted, scrolledTo, reducedMotion, restored: restored !== null && state === restored, nearLimit, pacer, noAi };
 }

@@ -801,12 +801,13 @@ const SETTINGS_BILLED_LINE = "ChatGPT or Claude use is billed to your own plan."
 const DEV = "reset=1&fixture=dev-machine&onboarded=1&delay=0";
 
 /** A synthetic blur pauses the guide's auto-advance and stale timers, so a done line can be captured. */
-export async function assertGuidedScreen(page: Page, options: { primaries?: number; foldLink?: boolean; fold?: boolean } = {}): Promise<void> {
+export async function assertGuidedScreen(page: Page, options: { primaries?: number; foldLink?: boolean; fold?: boolean; links?: number } = {}): Promise<void> {
   const want = options.primaries ?? 1;
   const primaries = await page.locator(".guided .button-primary").count();
   if (primaries !== want) throw new Error(`expected ${want} primary button(s), found ${primaries}`);
   const links = await page.locator(".guided .guided-link").count();
-  if (links > 1) throw new Error(`expected at most one guided link, found ${links}`);
+  const most = options.links ?? 1;
+  if (links > most) throw new Error(`expected at most ${most} guided link(s), found ${links}`);
   const size = page.viewportSize();
   if (options.fold !== false && size !== null && size.height <= MIN_HEIGHT) {
     if (primaries > 0) await assertAboveFold(page.locator(".guided .button-primary").first(), "the primary button");
@@ -953,7 +954,8 @@ export async function walkGuided(page: Page, baseUrl: string, visit: Visit): Pro
     await start.click();
     await status.filter({ hasText: /of 17 areas\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
     await stop.click();
-    await assertReady("I stopped before the end.", "Check again", { gear: true });
+    // STOPPED.button is "Start again": "Check again" is the full version's (DESIGN-TIERS 1.11).
+    await assertReady("I stopped before the end.", "Start again", { gear: true });
   });
   await visit({ name: "home-diagnosing-prompting", volatile: true, viewport: true }, async () => {
     await goto("reset=1&fixture=dev-machine&onboarded=1&delay=0&automation=not_determined", { paced: true });
@@ -1231,7 +1233,8 @@ export async function walkAi(page: Page, baseUrl: string, visit: Visit): Promise
     await page.locator(".guided-connect-locked .guided-link").filter({ hasText: /^Unlock$/ }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await primaryLabel()) !== "Use this Mac") throw new Error(`the primary reads "${await primaryLabel()}", expected "Use this Mac"`);
     await assertNoUrlRecorded(page);
-    await assertGuidedScreen(page);
+    // Unlock under the rows and Not now under the primary (DESIGN-TIERS 1.7).
+    await assertGuidedScreen(page, { links: 2 });
   });
 
   // Expert shell: Settings, Ask and the Overview card, ChatGPT seeded in each state.
@@ -2376,7 +2379,6 @@ const CHAT_TICKED_LINE = "All ticked. Tap Fix these for me when you're ready.";
 /** The free forms (DESIGN-TIERS 1.3): the tick lines name "Show me where", and an in-app fix is refused. */
 const CHAT_TICK_LINE_FREE = "Tick what you want done in the list, then tap Show me where.";
 const CHAT_TICKED_LINE_FREE = "All ticked. Tap Show me where when you're ready.";
-const CHAT_DO_IT_FREE = "I fix things for you in the full version.";
 const CHAT_TICKED_ALREADY_LINE = "They are all ticked. Tap Fix these for me.";
 const CHAT_DONE_LINE = /^\d+ fixed\. The rest need a tap from you, one at a time, in your check-up\.$/;
 const RESULT_TITLE = /^8 things to fix\. Your Mac: (Poor|At risk)\.$/;
@@ -3187,7 +3189,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await untick(page, "TL-MAC-002");
     await sendText(page, "do it for me");
     await page.locator(".msg-app .chat-app-body").filter({ hasText: CHAT_TICKED_LINE }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await tickedCount(page)) !== 3) throw new Error(`the typed form left ${await tickedCount(page)} rows ticked, expected 3`);
+    if ((await tickedCount(page)) !== 8) throw new Error(`the typed form left ${await tickedCount(page)} rows ticked, expected 8`);
     await sendText(page, "do it for me");
     await page.locator(".msg-app .chat-app-body").filter({ hasText: CHAT_TICKED_ALREADY_LINE }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".msg-person .bubble").count()) !== 2) throw new Error(`expected two bubbles, found ${await page.locator(".msg-person .bubble").count()}`);
@@ -3197,7 +3199,8 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   });
   await visit({ name: "home-no-ai", viewport: true }, async () => {
     // No AI connected: the composer stays with its own placeholder, the connect line under it once, the chips stay, the panel is unchanged.
-    await result("reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=chatgpt&ai=not_connected");
+    // Licensed: unlicensed, a stored ChatGPT is not in use and On this Mac answers (DESIGN-TIERS 2.7); home-no-ai-free covers that.
+    await result("reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=chatgpt&ai=not_connected&licensed=1");
     if ((await composer(page).getAttribute("placeholder")) !== CHAT_PLACEHOLDER_NO_AI) throw new Error("the no-AI placeholder is wrong");
     const line = page.locator(".chat-foot .connect-line");
     if ((await line.count()) !== 1) throw new Error(`expected the connect line once, found ${await line.count()}`);
@@ -3215,6 +3218,27 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     if ((await answer.locator("button.guided-link").filter({ hasText: CHAT_CONNECT_LINK }).count()) !== 1) throw new Error("the refusal lacks its Connect link");
     if ((await page.locator(".guided-model").count()) !== 0) throw new Error("a model block was drawn with no AI");
     if ((await page.locator(".msg-person .bubble").count()) !== 1) throw new Error("the typed sentence drew no bubble");
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-no-ai-free", viewport: true }, async () => {
+    // DESIGN-TIERS 1.3, no licence on a Mac that cannot run Apple Intelligence: no connect line; a typed question names the full version's providers with Unlock.
+    await result("reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=apple&ai=device_not_eligible");
+    if ((await page.locator(".chat-foot .connect-line").count()) !== 0) throw new Error("the connect line is drawn while Connect has nothing to pick");
+    await footPrimary(page).filter({ hasText: SHOW_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
+    await sendText(page, "Why does the disk matter?");
+    const answer = page.locator(".msg-app").filter({ hasText: "I can answer that with ChatGPT or Claude in the full version." }).last();
+    await answer.waitFor({ timeout: STEP_TIMEOUT });
+    await answer.locator("button.guided-link").filter({ hasText: /^Unlock$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator(".guided-model").count()) !== 0) throw new Error("a model block was drawn with no AI");
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-no-ai-apple-off", viewport: true }, async () => {
+    // DESIGN-TIERS 1.3, no licence with Apple Intelligence off on a Mac that can run it: the refusal says to turn it on, with its settings link.
+    await result("reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=apple&ai=apple_intelligence_not_enabled");
+    await sendText(page, "Why does the disk matter?");
+    const answer = page.locator(".msg-app").filter({ hasText: "Turn on Apple Intelligence and I can answer that." }).last();
+    await answer.waitFor({ timeout: STEP_TIMEOUT });
+    await answer.locator("button.guided-link").filter({ hasText: /^Open Apple Intelligence settings$/ }).waitFor({ timeout: STEP_TIMEOUT });
     await assertHome(page, { calls: 0 });
   });
   await visit({ name: "home-watch-look", viewport: true }, async () => {
@@ -3478,12 +3502,12 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertHome(page, { calls: 0 });
   });
   await visit({ name: "chat-show-list-typed", viewport: true }, async () => {
-    // The typed list form (never a chip): "The plan" with one row per undone step and the locked count once; the list repeats no primary.
-    await result(C);
+    // Free, the typed list form (never a chip): "The plan" with the disk's row and the full version's count once; the list repeats no primary (DESIGN-TIERS 1.3).
+    await result(C_FREE);
     await sendText(page, "show me the list");
     await page.locator('.chat-app[data-label="list"] .chat-headline').filter({ hasText: /^The plan$/ }).waitFor({ timeout: STEP_TIMEOUT });
-    if ((await page.locator(".chat-row").count()) < 3) throw new Error(`expected the three free steps as rows, found ${await page.locator(".chat-row").count()}`);
-    if ((await page.locator(".chat").getByText(/^\d+ more in the full version\.$/).count()) !== 1) throw new Error("the locked count is not said exactly once");
+    if ((await page.locator(".chat-row").count()) !== 1) throw new Error(`expected the disk's step as the one row, found ${await page.locator(".chat-row").count()}`);
+    if ((await page.locator(".chat").getByText(/^7 more things to fix in the full version\.$/).count()) !== 1) throw new Error("the full version's count is not said exactly once");
     if ((await page.locator("button.chip").filter({ hasText: /^Show me the list$/ }).count()) !== 0) throw new Error("the list is offered as a chip");
     await assertHome(page, { calls: 0 });
   });
@@ -3557,6 +3581,45 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await page.locator('.chat-app[data-label="opening"] .chat-app-lead').filter({ hasText: "You asked me to bring this up today: The firewall is off." }).waitFor({ timeout: STEP_TIMEOUT });
     if ((await page.locator(".chat-app-lead").count()) !== 1) throw new Error("the reminder lead is drawn more than once");
     if (Object.keys(await reminders()).length !== 0) throw new Error("the due reminder was not cleared at landing");
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "chat-opening-reminder-free", viewport: true }, async () => {
+    // DESIGN-TIERS 2.6, no licence: a due reminder on the firewall, a hidden item, is not said and stays due.
+    await result(`${C_FREE}&remind=due`);
+    if ((await page.locator(".chat-app-lead").count()) !== 0) throw new Error("a reminder on a hidden item was said");
+    if (Object.keys(await reminders()).length !== 1) throw new Error("the hidden item's reminder was cleared");
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "chat-free-do-it", viewport: true }, async () => {
+    // DESIGN-TIERS 1.3: the disk unticked, a typed "do it for me" ticks it and names "Show me where"; nothing runs.
+    await result(C_FREE);
+    await untick(page, "TL-MAC-001");
+    await sendText(page, "do it for me");
+    await page.locator(".msg-app .chat-app-body").filter({ hasText: CHAT_TICKED_LINE_FREE }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await tickedCount(page)) !== 1) throw new Error(`expected the disk ticked again, found ${await tickedCount(page)}`);
+    await assertNoFixCalls(page);
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "home-result-free-no-urgent", ...HOME }, async () => {
+    // DESIGN-TIERS 1.1, filevault-on with no licence: no row, the alone count line with Unlock, no urgent line, "Full check-up" as the one primary.
+    await result(`${C_FREE.replace("fixture=dev-machine", "fixture=filevault-on")}`);
+    await assertPanelView(page, "result", /^7 things to fix\. Your Mac: Poor\.$/);
+    if ((await resultRows(page).count()) !== 0) throw new Error(`expected no row, found ${await resultRows(page).count()}`);
+    if ((await page.locator(".panel-head .panel-urgent").count()) !== 0) throw new Error("an urgent line is drawn with nothing critical");
+    await page.locator(".panel .unlock").filter({ hasText: /^All 7 are in the full version\./ }).waitFor({ timeout: STEP_TIMEOUT });
+    await footPrimary(page).filter({ hasText: FULL_CHECK_UP }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator('.chat-app[data-label="opening"] .chat-app-body').filter({ hasText: /^I found 7 things\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".chat-notice").filter({ hasText: /^All 7 are in the full version\.$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertHome(page, { calls: 0 });
+  });
+  await visit({ name: "chat-show-list-free-no-urgent", viewport: true }, async () => {
+    // The same Mac: "show the list" says all seven are in the full version, with Unlock; no "What is urgent?" chip with nothing urgent.
+    await designSize();
+    await sendText(page, "show me the list");
+    const line = page.locator(".chat-notice-block").filter({ hasText: /^All 7 things to fix are in the full version\./ }).last();
+    await line.waitFor({ timeout: STEP_TIMEOUT });
+    await line.locator("button.guided-link").filter({ hasText: /^Unlock$/ }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator("button.chip").filter({ hasText: /^What is urgent\?$/ }).count()) !== 0) throw new Error("What is urgent? is offered with nothing urgent");
     await assertHome(page, { calls: 0 });
   });
   await visit({ name: "chat-remind-sunday", viewport: true }, async () => {
@@ -3775,7 +3838,8 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertHome(page, { calls: 0 });
   });
   await visit({ name: "chat-investigate-free", viewport: true }, async () => {
-    await typedOnWriteUp(`${C}&watch=look`, "look into this");
+    // Free: the watch is in the full version, so the round is refused.
+    await typedOnWriteUp(`${C_FREE}&watch=look`, "look into this");
     await assertRefusal(REFUSE_FULL_VERSION, null);
     await assertNotRecorded(page, "watch_investigate");
     await assertHome(page, { calls: 0 });

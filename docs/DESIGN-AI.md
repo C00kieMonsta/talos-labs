@@ -6,11 +6,13 @@ This document extends `docs/DESIGN-V03.md` and `docs/DESIGN-MINERAL.md`. The sec
 
 The owner's brief, which this design serves and does not re-open: "Talos lets you connect to one AI provider you already use, to avoid having to use an API key or buy another AI subscription, such that Talos is super seamless. You pay a one-year licence key that costs 24 euro per year and you fully get to use it with your AI subscriptions." Both developers and non-developers use this. Facts about providers below were checked on 2026-10-16.
 
+Price since 2026-10-20: EUR 39 a year (`docs/DESIGN-TIERS.md`).
+
 Decisions taken where the brief left room:
 
 - **No AI step in Welcome.** v0.3's three taps to a report stay. The connect screen is offered the first time the person opens "Explain this", as a row on the end screen, and in Settings. It is never on the path: no step waits on it.
 - **One provider at a time.** "Your AI" is one of ChatGPT, Claude or On this Mac. Switching replaces, it does not add. Developer mode keeps the Claude API key and Ollama as extra providers, unchanged.
-- **Connecting is free, and so is everything the AI does once connected.** The licence buys fixes beyond the free three, Check again and the menu bar watch. Owner decision 2026-10-17, replacing "explanations follow the free three". The owner has not yet decided what happens after the licence year ends; nothing here depends on that.
+- **Remote AI needs a licence (2026-10-20, `docs/DESIGN-TIERS.md` F4).** Apple Intelligence on this Mac is free. ChatGPT and Claude, the Claude API key and Ollama answer only with a licence. A stored choice and its sign-in are kept while unlicensed and used again once a licence is pasted; the chat then says "Answers now come from ChatGPT. What you ask leaves this Mac." and sends no turn typed before the key. This replaces the owner decision of 2026-10-17 that connecting was free.
 - **The sign-in page is always the provider's own, in the browser.** Talos Labs never draws a field for a ChatGPT or Claude password, and never shows an API key field outside Developer mode. For Claude the sign-in belongs to Anthropic's own Claude Code program (section 9); Talos Labs starts it and never sees the result.
 - **Honest about what is not available.** Each provider has policy conditions outside the owner's control (section 9). Both are offered in every build since the two sign-ins were verified live on 2026-10-17. A build that must not offer one sets `TALOS_CHATGPT_OFF` or `TALOS_CLAUDE_PLAN_OFF` to any value at build time; that provider is then shown as "Not available yet", never hidden and never faked.
 
@@ -155,6 +157,10 @@ Under the groups of the v0.3 end screen and before "Check again", when nothing c
 One `button.guided-end-row` with the kit `extensions` icon. It opens Connect; Connect's "Not now" writes `aiAskedAt`. The row is never the "Do this next" card.
 
 ### Paywall step
+
+Superseded on 2026-10-20 (`docs/DESIGN-TIERS.md`): no paywall screen is drawn and the price is EUR 39 a year. The free version counts what it does not name in one line with "Unlock", which opens the licence field in place. Kept below as history.
+
+Copy pass of 2026-10-20 for the AI surfaces (`docs/DESIGN-TIERS.md` 1.11): `CONNECT.fullVersion` ("Plus or Pro, in the full version", "Pro or Max, in the full version"), `CONNECT.freeNote`, `CONNECT.billed`, `CHAT.lines.nowRemote`, `CHAT.noAiAppleOff`, `CHAT.noAiStored`, `CHAT.noAiFull`, `CHAT.noAiNone`, and lane A's `YOUR_AI.storedFree`, `FREE_LINE`, `PAID_LINE` and `PAID_LINE_NO_AI`.
 
 The v0.3 paywall names the watch and the price. `£PRICE` becomes `€24 a year`. The AI is not mentioned: it is free once connected (owner decision 2026-10-17).
 
