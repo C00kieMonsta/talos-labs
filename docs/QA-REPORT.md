@@ -2026,3 +2026,37 @@ Fixed in this step:
 
 Seen and not fixed:
 - `home-unread` shows both "I couldn't check 3 things. See which" and the Full Disk Access line, which is one of the 3. Both are true.
+
+## The tiers of 2026-10-20, final check (DESIGN-TIERS steps 1 to 10, 2026-10-21)
+
+Run by the watch side on HEAD 818f533 plus the chat side's uncommitted step 10 (walkChat and walkAi shots, its docs, the `aiUsableFrom` fix in `chat/useChat.ts`). A static demo build served on port 1441; cargo ran under target-check.
+
+| check | result |
+|---|---|
+| `pnpm -r typecheck`, qa included | clean |
+| core vitest | 96 files, 1143 passed |
+| desktop vitest | 141 files, 1851 passed |
+| `cargo fmt -- --check`, `cargo clippy --all-targets -- -D warnings` | clean |
+| `cargo test --no-fail-fast` | 713 passed, 15 ignored |
+| `qa/snap.ts`, walk by walk | expert 249, ai 132, watch 173, accept 24, chat 424, daily 65, guided 94: 1161 shots, every walk exit 0, no layout warning |
+| `qa/axe.ts` | 0 violations at any level |
+| `qa/motion.ts` | every moment measured |
+| `qa/webkit.ts` | 2 shots, exit 0 |
+
+The first pass stopped three walks and axe on three stale harness lines, now fixed:
+- `openOverview` clicked only the foot's "Full check-up" link. On a free home with nothing urgent drawn it is the primary (818f533).
+- walkGuided pinned the old `FIRST_RUN.body` (818f533) and the old stopped button, now "Start again" (the chat side).
+
+What the free version looks like in these shots:
+- Dev machine: one row (001), "7 more things to fix in the full version. Unlock", primary "Show me where".
+- `filevault-on`: "All 7 are in the full version.", primary "Full check-up".
+- A hidden finding's page: the lock card only.
+- Settings: the free and paid lines and "ChatGPT stays set up. I use it again once you have a licence."
+
+Not verified here, for the owner on a real Mac:
+- The licence read before mount on a signed build, and the watch's `judge_held` on a `--watch` launch.
+- A pasted key relabelling the chat to ChatGPT with "What you ask leaves this Mac."
+
+Open, outside the tiers: the admin fixes that need a real uid of 0 (TL-MAC-002 firewall, 003 stealth, and likely 022 sharing and the `launchctl` rows) still fail on the owner's Mac. The AS_ROOT wrapper is killed with signal 9 (journal, 2026-10-21 11:51Z). The owner decides between routing them to System Settings for V1, removing the wrapper, or a privileged helper after V1.
+
+Release gate (TASKS row 49): no build with these tiers to users until the aboxho site and the Creem product read EUR 39.
