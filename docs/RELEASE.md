@@ -4,6 +4,8 @@ The checklist from an Apple Developer account to the DMG on taloslabs.si. Each s
 
 Written 2026-10-19. No release has been cut yet, so every step below is untested end to end until the first one.
 
+Readiness check, 2026-10-21: the local signing search found no valid identity, and the GitHub repository has no Actions secrets. AWS configuration checks need a refreshed production_signed SSO session. The aboxho shop copy now matches EUR 39, the free tier and the no-admin V1, and its production build passes. Creem pricing, VAT, licence expiry, seller details and legal approval remain open. See QA-REPORT, "Release readiness and native Settings routes". No release has been published.
+
 ## Once
 
 1. **Owner only.** Enrol in the Apple Developer Program (developer.apple.com/programs, USD 99 a year) as the person or the company that sells Talos Labs. A company needs a D-U-N-S number. The name on the membership is the name macOS shows on the signature.
@@ -34,7 +36,7 @@ Written 2026-10-19. No release has been cut yet, so every step below is untested
    - The check output shows `Authority=Developer ID Application`, `flags=0x10000(runtime)`, both `spctl` lines with `source=Notarized Developer ID`, `lipo` with `x86_64 arm64` for both executables, and only the apple-events entitlement.
    - The build log shows no error -1743 from the DMG step. If it does, the runner refused to drive Finder and the DMG has the plain layout (SIGNING.md, "What Tauri does", step 6).
    - If the DMG step timed out, the run summary has the submission id: `xcrun notarytool info <id>` with the same credentials, then `xcrun stapler staple` on the downloaded DMG.
-9. **Owner only.** On the first signed build, and after any change to signing or entitlements: download the DMG on a Mac, install it and go through the by-hand list at the end of "Flow" in SIGNING.md (the AI helper from inside the bundle, the socket-table sections, the Automation prompt, the admin dialog, the DMG window layout).
+9. **Owner only.** On the first signed build, and after any change to signing or entitlements: download the DMG on a Mac, install it and go through the by-hand list at the end of "Flow" in SIGNING.md (the AI helper from inside the bundle, the socket-table sections, the Automation prompt, the five user-level fixes, the Settings routes and watcher, the DMG window layout).
 10. **Owner only.** Publish the draft release on GitHub.
 11. **Owner only.** Put the DMG on the site at `https://taloslabs.si/download/<version>/Talos.dmg` (rename `Talos Labs_<version>_universal.dmg` to `Talos.dmg`, or change the link to the real name). See "Once", step 8, before the first upload. The bucket name is the `BucketName` output of `Aboxho-Site-taloslabs-prod`:
     `aws s3 cp "Talos Labs_<version>_universal.dmg" "s3://<BucketName>/download/<version>/Talos.dmg"`

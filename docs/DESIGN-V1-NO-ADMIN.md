@@ -71,6 +71,6 @@ Checked against the working tree on 2026-10-21, after steps 1 to 3.
 
 ### Open items
 
-- The Network pane URL `x-apple.systempreferences:com.apple.Network-Settings.extension` (`settings_pane.rs`) is unverified on a real Mac.
-- Each pane route's landing and the pane watcher's recheck are unverified on a real Mac.
+- The Network URL and AirDrop URL were opened on macOS 27.0.1 on 2026-10-21. They reached Network and AirDrop & Continuity. The Firewall route now opens Network, with instructions to select Firewall, matching Apple's guide. See QA-REPORT, "Release readiness and native Settings routes".
+- The native pane probes covered all 14 route names. The Apple Intelligence route opened Siri, but its model controls remain unverified. App-triggered navigation, rechecks after a settings change, and all five in-app fixes still need end-to-end verification.
 - In-app admin fixes after V1: `docs/DESIGN-ADMIN-HELPER.md`.

@@ -2115,3 +2115,52 @@ Checked on the working tree above e42307a.
 | Production JavaScript | `[talos:chatgpt]` absent from all 8 assets |
 
 The live ChatGPT failure has not been reproduced in this pass. Its cause remains unknown. Capture the next development console line or the Network-tab status code. TL-MAC-025 still evaluates to pass or review today; its failure branch was tested with synthetic reports. The real-Mac checks in TASKS remain open.
+
+## Release readiness and native Settings routes (2026-10-21)
+
+Checked on macOS 27.0.1, build 26A434, arm64, above a826410. This pass opened the native System Settings URLs and read pane identifiers and window titles through AppleScript. A window capture confirmed the Firewall result. No preference, firewall state, login item, SSH key or AI sign-in was changed.
+
+| Route | Native window reached |
+|---|---|
+| FileVault | FileVault |
+| Firewall | Network. The old `?Firewall` anchor did not open the Firewall controls. |
+| Security | Privacy & Security |
+| Software Update | Software Update |
+| Lock Screen | Lock Screen |
+| Users & Groups | Users & Groups |
+| Sharing | Sharing |
+| Login Items | Login Items |
+| Time Machine | Time Machine |
+| Full Disk Access | Full Disk Access |
+| Automation | Automation |
+| Apple Intelligence | Siri. Apple Intelligence model controls were not verified. |
+| AirDrop | AirDrop & Continuity |
+| Network | Network |
+
+The Firewall route now opens Network without the ignored anchor. The guided firewall, network-probe and wired containment instructions name Network > Firewall before the switch or Options. This matches [Apple's Firewall guide](https://support.apple.com/en-euro/guide/mac-help/mh34041/mac), which opens Network and asks the person to select Firewall. The existing UI copy limits remain enforced. The snapshot and generated watch fixture were refreshed; the fixture diff changes only 24 copies of the two guided `where` strings.
+
+The aboxho working tree now has the EUR 39 price and the current free and paid features on the seven shop pages. The static app preview and privacy copy no longer promise an administrator-password dialog. The venture README, licence plan, deployment notes and go-live lists agree. The admin list has a separate manual Creem-price gate, since the API's product-id check cannot verify a price. Expiry, VAT and legal placeholders remain unresolved.
+
+| Check | Result |
+|---|---|
+| Talos typechecks, including QA | clean |
+| Core tests | 96 files, 1154 passed |
+| Desktop tests | 141 files, 1860 passed |
+| Rust pane contract | 1 passed |
+| Rust no-shell/no-root contract | 4 passed |
+| Rust watch fixture contract | 11 passed |
+| `cargo fmt -- --check`, clippy with warnings denied | clean |
+| aboxho shop production build | passes, including the static-output and link checks |
+| aboxho admin typecheck | passes |
+| Built shop copy | old EUR 24, three-free-fix and free-remote-AI claims absent |
+
+The aboxho commands used Node 24.6.0 and emitted its existing Node 22 engine warning. A Node 22 build was not verified in this pass.
+
+Release blockers observed:
+
+- `security find-identity -v -p codesigning` found zero valid local identities, including outside the sandbox. A Developer ID Application identity and notarisation credentials are still needed.
+- `gh secret list --repo C00kieMonsta/talos-labs --json name` returned an empty list. CI has none of the release secrets yet.
+- The AWS production-stack read stopped on an expired SSO token. A login for `production_signed` was started and is waiting for browser sign-in. AWS, SES, webhook and deployed-site configuration have not been verified.
+- The live Creem price, product ids and webhook setup have not been verified. No site or release was deployed.
+- Licence expiry and VAT await the owner's answers. Seller details, legal text, the CIS decision and the licence-key backup destination remain open. The signing-key file exists with mode 0600; it was not copied without a destination.
+- These native URL probes do not verify navigation from the app, the pane watcher after a change, the five in-app fixes, Keychain prompts, live AI calls, signed notifications or the signed DMG. TASKS row 50 remains not yet verified.

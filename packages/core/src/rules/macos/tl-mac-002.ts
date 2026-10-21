@@ -19,7 +19,7 @@ export const TL_MAC_002: Rule = {
     why: "It keeps other computers on the same Wi-Fi from reaching your Mac.",
     verb: "Show me where",
     done: "Done. The firewall is on.",
-    where: "Switch \"Firewall\" on.",
+    where: "In Network, open Firewall and switch it on.",
   },
   fix: {
     summary: "Turn the firewall on in System Settings.",

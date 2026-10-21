@@ -19,7 +19,7 @@ export const TL_MAC_003: Rule = {
     why: "Staying quiet makes your Mac harder to find on public Wi-Fi.",
     verb: "Show me where",
     done: "Done. Your Mac stays quiet.",
-    where: "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\".",
+    where: "In Network, open Firewall, then Options. Switch on the mode that hides your Mac, then OK.",
   },
   fix: {
     summary: "Turn on stealth mode in the firewall options.",

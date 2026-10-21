@@ -6,10 +6,10 @@ Written 2026-10-19 for the owner's question "how do we do to distribute it? App 
 
 ## Facts: what Talos Labs does that matters here
 
-From the code at 5c54961, re-checked at 9196f0b:
+From the V1 code after 8f535e7, re-checked on 2026-10-21:
 
 - It runs fixed system programs (`defaults`, `fdesetup`, `socketfilterfw`, `sharing`, `osascript` and others) as child processes, read-only for the check-up (`src-tauri/src/exec.rs`, `src-tauri/src/collect/**`).
-- It asks for an administrator password through Authorization Services and runs catalogue fixes as root (`src-tauri/src/fix/admin_authorization.rs`, docs/SECURITY-MODEL.md).
+- V1 runs five catalogue fixes with the user's permissions. Changes that need administrator access open System Settings or give manual steps (docs/DESIGN-V1-NO-ADMIN.md).
 - It reads protected files when the person grants Full Disk Access.
 - It sends Apple events to System Events for the login-items read (the one entitlement, docs/SIGNING.md).
 - The menu bar watch starts at login through a LaunchAgent written by `tauri-plugin-autostart`, after the person turns it on.
@@ -47,7 +47,6 @@ What this means for each Talos behaviour, read against the rules above:
 
 | Talos does | Mac App Store rule | Fit |
 |---|---|---|
-| Admin fixes through Authorization Services | 2.4.5(v): no escalation to root | Not allowed. Every admin fix would go. |
 | Runs `/usr/bin` programs for the check-up | Children inherit the sandbox | Most reads of system settings outside the container would fail or need temporary exception entitlements that review may refuse. Not tested. |
 | Full Disk Access reads | 2.5.2: no reads outside the container | Full Disk Access is a TCC grant; the sandbox still applies. Not tested. |
 | Apple events to System Events | Sandbox | Needs a temporary exception entitlement. Not tested. |
@@ -78,7 +77,7 @@ Homebrew cask. Casks "must pass Homebrew's Gatekeeper checks and must not requir
 
 Ship as a direct download: Developer ID signed, notarised and stapled, a DMG on taloslabs.si/download, the key sold through Creem. That is what the repo is built for.
 
-Do not pursue the Mac App Store. The admin fixes, the Claude Code download and the licence key each break a review rule on their own, and the sandbox would also stop most of the check-up's reads. An App Store version would be a different, smaller app: a read-only check that opens System Settings for every change.
+Do not pursue the Mac App Store. The Claude Code download and the external licence key each conflict with the review rules described above, and the sandbox would also stop most of the check-up's reads. An App Store version would be a different, smaller app: a read-only check that opens System Settings for every change.
 
 Later, optional:
 

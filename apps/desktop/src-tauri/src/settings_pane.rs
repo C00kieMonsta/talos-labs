@@ -50,7 +50,9 @@ impl SettingsPane {
                 "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?FileVault"
             }
             SettingsPane::Firewall => {
-                "x-apple.systempreferences:com.apple.Network-Settings.extension?Firewall"
+                // macOS 27 ignores the Firewall anchor. Open Network, as Apple's guide does;
+                // the guided instructions name the Firewall row to open next.
+                "x-apple.systempreferences:com.apple.Network-Settings.extension"
             }
             SettingsPane::Security => {
                 "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security"
@@ -82,11 +84,11 @@ impl SettingsPane {
             SettingsPane::AppleIntelligence => {
                 "x-apple.systempreferences:com.apple.Siri-Settings.extension"
             }
-            // Not verified on a real Mac (docs/DESIGN-THREATS-V2.md section 9).
+            // Opens AirDrop & Continuity on macOS 27.0.1 (QA-REPORT, 2026-10-21).
             SettingsPane::AirDrop => {
                 "x-apple.systempreferences:com.apple.AirDrop-Handoff-Settings.extension"
             }
-            // Not verified on a real Mac (docs/DESIGN-V1-NO-ADMIN.md, what stays unverified).
+            // Opens Network on macOS 27.0.1 (QA-REPORT, 2026-10-21).
             SettingsPane::Network => {
                 "x-apple.systempreferences:com.apple.Network-Settings.extension"
             }

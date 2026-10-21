@@ -19406,7 +19406,7 @@
                 "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
                 "verb": "Show me where",
                 "done": "Done. The firewall is on.",
-                "where": "Switch \"Firewall\" on."
+                "where": "In Network, open Firewall and switch it on."
               }
             },
             {
@@ -19476,7 +19476,7 @@
                 "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
                 "verb": "Show me where",
                 "done": "Done. Your Mac stays quiet.",
-                "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
+                "where": "In Network, open Firewall, then Options. Switch on the mode that hides your Mac, then OK."
               }
             },
             {
@@ -22833,7 +22833,7 @@
                 "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
                 "verb": "Show me where",
                 "done": "Done. The firewall is on.",
-                "where": "Switch \"Firewall\" on."
+                "where": "In Network, open Firewall and switch it on."
               }
             },
             {
@@ -22903,7 +22903,7 @@
                 "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
                 "verb": "Show me where",
                 "done": "Done. Your Mac stays quiet.",
-                "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
+                "where": "In Network, open Firewall, then Options. Switch on the mode that hides your Mac, then OK."
               }
             },
             {
@@ -35763,7 +35763,7 @@
                 "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
                 "verb": "Show me where",
                 "done": "Done. The firewall is on.",
-                "where": "Switch \"Firewall\" on."
+                "where": "In Network, open Firewall and switch it on."
               }
             },
             {
@@ -35833,7 +35833,7 @@
                 "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
                 "verb": "Show me where",
                 "done": "Done. Your Mac stays quiet.",
-                "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
+                "where": "In Network, open Firewall, then Options. Switch on the mode that hides your Mac, then OK."
               }
             },
             {
@@ -40349,7 +40349,7 @@
               "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
               "verb": "Show me where",
               "done": "Done. The firewall is on.",
-              "where": "Switch \"Firewall\" on."
+              "where": "In Network, open Firewall and switch it on."
             }
           },
           {
@@ -40419,7 +40419,7 @@
               "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
               "verb": "Show me where",
               "done": "Done. Your Mac stays quiet.",
-              "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
+              "where": "In Network, open Firewall, then Options. Switch on the mode that hides your Mac, then OK."
             }
           },
           {
@@ -42424,7 +42424,7 @@
               "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
               "verb": "Show me where",
               "done": "Done. The firewall is on.",
-              "where": "Switch \"Firewall\" on."
+              "where": "In Network, open Firewall and switch it on."
             }
           },
           {
@@ -42494,7 +42494,7 @@
               "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
               "verb": "Show me where",
               "done": "Done. Your Mac stays quiet.",
-              "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
+              "where": "In Network, open Firewall, then Options. Switch on the mode that hides your Mac, then OK."
             }
           },
           {
@@ -44486,7 +44486,7 @@
               "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
               "verb": "Show me where",
               "done": "Done. The firewall is on.",
-              "where": "Switch \"Firewall\" on."
+              "where": "In Network, open Firewall and switch it on."
             }
           },
           {
@@ -44556,7 +44556,7 @@
               "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
               "verb": "Show me where",
               "done": "Done. Your Mac stays quiet.",
-              "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
+              "where": "In Network, open Firewall, then Options. Switch on the mode that hides your Mac, then OK."
             }
           },
           {
@@ -46561,7 +46561,7 @@
               "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
               "verb": "Show me where",
               "done": "Done. The firewall is on.",
-              "where": "Switch \"Firewall\" on."
+              "where": "In Network, open Firewall and switch it on."
             }
           },
           {
@@ -46631,7 +46631,7 @@
               "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
               "verb": "Show me where",
               "done": "Done. Your Mac stays quiet.",
-              "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
+              "where": "In Network, open Firewall, then Options. Switch on the mode that hides your Mac, then OK."
             }
           },
           {
@@ -48636,7 +48636,7 @@
               "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
               "verb": "Show me where",
               "done": "Done. The firewall is on.",
-              "where": "Switch \"Firewall\" on."
+              "where": "In Network, open Firewall and switch it on."
             }
           },
           {
@@ -48706,7 +48706,7 @@
               "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
               "verb": "Show me where",
               "done": "Done. Your Mac stays quiet.",
-              "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
+              "where": "In Network, open Firewall, then Options. Switch on the mode that hides your Mac, then OK."
             }
           },
           {
@@ -50711,7 +50711,7 @@
               "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
               "verb": "Show me where",
               "done": "Done. The firewall is on.",
-              "where": "Switch \"Firewall\" on."
+              "where": "In Network, open Firewall and switch it on."
             }
           },
           {
@@ -50781,7 +50781,7 @@
               "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
               "verb": "Show me where",
               "done": "Done. Your Mac stays quiet.",
-              "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
+              "where": "In Network, open Firewall, then Options. Switch on the mode that hides your Mac, then OK."
             }
           },
           {
@@ -52781,7 +52781,7 @@
               "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
               "verb": "Show me where",
               "done": "Done. The firewall is on.",
-              "where": "Switch \"Firewall\" on."
+              "where": "In Network, open Firewall and switch it on."
             }
           },
           {
@@ -52851,7 +52851,7 @@
               "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
               "verb": "Show me where",
               "done": "Done. Your Mac stays quiet.",
-              "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
+              "where": "In Network, open Firewall, then Options. Switch on the mode that hides your Mac, then OK."
             }
           },
           {
@@ -54851,7 +54851,7 @@
               "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
               "verb": "Show me where",
               "done": "Done. The firewall is on.",
-              "where": "Switch \"Firewall\" on."
+              "where": "In Network, open Firewall and switch it on."
             }
           },
           {
@@ -54921,7 +54921,7 @@
               "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
               "verb": "Show me where",
               "done": "Done. Your Mac stays quiet.",
-              "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
+              "where": "In Network, open Firewall, then Options. Switch on the mode that hides your Mac, then OK."
             }
           },
           {
@@ -56920,7 +56920,7 @@
               "why": "It keeps other computers on the same Wi-Fi from reaching your Mac.",
               "verb": "Show me where",
               "done": "Done. The firewall is on.",
-              "where": "Switch \"Firewall\" on."
+              "where": "In Network, open Firewall and switch it on."
             }
           },
           {
@@ -56990,7 +56990,7 @@
               "why": "Staying quiet makes your Mac harder to find on public Wi-Fi.",
               "verb": "Show me where",
               "done": "Done. Your Mac stays quiet.",
-              "where": "Click \"Options\", switch on the mode that hides your Mac from strangers, then click \"OK\"."
+              "where": "In Network, open Firewall, then Options. Switch on the mode that hides your Mac, then OK."
             }
           },
           {

@@ -4,7 +4,7 @@ Status, 2026-10-19: the release configuration is in the repo (`Entitlements.plis
 
 ## Why an unsigned security tool will not be trusted
 
-Talos Labs asks for Full Disk Access and Automation, and its fixes ask for an administrator password through the native macOS dialog. macOS and the user both decide whether to grant that by looking at who signed the app.
+Talos Labs asks for Full Disk Access and Automation. V1 runs five fixes with the user's permissions. Changes that need administrator access open System Settings or come with written steps. macOS and the user both decide whether to grant that by looking at who signed the app.
 
 - Gatekeeper refuses unsigned and un-notarised apps downloaded from the internet. Since macOS 15 there is no Control-click Open override; the user has to find "Open Anyway" in Privacy & Security, which most people will not do, and should not do, for a tool that then asks for Full Disk Access.
 - A security tool that asks for broad permissions while unsigned looks exactly like malware. The user has no way to check who made it.
@@ -97,7 +97,7 @@ The keys that matter, as committed in `apps/desktop/src-tauri/tauri.conf.json`. 
 
 | Key | Value | Why |
 |---|---|---|
-| `com.apple.security.automation.apple-events` | `true` | The login-items collector runs `/usr/bin/osascript` with `tell application "System Events" to get the name of every login item` (`src/collect/macos/login_items.rs`). TCC treats the app as the responsible process for that child, and under the hardened runtime macOS refuses the Apple event without showing the Automation prompt unless the app carries this key. The default build's admin dialog goes through Authorization Services and does not use it; whether the `admin-osascript` fallback build needs it was not checked. |
+| `com.apple.security.automation.apple-events` | `true` | The login-items collector runs `/usr/bin/osascript` with `tell application "System Events" to get the name of every login item` (`src/collect/macos/login_items.rs`). TCC treats the app as the responsible process for that child, and under the hardened runtime macOS refuses the Apple event without showing the Automation prompt unless the app carries this key. V1 has no administrator-command backend. |
 
 Not added, and why:
 
@@ -105,7 +105,7 @@ Not added, and why:
 - Nothing for the Claude Code child. `claude` is a separate executable that runs under its own signature and entitlements; the app's hardened runtime does not reach a child's code. The app checks that signature before it runs it (`src/ai/claude_code.rs`).
 - Nothing for `talos-ai`. FoundationModels needs no entitlement. The helper receives the apple-events key too, because the bundler signs every target with the one file; it sends no Apple events, so the key is unused there.
 - No sandbox keys (`com.apple.security.network.client` and the like). The app is not sandboxed, so outbound HTTPS, the login keychain (the `keyring` crate's legacy keychain store), notifications, the save panel and the LaunchAgent for start at login need none.
-- Nothing for the admin dialog. Authorization Services (`fix/admin_authorization.rs`) needs no entitlement.
+- Nothing for an administrator dialog: V1 has no privileged path. The post-V1 helper is designed separately in DESIGN-ADMIN-HELPER.md.
 - No `com.apple.security.get-task-allow`. Tauri does not add it, and notarisation refuses it.
 
 `bundle.targets` is `all` in the scaffold. For macOS distribution `app` and `dmg` are enough: `pnpm desktop:build --bundles app,dmg`. Do not put `--` before the flag: Tauri treats everything after `--` as arguments for `cargo build`, which rejects `--bundles`.
@@ -193,9 +193,9 @@ Then, on the first signed build, open the app and confirm by hand:
 
 - The AI card reaches `available` with the helper running from inside the bundle (Apple Intelligence on, model downloaded). A signed helper that fails here points at a signing or runtime flag problem, not at the model.
 - The listeners, remote access and file sharing sections are checked, not "Couldn't check": the signed process gets the full socket table.
-- The Automation prompt appears for login items, and the administrator dialog appears for an admin fix. If the login-items read is denied without a prompt, check the entitlements output above first.
+- The Automation prompt appears for login items. The five in-app fixes run without an administrator prompt. If the login-items read is denied without a prompt, check the entitlements output above first.
 - Open the DMG from `bundle/dmg/`: the background fills the window at its own size, the app icon sits left of the arrow and the Applications link right of it, both on the arrow's line.
-- The guided check-up's batch (v0.3) runs its admin items behind one dialog and the rechecks of rules 019 to 022 come back as pass or fail rather than "could not check it". The marker lines and line-ending behaviour of the batch script are on the real-Mac list in DESIGN-V03.md section 8.
+- The guided batch contains only user-level fixes. The other changes open System Settings or give manual steps. After a change in a pane, the watcher rechecks it. The signed-build rechecks of rules 019 to 022 must return pass or fail rather than "could not check it".
 
 ## CI
 
