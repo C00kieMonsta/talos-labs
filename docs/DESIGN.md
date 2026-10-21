@@ -260,6 +260,8 @@ What offline validation can and cannot do: it stops forged keys, because the pri
 
 Free before purchase: full scan, score and grade, every finding with title, status, evidence and authored explanation, and the complete fix for the three highest-point failing findings, ties broken by catalog order. Fixes of `review` findings are always free. FileVault is the only critical rule and always lands in the top three when it fails, so nobody is left unencrypted because they did not pay. Paid (`Feature`): `all_fixes`, `recheck` (single-section re-collection, paid for every finding including the three free ones), `explainer`. The gate is a UI check in `apps/desktop`; core always produces the full report. An `unknown` finding shows neither a fix nor a lock, only a Check again button.
 
+Superseded on 2026-10-20 by docs/DESIGN-TIERS.md: free shows every critical item in full with how to fix it yourself, makes no in-app fix and uses only On this Mac; a licence, €39 a year, adds every fix the app can make, Check again, the menu bar watch and ChatGPT or Claude.
+
 Keygen: `scripts/keygen/keygen.ts`, outside any workspace package, run with `node --experimental-strip-types`. It uses `node:crypto` Ed25519 and needs no dependency.
 
 ```
@@ -435,7 +437,7 @@ Core (`vitest`, `packages/core/src/**/*.test.ts`):
 - License tests: a throwaway Ed25519 pair generated in the test with `node:crypto`; valid key; tampered payload byte; wrong public key; `updatesUntil` before build date; revoked `lid`; wrong product; garbage input; `entitled` matrix.
 - `assertSystemState` guard against every fixture and against a fixture missing a section or carrying an unknown reason.
 
-Desktop (`vitest`, jsdom): `NoExplainer` returns `not_configured`; scan reducer transitions including recheck; the text renderer emits no HTML for `<script>` input; the license gate unlocks exactly three fixes with ties broken by catalog order and review fixes always free; placeholders are filled only from path-kind evidence whose key equals the command's `appliesTo`.
+Desktop (`vitest`, jsdom): `NoExplainer` returns `not_configured`; scan reducer transitions including recheck; the text renderer emits no HTML for `<script>` input; the license gate unlocks exactly three fixes with ties broken by catalog order and review fixes always free (superseded on 2026-10-20 by docs/DESIGN-TIERS.md: the free three are gone); placeholders are filled only from path-kind evidence whose key equals the command's `appliesTo`.
 
 Rust (`cargo test`):
 

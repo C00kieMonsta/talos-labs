@@ -465,6 +465,8 @@ One `AiCard` with a 20 px leading icon, one sentence, at most one action, `--bg-
 
 Superseded on 2026-10-17: AI is free once connected and the licence buys fixes beyond three, Check again and the menu bar watch; see docs/DESIGN-AI.md and docs/LICENSING.md. The `locked` row and the precedence sentence below no longer apply.
 
+Superseded on 2026-10-20 by docs/DESIGN-TIERS.md: free shows every critical item in full with how to fix it yourself, makes no in-app fix and uses only On this Mac; a licence, €39 a year, adds every fix the app can make, Check again, the menu bar watch and ChatGPT or Claude.
+
 The Overview button calls the existing `prioritise()`; the protocol keeps its three tasks and no summary task is added. Precedence: `device_not_eligible`, `apple_intelligence_not_enabled`, `model_not_ready` and `helper_unavailable` render for every user, licensed or not; `locked` renders only when the state is `available` and the gate says AI is paid, so an unlicensed user on an Intel Mac sees the honest state rather than a lock on something the Mac cannot run.
 
 The Ask nav item appears when the state is `available` (or a Developer-mode provider is set). When the user switches AI off in Settings, the card and Ask are hidden.
@@ -725,6 +727,8 @@ Running states inside the sheet: "Waiting for macOS to check your password", "Ru
 
 Superseded on 2026-10-17: AI is free once connected and the licence buys fixes beyond three, Check again and the menu bar watch; see docs/DESIGN-AI.md and docs/LICENSING.md. "AI explanations and Ask stay paid" no longer applies.
 
+Superseded on 2026-10-20 by docs/DESIGN-TIERS.md: free shows every critical item in full with how to fix it yourself, makes no in-app fix and uses only On this Mac; a licence, €39 a year, adds every fix the app can make, Check again, the menu bar watch and ChatGPT or Claude.
+
 ## 6. Permissions and onboarding flows
 
 ### Full Disk Access
@@ -754,6 +758,8 @@ Welcome, "Start check-up", Scanning (the Automation prompt handled in place), Ov
 
 Superseded on 2026-10-17: AI is free once connected and the licence buys fixes beyond three, Check again and the menu bar watch; see docs/DESIGN-AI.md and docs/LICENSING.md. The AI card, Ask and Suggested order no longer carry a lock card, so the field renders only in the fix card and in Settings.
 
+Superseded on 2026-10-20 by docs/DESIGN-TIERS.md: free shows every critical item in full with how to fix it yourself, makes no in-app fix and uses only On this Mac; a licence, €39 a year, adds every fix the app can make, Check again, the menu bar watch and ChatGPT or Claude. The places the field renders are in docs/LICENSING.md, "Entering a key".
+
 ## 7. Settings reduction
 
 Leaves Settings: the provider radios and the Claude or ChatGPT choice (gone with the hand-off); the Full Disk Access instructions card (replaced by the in-place permission flow); the licence form as the only place to enter a key (now inline wherever a lock is); the "Terminal commands are shown by Developer mode" footnote; the About sidebar item (now the last Settings section and the app menu).
@@ -763,7 +769,7 @@ Stays, as one column of macOS-style grouped sections, in this order:
 1. **AI explanations.** One switch, "Explain findings with Apple Intelligence" (`explainer.aiEnabled`, on by default), and a status line with the icon and word for the current state ("Ready", "Model downloading", "Needs Apple Intelligence", "This Mac can't run it", "Not available right now") plus the state's one button when it has one. One sentence: "Runs on this Mac. Only the check-up results are used, never file names, paths or passwords."
 2. **About you.** The profile, collapsed to a one-line summary ("Freelancer, somewhat technical, client data, laptop leaves home") with Edit, which expands the two segmented controls and two switches.
 3. **Permissions.** Two rows, Full Disk Access and Automation, each with a status pill ("Granted", "Not granted", "Not asked yet", "Could not tell") and the same Open or Allow button that starts the flow in section 6.
-4. **Licence.** "Free: the three most valuable fixes" with the `LicenceField` and the Buy link, or "Licensed, personal plan, 1 seat, updates until 2027-10-15" with Remove. Superseded on 2026-10-17: AI is free once connected and the licence buys fixes beyond three, Check again and the menu bar watch; see docs/DESIGN-AI.md and docs/LICENSING.md.
+4. **Licence.** "Free: the three most valuable fixes" with the `LicenceField` and the Buy link, or "Licensed, personal plan, 1 seat, updates until 2027-10-15" with Remove. Superseded on 2026-10-17: AI is free once connected and the licence buys fixes beyond three, Check again and the menu bar watch; see docs/DESIGN-AI.md and docs/LICENSING.md. Superseded on 2026-10-20 by docs/DESIGN-TIERS.md: free shows every critical item in full with how to fix it yourself, makes no in-app fix and uses only On this Mac; a licence, €39 a year, adds every fix the app can make, Check again, the menu bar watch and ChatGPT or Claude.
 5. **Developer mode.** One switch (`developer.enabled`). When on, a disclosure shows: "Show the plan expanded in fix sheets" (`developer.showPlanExpanded`, on), provider (On this Mac, Claude API key, Local Ollama), the Keychain API key field, and the model ids with the existing validation. The "What will run" disclosure follows `showPlanExpanded`; the command block on the fix card has no switch since iteration 5 (`developer.showCommands` is gone).
 6. **About.** Version, catalog version, benchmark edition, build date, licence `lid` and `tag`, and the privacy sentence.
 

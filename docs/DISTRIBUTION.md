@@ -66,7 +66,7 @@ The repo is set up for this route: hardened runtime, one entitlement, a universa
 
 Creem as merchant of record. Fee "3.9% + $0.40 per successful transaction". "As your Merchant of Record, we handle all refunds and chargebacks on your behalf", with tax collected and remitted for you. Source: https://www.creem.io/pricing. The shop backend already takes Creem's `checkout.completed` and `refund.created` events and revokes the key on a refund (aboxho `apps/backend/src/modules/licences`).
 
-At EUR 24, Creem's fee is about EUR 1.30 a sale (3.9% plus USD 0.40). The App Store's 15% would be EUR 3.60.
+At EUR 39, the price since 2026-10-20 (it was EUR 24; docs/DESIGN-TIERS.md, P2), Creem's fee is about EUR 1.90 a sale: 3.9% is EUR 1.52, plus USD 0.40, about EUR 0.36 at the rate the EUR 24 figure used (EUR 1.30 a sale). The App Store's 15% would be EUR 5.85.
 
 ## Facts: other channels
 
@@ -116,11 +116,23 @@ Facts:
 - "Sign in with ChatGPT is currently offered to a select group of commercial partners." Source: https://developers.openai.com/siwc/request-client-id
 - OpenAI's terms for the feature are at https://openai.com/policies/sign-in-with-chatgpt-terms/. The page refused the fetch tool (HTTP 403) on both reads and was not read; read it in a browser before the first release.
 - Talos Labs is paid and its source is not open (LICENSE.md), so it is outside the self-serve open-source route by OpenAI's own description.
+- Since 2026-10-20, connecting ChatGPT or Claude is a paid feature (docs/DESIGN-TIERS.md, F4 and P1). Unlicensed, the app answers with Apple Intelligence on this Mac and keeps a stored sign-in unused (`providerEntitled` in `packages/core/src/license/tier.ts`, `effectiveExplainer` in `apps/desktop/src/settings/index.ts`). Until then the route was free once connected; now the licence sells it.
 
 What the owner must decide:
 
 1. Whether to fill in OpenAI's interest form now and wait for an answer.
 2. What the first release ships. The release workflow asks for the choice on every release (`chatgpt` on or off; docs/RELEASE.md). With ChatGPT off, the row reads "Not available yet" and Claude and Apple Intelligence remain.
-3. Claude has its own open question (docs/DESIGN-AI.md line 231: whether an app may start the Claude sign-in for the person is not confirmed by Anthropic). It is outside the scope of this page.
+3. Claude has its own open question (docs/DESIGN-AI.md line 231: whether an app may start the Claude sign-in for the person is not confirmed by Anthropic). Since the licence now sells the Claude route too, Anthropic's clauses are below.
+
+Facts for Claude, read 2026-10-21 (docs/DESIGN-TIERS.md section 7, question 16):
+
+- "preinstalling or running Claude Code in your products or services ... requires agreeing to our Commercial Terms of Service". Source: https://code.claude.com/docs/en/legal-and-compliance
+- "Customers may not pay for, resell, or intermediate Claude usage on their end users' behalf. Each end user must authenticate with their own Anthropic API key, Claude subscription plan credentials, or 3P inference provider credential". Same source.
+- "Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, or Max plan credentials on behalf of their users". Same source.
+- The carve-out: the rule does not "prevent an end user from signing in to the unmodified Claude Code binary with their own Claude subscription". Same source.
+- The Consumer Terms, section 3, bar access "through automated or non-human means, whether through a bot, script, or otherwise" except "via an Anthropic API Key or where we otherwise explicitly permit it". Source: https://www.anthropic.com/legal/consumer-terms
+- Talos sends its own prompts through `claude -p` under the person's Pro or Max plan, and the paid watch does it on a timer from Rust. Since 2026-10-20 the licence sells this route, which is the case the "resell, or intermediate" clause covers.
 
 Decided by the owner on 2026-10-21 (docs/DESIGN-TIERS.md section 7, questions 14 and 16): the first release ships with ChatGPT and Claude on. It sets neither `TALOS_CHATGPT_OFF` nor `TALOS_CLAUDE_PLAN_OFF` and does not wait for an answer from OpenAI or Anthropic. The facts above still stand: OpenAI describes the paid, closed-source route as a limited trial by approval.
+
+The owner accepted that risk on 2026-10-21. Both kill switches remain, so a later build can turn either provider off with no code change, and the paid copy follows them. Recommended follow-ups, not release gates: read OpenAI's terms page and its interest form; accept Anthropic's Commercial Terms for Talos Labs and ask Anthropic in writing whether a paid app may gate the `claude_plan` route.

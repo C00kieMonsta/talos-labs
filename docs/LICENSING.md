@@ -1,6 +1,6 @@
 # Licensing
 
-A yearly licence, €24 a year, as an offline key with no account. What happens on day 366 (whether the key keeps working for the version it was bought with, or the paid features lock again) is an open decision of the owner; nothing below depends on it, and `updatesUntil` is the only date the app reads. Core parses and checks the key; the desktop adapter supplies the Ed25519 verifier and the public key.
+A yearly licence, €39 a year (€24 until 2026-10-20; docs/DESIGN-TIERS.md, P2), as an offline key with no account. What happens on day 366 (whether the key keeps working for the version it was bought with, or the paid features lock again) is an open decision of the owner; nothing below depends on it, and `updatesUntil` is the only date the app reads. Core parses and checks the key; the desktop adapter supplies the Ed25519 verifier and the public key.
 
 ## Key format
 
@@ -35,31 +35,31 @@ The email is never in the key. `tag` is enough to match a leaked key against the
 4. `updatesUntil >= buildDate`. Failure: `build_too_new`.
 5. `lid` not in the revocation set. Failure: `revoked`.
 
-The result is a `LicenseState`: `none`, `invalid` with the reason, or `valid` with the payload. `entitled(state, feature)` is true for every `Feature` (`all_fixes`, `recheck`, `watch`) when the state is `valid` and false otherwise.
+The result is a `LicenseState`: `none`, `invalid` with the reason, or `valid` with the payload. `entitled(state, feature)` is true for every `Feature` (`all_fixes`, `recheck`, `watch`, `remote_ai`) when the state is `valid` and false otherwise.
 
 The desktop adapter stores the raw key string in `<app data>/license.key` through Tauri commands and re-verifies it on every launch. No account, no server, no phone-home, no hardware binding.
 
 ## Entering a key
 
-There is no licence form. `LicenceField` (`apps/desktop/src/components/LicenceField.tsx`) is one component rendered inline wherever a lock appears: the fix card, the result card's unlock disclosure and the Licence section of Settings. One input, placeholder "Paste your licence key", `autoFocus` when it replaces a button.
+There is no licence form. `LicenceField` (`apps/desktop/src/components/LicenceField.tsx`) is one component rendered inline wherever a lock appears: "Unlock" on the home's result card (`UnlockLine` in `apps/desktop/src/checkup/UnlockLine.tsx`, under the rows to fix, the set-aside rows and the closing); the count lines of the Full check-up and All checks (`LockedLine` in `apps/desktop/src/screens/SetAside.tsx`; the first count line on a screen holds the one "Unlock"); the offer under a finding's fix card and the hidden finding page (`apps/desktop/src/screens/FindingDetail.tsx`); "Unlock" under the locked ChatGPT and Claude rows of the Connect screen (`LockedNote` in `apps/desktop/src/guided/ConnectScreen.tsx`); and the Licence section of Settings. In the chat, "Unlock" on a count line opens Settings. One input, placeholder "Paste your licence key", `autoFocus` when it replaces a button.
 
 - Paste detection. On `paste` or `input`, a trimmed value matching `/^TL1\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{60,}$/` is verified after a 300 ms debounce with no button press. A value that does not match keeps an "Activate" button.
 - `checking` disables the field.
 - `valid`: "Licensed. Updates until <updatesUntil>" for 800 ms, then the lock is replaced by the content it hid (the fix card, the recheck) and focus moves to it. The Licence section of Settings reads "Licensed, <plan> plan, <seats> seat(s), updates until <updatesUntil>".
 - `invalid`: the reason labels from the table above sit under the field with `role="alert"`; focus stays in the field.
-- "Buy a licence" calls the `open_buy_page` command, which opens one fixed URL chosen in Rust, `https://taloslabs.si/shop`; the webview never passes a URL. The field stays where it is so the key can be pasted on return. The caption reads "Opens the Talos Labs shop in your browser. Your key arrives by email; paste it here." That web link is the one step outside the app.
+- "Buy a licence" calls the `open_buy_page` command, which opens one fixed URL chosen in Rust, `https://taloslabs.si/shop`; the webview never passes a URL. The field stays where it is so the key can be pasted on return. The caption under the field reads "Your key arrives by email." (`BUY_CAPTION`). That web link is the one step outside the app.
 
 The demo build accepts `TL1.DEMO` for typed entry and a second key that matches the paste regex, so the QA harness exercises both paths (`apps/desktop/qa/README.md`). The behaviour is specified in DESIGN-V02.md section 6, "Licence entry".
 
 ### The lock on the result card
 
-The check-up has one more place for the key: the result card beside the chat. When the plan holds locked rules, the card draws them as lock rows under the free ones, with the line "5 more in the full version. Unlock" (the dev machine's count). "Unlock" opens a disclosure holding the same `LicenceField` and its own "Buy a licence" link, which calls `open_buy_page` as above.
+Unlicensed, the result card beside the chat draws only the items the free version shows in full: a failing critical item, and a failing item the app leaves to the person in both versions (`LEFT_ALONE`). Every other failing item is counted on one line under the rows, followed by "Unlock" (docs/DESIGN-TIERS.md section 1.1). On the dev machine the card draws one ticked row, 001 "Your disk is not locked" with the note "I'll show you where", then "7 more things to fix in the full version." and "Unlock". With no row above it the line reads "All 7 are in the full version.", or "It is in the full version." for one item. The primary is "Show me where"; free never draws "Fix these for me". The set-aside rows fold the same way, into "{n} more in the full version." "Unlock" opens the same `LicenceField` in place, with its "Buy a licence" link, which calls `open_buy_page` as above.
 
-- On `valid`: "Thank you." lands in the chat, the locked rules are planned by `planLocked` and appended to the run, and their rows come back unlocked.
-- Nothing is snoozed. The lock rows show on every check-up while the plan holds locked rules, and no card about the licence lands in the chat log.
-- The free set the check-up works with is frozen when the report lands (`GuidedPlan.freeFixes`): fixing one of the free three does not promote a fourth rule into the free set during that run. `freeFixRuleIds` is unchanged; the expert screens keep reading the live gate.
+- On `valid`: the counted items to fix are planned by `planLocked` and join the list ticked, the count line goes, and the primary becomes "Fix these for me" (`licenceAcceptedOnPanel` in `apps/desktop/src/chat/controller.ts`). 001 keeps its "Show me where" step for this check-up.
+- Nothing is snoozed. The count line shows on every check-up while items are hidden, and no card about the licence lands in the chat log.
+- What is hidden is a function of the report and the licence, `hiddenRuleIds(report, licensed)` in `packages/core/src/license/tier.ts`. The plan carries it as `GuidedPlan.hidden` and the Gate as `gate.hidden`. There is no free set to freeze: free makes no in-app fix, so no fix can promote another rule.
 
-The card's shape is in DESIGN-SIMPLE.md sections 3 and 8. The v0.3 paywall step, its "Not now" and its 14-day snooze are gone (DESIGN-SIMPLE.md section 7).
+The card's shape is in DESIGN-SIMPLE.md sections 3 and 8 and DESIGN-TIERS.md section 1.1. The v0.3 paywall step, its "Not now" and its 14-day snooze are gone (DESIGN-SIMPLE.md section 7).
 
 ## Keygen
 
@@ -109,7 +109,7 @@ Cannot:
 - Stop the device owner patching the app binary.
 - Revoke in builds already installed.
 
-This is accepted. The price is €24 a year and the app changes nothing the user could not change in System Settings; the goal is to stop casual sharing and forging, not a determined attacker.
+This is accepted. The price is €39 a year and the app changes nothing the user could not change in System Settings; the goal is to stop casual sharing and forging, not a determined attacker.
 
 ## updatesUntil
 
@@ -120,20 +120,34 @@ This is accepted. The price is €24 a year and the app changes nothing the user
 
 So a key covers every build released within its window, typically twelve months from purchase. Whether the window and the licence year are the same thing, and what the app does once the year ends, is the open day-366 decision noted at the top.
 
-## Free tier
+## Free and paid
 
-Free, with no key: the full scan, the score and grade, every finding with its title, status, evidence and authored explanation, and the complete fix, including Apply and the away-watch, for the three highest-point failing findings. Ties break by catalog order. The recheck bundled into an Apply or a watch is free too. Fixes for `review` findings are always free and do not count towards the three. FileVault is the only critical rule and always lands in the top three when it fails, so nobody is left unencrypted because they did not pay. Connecting ChatGPT, Claude or On this Mac is free, and so is everything the AI does once connected: explanations for every finding, the suggested order, Ask and the step lines (owner decision 2026-10-17; `gate.explainLocked` is always false).
+The tiers the owner agreed on 2026-10-20 (docs/DESIGN-TIERS.md section 0, F1 to F4 and P1), as built in steps 1 to 9 of its section 3.4.
 
-`freeFixRuleIds(report)` in core computes the free set. The gate is a UI check in `apps/desktop`; core always produces the full report. The guided check-up receives that set once per report and freezes it in the plan (see "The lock on the result card" above); the gate is a product boundary, not a security one, and the fix engine binds and confirms every rule the same way on both sides of it.
+Free, with no valid key:
 
-Paid (`Feature`):
+- F1. The full check-up. The score and grade are the real ones and count every finding.
+- F2. Every critical failing finding in full, with how to fix it yourself: "Show me where" when the rule has a Settings pane, else its steps ("Show me how"). Free has no in-app fix: no "Fix these for me", no single in-app fix, no expert fix, no admin dialog. The by-hand route of a critical finding is never locked, and no critical finding carries an offer. The nine rules in `LEFT_ALONE` (`packages/core/src/guided/plan.ts`: 005, 014, 017, 018, 024, 028, 031, 035, 036) are shown in full too, since the full version adds no fix for them (owner, 2026-10-21, DESIGN-TIERS question 3).
+- F3. Every other failing finding is a count with a lock, for example "7 more things to fix in the full version." with "Unlock". "For you to check" (review findings) and "Couldn't check" stay visible. A hidden finding's page shows only "This item is in the full version", one line under it and the licence field. A review finding with an in-app fix (017, 025) shows its pane or its steps, with "I can do this for you in the full version" and the licence field under the fix card. A finding's recheck card reads "Checking one item again is in the full version. I check everything each time you open me."
+- F4. Apple Intelligence on this Mac for explanations and chat answers. A ChatGPT or Claude sign-in made earlier stays stored but unused until a licence is active, and Settings says so in one line: "ChatGPT stays set up. I use it again once you have a licence." (`YOUR_AI.storedFree`, with the stored provider's name). Developer mode's Claude API key and Ollama follow the same rule.
 
-- `all_fixes`: the fix for every finding.
-- `recheck`: the manual "Check again" on a finding, for every finding including the three free ones. The automatic recheck after an Apply or a watch is not gated.
+`shownInFull(finding, licensed)` and `hiddenRuleIds(report, licensed)` in `packages/core/src/license/tier.ts` decide what free shows. Core always produces the full report.
+
+The one fix free can run is the Undo card of TL-MAC-017. It sends `TL-MAC-017` with `{ kind: "revert" }` whenever the app set the password policy, licensed or not, so a person whose licence lapsed can remove the app's own policy without Terminal (`apps/desktop/src/screens/FindingDetail.tsx`).
+
+Paid (`Feature`; any valid licence unlocks every value, `packages/core/src/license/entitled.ts`):
+
+- `all_fixes`: every fix the app can make for you: "Fix these for me", a single in-app fix and the expert fixes. A finding's page asks `gate.has("all_fixes")`. A rule whose fix is a Settings pane or steps (`deep_link` or `manual`) has the same route in both versions.
+- `recheck`: "Check again", on the home's closing and for one finding. The watch on an open Settings pane, which re-reads the rule's sections every 3 s, is not gated.
 - `watch`: the menu bar watch: the tray item, the timer and its notification; Settings shows no Watch section without it. The webview reports the flag to Rust through `watch_set_profile`; Rust never verifies a key (docs/DESIGN-WATCH.md section 11, note 48).
+- `remote_ai`: connecting ChatGPT or Claude (`claude_plan`, the person's own Claude Code), and in Developer mode a Claude API key or Ollama. ChatGPT and Claude use is billed to the person's own plan.
 
-`explainer` was a `Feature` until 2026-10-17; the AI layer is free once connected (owner decision 2026-10-17).
+Planned, not a `Feature` value yet: the malware features, under research (DESIGN-TIERS P1 and question 15). The `Feature` type carries a comment for them and nothing else.
+
+Both gates are product gates in the webview, not security ones. The fix gate decides which rule ids the webview sends; the fix engine binds, previews and confirms every rule the same way on both sides of it. The connected-AI gate is `providerEntitled(provider, licensed)`: unlicensed, `effectiveExplainer(stored, licensed)` in `apps/desktop/src/settings/index.ts` makes any provider but On this Mac read as On this Mac, every AI surface reads that value, and the stored choice is kept. While unlicensed the Connect screen starts no ChatGPT or Claude sign-in (`locked` in `apps/desktop/src/scan/useAiConnect.ts`). Rust adds one hold: in each process the watch makes no model call until the webview has pushed the licence it read (`WatchStore::judge_held` in `apps/desktop/src-tauri/src/watch/mod.rs`), so a stored `licensed` flag from before an expired or revoked key cannot reach ChatGPT or Claude.
+
+`explainer` was a `Feature` until 2026-10-17. From 2026-10-17 to 2026-10-20 AI was free once connected and the three highest-point fixes were free (`freeFixRuleIds`, removed in 4041dfd).
 
 ## Not in v0.2 or v0.3
 
-Payment provider, checkout, key delivery email, licence server, seat enforcement, hardware binding, and the day-366 behaviour (the price is €24 a year; DESIGN-AI.md).
+Payment provider, checkout, key delivery email, licence server, seat enforcement, hardware binding, and the day-366 behaviour (the price is €39 a year since 2026-10-20; docs/DESIGN-TIERS.md, P2).
