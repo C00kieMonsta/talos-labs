@@ -20,7 +20,7 @@ const CLEAN = evaluate(HARDENED, MACOS_CATALOG, { now: NOW, os: "macos" });
 const SCORE_ON_WORD_LINE = /\d+, (Good|Fair|Poor|At risk)/;
 
 function planFor(report: ScanReport): GuidedPlan {
-  return buildGuidedPlan(report, { freeFixes: [], licensed: true }, DEFAULT_SETTINGS.profile, EMPTY_GUIDED_MEMORY, NOW);
+  return buildGuidedPlan(report, { licensed: true }, DEFAULT_SETTINGS.profile, EMPTY_GUIDED_MEMORY, NOW);
 }
 
 function calmHistory(days = 30): DailyHistory {
@@ -105,13 +105,13 @@ describe("DailyCard", () => {
     cleanup();
     const memory = (key: "snoozed" | "accepted"): GuidedMemory => ({ ...EMPTY_GUIDED_MEMORY, [key]: Object.fromEntries(tally.toFix.map((id) => [id, "2099-01-01T00:00:00.000Z"])) });
     // Everything to fix put off: the line names the first put-off item.
-    const putOff = buildGuidedPlan(REPORT, { freeFixes: [], licensed: true }, DEFAULT_SETTINGS.profile, memory("snoozed"), NOW);
+    const putOff = buildGuidedPlan(REPORT, { licensed: true }, DEFAULT_SETTINGS.profile, memory("snoozed"), NOW);
     const later = tallyOf(putOff, REPORT);
     expect(later.toFix).toEqual([]);
     expect(lineOf(putOff, REPORT)).toBe(DAILY.putOff.replace("{headline}", headline(later.setAside.later[0])));
     expect(lineOf(putOff, REPORT)).toMatch(/^Put off: .+\.$/);
     // Everything chosen or left alone: nothing open and nothing put off, so no line.
-    expect(lineOf(buildGuidedPlan(REPORT, { freeFixes: [], licensed: true }, DEFAULT_SETTINGS.profile, memory("accepted"), NOW), REPORT)).toBeNull();
+    expect(lineOf(buildGuidedPlan(REPORT, { licensed: true }, DEFAULT_SETTINGS.profile, memory("accepted"), NOW), REPORT)).toBeNull();
     expect(lineOf(planFor(CLEAN), CLEAN)).toBe(DAILY.allHeld);
     expect(renderCard({ size: "card", report: CLEAN }).container.querySelector(".daily-open")?.textContent).toBe(DAILY.allHeld);
     cleanup();

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, WATCH_AGENT_PORTS_READY, buildAllowed, buildGuidedPlan, evaluate, freeFixRuleIds, lockedFor, replyRejected, toAllowedInput, toExplainerContext, validateChat } from "@talos/core";
+import { DEV_MACHINE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, WATCH_AGENT_PORTS_READY, buildAllowed, buildGuidedPlan, evaluate, lockedFor, replyRejected, toAllowedInput, toExplainerContext, validateChat } from "@talos/core";
 import type { ChatCall, ChatInput, ChatResult } from "@talos/core";
 import { DEFAULT_SETTINGS } from "../settings";
 import { DemoAiConnect } from "./demo-ai-connect";
@@ -12,7 +12,7 @@ const context = toExplainerContext(report, MACOS_CATALOG, DEFAULT_SETTINGS.profi
 
 /** The chat call on the licensed dev machine, as the app lane builds it. */
 function callFor(question = "Why does the disk matter?"): ChatCall {
-  const gate = { freeFixes: freeFixRuleIds(report), licensed: true };
+  const gate = { licensed: true };
   const plan = buildGuidedPlan(report, gate, DEFAULT_SETTINGS.profile, EMPTY_GUIDED_MEMORY, NOW);
   const allowed = buildAllowed({ plan, report, gate, scanReady: true, watchEnabled: true, memory: EMPTY_GUIDED_MEMORY, doneStepIds: [], watchItems: ["sig.persistence_new"] });
   const stepRuleIds = plan.steps.flatMap((step) => (step.kind === "batch" ? [step.ruleIds[0] ?? "TL-MAC-002"] : step.kind === "fix" || step.kind === "show" ? [step.ruleId] : []));

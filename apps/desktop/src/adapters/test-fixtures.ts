@@ -10,7 +10,7 @@ import type {
   SectionKey,
   SectionSummary,
 } from "@talos/core";
-import { EMPTY_GUIDED_MEMORY, SECTION_KEYS, buildAllowed, buildGuidedPlan, freeFixRuleIds, lockedFor, toAllowedInput } from "@talos/core";
+import { EMPTY_GUIDED_MEMORY, SECTION_KEYS, buildAllowed, buildGuidedPlan, lockedFor, toAllowedInput } from "@talos/core";
 
 const FIX: Fix = {
   summary: "Turn the setting on.",
@@ -142,7 +142,7 @@ export const VALID_ANSWER = {
 
 /** One chat turn on TEST_REPORT: the plan and allow-lists from the real builders, licensed, the scan ready, the watch on. */
 export const TEST_CHAT_CALL: ChatCall = (() => {
-  const gate = { freeFixes: freeFixRuleIds(TEST_REPORT), licensed: true };
+  const gate = { licensed: true };
   const plan = buildGuidedPlan(TEST_REPORT, gate, TEST_CONTEXT.profile, EMPTY_GUIDED_MEMORY, TEST_REPORT.scannedAt);
   const allowed = buildAllowed({ plan, report: TEST_REPORT, gate, scanReady: true, watchEnabled: true, memory: EMPTY_GUIDED_MEMORY, doneStepIds: [] });
   const stepRuleIds = plan.steps.flatMap((step) => (step.kind === "batch" ? [step.ruleIds[0] ?? "TL-MAC-002"] : step.kind === "fix" || step.kind === "show" ? [step.ruleId] : []));
