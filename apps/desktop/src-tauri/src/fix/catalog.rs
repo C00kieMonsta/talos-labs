@@ -21,15 +21,18 @@ pub enum FixBin {
     SshKeygen,
     /// 025: the one System Events statement, on stdin, at user level only.
     Osascript,
+    /// The watch's move aside and put back: `-n`, one plist and one folder.
+    Mv,
 }
 
 impl FixBin {
-    pub const ALL: [FixBin; 5] = [
+    pub const ALL: [FixBin; 6] = [
         FixBin::Defaults,
         FixBin::Launchctl,
         FixBin::Chmod,
         FixBin::SshKeygen,
         FixBin::Osascript,
+        FixBin::Mv,
     ];
 
     pub fn path(self) -> &'static str {
@@ -39,6 +42,7 @@ impl FixBin {
             FixBin::Chmod => "/bin/chmod",
             FixBin::SshKeygen => "/usr/bin/ssh-keygen",
             FixBin::Osascript => "/usr/bin/osascript",
+            FixBin::Mv => "/bin/mv",
         }
     }
 }
@@ -52,12 +56,18 @@ pub enum Arg {
     SshDir,
     /// 029: zero or two tokens from the bound key's format.
     KeyFormatFlags,
-    /// watch.stop_user_agent: `gui/<uid>` from `getuid()`.
+    /// watch.stop_user_agent and the move aside: `gui/<uid>` from `getuid()`.
     GuiDomain,
     /// 032: `gui/<uid>/<label>` from `getuid()` and a fixed label.
     GuiService(&'static str),
-    /// watch.stop_user_agent: a plist from Rust's own fresh persistence listing.
+    /// watch.stop_user_agent and the move aside: a plist from Rust's own fresh persistence listing.
     PlistPath,
+    /// The move aside: `<app data>/quarantine/<stamp>-user_agent`, made 0700 by Rust right before the run.
+    MovedAsideDir,
+    /// Put back: a file from Rust's own listing of the moved-aside folders.
+    MovedPlist,
+    /// Put back: `~/Library/LaunchAgents`, computed.
+    UserAgentsDir,
 }
 
 impl Arg {
@@ -71,6 +81,9 @@ impl Arg {
             Arg::GuiDomain => "gui/<uid>".to_owned(),
             Arg::GuiService(label) => format!("gui/<uid>/{label}"),
             Arg::PlistPath => "<plist>".to_owned(),
+            Arg::MovedAsideDir => "<moved-aside folder>".to_owned(),
+            Arg::MovedPlist => "<moved plist>".to_owned(),
+            Arg::UserAgentsDir => "<~/Library/LaunchAgents>".to_owned(),
         }
     }
 }
@@ -111,7 +124,8 @@ pub enum Choice {
     None,
     SshKey,
     AllSshKeys,
-    /// A launchd plist from the fresh persistence listing (watch.stop_user_agent).
+    /// A launchd plist: from the fresh persistence listing for the stop and the move aside, from
+    /// the moved-aside listing for put back.
     Plist,
     /// 025: a login item name from the fresh System Events listing.
     LoginItem,
@@ -303,24 +317,55 @@ pub fn spec_for(rule: &str) -> Option<&'static FixSpec> {
     FIX_CATALOG.iter().find(|spec| spec.rule == rule)
 }
 
-/// The watch's one row (docs/DESIGN-WATCH.md section 4), keyed by an action-scoped id that does
-/// not read as a rule. One fixed line, never batched.
-pub static WATCH_CATALOG: &[FixSpec] = &[FixSpec {
-    choice: Choice::Plist,
-    ..plain(
-        "watch.stop_user_agent",
-        &[Step {
-            tolerate_exit: Some(3),
-            ..user(
-                FixBin::Launchctl,
-                &[Arg::Lit("bootout"), Arg::GuiDomain, Arg::PlistPath],
-            )
-        }],
-        Reversible::InApp("/bin/launchctl bootstrap gui/<uid> <plist>, or a restart"),
-        PERSISTENCE,
-        "the agent is unloaded; the plist stays in place",
+/// `launchctl bootout gui/<uid> <plist>`; exit 3 means the agent was not loaded.
+const BOOTOUT_USER_AGENT: Step = Step {
+    tolerate_exit: Some(3),
+    ..user(
+        FixBin::Launchctl,
+        &[Arg::Lit("bootout"), Arg::GuiDomain, Arg::PlistPath],
     )
-}];
+};
+/// Every move aside takes exactly these: never `rm`, never the Bin, never a path the listing did not give.
+const MOVE_ASIDE: &[Arg] = &[Arg::Lit("-n"), Arg::PlistPath, Arg::MovedAsideDir];
+/// Every put back takes exactly these.
+const MOVE_BACK: &[Arg] = &[Arg::Lit("-n"), Arg::MovedPlist, Arg::UserAgentsDir];
+
+/// The watch's rows (docs/DESIGN-WATCH.md section 4, docs/DESIGN-MOVE-ASIDE.md), keyed by
+/// action-scoped ids that do not read as rules. All at user level, never batched.
+pub static WATCH_CATALOG: &[FixSpec] = &[
+    FixSpec {
+        choice: Choice::Plist,
+        ..plain(
+            "watch.stop_user_agent",
+            &[BOOTOUT_USER_AGENT],
+            Reversible::InApp("/bin/launchctl bootstrap gui/<uid> <plist>, or a restart"),
+            PERSISTENCE,
+            "the agent is unloaded; the plist stays in place",
+        )
+    },
+    // Only a plist the watch flagged in ~/Library/LaunchAgents; the program stays where it is.
+    FixSpec {
+        choice: Choice::Plist,
+        ..plain(
+            "watch.move_aside_user_agent",
+            &[BOOTOUT_USER_AGENT, user(FixBin::Mv, MOVE_ASIDE)],
+            Reversible::InApp("Put it back in Settings"),
+            PERSISTENCE,
+            "the plist sits in the moved-aside folder and is gone from ~/Library/LaunchAgents",
+        )
+    },
+    // Moves the file back and loads nothing: the agent starts again at the next login.
+    FixSpec {
+        choice: Choice::Plist,
+        ..plain(
+            "watch.put_back_user_agent",
+            &[user(FixBin::Mv, MOVE_BACK)],
+            Reversible::No,
+            PERSISTENCE,
+            "the plist is back in ~/Library/LaunchAgents and gone from the moved-aside folder",
+        )
+    },
+];
 
 pub fn watch_spec_for(id: &str) -> Option<&'static FixSpec> {
     WATCH_CATALOG.iter().find(|spec| spec.rule == id)
@@ -399,7 +444,7 @@ mod tests {
 
     const LITERAL: &str = r"^[A-Za-z0-9._/:=+-]+$";
 
-    /// Every row any table can hand to a plan: the catalogue and the watch row.
+    /// Every row any table can hand to a plan: the catalogue and the watch rows.
     fn every_row() -> Vec<&'static FixSpec> {
         FIX_CATALOG.iter().chain(WATCH_CATALOG).collect()
     }
@@ -576,20 +621,47 @@ mod tests {
     }
 
     #[test]
-    fn the_one_watch_row_binds_its_plist_and_never_batches() {
+    fn the_three_watch_rows_bind_a_plist_and_never_batch() {
         let ids: Vec<&str> = WATCH_CATALOG.iter().map(|s| s.rule).collect();
-        assert_eq!(ids, ["watch.stop_user_agent"]);
+        assert_eq!(
+            ids,
+            [
+                "watch.stop_user_agent",
+                "watch.move_aside_user_agent",
+                "watch.put_back_user_agent"
+            ]
+        );
+        for spec in WATCH_CATALOG {
+            assert!(!batchable(spec), "{}", spec.rule);
+            assert_eq!(spec.choice, Choice::Plist, "{}", spec.rule);
+            assert!(spec.secret == Secret::None, "{}", spec.rule);
+            assert_eq!(spec.recheck, PERSISTENCE, "{}", spec.rule);
+            assert!(spec.previous.is_none(), "{}", spec.rule);
+            assert!(spec_for(spec.rule).is_none(), "the two tables do not mix");
+        }
         let user = watch_spec_for("watch.stop_user_agent").unwrap();
-        assert!(!batchable(user));
-        assert_eq!(user.choice, Choice::Plist);
         assert_eq!(user.steps.len(), 1, "one fixed line");
-        assert!(user.secret == Secret::None);
         assert_eq!(user.steps[0].tolerate_exit, Some(3));
         assert_eq!(
             user.steps[0].args,
             [Arg::Lit("bootout"), Arg::GuiDomain, Arg::PlistPath]
         );
         assert!(user.reversible_text().is_some());
+        let aside = watch_spec_for("watch.move_aside_user_agent").unwrap();
+        assert_eq!(aside.steps.len(), 2);
+        assert_eq!(aside.steps[0], user.steps[0], "the stop, then the move");
+        assert_eq!(aside.steps[1].bin, FixBin::Mv);
+        assert_eq!(
+            aside.reversible,
+            Reversible::InApp("Put it back in Settings")
+        );
+        let back = watch_spec_for("watch.put_back_user_agent").unwrap();
+        assert_eq!(back.steps.len(), 1, "the file only; nothing is loaded");
+        assert_eq!(back.steps[0].bin, FixBin::Mv);
+        assert!(
+            back.steps.iter().all(|s| s.bin != FixBin::Launchctl),
+            "put back never bootstraps"
+        );
         for gone in [
             "watch.wifi_off",
             "watch.wifi_on",
@@ -600,18 +672,65 @@ mod tests {
             assert!(watch_spec_for(gone).is_none(), "{gone} is a pane route");
         }
         assert!(watch_spec_for("TL-MAC-013").is_none());
-        assert!(
-            spec_for("watch.stop_user_agent").is_none(),
-            "the two tables do not mix"
-        );
         let dump: serde_json::Value = serde_json::from_str(&dump_watch_json()).unwrap();
-        assert_eq!(dump.as_array().unwrap().len(), 1);
+        assert_eq!(dump.as_array().unwrap().len(), 3);
+        let lines = |i: usize| -> Vec<String> {
+            dump[i]["lines"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|l| l["text"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        assert_eq!(lines(0), ["/bin/launchctl bootout gui/<uid> <plist>"]);
         assert_eq!(
-            dump[0]["lines"][0]["text"],
-            "/bin/launchctl bootout gui/<uid> <plist>"
+            lines(1),
+            [
+                "/bin/launchctl bootout gui/<uid> <plist>",
+                "/bin/mv -n <plist> <moved-aside folder>"
+            ]
         );
-        assert_eq!(dump[0]["batchable"], false);
-        assert!(dump[0].get("needsPassword").is_none());
+        assert_eq!(
+            lines(2),
+            ["/bin/mv -n <moved plist> <~/Library/LaunchAgents>"]
+        );
+        for row in dump.as_array().unwrap() {
+            assert_eq!(row["batchable"], false, "{}", row["rule"]);
+            assert!(row.get("needsPassword").is_none());
+        }
+    }
+
+    #[test]
+    fn every_mv_step_takes_exactly_dash_n_one_plist_and_one_folder() {
+        let mut aside = 0;
+        let mut back = 0;
+        for spec in every_row() {
+            for step in spec.steps.iter().filter(|s| s.bin == FixBin::Mv) {
+                assert!(
+                    spec.rule.starts_with("watch."),
+                    "{}: only the watch moves files",
+                    spec.rule
+                );
+                assert!(!step.per_key && step.stdin.is_none() && step.tolerate_exit.is_none());
+                match step.args {
+                    [Arg::Lit("-n"), Arg::PlistPath, Arg::MovedAsideDir] => aside += 1,
+                    [Arg::Lit("-n"), Arg::MovedPlist, Arg::UserAgentsDir] => back += 1,
+                    other => panic!("{}: mv takes {other:?}", spec.rule),
+                }
+            }
+            for step in spec.steps.iter().filter(|s| s.bin != FixBin::Mv) {
+                for slot in [Arg::MovedAsideDir, Arg::MovedPlist, Arg::UserAgentsDir] {
+                    assert!(
+                        !step.args.contains(&slot),
+                        "{}: {slot:?} only ever follows mv -n",
+                        spec.rule
+                    );
+                }
+            }
+        }
+        assert_eq!((aside, back), (1, 1));
+        assert_eq!(FixBin::Mv.path(), "/bin/mv");
+        assert_eq!(FixBin::ALL.len(), 6);
     }
 
     #[test]

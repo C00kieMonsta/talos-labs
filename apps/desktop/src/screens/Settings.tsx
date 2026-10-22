@@ -22,6 +22,7 @@ import type { DeveloperSettings, ExplainerProvider } from "../settings";
 import { RemoveTalos } from "./RemoveTalos";
 import { ThirdPartyNotices } from "./ThirdPartyNotices";
 import { WatchSection } from "./WatchSection";
+import { MOVED_ASIDE, MovedAsideSection } from "./MovedAsideSection";
 import { Section, Switch, YourAiSection } from "./YourAiSection";
 
 export type PermissionKind = "full_disk_access" | "automation";
@@ -435,6 +436,7 @@ function LicenceSection({ onBuy }: Pick<SettingsProps, "onBuy">) {
         <span className="setting-text">
           <strong>{FREE_LINE}</strong>
           <small>{paid}</small>
+          <small>{MOVED_ASIDE.paid}</small>
           {billed !== null && <small>{billed}</small>}
           {license.status === "invalid" && <small>The stored key is not valid: {LICENSE_INVALID_LABELS[license.reason]}</small>}
         </span>
@@ -696,6 +698,7 @@ export function Settings({ aiAvailability, onAiAction, capabilities, onPermissio
         <AboutYouDisclosure />
       </YourAiSection>
       {!gate.watchLocked && <WatchSection />}
+      <MovedAsideSection />
       <LicenceSection onBuy={onBuy} />
       <PrivacySection capabilities={capabilities} onPermission={onPermission} />
       <DeveloperSection guided={guided} providerInfo={providerInfo} />

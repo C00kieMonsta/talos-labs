@@ -9,6 +9,7 @@ import type {
   FixOutcome,
   FixPlanLine,
   InvestigateAck,
+  MovedAsideItem,
   Rating,
   RuleId,
   SignalId,
@@ -177,9 +178,34 @@ function outcomeFor(param: WatchDemoInvestigate | null): WatchProbeOutcome {
   return param === "changed" || param === "unavailable" ? param : "same";
 }
 
+/** The demo's LaunchAgents and moved-aside folders, fixture text for the plan lines only. */
+const DEMO_AGENTS = "/Users/demo/Library/LaunchAgents";
+const DEMO_MOVED_ASIDE = "/Users/demo/Library/Application Support/si.taloslabs.desktop/quarantine";
+
+/** `{path}` is the bound plist, `{folder}` the moved-aside folder or LaunchAgents. */
 const PREVIEW_LINES: Readonly<Record<WatchActionId, { readonly lines: readonly FixPlanLine[]; readonly reversible: string | null }>> = {
   "watch.stop_user_agent": { lines: [{ text: "/bin/launchctl bootout gui/501 {path}", privilege: "user" }], reversible: "The file is still there; it starts again at the next login unless you switch it off." },
+  "watch.move_aside_user_agent": {
+    lines: [
+      { text: "/bin/launchctl bootout gui/501 {path}", privilege: "user" },
+      { text: "/bin/mv -n {path} {folder}", privilege: "user" },
+    ],
+    reversible: "Put it back in Settings",
+  },
+  "watch.put_back_user_agent": { lines: [{ text: "/bin/mv -n {path} {folder}", privilege: "user" }], reversible: null },
 };
+
+/** The one row ?moved=1 seeds, moved a day before the demo's clock; not the fixture's flagged plist, so a move still binds. */
+export function seededMovedAside(now: string): MovedAsideItem {
+  const name = "com.example.updater.plist";
+  return { original: `${DEMO_AGENTS}/${name}`, name, movedAt: new Date(Date.parse(now) - DAY_MS).toISOString() };
+}
+
+/** The moved-aside folder name Rust would give a move at `at`: the UTC stamp, then the folder word. */
+function movedAsideFolder(at: string): string {
+  const stamp = new Date(at).toISOString().replace(/[-:]/g, "").replace(".", "");
+  return `${DEMO_MOVED_ASIDE}/${stamp}-user_agent`;
+}
 
 function isWatchActionId(value: string): value is WatchActionId {
   return (WATCH_ACTION_IDS as readonly string[]).includes(value);
@@ -260,6 +286,10 @@ export class DemoWatch implements WatchPort {
   private loginItem = false;
   private readonly snoozed = new Map<SignalId, string>();
   private readonly plans = new Map<string, WatchPlan>();
+  /** The plist each move or put back plan bound, by plan id; never recorded. */
+  private readonly planPaths = new Map<string, string>();
+  /** What the demo's moves put aside, newest first. */
+  private moved: MovedAsideItem[] = [];
   private counter = 0;
   private readonly stateListeners = new Set<(state: WatchState) => void>();
   private readonly notifiedListeners = new Set<(event: WatchNotifiedEvent) => void>();
@@ -333,6 +363,7 @@ export class DemoWatch implements WatchPort {
       const target = flags.watchFlip;
       setTimeout(() => this.flipTo(target), flags.watchFlipAfter ?? DEFAULT_FLIP_AFTER_MS);
     }
+    if (flags.moved === true) this.moved = [seededMovedAside(at)];
     // A QA script reaches investigate and onActivity through this handle; the minified build exposes nothing else.
     if (typeof window !== "undefined") window.__talosDemoWatch = this;
   }
@@ -518,23 +549,52 @@ export class DemoWatch implements WatchPort {
     recordDemoCall({ kind: "watch_open_source", arg: actionId });
   }
 
+  /**
+   * Binds as Rust does: the stop takes any entry's path, the move aside only a user agent the
+   * current Details name, put back only an original the moved-aside list holds.
+   */
+  private async bindFor(actionId: WatchActionId, path: string): Promise<{ readonly path: string; readonly folder: string }> {
+    if (actionId === "watch.stop_user_agent") return { path, folder: "" };
+    if (actionId === "watch.move_aside_user_agent") {
+      const flagged = (await this.details()).items.some((row) => row.scope === "user_agent" && row.plistPath === path);
+      // A file already moved is gone from LaunchAgents, so Rust's fresh listing no longer holds it.
+      if (!flagged || this.moved.some((item) => item.original === path)) throw "invalid_choice";
+      return { path, folder: movedAsideFolder(this.now()) };
+    }
+    const row = this.moved.find((item) => item.original === path);
+    if (row === undefined) throw "invalid_choice";
+    return { path: `${movedAsideFolder(row.movedAt)}/${row.name}`, folder: DEMO_AGENTS };
+  }
+
   async actionPreview(actionId: WatchActionId, choice: FixChoice): Promise<WatchPlan> {
     recordDemoCall({ kind: "watch_action_preview", arg: actionId });
     if (!isWatchActionId(actionId)) throw "not_in_catalog";
-    // The one row stops a start-up entry, so it always takes the entry's path.
+    // Every row acts on a start-up entry, so it always takes the entry's path.
     if (choice.kind !== "plist") throw "invalid_choice";
-    const path = choice.kind === "plist" ? choice.path : "";
+    const bound = await this.bindFor(actionId, choice.path);
     const spec = PREVIEW_LINES[actionId];
     this.counter += 1;
     const plan: WatchPlan = {
       planId: `demo-watch-${this.counter}`,
       actionId,
-      lines: spec.lines.map((line) => ({ text: line.text.split("{path}").join(path), privilege: line.privilege })),
+      lines: spec.lines.map((line) => ({ text: line.text.split("{path}").join(bound.path).split("{folder}").join(bound.folder), privilege: line.privilege })),
       reversible: spec.reversible,
       expiresAt: new Date(Date.parse(this.now()) + DEMO_WATCH_PLAN_TTL_MS).toISOString(),
     };
     this.plans.set(plan.planId, plan);
+    this.planPaths.set(plan.planId, choice.path);
     return plan;
+  }
+
+  /** A move adds its row at the top; a put back takes the row out. The stop leaves the list alone. */
+  private afterApply(actionId: WatchActionId, path: string): void {
+    if (actionId === "watch.move_aside_user_agent") {
+      const name = path.slice(path.lastIndexOf("/") + 1);
+      this.moved = [{ original: path, name, movedAt: this.now() }, ...this.moved];
+    } else if (actionId === "watch.put_back_user_agent") {
+      const index = this.moved.findIndex((item) => item.original === path);
+      if (index >= 0) this.moved = [...this.moved.slice(0, index), ...this.moved.slice(index + 1)];
+    }
   }
 
   async actionApply(planId: string, options?: FixApplyOptions): Promise<FixOutcome> {
@@ -542,6 +602,8 @@ export class DemoWatch implements WatchPort {
     recordDemoCall({ kind: "watch_action_apply", arg: plan?.actionId ?? planId });
     if (plan === undefined || Date.parse(plan.expiresAt) <= Date.parse(this.now())) return { ok: false, error: "plan_expired", step: null };
     this.plans.delete(planId);
+    const path = this.planPaths.get(planId) ?? "";
+    this.planPaths.delete(planId);
     const of = plan.lines.length;
     try {
       for (let step = 1; step <= of; step += 1) {
@@ -551,7 +613,13 @@ export class DemoWatch implements WatchPort {
     } catch {
       return { ok: false, error: "cancelled", step: 1 };
     }
+    this.afterApply(plan.actionId, path);
     return { ok: true };
+  }
+
+  /** Like Rust's folder read: whatever the licence or the switch. A read, so nothing is recorded. */
+  async movedAside(): Promise<readonly MovedAsideItem[]> {
+    return this.moved;
   }
 
   /** max(existing, now + minutes), so an hour never shortens a day already running; an unreadable existing counts as none. */

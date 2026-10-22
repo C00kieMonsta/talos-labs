@@ -28,6 +28,7 @@ import type { UseChat } from "../chat/useChat";
 import { initialChatState } from "../chat/state";
 import { buildGuidedPlan } from "@talos/core";
 import { DEV_BUILD_FDA_COPY, FREE_LINE, PAID_LINE, PAID_LINE_NO_AI, Settings, chatgptClientLine, claudeCodeLine, paidLines } from "./Settings";
+import { MOVED_ASIDE } from "./MovedAsideSection";
 import { AiConnectContext } from "../scan/ai-connect";
 import type { ConnectOffered } from "../scan/ai-connect";
 import type { SettingsProps } from "./Settings";
@@ -1000,7 +1001,7 @@ describe("Settings", () => {
       const key = JSON.stringify(offered);
       mount({}, { offered });
       const row = document.querySelector("section[aria-labelledby='licence-heading'] .setting-text") as HTMLElement;
-      expect(Array.from(row.children).map((n) => `${n.tagName} ${n.textContent}`), key).toEqual([`STRONG ${FREE_LINE}`, `SMALL ${paid}`, ...(billed === null ? [] : [`SMALL ${billed}`])]);
+      expect(Array.from(row.children).map((n) => `${n.tagName} ${n.textContent}`), key).toEqual([`STRONG ${FREE_LINE}`, `SMALL ${paid}`, `SMALL ${MOVED_ASIDE.paid}`, ...(billed === null ? [] : [`SMALL ${billed}`])]);
       expect(paidLines(offered), key).toEqual({ paid, billed });
       cleanup();
     }

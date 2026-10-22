@@ -18,8 +18,9 @@ use crate::capabilities::{self, Capabilities};
 use crate::collect::{self, AnySection, CollectError, ProgressStatus};
 use crate::fix::batch::{self, BatchItemOutcome, BatchOutcome, BatchPlan, BatchPlanWire};
 use crate::fix::catalog::{FixSpec, spec_for, watch_spec_for};
+use crate::fix::moved_aside;
 use crate::fix::plan::{FixPlan, PlanStore};
-use crate::fix::run::{self as fix_run, FixStatus, STATUS_EVENT};
+use crate::fix::run::{self as fix_run, FixStatus, STATUS_EVENT, WatchInputs};
 use crate::fix::{FixChoice, FixError, FixOutcome};
 use crate::journal::{
     self, ApplyOutcome, AutomationWord, BatchApplied, BatchItem, BatchPreviewed, CheckupFinished,
@@ -970,20 +971,27 @@ pub fn watch_open_source(window: Window, app: AppHandle, action: String) -> Resu
         .map_err(|e| e.to_string())
 }
 
-/// The WATCH_CATALOG twin of `fix_preview`; the wire's `ruleId` is the watch.* id.
+/// The WATCH_CATALOG twin of `fix_preview`; the wire's `ruleId` is the watch.* id. The move
+/// aside binds against the watch's current Details; put back reads the moved-aside folder only.
 #[tauri::command]
 pub async fn watch_action_preview(
     window: Window,
+    app: AppHandle,
     state: State<'_, PlanStore>,
     action: String,
     choice: FixChoice,
 ) -> Result<FixPlan, String> {
     main_only(&window)?;
     let id = WatchActionId::parse(&action).ok_or_else(|| "invalid_input".to_owned())?;
-    let result =
-        tauri::async_runtime::spawn_blocking(move || fix_run::preview_watch(id.as_str(), &choice))
-            .await
-            .map_err(|e| e.to_string())?;
+    let inputs = WatchInputs {
+        flagged: watch::flagged_user_agents(&app),
+        data: app_data_dir(&app).ok(),
+    };
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        fix_run::preview_watch(id.as_str(), &choice, &inputs)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     if let Some(event) = preview_event(
         id.as_str(),
         Table::Watch,
@@ -1004,6 +1012,47 @@ pub async fn watch_action_apply(
 ) -> Result<FixOutcome, String> {
     main_only(&window)?;
     apply_single(&app, &state, &plan, None, Table::Watch).await
+}
+
+/// One row of the Settings "Moved aside" list. Machine text: never journaled, never sent to a model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MovedAsideRow {
+    /// The plist path before the move; put back takes it as the choice.
+    pub original: String,
+    pub name: String,
+    /// ISO 8601, from the folder's name.
+    pub moved_at: String,
+}
+
+/// The moved-aside plists as rows, newest first.
+pub(crate) fn moved_aside_rows(data: &Path, agents: &Path) -> Vec<MovedAsideRow> {
+    moved_aside::list(data)
+        .into_iter()
+        .filter_map(|entry| {
+            Some(MovedAsideRow {
+                original: entry.original(agents).to_str()?.to_owned(),
+                moved_at: entry
+                    .moved_at
+                    .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                name: entry.name,
+            })
+        })
+        .collect()
+}
+
+/// What the move aside put in the moved-aside folder. Needs neither the watch nor a licence.
+#[tauri::command]
+pub async fn watch_moved_aside(
+    window: Window,
+    app: AppHandle,
+) -> Result<Vec<MovedAsideRow>, String> {
+    main_only(&window)?;
+    let data = app_data_dir(&app)?;
+    let agents = moved_aside::user_agents().ok_or_else(|| "command_failed".to_owned())?;
+    tauri::async_runtime::spawn_blocking(move || moved_aside_rows(&data, &agents))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 // ---------- the agent (docs/DESIGN-AGENT.md section 4) ----------
@@ -1978,5 +2027,94 @@ mod tests {
             })
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_move_and_put_back_write_their_own_closed_ids() {
+        for (id, word, steps) in [
+            (
+                "watch.move_aside_user_agent",
+                WatchActionId::MoveAsideUserAgent,
+                2,
+            ),
+            (
+                "watch.put_back_user_agent",
+                WatchActionId::PutBackUserAgent,
+                1,
+            ),
+        ] {
+            let spec = watch_spec_for(id).unwrap();
+            assert!(Table::Watch.holds(spec) && !Table::Fix.holds(spec), "{id}");
+            for result in [Ok(spec), Err(FixError::InvalidChoice)] {
+                let Some(JournalEvent::FixPreviewed(line)) =
+                    preview_event(id, Table::Watch, result)
+                else {
+                    panic!("{id}: a fix_previewed line");
+                };
+                assert_eq!(line.id, FixId::Watch(word));
+                assert_eq!(line.table, FixTable::Watch);
+                assert_eq!(line.steps, steps, "{id}: the catalogue row's shape");
+            }
+            let Some(JournalEvent::FixApplied(line)) = applied_event(
+                spec,
+                Table::Watch,
+                &Ok(FixOutcome::failed(FixError::CommandFailed, Some(1))),
+                9,
+            ) else {
+                panic!("{id}: a fix_applied line");
+            };
+            assert_eq!(line.id, FixId::Watch(word));
+            assert_eq!(line.backend, FixBackend::User);
+            assert_eq!(line.error, Some(FixError::CommandFailed));
+            assert_eq!(line.step, Some(1));
+            let json = serde_json::to_value(JournalEvent::FixApplied(line)).unwrap();
+            assert_eq!(json["id"], id);
+        }
+    }
+
+    #[test]
+    fn the_moved_aside_rows_carry_the_original_path_the_name_and_the_time_newest_first() {
+        let data = scratch("moved-aside").canonicalize().unwrap();
+        let agents = data.join("LaunchAgents");
+        let at = |text: &str| {
+            chrono::DateTime::parse_from_rfc3339(text)
+                .unwrap()
+                .with_timezone(&chrono::Utc)
+        };
+        for (when, name) in [
+            ("2026-10-20T10:15:00Z", "com.old.helper.plist"),
+            ("2026-10-21T08:00:00.125Z", "com.new.helper.plist"),
+        ] {
+            let dir = moved_aside::dir_for(&data, at(when)).unwrap();
+            moved_aside::create(&dir).unwrap();
+            std::fs::write(dir.join(name), b"<plist/>").unwrap();
+        }
+        let original = |name: &str| agents.join(name).to_string_lossy().into_owned();
+        let rows = moved_aside_rows(&data, &agents);
+        assert_eq!(
+            rows,
+            [
+                MovedAsideRow {
+                    original: original("com.new.helper.plist"),
+                    name: "com.new.helper.plist".into(),
+                    moved_at: "2026-10-21T08:00:00.125Z".into(),
+                },
+                MovedAsideRow {
+                    original: original("com.old.helper.plist"),
+                    name: "com.old.helper.plist".into(),
+                    moved_at: "2026-10-20T10:15:00.000Z".into(),
+                },
+            ]
+        );
+        assert_eq!(
+            serde_json::to_value(&rows[0]).unwrap(),
+            serde_json::json!({
+                "original": original("com.new.helper.plist"),
+                "name": "com.new.helper.plist",
+                "movedAt": "2026-10-21T08:00:00.125Z",
+            })
+        );
+        assert!(moved_aside_rows(&data.join("nowhere"), &agents).is_empty());
+        let _ = std::fs::remove_dir_all(&data);
     }
 }

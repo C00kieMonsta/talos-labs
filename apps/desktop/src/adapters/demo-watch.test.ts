@@ -3,7 +3,7 @@ import type { FishyKind, FixProgress, SignalId, WatchActivityEvent, WatchState }
 import { boundsFor, FISHY_KINDS, investigationSet, PLAYBOOK, RATING_ORDER, rateWatch, safeSentence, safeWindowSentence } from "@talos/core";
 import type { WatchDemoFlags, WatchDemoInvestigate } from "../app/demo-boot";
 import { DEFAULT_WATCH_DEMO, parseWatchDemoQuery, WATCH_INVESTIGATE } from "../app/demo-boot";
-import { DEFAULT_FLIP_AFTER_MS, DEFAULT_WATCH_DELAY_MS, DEMO_INVESTIGATE_REASON, DEMO_REASONS, DEMO_WATCH_PLAN_TTL_MS, DETAIL_ITEMS, DemoWatch, SIGNAL_SETS } from "./demo-watch";
+import { DEFAULT_FLIP_AFTER_MS, DEFAULT_WATCH_DELAY_MS, DEMO_INVESTIGATE_REASON, DEMO_REASONS, DEMO_WATCH_PLAN_TTL_MS, DETAIL_ITEMS, DemoWatch, seededMovedAside, SIGNAL_SETS } from "./demo-watch";
 
 const NOW = "2026-10-17T12:00:00.000Z";
 
@@ -777,5 +777,69 @@ describe("DemoWatch closeWatch", () => {
     expect((await port.status()).closeWatchUntil).toBe("2026-10-18T12:00:00.000Z");
     await port.closeWatch(60);
     expect((await port.status()).closeWatchUntil).toBe("2026-10-18T12:00:00.000Z");
+  });
+});
+
+/* DESIGN-MOVE-ASIDE: the move aside, put back and the moved-aside list. */
+
+describe("DemoWatch move aside and put back", () => {
+  const PLIST = "/Users/demo/Library/LaunchAgents/com.example.helper.plist";
+
+  it("moved=1 seeds one row a day old, whatever the licence; absent seeds none", async () => {
+    expect(await make().movedAside()).toEqual([]);
+    const seeded = await make({ moved: true, licensed: false }).movedAside();
+    expect(seeded).toEqual([seededMovedAside(NOW)]);
+    expect(seeded[0]).toEqual({ original: "/Users/demo/Library/LaunchAgents/com.example.updater.plist", name: "com.example.updater.plist", movedAt: "2026-10-16T12:00:00.000Z" });
+    expect(parseWatchDemoQuery(new URLSearchParams("moved=1")).moved).toBe(true);
+    expect("moved" in parseWatchDemoQuery(new URLSearchParams("moved=0"))).toBe(false);
+    expect(kinds()).toEqual([]);
+  });
+
+  it("a move binds only the flagged user agent, adds its row at the top, and cannot move it twice", async () => {
+    const port = make({ watch: "act", moved: true });
+    const plan = await port.actionPreview("watch.move_aside_user_agent", { kind: "plist", path: PLIST });
+    expect(plan.lines.map((line) => line.text)).toEqual([
+      `/bin/launchctl bootout gui/501 ${PLIST}`,
+      `/bin/mv -n ${PLIST} /Users/demo/Library/Application Support/si.taloslabs.desktop/quarantine/20261017T120000000Z-user_agent`,
+    ]);
+    expect(plan.reversible).toBe("Put it back in Settings");
+    expect(await port.actionApply(plan.planId)).toEqual({ ok: true });
+    const rows = await port.movedAside();
+    expect(rows.map((row) => row.name)).toEqual(["com.example.helper.plist", "com.example.updater.plist"]);
+    expect(rows[0]).toEqual({ original: PLIST, name: "com.example.helper.plist", movedAt: NOW });
+    await expect(port.actionPreview("watch.move_aside_user_agent", { kind: "plist", path: PLIST })).rejects.toBe("invalid_choice");
+    await expect(port.actionPreview("watch.move_aside_user_agent", { kind: "plist", path: "/Library/LaunchAgents/com.example.helper.plist" })).rejects.toBe("invalid_choice");
+    await expect(port.actionPreview("watch.move_aside_user_agent", { kind: "none" })).rejects.toBe("invalid_choice");
+    await expect(make({ watch: "calm" }).actionPreview("watch.move_aside_user_agent", { kind: "plist", path: PLIST })).rejects.toBe("invalid_choice");
+    expect((window.__talosDemoCalls ?? []).filter((call) => call.kind.startsWith("watch_action")).slice(0, 2)).toEqual([
+      { kind: "watch_action_preview", arg: "watch.move_aside_user_agent" },
+      { kind: "watch_action_apply", arg: "watch.move_aside_user_agent" },
+    ]);
+    expect(JSON.stringify(window.__talosDemoCalls)).not.toMatch(/\/Users|\.plist/);
+  });
+
+  it("put back binds only a listed original, takes its row out, and needs no licence", async () => {
+    const port = make({ moved: true, licensed: false });
+    const original = seededMovedAside(NOW).original;
+    await expect(port.actionPreview("watch.put_back_user_agent", { kind: "plist", path: PLIST })).rejects.toBe("invalid_choice");
+    const plan = await port.actionPreview("watch.put_back_user_agent", { kind: "plist", path: original });
+    expect(plan.lines.map((line) => line.text)).toEqual([
+      "/bin/mv -n /Users/demo/Library/Application Support/si.taloslabs.desktop/quarantine/20261016T120000000Z-user_agent/com.example.updater.plist /Users/demo/Library/LaunchAgents",
+    ]);
+    expect(plan.reversible).toBeNull();
+    expect(await port.actionApply(plan.planId)).toEqual({ ok: true });
+    expect(await port.movedAside()).toEqual([]);
+    await expect(port.actionPreview("watch.put_back_user_agent", { kind: "plist", path: original })).rejects.toBe("invalid_choice");
+    expect(kinds()).toEqual(["watch_action_preview", "watch_action_preview", "watch_action_apply", "watch_action_preview"]);
+  });
+
+  it("a cancelled move adds no row", async () => {
+    const port = new DemoWatch(flags({ watch: "act" }), 50, () => NOW);
+    const plan = await port.actionPreview("watch.move_aside_user_agent", { kind: "plist", path: PLIST });
+    const controller = new AbortController();
+    const pending = port.actionApply(plan.planId, { signal: controller.signal });
+    controller.abort();
+    expect(await pending).toEqual({ ok: false, error: "cancelled", step: 1 });
+    expect(await port.movedAside()).toEqual([]);
   });
 });

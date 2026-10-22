@@ -22,12 +22,18 @@ pub struct Bound {
     pub key_format_flags: &'static [&'static str],
     /// 030: the modes before the change, kept so the plan documents its own reversal.
     pub previous_modes: Vec<(PathBuf, String)>,
-    /// watch.stop_user_agent: the plist bound from the fresh listing.
+    /// watch.stop_user_agent and the move aside: the plist bound from the fresh listing.
     pub plist_path: Option<PathBuf>,
-    /// watch.stop_user_agent and 032: `gui/<uid>`.
+    /// watch.stop_user_agent, the move aside and 032: `gui/<uid>`.
     pub gui_domain: Option<String>,
     /// 025: the login item name bound from the fresh System Events listing.
     pub login_item: Option<String>,
+    /// The move aside: the folder this plan moves the plist into, named at preview and made at apply.
+    pub moved_aside_dir: Option<PathBuf>,
+    /// Put back: the moved copy, from Rust's own listing of the moved-aside folders.
+    pub moved_plist: Option<PathBuf>,
+    /// Put back: `~/Library/LaunchAgents`, where the copy goes.
+    pub user_agents: Option<PathBuf>,
 }
 
 fn path_text(path: Option<&PathBuf>) -> String {
@@ -70,9 +76,21 @@ impl Bound {
                     self.gui_domain.clone().unwrap_or_else(gui_domain)
                 )),
                 Arg::PlistPath => out.push(path_text(self.plist_path.as_ref())),
+                Arg::MovedAsideDir => out.push(path_text(self.moved_aside_dir.as_ref())),
+                Arg::MovedPlist => out.push(path_text(self.moved_plist.as_ref())),
+                Arg::UserAgentsDir => out.push(path_text(self.user_agents.as_ref())),
             }
         }
         out
+    }
+
+    /// Where a move or put back takes the file from and where it must land; `None` for any other plan.
+    pub fn move_ends(&self) -> Option<(PathBuf, PathBuf)> {
+        if let (Some(plist), Some(dir)) = (&self.plist_path, &self.moved_aside_dir) {
+            return Some((plist.clone(), dir.join(plist.file_name()?)));
+        }
+        let (file, agents) = (self.moved_plist.as_ref()?, self.user_agents.as_ref()?);
+        Some((file.clone(), agents.join(file.file_name()?)))
     }
 
     /// The script a step writes to stdin; `None` when the step reads no script.

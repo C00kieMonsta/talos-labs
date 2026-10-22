@@ -18,19 +18,25 @@ export interface ActionStepProps {
   /** The playbook row "Not now" snoozes. */
   readonly notNowAction: ActionId;
   readonly linkLabel: string;
-  /** True when a "Show me where" screen follows, so a failure can hand over to it. */
+  /** True when this screen or the next one can offer a System Settings route after a failure. */
   readonly hasPane: boolean;
+  /** Opens the fallback pane when this screen owns it, instead of advancing to a pane screen. */
+  readonly onShowWhere?: () => void;
   readonly children?: ReactNode;
 }
 
 /** A screen whose one primary runs a catalogue row: the status line while it runs, the failure table on error. */
-export function ActionStep({ title, body, actionId, primaryLabel, notNowAction, linkLabel, hasPane, children }: ActionStepProps) {
+export function ActionStep({ title, body, actionId, primaryLabel, notNowAction, linkLabel, hasPane, onShowWhere, children }: ActionStepProps) {
   const { settings, gate } = useApp();
   const fishy = useFishyController();
   const { busy, error } = fishy;
   if (error !== null) {
     const copy = failureCopy(error, false, hasPane, watchActive(settings, gate));
-    const onPrimary = copy.primary === "try_again" ? () => void fishy.runAction(actionId) : fishy.next;
+    const onPrimary = () => {
+      if (copy.primary === "try_again") void fishy.runAction(actionId);
+      else if (copy.primary === "show_where" && onShowWhere !== undefined) onShowWhere();
+      else fishy.next();
+    };
     return (
       <StepFrame progress={null} title={copy.title} body={copy.body === null ? null : <p>{copy.body}</p>} primary={{ label: PRIMARY_LABELS[copy.primary], onClick: onPrimary }} link={copy.later ? { label: linkLabel, onClick: () => fishy.notNow(notNowAction) } : null} className="guided-fishy" />
     );

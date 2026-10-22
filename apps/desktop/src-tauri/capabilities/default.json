@@ -69,6 +69,7 @@
     "allow-watch-open-source",
     "allow-watch-action-preview",
     "allow-watch-action-apply",
+    "allow-watch-moved-aside",
     "allow-watch-investigate",
     "allow-watch-close-watch",
     "allow-writeup-save",

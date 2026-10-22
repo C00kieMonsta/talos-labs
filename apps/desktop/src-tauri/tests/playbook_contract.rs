@@ -76,7 +76,7 @@ fn every_fix_row_resolves_and_every_url_is_https() {
 
 #[test]
 fn no_watch_catalog_row_is_batchable() {
-    assert_eq!(WATCH_CATALOG.len(), 1);
+    assert_eq!(WATCH_CATALOG.len(), 3);
     for spec in WATCH_CATALOG {
         assert!(!batchable(spec), "{}", spec.rule);
         assert!(spec.rule.starts_with("watch."), "{}", spec.rule);

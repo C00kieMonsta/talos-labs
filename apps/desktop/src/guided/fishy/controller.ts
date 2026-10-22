@@ -38,7 +38,7 @@ export interface FishyController {
   thisIsFine(): void;
   /** "Yes, that was me" re-baselines and goes back; "No, I didn't" carries on to the noticed screen. */
   answerGate(mine: boolean): void;
-  /** Preview then apply of the one WATCH_CATALOG row, watch.stop_user_agent; advances on success. */
+  /** Preview then apply a WATCH_CATALOG row; advances on success. */
   runAction(actionId: WatchActionId): Promise<void>;
   /** Opens the pane, then asks the watch to re-read. */
   showPane(pane: SettingsPane): void;

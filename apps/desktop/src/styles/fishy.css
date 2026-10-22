@@ -21,6 +21,22 @@
   margin-top: 4px;
 }
 
+/* Expanded evidence keeps both actions in the 600 px window without shrinking the type or controls. */
+@media (max-height: 700px) {
+  .guided-fishy:has(> .fishy-details[open]) > .guided-body {
+    margin-bottom: 8px;
+  }
+
+  .guided-fishy > .fishy-details[open],
+  .guided-fishy:has(> .fishy-details[open]) > .guided-actions {
+    margin-top: 8px;
+  }
+
+  .guided-fishy:has(> .fishy-details[open]) > .guided-link {
+    margin-top: 4px;
+  }
+}
+
 .fishy-detail-lines {
   list-style: none;
   margin: 0;

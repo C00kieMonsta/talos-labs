@@ -108,7 +108,7 @@ describe("PLAYBOOK", () => {
     expect(playbookRow("act.block_incoming")?.kind).toEqual({ kind: "pane", pane: "firewall" });
     expect(playbookRow("act.stop_background_program")?.kind).toEqual({ kind: "fix", spec: "watch.stop_user_agent" });
     expect(PLAYBOOK.filter((row) => row.kind.kind === "fix").map((row) => row.id)).toEqual(["act.stop_background_program"]);
-    expect(WATCH_ACTION_IDS).toEqual(["watch.stop_user_agent"]);
+    expect(WATCH_ACTION_IDS).toEqual(["watch.stop_user_agent", "watch.move_aside_user_agent", "watch.put_back_user_agent"]);
     expect(playbookRow("act.run_full_checkup")?.kind).toEqual({ kind: "recheck" });
   });
 

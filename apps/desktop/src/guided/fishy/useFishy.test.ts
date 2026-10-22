@@ -63,6 +63,7 @@ function fakeWatchPort(overrides: Partial<WatchPort> = {}): WatchPort {
     openSource: vi.fn(async () => undefined),
     actionPreview: vi.fn(async () => PLAN),
     actionApply: vi.fn(async (): Promise<FixOutcome> => ({ ok: true })),
+    movedAside: reject,
     onState: () => () => undefined,
     onNotified: () => () => undefined,
     onOpen: () => () => undefined,
@@ -188,6 +189,10 @@ describe("stagesFor and the choice helpers", () => {
     expect(choiceFor("watch.stop_user_agent", detailsItemFor({ items: [{ signalId: "sig.persistence_new", plistPath: "/Library/LaunchAgents/other.plist" }], wifiAvailable: true }, { ...ITEM, signalId: "sig.listener_new_ports", kind: "listener" }))).toEqual({ kind: "none" });
     expect(choiceFor("watch.stop_user_agent", row)).toEqual({ kind: "plist", path: DETAILS.items[0]?.plistPath });
     expect(choiceFor("watch.stop_user_agent", null)).toEqual({ kind: "none" });
+    // The move aside takes the same path; put back takes the moved-aside list's original instead.
+    expect(choiceFor("watch.move_aside_user_agent", row)).toEqual({ kind: "plist", path: DETAILS.items[0]?.plistPath });
+    expect(choiceFor("watch.move_aside_user_agent", null)).toEqual({ kind: "none" });
+    expect(choiceFor("watch.put_back_user_agent", row)).toEqual({ kind: "none" });
     expect(stopsHere(row)).toBe(true);
     expect(stopsHere({ signalId: "sig.persistence_new", scope: "system_agent", plistPath: "/Library/LaunchAgents/x.plist" })).toBe(true);
     expect(stopsHere({ signalId: "sig.persistence_new", scope: "system_daemon", plistPath: "/Library/LaunchDaemons/x.plist" })).toBe(false);

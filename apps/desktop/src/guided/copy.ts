@@ -340,6 +340,7 @@ export const FISHY = {
       exposure: "Your Mac is sharing more than before",
     } satisfies Readonly<Record<FishyKind, string>>,
     body: "I noticed this at {time}. It was not there at the last check. I have not deleted anything.",
+    appNote: "An app you built yourself can trigger this too. Check Details.",
     /** The shell kind's Details line under the file path. */
     changedAt: "changed at {time}",
     source: "SANS calls this identification, the step after preparation.",
@@ -350,6 +351,7 @@ export const FISHY = {
   },
   disconnect: {
     title: "First, cut it off from the internet",
+    effect: "This does not remove the item or clear its alert.",
     source: "CISA's ransomware checklist, step 1. NIST SP 800-61 (2012 edition), section 3.3.1.",
     link: "Not now",
     keepOn: "Do not switch the Mac off. Experts keep it running so the trace is not lost.",
@@ -366,6 +368,8 @@ export const FISHY = {
   eradicate: {
     title: "Keep it from starting again",
     body: 'Under "Allow in the Background", switch off the item you do not recognise. I\'ll show you which one.',
+    moveBody: "I'll stop it and move its start-up file aside. Nothing is deleted, and you can put it back in Settings.",
+    move: "Move it aside",
     source: "NIST SP 800-61 (2025), RS.MI-02. Apple's Personal Safety checklist, step 6.",
     primary: "Show me where",
     link: "I'll do it later",

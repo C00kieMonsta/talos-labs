@@ -22,6 +22,7 @@ export function NoticedScreen({ kind, changedAt, row }: { kind: FishyKind; chang
       body={
         <>
           <p>{body}</p>
+          {kind === "app" && <p>{FISHY.noticed.appNote}</p>}
           <SourceLine text={FISHY.noticed.source} />
         </>
       }

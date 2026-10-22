@@ -244,7 +244,7 @@ export function cardContent(seed: CardSeed, facts: CardFacts): CardContent {
     case "watch":
       if (item === null) return { ...EMPTY, headline, body: CHAT.watchBody, primary: WATCH.checkNow };
       // CHAT LINES region (DESIGN-HOME-V2 section 3): the look card's why line, Show me and I know, leave it; the high cue, never urgent.
-      if (seed.rating === "look") return { ...EMPTY, headline, body: WATCH.why[item.kind], primary: WATCH.showMe, link: CHAT.lookLink };
+      if (seed.rating === "look") return { ...EMPTY, headline, body: WATCH.why[item.kind], primary: facts.fishyClosed === true ? null : WATCH.showMe, link: CHAT.lookLink };
       return {
         ...EMPTY,
         headline,

@@ -220,6 +220,11 @@ describe("parseJournalEntry drops", () => {
     expect(parseJournalEntry({ ...sample("fix_applied"), id: "watch.stop_user_agent", table: "watch" }, MACOS_CATALOG)?.kind).toBe("fix_applied");
     expect(parseJournalEntry({ ...sample("rule_action"), ruleId: "watch.stop_user_agent" }, MACOS_CATALOG)).toBeNull();
     expect(parseJournalEntry(withValue(sample("report_saved"), ["rules", 0, "ruleId"], "watch.stop_user_agent"), MACOS_CATALOG)).toBeNull();
+    for (const id of ["watch.move_aside_user_agent", "watch.put_back_user_agent"]) {
+      expect(parseJournalEntry({ ...sample("fix_previewed"), id, table: "watch" }, MACOS_CATALOG)?.kind, id).toBe("fix_previewed");
+      expect(parseJournalEntry({ ...sample("fix_applied"), id, table: "watch" }, MACOS_CATALOG)?.kind, id).toBe("fix_applied");
+    }
+    expect(parseJournalEntry({ ...sample("fix_applied"), id: "watch.quarantine_user_agent", table: "watch" }, MACOS_CATALOG)).toBeNull();
   });
 
   it("an absent optional field and a null one both read as absent", () => {

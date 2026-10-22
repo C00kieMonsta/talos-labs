@@ -13,6 +13,7 @@ import type {
   InvestigateAck,
   InvestigateRefusal,
   ModelProbeId,
+  MovedAsideItem,
   ProbeId,
   Rating,
   RuleChange,
@@ -445,6 +446,31 @@ export function toWatchPlan(value: unknown): WatchPlan | null {
   return { planId, actionId: ruleId, lines: parsedLines, reversible, expiresAt };
 }
 
+/** Most rows one `watch_moved_aside` reply may carry. */
+const MAX_MOVED_ASIDE = 256;
+
+/** A `.plist` file name, as Rust lists it: no slash, no control character. */
+function isPlistName(value: unknown): value is string {
+  // eslint-disable-next-line no-control-regex
+  return typeof value === "string" && value.length > ".plist".length && value.length <= MAX_DETAIL_CHARS && value.endsWith(".plist") && !/[/\u0000-\u001F\u007F]/.test(value);
+}
+
+/** One `{ original, name, movedAt }` row: an absolute original that ends in the name, and a date. */
+function toMovedAsideItem(value: unknown): MovedAsideItem | null {
+  if (!isRecord(value)) return null;
+  const { original, name, movedAt } = value;
+  if (!isPlistName(name) || !isIso(movedAt)) return null;
+  if (typeof original !== "string" || original.length > MAX_DETAIL_CHARS || !original.startsWith("/") || !original.endsWith(`/${name}`)) return null;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001F\u007F]/.test(original)) return null;
+  return { original, name, movedAt };
+}
+
+/** The moved-aside list; one malformed row refuses the whole reply. */
+export function toMovedAside(value: unknown): readonly MovedAsideItem[] | null {
+  return mapAll(value, toMovedAsideItem, MAX_MOVED_ASIDE);
+}
+
 function validChoice(choice: FixChoice): boolean {
   if (choice.kind === "none") return true;
   if (choice.kind !== "plist") return false;
@@ -691,6 +717,14 @@ export class TauriWatchAdapter implements WatchPort {
       signal?.removeEventListener("abort", onAbort);
       unlisten?.();
     }
+  }
+
+  /** Main window only; Rust reads the folder whatever the licence. */
+  async movedAside(): Promise<readonly MovedAsideItem[]> {
+    this.full();
+    const rows = toMovedAside(await this.invoke("watch_moved_aside", {}));
+    if (rows === null) throw "command_failed";
+    return rows;
   }
 
   onState(listener: (state: WatchState) => void): () => void {

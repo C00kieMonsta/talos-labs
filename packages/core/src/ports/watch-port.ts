@@ -157,7 +157,8 @@ export const ACTION_IDS = [
 ] as const;
 export type ActionId = (typeof ACTION_IDS)[number];
 
-export const WATCH_ACTION_IDS = ["watch.stop_user_agent"] as const;
+/** WATCH_CATALOG's rows: the stop, the move aside and its put back (docs/DESIGN-MOVE-ASIDE.md). */
+export const WATCH_ACTION_IDS = ["watch.stop_user_agent", "watch.move_aside_user_agent", "watch.put_back_user_agent"] as const;
 export type WatchActionId = (typeof WATCH_ACTION_IDS)[number];
 
 export type FishyKind = "persistence" | "listener" | "guard" | "remote" | "admin" | "dns" | "backup" | "app" | "shell" | "exposure";
@@ -509,6 +510,16 @@ export interface WatchPlan {
   readonly expiresAt: string;
 }
 
+/** One start-up file the move aside put in Talos's folder. Machine text, like Details: never persisted, never sent to a model. */
+export interface MovedAsideItem {
+  /** Where the file sat before the move; put back takes it as `{ kind: "plist", path: original }`. */
+  readonly original: string;
+  /** The file name. */
+  readonly name: string;
+  /** ISO 8601, when it was moved. */
+  readonly movedAt: string;
+}
+
 /** localStorage["talos.watch"]. Keys validated against SIGNAL_IDS and ACTION_IDS; ids and dates only. */
 export interface WatchMemory {
   readonly version: 1;
@@ -606,6 +617,8 @@ export interface WatchPort {
   openSource(actionId: ActionId): Promise<void>;
   actionPreview(actionId: WatchActionId, choice: FixChoice): Promise<WatchPlan>;
   actionApply(planId: string, options?: FixApplyOptions): Promise<FixOutcome>;
+  /** What the move aside put in Talos's folder, newest first. Needs neither the watch nor a licence. */
+  movedAside(): Promise<readonly MovedAsideItem[]>;
   onState(listener: (state: WatchState) => void): () => void;
   onNotified(listener: (event: WatchNotifiedEvent) => void): () => void;
   onOpen(listener: (event: WatchOpenEvent) => void): () => void;

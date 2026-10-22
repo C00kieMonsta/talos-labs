@@ -19,11 +19,11 @@ export const TL_MAC_024: Rule = {
     headline: "A background program looks for a file that is missing",
     why: "A bad program could put itself in that spot later.",
     verb: "Details",
-    done: "Done. The item is moved aside.",
+    done: "Done. No item looks for a missing file.",
     where: null,
   },
   fix: {
-    summary: "Move the item that points at a missing program aside.",
+    summary: "Move the item that points at a missing program to the Bin.",
     settingsPath: null,
     settingsPane: null,
     commands: [],

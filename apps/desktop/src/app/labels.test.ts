@@ -7,6 +7,7 @@ import { TALLY_COPY } from "../screens/SetAside";
 import { CAPPED_SCORE_NOTE, INCOMPLETE_SCORE_NOTE, NO_SCORE_BODY } from "../screens/Overview";
 import { PERMISSION_CARD_COPY } from "../components/PermissionCard";
 import { DEV_BUILD_FDA_COPY, FREE_LINE, PAID_LINE, PAID_LINE_NO_AI, PERMISSION_TITLES } from "../screens/Settings";
+import { MOVED_ASIDE } from "../screens/MovedAsideSection";
 
 /** Built from the code point so the character never sits in this file. */
 const EM_DASH = String.fromCodePoint(0x2014);
@@ -49,6 +50,7 @@ const SCREEN_CONSTANTS: Readonly<Record<string, string | readonly string[] | Rea
   FREE_LINE,
   PAID_LINE,
   PAID_LINE_NO_AI,
+  MOVED_ASIDE,
   DEV_BUILD_FDA_COPY,
   PERMISSION_TITLES,
   INCOMPLETE_SCORE_NOTE,

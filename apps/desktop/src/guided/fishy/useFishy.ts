@@ -76,9 +76,10 @@ export function stopsHere(row: WatchDetailsItem | null): boolean {
   return row?.scope !== "system_daemon";
 }
 
-/** The stop row takes the start-up entry's path. */
+/** The stop and the move aside take the start-up entry's path; Rust binds the move to a user agent it flagged. */
 export function choiceFor(actionId: WatchActionId, row: WatchDetailsItem | null): FixChoice {
-  if (actionId === "watch.stop_user_agent" && row?.plistPath !== undefined) return { kind: "plist", path: row.plistPath };
+  const takesPlist = actionId === "watch.stop_user_agent" || actionId === "watch.move_aside_user_agent";
+  if (takesPlist && row?.plistPath !== undefined) return { kind: "plist", path: row.plistPath };
   return { kind: "none" };
 }
 

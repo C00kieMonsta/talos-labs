@@ -2251,3 +2251,9 @@ Read-only HTTP checks returned 200 for buy, download, privacy, terms, refund and
 [KEY-BACKUP.md](KEY-BACKUP.md) prepares encrypted storage and a restore check that validates GnuPG's exit status before comparing public keys. The documented verifier passed with a generated throwaway key and rejected a wrong public key and corrupt ciphertext. The real signing key was not read or copied. Its vault and offline backup destinations remain undecided.
 
 No commits or pushes were made. Remaining work needs the owner's certificate and notarisation credentials, AWS/Creem sign-ins, seller/legal choices, backup destinations, Accessibility access and live AI setup. The admin helper, Windows and malware research remain outside V1 as recorded in the design map.
+
+## UI alignment with the latest plans (2026-10-22)
+
+The later DESIGN-MOVE-ASIDE plan adds user-level move and restore screens. Its UI review is recorded in [UI-DESIGN-REVIEW](UI-DESIGN-REVIEW.md). The owner asked to keep this work separate from the active engine session.
+
+The current check passes 1,155 core tests, 1,879 desktop tests, both typechecks, production and demo web builds, the full axe walk with zero violations, motion and reduced motion, WebKit and the targeted look-card and undo flows. The full screenshot walk produced 1,100 images. The final watch walk produced 189. Both ended with no layout warnings. Native limits are in that review. Evidence is under `/tmp/talos-ui-design-20261022`.

@@ -61,4 +61,12 @@ describe("TL-MAC-024 by hand", () => {
     expect(TL_MAC_024.fix.steps[1]).toContain("Bin");
     expect(TL_MAC_024.fix.steps.join(" ")).not.toMatch(/Talos Labs|Developer mode|put it back/i);
   });
+
+  it("the summary and the done line describe the by-hand route, not an in-app move", () => {
+    expect(TL_MAC_024.fix.summary).toBe("Move the item that points at a missing program to the Bin.");
+    expect(TL_MAC_024.guided.done).toBe("Done. No item looks for a missing file.");
+    for (const text of [TL_MAC_024.fix.summary, TL_MAC_024.guided.done]) {
+      expect(text).not.toMatch(/aside|Talos|put it back/i);
+    }
+  });
 });

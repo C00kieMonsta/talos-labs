@@ -57,6 +57,7 @@ watch_details
 watch_open_source
 watch_action_preview
 watch_action_apply
+watch_moved_aside
 watch_investigate
 watch_close_watch
 writeup_save

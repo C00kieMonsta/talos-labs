@@ -1734,15 +1734,14 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
   });
   await visit({ name: "guided-fishy-eradicate" }, async () => {
     await runPrimary("Stop it", "watch.stop_user_agent", "Keep it from starting again");
-    await page.locator(".guided-body").getByText('Under "Allow in the Background", switch off the item you do not recognise. I\'ll show you which one.', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".guided-body").getByText("I'll stop it and move its start-up file aside. Nothing is deleted, and you can put it back in Settings.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".guided-source").filter({ hasText: "NIST SP 800-61 (2025), RS.MI-02. Apple's Personal Safety checklist, step 6." }).waitFor({ timeout: STEP_TIMEOUT });
-    await assertFishyScreen(page, { primary: "Show me where", link: "I'll do it later", sources: 1 });
+    await assertFishyScreen(page, { primary: "Move it aside", link: "I'll do it later", sources: 1 });
   });
   await visit({ name: "guided-fishy-experts" }, async () => {
-    await primary(page, "Show me where");
-    await guidedTitle(page, "What experts do next");
-    await assertRecorded(page, "openSettingsPane", "login_items");
-    await assertRecorded(page, "watch_check_now");
+    await runPrimary("Move it aside", "watch.move_aside_user_agent", "What experts do next");
+    const moved = await page.evaluate(async () => (window as unknown as { __talosDemoWatch: { movedAside(): Promise<unknown[]> } }).__talosDemoWatch.movedAside());
+    if (moved.length !== 1) throw new Error("the move did not add one undo row");
     await assertNoUrlRecorded(page);
     await assertFishyScreen(page, { primary: "Done", link: null, sources: 0, fold: false });
     // Seven rows for a person who handles no client data; Lockdown Mode waits under the disclosure; no inline link or button beyond the rows.
@@ -1803,8 +1802,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
   await visit({ name: "guided-fishy-recover-wired" }, async () => {
     await showPrimary("firewall", "Stop the program");
     await runPrimary("Stop it", "watch.stop_user_agent", "Keep it from starting again");
-    await primary(page, "Show me where");
-    await guidedTitle(page, "What experts do next");
+    await runPrimary("Move it aside", "watch.move_aside_user_agent", "What experts do next");
     await primary(page, "Done");
     await guidedTitle(page, "When you're done, allow incoming connections again");
     await page.locator(".guided-body").getByText('Plug the cable back in. In Network, open Firewall, click "Options" and switch off "Block all incoming connections". I\'ll keep watching more closely for a day.', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
@@ -1850,6 +1848,44 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await details.locator(".guided-explain-badge").filter({ hasText: /^ChatGPT$/ }).waitFor({ timeout: STEP_TIMEOUT });
     if (/Not verified|Written by/.test((await details.textContent()) ?? "")) throw new Error("the fishy Details line still carries the badge sentence");
     await assertFishyScreen(page, { primary: "Done", link: null, sources: 0, detailsOpen: true, fold: false });
+  });
+  await visit({ name: "home-watch-look-reviewed", viewport: true }, async () => {
+    await goto(`${G}&watch=look&fishy=app&watch_open=watch`);
+    const card = page.locator('.chat-card[data-kind="watch"]').first();
+    await card.getByRole("button", { name: "Show me", exact: true }).click();
+    await guidedTitle(page, FISHY_HEADLINES.app);
+    await primary(page, "See what to do");
+    await showPrimary("network", "What experts do next");
+    await primary(page, "Done");
+    await guidedTitle(page, "When you're done, turn Wi-Fi back on");
+    await primary(page, "Show me where");
+    await card.waitFor({ timeout: STEP_TIMEOUT });
+    if ((await card.locator(".button-primary").count()) !== 0) throw new Error("the reviewed look card still offers the completed flow");
+    await card.getByRole("button", { name: "I know, leave it", exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertNotRecorded(page, "watch_action_preview");
+  });
+  // Undo is shown without a licence or active watch, with a separate confirmation before applying.
+  await visit({ name: "settings-moved-aside-free" }, async () => {
+    await goto(`${G_FREE}&guided=0&moved=1`);
+    await openSettings(page);
+    await page.getByRole("heading", { name: "Moved aside", exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await page.locator("section[aria-labelledby='watch-heading']").count()) !== 0) throw new Error("undo must work without the licensed Watch section");
+    await assertNotRecorded(page, "watch_action_preview");
+  });
+  await visit({ name: "settings-moved-aside-confirm" }, async () => {
+    await page.getByRole("button", { name: "Put it back", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Put it back?", exact: true });
+    await dialog.getByText("It starts again the next time you log in.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    await assertNotRecorded(page, "watch_action_preview");
+    if (!(await dialog.getByRole("button", { name: "Cancel", exact: true }).evaluate((button) => button === document.activeElement))) throw new Error("the undo confirmation must focus Cancel");
+  });
+  await visit({ name: "settings-moved-aside-restored" }, async () => {
+    await page.getByRole("dialog").getByRole("button", { name: "Put it back", exact: true }).click();
+    await page.getByRole("dialog").waitFor({ state: "detached", timeout: STEP_TIMEOUT });
+    await assertRecorded(page, "watch_action_preview", "watch.put_back_user_agent");
+    await assertRecorded(page, "watch_action_apply", "watch.put_back_user_agent");
+    if ((await page.getByRole("heading", { name: "Moved aside", exact: true }).count()) !== 0) throw new Error("the restored file still appears in Moved aside");
+    await page.getByText("Put back. It starts again the next time you log in.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
   });
   // Settings without a licence: no Watch section, no lock card; the Licence section names the watch in one line.
   await visit({ name: "settings-watch-locked" }, async () => {

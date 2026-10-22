@@ -22,6 +22,7 @@ export function DisconnectScreen({ wired }: { wired: boolean }) {
         <>
           <p>{wired ? FISHY_PANES.disconnect.bodyWired : FISHY_PANES.disconnect.body}</p>
           <SourceLine text={copy.source} />
+          <p>{copy.effect}</p>
           <p>{copy.keepOn}</p>
           <SourceLine text={copy.keepOnSource} />
         </>

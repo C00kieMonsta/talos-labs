@@ -75,6 +75,10 @@ export function StopScreen({ hasEntry, row }: { hasEntry: boolean; row: WatchDet
       notNowAction="act.stop_background_program"
       linkLabel={copy.link}
       hasPane
+      onShowWhere={() => {
+        fishy.showPane("login_items");
+        fishy.next();
+      }}
     >
       <DetailsDisclosure actionId="act.stop_background_program" row={row} />
     </ActionStep>

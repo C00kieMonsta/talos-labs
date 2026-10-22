@@ -81,6 +81,8 @@ describe("parseDemoQuery", () => {
     expect(parseWatchDemoQuery(new URLSearchParams(""))).toEqual(DEFAULT_WATCH_DEMO);
     expect(parseWatchDemoQuery(new URLSearchParams("licensed=1")).licensed).toBe(true);
     expect(parseWatchDemoQuery(new URLSearchParams("licensed=yes")).licensed).toBe(false);
+    expect(parseWatchDemoQuery(new URLSearchParams("moved=1"))).toEqual({ ...DEFAULT_WATCH_DEMO, moved: true });
+    expect(parseWatchDemoQuery(new URLSearchParams("moved=yes"))).toEqual(DEFAULT_WATCH_DEMO);
     expect(parseDemoQuery("?watchMemory=%7B%22version%22%3A1%2C%22fishyRanAt%22%3A%222026-10-16T10%3A00%3A00.000Z%22%7D").watchMemory).toBe('{"version":1,"fishyRanAt":"2026-10-16T10:00:00.000Z"}');
   });
 

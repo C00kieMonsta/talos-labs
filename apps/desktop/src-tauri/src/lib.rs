@@ -157,6 +157,7 @@ pub fn run() {
             commands::watch_open_source,
             commands::watch_action_preview,
             commands::watch_action_apply,
+            commands::watch_moved_aside,
             commands::watch_investigate,
             commands::watch_close_watch,
             commands::writeup_save,

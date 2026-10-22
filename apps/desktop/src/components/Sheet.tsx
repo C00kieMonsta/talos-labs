@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { ICONS } from "../app/icons";
 import { Icon } from "./Icon";
@@ -34,7 +34,7 @@ export function Sheet({
   onCloseRef.current = onClose;
 
   // Move focus in on open, to a [data-autofocus] element when there is one, and give it back on close.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const opener = document.activeElement;
     const first = panel.current?.querySelector<HTMLElement>("[data-autofocus]") ?? panel.current?.querySelector<HTMLElement>(FOCUSABLE);
     (first ?? panel.current)?.focus();

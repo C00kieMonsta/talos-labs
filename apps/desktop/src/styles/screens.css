@@ -400,6 +400,21 @@
   font: 400 12px/1.4 var(--font);
 }
 
+.moved-aside-details {
+  max-width: 100%;
+  font: 400 12px/1.5 var(--font);
+  color: var(--fg-secondary);
+}
+
+.moved-aside-details > summary {
+  cursor: pointer;
+}
+
+.moved-aside-details > p {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
 .settings-group > p,
 .subsection > p {
   font: var(--text-body);

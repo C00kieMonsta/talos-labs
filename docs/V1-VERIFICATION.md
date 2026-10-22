@@ -2,6 +2,8 @@
 
 Checked on 2026-10-22, above 63e1137 with uncommitted changes. Nothing was committed or pushed. The release remains blocked by the account, legal and hardware checks below.
 
+Later UI work on 2026-10-22 follows DESIGN-MOVE-ASIDE as well as this design map. See [UI-DESIGN-REVIEW](UI-DESIGN-REVIEW.md) for the move and restore screens, alert clarification, focus fixes and current UI checks. The original malware-placeholder note below predates that plan. The separate session the owner identified owns the engine and adapters.
+
 ## Which design applies
 
 The design files contain several generations of the app. They cannot all apply at once. Use the latest owner decisions and each document's final "As built" section. DESIGN-TIERS and DESIGN-V1-NO-ADMIN override earlier prices, free features and administrator fixes. DESIGN-HOME-V2 and DESIGN-SIMPLE override the old welcome/plan/step/end flow. The ChatGPT protocol correction dated 2026-10-22 overrides older wire examples.

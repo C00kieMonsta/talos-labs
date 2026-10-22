@@ -35,7 +35,7 @@ use baseline::Baseline;
 use probes::ProbeOutcome;
 use settings::{WatchAi, WatchSettingsFile};
 use types::{
-    ExplainerProfile, InvestigateAck, WatchContext, WatchDetails, WatchDetailsItem,
+    DetailsScope, ExplainerProfile, InvestigateAck, WatchContext, WatchDetails, WatchDetailsItem,
     WatchLastVerdict, WatchVerdict,
 };
 
@@ -324,7 +324,7 @@ closed_enum! {
 }
 
 closed_enum! {
-    /// The watch.* ids a journal line may carry: WATCH_CATALOG's one row, then five earlier builds ran.
+    /// The watch.* ids a journal line may carry: WATCH_CATALOG's three rows and five ids earlier builds ran.
     WatchActionId {
         WifiOff = "watch.wifi_off",
         WifiOn = "watch.wifi_on",
@@ -332,6 +332,8 @@ closed_enum! {
         AllowIncoming = "watch.allow_incoming",
         StopUserAgent = "watch.stop_user_agent",
         StopDaemon = "watch.stop_daemon",
+        MoveAsideUserAgent = "watch.move_aside_user_agent",
+        PutBackUserAgent = "watch.put_back_user_agent",
     }
 }
 
@@ -1785,6 +1787,25 @@ pub fn last_context(app: &AppHandle) -> WatchContext {
     })
 }
 
+/// The plist paths of the Details rows with scope user_agent: what the move aside may bind.
+pub fn user_agent_plists(items: &[WatchDetailsItem]) -> Vec<String> {
+    items
+        .iter()
+        .filter(|row| row.scope == Some(DetailsScope::UserAgent))
+        .filter_map(|row| row.plist_path.clone())
+        .collect()
+}
+
+/// The user agents the watch flagged in its last cycle; none while the watch is inactive.
+pub fn flagged_user_agents(app: &AppHandle) -> Vec<String> {
+    if !is_active(app) {
+        return Vec::new();
+    }
+    app.try_state::<WatchStore>()
+        .map(|store| user_agent_plists(&store.details()))
+        .unwrap_or_default()
+}
+
 /// The Details document: the new launch items and listeners from the last cycle plus whether
 /// a Wi-Fi port exists, read from Rust's own hardware-ports listing.
 pub fn details(app: &AppHandle) -> WatchDetails {
@@ -1806,6 +1827,41 @@ pub fn details(app: &AppHandle) -> WatchDetails {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_move_aside_binds_only_user_agent_rows_with_a_plist() {
+        let row = |scope: Option<DetailsScope>, path: Option<&str>| WatchDetailsItem {
+            scope,
+            plist_path: path.map(str::to_owned),
+            ..WatchDetailsItem::blank(SignalId::PersistenceNew)
+        };
+        let items = [
+            row(
+                Some(DetailsScope::UserAgent),
+                Some("/Users/x/Library/LaunchAgents/a.plist"),
+            ),
+            row(
+                Some(DetailsScope::SystemAgent),
+                Some("/Library/LaunchAgents/b.plist"),
+            ),
+            row(
+                Some(DetailsScope::SystemDaemon),
+                Some("/Library/LaunchDaemons/c.plist"),
+            ),
+            row(Some(DetailsScope::UserAgent), None),
+            row(None, Some("/Users/x/Library/LaunchAgents/d.plist")),
+        ];
+        assert_eq!(
+            user_agent_plists(&items),
+            ["/Users/x/Library/LaunchAgents/a.plist"]
+        );
+        assert!(user_agent_plists(&[]).is_empty());
+        let fresh = WatchStore::default();
+        assert!(
+            user_agent_plists(&fresh.details()).is_empty(),
+            "a store with no cycle has no Details"
+        );
+    }
 
     #[test]
     fn no_model_call_before_the_webview_pushes_the_licence_it_read() {
@@ -1939,7 +1995,18 @@ mod tests {
         assert_eq!(SignalId::ALL.len(), 67);
         assert_eq!(ProbeId::ALL.len(), 27);
         assert_eq!(ActionId::ALL.len(), 26);
-        assert_eq!(WatchActionId::ALL.len(), 6);
+        assert_eq!(WatchActionId::ALL.len(), 8);
+        assert_eq!(
+            WatchActionId::ALL.get(6..),
+            Some(
+                [
+                    WatchActionId::MoveAsideUserAgent,
+                    WatchActionId::PutBackUserAgent
+                ]
+                .as_slice()
+            ),
+            "the move aside and put back follow the six"
+        );
         assert_eq!(FishyKind::ALL.len(), 10);
         assert_eq!(ProbeId::ALL.iter().filter(|p| p.rust_only()).count(), 3);
         assert!(ProbeId::AppSignatures.rust_only());

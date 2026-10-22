@@ -5,6 +5,7 @@ pub mod batch;
 pub mod catalog;
 pub mod inputs;
 pub mod login_item;
+pub mod moved_aside;
 pub mod plan;
 pub mod privileged;
 pub mod pty;
@@ -17,6 +18,8 @@ mod tests_batch;
 mod tests_inputs;
 #[cfg(test)]
 mod tests_login_item;
+#[cfg(test)]
+mod tests_move_aside;
 #[cfg(test)]
 mod tests_plan;
 #[cfg(test)]

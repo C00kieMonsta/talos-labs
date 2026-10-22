@@ -138,6 +138,7 @@ describe("FishyFlow, what I noticed", () => {
     renderFlow("noticed", { item: { ...ITEM, kind } });
     expect(screen.getByRole("heading", { level: 1, name: FISHY.noticed.headline[kind] })).toBeTruthy();
     expect(screen.getByText(FISHY.noticed.body.replace("{time}", formatTime(CHANGED_AT)))).toBeTruthy();
+    expect(screen.queryByText(FISHY.noticed.appNote) !== null).toBe(kind === "app");
     expect(sources()).toEqual([FISHY.noticed.source]);
     expect(primaries()).toEqual([FISHY.noticed.primary]);
     expect(links()).toEqual([FISHY.noticed.link]);
@@ -192,6 +193,7 @@ describe("FishyFlow, disconnect", () => {
     const { fishy } = renderFlow("disconnect");
     expect(screen.getByRole("heading", { level: 1, name: FISHY.disconnect.title })).toBeTruthy();
     expect(screen.getByText(FISHY_PANES.disconnect.body)).toBeTruthy();
+    expect(screen.getByText(FISHY.disconnect.effect)).toBeTruthy();
     expect(screen.getByText(FISHY.disconnect.keepOn)).toBeTruthy();
     expect(sources()).toEqual([FISHY.disconnect.source, FISHY.disconnect.keepOnSource]);
     expect(primaries()).toEqual([FIX.showWhere]);
@@ -291,13 +293,41 @@ describe("FishyFlow, stop the program", () => {
     expect(links()).toEqual([FISHY.stop.link]);
     fireEvent.click(screen.getByRole("button", { name: FIX.showWhere }));
     expect(failed.fishy.next).toHaveBeenCalledTimes(1);
+    expect(failed.fishy.showPane).toHaveBeenCalledWith("login_items");
     expect(failed.fishy.runAction).not.toHaveBeenCalled();
   });
 });
 
 describe("FishyFlow, keep it from starting again", () => {
-  it("opens Login Items, asks the watch to check now, then carries on; Reveal sits under Details", () => {
+  it("moves a flagged user start-up file aside, keeps Reveal and the later link, and disables actions while working", () => {
     const { fishy } = renderFlow("eradicate");
+    expect(screen.getByText(FISHY.eradicate.moveBody)).toBeTruthy();
+    expect(primaries()).toEqual([FISHY.eradicate.move]);
+    fireEvent.click(screen.getByRole("button", { name: FISHY.eradicate.move }));
+    expect(fishy.runAction).toHaveBeenCalledWith("watch.move_aside_user_agent");
+    expect(fishy.next).not.toHaveBeenCalled();
+    expect(fishy.showPane).not.toHaveBeenCalled();
+    openDetails();
+    fireEvent.click(screen.getByRole("button", { name: REVEAL_LABEL }));
+    expect(fishy.reveal).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: FISHY.eradicate.link }));
+    expect(fishy.notNow).toHaveBeenCalledWith("act.review_background_programs");
+    cleanup();
+    renderFlow("eradicate", { busy: "working" });
+    expect((screen.getByRole("button", { name: FISHY.eradicate.move }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: FISHY.eradicate.link }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("opens Login Items when moving the file fails, rather than skipping to the experts", () => {
+    const { fishy } = renderFlow("eradicate", { error: "command_failed" });
+    fireEvent.click(screen.getByRole("button", { name: FIX.showWhere }));
+    expect(fishy.showPane).toHaveBeenCalledWith("login_items");
+    expect(fishy.next).toHaveBeenCalledTimes(1);
+    expect(fishy.runAction).not.toHaveBeenCalled();
+  });
+
+  it.each(["system_agent", "system_daemon", undefined] as const)("keeps the pane route for scope %s, with Reveal under Details", (scope) => {
+    const { fishy } = renderFlow("eradicate", { details: { items: [{ ...DETAILS.items[0]!, scope }], wifiAvailable: true } });
     expect(screen.getByRole("heading", { level: 1, name: FISHY.eradicate.title })).toBeTruthy();
     expect(screen.getByText(FISHY.eradicate.body)).toBeTruthy();
     expect(sources()).toEqual([FISHY.eradicate.source]);

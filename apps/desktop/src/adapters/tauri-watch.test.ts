@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { FixProgress, WatchActivityEvent, WatchContext, WatchDetails, WatchState } from "@talos/core";
 import { ACTION_IDS, MODEL_PROBE_IDS } from "@talos/core";
-import { cleanQuestion, FORBIDDEN_WINDOW, TauriWatchAdapter, toActivityEvent, toInvestigateAck, toOpenEvent, toWatchContext, toWatchDetails, toWatchItem, toWatchPlan, toWatchState } from "./tauri-watch";
+import { cleanQuestion, FORBIDDEN_WINDOW, TauriWatchAdapter, toActivityEvent, toInvestigateAck, toMovedAside, toOpenEvent, toWatchContext, toWatchDetails, toWatchItem, toWatchPlan, toWatchState } from "./tauri-watch";
 
 const NOW = "2026-10-17T12:00:00.000Z";
 
@@ -553,6 +553,7 @@ describe("TauriWatchAdapter", () => {
       port.details(),
       port.openSource("act.report"),
       port.actionPreview("watch.stop_user_agent", { kind: "plist", path: "/Users/x/Library/LaunchAgents/a.plist" }),
+      port.movedAside(),
     ];
     for (const call of forbidden) await expect(call).rejects.toBe(FORBIDDEN_WINDOW);
     expect(await port.actionApply("w1")).toEqual({ ok: false, error: "command_failed", step: null });
@@ -679,5 +680,68 @@ describe("TauriWatchAdapter investigate, closeWatch and onActivity", () => {
     port.onActivity(() => undefined)();
     expect(invoke).not.toHaveBeenCalled();
     expect(listen).not.toHaveBeenCalled();
+  });
+});
+
+/* DESIGN-MOVE-ASIDE: the move aside, put back and the moved-aside list. */
+
+const MOVED = [
+  { original: "/Users/x/Library/LaunchAgents/com.example.helper.plist", name: "com.example.helper.plist", movedAt: "2026-10-21T08:00:00.125Z" },
+  { original: "/Users/x/Library/LaunchAgents/com.old.plist", name: "com.old.plist", movedAt: "2026-10-20T10:15:00.000Z" },
+];
+
+describe("toMovedAside", () => {
+  it("accepts the wire rows in order, and an empty list", () => {
+    expect(toMovedAside(MOVED)).toEqual(MOVED);
+    expect(toMovedAside([])).toEqual([]);
+  });
+
+  it("refuses the whole reply on one malformed row", () => {
+    const row = MOVED[0] as Record<string, unknown>;
+    for (const bad of [
+      null,
+      {},
+      "x",
+      [null],
+      [MOVED[1], { ...row, original: "Library/LaunchAgents/com.example.helper.plist" }],
+      [{ ...row, original: "/Users/x/Library/LaunchAgents/other.plist" }],
+      [{ ...row, original: "/Users/x/Library/LaunchAgents/com.example.helper", name: "com.example.helper" }],
+      [{ ...row, original: "/Users/x/a/b.plist", name: "a/b.plist" }],
+      [{ ...row, original: "/Users/x/.plist", name: ".plist" }],
+      [{ ...row, original: "/Users/x\n/Library/LaunchAgents/com.example.helper.plist" }],
+      [{ ...row, original: `/${"a".repeat(1100)}/com.example.helper.plist` }],
+      [{ ...row, movedAt: "yesterday" }],
+      [without(row, "movedAt")],
+      [without(row, "original")],
+      [{ ...row, name: 7 }],
+      Array.from({ length: 257 }, () => row),
+    ]) {
+      expect(toMovedAside(bad), JSON.stringify(bad).slice(0, 80)).toBeNull();
+    }
+  });
+});
+
+describe("TauriWatchAdapter move aside and put back", () => {
+  it("movedAside invokes watch_moved_aside with nothing and returns the rows; a malformed reply is command_failed", async () => {
+    const invoke = fakeInvoke({ watch_moved_aside: MOVED });
+    const port = new TauriWatchAdapter({ invoke, listen: vi.fn(async () => () => undefined) });
+    expect(await port.movedAside()).toEqual(MOVED);
+    expect(invoke.mock.calls).toEqual([["watch_moved_aside", {}]]);
+    const broken = new TauriWatchAdapter({ invoke: fakeInvoke({ watch_moved_aside: [{ ...MOVED[0], movedAt: null }] }), listen: vi.fn(async () => () => undefined) });
+    await expect(broken.movedAside()).rejects.toBe("command_failed");
+  });
+
+  it("the two new ids cross as the action with the plist choice, and their plans parse", async () => {
+    const invoke = vi.fn(async (cmd: string, args?: Record<string, unknown>): Promise<unknown> => (cmd === "watch_action_preview" ? { ...PLAN, ruleId: args?.["action"] } : { ok: true }));
+    const port = new TauriWatchAdapter({ invoke, listen: vi.fn(async () => () => undefined) });
+    const flagged = { kind: "plist" as const, path: "/Users/x/Library/LaunchAgents/com.example.helper.plist" };
+    expect((await port.actionPreview("watch.move_aside_user_agent", flagged)).actionId).toBe("watch.move_aside_user_agent");
+    expect((await port.actionPreview("watch.put_back_user_agent", flagged)).actionId).toBe("watch.put_back_user_agent");
+    await expect(port.actionPreview("watch.put_back_user_agent", { kind: "login_item", name: "x" } as never)).rejects.toBe("invalid_choice");
+    expect(invoke.mock.calls).toEqual([
+      ["watch_action_preview", { action: "watch.move_aside_user_agent", choice: flagged }],
+      ["watch_action_preview", { action: "watch.put_back_user_agent", choice: flagged }],
+    ]);
+    expect(toWatchPlan({ ...PLAN, ruleId: "watch.quarantine_user_agent" })).toBeNull();
   });
 });

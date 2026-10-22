@@ -125,6 +125,8 @@ export interface WatchDemoFlags {
   readonly closeWatch?: 60 | null;
   /** ?notify=look records the one quiet look banner for a watch=look state, as Rust sends it on a calm-to-look transition; absent or null records none. */
   readonly notify?: "look" | null;
+  /** ?moved=1 seeds one moved-aside start-up file (docs/DESIGN-MOVE-ASIDE.md); absent seeds none. */
+  readonly moved?: true;
 }
 
 export const DEFAULT_WATCH_DEMO: WatchDemoFlags = { watch: null, fishy: null, fishyGate: false, fishyWired: false, watchAi: null, ransomNote: false, licensed: false, watchReason: true, watchNext: true, watchFlip: null, watchFlipAfter: null, watchCheckDelay: null, coverage: null, watchOpenScreen: null };
@@ -288,6 +290,7 @@ export function parseWatchDemoQuery(params: URLSearchParams): WatchDemoFlags {
     ...(investigate !== null ? { investigate } : {}),
     ...(params.get("closeWatch") === "60" ? { closeWatch: 60 as const } : {}),
     ...(params.get("notify") === "look" ? { notify: "look" as const } : {}),
+    ...(flag(params, "moved") ? { moved: true as const } : {}),
   };
 }
 

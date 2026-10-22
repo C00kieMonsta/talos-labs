@@ -216,6 +216,7 @@ export function fakeWatchPort(overrides: Partial<WatchPort> = {}, state: WatchSt
       throw "not_in_catalog";
     }),
     actionApply: vi.fn(async () => ({ ok: true as const })),
+    movedAside: vi.fn(async () => []),
     onState: vi.fn(() => () => undefined),
     onNotified: vi.fn(() => () => undefined),
     onOpen: vi.fn(() => () => undefined),

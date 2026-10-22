@@ -1,6 +1,6 @@
 //! Preview builds and binds a plan; apply runs one by id. Pre-run errors are `Err`, run-time errors are `FixOutcome`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 #[cfg(target_os = "macos")]
 use std::sync::atomic::AtomicBool;
@@ -9,6 +9,7 @@ use serde::Serialize;
 use zeroize::Zeroizing;
 
 use super::catalog::{Arg, Choice, FixSpec, Secret, Stdin, spec_for, watch_spec_for};
+use super::moved_aside::{self, MovedAside};
 use super::plan::{Bound, Plan, Running, gui_domain};
 use super::privileged::AUTOMATION_TIMEOUT;
 use super::{FixChoice, FixError, FixOutcome, inputs, login_item, privileged, pty};
@@ -93,6 +94,50 @@ pub(crate) fn bind_plist(
     Err(FixError::InvalidChoice)
 }
 
+/// What the move aside and put back bind against, besides Rust's own fresh listings.
+#[derive(Debug, Clone, Default)]
+pub struct WatchInputs {
+    /// The plist paths of the watch's current Details rows with scope user_agent.
+    pub flagged: Vec<String>,
+    /// The app data folder that holds the moved-aside folders; `None` once the removal ran.
+    pub data: Option<PathBuf>,
+}
+
+/// The move aside: a plist the watch flagged, then the stop row's checks against `agents` alone,
+/// with the owner check. `listing` runs only once the flag matched.
+pub(crate) fn bind_move_aside(
+    chosen: &str,
+    flagged: &[String],
+    listing: impl FnOnce() -> Vec<String>,
+    agents: &Path,
+    data: &Path,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<Bound, FixError> {
+    if !flagged.iter().any(|p| p == chosen) {
+        return Err(FixError::InvalidChoice);
+    }
+    let path = inputs::check_plist_path(chosen, &listing(), agents, true)?;
+    Ok(Bound {
+        plist_path: Some(path),
+        gui_domain: Some(gui_domain()),
+        moved_aside_dir: Some(moved_aside::dir_for(data, now)?),
+        ..Bound::default()
+    })
+}
+
+/// Put back: the newest moved copy of the plist that sat at `chosen`, from the moved-aside listing only.
+pub(crate) fn bind_put_back(
+    chosen: &str,
+    entries: &[MovedAside],
+    agents: &Path,
+) -> Result<Bound, FixError> {
+    Ok(Bound {
+        moved_plist: Some(moved_aside::bind_restore(chosen, entries, agents)?),
+        user_agents: Some(agents.to_path_buf()),
+        ..Bound::default()
+    })
+}
+
 fn bind(spec: &FixSpec, choice: &FixChoice) -> Result<Bound, FixError> {
     let mut bound = Bound::default();
     match (spec.choice, choice) {
@@ -148,10 +193,34 @@ pub fn preview(rule: &str, choice: &FixChoice) -> Result<Plan, FixError> {
     preview_spec(spec, choice)
 }
 
-/// The watch twin: a WATCH_CATALOG row by its watch.* id.
-pub fn preview_watch(action: &str, choice: &FixChoice) -> Result<Plan, FixError> {
+/// The watch twin: a WATCH_CATALOG row by its watch.* id. The move aside needs a flagged plist
+/// and the app data folder; put back needs the app data folder and no licence.
+pub fn preview_watch(
+    action: &str,
+    choice: &FixChoice,
+    inputs: &WatchInputs,
+) -> Result<Plan, FixError> {
     let spec = watch_spec_for(action).ok_or(FixError::NotInCatalog)?;
-    preview_spec(spec, choice)
+    let bound = match (spec.rule, choice) {
+        ("watch.move_aside_user_agent", FixChoice::Plist { path }) => bind_move_aside(
+            path,
+            &inputs.flagged,
+            super::reveal::fresh_plists,
+            &moved_aside::user_agents().ok_or(FixError::InvalidChoice)?,
+            inputs.data.as_deref().ok_or(FixError::InvalidChoice)?,
+            chrono::Utc::now(),
+        )?,
+        ("watch.put_back_user_agent", FixChoice::Plist { path }) => {
+            let data = inputs.data.as_deref().ok_or(FixError::InvalidChoice)?;
+            let agents = moved_aside::user_agents().ok_or(FixError::InvalidChoice)?;
+            bind_put_back(path, &moved_aside::list(data), &agents)?
+        }
+        ("watch.move_aside_user_agent" | "watch.put_back_user_agent", _) => {
+            return Err(FixError::InvalidChoice);
+        }
+        _ => return preview_spec(spec, choice),
+    };
+    Ok(Plan::new(spec, bound, None))
 }
 
 fn preview_spec(spec: &'static FixSpec, choice: &FixChoice) -> Result<Plan, FixError> {
@@ -196,6 +265,18 @@ pub fn apply(
         }
     }
     let of = spec.steps.len();
+    let aside = plan.bound.moved_aside_dir.as_deref();
+    if let Some(dir) = aside
+        && !running.cancelled()
+    {
+        moved_aside::create(dir)?;
+    }
+    // A move that failed leaves no empty folder behind.
+    let discard = || {
+        if let Some(dir) = aside {
+            moved_aside::discard_if_empty(dir);
+        }
+    };
     for run in &steps {
         emit(FixStatus {
             plan_id: plan.id.clone(),
@@ -213,7 +294,21 @@ pub fn apply(
             (None, None) => exit_ok(privileged::run_user(&run.tokens, running), run.tolerate),
         };
         if let Err(err) = result {
+            discard();
             return Ok(FixOutcome::failed(err, Some(run.step)));
+        }
+    }
+    // `mv -n` exits 0 when it leaves the file alone, so the outcome is read from disk.
+    if let Some((from, to)) = plan.bound.move_ends() {
+        if !moved_aside::moved(&from, &to) {
+            discard();
+            return Ok(FixOutcome::failed(
+                FixError::CommandFailed,
+                Some(of.saturating_sub(1)),
+            ));
+        }
+        if let Some(leaf) = plan.bound.moved_plist.as_deref().and_then(Path::parent) {
+            moved_aside::discard_if_empty(leaf);
         }
     }
     Ok(FixOutcome::ok())
@@ -323,7 +418,7 @@ mod watch_tests {
         ] {
             assert!(
                 matches!(
-                    preview_watch(gone, &FixChoice::None),
+                    preview_watch(gone, &FixChoice::None, &WatchInputs::default()),
                     Err(FixError::NotInCatalog)
                 ),
                 "{gone}"

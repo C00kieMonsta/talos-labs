@@ -81,6 +81,11 @@ describe("cards", () => {
     const closed = cardContent(watchCard(ACT_ITEM), { ...FACTS, fishyClosed: true });
     expect(closed.primary).toBeNull();
     expect(closed.link).toBe(FISHY.noticed.link);
+    const look = { ...watchCard(ACT_ITEM), rating: "look" as const };
+    expect(cardContent(look, FACTS).primary).toBe(WATCH.showMe);
+    const reviewedLook = cardContent(look, { ...FACTS, fishyClosed: true });
+    expect(reviewedLook.primary).toBeNull();
+    expect(reviewedLook.link).toBe(CHAT.lookLink);
     expect(cardContent(watchCard(null), FACTS).primary).toBe(WATCH.checkNow);
   });
 });
