@@ -154,6 +154,7 @@ export function fakeBridge(plan: GuidedPlan, overrides: Partial<ChatBridge> = {}
       return s;
     }),
     observeShow: vi.fn(() => null),
+    cancelShow: vi.fn(() => true),
     // Writes the week's snooze, as the real bridge does, so the closing counts the step as put off.
     later: vi.fn((step: GuidedStep): readonly RuleId[] => {
       const snoozed = { ...control.memory.snoozed };

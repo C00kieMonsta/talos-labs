@@ -192,7 +192,7 @@ export function useFixActions(internals: ScanInternals): FixActions {
   const stopWatch = useCallback(() => {
     watcherRef.current?.stop();
     watcherRef.current = null;
-    if (scanRef.current.kind === "ready" && scanRef.current.watching !== null) dispatch({ type: "watch_stopped" });
+    if ((scanRef.current.kind === "ready" || scanRef.current.kind === "rechecking") && scanRef.current.watching !== null) dispatch({ type: "watch_stopped" });
   }, [dispatch, scanRef]);
 
   const startWatch = useCallback(
@@ -222,7 +222,7 @@ export function useFixActions(internals: ScanInternals): FixActions {
           const held = scanRef.current;
           if (generation.current !== gen || held.kind !== "ready" || held.watching?.ruleId !== ruleId) return "stop";
           const result = await reread(internals, held.state, sections);
-          if (generation.current !== gen || scanRef.current.kind !== "ready") return "stop";
+          if (generation.current !== gen || scanRef.current.kind !== "ready" || watcherRef.current !== poller || !poller.active) return "stop";
           if (result.unreadable) return "continue";
           const at = result.report.scannedAt;
           cacheRef.current = { byRule: result.byRule, order: result.order, priority: result.priority };

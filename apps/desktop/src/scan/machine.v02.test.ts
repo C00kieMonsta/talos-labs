@@ -106,6 +106,15 @@ describe("fixing", () => {
 });
 
 describe("watching", () => {
+  it("Cancel during a manual recheck prevents the watcher from returning with its result", () => {
+    let s = reduce(ready(), { type: "watch_started", ruleId: "TL-MAC-002", sections: ["firewall"], everyMs: 3000, startedAt: NOW });
+    s = reduce(s, { type: "recheck_started", key: "firewall" });
+    s = reduce(s, { type: "watch_stopped" });
+    expect(s.kind === "rechecking" && s.watching).toBeNull();
+    s = reduce(s, { type: "recheck_done", report: REPORT, state: DEV_MACHINE, byRule: {} });
+    expect(s.kind === "ready" && s.watching).toBeNull();
+  });
+
   it("watch_started, watch_tick, watch_passed and watch_stopped", () => {
     let s = reduce(ready(), { type: "watch_started", ruleId: "TL-MAC-002", sections: ["firewall"], everyMs: 3000, startedAt: NOW });
     expect(s.kind === "ready" && s.watching).toEqual({ ruleId: "TL-MAC-002", sections: ["firewall"], everyMs: 3000, startedAt: NOW, lastPollAt: null, passedAt: null });

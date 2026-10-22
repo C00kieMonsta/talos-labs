@@ -33,6 +33,7 @@ export const INERT_CHAT_BRIDGE: ChatBridge = {
   settle: () => null,
   observeShow: () => null,
   watchingSince: () => null,
+  cancelShow: () => false,
   later: () => [],
   remind: () => undefined,
   remindRules: () => undefined,

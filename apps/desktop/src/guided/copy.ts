@@ -173,6 +173,8 @@ export const SHOW = {
   button: "Show me where",
   opened: "I've opened the right page.",
   notice: "I'll notice when it changes.",
+  cancel: "Cancel",
+  cancelled: "Stopped watching.",
   later: "I'll do it later",
   staleTitle: "It doesn't look changed yet.",
   staleBody: "The page is still open in System Settings.",

@@ -115,6 +115,8 @@ Working: the checkboxes and the primary go; the ticked batch rows become plain r
 
 Done and the walk: the settled rows stay as the record; the walk card lands under them with the 200 ms entrance and its headline takes focus: a card on paper (radius 12, hairline, `padding: 14px 20px 18px`), the 3 px cue bar on its left edge for a critical or high item, a meta line "1 of 3 · needs a choice", the headline 16/600, one line of why (`--text-guided-meta`), the choice as radio rows (36 px, `--bg-inset` when chosen, the least destructive first and chosen), its own 44 px primary and one "Do this later" link. Each card is one macOS dialog at most. The accept card takes the same slot in the result state: the row's headline as the meta, "Leave it alone?", `CHAT.acceptBody`, primary "Leave it alone", link "No, keep asking". A batch row that did not change and has a pane becomes a show card in the walk. When the last card settles the band reads the closing line.
 
+2026-10-22 owner correction: while a show step reads "Watching for the change", a **Cancel** button sits beside **See if it worked**. Cancel stops its watcher and restores the same step's idle controls. The step remains open, with its counts and choices intact, so the person can retry or choose **Do this later**. It records no fixed, accepted or snoozed outcome. Keyboard focus returns to the step heading and the status line says "Stopped watching." A poll finishing after cancellation is discarded. A confirmed passing result settles normally. The same controls appear on a watched pane in the chat log.
+
 Every string, with the counter of `copy.test.ts` (`syllablesPerWord`, product labels stripped) and its length:
 
 | string | chars | counter | where |

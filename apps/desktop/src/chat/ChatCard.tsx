@@ -155,9 +155,18 @@ export function ChatCard({ message, handlers, extraRows, headlineRef, panelRows 
         </p>
       )}
       {working && card.kind === "show" && message.result !== null && (
-        <button type="button" className="guided-link" onClick={() => handlers.checkAgain(message.id)}>
-          {FIX.seeIfItWorked}
-        </button>
+        <div className="card-actions">
+          <button type="button" className="guided-link" onClick={() => handlers.checkAgain(message.id)}>
+            {FIX.seeIfItWorked}
+          </button>
+          <button type="button" className="toolbar-button" onClick={(event) => {
+            const headline = event.currentTarget.closest(".chat-card")?.querySelector<HTMLElement>(".chat-card-headline");
+            handlers.cancelWatch(message.id);
+            headline?.focus({ preventScroll: true });
+          }}>
+            {SHOW.cancel}
+          </button>
+        </div>
       )}
       {(state === "resolved" || state === "stale") && message.result !== null && (
         <p className="chat-result" data-outcome={state}>
@@ -171,7 +180,7 @@ export function ChatCard({ message, handlers, extraRows, headlineRef, panelRows 
       {((state === "idle" && ((content.primary !== null && !content.passphrase && card.kind !== "write_up") || content.link !== null)) || (state === "failed" && failure !== null)) && (
         <div className="card-actions">
           {state === "idle" && content.primary !== null && !content.passphrase && card.kind !== "write_up" && (
-            <button type="button" className="button button-primary chat-card-primary" disabled={noTicks} onClick={() => handlers.primary(message.id)}>
+            <button type="button" className="button button-primary chat-card-primary" disabled={noTicks || (card.kind === "show" && scan.scan.kind === "rechecking")} onClick={() => handlers.primary(message.id)}>
               {content.primary}
             </button>
           )}

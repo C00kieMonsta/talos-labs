@@ -549,6 +549,12 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
       if (card === undefined || card.kind !== "card" || state.working !== null || (card.state !== "idle" && card.state !== "failed")) return state;
       return { ...patch(state, action.cardId, (m) => (m.kind === "card" ? { ...m, state: "working", live: false, failure: null } : m)), live: null, working: action.cardId };
     }
+    case "card_watch_cancelled": {
+      const card = state.messages.find((m): m is Card => m.kind === "card" && m.id === action.cardId);
+      if (card?.card.kind !== "show" || card.state !== "working" || state.working !== card.id) return state;
+      const next = patch(state, card.id, (m) => m.kind === "card" ? { ...m, state: "idle", live: true, outcome: null, result: null, rows: [], failure: null } : m);
+      return announce({ ...next, working: null, live: card.id }, SHOW.cancelled);
+    }
     case "card_result":
       return cardResult(state, action);
     case "row_promoted":

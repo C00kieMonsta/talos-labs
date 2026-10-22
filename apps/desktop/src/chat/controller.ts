@@ -1105,6 +1105,14 @@ export function createChatController(deps: ControllerDeps): ChatController {
     });
   };
 
+  const cancelWatch = (cardId: string) => {
+    const state = getState();
+    const card = cardById(state, cardId);
+    if (card?.state !== "working" || card.card.kind !== "show" || card.step?.kind !== "show" || state.working !== cardId) return;
+    if (!bridge.cancelShow(card.step)) return;
+    dispatch({ type: "card_watch_cancelled", cardId });
+  };
+
   /** An in-app fix asked for without a licence (DESIGN-TIERS 1.10): the refusal, and on a critical rule its free route, the pane's card or the link to its steps. */
   const refuseFix = (ruleIds: readonly RuleId[]) => {
     const critical = ruleIds.find((id) => severityFor(id) === "critical");
@@ -1405,6 +1413,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     primary: primaryOnPanel,
     link,
     checkAgain,
+    cancelWatch,
     promote: (rowId) => dispatch({ type: "row_promoted", at: at(), rowId }),
     promoteStep,
     doNow,

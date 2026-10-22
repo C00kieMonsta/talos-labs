@@ -362,6 +362,23 @@ describe("reduce: cards, rows, the lock and the watch", () => {
     expect(reduce(state, { type: "card_started", cardId: "nope" })).toBe(state);
   });
 
+  it("cancelling a watched pane keeps the current card live and leaves the walk and its remaining rows intact", () => {
+    const working = reduce({ ...opened, walking: true }, { type: "card_started", cardId: liveId });
+    const watching = reduce(working, { type: "card_result", at: AT, cardId: liveId, outcome: "pane_opened", line: SHOW.opened, rows: [] });
+    const cancelled = reduce(watching, { type: "card_watch_cancelled", cardId: liveId });
+    expect(cards(cancelled).find((c) => c.id === liveId)).toMatchObject({ state: "idle", live: true, result: null, outcome: null });
+    expect(cancelled.working).toBeNull();
+    expect(cancelled.live).toBe(liveId);
+    expect(cancelled.walking).toBe(true);
+    expect(cancelled.messages).toHaveLength(watching.messages.length);
+    expect(cancelled.announce.text).toBe(SHOW.cancelled);
+    expect(reduce(cancelled, { type: "card_watch_cancelled", cardId: liveId })).toBe(cancelled);
+    const withFix = reduce(opened, { type: "app_answered", at: AT, answer: { headline: null, body: null, label: "answer", cards: [fix] } });
+    const runningFix = reduce(withFix, { type: "card_started", cardId: withFix.live as string });
+    expect(runningFix.working).not.toBeNull();
+    expect(reduce(runningFix, { type: "card_watch_cancelled", cardId: runningFix.working ?? "missing" })).toBe(runningFix);
+  });
+
   it("card_result resolves the working card, announces the line and promotes the next row to live", () => {
     const listed = reduce(opened, { type: "app_answered", at: AT, answer: { headline: null, body: null, label: "answer", cards: [fix, share] } });
     const working = reduce(listed, { type: "card_started", cardId: listed.live as string });

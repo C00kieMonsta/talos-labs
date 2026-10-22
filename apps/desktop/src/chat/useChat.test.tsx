@@ -19,7 +19,7 @@ import { invalidateScope, readScope } from "../journal/scope";
 import { scopeForModel } from "@talos/core";
 import { dailyNow } from "../daily/clock";
 import type { GuidedPlan } from "@talos/core";
-import { ACTIVITY, CHAT, COVERAGE, EXPLAIN, FISHY, JOURNAL, LATER_FLASH, RESULT, WATCH } from "../guided/copy";
+import { ACTIVITY, CHAT, COVERAGE, EXPLAIN, FISHY, JOURNAL, LATER_FLASH, RESULT, SHOW, WATCH } from "../guided/copy";
 import { guidedFor, ruleIdsOf } from "../guided/plan";
 import { openingStep } from "./reduce";
 import { CHAT_PARTIAL_MS, CHAT_REDUCED_PARTIAL_MS } from "./useChat";
@@ -2422,6 +2422,39 @@ describe("the busy slot and the later forms", () => {
     expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "notice", text: CHAT.ok });
     expect(h.explainer.calls).toHaveLength(0);
     expect(h.hook.result.current.state.calls).toBe(0);
+  });
+
+  it("Cancel stops a show watcher, clears its activity and returns the same step to idle without advancing", async () => {
+    const h = harness();
+    const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
+    act(() => h.hook.result.current.controller.primary(live.id));
+    h.control.watchingSince = "2026-10-16T10:00:00.000Z";
+    h.holder.scan = { ...h.holder.scan };
+    h.hook.rerender();
+    await waitFor(() => expect(cards(h.hook.result.current.state.messages).find((c) => c.id === live.id)?.result).not.toBeNull());
+    h.control.watchingSince = null;
+    act(() => h.hook.result.current.controller.cancelWatch(live.id));
+    expect(h.bridge.cancelShow).toHaveBeenCalledWith(live.step);
+    const state = h.hook.result.current.state;
+    expect(state.working).toBeNull();
+    expect(state.live).toBe(live.id);
+    expect(cards(state.messages).find((c) => c.id === live.id)).toMatchObject({ state: "idle", live: true, outcome: null, result: null });
+    expect(state.announce.text).toBe(SHOW.cancelled);
+    expect(h.hook.result.current.extras[live.id]).toBeUndefined();
+    expect(h.bridge.later).not.toHaveBeenCalled();
+    expect(h.explainer.calls).toHaveLength(0);
+    act(() => h.hook.result.current.controller.primary(live.id));
+    expect(h.bridge.run).toHaveBeenCalledTimes(2);
+    expect(h.hook.result.current.state.working).toBe(live.id);
+  });
+
+  it("does not cancel a show card after the bridge has confirmed the setting changed", () => {
+    const h = harness();
+    const live = cards(h.hook.result.current.state.messages).find((c) => c.live)!;
+    act(() => h.hook.result.current.controller.primary(live.id));
+    vi.mocked(h.bridge.cancelShow).mockReturnValue(false);
+    act(() => h.hook.result.current.controller.cancelWatch(live.id));
+    expect(h.hook.result.current.state.working).toBe(live.id);
   });
 
   it("a later form with no card on screen answers the app's own line and never calls the model", () => {

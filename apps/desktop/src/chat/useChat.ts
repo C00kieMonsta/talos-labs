@@ -641,14 +641,14 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
     else if (permissionState === "not_granted" || permissionState === "reopen_needed") bridge.later(active);
   }, [working, permissionState, bridge]);
 
-  // A watching card put off by a typed "later" (busy slots and "later", 2026-10-18): the bridge stopped its watcher, so its rows go with the primary.
+  // A watcher put off or cancelled drops its activity rows with the working state.
   const prevWorking = useRef<string | null>(null);
   useEffect(() => {
     const before = prevWorking.current;
     prevWorking.current = working;
     if (before === null || working === before) return;
     const card = stateRef.current.messages.find((m) => m.kind === "card" && m.id === before);
-    if (card?.kind !== "card" || card.outcome !== "snoozed") return;
+    if (card?.kind !== "card" || (card.outcome !== "snoozed" && !(card.card.kind === "show" && card.state === "idle"))) return;
     setExtras((prev) => {
       if (!(before in prev)) return prev;
       const { [before]: _dropped, ...rest } = prev;

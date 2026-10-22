@@ -23,7 +23,7 @@ import { stubGate } from "../app/gate.testing";
 afterEach(cleanup);
 
 type Card = Extract<ChatMessage, { kind: "card" }>;
-const HANDLERS: ChatHandlers = { send: vi.fn(), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn(), toggleRecipe: vi.fn(), toggleLater: vi.fn(), leaveAloneRow: vi.fn(), unlockToggle: vi.fn(), scrollToRow: vi.fn(), permission: vi.fn(), reopen: vi.fn() };
+const HANDLERS: ChatHandlers = { send: vi.fn(), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), cancelWatch: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn(), toggleRecipe: vi.fn(), toggleLater: vi.fn(), leaveAloneRow: vi.fn(), unlockToggle: vi.fn(), scrollToRow: vi.fn(), permission: vi.fn(), reopen: vi.fn() };
 const PLAN = planFor(true);
 /** The dev machine has no batch since V1 runs no admin command; the batch cards come from the batch machine. */
 const BATCH_PLAN = planForBatch(true);
@@ -73,10 +73,20 @@ describe("ChatCard", () => {
     const { container } = mount(working, { fixing: { kind: "batch", plan: fakeBatchPlan(), phase: "running", step: 1, of: 1, item: 0, error: null, outcome: null, byRule: {} } });
     expect(container.querySelectorAll(".button-primary")).toHaveLength(0);
     expect(container.querySelectorAll(".guided-link")).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: SHOW.cancel })).toBeNull();
     const rows = [...container.querySelectorAll(".chat-activity-row")];
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.filter((r) => r.getAttribute("data-state") === "running")).toHaveLength(1);
     for (const r of rows) expect(r.querySelector(".activity-word")?.textContent?.length).toBeGreaterThan(0);
+  });
+
+  it("lets a watched pane be cancelled and keeps keyboard focus on its heading", () => {
+    const watching: Card = { ...card(seedForStep(stepById(PLAN, "show:TL-MAC-001"))), state: "working", live: false, result: SHOW.opened };
+    const { container } = mount(watching);
+    expect(screen.getByRole("button", { name: FIX.seeIfItWorked })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: SHOW.cancel }));
+    expect(HANDLERS.cancelWatch).toHaveBeenCalledWith(watching.id);
+    expect(document.activeElement).toBe(container.querySelector("h3.chat-headline"));
   });
 
   it("resolved: the result line and the done rows, nothing to press; failed: the failure copy with its one primary and later link", () => {

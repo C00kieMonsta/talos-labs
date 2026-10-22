@@ -431,6 +431,9 @@ function reduceScan(state: ScanState, action: ScanAction): ScanState | null {
       if (state.kind !== "presenting") return state;
       return state.previous ?? { kind: "idle", last: null };
 
+    case "watch_stopped":
+      return state.kind === "ready" || state.kind === "rechecking" ? { ...state, watching: null } : state;
+
     case "recheck_started":
       if (state.kind !== "ready") return state;
       return { kind: "rechecking", report: state.report, state: state.state, key: action.key, explain: settled(state.explain), watching: state.watching, brief: state.brief };
@@ -593,9 +596,6 @@ function reduceFix(state: ReadyState, action: ScanAction): ReadyState | null {
 
     case "watch_passed":
       return state.watching === null ? state : { ...state, watching: { ...state.watching, passedAt: action.at } };
-
-    case "watch_stopped":
-      return { ...state, watching: null };
 
     default:
       return null;

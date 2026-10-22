@@ -217,6 +217,32 @@ describe("useScan watch actions", () => {
     expect(hook.result.current.scan.kind === "ready" && hook.result.current.scan.watching).toBeNull();
   });
 
+  it("ignores a poll that finishes after Cancel, keeping the finding and stopping further polls", async () => {
+    const { hook, adapters } = await readyHook();
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    let finish: () => void = () => undefined;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    vi.mocked(adapters.systemState.collectSection).mockImplementationOnce(async () => {
+      await pending;
+      return HARDENED.sections.diskEncryption;
+    });
+    act(() => hook.result.current.startWatch("TL-MAC-001"));
+    const state = hook.result.current.scan;
+    const every = state.kind === "ready" ? state.watching!.everyMs : 0;
+    await act(async () => { await vi.advanceTimersByTimeAsync(every); });
+    expect(adapters.systemState.collectSection).toHaveBeenCalledOnce();
+    act(() => hook.result.current.stopWatch());
+    await act(async () => {
+      finish();
+      await vi.advanceTimersByTimeAsync(every * 3);
+    });
+    const after = hook.result.current.scan;
+    expect(after.kind === "ready" && after.watching).toBeNull();
+    expect(after.kind === "ready" && after.report.findings.some((f) => f.ruleId === "TL-MAC-001")).toBe(true);
+    expect(adapters.reports.saveLast).toHaveBeenCalledOnce();
+    expect(adapters.systemState.collectSection).toHaveBeenCalledOnce();
+  });
+
   it("reveal calls the port then starts the watcher; a rescan clears the watch", async () => {
     const { hook, fixes } = await readyHook();
     vi.spyOn(document, "hasFocus").mockReturnValue(false);

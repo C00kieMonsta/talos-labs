@@ -12,7 +12,7 @@ import { reduce } from "../chat/reduce";
 import type { ChatState } from "../chat/state";
 import { AT, BATCH_REPORT, NOW, PROFILE, READING, REPORT, allowedFor, allowedForBatch, openedAction, planFor, planForBatch, run, stepById, undoneOf } from "../chat/testing";
 import type { UseChat } from "../chat/useChat";
-import { ACCEPT, ACTIVITY, BATCH, CHAT, CHECKUP, DAILY, END, FAILED, FIRST_RUN, PERMISSION, QUESTION, RECIPE, RESULT, SHOW, STOPPED, WATCH_ON } from "../guided/copy";
+import { ACCEPT, ACTIVITY, BATCH, CHAT, CHECKUP, DAILY, END, FAILED, FIRST_RUN, FIX, PERMISSION, QUESTION, RECIPE, RESULT, SHOW, STOPPED, WATCH_ON } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
 import type { GuidedController, GuidedPhase } from "../guided/state";
 import { INERT_CHAT_BRIDGE } from "../guided/testing";
@@ -41,7 +41,7 @@ const READY: ScanState = { kind: "ready", report: REPORT, state: DEV_MACHINE, ex
 const READY_B: ScanState = { ...READY, report: BATCH_REPORT, state: BATCH_MACHINE };
 
 function stubController(): ChatController {
-  return { send: vi.fn(() => true), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn(), toggleRecipe: vi.fn(), toggleLater: vi.fn(), leaveAloneRow: vi.fn(), unlockToggle: vi.fn(), scrollToRow: vi.fn(), permission: vi.fn(), reopen: vi.fn(), settled: vi.fn(), afterSettle: vi.fn(), walkNext: vi.fn(() => false), endIfDone: vi.fn(), resend: vi.fn(), resume: vi.fn() };
+  return { send: vi.fn(() => true), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), cancelWatch: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn(), toggleRecipe: vi.fn(), toggleLater: vi.fn(), leaveAloneRow: vi.fn(), unlockToggle: vi.fn(), scrollToRow: vi.fn(), permission: vi.fn(), reopen: vi.fn(), settled: vi.fn(), afterSettle: vi.fn(), walkNext: vi.fn(() => false), endIfDone: vi.fn(), resend: vi.fn(), resume: vi.fn() };
 }
 
 function chatOf(state: ChatState, controller = stubController(), view: PacerView = pacer()): UseChat {
@@ -483,6 +483,25 @@ describe("CheckUpPanel: working, done, closing, the bar", () => {
     fireEvent.click(screen.getByRole("button", { name: QUESTION.no }));
     expect(controller.link).toHaveBeenCalledWith(walkId);
     expect(document.activeElement?.classList.contains("walk-headline")).toBe(true);
+  });
+
+  it("offers Cancel beside the recheck while a pane is watched, with focus returning to its heading", () => {
+    const { state, plan, id } = resultState(true);
+    const controller = stubController();
+    const resolved = reduce(reduce(state, { type: "card_started", cardId: id }), { type: "card_result", at: AT, cardId: id, outcome: "checked", line: "", rows: [] });
+    const landed = reduce({ ...resolved, walking: true }, { type: "card_appended", at: AT, seed: { ...seedForStep(stepById(plan, "show:TL-MAC-001")), slot: "panel" } });
+    const walkId = landed.live as string;
+    const watching = reduce(reduce(landed, { type: "card_started", cardId: walkId }), { type: "card_result", at: AT, cardId: walkId, outcome: "pane_opened", line: SHOW.opened, rows: [] });
+    const { container } = draw(CHAT_PHASE(plan), chatOf(watching, controller), { plan });
+    expect(screen.getByRole("button", { name: FIX.seeIfItWorked })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: SHOW.cancel }));
+    expect(controller.cancelWatch).toHaveBeenCalledWith(walkId);
+    expect(document.activeElement).toBe(container.querySelector("h2.walk-headline"));
+    cleanup();
+    const cancelled = reduce(watching, { type: "card_watch_cancelled", cardId: walkId });
+    draw(CHAT_PHASE(plan), chatOf(cancelled, controller), { plan, scan: { kind: "rechecking", report: REPORT, state: DEV_MACHINE, key: "diskEncryption", watching: null, explain: { kind: "off" }, brief: EMPTY_BRIEF } });
+    expect((screen.getByRole("button", { name: SHOW.button }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Do this later" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("closing: the still-open rows with their word and the left-alone row absent; Check again licensed only, quiet while a chat card is live; nothing to fix draws Full check-up alone", () => {

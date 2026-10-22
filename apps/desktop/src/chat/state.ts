@@ -281,6 +281,7 @@ export type ChatAction =
   | { readonly type: "stopped"; readonly at: number; readonly turnId: string }
   | { readonly type: "left_mid_turn"; readonly at: number; readonly turnId: string }
   | { readonly type: "card_started"; readonly cardId: string }
+  | { readonly type: "card_watch_cancelled"; readonly cardId: string }
   | { readonly type: "card_result"; readonly at: number; readonly cardId: string; readonly outcome: ChatOutcome; readonly line: string; readonly rows: readonly DoneRow[]; readonly failure?: CardFailure | null; readonly settledRuleIds?: readonly RuleId[] }
   | { readonly type: "row_promoted"; readonly at: number; readonly rowId: string }
   | { readonly type: "card_appended"; readonly at: number; readonly seed: CardSeed }

@@ -319,6 +319,13 @@ export function buildChatBridge(core: Core, bump: () => void, openPermission: ()
     checkAgain: (step) => checkAgain(core, step),
     settle: () => settle(core, permission()),
     observeShow: () => observeShow(core),
+    cancelShow: (step) => {
+      if (step.kind !== "show" || chatPhase(core)?.active?.id !== step.id || readShowOutcome(core, step) === "passed") return false;
+      core.watchSeen = false;
+      setActive(core, null);
+      core.scan.stopWatch();
+      return true;
+    },
     watchingSince: () => {
       const active = chatPhase(core)?.active ?? null;
       const scan = core.scan.scan;

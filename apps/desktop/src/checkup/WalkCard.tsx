@@ -46,7 +46,7 @@ export interface WalkCardProps {
   readonly index: { readonly i: number; readonly n: number } | null;
   /** The chat's own rows for this card (the watcher); none on the accept card. */
   readonly extra?: readonly ActivityEvent[];
-  readonly handlers: Pick<ChatHandlers, "primary" | "link" | "checkAgain">;
+  readonly handlers: Pick<ChatHandlers, "primary" | "link" | "checkAgain" | "cancelWatch">;
 }
 
 /**
@@ -55,7 +55,7 @@ export interface WalkCardProps {
  * The choices list draws only when a step offers two actions; the fix engine offers one today, so the step's verb is the primary.
  */
 export function WalkCard({ card, index, extra = [], handlers }: WalkCardProps) {
-  const { settings, gate } = useApp();
+  const { settings, gate, scan } = useApp();
   const headline = useRef<HTMLHeadingElement | null>(null);
   // A card landing in the slot scrolls into view and takes focus, as the chat's promoted card does.
   useEffect(() => {
@@ -107,15 +107,23 @@ export function WalkCard({ card, index, extra = [], handlers }: WalkCardProps) {
         </p>
       )}
       {working && card.card.kind === "show" && card.result !== null && (
-        <button type="button" className="guided-link" onClick={() => handlers.checkAgain(card.id)}>
-          {FIX.seeIfItWorked}
-        </button>
+        <div className="walk-actions">
+          <button type="button" className="guided-link" onClick={() => handlers.checkAgain(card.id)}>
+            {FIX.seeIfItWorked}
+          </button>
+          <button type="button" className="toolbar-button" onClick={() => {
+            handlers.cancelWatch(card.id);
+            headline.current?.focus({ preventScroll: true });
+          }}>
+            {SHOW.cancel}
+          </button>
+        </div>
       )}
       {idle && content.passphrase && <PassphraseForm keyPath={content.keyPath} submitLabel={FIX.passphrase} autoFocus={false} onSubmit={(passphrase) => handlers.primary(card.id, passphrase)} />}
       {idle && (content.primary !== null || content.link !== null) && (
         <div className="walk-actions">
           {content.primary !== null && !content.passphrase && (
-            <button type="button" className="button button-primary" onClick={() => handlers.primary(card.id)}>
+            <button type="button" className="button button-primary" disabled={card.card.kind === "show" && scan.scan.kind === "rechecking"} onClick={() => handlers.primary(card.id)}>
               {content.primary}
             </button>
           )}

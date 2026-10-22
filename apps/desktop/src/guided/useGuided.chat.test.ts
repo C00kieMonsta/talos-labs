@@ -150,6 +150,30 @@ describe("the chat home", () => {
 });
 
 describe("putting a card off", () => {
+  it("cancels a show watcher without fixing or putting off its step, then lets it start again", async () => {
+    const h = await renderChat();
+    const step = h.hook.result.current.guided.chat.nextUndone();
+    if (step?.kind !== "show") throw new Error("expected a show step");
+    act(() => h.hook.result.current.guided.chat.run(step));
+    expect(h.hook.result.current.scan.scan.kind === "ready" && h.hook.result.current.scan.scan.watching).not.toBeNull();
+    const memory = h.hook.result.current.guided.chat.memory();
+    let cancelled = false;
+    act(() => { cancelled = h.hook.result.current.guided.chat.cancelShow(step); });
+    expect(cancelled).toBe(true);
+    const after = h.hook.result.current.guided.chat;
+    expect(after.active).toBeNull();
+    expect(after.observeShow()).toBeNull();
+    expect(after.memory()).toEqual(memory);
+    expect(after.fixed).toEqual([]);
+    expect(after.doneStepIds).not.toContain(step.id);
+    expect(after.undone().map((s) => s.id)).toContain(step.id);
+    expect(h.hook.result.current.scan.scan.kind === "ready" && h.hook.result.current.scan.scan.watching).toBeNull();
+    expect(h.adapters.fixes.apply).not.toHaveBeenCalled();
+    act(() => h.hook.result.current.guided.chat.run(step));
+    expect(h.hook.result.current.guided.chat.active?.id).toBe(step.id);
+    expect(h.hook.result.current.guided.chat.watchingSince()).not.toBeNull();
+  });
+
   it("later snoozes the card's rules for 7 days and asks about accepting on the third; accept clears the rule for good", async () => {
     const h = await renderChat({ licensed: true, memory: { ...EMPTY_GUIDED_MEMORY, laterCount: { "TL-MAC-001": 2 } } });
     const { chat } = h.hook.result.current.guided;

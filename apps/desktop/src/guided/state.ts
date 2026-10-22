@@ -98,6 +98,8 @@ export interface ChatBridge {
   observeShow(): ChatSettled | null;
   /** When the active show card started watching, for the stale line; null when nothing watches. */
   watchingSince(): string | null;
+  /** Stop an active show watcher and leave its step open. False after a confirmed pass or for another step. */
+  cancelShow(step: GuidedStep): boolean;
   /** "Do this later": a 7 day snooze (the asked-at note for a permission, nothing for a paywall step); returns the rules whose third Later asks about accepting. */
   later(step: GuidedStep): readonly RuleId[];
   /** "Ask me again tomorrow" and "Remind me on Sunday" (DESIGN-AGENT 2f): snoozed and reminders to 09:00 that day; laterCount untouched. */

@@ -11,7 +11,7 @@ export interface DoneBodyProps {
   readonly walk: Card | null;
   readonly index: { readonly i: number; readonly n: number } | null;
   readonly extras: ActivityExtras;
-  readonly handlers: Pick<ChatHandlers, "primary" | "link" | "checkAgain">;
+  readonly handlers: Pick<ChatHandlers, "primary" | "link" | "checkAgain" | "cancelWatch">;
 }
 
 /** The done body (DESIGN-HOME-V2 section 2): the settled rows stay as the record; the walk card lands under them with its own primary. No foot. */

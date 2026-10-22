@@ -3024,6 +3024,22 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await walkCard(page).locator(".guided-link").filter({ hasText: SEE_IF_IT_WORKED }).waitFor({ timeout: STEP_TIMEOUT });
     await assertHome(page, { primaries: 0, calls: 0 });
   });
+  await visit({ name: "home-walk-cancelled", viewport: true, reveal: WALK }, async () => {
+    await batchDone();
+    for (let i = 0; i < 4; i += 1) await later();
+    const card = walkCard(page);
+    await card.locator(".button-primary").filter({ hasText: SHOW_BUTTON }).click();
+    await page.locator(".panel .walk[data-state='working']").waitFor({ timeout: STEP_TIMEOUT });
+    await card.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.locator(".panel .walk[data-state='idle']").waitFor({ timeout: STEP_TIMEOUT });
+    await card.locator("h2.walk-headline").filter({ hasText: /^Your disk is not locked/ }).waitFor({ timeout: STEP_TIMEOUT });
+    await card.locator(".button-primary").filter({ hasText: SHOW_BUTTON }).waitFor({ timeout: STEP_TIMEOUT });
+    await card.getByRole("button", { name: "Do this later", exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    if ((await card.locator(".activity").count()) !== 0) throw new Error("a cancelled watcher keeps its activity row");
+    const focused = await card.locator("h2.walk-headline").evaluate((el) => el === document.activeElement);
+    if (!focused) throw new Error("Cancel loses keyboard focus");
+    await assertHome(page, { primaries: 1, calls: 0 });
+  });
   await visit({ name: "home-later-typed", viewport: true }, async () => {
     // The owner's case on the panel, free: the disk's pane step watching after "Show me where"; a typed "i will do this later" defers it at once, no call, the snooze in talos.guided.
     await result(C_FREE);

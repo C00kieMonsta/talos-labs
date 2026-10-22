@@ -14,6 +14,8 @@ export interface ChatHandlers {
   link(cardId: string): void;
   /** "Check again" on a show card while its watcher runs. */
   checkAgain(cardId: string): void;
+  /** Cancel a show watcher, leaving the step available to retry or put off. */
+  cancelWatch(cardId: string): void;
   promote(rowId: string): void;
   /** A tapped checklist row (DESIGN-AGENT 2c): that step becomes the live card out of order. */
   promoteStep(stepId: string): void;
