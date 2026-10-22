@@ -2139,7 +2139,7 @@ Checked on macOS 27.0.1, build 26A434, arm64, above a826410. This pass opened th
 
 The Firewall route now opens Network without the ignored anchor. The guided firewall, network-probe and wired containment instructions name Network > Firewall before the switch or Options. This matches [Apple's Firewall guide](https://support.apple.com/en-euro/guide/mac-help/mh34041/mac), which opens Network and asks the person to select Firewall. The existing UI copy limits remain enforced. The snapshot and generated watch fixture were refreshed; the fixture diff changes only 24 copies of the two guided `where` strings.
 
-The aboxho working tree now has the EUR 39 price and the current free and paid features on the seven shop pages. The static app preview and privacy copy no longer promise an administrator-password dialog. The venture README, licence plan, deployment notes and go-live lists agree. The admin list has a separate manual Creem-price gate, since the API's product-id check cannot verify a price. Expiry, VAT and legal placeholders remain unresolved.
+The aboxho working tree now has the EUR 39 price and the current free and paid features on the seven shop pages. The static app preview and privacy copy no longer promise an administrator-password dialog. The venture README, licence plan, deployment notes and go-live lists agree. The admin list has a separate manual Creem-price gate, since the API's product-id check cannot verify a price. Expiry and VAT were still open in this pass; the owner's later answers are recorded below. Other legal placeholders remain unresolved.
 
 | Check | Result |
 |---|---|
@@ -2160,7 +2160,94 @@ Release blockers observed:
 
 - `security find-identity -v -p codesigning` found zero valid local identities, including outside the sandbox. A Developer ID Application identity and notarisation credentials are still needed.
 - `gh secret list --repo C00kieMonsta/talos-labs --json name` returned an empty list. CI has none of the release secrets yet.
-- The AWS production-stack read stopped on an expired SSO token. A login for `production_signed` was started and is waiting for browser sign-in. AWS, SES, webhook and deployed-site configuration have not been verified.
+- The AWS production-stack read stopped on an expired SSO token. A login for `production_signed` was started but had not completed in this pass. AWS, SES, webhook and deployed-site configuration have not been verified.
 - The live Creem price, product ids and webhook setup have not been verified. No site or release was deployed.
-- Licence expiry and VAT await the owner's answers. Seller details, legal text, the CIS decision and the licence-key backup destination remain open. The signing-key file exists with mode 0600; it was not copied without a destination.
+- Licence expiry and VAT were awaiting the owner's answers in this pass; see the follow-up below. Seller details, legal text, the CIS decision and the licence-key backup destination remain open. The signing-key file exists with mode 0600; it was not copied without a destination.
 - These native URL probes do not verify navigation from the app, the pane watcher after a change, the five in-app fixes, Keychain prompts, live AI calls, signed notifications or the signed DMG. TASKS row 50 remains not yet verified.
+
+## Licence decisions and shop copy (2026-10-22)
+
+The owner chose continued paid features in builds released within the licence year and EUR 39 including VAT. The existing validator already accepts eligible builds indefinitely. No licence validation code changed.
+
+The app's licensing, task and release docs now record these decisions. The aboxho home, buy, FAQ and draft terms pages state VAT and continued access. Its venture README, licence plan, deployment notes and both go-live lists agree. The Creem gate remains manual and requires tax-inclusive pricing with a verified EUR 39 checkout total. The live product has not been configured or verified in this pass.
+
+| Check | Result |
+|---|---|
+| Existing licence parse and entitlement tests | 2 files, 17 passed |
+| Shop production build from the reviewed source copy | passes, including static-output, CSP and link checks |
+| Built home, buy, FAQ and terms pages | VAT and continued access present; resolved decision placeholders absent |
+| Applied aboxho files | all nine match the reviewed source copy |
+| aboxho admin typecheck | passes; existing Node 22 engine warning under Node 24.6.0 |
+| Both repositories' diff whitespace checks | clean |
+
+The pending AWS SSO authorization expired. AWS setup remains unverified. The recommended signing-key backup is an encrypted password-manager copy plus an encrypted offline copy stored elsewhere, with a restore check against the app's public key. Storage locations have not been chosen, and the key has not been copied. The other signing, legal, shop and real-Mac release gates remain open.
+
+## V1 design regression and local universal packaging (2026-10-22)
+
+Checked above 63e1137 with the uncommitted changes in both repositories. The per-design map and remaining release gates are in [V1-VERIFICATION.md](V1-VERIFICATION.md). It covers all 28 DESIGN files and distinguishes current V1 requirements from superseded designs and post-V1 work.
+
+### Corrections
+
+The watch walk failed on three old Firewall sentences left after the native route correction. Its literal checks now name Network > Firewall. The watch walk and accessibility pass were rerun without weakening their assertions.
+
+The provider audit found three request-contract mismatches. ChatGPT inference now omits max_output_tokens and uses stream=true in both transports. Rust buffers the bounded watch stream and accepts a verdict only from response.completed. Partial output, incomplete streams and errors produce no verdict; a streamed usage-limit error maps to limit_reached. OAuth refresh includes resource=https://api.openai.com/v1. The shared request fixture was regenerated. Sources re-read: [OpenAI preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations), [models and inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference), [accounts and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions).
+
+In aboxho, four new regressions first reproduced refunded keys becoming active or being issued after a retry. Payment retries now stop on a refunded order. A consistent order read after signing catches a refund that arrived during issuance. Email completion uses an UpdateCommand for email fields only, so it cannot overwrite revocation. An unknown refund asks for a retry instead of being discarded. Signed events that cannot be parsed return 400 instead of being acknowledged. Additional tests cover out-of-order delivery, failed sends, consistent reads and signature/dispatch failures. Unit tests mock the SSM reader and make no AWS requests. Creem's [webhook contract](https://docs.creem.io/code/webhooks) documents retries and duplicate delivery; a live Creem purchase remains a separate gate.
+
+The draft licence and changelog now describe the current free tier, five user-level fixes, EUR 39 including VAT and continued paid features in eligible builds. Other legal placeholders remain for the owner. The provider-policy decision to ship ChatGPT and Claude without waiting for approval remains unchanged.
+
+### Final automated checks
+
+The final JavaScript checks use the existing Node 22.18.0 installation. No global Node configuration was changed.
+
+| Check | Result |
+|---|---|
+| Core tests | 96 files, 1,154 passed |
+| Desktop tests | 141 files, 1,860 passed |
+| Rust default tests | 636 passed, 12 opt-in tests excluded |
+| Native opt-in Rust tests | 11 passed; signed netstat test excluded |
+| Typechecks | core, desktop, QA, shop backend and shop admin pass |
+| Clippy, rustfmt | clean, including the native QA examples |
+| Chrome walks | expert 241, guided 94, AI 132, watch 173, accept 24, chat 424, daily 65 screenshots; every walk exits 0 |
+| axe | 0 violations |
+| Motion, WebKit, contrast | pass |
+| Production web builds | desktop and shop pass; desktop retains its existing chunk-size advisory |
+| Shop backend/repository/controller tests | 6 files, 35 passed |
+| Shop admin tests | 2 files, 9 passed |
+| Changed shop backend files | ESLint clean |
+| Version and notices | version fields agree at 0.1.0; notices regenerate without a diff |
+| Whitespace | both repositories clean |
+
+The browser walks use a static demo build. The later ChatGPT changes affect transport contracts, which are covered by the final core, adapter, Rust and shared-fixture tests. No UI implementation changed after the walks.
+
+### Native evidence
+
+The host is macOS 27.0.1, build 26A434, arm64. A real collection completed all 17 sections: 16 were readable and listeners returned permission_denied. The core accepted and evaluated that state. The native probe sweep, Automation status, Full Disk Access probe, Remote Login check, real helper, Claude binary verification/download and synthetic Claude recorder tests passed. The signed netstat test remains excluded until a Developer ID build exists.
+
+TL-MAC-025 passed through the production PlanStore, preview, apply and collector recheck using a throwaway app and login item. The original login-item list was preserved. A second run held the QA item for app inspection and then removed it. The app's saved report showed 025 as review while the item existed; a subsequent report from the optimized QA app shows pass after removal. No QA login item or bundle remains.
+
+The native welcome, home, full check-up and persisted report were inspected. GUI control returned “osascript is not allowed assistive access” (-25211). Automated typed-rescan, pane navigation and watcher flows are therefore not counted as verified. TASKS row 50 remains unverified by the owner.
+
+A live ChatGPT probe stopped at the credential read before any HTTP request. It did not capture an HTTP status or establish the cause of the earlier failures. A Claude probe reports NotConnected under Talos's existing configuration. Both the build-output helper and the helper inside the optimized app start and report model_not_ready. No live model answer, watch verdict or reading is claimed.
+
+### Local app and DMG
+
+An optimized universal 0.1.0 app and DMG were built from the current tree with ad hoc signing. No version was bumped, no tag or GitHub release was created, and nothing was published. The first GitHub release workflow run remains open.
+
+Artifacts are under `apps/desktop/src-tauri/target-check/universal-apple-darwin/release/bundle/`:
+
+- `macos/Talos Labs.app`, 25.09 MiB.
+- `dmg/Talos Labs_0.1.0_universal.dmg`, 11.76 MiB.
+- DMG SHA-256: `5a94276a38078a2ea5a90915561b329177425729690505d5e00562f782de4111`.
+
+Both bundled executables contain x86_64 and arm64. The MacOS folder contains only talos-desktop and talos-ai. codesign deep/strict verification and the DMG checksum pass. The app carries hardened runtime and only the Apple-events entitlement. Its signature is ad hoc with no Team ID. Notarisation was skipped because no credentials exist, and Gatekeeper rejects the QA app.
+
+The DMG was mounted read-only. Finder reports icon view, bounds 10,60,670,460, size 660 x 400, app position 180,236 and Applications position 480,236. The Applications symlink, background, volume icon and .DS_Store are present. The QA volume was ejected after inspection. Developer ID signing, notarisation and a signed download on a second Mac remain open.
+
+### Shop, backup and owner gates
+
+Read-only HTTP checks returned 200 for buy, download, privacy, terms, refund and FAQ. EUR 39 is already live. The checkout and download still contain REPLACE_ME links, and legal pages still contain draft owner decisions. This pass made no live shop changes. Production AWS SSO authorization expired before completion. SSM, SES, DKIM, mailbox, Creem product/tax settings and a live test purchase/replay/refund remain unverified.
+
+[KEY-BACKUP.md](KEY-BACKUP.md) prepares encrypted storage and a restore check that validates GnuPG's exit status before comparing public keys. The documented verifier passed with a generated throwaway key and rejected a wrong public key and corrupt ciphertext. The real signing key was not read or copied. Its vault and offline backup destinations remain undecided.
+
+No commits or pushes were made. Remaining work needs the owner's certificate and notarisation credentials, AWS/Creem sign-ins, seller/legal choices, backup destinations, Accessibility access and live AI setup. The admin helper, Windows and malware research remain outside V1 as recorded in the design map.

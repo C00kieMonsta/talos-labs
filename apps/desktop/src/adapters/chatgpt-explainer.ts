@@ -1,6 +1,5 @@
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import {
-  CHECKUP_LIMITS,
   MACOS_CATALOG,
   PROVIDER_STATES,
   buildChatInstructions,
@@ -35,7 +34,6 @@ import type {
   Prioritisation,
   RemoteTask,
   RemoteTurn,
-  ResponsesOptions,
   RuleCatalog,
   ScanReport,
 } from "@talos/core";
@@ -271,9 +269,9 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     return this.request("chat", turns, chatEitherValidator(call), chatPartialOptions(options) as ExplainOptions<ChatResult>, this.chatInstructions);
   }
 
-  /** The checkup under the checkup schema at 600 output tokens; in the plainOutput session the schema goes and the validator still runs. */
+  /** The checkup schema and validator still apply when plainOutput omits the wire schema. */
   checkup(input: CheckupInput, options?: ExplainOptions<Checkup>): Promise<ExplainerResult<Checkup>> {
-    return this.request("checkup", checkupTurns(input), checkupValidator(input), options, this.checkupInstructions, { maxOutputTokens: CHECKUP_LIMITS.maxOutputTokens });
+    return this.request("checkup", checkupTurns(input), checkupValidator(input), options, this.checkupInstructions);
   }
 
   private async token(forceRefresh: boolean, task: RemoteTask): Promise<TokenResult> {
@@ -307,7 +305,6 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     validate: Validator<T>,
     options: ExplainOptions<T> | undefined,
     instructions: string = this.instructions,
-    responses: Pick<ResponsesOptions, "maxOutputTokens"> = {},
   ): Promise<ExplainerResult<T>> {
     const signal = options?.signal;
     if (signal?.aborted) return failure("cancelled");
@@ -340,7 +337,7 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
           return failure("provider_unavailable");
         }
         attemptedModels.add(model);
-        const body = JSON.stringify(responsesRequestBody(task, model, instructions, turns, { ...responses, plainOutput: this.plainOutput }));
+        const body = JSON.stringify(responsesRequestBody(task, model, instructions, turns, { plainOutput: this.plainOutput }));
         let response: Response;
         try {
           response = await this.fetchImpl(CHATGPT_RESPONSES_URL, {

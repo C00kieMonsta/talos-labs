@@ -1797,7 +1797,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await openFishy("watch=act&fishy=persistence&fishyWired=1");
     await primary(page, "See what to do");
     await guidedTitle(page, "First, cut it off from the internet");
-    await page.locator(".guided-body").getByText('Unplug the network cable. Then in Firewall, turn the firewall on, click "Options" and switch on "Block all incoming connections". Some things you use may stop working until you allow them again.', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".guided-body").getByText('Unplug the network cable. In Network, open Firewall, turn it on, click "Options" and switch on "Block all incoming connections". Some things you use may stop working until you allow them again.', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await assertFishyScreen(page, { primary: "Show me where", link: "Not now", sources: 2 });
   });
   await visit({ name: "guided-fishy-recover-wired" }, async () => {
@@ -1807,7 +1807,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await guidedTitle(page, "What experts do next");
     await primary(page, "Done");
     await guidedTitle(page, "When you're done, allow incoming connections again");
-    await page.locator(".guided-body").getByText('Plug the cable back in. In Firewall, click "Options" and switch off "Block all incoming connections". I\'ll keep watching more closely for a day.', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".guided-body").getByText('Plug the cable back in. In Network, open Firewall, click "Options" and switch off "Block all incoming connections". I\'ll keep watching more closely for a day.', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await assertFishyScreen(page, { primary: "Show me where", link: "Not now", sources: 1 });
   });
   await visit({ name: "guided-fishy-stop-no-entry" }, async () => {
@@ -1822,7 +1822,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await guidedTitle(page, "First, cut it off from the internet");
     await showPrimary("network", "Stop the program");
     await page.locator(".guided-body").getByText("Quit the program named in Details. I can't stop it for you, because it has no start-up entry I can switch off.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".guided-body").getByText('Then in Firewall, turn the firewall on, click "Options" and switch on "Block all incoming connections".', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".guided-body").getByText('In Network, open Firewall, turn it on, click "Options" and switch on "Block all incoming connections".', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await assertFishyScreen(page, { primary: "Show me where", link: "Not now", sources: 1 });
   });
   await visit({ name: "guided-fishy-experts-ransom" }, async () => {

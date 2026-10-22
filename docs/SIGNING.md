@@ -1,6 +1,6 @@
 # Signing and notarisation (macOS)
 
-Status, 2026-10-19: the release configuration is in the repo (`Entitlements.plist`, hardened runtime, the DMG layout, one version source). No build has been signed yet: the owner adds the Developer ID certificate and the variables below. `ci.yml` builds the web assets and the `talos-ai` helper, runs the tests, and never signs; `release.yml` signs, notarises and drafts a release once the secrets exist (section "CI"). Until a signed build exists every build is unsigned and must not be distributed.
+Status, 2026-10-22: an optimized universal QA app and DMG have been built with ad hoc signing, hardened runtime and the configured entitlements. Bundle verification and DMG layout checks pass. No Developer ID identity is available to the build, and notarisation credentials have not been configured. Gatekeeper rejects the QA artifact. It must not be distributed. `ci.yml` runs checks without release signing; `release.yml` will sign, notarise and draft a release once the owner supplies the secrets (section "CI"). That workflow has not run. See V1-VERIFICATION.md for the evidence.
 
 ## Why an unsigned security tool will not be trusted
 
@@ -14,11 +14,32 @@ Talos Labs asks for Full Disk Access and Automation. V1 runs five fixes with the
 
 ## Certificate
 
-Type: Developer ID Application. Not "Apple Development" (development only) and not "Mac App Distribution" (App Store only). It needs a paid Apple Developer Program membership and can only be created by the Account Holder or an Admin.
+Type: Developer ID Application. Not "Apple Development" (development only) and not "Mac App Distribution" (App Store only). It needs a paid Apple Developer Program membership. Apple's current instructions require the Account Holder to create this certificate. The separate cloud-managed route can grant access to admins; it is not the local keychain and `.p12` route used here. Source: [Apple's Developer ID instructions](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/).
 
-1. developer.apple.com > Certificates, Identifiers & Profiles > Certificates > + > Developer ID Application. Or Xcode > Settings > Accounts > Manage Certificates.
-2. Install it in the login keychain of the build machine.
-3. Confirm it is visible:
+### First certificate on this Mac
+
+Owner decision, 2026-10-22: incorporate **Talos Labs Technologies Ltd** in England and Wales and enrol it in the Apple Developer Program as an Organization. The owner has no existing business or paid Apple Developer membership. Incorporation and enrolment have not started. The owner selected England and Wales as the registration jurisdiction. The registered office remains open. The owner expects a possible move back to Belgium in one to three years; the tax and accounting implications need assessment before that move. The name is selected, not reserved or trademark-cleared. Apple lists the program fee as USD 99 per year, with local pricing shown during enrolment. The owner completes identity verification, agreements and payment. Source: [Apple enrolment requirements](https://developer.apple.com/help/account/membership/program-enrollment/).
+
+Xcode 26.6 is installed. Complete the company setup below before creating the certificate. The membership and signing identity must identify the legal publisher.
+
+### Organization setup before the certificate
+
+1. Use the owner-selected name **Talos Labs Technologies Ltd**. The [Companies House name checker](https://find-and-update.company-information.service.gov.uk/company-name-availability?q=Talos+Labs+Technologies+Ltd) returned no exact match on 2026-10-22. Recheck when filing. The shorter TALOS LABS LTD is already registered as [16239167](https://find-and-update.company-information.service.gov.uk/company/16239167). Product-brand rights and the Cisco Talos overlap remain open in DISTRIBUTION.md. Selecting this company name does not settle those questions. Source: [company-name rules](https://www.gov.uk/limited-company-formation/choose-company-name).
+2. Use the owner-selected jurisdiction, England and Wales, and choose an appropriate registered office in England or Wales. This address is public. If using an accountant's or agent's address, obtain their permission and arrange receipt of official post before filing. A PO Box alone is not permitted. Source: [registered-office requirements](https://www.gov.uk/limited-company-formation/company-address).
+3. Prepare the directors, shareholders, people with significant control, share structure, SIC code and articles. Complete Companies House identity verification as required. The owner or an appointed formation agent submits the application. Online incorporation currently costs GBP 100. Obtain the certificate of incorporation and company number. Source: [Companies House registration](https://www.gov.uk/limited-company-formation/register-your-company), checked 2026-10-22.
+4. Look up the new company's D-U-N-S record through Apple. If absent, request the free number using the company's legal name and actual headquarters/contact details. Apple advises allowing up to five business days for D&B and up to two more for the information to reach Apple. Source: [Apple D-U-N-S guidance](https://developer.apple.com/help/account/membership/D-U-N-S/).
+5. Prepare a company-domain work email and a functional public website that identifies the company. Enrol as an Organization, using an Apple Account with two-factor authentication. The owner/founder needs authority to bind the company. Apple verifies the entity before the membership agreement and payment. Source: [Organization requirements](https://developer.apple.com/help/account/membership/program-enrollment/).
+6. After membership is active, create the Developer ID Application certificate as the Account Holder using the procedure below. Record the company's Team ID and configure notarisation. The company details must also be used consistently for Creem verification, the app licence and the shop legal pages. The legal text stays draft until the company exists and its details are approved.
+
+### Create the certificate after enrolment
+
+The manual route keeps the private key in this Mac's login keychain:
+
+1. With the Organization membership active, sign in as its Account Holder.
+2. Open Keychain Access. Choose Keychain Access > Certificate Assistant > Request a Certificate from a Certificate Authority. Enter the account email and a key name such as "Talos Developer ID". Leave CA Email Address empty. Choose "Saved to disk". This creates the private key and a public certificate signing request (CSR). Source: [Apple's CSR instructions](https://developer.apple.com/help/account/certificates/create-a-certificate-signing-request/).
+3. In [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/certificates/list), choose Certificates > + > Developer ID Application. Upload the CSR, continue and download the `.cer` file. Developer ID Installer is for installer packages; this app uses an app bundle and DMG.
+4. Double-click the `.cer` on this same Mac. In Keychain Access > login > My Certificates, expand the Developer ID Application entry and confirm it has a private key. A certificate downloaded without its matching private key cannot sign a build.
+5. Confirm it is visible:
 
    ```sh
    security find-identity -v -p codesigning
@@ -27,7 +48,9 @@ Type: Developer ID Application. Not "Apple Development" (development only) and n
 
 The quoted name is the signing identity. The ten-character code in brackets is the team id.
 
-For CI, export the certificate with its private key as a `.p12` with a password, base64-encode the file and store the string and the password as repository secrets. Never commit the `.p12`.
+Back up the certificate with its private key as a password-protected `.p12`. Keep it separate from `~/.talos/signing.key`, which signs customer licences and is covered by KEY-BACKUP.md. For CI, base64-encode the `.p12` and store the string and its password as repository secrets. Never commit the `.p12` or send private keys and passwords in chat.
+
+Notarisation also needs one credential set from the table below. With the Apple ID route, the owner creates an app-specific password in their Apple Account and stores it in their vault. The Apple Account password itself is not a build credential. Once the identity and notarisation credentials are available, build and verify locally before configuring CI.
 
 ## Environment variables
 
@@ -53,7 +76,7 @@ Notarisation, with either an Apple ID or an App Store Connect API key. The Apple
 | `APPLE_API_KEY` | Key id from the same table. |
 | `APPLE_API_KEY_PATH` | Path to the downloaded `.p8` private key. Optional: without it Tauri looks for `AuthKey_<APPLE_API_KEY>.p8` in `./private_keys`, `~/private_keys`, `~/.private_keys` and `~/.appstoreconnect/private_keys`. |
 
-With no `APPLE_SIGNING_IDENTITY`, no `APPLE_CERTIFICATE` and `signingIdentity` null, Tauri does not call `codesign` at all. The binaries keep the ad-hoc signature the linker gives them on Apple silicon, the hardened runtime and the entitlements are not applied, and the bundle is not sealed. That is the build the owner runs today, and `pnpm desktop` (tauri dev) never bundles. With a signing identity but no notarisation variables, Tauri signs and skips notarisation with a warning.
+With no `APPLE_SIGNING_IDENTITY`, no `APPLE_CERTIFICATE` and `signingIdentity` null, Tauri does not call `codesign` at all. The binaries keep the ad-hoc signature the linker gives them on Apple silicon, the hardened runtime and the entitlements are not applied, and the bundle is not sealed. That is the default unsigned build, and `pnpm desktop` (tauri dev) never bundles. The local universal QA artifact used an explicit ad hoc signing identity instead. With a signing identity but no notarisation variables, Tauri signs and skips notarisation with a warning.
 
 ## tauri.conf.json
 

@@ -3,7 +3,7 @@ import type { RuleCatalog } from "../domain/rule";
 import type { AskInput, CheckupInput, CheckupPrevious, ExplainInput, ExplainerContext, PrioritiseInput, Turn } from "../ports/explainer-port";
 import type { DayInput } from "../daily/types";
 import type { WatchContext } from "../ports/watch-port";
-import { MODEL_PROBE_IDS, WATCH_LIMITS } from "../ports/watch-port";
+import { MODEL_PROBE_IDS } from "../ports/watch-port";
 import { MACOS_CATALOG } from "../rules/macos/index";
 import { withoutScope } from "./context";
 import { clampChatHistory, clampChatQuestion, clampHistory, clampQuestion } from "./limits";
@@ -214,8 +214,6 @@ export function strictSchema(schema: Record<string, unknown>): Record<string, un
   return strip(schema);
 }
 
-export const RESPONSES_MAX_OUTPUT_TOKENS = 4000;
-
 const SCHEMAS: Readonly<Record<RemoteTask, Record<string, unknown>>> = {
   explain: EXPLANATION_JSON_SCHEMA,
   prioritise: PRIORITISATION_JSON_SCHEMA,
@@ -230,8 +228,7 @@ export interface ResponsesRequest {
   readonly instructions: string;
   readonly input: readonly RemoteTurn[];
   readonly store: false;
-  readonly stream: boolean;
-  readonly max_output_tokens: number;
+  readonly stream: true;
   readonly reasoning?: { readonly effort: "low" };
   readonly text?: {
     readonly format: {
@@ -246,15 +243,11 @@ export interface ResponsesRequest {
 export interface ResponsesOptions {
   /** Drops reasoning and the schema for accounts that reject them. */
   readonly plainOutput?: boolean;
-  /** Default true; the watch task reads one plain reply. */
-  readonly stream?: boolean;
-  /** Default RESPONSES_MAX_OUTPUT_TOKENS. */
-  readonly maxOutputTokens?: number;
   /** Replaces the task's schema; the watch narrows its id lists per call. */
   readonly schema?: Record<string, unknown>;
 }
 
-/** The POST body for the Responses API. */
+/** ChatGPT plan usage requires streaming and rejects max_output_tokens. */
 export function responsesRequestBody(
   task: RemoteTask,
   model: string,
@@ -267,8 +260,7 @@ export function responsesRequestBody(
     instructions,
     input: turns,
     store: false as const,
-    stream: options.stream ?? true,
-    max_output_tokens: options.maxOutputTokens ?? RESPONSES_MAX_OUTPUT_TOKENS,
+    stream: true as const,
   };
   if (options.plainOutput === true) return base;
   return {
@@ -310,9 +302,9 @@ export function offeredWatchSchema(context: WatchContext): Record<string, unknow
   };
 }
 
-/** The non-streaming watch request Rust sends from ai/chatgpt_watch.rs; the fixture pins both bodies. */
+/** The watch request Rust sends from ai/chatgpt_watch.rs; the fixture pins both bodies. */
 export function watchRequestBody(model: string, instructions: string, context: WatchContext): ResponsesRequest {
-  return responsesRequestBody("watch", model, instructions, watchTurns(context), { stream: false, maxOutputTokens: WATCH_LIMITS.maxOutputTokens, schema: offeredWatchSchema(context) });
+  return responsesRequestBody("watch", model, instructions, watchTurns(context), { schema: offeredWatchSchema(context) });
 }
 
 export const CHATGPT_MODEL_PATTERN = /^[a-z0-9][a-z0-9.-]{0,63}$/;

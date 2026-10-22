@@ -1,6 +1,8 @@
 # Licensing
 
-A yearly licence, €39 a year (€24 until 2026-10-20; docs/DESIGN-TIERS.md, P2), as an offline key with no account. What happens on day 366 (whether the key keeps working for the version it was bought with, or the paid features lock again) is an open decision of the owner; nothing below depends on it, and `updatesUntil` is the only date the app reads. Core parses and checks the key; the desktop adapter supplies the Ed25519 verifier and the public key.
+A personal licence costs €39, including VAT. One payment covers twelve months of releases. Paid features stay enabled in eligible builds after the year ends. Nothing renews automatically. The owner approved these terms on 2026-10-21. The earlier €24 price was superseded on 2026-10-20 (docs/DESIGN-TIERS.md, P2).
+
+The licence is an offline key with no account. `updatesUntil` is the only date the app reads. Core parses and checks the key; the desktop adapter supplies the Ed25519 verifier and the public key.
 
 ## Key format
 
@@ -75,11 +77,11 @@ pnpm exec tsx scripts/keygen/keygen.ts verify <key>
 - `issue` reads the private key path from `TALOS_SIGNING_KEY`, generates a ULID for `lid`, computes `tag` from the email, signs the canonical payload and prints the key. The email is used for the hash and then discarded.
 - `verify` checks a key against the public key and prints the payload.
 
-The private key never enters the repo. Keep it on one machine with an offline backup. If it is lost, every key issued so far still works, but no new keys can be issued for the shipped public key; the next build would have to ship a new public key and existing buyers would need re-issued keys.
+The private key never enters the repo. Keep encrypted backups separate from the issuing machine, including an offline copy stored elsewhere. Test recovery by deriving the public key from a restored copy and comparing it with the app's public key. Backup storage is still awaiting the owner's choice; [KEY-BACKUP.md](KEY-BACKUP.md) gives the storage and restore steps. If the key is lost, every key issued so far still works, but no new keys can be issued for the shipped public key; the next build would have to ship a new public key and existing buyers would need re-issued keys.
 
 ## Issuing
 
-Keys are issued by the aboxho shop and admin (`aboxho:docs/taloslabs-licences-plan.md`): a purchase on taloslabs.si (Creem, the merchant of record) posts a webhook to `api.antoine.md`, which signs a key with the same private key, stores the licence under the owner's account and emails the key from `licences@taloslabs.si`; the admin panel's Licences app issues, records, looks up, resends and revokes by hand. The CLI below stays for offline use; a key it issues is recorded in the admin with "Record this key" so it is listed with the others. The private key is the same `~/.talos/signing.key`, also held in SSM for the API; the offline copy stays the backup.
+The aboxho shop and admin implement key issuance (`aboxho:docs/taloslabs-licences-plan.md`): a purchase on taloslabs.si (Creem, the merchant of record) posts a webhook to `api.antoine.md`, which signs a key, stores the licence under the owner's account and emails it from `licences@taloslabs.si`; the admin panel's Licences app issues, records, looks up, resends and revokes by hand. The CLI stays for offline use; a key it issues is recorded in the admin with "Record this key" so it is listed with the others. The API must receive the same private key through SSM SecureString. Live SSM and shop setup have not been verified. The source file is the only verified copy; it still needs separate backups.
 
 Both repos pin the format with one shared test vector: `apps/desktop/src/license/vector.ts` here (the fixture public key and the expected key) and `licence.vector.ts` in the shop. A change to the canonical JSON, the prefix, the base64url alphabet or the payload fields fails one of the two tests.
 
@@ -97,7 +99,7 @@ The shipped placeholder is 64 zeros. That is a small-order Ed25519 point, for wh
 
 Can:
 
-- Reject forged or edited keys. The private key never leaves the keygen machine.
+- Reject forged or edited keys. Only the licence issuer holds the private key; the app carries the public key.
 - Reject keys for another product or an older payload version.
 - Reject revoked keys in builds that know about the revocation.
 - Trace a leaked key to a purchase through `lid` and `tag`, both shown in About.
@@ -118,11 +120,11 @@ This is accepted. The price is €39 a year and the app changes nothing the user
 - A build dated on or before `updatesUntil` accepts the key indefinitely.
 - A build dated after it reports `build_too_new`. The user keeps the older build and its key. A new key is only needed to run newer builds.
 
-So a key covers every build released within its window, typically twelve months from purchase. Whether the window and the licence year are the same thing, and what the app does once the year ends, is the open day-366 decision noted at the top.
+The licence year is the release window, twelve months from purchase. After it ends, eligible builds keep their paid features. Buy another licence only to use newer builds. There is no automatic renewal. This was approved by the owner on 2026-10-21 and matches the existing validator; no code change is needed. Revocation still applies as described above.
 
 ## Free and paid
 
-The tiers the owner agreed on 2026-10-20 (docs/DESIGN-TIERS.md section 0, F1 to F4 and P1), as built in steps 1 to 9 of its section 3.4.
+The tiers the owner agreed on 2026-10-20 (docs/DESIGN-TIERS.md section 0, F1 to F4 and P1), as built in steps 1 to 10 of its section 3.4.
 
 Free, with no valid key:
 
@@ -150,4 +152,4 @@ Both gates are product gates in the webview, not security ones. The fix gate dec
 
 ## Not in v0.2 or v0.3
 
-Payment provider, checkout, key delivery email, licence server, seat enforcement, hardware binding, and the day-366 behaviour (the price is €39 a year since 2026-10-20; docs/DESIGN-TIERS.md, P2).
+Payment provider, checkout, key delivery email, licence server, seat enforcement and hardware binding. The shop is built in aboxho but has not gone live.

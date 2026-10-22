@@ -736,7 +736,7 @@ impl Http for Ureq {
         let text = serde_json::to_string(body).ok()?;
         let response = agent()
             .post(url)
-            .header("Accept", "application/json")
+            .header("Accept", "text/event-stream")
             .header("Content-Type", "application/json")
             .header("Authorization", format!("Bearer {token}"))
             .send(text.as_bytes())
@@ -902,6 +902,7 @@ pub fn current_tokens(
             ("grant_type", "refresh_token"),
             ("client_id", &tokens.client_id),
             ("refresh_token", &tokens.refresh),
+            ("resource", RESOURCE),
         ],
     ) else {
         return Err(TokenError::ProviderUnavailable);
@@ -1693,6 +1694,8 @@ mod tests {
         assert!(form.contains(&("grant_type".into(), "refresh_token".into())));
         assert!(form.contains(&("client_id".into(), "oaiapp_abc".into())));
         assert!(form.contains(&("refresh_token".into(), "ref1".into())));
+        assert!(form.contains(&("resource".into(), RESOURCE.into())));
+        assert!(!form.iter().any(|(name, _)| name == "scope"));
         assert_eq!(
             load_tokens(&store).unwrap().unwrap().refresh.as_str(),
             "ref2"

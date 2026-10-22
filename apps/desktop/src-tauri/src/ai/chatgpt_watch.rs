@@ -1,5 +1,5 @@
 //! The ChatGPT call for the watch task, made from Rust: the Responses API body is a port of
-//! core's `watchRequestBody` (fixtures/watch-cases.json pins both), sent non-streaming with the
+//! core's `watchRequestBody` (fixtures/watch-cases.json pins both), sent as a stream with the
 //! token the Keychain holds, to the same endpoint the webview uses for the other tasks. The
 //! only input is a `WatchContext`; the kill switch is honoured before any Keychain read.
 
@@ -14,7 +14,6 @@ use crate::watch::context::render;
 use crate::watch::types::WatchContext;
 
 pub const RESPONSES_URL: &str = "https://api.openai.com/v1/responses";
-pub const MAX_OUTPUT_TOKENS: u32 = 1200;
 /// `buildWatchInstructions()`, read from the core fixture so both sides stay equal.
 pub const INSTRUCTIONS: &str =
     include_str!("../../../../../packages/core/fixtures/watch-instructions.txt");
@@ -69,25 +68,22 @@ pub fn strict_schema() -> Value {
         .unwrap_or(Value::Null)
 }
 
-/// The POST body: `responsesRequestBody("watch", model, instructions, watchTurns(context),
-/// { stream: false, maxOutputTokens: 1200 })`.
+/// ChatGPT plan usage requires stream=true and rejects max_output_tokens.
 pub fn body(model: &str, instructions: &str, context: &WatchContext) -> Value {
     serde_json::json!({
         "model": model,
         "instructions": instructions,
         "input": [{ "role": "user", "content": render(context) }],
         "store": false,
-        "stream": false,
-        "max_output_tokens": MAX_OUTPUT_TOKENS,
+        "stream": true,
         "reasoning": { "effort": "low" },
         // Strict mode drops maxItems, so an empty offer keeps the full list and validate still refuses it.
         "text": { "format": { "type": "json_schema", "name": "watch", "schema": walk(&crate::watch::validate::offered_schema(context)), "strict": true } },
     })
 }
 
-/// The first `output_text` of a plain (non-streaming) reply, parsed as JSON.
-pub fn parse_reply(text: &str) -> Option<Value> {
-    let reply: Value = serde_json::from_str(text).ok()?;
+/// The first output_text in the completed response. Partial events never become a verdict.
+fn output_json(reply: &Value) -> Option<Value> {
     let outputs = reply.get("output")?.as_array()?;
     for item in outputs {
         let Some(content) = item.get("content").and_then(Value::as_array) else {
@@ -102,6 +98,48 @@ pub fn parse_reply(text: &str) -> Option<Value> {
         }
     }
     None
+}
+
+fn stream_result(text: &str) -> Result<Value, String> {
+    let normalised = text.replace("\r\n", "\n");
+    let mut completed = None;
+    for frame in normalised.split("\n\n") {
+        let data = frame
+            .lines()
+            .filter_map(|line| line.strip_prefix("data:").map(str::trim_start))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if data.is_empty() || data == "[DONE]" {
+            continue;
+        }
+        let event: Value = serde_json::from_str(&data).map_err(|_| "rejected_output".to_owned())?;
+        match event.get("type").and_then(Value::as_str) {
+            Some("response.completed") => {
+                completed = event.get("response").and_then(output_json);
+            }
+            Some("response.failed" | "error") => {
+                let error = event.get("response").unwrap_or(&event);
+                let code = error
+                    .get("error")
+                    .unwrap_or(error)
+                    .get("code")
+                    .and_then(Value::as_str);
+                return Err(match code {
+                    Some("subscription_sharing_usage_limit_exceeded") => "limit_reached",
+                    Some("subscription_sharing_user_not_eligible") => "plan_not_eligible",
+                    _ => "provider_unavailable",
+                }
+                .to_owned());
+            }
+            Some("response.incomplete") => return Err("rejected_output".to_owned()),
+            _ => {}
+        }
+    }
+    completed.ok_or_else(|| "rejected_output".to_owned())
+}
+
+pub fn parse_reply(text: &str) -> Option<Value> {
+    stream_result(text).ok()
 }
 
 /// Makes the call with injectable parts. `not_offered` comes first, before the store is read.
@@ -126,7 +164,7 @@ pub fn call_with(
         .post_json_bearer(RESPONSES_URL, &tokens.access, &request)
         .ok_or_else(|| "provider_unavailable".to_owned())?;
     match reply.status {
-        200 => parse_reply(&reply.body).ok_or_else(|| "rejected_output".to_owned()),
+        200 => stream_result(&reply.body),
         401 => Err("needs_sign_in".to_owned()),
         429 => Err("limit_reached".to_owned()),
         _ => Err("provider_unavailable".to_owned()),
@@ -224,11 +262,11 @@ mod tests {
     }
 
     #[test]
-    fn the_body_is_non_streaming_strict_and_carries_the_stripped_schema() {
+    fn the_body_is_streaming_strict_and_carries_no_unsupported_token_limit() {
         let body = body("gpt-test", "sys", &context());
-        assert_eq!(body["stream"], false);
+        assert_eq!(body["stream"], true);
         assert_eq!(body["store"], false);
-        assert_eq!(body["max_output_tokens"], 1200);
+        assert!(body.get("max_output_tokens").is_none());
         assert_eq!(body["reasoning"]["effort"], "low");
         assert_eq!(body["text"]["format"]["name"], "watch");
         assert_eq!(body["text"]["format"]["strict"], true);
@@ -269,13 +307,40 @@ mod tests {
     #[test]
     fn replies_are_read_from_the_first_output_text() {
         let reply = r#"{"id":"resp_1","output":[{"type":"reasoning","summary":[]},{"type":"message","content":[{"type":"output_text","text":"{\"rating\":\"calm\",\"ratingReason\":\"\",\"basedOn\":[],\"probes\":[],\"actions\":[]}"}]}]}"#;
-        let parsed = parse_reply(reply).unwrap();
+        let stream = format!(
+            "event: response.completed\ndata: {{\"type\":\"response.completed\",\"response\":{reply}}}\n\n"
+        );
+        let parsed = parse_reply(&stream).unwrap();
         assert_eq!(parsed["rating"], "calm");
         assert!(parse_reply("{}").is_none());
         assert!(parse_reply("not json").is_none());
         assert!(
             parse_reply(r#"{"output":[{"content":[{"type":"output_text","text":"nope"}]}]}"#)
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn a_partial_or_incomplete_stream_never_becomes_a_verdict() {
+        let partial = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"{}\"}\n\n";
+        assert!(parse_reply(partial).is_none());
+        assert!(parse_reply(&format!("{partial}data: [DONE]\n\n")).is_none());
+        assert!(parse_reply("data: {\"type\":\"response.incomplete\"}\n\n").is_none());
+        assert!(parse_reply("data: malformed\n\n").is_none());
+    }
+
+    #[test]
+    fn a_completed_crlf_stream_and_late_quota_error_are_distinct() {
+        let response = serde_json::json!({"output":[{"content":[{"type":"output_text","text":"{\"rating\":\"calm\"}"}]}]});
+        let complete = format!(
+            "event: response.completed\r\ndata: {{\"type\":\"response.completed\",\"response\":{response}}}\r\n\r\ndata: [DONE]\r\n\r\n"
+        );
+        assert_eq!(parse_reply(&complete).unwrap()["rating"], "calm");
+        let failed = "data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"subscription_sharing_usage_limit_exceeded\"}}}\n\n";
+        assert_eq!(stream_result(failed).unwrap_err(), "limit_reached");
+        assert_eq!(
+            stream_result(&format!("{complete}{failed}")).unwrap_err(),
+            "limit_reached"
         );
     }
 }

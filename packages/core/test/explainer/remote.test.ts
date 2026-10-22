@@ -19,7 +19,6 @@ import { toWatchContext } from "../../src/explainer/watch-context";
 import {
   CHATGPT_MODEL_PATTERN,
   DEFAULT_CHATGPT_MODEL,
-  RESPONSES_MAX_OUTPUT_TOKENS,
   askTurns,
   chatTurns,
   checkupTurns,
@@ -542,46 +541,46 @@ describe("responsesRequestBody", () => {
         input: TURNS[task],
         store: false,
         stream: true,
-        max_output_tokens: RESPONSES_MAX_OUTPUT_TOKENS,
         reasoning: { effort: "low" },
         text: { format: { type: "json_schema", name: task, schema: strictSchema(schemas[task]), strict: true } },
       });
       expect(JSON.stringify(body.text?.format.schema)).not.toContain("minLength");
     }
-    expect(RESPONSES_MAX_OUTPUT_TOKENS).toBe(4000);
+    for (const task of ["explain", "prioritise", "ask", "chat", "checkup", "watch"] as const) {
+      expect(responsesRequestBody(task, "gpt-5", instructions, TURNS[task])).not.toHaveProperty("max_output_tokens");
+    }
   });
 
-  it("the checkup request takes the checkup schema and the 600-token cap the adapters pass", () => {
-    const body = responsesRequestBody("checkup", "gpt-5", checkupInstructions, TURNS.checkup, { maxOutputTokens: 600 });
-    expect(body.max_output_tokens).toBe(600);
+  it("the checkup request keeps its schema without unsupported token limits", () => {
+    const body = responsesRequestBody("checkup", "gpt-5", checkupInstructions, TURNS.checkup);
+    expect(body).not.toHaveProperty("max_output_tokens");
     expect(body.text?.format).toEqual({ type: "json_schema", name: "checkup", schema: strictSchema(CHECKUP_JSON_SCHEMA), strict: true });
     expect(JSON.stringify(body.text?.format.schema)).not.toContain("maxLength");
-    expect(responsesRequestBody("checkup", "gpt-5", checkupInstructions, TURNS.checkup).max_output_tokens).toBe(RESPONSES_MAX_OUTPUT_TOKENS);
   });
 
   it("plainOutput omits reasoning and text and nothing else", () => {
     const body = responsesRequestBody("explain", "gpt-5", instructions, TURNS.explain, { plainOutput: true });
-    expect(body).toEqual({ model: "gpt-5", instructions, input: TURNS.explain, store: false, stream: true, max_output_tokens: 4000 });
+    expect(body).toEqual({ model: "gpt-5", instructions, input: TURNS.explain, store: false, stream: true });
     expect("reasoning" in body).toBe(false);
     expect("text" in body).toBe(false);
   });
 
-  it("stream and maxOutputTokens are options; the watch body is non-streaming at 1200 tokens", () => {
-    const body = responsesRequestBody("watch", "gpt-5", watchInstructions, TURNS.watch, { stream: false, maxOutputTokens: 1200 });
-    expect(body.stream).toBe(false);
-    expect(body.max_output_tokens).toBe(1200);
+  it("the watch uses the required stream and its narrowed schema", () => {
+    const body = responsesRequestBody("watch", "gpt-5", watchInstructions, TURNS.watch);
+    expect(body.stream).toBe(true);
+    expect(body).not.toHaveProperty("max_output_tokens");
     expect(body.text?.format).toEqual({ type: "json_schema", name: "watch", schema: strictSchema(WATCH_JSON_SCHEMA), strict: true });
     // The watch body narrows its id lists to the call's own context.
     expect(watchRequestBody("gpt-5", watchInstructions, watchContext)).toEqual(
-      responsesRequestBody("watch", "gpt-5", watchInstructions, TURNS.watch, { stream: false, maxOutputTokens: 1200, schema: offeredWatchSchema(watchContext) }),
+      responsesRequestBody("watch", "gpt-5", watchInstructions, TURNS.watch, { schema: offeredWatchSchema(watchContext) }),
     );
     expect(JSON.stringify(watchRequestBody("gpt-5", "i", watchContext)).startsWith('{"model":"gpt-5","instructions":"i","input":[{"role":"user","content":"{\\"task\\":\\"watch\\"')).toBe(true);
-    expect(responsesRequestBody("ask", "gpt-5", "i", [], { plainOutput: true, stream: false, maxOutputTokens: 7 })).toEqual({ model: "gpt-5", instructions: "i", input: [], store: false, stream: false, max_output_tokens: 7 });
+    expect(responsesRequestBody("ask", "gpt-5", "i", [], { plainOutput: true })).toEqual({ model: "gpt-5", instructions: "i", input: [], store: false, stream: true });
   });
 
   it("pins the JSON key order", () => {
     const text = JSON.stringify(responsesRequestBody("ask", "gpt-5", "i", []));
-    expect(text).toBe('{"model":"gpt-5","instructions":"i","input":[],"store":false,"stream":true,"max_output_tokens":4000,"reasoning":{"effort":"low"},"text":{"format":{"type":"json_schema","name":"ask","schema":' + JSON.stringify(strictSchema(ANSWER_JSON_SCHEMA)) + ',"strict":true}}}');
+    expect(text).toBe('{"model":"gpt-5","instructions":"i","input":[],"store":false,"stream":true,"reasoning":{"effort":"low"},"text":{"format":{"type":"json_schema","name":"ask","schema":' + JSON.stringify(strictSchema(ANSWER_JSON_SCHEMA)) + ',"strict":true}}}');
   });
 });
 

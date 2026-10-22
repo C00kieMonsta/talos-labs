@@ -37519,8 +37519,7 @@
         }
       ],
       "store": false,
-      "stream": false,
-      "max_output_tokens": 1200,
+      "stream": true,
       "reasoning": {
         "effort": "low"
       },

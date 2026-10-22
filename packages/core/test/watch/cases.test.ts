@@ -91,12 +91,12 @@ describe("every case is reproducible from the functions it pins", () => {
     expect(hundred?.expected.rules.map((r) => r.ruleId).slice(0, 3)).toEqual(["TL-MAC-R001", "TL-MAC-R002", "TL-MAC-R003"]);
   });
 
-  it("chatgptBody: the body is watchRequestBody over the same inputs, non-streaming, 1200 tokens", () => {
+  it("chatgptBody: the body streams with no unsupported token-limit field", () => {
     const c = WATCH_CASES.chatgptBody;
     expect(c.instructions).toBe(buildWatchJudgeInstructions());
     expect(c.body).toEqual(watchRequestBody(c.model, c.instructions, c.context));
-    expect(c.body.stream).toBe(false);
-    expect(c.body.max_output_tokens).toBe(1200);
+    expect(c.body.stream).toBe(true);
+    expect(c.body).not.toHaveProperty("max_output_tokens");
     expect(c.body.text?.format.name).toBe("watch");
     expect(c.body.input).toHaveLength(1);
     expect(JSON.parse(c.body.input[0]?.content ?? "{}")).toEqual({ task: "watch", context: c.context });

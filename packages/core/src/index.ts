@@ -80,7 +80,6 @@ export {
   claudePromptFor,
   strictSchema,
   responsesRequestBody,
-  RESPONSES_MAX_OUTPUT_TOKENS,
   CHATGPT_MODEL_PATTERN,
   DEFAULT_CHATGPT_MODEL,
   completeJsonPrefix,

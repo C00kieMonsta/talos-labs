@@ -133,7 +133,7 @@ Network destinations, all outbound, only once a provider is connected or being c
 
 | Destination | From | Purpose |
 |---|---|---|
-| `https://api.openai.com/v1/responses` | webview (`fetch`, CSP `connect-src`); Rust (`ureq`, `ai/chatgpt_watch.rs`) for the watch task only | ChatGPT inference, `store: false`; `stream: true` from the webview, `stream: false` with `max_output_tokens: 1200` for the watch; the Rust caller honours the kill switch and answers `not_offered` before any Keychain read |
+| `https://api.openai.com/v1/responses` | webview (`fetch`, CSP `connect-src`); Rust (`ureq`, `ai/chatgpt_watch.rs`) for the watch task only | ChatGPT inference, `store: false`; `stream: true` on both paths; neither sends the unsupported `max_output_tokens` field; the Rust caller honours the kill switch and answers `not_offered` before any Keychain read |
 | `https://api.openai.com/v1/models` | Rust | the account's model list once at connect time (eligibility check; the first `visibility == "list"` slug is stored as the model) |
 | `https://auth.openai.com/api/accounts/authorize` | the default browser, URL built in Rust | the ChatGPT sign-in page |
 | `https://auth.openai.com/api/accounts/oauth/token` | Rust | code exchange and refresh |

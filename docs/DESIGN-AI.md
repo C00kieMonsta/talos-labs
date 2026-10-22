@@ -8,6 +8,8 @@ The owner's brief, which this design serves and does not re-open: "Talos lets yo
 
 Price since 2026-10-20: EUR 39 a year (`docs/DESIGN-TIERS.md`).
 
+Protocol correction, 2026-10-22: all ChatGPT inference uses `store: false` and `stream: true`, without `max_output_tokens`. The watch buffers the bounded stream and accepts a verdict only after `response.completed`; incomplete and failed streams yield no verdict. OAuth refresh includes `resource=https://api.openai.com/v1`. This supersedes older request examples below. Sources: [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations), [models and inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference), [accounts and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions).
+
 Decisions taken where the brief left room:
 
 - **No AI step in Welcome.** v0.3's three taps to a report stay. The connect screen is offered the first time the person opens "Explain this", as a row on the end screen, and in Settings. It is never on the path: no step waits on it.

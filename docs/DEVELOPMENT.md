@@ -52,8 +52,12 @@ Run from the repo root unless noted.
 | `pnpm exec tsx scripts/gen-icons.ts` (in `apps/desktop`) | turns `brand/mineral/icons/*.svg` into `src/components/icons/<Name>Icon.tsx`, `SpiralMark.tsx` and `index.ts`. Generated files; never edit them by hand |
 | `pnpm exec tsx scripts/contrast.ts` (in `apps/desktop`) | measures the token pairs in `src/styles/tokens.css`, rewrites `src/styles/CONTRAST.md` and exits non-zero when a pair fails AA |
 | `cargo run --example talos-fixes` | prints `FIX_CATALOG` as JSON: rule, lines with placeholders, privilege, recheck, and from v0.3 `batchable`. Used by the contract test and when updating `docs/RULES.md`. Runs nothing |
+| `CARGO_TARGET_DIR=target-check cargo run --example talos-login-item-smoke -- --run` (in `apps/desktop/src-tauri`) | opt-in native TL-MAC-025 test: creates a throwaway app and login item, runs the production preview, apply and collector recheck, then removes the QA bundle. Requires Automation. Checks that the original login-item list is preserved. Add `--pause` to hold the QA item until Enter, for a separate app/pane-watcher check |
+| `CARGO_TARGET_DIR=target-check cargo run --example talos-provider-smoke -- --run chatgpt` (same directory) | opt-in live watch call with synthetic input and the existing ChatGPT sign-in; use `--run claude` for Claude. Prints HTTP status and safe error identifiers, never tokens or response bodies. May raise a Keychain prompt. Reports success only after production verdict validation |
 
 `cargo test` needs `apps/desktop/dist` to exist, because `tauri::generate_context!()` embeds `frontendDist` at compile time. Run `pnpm --filter @talos/desktop build` once first. CI does the same.
+
+Native GUI automation needs permission for its host app to click and type. This Codex session runs inside Visual Studio Code. On this Mac's macOS 27.0.1, the pane reached by `x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility` is named **Device Control and Data Access**, under Privacy & Security. Enable Visual Studio Code there for the GUI checks, then revoke it after QA if preferred. Older macOS versions call this pane Accessibility. This permission is for the test host. The Talos login-item collector uses the separate Automation permission. Source: [Apple's access guide](https://support.apple.com/guide/mac-help/allow-accessibility-apps-to-access-your-mac-mh43185/mac); current pane name verified through System Settings on 2026-10-22.
 
 To see a report for this machine without the UI:
 

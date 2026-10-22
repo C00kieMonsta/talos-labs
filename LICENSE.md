@@ -4,7 +4,7 @@ Draft for the owner's review. Not legal advice.
 
 # Talos Labs end-user licence
 
-Version: draft of 2026-10-19.
+Version: draft of 2026-10-22.
 
 This licence is between you and [SELLER LEGAL NAME], [ADDRESS], [CONTACT EMAIL] ("we", "us"). It covers the Talos Labs app for macOS, its updates and its documentation (the "app"). By installing or using the app you accept this licence. If you do not accept it, do not install or use the app.
 
@@ -14,9 +14,9 @@ We license the app to you. We do not sell it. We and our licensors keep every ri
 
 ## 2. What you may do
 
-Without a licence key, you may use the free version of the app: the full check-up and three fixes, as the app describes them at the time.
+Without a licence key, you may use the free version of the app: all 36 checks, the score and grade, critical findings with steps to fix them yourself, and Apple Intelligence on supported Macs. The free version makes no in-app fix.
 
-With a licence key bought through the Talos Labs shop (sold by Creem, our merchant of record), you may also use the paid features: every fix, Check again and the menu bar watch.
+With a licence key bought through the Talos Labs shop (sold by Creem, our merchant of record), you may also use the paid features: all findings in full, the five in-app fixes, Check again, the menu bar watch and connecting ChatGPT or Claude with your own plan. V1 runs no administrator command. Changes that need administrator access open System Settings or give steps for you to follow.
 
 [OWNER DECISION: seats and devices. Today a key bought in the shop carries one seat unless the buyer orders more (the shop issues `seats` = the quantity ordered, 1 by default), and the app does not count seats or devices. Write here who may use one key and on how many Macs.]
 
@@ -32,9 +32,7 @@ Except where the law allows it and this licence cannot exclude it, you may not:
 
 ## 4. Updates
 
-A licence key includes one year of updates from the date of purchase. Updates released in that year work with the key.
-
-[OWNER DECISION: what happens after the year. docs/LICENSING.md calls this the open day-366 decision. What the app does today: a key keeps working in every build released on or before its updatesUntil date, and newer builds need a new key. Write here whether that is the promise, or whether the paid features stop when the year ends.]
+A personal licence costs EUR 39 including VAT, paid once at checkout. The key includes one year of releases from the date of purchase. Paid features stay enabled in those releases after the year ends. Buy another licence only if you want newer releases. Nothing renews automatically. Refunds and revocation still apply as described below.
 
 ## 5. Your AI provider
 
@@ -42,7 +40,7 @@ The app can use an AI you connect yourself: ChatGPT or Claude with your own plan
 
 ## 6. Changes to your Mac
 
-The app reads the security settings of your Mac. It changes a setting only when you tap to do so, and only from a fixed list of fixes compiled into the app. macOS asks for your administrator password for some fixes; the app never sees or stores it. You are responsible for deciding which changes to make, and for keeping a backup of your Mac.
+The app reads the security settings of your Mac. It changes a setting only when you tap to do so, and only from a fixed list of fixes compiled into the app. Its five in-app fixes use your account's existing permissions. For changes that need administrator access, the app opens System Settings or gives written steps. macOS may ask you to authenticate in System Settings. The app never sees or stores your administrator password. You are responsible for deciding which changes to make, and for keeping a backup of your Mac.
 
 The app is a check-up and a set of fixes. It is not antivirus and does not promise that your Mac is safe from every threat.
 

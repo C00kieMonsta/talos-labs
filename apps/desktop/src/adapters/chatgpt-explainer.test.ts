@@ -514,15 +514,15 @@ describe("ChatGptExplainerAdapter chat", () => {
 describe("ChatGptExplainerAdapter checkup", () => {
   const checkupInstructions = buildCheckupInstructions(MACOS_CATALOG);
 
-  it("sends the checkup instructions and envelope under the checkup schema at 600 output tokens, and validates the reading", async () => {
+  it("sends the checkup instructions and envelope under the checkup schema without unsupported fields, and validates the reading", async () => {
     const h = harness();
     h.fetchMock.mockResolvedValueOnce(sse(streamed(VALID_CHECKUP, 4)));
     const partials: Partial<Checkup>[] = [];
     const result = await h.adapter.checkup(TEST_CHECKUP_INPUT, { onPartial: (p) => partials.push(p) });
     expect(result).toEqual({ ok: true, value: VALID_CHECKUP });
-    expect(h.sentBodies()[0]).toBe(JSON.stringify(responsesRequestBody("checkup", "gpt-5-account", checkupInstructions, checkupTurns(TEST_CHECKUP_INPUT), { maxOutputTokens: 600 })));
-    const body = JSON.parse(h.sentBodies()[0] ?? "{}") as { instructions: string; input: { content: string }[]; max_output_tokens: number; text: { format: { name: string } } };
-    expect(body.max_output_tokens).toBe(600);
+    expect(h.sentBodies()[0]).toBe(JSON.stringify(responsesRequestBody("checkup", "gpt-5-account", checkupInstructions, checkupTurns(TEST_CHECKUP_INPUT))));
+    const body = JSON.parse(h.sentBodies()[0] ?? "{}") as { instructions: string; input: { content: string }[]; text: { format: { name: string } } };
+    expect(body).not.toHaveProperty("max_output_tokens");
     expect(body.text.format.name).toBe("checkup");
     expect(body.instructions).toContain("For the checkup task");
     expect(body.instructions).toContain("TL-MAC-001: Your disk is not locked");
@@ -539,16 +539,16 @@ describe("ChatGptExplainerAdapter checkup", () => {
     expect(await h.adapter.checkup(TEST_CHECKUP_INPUT)).toEqual({ ok: false, reason: "rejected_output" });
   });
 
-  it("in the plainOutput session the schema goes, the 600-token cap stays and the validator still runs", async () => {
+  it("in the plainOutput session the schema goes, unsupported fields stay absent and the validator still runs", async () => {
     const h = harness();
     h.fetchMock
       .mockResolvedValueOnce(errorResponse(400, { error: { code: "subscription_sharing_unsupported_capability", message: "no" } }))
       .mockResolvedValueOnce(sse(streamed(VALID_CHECKUP)))
       .mockResolvedValueOnce(sse(streamed({ summary: "", stepLines: [] })));
     expect(await h.adapter.checkup(TEST_CHECKUP_INPUT)).toEqual({ ok: true, value: VALID_CHECKUP });
-    expect(h.sentBodies()[1]).toBe(JSON.stringify(responsesRequestBody("checkup", "gpt-5-account", checkupInstructions, checkupTurns(TEST_CHECKUP_INPUT), { maxOutputTokens: 600, plainOutput: true })));
+    expect(h.sentBodies()[1]).toBe(JSON.stringify(responsesRequestBody("checkup", "gpt-5-account", checkupInstructions, checkupTurns(TEST_CHECKUP_INPUT), { plainOutput: true })));
     expect(h.sentBodies()[1]).not.toContain('"text"');
-    expect(h.sentBodies()[1]).toContain('"max_output_tokens":600');
+    expect(h.sentBodies()[1]).not.toContain('"max_output_tokens"');
     expect(await h.adapter.checkup(TEST_CHECKUP_INPUT)).toEqual({ ok: false, reason: "rejected_output" });
   });
 
