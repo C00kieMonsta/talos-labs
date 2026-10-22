@@ -275,6 +275,50 @@ describe("App", () => {
     await waitFor(() => expect(gear()).toBeTruthy());
   });
 
+  it("Settings offers a Full Disk Access restart even when no native focus event returns", async () => {
+    const caps = vi.spyOn(adapters.systemState, "capabilities").mockResolvedValue({ fullDiskAccess: false, automation: "granted", bundled: true });
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    const restart = vi.spyOn(adapters, "restart").mockResolvedValue();
+    try {
+      await boot();
+      await openSettings();
+      vi.useFakeTimers();
+      fireEvent.click(screen.getByRole("button", { name: "Open Full Disk Access" }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(screen.getByText("Not granted")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Quit and reopen" }));
+      expect(restart).toHaveBeenCalledOnce();
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+      caps.mockRestore();
+      focus.mockRestore();
+      restart.mockRestore();
+    }
+  });
+
+  it("Settings refreshes the access status after opening System Settings and receiving a grant", async () => {
+    const caps = vi.spyOn(adapters.systemState, "capabilities").mockResolvedValue({ fullDiskAccess: false, automation: "granted", bundled: true });
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    try {
+      await boot();
+      await openSettings();
+      vi.useFakeTimers();
+      fireEvent.click(screen.getByRole("button", { name: "Open Full Disk Access" }));
+      caps.mockResolvedValue({ fullDiskAccess: true, automation: "granted", bundled: true });
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      const row = screen.getByText("Full Disk Access").closest(".setting-row") as HTMLElement;
+      expect(within(row).getByText("Granted")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Open Full Disk Access" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Quit and reopen" })).toBeNull();
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+      caps.mockRestore();
+      focus.mockRestore();
+    }
+  });
+
   it("draws no gear while the launch check-up collects, and Stop in its place", async () => {
     vi.mocked(adapters.systemState.collect).mockImplementationOnce(() => new Promise(() => undefined));
     await boot();

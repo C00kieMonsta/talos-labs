@@ -23,7 +23,7 @@ import { chatProcessOff } from "./chat/useChat";
 import { ChatLiveProvider } from "./chat/ChatLive";
 import { AiConnectContext, CONNECT_POLL_MS, canChangeAi, useConnect } from "./scan/ai-connect";
 import { useAiConnect } from "./scan/useAiConnect";
-import type { PermissionKind } from "./scan/useCapabilityPoll";
+import { usePermissionFlow, type PermissionKind } from "./scan/useCapabilityPoll";
 import { readContinue } from "./guided/continue";
 import type { ContinuePayload } from "./guided/continue";
 import { loadGuidedMemory, saveGuidedMemory } from "./guided/memory";
@@ -688,6 +688,23 @@ function Screen({ launchKey, guided, onResetMemory }: { launchKey: { current: st
 /** Settings with the live AI and permission state. */
 function SettingsRoute({ guided, onResetMemory }: { guided: GuidedController; onResetMemory(): void }) {
   const { adapters: ports, ai, capabilities, refreshCapabilities, scan, settings } = useApp();
+  const fullDiskAccessFlow = usePermissionFlow("full_disk_access", "not_granted", {
+    capabilities: async () => {
+      const next = await refreshCapabilities();
+      if (next === null) throw new Error("Capabilities unavailable");
+      return next;
+    },
+    openPane: (kind) => ports.openSettingsPane(kind),
+    recheck: (sections) => scan.recheck(sections),
+    collectSection: (key) => ports.systemState.collectSection(key),
+    restart: () => ports.restart(),
+  });
+  useEffect(() => {
+    void refreshCapabilities();
+    const onFocus = () => void refreshCapabilities();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refreshCapabilities]);
   const connect = useConnect();
   const providerInfo = useProviderInfo(settings.developer.enabled);
   const { probe, reprobe, availability, until } = ai;
@@ -718,6 +735,10 @@ function SettingsRoute({ guided, onResetMemory }: { guided: GuidedController; on
     } else void ai.probe(true);
   };
   const onPermission = (kind: PermissionKind, status: string) => {
+    if (kind === "full_disk_access") {
+      fullDiskAccessFlow.open();
+      return;
+    }
     if (kind === "automation" && status === "not_determined") {
       void ports.systemState.collectSection("loginItems").finally(() => void refreshCapabilities());
       return;
@@ -731,6 +752,7 @@ function SettingsRoute({ guided, onResetMemory }: { guided: GuidedController; on
       onAiAction={onAiAction}
       capabilities={capabilities}
       onPermission={onPermission}
+      fullDiskAccessFlow={fullDiskAccessFlow}
       onBuy={() => void ports.fixes.openBuyPage()}
       guided={{ controller: guided, onResetMemory, onSkipCooldown: resetLaunchGuard }}
       onChangeAi={() => connect.open({ name: "settings" })}

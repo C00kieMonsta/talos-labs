@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Capabilities, SectionKey } from "@talos/core";
-import { awayPolling, type AwayPoller } from "./awayPolling";
+import { AWAY_GRACE_MS, awayPolling, type AwayPoller } from "./awayPolling";
 
 export const CAPABILITY_POLL_MS = 2000;
 export const GRANTED_FLASH_MS = 600;
@@ -47,22 +47,55 @@ export interface PermissionFlow {
 export function usePermissionFlow(kind: PermissionKind, initial: "not_granted" | "not_determined", deps: PermissionFlowDeps): PermissionFlow {
   const [state, setState] = useState<PermissionCardState>(initial);
   const poller = useRef<AwayPoller | null>(null);
+  const reopenTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recheckTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const generation = useRef(0);
   const depsRef = useRef(deps);
   depsRef.current = deps;
 
-  useEffect(() => () => poller.current?.stop(), []);
+  const stop = useCallback(() => {
+    generation.current += 1;
+    poller.current?.stop();
+    if (reopenTimer.current !== null) clearTimeout(reopenTimer.current);
+    if (recheckTimer.current !== null) clearTimeout(recheckTimer.current);
+  }, []);
+
+  useEffect(() => stop, [stop]);
 
   const open = useCallback(() => {
-    void depsRef.current.openPane(kind);
+    stop();
+    const current = generation.current;
+    if (kind === "full_disk_access") {
+      try {
+        // The guided flow writes its own home note before calling open.
+        if (localStorage.getItem(CONTINUE_KEY) === null) localStorage.setItem(CONTINUE_KEY, "fda");
+      } catch {
+        // A relaunch still runs the ordinary launch check-up without storage.
+      }
+    }
     setState("watching");
-    poller.current?.stop();
+    void depsRef.current.openPane(kind).catch(() => {
+      if (generation.current !== current) return;
+      stop();
+      setState(initial);
+    });
+    // Native focus events can be missed while System Settings is open. Always
+    // leave a way to apply the grant, without claiming that access was granted.
+    if (kind === "full_disk_access") {
+      reopenTimer.current = setTimeout(() => {
+        if (generation.current === current) setState("reopen_needed");
+      }, AWAY_GRACE_MS);
+    }
     poller.current = awayPolling({
       everyMs: CAPABILITY_POLL_MS,
+      pollOnFocusReturn: true,
       poll: async () => {
         const caps = await depsRef.current.capabilities();
+        if (generation.current !== current) return "stop";
         if (!granted(kind, caps)) return "continue";
+        if (reopenTimer.current !== null) clearTimeout(reopenTimer.current);
         setState("granted");
-        setTimeout(() => void depsRef.current.recheck(SECTIONS[kind]), GRANTED_FLASH_MS);
+        recheckTimer.current = setTimeout(() => void depsRef.current.recheck(SECTIONS[kind]), GRANTED_FLASH_MS);
         return "stop";
       },
       onPaused: () => {
@@ -71,7 +104,7 @@ export function usePermissionFlow(kind: PermissionKind, initial: "not_granted" |
       },
       onExpired: () => setState(initial),
     });
-  }, [kind, initial]);
+  }, [kind, initial, stop]);
 
   const allow = useCallback(() => {
     setState("prompting");
@@ -81,13 +114,14 @@ export function usePermissionFlow(kind: PermissionKind, initial: "not_granted" |
   }, [kind]);
 
   const reopen = useCallback(() => {
+    stop();
     try {
       localStorage.setItem(CONTINUE_KEY, "fda");
     } catch {
       // No storage: the relaunch still happens, it just lands on the Overview.
     }
-    void depsRef.current.restart();
-  }, []);
+    void depsRef.current.restart().catch(() => setState(initial));
+  }, [initial, stop]);
 
   return { state, open, allow, reopen };
 }

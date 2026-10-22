@@ -198,10 +198,10 @@ export const PERMISSION = {
   line: "I couldn't check your web browser. macOS needs one switch flipped.",
   notNow: "Not now",
   opened: "I've opened the right page.",
-  where: "Find Talos Labs in the list and switch it on.",
+  where: "Use + to add Talos Labs from Applications, then switch it on.",
   granted: "Done. I'll check your browser now.",
-  nearly: "Nearly there.",
-  reopenBody: "macOS applies this once Talos Labs reopens.",
+  nearly: "Switched it on?",
+  reopenBody: "Quit and reopen Talos Labs to apply access.",
   reopen: "Quit and reopen",
 } as const;
 

@@ -76,7 +76,25 @@ Notarisation, with either an Apple ID or an App Store Connect API key. The Apple
 | `APPLE_API_KEY` | Key id from the same table. |
 | `APPLE_API_KEY_PATH` | Path to the downloaded `.p8` private key. Optional: without it Tauri looks for `AuthKey_<APPLE_API_KEY>.p8` in `./private_keys`, `~/private_keys`, `~/.private_keys` and `~/.appstoreconnect/private_keys`. |
 
-With no `APPLE_SIGNING_IDENTITY`, no `APPLE_CERTIFICATE` and `signingIdentity` null, Tauri does not call `codesign` at all. The binaries keep the ad-hoc signature the linker gives them on Apple silicon, the hardened runtime and the entitlements are not applied, and the bundle is not sealed. That is the default unsigned build, and `pnpm desktop` (tauri dev) never bundles. The local universal QA artifact used an explicit ad hoc signing identity instead. With a signing identity but no notarisation variables, Tauri signs and skips notarisation with a warning.
+`pnpm desktop:build` and `pnpm desktop:app` use `apps/desktop/scripts/build-app.sh`. On macOS, the script sets `APPLE_SIGNING_IDENTITY=-` only when neither `APPLE_SIGNING_IDENTITY` nor `APPLE_CERTIFICATE` is set. This seals local app bundles, including the icon and helper, with the hardened runtime and entitlements. An explicit identity or an imported release certificate keeps Tauri's normal signing path. With no notarisation credentials, Tauri signs and skips notarisation with a warning.
+
+Calling `pnpm --filter @talos/desktop tauri build` directly bypasses this fallback. With no identity, no certificate and `signingIdentity` null, Tauri does not call `codesign`. The executable keeps its linker signature, but the app bundle has no resource seal. `codesign --verify --strict` then fails. macOS may list the executable as `talos-desktop` with a generic icon. `pnpm desktop` remains an unbundled development process.
+
+### Install a local build and grant Full Disk Access
+
+From the repository root:
+
+```sh
+pnpm desktop:build --bundles app
+codesign --verify --deep --strict "apps/desktop/src-tauri/target/release/bundle/macos/Talos Labs.app"
+open "apps/desktop/src-tauri/target/release/bundle/macos"
+```
+
+Quit Talos through its menu bar menu. Closing the window leaves the watch running. Drag the new `Talos Labs.app` into Applications and replace the old copy. Open that copy from Applications.
+
+In System Settings > Privacy & Security > Full Disk Access, use **+** to select `/Applications/Talos Labs.app`, then turn it on. Select the whole app, not `Contents/MacOS/talos-desktop` or an older build in the repository. Remove an obsolete `talos-desktop` row if it points to the old build. Accept macOS's Quit & Reopen prompt, or return to Talos and choose **Quit and reopen**. Talos offers this action after ten seconds even if the webview misses the native focus event. The action does not claim the grant succeeded. A new process probes access again.
+
+The bundle already includes the Mineral spiral at `Contents/Resources/icon.icns`, referenced by `CFBundleIconFile`. Selecting the complete bundle gives macOS the app name and icon. Check their appearance in System Settings after adding it. A local ad-hoc signature is not a Developer ID identity. Rebuilding changes its code hash and may invalidate an earlier Full Disk Access grant. Grant access to the replacement again. Network socket checks still need Developer ID signing; Full Disk Access does not remove that limit.
 
 ## tauri.conf.json
 
@@ -109,7 +127,7 @@ The keys that matter, as committed in `apps/desktop/src-tauri/tauri.conf.json`. 
 - `minimumSystemVersion`: `26.0`. FoundationModels and the catalog's Settings paths need macOS 26; the collector commands and fix commands were verified on macOS 26 and 27 (`docs/RULES.md`). Tauri writes it into `LSMinimumSystemVersion`, so an older Mac refuses to open the app rather than failing inside it.
 - `hardenedRuntime`: `true`, also the default. Notarisation requires it. Leave it on. It only takes effect when Tauri signs.
 - `entitlements`: `Entitlements.plist`, relative to `src-tauri/` (the CLI runs the bundler from there). One key; see the table below.
-- `signingIdentity`: `null`. The identity comes from `APPLE_SIGNING_IDENTITY` or `APPLE_CERTIFICATE`, so the repo carries no team-specific value. Absent both, nothing is signed, as today.
+- `signingIdentity`: `null`. The identity comes from `APPLE_SIGNING_IDENTITY` or `APPLE_CERTIFICATE`, so the repo carries no team-specific value. The build scripts supply `-` for local macOS builds when both variables are absent. Direct `tauri build` calls bypass that fallback.
 - `providerShortName`: not set; `APPLE_PROVIDER_SHORT_NAME` covers the case of an Apple ID in more than one team.
 - `dmg.background`: `apps/desktop/src-tauri/assets/dmg-background.png`, the Mineral installer background, copied from `apps/desktop/brand/mineral/installer/` and rendered from the 660 x 400 `dmg-background.svg` there. The PNG is 1320 x 800 pixels, a 2x asset. Its `pHYs` chunk says 144 DPI so Finder draws it at 660 x 400 points; the brand copy says 72 DPI and would draw at 1320 x 800 points, a quarter of it visible. If the PNG is copied again, set the DPI again (`sips -s dpiWidth 144 -s dpiHeight 144`, then check the pixels did not change). Tauri accepts only PNG, JPG or GIF here, so a two-resolution TIFF is not an option.
 - `dmg.windowSize`: 660 x 400 points, the background's point size. These are the Finder window's bounds; if Finder counts its title bar inside them, the bottom strip of the wave is cut, not the arrow or the icons. Check on the first DMG.
@@ -176,7 +194,7 @@ Release checklist, from the repository root on the build Mac:
    pnpm desktop:build --target universal-apple-darwin --bundles app,dmg
    ```
 
-   That is `pnpm --filter @talos/desktop tauri build --target universal-apple-darwin --bundles app,dmg`. No `--` before the flags.
+   This calls the desktop build script, which forwards the flags to Tauri. No `--` before the flags.
 
 6. Run the checks below, then the by-hand list.
 

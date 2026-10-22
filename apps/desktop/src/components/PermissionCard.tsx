@@ -20,7 +20,8 @@ export const PERMISSION_CARD_COPY: Readonly<Record<PermissionKind, { title: stri
 export const PROMPTING_COPY = "macOS is asking whether Talos Labs may read your login items";
 export const WATCHING_COPY = "Waiting for the switch in System Settings";
 export const GRANTED_COPY = "Granted";
-export const REOPEN_COPY = "macOS applies this once Talos Labs is reopened.";
+export const FDA_APP_COPY = "Use + to add Talos Labs from Applications, then switch it on.";
+export const REOPEN_COPY = "If you've switched it on, quit and reopen Talos Labs to apply access.";
 
 /** The presentational card with its watcher states. */
 export function PermissionCardView({
@@ -61,11 +62,12 @@ export function PermissionCardView({
       <Icon icon={ICONS[icon]} size={20} className={spin === true ? "spin" : undefined} />
       <h3 id={id}>{copy.title}</h3>
       <p role={state === "watching" || state === "prompting" || state === "granted" ? "status" : undefined}>{text}</p>
+      {kind === "full_disk_access" && state !== "granted" && <p className="muted small">{FDA_APP_COPY}</p>}
       {affected.length > 0 && state !== "granted" && (
         <p className="muted small">{affected.length === 1 ? `Affects: ${affected[0]}` : `Affects ${affected.length} checks`}</p>
       )}
       {(state === "not_granted" || state === "watching") && (
-        <button type="button" className="button" onClick={onOpen} aria-disabled={state === "watching"}>
+        <button type="button" className="button" onClick={onOpen}>
           {copy.open}
         </button>
       )}

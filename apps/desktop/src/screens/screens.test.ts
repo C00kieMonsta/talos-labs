@@ -22,6 +22,7 @@ import { FindingDetail, HIDDEN_FINDING_TITLE, LOCKED_FIX_BODY, LOCKED_FIX_TITLE 
 import { ALL_CHECKS_LINK, Overview, SuggestedOrderBody } from "./Overview";
 import { TALLY_COPY } from "./SetAside";
 import { AI_UNAVAILABLE_COPY } from "../components/AiCard";
+import { FDA_APP_COPY, REOPEN_COPY } from "../components/PermissionCard";
 import { ChatLiveContext } from "../chat/ChatLive";
 import type { ChatLive } from "../chat/ChatLive";
 import type { UseChat } from "../chat/useChat";
@@ -1279,7 +1280,28 @@ describe("Settings", () => {
     mount({ capabilities: { fullDiskAccess: false, automation: "denied", bundled: true } });
     expect(screen.queryByText(DEV_BUILD_FDA_COPY)).toBeNull();
     expect(screen.queryByText(/pnpm desktop:app/)).toBeNull();
-    expect(screen.getByText("Listed as Talos Labs.").closest(".setting-row")?.textContent).toContain("Full Disk Access");
+    expect(screen.getByText(FDA_APP_COPY).closest(".setting-row")?.textContent).toContain("Full Disk Access");
+  });
+
+  it("offers a restart without claiming access was granted, and removes it once the probe confirms access", () => {
+    const reopen = vi.fn();
+    const flow = { state: "reopen_needed" as const, reopen };
+    mount({ fullDiskAccessFlow: flow });
+    expect(screen.getByText(REOPEN_COPY)).toBeTruthy();
+    expect(screen.getByText("Not granted")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Quit and reopen" }));
+    expect(reopen).toHaveBeenCalledOnce();
+    cleanup();
+    mount({ fullDiskAccessFlow: flow, capabilities: { fullDiskAccess: true, automation: "granted", bundled: true } });
+    expect(screen.queryByRole("button", { name: "Quit and reopen" })).toBeNull();
+    expect(screen.queryByText(REOPEN_COPY)).toBeNull();
+  });
+
+  it("shows the Talos logo and name in About", () => {
+    mount();
+    const about = document.querySelector("section[aria-labelledby='about-heading']") as HTMLElement;
+    expect(within(about).getByText("Talos Labs")).toBeTruthy();
+    expect(about.querySelector(".brand-mark[aria-hidden='true']")).not.toBeNull();
   });
 
   it("offers the inline licence field with the free line, then the licensed line with Remove", async () => {

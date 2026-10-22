@@ -7,6 +7,9 @@ import { ProfileForm } from "../components/ProfileForm";
 import { useApp } from "../app/context";
 import { LICENSE_INVALID_LABELS, PERMISSION_STATUS_LABELS, PRIVACY_NEVER_READS, PRIVACY_READS, PRIVACY_SETTINGS, PROVIDER_NAMES, YOUR_AI, journalDevLine, privacySentence, summariseProfile } from "../app/labels";
 import { CopyButton } from "../components/CopyButton";
+import { Brand } from "../components/Brand";
+import { FDA_APP_COPY, REOPEN_COPY } from "../components/PermissionCard";
+import type { PermissionFlow } from "../scan/useCapabilityPoll";
 import { ACCEPT, END } from "../guided/copy";
 import { lockedNote } from "../guided/ConnectScreen";
 import { GUIDED_STORAGE_KEY, loadGuidedMemory } from "../guided/memory";
@@ -36,6 +39,8 @@ export interface SettingsProps {
   capabilities: Capabilities | null;
   /** Open or Allow on a permission row; starts the flow in section 6 of the design. */
   onPermission(kind: PermissionKind, status: PermissionStatus): void;
+  /** The same grant watcher and restart action used by the check-up cards. */
+  fullDiskAccessFlow?: Pick<PermissionFlow, "state" | "reopen">;
   onBuy(): void;
   /** The guided controller and its memory, for the Developer "Guided" block. */
   guided?: { controller: GuidedController; onResetMemory(): void; onSkipCooldown(): void };
@@ -99,8 +104,6 @@ export const PERMISSION_TITLES: Readonly<Record<PermissionKind, string>> = {
 export const DEV_BUILD_FDA_COPY = "This is a test build, so it is not listed.";
 /** Expert-shell follow-up to the test-build line; the guided step never shows it. */
 const DEV_BUILD_FDA_HOW = "Build the app (pnpm desktop:app) and switch Talos Labs on, or add the app that launched it with +.";
-/** Under the Full Disk Access row when the bundle asks, so nobody looks for a row by another name. */
-const BUNDLED_FDA_COPY = "Listed as Talos Labs.";
 
 const CLAUDE_MODEL = /^claude-[a-z0-9-]+$/;
 const OLLAMA_MODEL = /^[a-z0-9._:-]+$/;
@@ -238,13 +241,14 @@ function AboutYouDisclosure() {
 }
 
 /** The two permission rows inside Privacy, each with its status word and its one button. */
-function PermissionRows({ capabilities, onPermission }: Pick<SettingsProps, "capabilities" | "onPermission">) {
+function PermissionRows({ capabilities, onPermission, fullDiskAccessFlow }: Pick<SettingsProps, "capabilities" | "onPermission" | "fullDiskAccessFlow">) {
   const kinds: readonly PermissionKind[] = ["full_disk_access", "automation"];
   return (
       <ul className="setting-rows settings-permission-rows">
         {kinds.map((kind) => {
           const status = capabilities === null ? null : permissionStatus(capabilities, kind);
-          const action = status === null ? null : permissionAction(kind, status);
+          const reopen = kind === "full_disk_access" && status !== "granted" && fullDiskAccessFlow?.state === "reopen_needed";
+          const action = reopen ? "Quit and reopen" : status === null ? null : permissionAction(kind, status);
           return (
             <li key={kind} className="setting-row">
               <span className="setting-text">
@@ -256,10 +260,11 @@ function PermissionRows({ capabilities, onPermission }: Pick<SettingsProps, "cap
                     <small>{DEV_BUILD_FDA_HOW}</small>
                   </>
                 )}
-                {kind === "full_disk_access" && capabilities?.bundled === true && status !== "granted" && <small>{BUNDLED_FDA_COPY}</small>}
+                {kind === "full_disk_access" && capabilities?.bundled === true && status !== "granted" && <small>{FDA_APP_COPY}</small>}
+                {reopen && <small role="status">{REOPEN_COPY}</small>}
               </span>
               {status !== null && action !== null && (
-                <button type="button" className="toolbar-button" onClick={() => onPermission(kind, status)}>
+                <button type="button" className="toolbar-button" onClick={() => reopen ? fullDiskAccessFlow?.reopen() : onPermission(kind, status)}>
                   {action}
                 </button>
               )}
@@ -282,7 +287,7 @@ type ExportState = "idle" | "pending" | "saved" | "failed";
  * macOS's own panel and "Clear the log" with no sheet; Developer mode adds the line count and size.
  * The last row is "Remove Talos from this Mac".
  */
-function PrivacySection({ capabilities, onPermission }: Pick<SettingsProps, "capabilities" | "onPermission">) {
+function PrivacySection({ capabilities, onPermission, fullDiskAccessFlow }: Pick<SettingsProps, "capabilities" | "onPermission" | "fullDiskAccessFlow">) {
   const { adapters, settings } = useApp();
   const [exportState, setExportState] = useState<ExportState>("idle");
   const [cleared, setCleared] = useState(false);
@@ -361,7 +366,7 @@ function PrivacySection({ capabilities, onPermission }: Pick<SettingsProps, "cap
         </ul>
       </div>
       <p className="muted">{privacySentence(settings.explainer.provider)}</p>
-      <PermissionRows capabilities={capabilities} onPermission={onPermission} />
+      <PermissionRows capabilities={capabilities} onPermission={onPermission} fullDiskAccessFlow={fullDiskAccessFlow} />
       <AcceptedRows />
       <p className="muted">
         {PRIVACY_SETTINGS.holds} {PRIVACY_SETTINGS.neverHolds}
@@ -664,6 +669,7 @@ function AboutSection() {
   ];
   return (
     <Section id="about" title="About">
+      <Brand />
       <dl className="meta">
         {rows.map(([term, detail]) => (
           <div key={term}>
@@ -689,7 +695,7 @@ function licenceLine(license: LicenseState): ReactNode {
   return license.status === "invalid" ? "Invalid" : "None";
 }
 
-export function Settings({ aiAvailability, onAiAction, capabilities, onPermission, onBuy, guided, onChangeAi = noop, canChangeAi = true, onDisconnect = resolved, providerInfo = NO_PROVIDER_INFO }: SettingsProps) {
+export function Settings({ aiAvailability, onAiAction, capabilities, onPermission, fullDiskAccessFlow, onBuy, guided, onChangeAi = noop, canChangeAi = true, onDisconnect = resolved, providerInfo = NO_PROVIDER_INFO }: SettingsProps) {
   const { gate } = useApp();
   // The six sections of DESIGN-SIMPLE section 5; the Watch section exists only when licensed.
   return (
@@ -700,7 +706,7 @@ export function Settings({ aiAvailability, onAiAction, capabilities, onPermissio
       {!gate.watchLocked && <WatchSection />}
       <MovedAsideSection />
       <LicenceSection onBuy={onBuy} />
-      <PrivacySection capabilities={capabilities} onPermission={onPermission} />
+      <PrivacySection capabilities={capabilities} onPermission={onPermission} fullDiskAccessFlow={fullDiskAccessFlow} />
       <DeveloperSection guided={guided} providerInfo={providerInfo} />
       <AboutSection />
     </div>
