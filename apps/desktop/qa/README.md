@@ -342,9 +342,17 @@ pnpm exec tsx qa/home-design.ts --webkit --port 1518 --out /tmp/talos-home-desig
 
 Use a static demo build on the selected port. Screenshots and `results.json` go to the output directory. The WebKit option needs the same browser installation as `webkit.ts`.
 
+`home-recovery.ts` exercises three scan failures and their Try again controls, Stop and Start again, and manual retries after provider failure, timeout and rejected output. Each retry must send the original question once and restore an editable composer. It checks both schemes at 900 and 1100 px and fails on browser runtime errors. Manual retries retain the failed exchange and start a new one.
+
+```sh
+pnpm exec tsx qa/home-recovery.ts --port 1518 --out /tmp/talos-home-recovery
+pnpm exec tsx qa/home-recovery.ts --webkit --port 1518 --out /tmp/talos-home-recovery-webkit
+```
+
 ## Files
 
 - `harness.ts`: CLI args, the demo server, Chrome, and the six screen walks (`walk`, `walkGuided`, `walkAi`, `walkWatch`, `walkAccept`, `walkChat`) shared by both scripts; `walkDaily` runs at the end of `walkGuided` and as `--only daily`; `walkChatWebKit` is the WebKit pass's two shots.
 - `snap.ts`, `axe.ts`: the two entry points; `motion.ts` is the motion smoke test; `webkit.ts` is the WebKit pass.
+- `home-design.ts`, `home-recovery.ts`: focused layout and failure recovery checks in Chrome or WebKit.
 - `tsconfig.json`: the scripts are typechecked by `pnpm --filter @talos/desktop typecheck`.
 - `scratch/`: git-ignored space for ad-hoc output.

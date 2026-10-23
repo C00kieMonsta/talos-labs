@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AiAvailability, AiAvailabilityDetail, ExplainerPort } from "@talos/core";
 import { AI_TERMINAL_STATES } from "@talos/core";
 
@@ -35,70 +35,78 @@ async function probeDetail(explainer: ExplainerPort, fresh: boolean): Promise<Ai
   return { state: await explainer.availability(fresh), until: null };
 }
 
+interface ProbeSession {
+  readonly create: () => Promise<ExplainerPort>;
+  inFlight: Promise<AiAvailabilityDetail> | null;
+  timer: ReturnType<typeof setInterval> | null;
+}
+
 /** Lazily probes the explainer's availability; the probe never runs during onboarding. */
 export function useAiAvailability(createExplainer: () => Promise<ExplainerPort>): AiController {
-  const [detail, setDetail] = useState<AiAvailabilityDetail | null>(null);
-  const createRef = useRef(createExplainer);
-  createRef.current = createExplainer;
-  const inFlight = useRef<Promise<AiAvailabilityDetail> | null>(null);
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  // A different explainer (provider or switch changed) invalidates what was probed.
-  useEffect(() => {
-    setDetail(null);
-  }, [createExplainer]);
+  const session = useMemo<ProbeSession>(() => ({ create: createExplainer, inFlight: null, timer: null }), [createExplainer]);
+  const active = useRef(session);
+  active.current = session;
+  const [reported, setReported] = useState<{ session: ProbeSession; detail: AiAvailabilityDetail } | null>(null);
+  // A provider change invalidates the displayed result before children ask to probe again.
+  const detail = reported?.session === session ? reported.detail : null;
 
   const probe = useCallback(async (fresh = false): Promise<AiAvailability> => {
-    const current = inFlight.current;
+    const current = session.inFlight;
     if (current !== null && !fresh) return (await current).state;
-    // A fresh probe never rides on a cached one: it waits for it, then asks again, so one probe is in flight at a time.
+    // A fresh probe waits for this provider's cached one, then asks again. Other providers have their own session.
     const pending = (async (): Promise<AiAvailabilityDetail> => {
       if (current !== null) await current;
       try {
-        const explainer = await createRef.current();
+        const explainer = await session.create();
         return await probeDetail(explainer, fresh);
       } catch {
         return { state: "helper_unavailable", until: null };
       }
     })();
-    inFlight.current = pending;
+    session.inFlight = pending;
     try {
       const next = await pending;
-      setDetail(next);
+      if (active.current === session) setReported({ session, detail: next });
       return next.state;
     } finally {
-      if (inFlight.current === pending) inFlight.current = null;
+      if (session.inFlight === pending) session.inFlight = null;
     }
-  }, []);
+  }, [session]);
 
   const stop = useCallback(() => {
-    if (timer.current !== null) clearInterval(timer.current);
-    timer.current = null;
-  }, []);
+    if (session.timer !== null) clearInterval(session.timer);
+    session.timer = null;
+  }, [session]);
 
   const reprobe = useCallback(
     (everyMs: number, maxMs = REPROBE_MAX_MS) => {
       stop();
       const startedAt = Date.now();
-      timer.current = setInterval(() => {
+      // A retired interval's response or cleanup must not stop its replacement.
+      const stopThis = () => {
+        clearInterval(interval);
+        if (session.timer === interval) session.timer = null;
+      };
+      const interval = setInterval(() => {
         if (Date.now() - startedAt >= maxMs) {
-          stop();
+          stopThis();
           return;
         }
         void probe(true).then((state) => {
-          if (AI_TERMINAL_STATES.includes(state)) stop();
+          if (AI_TERMINAL_STATES.includes(state)) stopThis();
         });
       }, everyMs);
-      return stop;
+      session.timer = interval;
+      return stopThis;
     },
-    [probe, stop],
+    [probe, stop, session],
   );
 
   useEffect(() => stop, [stop]);
 
   const report = useCallback((next: AiAvailabilityDetail) => {
-    setDetail(next);
-  }, []);
+    if (active.current === session) setReported({ session, detail: next });
+  }, [session]);
 
   return { availability: detail?.state ?? null, until: detail?.until ?? null, probe, reprobe, report };
 }

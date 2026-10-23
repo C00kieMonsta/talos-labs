@@ -2301,3 +2301,15 @@ The owner selected Home V2 and Mineral for the design audit. [UI-DESIGN-REVIEW](
 Core 1,155 and desktop 1,908 tests pass. Typechecks, production and static demo builds, contrast and motion checks pass. The guided walk produced 94 screenshots and the chat walk 428, without layout warnings. Guided and chat axe walks report zero violations. The new `qa/home-design.ts` passes in Chrome and WebKit at the design widths and in both colour schemes. Its alert checks cover normal and reduced motion without a screenshot helper scrolling the page. The existing WebKit result and waiting-turn checks pass.
 
 The fresh arm64 local bundle is at `apps/desktop/src-tauri/target-check/release/bundle/macos/Talos Labs.app`. App and helper pass strict signature verification. It has a valid resource seal, the correct identifier and the source icon. Signing is ad hoc. Evidence is `/tmp/talos-home-audit-qa-20261023/native-bundle.json`. The installed copy still fails resource verification and was not replaced or quit. Native VoiceOver, live AI and actual settings changes remain separate gates.
+
+## Second Home V2 verification pass (2026-10-23)
+
+Fixed three reproduced AI readiness races. Old provider results no longer populate or block the selected provider's readiness. A retired polling interval cannot stop its replacement. All three new regressions failed before the fix and pass after it.
+
+Core 1,155 and desktop 1,911 tests pass. The default Rust suite passes 653 tests with 12 opt-in tests excluded. Core, desktop and QA typechecks pass. Clippy, rustfmt and the host native build pass. The focused Home V2 layout checks pass again in Chrome and WebKit. The new recovery walk passes 28 cases in each browser, with no runtime errors. The AI axe walk reports zero violations.
+
+Backed up the old installed app to `/tmp/talos-second-native/previous/Talos Labs.app`, then replaced it with the fresh bundle after a graceful quit with an empty composer. The installed app and helper pass strict signature checks. The installed executable matches the build's SHA-256. Signing is ad hoc.
+
+Native AX interaction verifies typed “Check again”, completed collection, Full check-up, Back, and cancellation of the manual disk step's watcher. The report contains all 17 sections, with listeners permission_denied and the other 16 readable. No security setting was changed. The first background capture was blank; the foreground home rendered. The owner confirmed that the closes during inspection were manual. They are not counted as app failures. A stable native 900 px capture and the actual System Settings destination remain unverified.
+
+Evidence is under `/tmp/talos-second-native/` and `/tmp/talos-second-{design,recovery}-{chrome,webkit}/`. Logs use `/tmp/talos-second-*.log`. See UI-DESIGN-REVIEW for the scope and remaining native gates. Source changes remain uncommitted.

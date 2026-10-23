@@ -98,3 +98,28 @@ Native VoiceOver, live provider behaviour, signed notification taps and real set
 | Fresh local app | Host arm64 build succeeds. App and helper pass strict signature checks. Resource seal, bundle identifier and icon are correct. Signing is ad hoc. |
 
 Logs use `/tmp/talos-home-audit-*-20261023.log`. The native bundle evidence is `/tmp/talos-home-audit-qa-20261023/native-bundle.json`. The build is `apps/desktop/src-tauri/target-check/release/bundle/macos/Talos Labs.app`. The running Applications copy was not replaced or quit. Changes remain uncommitted.
+
+## Second verification pass on 2026-10-23
+
+The owner requested another pass on the current build. Three new readiness regressions failed before the fix. A pending response from the old provider could populate the new provider's state. It could also block that provider's first probe. A retired polling interval could stop its replacement when its pending response became terminal.
+
+`useAiAvailability` now owns pending probes and timers per explainer session. It discards results from retired sessions. Each polling interval stops only itself. The three regressions pass after the fix.
+
+The new `qa/home-recovery.ts` exercises failures through the app's controls. It retries all three scan errors, stops and restarts collection, and retries a provider failure, timeout and rejected model output. It checks the question sent, request count and editable composer after recovery. A manual retry retains the failed exchange and appends a new one, as the chat contract specifies.
+
+| Check | Result |
+|---|---|
+| Core and desktop tests | 1,155 core and 1,911 desktop pass. |
+| Rust default tests | 653 pass, 12 opt-in tests excluded. |
+| Types, clippy and formatting | Core, desktop and QA types pass. Clippy and rustfmt pass. |
+| Production build | Web build, universal helper and host arm64 app build pass. |
+| Home V2 layout | Draft sizing, reflow and direct alert visibility pass again in Chrome and WebKit. Both schemes, design widths and alert motion modes are covered. |
+| Failure recovery | 28 cases per browser pass in Chrome and WebKit. No browser runtime errors. |
+| AI accessibility walk | Zero axe violations. |
+| Installed app | Replaced the stale copy with the tested bundle after a graceful quit. The installed app and helper pass strict signature verification. Executable hashes match the build. Signing remains ad hoc. |
+| Native check-up | Typed “Check again” starts and completes real collection. All 17 sections return: 16 readable, listeners permission_denied. The saved report and home agree on the current findings. |
+| Native navigation and cancellation | Full check-up opens and Back returns home. The manual disk step enters its watcher. Cancel restores its idle controls and “Stopped watching.” No security setting was changed. |
+
+The original installed copy is preserved at `/tmp/talos-second-native/previous/Talos Labs.app`. Native evidence, installation hashes, report summaries and AX snapshots are in `/tmp/talos-second-native/`. Browser evidence is in `/tmp/talos-second-{design,recovery}-{chrome,webkit}/`. Logs use `/tmp/talos-second-*.log`.
+
+The first native capture was blank while the app was in the background. Foreground activation exposed the rendered home. The owner confirmed that the closes during inspection were manual. They are not counted as app failures. A stable native 900 px capture and the actual System Settings destination were not established in this pass. The browser's 900 px checks pass. Live AI, native VoiceOver, real setting changes, signed notifications and notarisation remain separate checks. File malware detection, embedded inference and verified host isolation remain proposals.

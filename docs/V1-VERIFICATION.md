@@ -8,6 +8,8 @@ Later UI work on 2026-10-22 follows DESIGN-MOVE-ASIDE as well as this design map
 
 The 2026-10-23 Home V2 and Mineral audit is recorded in [UI-DESIGN-REVIEW](UI-DESIGN-REVIEW.md). It fixes wrapped draft sizing, off-screen stacked watch alerts and stale panel fades. Its browser checks do not close the native gates below.
 
+The second 2026-10-23 pass in that report fixes provider-readiness races and adds failure recovery checks in Chrome and WebKit. The installed app has been replaced and now passes strict signature checks. Accessibility access permits native typed rescan, Full check-up, Back and watcher cancellation. These checks supersede the older Accessibility denial for those flows. Live AI, actual setting changes and the remaining native release gates stay open.
+
 The 2026-10-23 containment corrections in [DESIGN-LOCAL-PROTECTION](DESIGN-LOCAL-PROTECTION.md) override the earlier wired Firewall routes and reconnect instructions. Its file scanner, embedded model and system extensions remain proposals. They are not V1 capabilities.
 
 The design files contain several generations of the app. They cannot all apply at once. Use the latest owner decisions and each document's final "As built" section. DESIGN-TIERS and DESIGN-V1-NO-ADMIN override earlier prices, free features and administrator fixes. DESIGN-HOME-V2 and DESIGN-SIMPLE override the old welcome/plan/step/end flow. The ChatGPT protocol correction dated 2026-10-22 overrides older wire examples.

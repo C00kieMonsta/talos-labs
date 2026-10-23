@@ -120,6 +120,42 @@ describe("useAiAvailability", () => {
     expect(result.current.availability).toBeNull();
   });
 
+  it("ignores an old provider's pending result after switching providers", async () => {
+    let release!: (detail: AiAvailabilityDetail) => void;
+    const first = factory(port({ availabilityDetail: () => new Promise((resolve) => { release = resolve; }) }));
+    const second = factory(port({ availability: async () => "not_connected" as const }));
+    const { result, rerender } = renderHook(({ make }) => useAiAvailability(make), { initialProps: { make: first } });
+    let pending!: Promise<AiAvailability>;
+    await act(async () => { pending = result.current.probe(); });
+    rerender({ make: second });
+    await act(async () => {
+      release({ state: "available", until: null });
+      await pending;
+    });
+    expect(result.current.availability).toBeNull();
+  });
+
+  it("probes the new provider without waiting for the old one", async () => {
+    let release!: (detail: AiAvailabilityDetail) => void;
+    const first = factory(port({ availabilityDetail: () => new Promise((resolve) => { release = resolve; }) }));
+    const availability = vi.fn(async () => "not_connected" as const);
+    const second = factory(port({ availability }));
+    const { result, rerender } = renderHook(({ make }) => useAiAvailability(make), { initialProps: { make: first } });
+    let old!: Promise<AiAvailability>;
+    let next!: Promise<AiAvailability>;
+    await act(async () => { old = result.current.probe(); });
+    rerender({ make: second });
+    await act(async () => { next = result.current.probe(); });
+    // Check before releasing the first provider. Its response must not block the new one.
+    const callsBeforeRelease = availability.mock.calls.length;
+    await act(async () => {
+      release({ state: "available", until: null });
+      await Promise.all([old, next]);
+    });
+    expect(callsBeforeRelease).toBe(1);
+    expect(result.current.availability).toBe("not_connected");
+  });
+
   describe("reprobe", () => {
     beforeEach(() => {
       vi.useFakeTimers();
@@ -190,6 +226,22 @@ describe("useAiAvailability", () => {
         await vi.advanceTimersByTimeAsync(3000);
       });
       expect(availability).toHaveBeenCalledTimes(5);
+      expect(result.current.availability).toBe("not_connected");
+    });
+
+    it("does not let a retired poll stop its replacement", async () => {
+      let release!: (state: AiAvailability) => void;
+      const availability = vi.fn()
+        .mockImplementationOnce(() => new Promise<AiAvailability>((resolve) => { release = resolve; }))
+        .mockResolvedValue("not_connected");
+      const make = factory(port({ availability }));
+      const { result } = renderHook(() => useAiAvailability(make));
+      act(() => { result.current.reprobe(1000); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      act(() => { result.current.reprobe(1000); });
+      await act(async () => { release("available"); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(availability).toHaveBeenCalledTimes(3);
       expect(result.current.availability).toBe("not_connected");
     });
   });
