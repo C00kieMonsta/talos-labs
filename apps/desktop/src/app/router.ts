@@ -12,7 +12,7 @@ export type Route =
   /** The filters ride on the route so Back from a finding restores them. A fresh visit starts unfiltered. */
   | { name: "findings"; severity?: SeverityFilter; category?: CategoryFilter }
   | { name: "finding"; ruleId: RuleId }
-  | { name: "settings"; section?: "file-protection" | "local-model" }
+  | { name: "settings"; section?: "file-protection" | "local-model" | "software-security" }
   /** The AI connect screen in the guided shell. returnTo records where it was opened from (chat included); leaving is router.back(). */
   | { name: "connect"; returnTo: Route }
   /** The "something seems fishy" flow in the guided shell. start picks the gate or the noticed screen; leaving is router.back(). */

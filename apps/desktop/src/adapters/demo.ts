@@ -1,5 +1,6 @@
 import { DemoLocalModel } from "../local-model/port";
 import { DemoProtection } from "../protection/port";
+import { DemoAdvisories } from "../advisories/port";
 import type {
   AiAvailability,
   AutomationStatus,
@@ -384,6 +385,7 @@ export function createDemoAdapters(options: DemoOptions): Adapters {
     journal,
     removal: new DemoRemoval(),
     protection: new DemoProtection(typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("file_scan")),
+    advisories: new DemoAdvisories(typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("advisories")),
     localModel: new DemoLocalModel(),
   };
 }

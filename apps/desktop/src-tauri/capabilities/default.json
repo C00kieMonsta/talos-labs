@@ -89,12 +89,21 @@
     "allow-protection-cancel",
     "allow-protection-update",
     "allow-protection-action",
+    "allow-protection-process-preview",
+    "allow-protection-process-stop",
     "allow-protection-reveal",
     "allow-local-status",
     "allow-local-install",
+    "allow-local-select",
     "allow-local-availability",
     "allow-local-generate",
     "allow-local-cancel",
-    "allow-protection-watch"
+    "allow-protection-watch",
+    "allow-protection-watch-folder",
+    "allow-advisory-status",
+    "allow-advisory-scan",
+    "allow-advisory-update",
+    "allow-advisory-cancel",
+    "allow-advisory-open-source"
   ]
 }

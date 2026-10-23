@@ -1,5 +1,6 @@
 import { DemoLocalModel } from "../local-model/port";
 import { DemoProtection } from "../protection/port";
+import { DemoAdvisories } from "../advisories/port";
 import { vi } from "vitest";
 import { createElement, useState } from "react";
 import type { ReactNode } from "react";
@@ -101,6 +102,7 @@ export function fakeSystemState(
 
 export function fakeAdapters(overrides: Partial<Adapters> = {}, state: SystemState = DEV_MACHINE): Adapters {
   return {
+    advisories: new DemoAdvisories(),
     protection: new DemoProtection("missing"),
     localModel: new DemoLocalModel(),
     systemState: fakeSystemState(state),

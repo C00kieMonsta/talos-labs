@@ -9,6 +9,7 @@
     )
 )]
 
+pub mod advisories;
 pub mod ai;
 pub mod automation;
 pub mod brief_store;
@@ -65,6 +66,8 @@ pub fn run() {
         ))
         .manage(commands::AppState::default())
         .manage(protection::ProtectionStore::default())
+        .manage(protection::process::ProcessPlans::default())
+        .manage(advisories::Jobs::default())
         .manage(protection::monitor::MonitorState::default())
         .manage(ai::AiState::default())
         .manage(ai::local::LocalRuntime::default())
@@ -111,6 +114,11 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::advisory_status,
+            commands::advisory_scan,
+            commands::advisory_update,
+            commands::advisory_cancel,
+            commands::advisory_open_source,
             commands::collect_system_state,
             commands::cancel_scan,
             commands::collect_section,
@@ -138,6 +146,7 @@ pub fn run() {
             commands::license_delete,
             ai::local_status,
             ai::local_install,
+            ai::local_select,
             ai::local_availability,
             ai::local_generate,
             ai::local_cancel,
@@ -191,11 +200,14 @@ pub fn run() {
             commands::remove_talos_data,
             commands::app_quit,
             commands::protection_watch,
+            commands::protection_watch_folder,
             commands::protection_status,
             commands::protection_scan,
             commands::protection_cancel,
             commands::protection_update,
             commands::protection_action,
+            commands::protection_process_preview,
+            commands::protection_process_stop,
             commands::protection_reveal,
         ])
         .build(tauri::generate_context!());

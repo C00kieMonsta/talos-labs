@@ -6,29 +6,36 @@ export interface FileIncident {
   readonly id: string; readonly original: string; readonly name: string; readonly sha256: string;
   readonly signature: string; readonly detectedAt: string; readonly engineVersion: string; readonly databaseAt: string;
   readonly scope: FileScope; readonly state: IncidentState; readonly actionError: string | null; readonly testFile: boolean;
+  readonly processCheck?: ProcessReport | null;
 }
+export interface ProcessPreview { readonly planId: string; readonly matched: number; readonly unreadable: number; readonly limited: boolean }
+export interface ProcessReport { readonly checkedAt: string; readonly matched: number; readonly noLongerRunning: number; readonly forced: number; readonly unverified: number; readonly remainingMatches: number; readonly unreadable: number; readonly limited: boolean; readonly complete: boolean }
 export interface FileScan {
   readonly id: string; readonly scope: FileScope; readonly startedAt: string; readonly finishedAt: string;
   readonly status: "completed" | "partial" | "cancelled" | "failed"; readonly filesSeen: number; readonly filesScanned: number;
   readonly skipped: number; readonly detections: number; readonly limited: boolean; readonly engineVersion: string; readonly databaseAt: string;
 }
 export interface FileEngine { readonly installed: boolean; readonly version: string | null; readonly databasePresent: boolean; readonly databaseAt: string | null; readonly stale: boolean }
-export interface FileMonitor { readonly enabled: boolean; readonly running: boolean; readonly coverageGap: boolean; readonly lastError: string | null }
+export interface FileMonitor { readonly enabled: boolean; readonly running: boolean; readonly coverageGap: boolean; readonly lastError: string | null; readonly folder?: string | null }
 export interface FileProtection { readonly monitor: FileMonitor; readonly engine: FileEngine; readonly busy: boolean; readonly incidents: readonly FileIncident[]; readonly lastScan: FileScan | null }
 export interface ProtectionPort {
   status(): Promise<FileProtection>;
   watch(enabled: boolean): Promise<FileMonitor>;
+  watchFolder(reset: boolean): Promise<FileMonitor>;
   subscribe(changed: () => void): () => void;
   scan(scope: FileScope): Promise<FileScan>;
   cancel(): Promise<void>;
   update(): Promise<FileEngine>;
   act(incident: string, restore: boolean): Promise<FileIncident>;
   reveal(incident: string): Promise<void>;
+  processPreview(incident: string): Promise<ProcessPreview>;
+  processStop(plan: string): Promise<ProcessReport>;
 }
 export const EMPTY_PROTECTION: FileProtection = { monitor: { enabled: false, running: false, coverageGap: false, lastError: null }, engine: { installed: false, version: null, databasePresent: false, databaseAt: null, stale: true }, busy: false, incidents: [], lastScan: null };
 export class NativeProtection implements ProtectionPort {
   status() { return invoke<FileProtection>("protection_status"); }
   watch(enabled: boolean) { return this.changed(invoke<FileMonitor>("protection_watch", { enabled })); }
+  watchFolder(reset: boolean) { return this.changed(invoke<FileMonitor>("protection_watch_folder", { reset })); }
   private async changed<T>(result: Promise<T>): Promise<T> { try { return await result; } finally { window.dispatchEvent(new Event("talos:file-changed")); } }
   subscribe(changed: () => void) {
     let gone = false; let stop: (() => void) | undefined;
@@ -41,15 +48,19 @@ export class NativeProtection implements ProtectionPort {
   update() { return this.changed(invoke<FileEngine>("protection_update")); }
   act(incident: string, restore: boolean) { return this.changed(invoke<FileIncident>("protection_action", { incident, restore })); }
   reveal(incident: string) { return invoke<void>("protection_reveal", { incident }); }
+  processPreview(incident: string) { return this.changed(invoke<ProcessPreview>("protection_process_preview", { incident })); }
+  processStop(plan: string) { return this.changed(invoke<ProcessReport>("protection_process_stop", { plan })); }
 }
 /** Fixture-backed file checks. No local file or installed scanner is read in the browser. */
 export class DemoProtection implements ProtectionPort {
   private value: FileProtection;
   private cancelled = false;
+  private processPlan: string | null = null;
   private readonly listeners = new Set<() => void>();
   subscribe(changed: () => void) { this.listeners.add(changed); return () => { this.listeners.delete(changed); }; }
   private changed() { for (const changed of this.listeners) changed(); }
-  async watch(enabled: boolean) { this.value = { ...this.value, monitor: { enabled, running: enabled, coverageGap: false, lastError: null } }; this.changed(); return this.value.monitor; }
+  async watch(enabled: boolean) { this.value = { ...this.value, monitor: { ...this.value.monitor, enabled, running: enabled, coverageGap: false, lastError: null } }; this.changed(); return this.value.monitor; }
+  async watchFolder(reset: boolean) { if (this.value.monitor.enabled) throw new Error("monitor_enabled"); this.value = { ...this.value, monitor: { ...this.value.monitor, folder: reset ? null : "/Users/demo/Downloads/Selected folder" } }; this.changed(); return this.value.monitor; }
   constructor(fixture: string | null = null) {
     const stamp = new Date().toISOString();
     this.value = { ...EMPTY_PROTECTION, engine: { installed: fixture !== "missing", version: "1.5.4", databasePresent: fixture !== "missing", databaseAt: stamp, stale: fixture === "stale" }, incidents: fixture === "detected" ? [{ id: "a".repeat(32), name: "test-download.txt", original: "/Users/demo/Downloads/test-download.txt", sha256: "b".repeat(64), signature: "Win.Test.EICAR_HDB-1", detectedAt: stamp, engineVersion: "1.5.4", databaseAt: stamp, scope: "downloads", state: "detected", actionError: null, testFile: true }] : [] };
@@ -73,4 +84,11 @@ export class DemoProtection implements ProtectionPort {
     this.changed(); return next;
   }
   async reveal() { /* The browser has no Finder. */ }
+  async processPreview(incident: string) { this.processPlan = incident; return { planId: "d".repeat(32), matched: 1, unreadable: 0, limited: false }; }
+  async processStop(plan: string): Promise<ProcessReport> {
+    if (plan !== "d".repeat(32) || this.processPlan === null) throw new Error("process_plan_expired");
+    const report: ProcessReport = { checkedAt: new Date().toISOString(), matched: 1, noLongerRunning: 1, forced: 0, unverified: 0, remainingMatches: 0, unreadable: 0, limited: false, complete: true };
+    this.value = { ...this.value, incidents: this.value.incidents.map((row) => row.id === this.processPlan ? { ...row, processCheck: report } : row) };
+    this.processPlan = null; this.changed(); return report;
+  }
 }

@@ -1,7 +1,7 @@
 //! Pinned offline GGUF runtime. Weights are opt-in; prompts go through private files, never argv.
 use super::{GenerateRequest, StreamPayload};
 use crate::protection::{files, worker};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -12,6 +12,61 @@ pub const MODEL_BYTES: u64 = 1_280_835_840;
 pub const MODEL_SHA256: &str = "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223";
 pub const MODEL_FILE: &str = "qwen3.5-2b-q4-k-m.gguf";
 pub const MODEL_URL: &str = "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf";
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Model {
+    #[default]
+    #[serde(rename = "qwen_2b")]
+    Qwen2b,
+    #[serde(rename = "qwen_4b")]
+    Qwen4b,
+}
+struct Spec {
+    bytes: u64,
+    sha256: &'static str,
+    file: &'static str,
+    url: &'static str,
+    name: &'static str,
+}
+impl Model {
+    fn spec(self) -> Spec {
+        match self {
+            Self::Qwen2b => Spec {
+                bytes: MODEL_BYTES,
+                sha256: MODEL_SHA256,
+                file: MODEL_FILE,
+                url: MODEL_URL,
+                name: "Qwen3.5 2B · Q4_K_M",
+            },
+            Self::Qwen4b => Spec {
+                bytes: 2_740_937_888,
+                sha256: "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+                file: "qwen3.5-4b-q4-k-m.gguf",
+                url: "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf",
+                name: "Qwen3.5 4B · Q4_K_M",
+            },
+        }
+    }
+    pub fn file(self) -> &'static str {
+        self.spec().file
+    }
+}
+fn selected_model(dir: &Path) -> Result<Model, String> {
+    use std::io::Read;
+    match files::open(&dir.join("choice.json")) {
+        Ok(file) => serde_json::from_reader(file.take(4096)).map_err(|_| "storage_invalid".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Model::default()),
+        Err(_) => Err("storage_unavailable".into()),
+    }
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelStatus {
+    pub id: Model,
+    pub name: &'static str,
+    pub bytes: u64,
+    pub present: bool,
+    pub ready: bool,
+}
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalStatus {
@@ -23,16 +78,21 @@ pub struct LocalStatus {
     pub model_bytes: u64,
     pub model_name: &'static str,
     pub model_source: &'static str,
+    pub selected_model: Model,
+    pub models: Vec<ModelStatus>,
+    pub activity: Option<&'static str>,
+    pub installing_model: Option<Model>,
 }
 struct Job {
     id: String,
     cancel: Arc<AtomicBool>,
+    model: Option<Model>,
 }
 #[derive(Default)]
 pub struct LocalEngine {
     closed: AtomicBool,
     job: Mutex<Option<Job>>,
-    verified: Mutex<Option<String>>,
+    verified: Mutex<std::collections::HashMap<Model, String>>,
     downloaded: AtomicU64,
     download_path: Mutex<Option<PathBuf>>,
 }
@@ -131,6 +191,7 @@ impl LocalEngine {
         *job = Some(Job {
             id: id.into(),
             cancel: cancel.clone(),
+            model: None,
         });
         Ok(JobGuard {
             engine: self.clone(),
@@ -173,31 +234,30 @@ impl LocalEngine {
             job.cancel.store(true, Ordering::SeqCst);
         }
     }
-    fn verified_model(&self, dir: &Path) -> bool {
-        let Ok(mut file) = files::open(&dir.join(MODEL_FILE)) else {
+    fn verified_model(&self, dir: &Path, model: Model) -> bool {
+        let spec = model.spec();
+        let Ok(mut file) = files::open(&dir.join(spec.file)) else {
             return false;
         };
         let Ok(before) = stamp(&file) else {
             return false;
         };
-        if !file.metadata().is_ok_and(|m| m.len() == MODEL_BYTES) {
+        if !file.metadata().is_ok_and(|m| m.len() == spec.bytes) {
             return false;
         }
         let mut cached = self.verified.lock().unwrap_or_else(PoisonError::into_inner);
-        if cached.as_ref() == Some(&before) {
+        if cached.get(&model) == Some(&before) {
             return true;
         }
-        let Ok((hash, bytes)) = files::digest(&mut file, MODEL_BYTES) else {
+        let Ok((hash, bytes)) = files::digest(&mut file, spec.bytes) else {
             return false;
         };
-        if bytes != MODEL_BYTES
-            || hash != MODEL_SHA256
-            || stamp(&file).ok().as_ref() != Some(&before)
+        if bytes != spec.bytes || hash != spec.sha256 || stamp(&file).ok().as_ref() != Some(&before)
         {
-            *cached = None;
+            cached.remove(&model);
             return false;
         }
-        *cached = Some(before);
+        cached.insert(model, before);
         true
     }
     pub fn status(&self, data: &Path) -> Result<LocalStatus, String> {
@@ -206,11 +266,43 @@ impl LocalEngine {
         }
         let dir = model_dir(data)?;
         let runtime = runtime_path().is_some();
-        let model = files::open(&dir.join(MODEL_FILE)).is_ok();
+        let selected_model = selected_model(&dir)?;
+        let spec = selected_model.spec();
+        let model = files::open(&dir.join(spec.file)).is_ok();
+        let (activity, installing_model) = self
+            .job
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map_or((None, None), |job| {
+                (
+                    Some(if job.id == "install" {
+                        "download"
+                    } else if job.id == "select" {
+                        "select"
+                    } else {
+                        "answer"
+                    }),
+                    job.model,
+                )
+            });
+        let models = [Model::Qwen2b, Model::Qwen4b]
+            .into_iter()
+            .map(|id| {
+                let spec = id.spec();
+                ModelStatus {
+                    id,
+                    name: spec.name,
+                    bytes: spec.bytes,
+                    present: files::open(&dir.join(spec.file)).is_ok(),
+                    ready: runtime && self.verified_model(&dir, id),
+                }
+            })
+            .collect();
         Ok(LocalStatus {
             runtime_present: runtime,
             model_present: model,
-            ready: runtime && self.verified_model(&dir),
+            ready: runtime && self.verified_model(&dir, selected_model),
             busy: self.busy(),
             downloaded_bytes: self
                 .download_path
@@ -220,11 +312,18 @@ impl LocalEngine {
                 .and_then(|p| std::fs::metadata(p).ok())
                 .map_or_else(
                     || self.downloaded.load(Ordering::SeqCst),
-                    |m| m.len().min(MODEL_BYTES),
+                    |m| {
+                        m.len()
+                            .min(installing_model.unwrap_or(selected_model).spec().bytes)
+                    },
                 ),
-            model_bytes: MODEL_BYTES,
-            model_name: "Qwen3.5 2B · Q4_K_M",
+            model_bytes: spec.bytes,
+            model_name: spec.name,
             model_source: "Qwen weights, quantized by Unsloth. Apache 2.0.",
+            selected_model,
+            models,
+            activity,
+            installing_model,
         })
     }
     pub fn availability(&self, data: &Path) -> String {
@@ -235,13 +334,37 @@ impl LocalEngine {
         }
         .into()
     }
-    pub fn install(self: &Arc<Self>, data: &Path) -> Result<LocalStatus, String> {
+    pub fn select(self: &Arc<Self>, data: &Path, model: Model) -> Result<LocalStatus, String> {
+        let guard = self.enter("select")?;
+        let dir = model_dir(data)?;
+        if !self.verified_model(&dir, model) {
+            return Err("assets_unavailable".into());
+        }
+        crate::report_store::write_private(
+            &dir.join("choice.json"),
+            &serde_json::to_vec(&model).map_err(|_| "internal")?,
+        )
+        .map_err(|_| "storage_unavailable")?;
+        drop(guard);
+        self.status(data)
+    }
+    pub fn install(self: &Arc<Self>, data: &Path, model: Model) -> Result<LocalStatus, String> {
         if runtime_path().is_none() {
             return Err("helper_unavailable".into());
         }
         let guard = self.enter("install")?;
+        if let Some(job) = self
+            .job
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+        {
+            job.model = Some(model);
+        }
+        let spec = model.spec();
         let dir = model_dir(data)?;
-        if self.verified_model(&dir) {
+        if self.verified_model(&dir, model) {
+            drop(guard);
             return self.status(data);
         }
         let cpath = std::ffi::CString::new(dir.to_string_lossy().as_bytes())
@@ -251,15 +374,14 @@ impl LocalEngine {
             return Err("storage_unavailable".into());
         }
         let stats = unsafe { stats.assume_init() };
-        if u64::from(stats.f_bavail).saturating_mul(stats.f_frsize)
-            < MODEL_BYTES + 512 * 1024 * 1024
+        if u64::from(stats.f_bavail).saturating_mul(stats.f_frsize) < spec.bytes + 512 * 1024 * 1024
         {
             return Err("disk_full".into());
         }
         let work = dir.join(format!("download-{}", files::id()));
         files::private_dir(&work).map_err(|_| "storage_unavailable")?;
         let _scratch = Scratch(work.clone());
-        let target = work.join(MODEL_FILE);
+        let target = work.join(spec.file);
         let output = files::create(&target).map_err(|_| "storage_unavailable")?;
         *self
             .download_path
@@ -287,10 +409,10 @@ impl LocalEngine {
             "--speed-time".into(),
             "30".into(),
             "--max-filesize".into(),
-            MODEL_BYTES.to_string(),
+            spec.bytes.to_string(),
             "--output".into(),
             "-".into(),
-            MODEL_URL.into(),
+            spec.url.into(),
         ];
         let response = worker::download(
             Path::new("/usr/bin/curl"),
@@ -299,6 +421,7 @@ impl LocalEngine {
             Duration::from_secs(905),
             &guard.cancel,
             output,
+            spec.bytes,
         )?;
         if let Some(stopped) = response.stopped {
             return Err(stopped.into());
@@ -307,14 +430,13 @@ impl LocalEngine {
             return Err("download_failed".into());
         }
         let mut file = files::open(&target).map_err(|_| "storage_unavailable")?;
-        let (hash, total) =
-            files::digest(&mut file, MODEL_BYTES).map_err(|_| "integrity_failed")?;
-        if total != MODEL_BYTES || hash != MODEL_SHA256 {
+        let (hash, total) = files::digest(&mut file, spec.bytes).map_err(|_| "integrity_failed")?;
+        if total != spec.bytes || hash != spec.sha256 {
             return Err("integrity_failed".into());
         }
         file.sync_all().map_err(|_| "storage_unavailable")?;
         self.downloaded.store(total, Ordering::SeqCst);
-        let destination = dir.join(MODEL_FILE);
+        let destination = dir.join(spec.file);
         if std::fs::symlink_metadata(&destination).is_ok() {
             files::rename_exclusive(&destination, &dir.join(format!("invalid-{}", files::id())))
                 .map_err(|_| "storage_unavailable")?;
@@ -345,7 +467,8 @@ impl LocalEngine {
         super::engine::validate(request)?;
         let guard = self.enter(&request.id)?;
         let dir = model_dir(data)?;
-        if !self.verified_model(&dir) {
+        let model = selected_model(&dir)?;
+        if !self.verified_model(&dir, model) {
             return Err("assets_unavailable".into());
         }
         let runtime = runtime_path().ok_or("internal")?;
@@ -364,7 +487,7 @@ impl LocalEngine {
         }
         let args = vec![
             "--model".into(),
-            dir.join(MODEL_FILE).to_string_lossy().into_owned(),
+            dir.join(model.spec().file).to_string_lossy().into_owned(),
             "--offline".into(),
             "--ctx-size".into(),
             "8192".into(),
@@ -492,5 +615,27 @@ mod tests {
         assert!(MODEL_URL.contains("/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/"));
         assert_eq!(MODEL_SHA256.len(), 64);
         assert_eq!(MODEL_BYTES, 1_280_835_840);
+        let spec = Model::Qwen4b.spec();
+        assert_eq!(spec.bytes, 2_740_937_888);
+        assert_eq!(spec.sha256.len(), 64);
+        assert!(
+            spec.url
+                .contains("/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/")
+        );
+        assert!(serde_json::from_str::<Model>(r#""https://example.com/model.gguf""#).is_err());
+    }
+    #[test]
+    fn missing_or_corrupt_choices_never_select_a_different_model() {
+        let dir = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("talos-model-choice-{}", files::id()));
+        files::private_dir(&dir).unwrap();
+        assert_eq!(selected_model(&dir).unwrap(), Model::Qwen2b);
+        std::fs::write(dir.join("choice.json"), r#""unknown""#).unwrap();
+        assert_eq!(selected_model(&dir).unwrap_err(), "storage_invalid");
+        let e = Arc::new(LocalEngine::default());
+        assert!(e.select(&dir, Model::Qwen4b).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

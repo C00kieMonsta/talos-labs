@@ -1,5 +1,6 @@
 import { NativeLocalModel, type LocalModelPort } from "../local-model/port";
 import { NativeProtection } from "../protection/port";
+import { NativeAdvisories, type AdvisoryPort } from "../advisories/port";
 import type { ProtectionPort } from "../protection/port";
 import type {
   DailyPort,
@@ -69,6 +70,7 @@ export { DemoRemoval, TauriRemoval, REMOVAL_ITEMS, type RemovalItem, type Remova
 export type { ReportSource } from "./explainer-shared";
 
 export interface Adapters {
+  advisories: AdvisoryPort;
   protection: ProtectionPort;
   localModel: LocalModelPort;
   systemState: SystemStatePort;
@@ -140,6 +142,7 @@ export function createAdapters(): Adapters {
   bindJournalPort(journal, () => reports.loadLast());
   const reportSource: ReportSource = () => reports.current();
   return {
+    advisories: new NativeAdvisories(),
     protection: new NativeProtection(),
     localModel: new NativeLocalModel(),
     systemState: new TauriSystemStateAdapter(),

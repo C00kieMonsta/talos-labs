@@ -12,6 +12,24 @@ function mount(port: ProtectionPort, licensed = true) {
   return adapters;
 }
 describe("file protection", () => {
+  it("requires a native program preview and separate stop confirmation", async () => {
+    const port = new DemoProtection("detected");
+    const preview = vi.spyOn(port, "processPreview"); const stop = vi.spyOn(port, "processStop");
+    mount(port);
+    fireEvent.click(await screen.findByRole("button", { name: "Check running programs" }));
+    const review = await screen.findByRole("group", { name: "Review matched programs" });
+    expect(preview).toHaveBeenCalledWith("a".repeat(32)); expect(stop).not.toHaveBeenCalled();
+    fireEvent.click(within(review).getByRole("button", { name: "Confirm stop matched programs" }));
+    await screen.findByText(/1 of 1 matched programs no longer running/);
+    expect(stop).toHaveBeenCalledWith("d".repeat(32));
+  });
+  it("shows an empty or incomplete program preview without a stop action", async () => {
+    const port = new DemoProtection("detected");
+    vi.spyOn(port, "processPreview").mockResolvedValue({ planId: "d".repeat(32), matched: 0, unreadable: 2, limited: false });
+    mount(port); fireEvent.click(await screen.findByRole("button", { name: "Check running programs" }));
+    await screen.findByText(/Some programs could not be checked/);
+    expect(screen.queryByRole("button", { name: "Confirm stop matched programs" })).toBeNull();
+  });
   it("reads status without scanning or calling a model", async () => {
     const port = new DemoProtection(); const scan = vi.spyOn(port, "scan");
     const adapters = mount(port);

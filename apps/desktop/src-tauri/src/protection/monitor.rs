@@ -13,9 +13,11 @@ pub struct MonitorStatus {
     pub running: bool,
     pub coverage_gap: bool,
     pub last_error: Option<String>,
+    pub folder: Option<String>,
 }
 #[derive(Default)]
 struct Inner {
+    configuration: Mutex<()>,
     revision: AtomicU64,
     paths: Mutex<std::collections::VecDeque<std::path::PathBuf>>,
     enabled: AtomicBool,
@@ -24,6 +26,8 @@ struct Inner {
     error: Mutex<Option<String>>,
     active: Mutex<Option<Arc<AtomicBool>>>,
     wake: Mutex<Option<mpsc::SyncSender<()>>>,
+    folder: Mutex<Option<std::path::PathBuf>>,
+    action_until: Mutex<Option<Instant>>,
 }
 #[derive(Default)]
 pub struct MonitorState {
@@ -34,6 +38,8 @@ pub struct MonitorState {
 #[serde(deny_unknown_fields)]
 struct Policy {
     enabled: bool,
+    #[serde(default)]
+    folder: Option<std::path::PathBuf>,
 }
 impl MonitorState {
     pub fn snapshot(&self) -> MonitorStatus {
@@ -47,6 +53,13 @@ impl MonitorState {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone(),
+            folder: self
+                .inner
+                .folder
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned()),
         }
     }
     fn wake(&self) {
@@ -71,9 +84,102 @@ impl MonitorState {
             flag.store(true, Ordering::SeqCst);
         }
     }
+    fn yield_for_action(&self) {
+        *self
+            .inner
+            .action_until
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) =
+            Some(Instant::now() + Duration::from_secs(10));
+        self.cancel_owned();
+        let started = Instant::now();
+        while self
+            .inner
+            .active
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
+            && started.elapsed() < Duration::from_secs(2)
+        {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+pub fn yield_for_action(app: &AppHandle) {
+    app.state::<MonitorState>().yield_for_action();
+}
+fn action_pending(inner: &Inner) -> bool {
+    inner
+        .action_until
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some_and(|until| Instant::now() < until)
+}
+pub(super) fn validate_folder(
+    home: &std::path::Path,
+    folder: &std::path::Path,
+) -> Result<(), String> {
+    if !folder.starts_with(Scope::Downloads.under(home))
+        || folder
+            .components()
+            .any(|part| matches!(part, std::path::Component::ParentDir))
+    {
+        return Err("invalid_monitor_folder".into());
+    }
+    super::files::directory(folder)
+        .map_err(|_| "invalid_monitor_folder".into())
+        .map(|_| ())
+}
+pub fn choose_folder(
+    app: &AppHandle,
+    folder: Option<std::path::PathBuf>,
+) -> Result<MonitorStatus, String> {
+    let state = app.state::<MonitorState>();
+    let _configuration = state
+        .inner
+        .configuration
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if state.inner.enabled.load(Ordering::SeqCst) {
+        return Err("monitor_enabled".into());
+    }
+    let home = dirs::home_dir()
+        .and_then(|p| p.canonicalize().ok())
+        .ok_or("home_unavailable")?;
+    if let Some(folder) = &folder {
+        validate_folder(&home, folder)?;
+    }
+    let dir = super::root(&crate::commands::app_data_dir(app)?)?;
+    crate::report_store::write_private(
+        &dir.join("monitor.json"),
+        &serde_json::to_vec(&Policy {
+            enabled: false,
+            folder: folder.clone(),
+        })
+        .map_err(|_| "storage_invalid")?,
+    )
+    .map_err(|_| "storage_unavailable")?;
+    *state
+        .inner
+        .folder
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = folder;
+    state
+        .inner
+        .paths
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
+    state.wake();
+    Ok(state.snapshot())
 }
 pub fn configure(app: &AppHandle, enabled: bool) -> Result<MonitorStatus, String> {
     let state = app.state::<MonitorState>();
+    let _configuration = state
+        .inner
+        .configuration
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
     if enabled && !crate::watch::is_active(app) {
         return Err("watch_off".into());
     }
@@ -87,7 +193,16 @@ pub fn configure(app: &AppHandle, enabled: bool) -> Result<MonitorStatus, String
     }
     crate::report_store::write_private(
         &dir.join("monitor.json"),
-        &serde_json::to_vec(&Policy { enabled }).map_err(|_| "storage_invalid")?,
+        &serde_json::to_vec(&Policy {
+            enabled,
+            folder: state
+                .inner
+                .folder
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
+        })
+        .map_err(|_| "storage_invalid")?,
     )
     .map_err(|_| "storage_unavailable")?;
     state.inner.enabled.store(enabled, Ordering::SeqCst);
@@ -128,7 +243,14 @@ pub fn initialize(app: &AppHandle) {
             use std::io::Read;
             let parsed = serde_json::from_reader::<_, Policy>(file.take(4096));
             match parsed {
-                Ok(policy) => state.inner.enabled.store(policy.enabled, Ordering::SeqCst),
+                Ok(policy) => {
+                    *state
+                        .inner
+                        .folder
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner) = policy.folder;
+                    state.inner.enabled.store(policy.enabled, Ordering::SeqCst);
+                }
                 Err(_) => {
                     *state
                         .inner
@@ -180,17 +302,45 @@ fn run(
         })
         .unwrap_or_default();
     let mut watcher = None;
+    let mut watched_folder = None;
     let mut pending = true;
     let mut next = Instant::now();
     let mut reconcile = Instant::now();
     loop {
         let received = rx.recv_timeout(Duration::from_secs(1)).is_ok();
+        if received {
+            pending = true;
+        }
+        let folder = inner
+            .folder
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if watched_folder != folder {
+            watcher = None;
+            watched_folder = folder.clone();
+            reconcile = Instant::now();
+        }
         if !inner.enabled.load(Ordering::SeqCst) || !crate::watch::is_active(&app) {
             watcher = None;
             if inner.running.swap(false, Ordering::SeqCst) {
                 let _ = app.emit("protection:changed", ());
             }
             pending = true;
+            continue;
+        }
+        if action_pending(&inner) {
+            continue;
+        }
+        if folder
+            .as_ref()
+            .is_some_and(|folder| validate_folder(&home, folder).is_err())
+        {
+            watcher = None;
+            inner.running.store(false, Ordering::SeqCst);
+            inner.gap.store(true, Ordering::SeqCst);
+            *inner.error.lock().unwrap_or_else(PoisonError::into_inner) =
+                Some("invalid_monitor_folder".into());
             continue;
         }
         if watcher.is_none() {
@@ -228,12 +378,16 @@ fn run(
                     }
                 });
             let result = created.and_then(|mut item| {
-                item.watch(&Scope::Downloads.under(&home), RecursiveMode::Recursive)?;
+                item.watch(
+                    folder.as_deref().unwrap_or(&Scope::Downloads.under(&home)),
+                    RecursiveMode::Recursive,
+                )?;
                 Ok(item)
             });
             match result {
                 Ok(item) => {
                     watcher = Some(item);
+                    reconcile = Instant::now();
                     inner.running.store(true, Ordering::SeqCst);
                     let _ = app.emit("protection:changed", ());
                     pending = true;
@@ -262,7 +416,10 @@ fn run(
             continue;
         };
         *inner.active.lock().unwrap_or_else(PoisonError::into_inner) = Some(cancel.clone());
-        if !inner.enabled.load(Ordering::SeqCst) || !crate::watch::is_active(&app) {
+        if !inner.enabled.load(Ordering::SeqCst)
+            || !crate::watch::is_active(&app)
+            || action_pending(&inner)
+        {
             cancel.store(true, Ordering::SeqCst);
         }
         if cancel.load(Ordering::SeqCst) {
@@ -283,7 +440,15 @@ fn run(
                 .iter()
                 .all(|path| !std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()));
         let report = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            super::scan::run_focused(&data, &home, Scope::Downloads, &cancel, &paths, full)
+            super::scan::run_focused(
+                &data,
+                &home,
+                Scope::Downloads,
+                &cancel,
+                &paths,
+                full,
+                folder.as_deref(),
+            )
         }))
         .unwrap_or_else(|_| Err("worker_failed".into()));
         store.finish(&cancel);
@@ -325,9 +490,10 @@ fn run(
             }
         }
         let _ = app.emit("protection:changed", ());
-        pending = revision != inner.revision.load(Ordering::SeqCst);
+        pending =
+            cancel.load(Ordering::SeqCst) || revision != inner.revision.load(Ordering::SeqCst);
         next = Instant::now() + Duration::from_secs(2);
-        if full {
+        if full && !cancel.load(Ordering::SeqCst) {
             reconcile = Instant::now() + Duration::from_secs(600);
         }
     }
@@ -336,6 +502,43 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn action_priority_cancels_only_the_monitor_and_holds_new_checks() {
+        let state = MonitorState::default();
+        let flag = Arc::new(AtomicBool::new(false));
+        *state.inner.active.lock().unwrap() = Some(flag.clone());
+        let inner = state.inner.clone();
+        let worker = std::thread::spawn(move || {
+            while !flag.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            *inner.active.lock().unwrap() = None;
+        });
+        state.yield_for_action();
+        worker.join().unwrap();
+        assert!(action_pending(&state.inner));
+        assert!(state.inner.active.lock().unwrap().is_none());
+    }
+    #[test]
+    fn chosen_folders_stay_inside_downloads_and_refuse_links() {
+        let home = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("talos-monitor-{}", super::super::files::id()));
+        std::fs::create_dir_all(home.join("Downloads/selected")).unwrap();
+        assert!(validate_folder(&home, &home.join("Downloads/selected")).is_ok());
+        assert!(validate_folder(&home, &home).is_err());
+        assert!(validate_folder(&home, &home.join("Downloads/../Downloads/selected")).is_err());
+        std::os::unix::fs::symlink(
+            home.join("Downloads/selected"),
+            home.join("Downloads/linked"),
+        )
+        .unwrap();
+        assert!(validate_folder(&home, &home.join("Downloads/linked")).is_err());
+        std::fs::remove_dir_all(home).unwrap();
+        let old: Policy = serde_json::from_str(r#"{"enabled":false}"#).unwrap();
+        assert!(old.folder.is_none());
+    }
     #[test]
     fn disabling_the_monitor_cancels_only_its_owned_job() {
         let state = MonitorState::default();

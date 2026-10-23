@@ -237,11 +237,26 @@ pub async fn local_install(
     window: tauri::Window,
     app: AppHandle,
     state: State<'_, local::LocalRuntime>,
+    model: Option<local::Model>,
 ) -> Result<local::LocalStatus, String> {
     crate::commands::guard::check(&window, crate::commands::guard::Callers::MainOnly)?;
     let dir = crate::commands::app_data_dir(&app)?;
     let engine = state.0.clone();
-    tauri::async_runtime::spawn_blocking(move || engine.install(&dir))
+    tauri::async_runtime::spawn_blocking(move || engine.install(&dir, model.unwrap_or_default()))
+        .await
+        .map_err(|_| "internal".to_owned())?
+}
+#[tauri::command]
+pub async fn local_select(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, local::LocalRuntime>,
+    model: local::Model,
+) -> Result<local::LocalStatus, String> {
+    crate::commands::guard::check(&window, crate::commands::guard::Callers::MainOnly)?;
+    let dir = crate::commands::app_data_dir(&app)?;
+    let engine = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || engine.select(&dir, model))
         .await
         .map_err(|_| "internal".to_owned())?
 }

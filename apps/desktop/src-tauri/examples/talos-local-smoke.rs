@@ -4,12 +4,18 @@ use std::sync::Arc;
 use talos_desktop_lib::ai::{GenerateRequest, local};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
-    if args.len() != 3 || args.first().map(String::as_str) != Some("--run") {
+    if !(3..=4).contains(&args.len()) || args.first().map(String::as_str) != Some("--run") {
         return Err(
-            "usage: talos-local-smoke --run /path/to/model.gguf /path/to/requests.json".into(),
+            "usage: talos-local-smoke --run /path/to/model.gguf /path/to/requests.json [qwen_4b]"
+                .into(),
         );
     }
     let weights = std::path::PathBuf::from(args.get(1).ok_or("missing model")?);
+    let model = match args.get(3).map(String::as_str) {
+        None => local::Model::Qwen2b,
+        Some("qwen_4b") => local::Model::Qwen4b,
+        _ => return Err("unknown model".into()),
+    };
     let requests: Vec<GenerateRequest> =
         serde_json::from_slice(&std::fs::read(args.get(2).ok_or("missing requests")?)?)?;
     let scratch = std::env::temp_dir().canonicalize()?.join(format!(
@@ -19,13 +25,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir(&scratch)?;
     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
         let dir = local::model_dir(&scratch)?;
-        std::fs::copy(weights, dir.join(local::MODEL_FILE))?;
+        std::fs::copy(weights, dir.join(model.file()))?;
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(
-            dir.join(local::MODEL_FILE),
+            dir.join(model.file()),
             std::fs::Permissions::from_mode(0o600),
         )?;
         let engine = Arc::new(local::LocalEngine::default());
+        engine.select(&scratch, model)?;
         if engine.availability(&scratch) != "available" {
             return Err("local runtime or model is unavailable".into());
         }

@@ -926,6 +926,7 @@ fn period(app: &AppHandle) -> Duration {
 }
 
 async fn run(app: AppHandle) {
+    crate::advisories::recheck(&app);
     let handle = app.clone();
     let _ =
         tauri::async_runtime::spawn_blocking(move || cycle::run_once(&handle, Utc::now())).await;

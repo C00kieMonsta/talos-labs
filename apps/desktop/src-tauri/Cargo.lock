@@ -3957,6 +3957,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "block2",
+ "cc",
  "chrono",
  "dirs 7.0.0",
  "hmac 0.12.1",
@@ -3971,6 +3972,7 @@ dependencies = [
  "rand",
  "regex",
  "rfd",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",

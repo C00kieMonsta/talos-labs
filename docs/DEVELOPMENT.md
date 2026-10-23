@@ -345,3 +345,11 @@ CARGO_TARGET_DIR=target-check cargo run --example talos-local-smoke -- --run /pa
 The protection example creates and removes a scratch home. It tests FSEvents, official ClamAV EICAR detection, incomplete coverage, persistence and verified move/restore. EICAR tests plumbing and is not a malware efficacy benchmark. The model example also uses scratch app data and fixed synthetic requests. Never substitute real user content for these fixtures.
 
 `qa/local-protection.ts` exercises confirmed file actions, monitoring switches and optional model setup in Chrome or WebKit at 900, 1100 and 1512 px, in both colour schemes. It runs axe and checks browser errors. Browser fixtures do not establish native detection or inference.
+
+## Software advisory checks
+
+Native inventory, matching, upstream parsers and the emergency catalog are in `src-tauri/src/advisories/`. The React port and software review panel are in `src/advisories/`. These findings are separate from `SystemState`, the CIS score and model payloads. Keep new product sources and inventory paths native and fixed. Add new project scope only through the native picker.
+
+Use `cargo test --lib advisories::` for version boundaries, metadata safety and persistence. `cargo run --example talos-advisories -- --update` downloads public upstream data into a private temporary folder, checks local metadata and prints counts and advisory IDs. It removes its temporary records and does not change the app's records. `pnpm exec tsx qa/advisories.ts` from `apps/desktop` checks the review flow, stale refresh, partial evidence, layouts and accessibility in the browser demo. Demo fixtures are `advisories=affected` and `advisories=partial`.
+
+The initial inventory supports Homebrew and standard Node/PHP headers, nvm, Volta, fnm, user Python packages and selected project environments. It does not read lockfiles, run package managers, inspect containers, test certificate stores or connect to remote hosts. Current-version and backport applicability require vendor review. A new malicious-release indicator requires a reviewed catalog change. Every added indicator needs its primary source, version/hash evidence and a review date.

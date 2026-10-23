@@ -30,8 +30,20 @@ pub fn download(
     timeout: Duration,
     cancel: &AtomicBool,
     output: std::fs::File,
+    max_bytes: u64,
 ) -> Result<Reply, String> {
-    run_output(binary, args, cwd, timeout, cancel, Some(output), false)
+    if max_bytes == 0 || max_bytes > 3_000_000_000 {
+        return Err("invalid_input".into());
+    }
+    run_output(
+        binary,
+        args,
+        cwd,
+        timeout,
+        cancel,
+        Some((output, max_bytes)),
+        false,
+    )
 }
 
 pub fn scan(
@@ -83,7 +95,7 @@ fn run_output(
     cwd: &Path,
     timeout: Duration,
     cancel: &AtomicBool,
-    output: Option<std::fs::File>,
+    output: Option<(std::fs::File, u64)>,
     stop_on_match: bool,
 ) -> Result<Reply, String> {
     if cancel.load(Ordering::SeqCst) {
@@ -99,8 +111,8 @@ fn run_output(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let downloading = output.is_some();
-    if let Some(file) = output {
+    let max_bytes = output.as_ref().map(|(_, max)| *max);
+    if let Some((file, _)) = output {
         command.stdout(Stdio::from(file));
     }
     #[cfg(unix)]
@@ -109,10 +121,10 @@ fn run_output(
         // SAFETY: only async-signal-safe libc calls run between fork and exec.
         unsafe {
             command.pre_exec(move || {
-                if downloading {
+                if let Some(max_bytes) = max_bytes {
                     let limit = libc::rlimit {
-                        rlim_cur: 1_500_000_000,
-                        rlim_max: 1_500_000_000,
+                        rlim_cur: max_bytes,
+                        rlim_max: max_bytes,
                     };
                     if libc::setrlimit(libc::RLIMIT_FSIZE, &limit) != 0 {
                         return Err(std::io::Error::last_os_error());

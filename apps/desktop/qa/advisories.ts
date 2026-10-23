@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { ensureServer, launchChrome, parseArgs } from "./harness";
+
+const require = createRequire(import.meta.url);
+async function main() {
+  const args = parseArgs(process.argv.slice(2), { port: 1522, out: "/tmp/talos-advisory-browser" });
+  await mkdir(args.out, { recursive: true });
+  const server = await ensureServer(args.port);
+  const browser = await launchChrome();
+  const results: object[] = [];
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    for (const scheme of ["light", "dark"] as const) for (const width of [900, 1512]) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width, height: 850 });
+      await page.goto(`${server.baseUrl}/?reset=1&onboarded=1&fixture=hardened&delay=0&pace=0&advisories=affected`);
+      await page.getByRole("button", { name: "Review software security", exact: true }).click();
+      const section = page.locator("#software-security");
+      await section.getByRole("heading", { name: "Software security" }).waitFor();
+      await section.getByText("LiteLLM release associated with malicious wheels", { exact: true }).waitFor();
+      assert.equal(await page.getByRole("button", { name: "Move file aside", exact: true }).count(), 0);
+      await section.getByRole("button", { name: "Update advisories", exact: true }).click();
+      await section.getByText(/Upstream data downloaded/).waitFor();
+      assert.equal(await section.getByText(/Upstream advisories have not been downloaded/).count(), 0);
+      await section.getByText("Evidence", { exact: true }).click();
+      await section.scrollIntoViewIfNeeded();
+      await page.addScriptTag({ path: require.resolve("axe-core/axe.min.js") });
+      const violations = await page.evaluate(async () => {
+        const result = await (window as unknown as { axe: { run(): Promise<{ violations: { id: string; impact: string | null }[] }> } }).axe.run();
+        return result.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+      });
+      assert.deepEqual(violations, []);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.screenshot({ path: join(args.out, `software-${scheme}-${width}.png`), fullPage: true });
+      results.push({ scheme, width, staleRefresh: true, evidence: true, seriousAxe: violations.length });
+    }
+    await page.goto(`${server.baseUrl}/?reset=1&onboarded=1&fixture=hardened&delay=0&pace=0&advisories=partial`);
+    await page.getByRole("button", { name: "Review software security", exact: true }).click();
+    await page.getByText("The software check is incomplete.", { exact: true }).waitFor();
+    await page.getByText(/incomplete recheck could not resolve this record/).waitFor();
+    assert.deepEqual(errors, []);
+    await writeFile(join(args.out, "results.json"), JSON.stringify(results, null, 2) + "\n");
+    console.log(`${results.length} software advisory flows pass. Partial recheck stays visible. No browser runtime errors.`);
+  } finally { await browser.close(); await server.stop(); }
+}
+void main().catch((error: unknown) => { console.error(error); process.exitCode = 1; });

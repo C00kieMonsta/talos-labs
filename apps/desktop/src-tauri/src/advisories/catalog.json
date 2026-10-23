@@ -1,0 +1,79 @@
+[
+  {
+    "id": "CVE-2026-109618",
+    "product": "php",
+    "title": "PHP remote code execution through memory corruption",
+    "severity": "critical",
+    "affected": ">=8.2.0 <8.2.35 || >=8.3.0 <8.3.36 || >=8.4.0 <8.4.27 || >=8.5.0 <8.5.12",
+    "patched": "",
+    "source": "https://www.php.net/archive/2026.php#2026-10-21-5",
+    "kind": "vulnerable_version",
+    "fixed": "8.2.35, 8.3.36, 8.4.27, 8.5.12"
+  },
+  {
+    "id": "CVE-2026-109619",
+    "product": "php",
+    "title": "PHP remote code execution through stale request state",
+    "severity": "critical",
+    "affected": ">=8.2.0 <8.2.35 || >=8.3.0 <8.3.36 || >=8.4.0 <8.4.27 || >=8.5.0 <8.5.12",
+    "patched": "",
+    "source": "https://www.php.net/archive/2026.php#2026-10-21-5",
+    "kind": "vulnerable_version",
+    "fixed": "8.2.35, 8.3.36, 8.4.27, 8.5.12"
+  },
+  {
+    "id": "CVE-2026-111497",
+    "product": "node",
+    "title": "Node.js Brotli decoder remote code execution",
+    "severity": "high",
+    "affected": ">=22.0.0 <22.23.4 || >=24.0.0 <24.22.1 || >=26.0.0 <26.12.1",
+    "patched": "",
+    "source": "https://nodejs.org/en/blog/vulnerability/october-2026-security-releases",
+    "kind": "vulnerable_version",
+    "fixed": "22.23.4, 24.22.1, 26.12.1"
+  },
+  {
+    "id": "CVE-2026-105482",
+    "product": "node",
+    "title": "Node.js DNS hostname validation bypass",
+    "severity": "high",
+    "affected": ">=22.0.0 <22.23.4 || >=24.0.0 <24.22.1 || >=26.0.0 <26.12.1",
+    "patched": "",
+    "source": "https://nodejs.org/en/blog/vulnerability/october-2026-security-releases",
+    "kind": "vulnerable_version",
+    "fixed": "22.23.4, 24.22.1, 26.12.1"
+  },
+  {
+    "id": "CVE-2026-105483",
+    "product": "node",
+    "title": "Node.js TLS hostname verification bypass",
+    "severity": "high",
+    "affected": ">=24.0.0 <24.22.1 || >=26.0.0 <26.12.1",
+    "patched": "",
+    "source": "https://nodejs.org/en/blog/vulnerability/october-2026-security-releases",
+    "kind": "vulnerable_version",
+    "fixed": "22.23.4, 24.22.1, 26.12.1"
+  },
+  {
+    "id": "CVE-2026-106069",
+    "product": "node",
+    "title": "Node.js TLS address verification bypass",
+    "severity": "high",
+    "affected": ">=22.0.0 <22.23.4 || >=24.0.0 <24.22.1 || >=26.0.0 <26.12.1",
+    "patched": "",
+    "source": "https://nodejs.org/en/blog/vulnerability/october-2026-security-releases",
+    "kind": "vulnerable_version",
+    "fixed": "22.23.4, 24.22.1, 26.12.1"
+  },
+  {
+    "id": "TALOS-LITELLM-2026-10-21",
+    "product": "litellm",
+    "title": "LiteLLM release associated with malicious wheels",
+    "severity": "critical",
+    "affected": "=1.107.0",
+    "patched": "",
+    "source": "https://github.com/BerriAI/litellm/issues/47826",
+    "kind": "malicious_release",
+    "fixed": ""
+  }
+]

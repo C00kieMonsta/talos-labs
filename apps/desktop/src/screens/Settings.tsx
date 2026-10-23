@@ -1,5 +1,6 @@
 import { LocalModelSection } from "../local-model/LocalModelSection";
 import { FileProtectionSection } from "../protection/FileProtectionSection";
+import { SoftwareSecurity } from "../advisories/SoftwareSecurity";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { CHATGPT_MODEL_PATTERN, CORE_VERSION, acceptedFailing } from "@talos/core";
@@ -715,6 +716,7 @@ export function Settings({ aiAvailability, onAiAction, capabilities, onPermissio
       </YourAiSection>
       {!gate.watchLocked && <WatchSection />}
       {gate.watchLocked && <FileProtectionSection />}
+      <SoftwareSecurity />
       <MovedAsideSection />
       <LicenceSection onBuy={onBuy} />
       <PrivacySection capabilities={capabilities} onPermission={onPermission} fullDiskAccessFlow={fullDiskAccessFlow} />

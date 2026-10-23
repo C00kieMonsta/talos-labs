@@ -3,6 +3,7 @@ mod actions;
 pub mod engine;
 pub mod files;
 pub mod monitor;
+pub mod process;
 mod scan;
 #[cfg(test)]
 mod tests;
@@ -50,6 +51,8 @@ pub struct Incident {
     pub state: IncidentState,
     pub action_error: Option<String>,
     pub test_file: bool,
+    #[serde(default)]
+    pub process_check: Option<process::ProcessReport>,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]

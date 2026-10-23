@@ -181,7 +181,7 @@ pub fn run(
     scope: Scope,
     cancel: &AtomicBool,
 ) -> Result<ScanReport, String> {
-    run_focused(data, home, scope, cancel, &[], true)
+    run_focused(data, home, scope, cancel, &[], true, None)
 }
 pub(super) fn run_focused(
     data: &Path,
@@ -190,6 +190,7 @@ pub(super) fn run_focused(
     cancel: &AtomicBool,
     focus: &[PathBuf],
     full: bool,
+    folder: Option<&Path>,
 ) -> Result<ScanReport, String> {
     let dir = root(data)?;
     let engine = engine::status(&dir);
@@ -209,7 +210,15 @@ pub(super) fn run_focused(
     let snapshot_dir = work.join("files");
     files::private_dir(&snapshot_dir).map_err(|_| "storage_unavailable")?;
     let mut stored = load(&dir)?;
-    let scope_root = scope.under(home);
+    let scope_root = if let Some(folder) = folder {
+        if scope != Scope::Downloads {
+            return Err("invalid_monitor_folder".into());
+        }
+        monitor::validate_folder(home, folder)?;
+        folder.to_path_buf()
+    } else {
+        scope.under(home)
+    };
     if stored.incidents.len() >= MAX_INCIDENTS {
         return Err("incident_limit".into());
     }
@@ -291,6 +300,7 @@ pub(super) fn run_focused(
                 sha256: snapshot.sha256.clone(),
                 identity: snapshot.identity.clone(),
                 test_file: signature.to_ascii_lowercase().contains("eicar"),
+                process_check: None,
                 signature: signature.clone(),
                 detected_at: chrono::Utc::now().to_rfc3339(),
                 engine_version: engine.version.clone().unwrap_or_default(),

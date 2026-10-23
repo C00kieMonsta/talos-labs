@@ -38,6 +38,7 @@ impl Fixture {
             state: IncidentState::Detected,
             action_error: None,
             test_file: true,
+            process_check: None,
         }
     }
     fn store(&self, incident: Incident) {

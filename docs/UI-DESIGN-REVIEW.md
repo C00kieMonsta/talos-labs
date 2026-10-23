@@ -130,3 +130,6 @@ The first native capture was blank while the app was in the background. Foregrou
 The six licensed Settings sections remain. Downloaded local AI is a disclosure inside Your AI. File checks and Downloads monitoring are inside Watch. Restore remains reachable without a licence. Home shows a separate persistent file-detection notice with a Review action. It does not alter the posture grade.
 
 `qa/local-protection.ts` passes in Chrome and WebKit at 900, 1100 and 1512 px, in light and dark. It exercises both file confirmations, monitoring opt-in/out and the separate model download/selection actions. It checks six sections, horizontal overflow, browser errors and serious/critical axe violations. The existing Home V2 sizing and alert checks pass in both engines. Browser fixtures do not establish native detection or inference. See the local protection entry in QA-REPORT for native evidence and remaining limits.
+
+
+The universal native bundle is installed and passes strict signature checks for the app and both helpers. At 900 x 600, native Settings exposes an enabled Check files control with ClamAV/current rules and an enabled Use local model control with verified weights. The model stays optional. The window is closed after the check. This does not close the remaining live-provider or closed-window detection acceptance cases.

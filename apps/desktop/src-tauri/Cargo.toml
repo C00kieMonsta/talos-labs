@@ -22,6 +22,7 @@ debug-raw = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+cc = "1"
 
 [dependencies]
 notify = "8.2"
@@ -42,6 +43,7 @@ zeroize = "1"
 rand = "0.9"
 ureq = "3"
 sha2 = "0.10"
+semver = "1"
 # The watch (docs/DESIGN-WATCH.md section 8): the timer, the wake observer, the three plugins and the keyed digests.
 tokio = { version = "1", features = ["time", "sync", "rt"] }
 objc2 = "0.6"

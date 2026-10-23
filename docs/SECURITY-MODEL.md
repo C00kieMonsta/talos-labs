@@ -2,6 +2,16 @@
 
 Talos Labs reads security settings and shows them with a fix. From v0.2 it can also apply a fix, but only a command line from its own catalog, only after the user confirms it in the app, and never one a model wrote. From v0.3 the guided check-up can apply several of those catalog fixes behind one tap; the batch adds no command, no input and no privilege to the single-fix path. Since 2026-10-21 V1 runs no administrator command (`docs/DESIGN-V1-NO-ADMIN.md`): every catalog line runs as the person, and a fix that needs the administrator password is a System Settings pane or steps the person follows. The menu bar watch (`docs/DESIGN-WATCH.md`) runs the same kind of read-only probes on a timer from Rust, compares them with its own baseline, and may suggest one of the catalog's fixed lines; it changes nothing without the same confirmation. This document lists the boundaries, what crosses each one, and what the app never does. The v0.2 design is in `docs/DESIGN-V02.md`, the v0.3 design in `docs/DESIGN-V03.md`.
 
+## Software advisory boundary
+
+The advisory subsystem in `src-tauri/src/advisories/` is separate from the posture engine, ClamAV and the explainer. It reads bounded installation headers and Python distribution metadata through no-follow file opens. Known LiteLLM startup files are read only to hash them. Node.js, PHP, Python, package managers and project scripts are never executed by this subsystem. Paths and versions remain in private local storage. The native folder picker is the only way to add project scopes. The webview cannot supply a path or a download URL.
+
+The check-up and menu bar watch recheck supported installations offline. Only Update advisories fetches the three compiled GitHub source endpoints. It sends no inventory, versions or paths. HTTPS authenticates the upstream service. Redirects are refused. JSON, sizes, pagination, source links and version ranges are bounded or validated. These downloads are not independently signed Talos bundles. A successful fetch dates the upstream download, not the discovery of every incident. The reviewed bundled incident catalog has a separate date.
+
+Updates replace the cache and recomputed report atomically after all sources succeed. Unknown version syntax, unreadable files, limits and stale data remain visible. An incomplete inventory retains missing previous findings as last observed. A metadata version match is not proof of a malicious artifact or exploitation. Exact artifact verdicts require the published hash. Code supplies authored remediation and ID-bound source links. AI receives none of this evidence and cannot close the finding. There is no automatic software update, process termination or isolation.
+
+Cancellation and removal use a separate native job gate. Removal refuses until those jobs settle. Notifications use the existing watch notification switch and include no paths, versions or program names.
+
 ## Four boundaries
 
 1. Collectors (Rust, `apps/desktop/src-tauri/src/collect/`). Run allow-listed binaries with no shell, read-only, without root. Output: a `SystemState` of booleans, enums, counts, versions, ports, process names and config paths. A collector failure becomes `{ status: "unavailable", reason, detail }` with one of nine fixed reasons; `detail` is a label written by our code ("parser: netstat"), never command output.
