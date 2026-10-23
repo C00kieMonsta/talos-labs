@@ -12,7 +12,8 @@ export type ExplainerId = "apple" | "chatgpt" | "claude_plan" | "claude" | "olla
 /**
  * What the provider reports before a request. The four Apple states come from the
  * on-device helper; the seven provider states from ChatGPT and Claude; off means the
- * user switched AI off; a Developer-mode provider that is configured reports available.
+ * user switched AI off. Ollama checks that the server lists the selected model;
+ * the Developer-mode Claude API adapter checks availability when a request runs.
  */
 export type AiAvailability =
   | "available"

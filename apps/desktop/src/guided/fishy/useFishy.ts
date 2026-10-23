@@ -27,11 +27,11 @@ export function isGatedKind(kind: FishyKind): kind is GatedKind {
   return GATED_KINDS.includes(kind);
 }
 
-/** The playbook row a screen's "Not now" snoozes; the disconnect and stop rows depend on what Details binds later. */
-function stageActions(stage: FishyStage, item: WatchItem | null, wired: boolean): readonly ActionId[] {
+/** The playbook row a screen's "Not now" snoozes. Network isolation has its own action on every Mac. */
+function stageActions(stage: FishyStage, item: WatchItem | null): readonly ActionId[] {
   switch (stage) {
     case "disconnect":
-      return wired ? ["act.block_incoming"] : ["act.disconnect_network"];
+      return ["act.disconnect_network"];
     case "stop":
       return item?.hasStartupEntry === true ? ["act.stop_background_program"] : ["act.block_incoming"];
     case "eradicate":
@@ -46,9 +46,9 @@ function stageActions(stage: FishyStage, item: WatchItem | null, wired: boolean)
 /**
  * The screens the flow visits for an item, in order (DESIGN-WATCH.md section 6). A screen whose
  * own row was declined with "Not now" in the last 14 days is left out (section 7): the disconnect
- * screen's row is Wi-Fi off, or block incoming on a wired Mac, which Details decides later.
+ * screen's row always disconnects the network, whatever connection type Details reports.
  */
-export function stagesFor(item: WatchItem | null, memory: Pick<WatchMemory, "actionNotNow"> = EMPTY_WATCH_MEMORY, now: string = new Date().toISOString(), wired = false): readonly FishyStage[] {
+export function stagesFor(item: WatchItem | null, memory: Pick<WatchMemory, "actionNotNow"> = EMPTY_WATCH_MEMORY, now: string = new Date().toISOString()): readonly FishyStage[] {
   const stages: FishyStage[] = [];
   if (item !== null && item.gated && isGatedKind(item.kind)) stages.push("gate");
   stages.push("noticed");
@@ -56,7 +56,7 @@ export function stagesFor(item: WatchItem | null, memory: Pick<WatchMemory, "act
   if (item !== null && (item.hasStartupEntry || item.isListener)) stages.push("stop");
   if (item !== null && item.kind === "persistence") stages.push("eradicate");
   stages.push("experts", "recover");
-  return stages.filter((stage) => !stageActions(stage, item, wired).some((actionId) => actionNotNowRecently(memory, actionId, now)));
+  return stages.filter((stage) => !stageActions(stage, item).some((actionId) => actionNotNowRecently(memory, actionId, now)));
 }
 
 /** The screens of one opening: start disconnect leaves out noticed, every other start keeps them all. */
@@ -107,7 +107,6 @@ export function useFishy(deps: FishyDeps): FishyController {
   const [busy, setBusy] = useState<FishyBusy>("idle");
   const [error, setError] = useState<FixError | null>(null);
   const [resolved, setResolved] = useState<ReadonlySet<SignalId>>(() => new Set());
-  const startRef = useRef<FishyStart | undefined>(undefined);
   const itemRef = useRef(item);
   itemRef.current = item;
   const stagesRef = useRef(stages);
@@ -134,7 +133,6 @@ export function useFishy(deps: FishyDeps): FishyController {
     const top = state !== null && state !== undefined && state.licensed ? (state.items[0] ?? null) : null;
     generation.current += 1;
     detailsAsked.current = false;
-    startRef.current = start;
     setItem(top);
     setStages(stagesFrom(stagesFor(top, depsRef.current.watch.memory, depsRef.current.now?.() ?? new Date().toISOString()), start));
     setIndex(0);
@@ -148,8 +146,7 @@ export function useFishy(deps: FishyDeps): FishyController {
   }, []);
 
   // The details document is read once per opening, after the gate, and never leaves the webview.
-  // A wired Mac changes which row the disconnect screen carries, so the stages are recomputed
-  // once it arrives; the screen on show keeps its place.
+  // Connection type changes the instructions, never the isolation action or the stage order.
   useEffect(() => {
     if (!onFishy || stage === "gate" || detailsAsked.current) return;
     detailsAsked.current = true;
@@ -158,12 +155,6 @@ export function useFishy(deps: FishyDeps): FishyController {
       (fetched) => {
         if (generation.current !== mine) return;
         setDetails(fetched);
-        const { watch, now } = depsRef.current;
-        const next = stagesFrom(stagesFor(itemRef.current, watch.memory, now?.() ?? new Date().toISOString(), !fetched.wifiAvailable), startRef.current);
-        const current = stagesRef.current[indexRef.current];
-        const at = current === undefined ? -1 : next.indexOf(current);
-        setStages(next);
-        setIndex(at >= 0 ? at : Math.min(indexRef.current, Math.max(next.length - 1, 0)));
       },
       () => undefined,
     );

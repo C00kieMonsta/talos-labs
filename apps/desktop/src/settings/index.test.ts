@@ -213,9 +213,11 @@ describe("aiUsable", () => {
     expect(aiUsable(DEFAULT_SETTINGS, null)).toBe(false);
   });
 
-  it("is true for a Developer-mode provider without a probe", () => {
+  it("requires the local model to be available even in Developer mode", () => {
     const dev = parseSettings({ explainer: { provider: "ollama" }, developer: { enabled: true } });
-    expect(aiUsable(dev, null)).toBe(true);
+    expect(aiUsable(dev, null)).toBe(false);
+    expect(aiUsable(dev, "provider_unavailable")).toBe(false);
+    expect(aiUsable(dev, "available")).toBe(true);
   });
 
   it("needs an available probe for chatgpt and claude_plan, even in Developer mode", () => {

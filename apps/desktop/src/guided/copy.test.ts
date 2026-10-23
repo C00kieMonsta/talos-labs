@@ -173,6 +173,7 @@ describe("watch copy", () => {
       FISHY.noticed.appNote,
       FISHY.disconnect.effect,
       FISHY.recover.body,
+      FISHY.recover.condition,
       FISHY.evidence,
       FISHY.lessons,
       CONNECT.disclaimer,

@@ -1,17 +1,21 @@
 # Mineral design
 
-The Mineral design kit is the visual source of truth for the app. This file records where the kit lives, which of its assets the app carries, how its names map onto the app's tokens, how the severity and grade scales were derived from its three status colours, the icon policy and the rules the kit sets. docs/DESIGN-V02.md section 2 ("Visual system") is superseded by this file; the rest of DESIGN-V02.md (screens, states, scanning pacing, on-device AI) and all of DESIGN-V03.md still apply.
+The Mineral design kit is the visual source of truth for the app. This file records the retained assets, tokens, status colours and icon policy. It replaces DESIGN-V02's visual system. Later owner decisions replace the original V02 and V03 flows as described below.
+
+## Current scope
+
+Home V2 owns the panel and chat layout. DESIGN-SIMPLE removes the sidebar. DESIGN-WARMTH owns the canvas grain and decorative gradients. DESIGN-PLAYFUL owns motion. DESIGN-TIERS and DESIGN-V1-NO-ADMIN override the original pricing, AI and administrator flows. The owner's later decision removes the visible AI verification badge. The rules below reflect those decisions.
 
 ## 1. The kit
 
-The kit was supplied by the owner on 2026-10-16 and sits at the repo root: `Talos-Labs-Mineral-Design-Kit-v1/`. Read in this order:
+The kit was supplied by the owner on 2026-10-16. Its original `Talos-Labs-Mineral-Design-Kit-v1/` folder has since left the repo. The retained assets are in `apps/desktop/brand/mineral/`. Home V2's preserved visual references are in `docs/mocks/home-v2/`. The original kit's reference order was:
 
 - `docs/README.md` and `docs/component-inventory.md`: the rules and the component set.
 - `tokens/talos-tokens.css`, `tokens/type-scale.json`, `tokens/palette.json`: the values.
 - `app/app.css` and `app/app.js`: the prototype's measurements for the guided and expert screens.
 - `preview/*.png` and `Talos Labs Brand System Showcase.png`: rendered references.
 
-The prototype opens in a browser at `file:///<repo>/Talos-Labs-Mineral-Design-Kit-v1/app/index.html?screen=plan`. Screens: `welcome`, `plan`, `single`, `batch`, `show`, `permission`, `paywall`, `end`, `overview`, `findings`, `finding`, `settings`, `ask`; add `&theme=dark` or `&width=900`. It is a design study and does nothing to the Mac.
+The original prototype used `app/index.html?screen=plan`, with `theme=dark` and `width=900` variants. Its walkthrough screens are historical. The current home prototype is `apps/desktop/qa/mock/home-v2/index.html`.
 
 Nothing in the app imports from the kit folder. The assets the app needs were copied into `apps/desktop/brand/mineral/` (see its `README.md`):
 
@@ -25,7 +29,7 @@ Nothing in the app imports from the kit folder. The assets the app needs were co
 | `brand/mineral/hero/horizon.svg`, `rings.svg` | `website/index.html` (the hero's dunes and rings) | `src/components/Hero.tsx`, `kind="horizon"` and `kind="rings"`; the SVGs are the editable sources |
 | `brand/mineral/installer/dmg-background.svg`, `app-icon/background.svg`, `foreground.svg`, `app-icon*.svg` | `installer/`, `brand/app-icon/` | nothing at build time; editable sources for the DMG and for an Icon Composer `.icon` |
 
-Paths in the table are relative to `apps/desktop/`. The kit's `website/`, `preview/`, `tokens/` and `app/` prototype stay in the kit as references; the prototype's screens were ported class for class into `src/styles/`. Grain and the hero bands came in with docs/DESIGN-WARMTH.md, which overrides the "no grain" rule in section 5.
+Paths in the table are relative to `apps/desktop/`. The original prototype's styles were ported into `src/styles/`. Grain and the hero bands came in with DESIGN-WARMTH. No runtime file depends on the removed kit folder.
 
 ## 2. Tokens
 
@@ -56,7 +60,7 @@ Tokens live in `apps/desktop/src/styles/tokens.css`. Names did not change from v
 | `--motion-fast` / `-base` / `-slow` | same names | 150 / 200 / 250 ms | same; 0 ms under reduced motion |
 | `--grain-opacity` | not carried | | |
 
-Spacing keeps the app's own `--space-0` to `--space-8` (4, 8, 16, 24, 32, 40, 48, 64 px); the kit's 12 px step is not used. Type comes from `type-scale.json`: guided `title`, `body`, `list`, `meta`, `button` are `--text-guided-title` (600 26px/1.2), `--text-guided-body` (400 17px/1.5), `--text-guided-list` (400 16px/1.45), `--text-guided-meta` (500 14px/1.3) and `--text-guided-button` (600 17px/1.25); expert `body`, `caption`, `meta`, `cardHeading`, `headline` are `--text-body` (13), `--text-caption` (11), `--text-meta` (12), `--text-title3` (17) and `--text-title2` (20). `--text-reading` (14), `--text-title1` (28) and `--text-hero` (48) are not in the kit and keep their v0.2 use. Monospace: `--mono` is the system stack (`ui-monospace`, SF Mono, Menlo); `--text-code` (400 13px/1.6) sets the code blocks a person copies from and `--text-mono` (400 12px/1.5) the evidence cells. Layout: `--toolbar-height` 52 px, `--sidebar-width` 220 px, `--guided-width` 560 px with 72 px top padding, `--control` 32 px, `--control-guided` 44 px. Elevation: hairline borders; the only shadow is `--shadow-sheet`; `--card-highlight` is `none`.
+Spacing keeps the app's own `--space-0` to `--space-8` (4, 8, 16, 24, 32, 40, 48, 64 px); the kit's 12 px step is not used. Type comes from `type-scale.json`: guided `title`, `body`, `list`, `meta`, `button` are `--text-guided-title` (600 26px/1.2), `--text-guided-body` (400 17px/1.5), `--text-guided-list` (400 16px/1.45), `--text-guided-meta` (500 14px/1.3) and `--text-guided-button` (600 17px/1.25); expert `body`, `caption`, `meta`, `cardHeading`, `headline` are `--text-body` (13), `--text-caption` (11), `--text-meta` (12), `--text-title3` (17) and `--text-title2` (20). `--text-reading` (14), `--text-title1` (28) and `--text-hero` (48) are not in the kit and keep their v0.2 use. Monospace: `--mono` is the system stack (`ui-monospace`, SF Mono, Menlo); `--text-code` (400 13px/1.6) sets the code blocks a person copies from and `--text-mono` (400 12px/1.5) the evidence cells. Layout: `--toolbar-height` 52 px, `--sidebar-width` 220 px, `--guided-width` 560 px with 72 px top padding, `--control` 32 px, `--control-guided` 44 px. Elevation uses hairline borders and `--shadow-sheet`. Home V2 adds the new-message pill shadow. `--card-highlight` is `none`.
 
 Four kit colours were adjusted so every pair clears WCAG AA. The reasons are also in comments in `tokens.css`:
 
@@ -103,17 +107,17 @@ Kit icons first, lucide only where the kit has no glyph. All icons go through `a
 
 ## 5. Rules the kit sets
 
-- Warm mineral surfaces (sand, paper, clay). Hairline 1 px borders in `--border`, never shadows, except the sheet.
+- Warm mineral surfaces (sand, paper, clay). Hairline 1 px borders in `--border`. Shadows are limited to the sheet and Home V2's new-message pill. Focus halos remain focus indicators.
 - The rust accent is an action colour: primary button, links, focus. It is never a severity or status colour.
 - Status always has a word and an icon. Unknown readings say "Couldn't check". An incomplete score is labelled.
-- No grain inside the app (the kit's grain is for marketing only), no glow, no neon, no 3D, no metallic gradients, no ambient looping motion.
+- Grain stays on the canvas and hero bands, never inside cards. No neon, 3D or metallic gradients. Motion marks a running task or an event and stops when it ends.
 - System font only; no font binaries shipped.
-- Guided: one 560 px column centred right of the 220 px sidebar in both shells, 72 px top padding, type 26/17/16/14, one 44 px primary button per step; the way out is the sidebar and the strip's Back.
-- Expert: 13 pt body, 52 px title strip, 220 px sidebar, content scrolls alone.
+- Guided steps use one centred 560 px column, type 26/17/16/14 and one 44 px primary. Home V2 uses the 55/45 panel and chat split from 1100 px and stacks below it. Back in the title strip names its target.
+- Expert screens use a 13 px body, a 52 px title strip and a centred scrolling content column. There is no sidebar.
 - Radii 7 (controls), 12 (cards), 16 (sheets).
 - Native shell 1100 x 760 by default, 900 x 600 minimum; the guided buttons must fit at 900 x 600.
-- Privilege dialogs are native macOS; the app never draws a password field.
-- AI text is on-device, optional and labelled "Not verified".
+- V1 raises no administrator dialog. Changes that need it use System Settings or by-hand guidance. Talos never stores the administrator password.
+- AI is optional and follows the current provider and licence rules. The provider name remains available to assistive technology. No visible "Not verified" badge is drawn.
 - British English in every string.
 
 Motion (tokens 150 / 200 / 250 ms; `prefers-reduced-motion: reduce` sets them to 0 ms):

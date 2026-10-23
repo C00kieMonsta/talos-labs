@@ -23,6 +23,7 @@ export type PlaybookSource =
   | "A-PS-LDM"
   | "A-LDM"
   | "A-LOGIN"
+  | "A-FW"
   | "CIS";
 
 export type PlaybookKind =
@@ -70,6 +71,7 @@ export const PLAYBOOK_URLS: Readonly<Record<PlaybookSource, string>> = {
   "A-PS-LDM": "https://support.apple.com/guide/personal-safety/harden-your-devices-with-lockdown-mode-ipsd5baf79d0/web",
   "A-LDM": "https://support.apple.com/en-us/105120",
   "A-LOGIN": "https://support.apple.com/guide/mac-help/change-login-items-extensions-settings-mtusr003/mac",
+  "A-FW": "https://support.apple.com/guide/mac-help/block-connections-to-your-mac-with-a-firewall-mh34041/mac",
   CIS: "https://www.cisecurity.org/benchmark/apple_os",
 };
 
@@ -114,8 +116,8 @@ function row(
 /** The 26 rows in section 4 order, then the two CIS rows of DESIGN-THREATS-V2 section 6. */
 export const PLAYBOOK: readonly PlaybookAction[] = [
   row("act.disconnect_network", "C-SR", "CISA #StopRansomware v3.0, Part 2, step 1", { kind: "pane", pane: "network" }, "act_now", ALARM, "Cut it off from the internet", "Experts cut the machine off from the network first, before anything else.", "containment", "RS.MI-01"),
-  row("act.block_incoming", "C-SR", "CISA #StopRansomware v3.0, Part 2, step 1", { kind: "pane", pane: "firewall" }, "act_now", ALARM, "Block incoming connections", "When the cable cannot be pulled, experts stop what the machine accepts from the network.", "containment", "RS.MI-01"),
-  row("act.do_not_power_off", "C-SR", "CISA #StopRansomware v3.0, Part 2, step 2", { kind: "advise" }, "act_now", ALARM, "Keep the Mac running", "Experts keep the machine on so the trace of what happened is not lost.", "containment", "RS.AN-07"),
+  row("act.block_incoming", "A-FW", "Apple, Block connections to your Mac with a firewall", { kind: "pane", pane: "firewall" }, "act_now", ALARM, "Block incoming connections", "This only blocks incoming traffic and does not stop the Mac from sending data.", "containment", "RS.MI-01"),
+  row("act.do_not_power_off", "C-SR", "CISA #StopRansomware v3.0, Part 2, step 2", { kind: "advise" }, "act_now", ALARM, "Keep the Mac running", "Keep the Mac on for evidence, unless an active attack cannot be cut off from the network.", "containment", "RS.AN-07"),
   row("act.note_what_you_saw", "N2", "NIST SP 800-61 (2012 edition), section 3.3.2", { kind: "advise" }, "keep_an_eye", ALARM, "Write down what you saw", "Experts note what they saw and when, and delete nothing.", "containment", "RS.AN-07"),
   row("act.do_not_wait", "N2", "NIST SP 800-61 (2012 edition), section 3.3.1", { kind: "advise" }, "act_now", ALARM, "Do not wait", "Experts say a delay lets an attacker go further.", "containment", "RS.MI-01"),
   row("act.stop_background_program", "C-SR", "CISA #StopRansomware v3.0, Part 2, step 11", { kind: "fix", spec: "watch.stop_user_agent" }, "act_now", ["sig.persistence_set", "sig.persistence_new", "sig.persistence_unsigned", "sig.persistence_in_temp_or_hidden", "sig.listener_new_ports"], "Stop the program", "Experts stop the program from running and keep the file for a closer look.", "eradication", "RS.MI-01"),
@@ -133,7 +135,7 @@ export const PLAYBOOK: readonly PlaybookAction[] = [
   row("act.update_now", "N2", "NIST SP 800-61 (2012 edition), section 3.3.4", { kind: "pane", pane: "software_update" }, "keep_an_eye", [...ALARM, "sig.pending_updates"], "Install the update", "Experts install waiting updates so the same way in is closed.", "recovery", "RC"),
   row("act.do_not_pay", "C-SR", "CISA #StopRansomware v3.0, Part 2", { kind: "advise" }, "act_now", ALARM, "Do not pay", "Experts say paying gives no guarantee of getting anything back.", "containment", "RS.MI-01"),
   row("act.lockdown_mode", "A-LDM", "Apple, About Lockdown Mode", { kind: "advise" }, "keep_an_eye", [...ALARM, "sig.lockdown_mode"], "Consider Lockdown Mode", "Apple offers it for the very few people who may be singled out.", "recovery", "RC"),
-  row("act.reconnect_and_watch", "N2", "NIST SP 800-61 (2012 edition), section 3.3.4", { kind: "pane", pane: "network" }, "keep_an_eye", ALARM, "Turn Wi-Fi back on", "Experts plug back in and watch the machine more closely for a while.", "recovery", "RC.RP-04"),
+  row("act.reconnect_and_watch", "N2", "NIST SP 800-61 (2012 edition), section 3.3.4", { kind: "pane", pane: "network" }, "keep_an_eye", ALARM, "Reconnect after the cause is addressed", "Experts deal with the cause before they reconnect, then watch for more changes.", "recovery", "RC.RP-04"),
   row("act.lessons_learned", "N2", "NIST SP 800-61 (2012 edition), section 3.4.1", { kind: "advise" }, "keep_an_eye", ALARM, "Look back at what happened", "Experts look back within two weeks at what to watch for next time.", "lessons learned", "ID.IM"),
   row("act.run_full_checkup", "N3", "NIST SP 800-61 (2025), DE.CM-09", { kind: "recheck" }, "keep_an_eye", ALARM, "Run a full check-up", "Experts check the whole machine against what it looked like before.", "identification", "DE.CM-09"),
   row("act.get_help", "C-TR", "CISA, Recovering from a Trojan Horse or Virus, step 1", { kind: "advise" }, "keep_an_eye", [...ALARM, "sig.path_dir_writable_count", "sig.library_apps_count"], "Get help", "Experts call the people whose job it is: Apple Support, a repair shop, or IT.", "identification", "RS.CO-03"),

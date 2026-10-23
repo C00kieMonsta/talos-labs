@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import type { Ref, UIEvent } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Ref } from "react";
 import type { RuleId } from "@talos/core";
 import { useApp } from "../app/context";
 import { motionOff } from "../app/motion";
@@ -95,17 +95,16 @@ export function CheckUpPanel({ chat, controller, onStart, folded = false, bandRe
     const el = body.current;
     const below = el !== null && el.scrollHeight - el.scrollTop - el.clientHeight > 1;
     setMore((was) => (was === below ? was : below));
+    const above = el !== null && el.scrollTop > 0;
+    setScrolled((was) => (was === above ? was : above));
   }, []);
   // Rows grow, cards open and the window resizes, so the body is measured after every render and on resize.
-  useEffect(measure);
+  useLayoutEffect(measure);
   useEffect(() => {
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   }, [measure]);
-  const onScroll = (event: UIEvent<HTMLDivElement>) => {
-    setScrolled(event.currentTarget.scrollTop > 0);
-    measure();
-  };
+  const onScroll = measure;
   const handlers = chat.controller;
   const quiet = (view.kind !== "diagnosing" && view.quiet) || (folded && view.kind !== "diagnosing");
   const still = motionOff();

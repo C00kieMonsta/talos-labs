@@ -49,8 +49,10 @@ export const DEFAULT_OLLAMA_MODEL = "llama3.1";
 export const OLLAMA_MODEL_PATTERN = /^[a-z0-9._:-]+$/;
 /** Fixed so the CSP stays static. */
 export const OLLAMA_CHAT_URL = "http://127.0.0.1:11434/api/chat";
+const OLLAMA_MODELS_URL = "http://127.0.0.1:11434/api/tags";
 
 const REQUEST_TIMEOUT_MS = 60_000;
+const AVAILABILITY_TIMEOUT_MS = 3000;
 
 export interface OllamaExplainerOptions {
   readonly reportSource: ReportSource;
@@ -75,9 +77,33 @@ export class OllamaExplainerAdapter implements ExplainerPort {
     this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
   }
 
-  /** A configured Developer-mode provider is taken to be reachable; a failed call reports the reason. */
+  /** Checks the server and the selected model without loading weights or starting a download. */
   async availability(_fresh?: boolean): Promise<AiAvailability> {
-    return "available";
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), AVAILABILITY_TIMEOUT_MS);
+    try {
+      const response = await this.fetchImpl(OLLAMA_MODELS_URL, {
+        method: "GET",
+        redirect: "error",
+        signal: controller.signal,
+      });
+      if (!response.ok) return "provider_unavailable";
+      const raw: unknown = await response.json();
+      if (typeof raw !== "object" || raw === null || !("models" in raw) || !Array.isArray(raw.models)) {
+        return "provider_unavailable";
+      }
+      const selected = taggedModel(this.model);
+      const installed = raw.models.some((row: unknown) => {
+        if (typeof row !== "object" || row === null) return false;
+        const name = "model" in row && typeof row.model === "string" ? row.model : "name" in row ? row.name : null;
+        return typeof name === "string" && taggedModel(name) === selected;
+      });
+      return installed ? "available" : "provider_unavailable";
+    } catch {
+      return "provider_unavailable";
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   explain(input: ExplainInput, options?: ExplainOptions<Explanation>): Promise<ExplainerResult<Explanation>> {
@@ -134,6 +160,7 @@ export class OllamaExplainerAdapter implements ExplainerPort {
     try {
       const response = await this.fetchImpl(OLLAMA_CHAT_URL, {
         method: "POST",
+        redirect: "error",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
         signal: controller.signal,
@@ -157,6 +184,11 @@ export class OllamaExplainerAdapter implements ExplainerPort {
     if (result.ok) options?.onPartial?.(result.value);
     return result;
   }
+}
+
+/** Ollama assigns :latest when the model name has no tag. */
+function taggedModel(model: string): string {
+  return model.includes(":") ? model : `${model}:latest`;
 }
 
 /** The order may only name rules the prompt showed: every eligible rule less the ones the person chose to leave. */

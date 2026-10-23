@@ -4,6 +4,8 @@ Status: design, 2026-10-19, synthesised from three drafts (`docs/drafts/home-v2-
 
 ## The owner's words
 
+The layout and interaction rules remain current. Later DESIGN-TIERS and DESIGN-V1-NO-ADMIN decisions replace the original password and licence flows. The final As built sections replace earlier count and navigation wording. The 2026-10-23 audit in UI-DESIGN-REVIEW records the draft-sizing, stacked-alert and panel-fade corrections.
+
 The flow, verbatim (2026-10-18): "users expect 1 button and a chat, where the first thing it does it, diagnosis the computer for threats, then select the actions to take like litereally multi select and that's it. then you have a background jobs tha runs in the back and checks regularly for threats and sends light notificatoins depending on the threat."
 
 The verdict on the first build (2026-10-19 01:00): "not gonna lie, the app is still very bad: - you misinterpreted my plan and now there is only a chat, this is not what i said. I gave the exact flow previously. - the UI is bad - talos keeps asking for the password when checking the settings, this should be a one time ask - the chat is not working - the chat is not smooth at all, it looks like a chat from the year 2000".

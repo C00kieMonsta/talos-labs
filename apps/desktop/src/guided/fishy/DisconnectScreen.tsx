@@ -5,13 +5,13 @@ import { DetailsDisclosure } from "./DetailsDisclosure";
 import { SourceLine } from "./SourceLine";
 import { useFishyController } from "./controller";
 
-/** Screen 2: cut it off from the internet. Opens Network for Wi-Fi, or Firewall on a wired Mac, then carries on. */
+/** Screen 2: disconnect every active network connection. Incoming filtering cannot isolate a Mac. */
 export function DisconnectScreen({ wired }: { wired: boolean }) {
   const fishy = useFishyController();
   const copy = FISHY.disconnect;
-  const notNowAction = wired ? "act.block_incoming" : "act.disconnect_network";
+  const notNowAction = "act.disconnect_network";
   const show = () => {
-    fishy.showPane(wired ? "firewall" : "network");
+    fishy.showPane("network");
     fishy.next();
   };
   return (

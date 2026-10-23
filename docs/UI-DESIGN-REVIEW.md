@@ -1,6 +1,6 @@
-# UI design review, 2026-10-22
+# UI design review
 
-This review covers the desktop UI and its regression checks. The owner confirmed that the other active session should keep the move-aside engine and adapters. Those source changes were preserved.
+The 2026-10-22 review covered the desktop UI and its regression checks. The owner confirmed that the other active session should keep the move-aside engine and adapters. Those source changes were preserved. The Home V2 and Mineral audit of 2026-10-23 follows below.
 
 ## Current design
 
@@ -47,3 +47,54 @@ The precedence rules in [V1-VERIFICATION](V1-VERIFICATION.md) still apply. [DESI
 Evidence is under `/tmp/talos-ui-design-20261022`. `screens.log` and `screens/` hold the full browser walk. `watch-final.log` and `watch-final/` hold the final watch and undo checks. The earlier `watch.log` records the spacing failures that led to the fix. `tests.log`, `typecheck.log`, `production.log`, `axe.json`, `motion.log`, `webkit.log` and `targeted.log` hold the other results. `guided-fishy-noticed-details-smoke.png` shows the expanded evidence in a fixed 900 x 600 viewport. Other guided screenshots use the harness's full-content capture.
 
 Browser checks use demo adapters. Native file moves, macOS settings changes, live AI, signed notifications and notarisation need their own evidence. The open native and release gates in V1-VERIFICATION remain open.
+
+
+## Home V2 and Mineral audit on 2026-10-23
+
+The owner selected Home V2 and Mineral as the audit references. The audit uses Home V2's final As built sections, with DESIGN-SIMPLE, DESIGN-TIERS and DESIGN-V1-NO-ADMIN taking precedence over superseded flows. Warmth and Playful own their later visual and motion decisions.
+
+### Findings and fixes
+
+| Finding | Before | Current behaviour | Evidence |
+|---|---|---|---|
+| Wrapped drafts did not grow | The field counted newline characters only. At 1100 px, a wrapped draft had 218 px of content inside a 40 px field. | The field measures wrapped content, grows to its CSS limit of 140 px, shrinks after deletion and reflows when its width changes. | `qa/home-design.ts` in Chrome and WebKit, both schemes, 900, 1100 and 1512 px. |
+| A watch alert could receive focus outside the window | At 900 x 600 the focused headline was at y 966 and the primary at y 1076. The person still saw the check-up list. | Watch alerts and promoted cards reveal themselves in the stacked page. The headline and primary are visible without a test scrolling to them. | The same browser check opens look and act alerts directly at 900 x 600, in normal and reduced motion. |
+| A fresh panel inherited the old top fade | Scrolling the result set `scrolled`. A new working body started at scrollTop 0 with the same class. | The top and bottom fades follow the current body's measured scroll position before paint. | The new panel regression fails before the fix and passes after it. |
+| Mineral still described superseded flows | Its text named the removed kit folder and sidebar, the old administrator flow and the visible AI verification badge. | Current scope and rules identify the retained assets and current Home V2, Warmth, tiers and no-admin decisions. | DESIGN-MINERAL and DESIGN-HOME-V2 now name the applicable precedence. |
+
+The standard screenshot walk reaches states at the wide design size and positions the page for narrow captures. It therefore did not establish that an alert arriving directly in a narrow window was visible. The new check observes the alert before any screenshot helper scrolls the page.
+
+### Contract coverage
+
+| Contract | Check |
+|---|---|
+| Home layout | The panel and chat remain separate. The 55/45 split starts at 1100 px. The layout stacks below it. The panel and chat retain their scroll regions and sticky controls. |
+| Panel states | Ready, diagnosing, stopped, failed, result, free result, unlock, accept, working, done, manual watcher, cancellation and closing are covered by the guided and chat walks. |
+| Counts and actions | Existing tally rules, set-aside groups, hidden checks, unknown readings and the single prominent primary remain in force. The audit does not restore the removed password flow. |
+| Chat | Bubbles, marks, grouping, chips, waiting dots, streaming caret, Stop, keyboard controls and the new-message pill retain their Home V2 behaviour. |
+| Mineral surfaces | Sand, paper and clay tokens, system typography, hairlines, status words and icons match the current design. All contrast-script pairs pass. No palette or font change was needed. |
+| Motion | Existing normal and reduced-motion smoke checks pass. The new alert-visibility check covers both modes in Chrome and WebKit. |
+
+The original panel's 16 px radius, chat bubbles, 22 px composer and message-pill shadow are Home V2 decisions. They are not treated as violations of Mineral's base control, card and sheet radii.
+
+Evidence is in `/tmp/talos-home-audit-20261023/`, `/tmp/talos-home-audit-qa-20261023/` and `/tmp/talos-home-design-motion-{chrome,webkit}-20261023/`. The first directory records the observed defects before the fixes. The new browser check is repeatable through the commands in `apps/desktop/qa/README.md`.
+
+Native VoiceOver, live provider behaviour, signed notification taps and real settings changes retain their open gates in V1-VERIFICATION. The installed Applications copy differs from the latest builds and has a broken resource seal. Those native checks must use the replacement bundle.
+
+
+### Audit validation
+
+| Check | Result |
+|---|---|
+| Core tests | 1,155 pass. |
+| Desktop tests | 1,908 pass, including the fresh-body fade regression. |
+| Typechecks and build | Desktop, QA and production web build pass. |
+| Guided and chat screenshots | 94 guided and 428 chat captures. Both walks exit 0 with no layout warnings. |
+| Guided and chat accessibility | Both axe walks report zero violations. |
+| Focused interactions | Draft sizing and watch visibility pass in Chrome and WebKit, both schemes, with normal and reduced-motion alert cases. |
+| Mineral contrast | All measured pairs pass. The generated contrast table is unchanged. |
+| Motion | All current moments pass in normal and reduced motion. The four documented exclusions remain. |
+| Existing WebKit walk | The result home and waiting model turn pass. |
+| Fresh local app | Host arm64 build succeeds. App and helper pass strict signature checks. Resource seal, bundle identifier and icon are correct. Signing is ad hoc. |
+
+Logs use `/tmp/talos-home-audit-*-20261023.log`. The native bundle evidence is `/tmp/talos-home-audit-qa-20261023/native-bundle.json`. The build is `apps/desktop/src-tauri/target-check/release/bundle/macos/Talos Labs.app`. The running Applications copy was not replaced or quit. Changes remain uncommitted.

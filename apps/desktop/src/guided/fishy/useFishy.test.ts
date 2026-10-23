@@ -167,15 +167,11 @@ describe("stagesFor and the choice helpers", () => {
     expect(stagesFor(ITEM, old, now)).toEqual(["noticed", "disconnect", "stop", "eradicate", "experts", "recover"]);
     const all = { ...EMPTY_WATCH_MEMORY, actionNotNow: { "act.block_incoming": now, "act.stop_background_program": now, "act.review_background_programs": now, "act.reconnect_and_watch": now } };
     expect(stagesFor(ITEM, all, now)).toEqual(["noticed", "disconnect", "experts"]);
-    expect(stagesFor(ITEM, all, now, true)).toEqual(["noticed", "experts"]);
     // A listener with no entry stops through the block row, so that row's decline drops its stop screen
-    // and nothing else: on a Wi-Fi Mac the disconnect screen's own row is Wi-Fi off, never declined.
+    // and nothing else: the disconnect screen has its own action.
     const listener: WatchItem = { ...ITEM, signalId: "sig.listener_new_ports", kind: "listener", hasStartupEntry: false, isListener: true };
     expect(stagesFor(listener, { ...EMPTY_WATCH_MEMORY, actionNotNow: { "act.block_incoming": now } }, now)).toEqual(["noticed", "disconnect", "experts", "recover"]);
     expect(stagesFor(listener, { ...EMPTY_WATCH_MEMORY, actionNotNow: { "act.stop_background_program": now } }, now)).toEqual(["noticed", "disconnect", "stop", "experts", "recover"]);
-    // On a wired Mac the disconnect screen carries the block row, so that decline drops both screens.
-    expect(stagesFor(listener, { ...EMPTY_WATCH_MEMORY, actionNotNow: { "act.block_incoming": now } }, now, true)).toEqual(["noticed", "experts", "recover"]);
-    expect(stagesFor(ITEM, recent, now, true)).toEqual(["noticed", "disconnect", "stop", "eradicate", "experts", "recover"]);
   });
 
   it("binds the start-up entry's path to the stop row, and leaves a system daemon to Finder", () => {
@@ -232,7 +228,7 @@ describe("useFishy", () => {
     expect(router.back).not.toHaveBeenCalled();
   });
 
-  it("recomputes the screens once Details says the Mac is wired, keeping the screen on show in place", async () => {
+  it("keeps network isolation available after wired Details arrive and incoming filtering was declined", async () => {
     const now = "2026-10-17T12:00:00.000Z";
     const listener: WatchItem = { ...ITEM, signalId: "sig.listener_new_ports", kind: "listener", hasStartupEntry: false, isListener: true };
     const memory = { ...EMPTY_WATCH_MEMORY, actionNotNow: { "act.block_incoming": now } };
@@ -241,9 +237,9 @@ describe("useFishy", () => {
     expect(hook.result.current.stage).toBe("noticed");
     await waitFor(() => expect(hook.result.current.wired).toBe(true));
     expect(hook.result.current.stage).toBe("noticed");
-    // The wired disconnect screen carries the declined block row, so it is left out with the stop screen.
+    // Incoming filtering was declined. Full disconnection still has its own action.
     act(() => hook.result.current.next());
-    expect(hook.result.current.stage).toBe("experts");
+    expect(hook.result.current.stage).toBe("disconnect");
     // On a Wi-Fi Mac the same decline leaves the disconnect screen in.
     const wifi = setup({ items: [listener], watch: { memory } });
     act(() => wifi.hook.result.current.open(GUIDED));

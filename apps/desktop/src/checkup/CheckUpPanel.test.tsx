@@ -243,6 +243,21 @@ describe("CheckUpPanel: result", () => {
     expect(controller.navigate).toHaveBeenCalledWith({ name: "finding", ruleId: "TL-MAC-011" });
   });
 
+  it("does not carry the top fade from a scrolled result into a fresh working body", () => {
+    const { state, plan, id } = resultState(true, true);
+    const result = draw(CHAT_PHASE(plan), chatOf(state), { plan, scan: READY_B });
+    const before = result.container.querySelector(".panel-body") as HTMLDivElement;
+    before.scrollTop = 24;
+    fireEvent.scroll(before);
+    expect(before.classList.contains("scrolled")).toBe(true);
+
+    result.redraw(CHAT_PHASE(plan), chatOf(reduce(state, { type: "card_started", cardId: id })), { plan, scan: READY_B });
+    const after = result.container.querySelector(".panel-body") as HTMLDivElement;
+    expect(after).not.toBe(before);
+    expect(after.scrollTop).toBe(0);
+    expect(after.classList.contains("scrolled")).toBe(false);
+  });
+
   it("marks the body while rows sit below its fold and drops the mark once scrolled to the end", () => {
     const { state, plan } = resultState(true);
     const { container } = draw(CHAT_PHASE(plan), chatOf(state));

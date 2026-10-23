@@ -209,7 +209,7 @@ describe("FishyFlow, disconnect", () => {
     expect(fishy.openSource).toHaveBeenCalledWith("act.disconnect_network");
   });
 
-  it("on a wired Mac says unplug the cable and opens Firewall instead", () => {
+  it("on a wired Mac opens Network and keeps disconnecting separate from blocking incoming traffic", () => {
     const { fishy } = renderFlow("disconnect", { wired: true });
     expect(screen.getByText(FISHY_PANES.disconnect.bodyWired)).toBeTruthy();
     expect(screen.queryByText(FISHY_PANES.disconnect.body)).toBeNull();
@@ -217,11 +217,11 @@ describe("FishyFlow, disconnect", () => {
     expect(sources()).toEqual([FISHY.disconnect.source, FISHY.disconnect.keepOnSource]);
     expect(primaries()).toEqual([FIX.showWhere]);
     fireEvent.click(screen.getByRole("button", { name: FIX.showWhere }));
-    expect(fishy.showPane).toHaveBeenCalledWith("firewall");
+    expect(fishy.showPane).toHaveBeenCalledWith("network");
     expect(fishy.next).toHaveBeenCalledTimes(1);
     expect(fishy.runAction).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: FISHY.disconnect.link }));
-    expect(fishy.notNow).toHaveBeenCalledWith("act.block_incoming");
+    expect(fishy.notNow).toHaveBeenCalledWith("act.disconnect_network");
   });
 });
 
@@ -415,10 +415,11 @@ describe("FishyFlow, what experts do next", () => {
 });
 
 describe("FishyFlow, back to normal", () => {
-  it("Show me where reconnects through Network, or Firewall on a wired Mac", () => {
+  it("Show me where reconnects through Network on Wi-Fi and wired Macs", () => {
     const { fishy } = renderFlow("recover");
     expect(screen.getByRole("heading", { level: 1, name: FISHY.recover.title })).toBeTruthy();
     expect(screen.getByText(FISHY_PANES.recover.body)).toBeTruthy();
+    expect(screen.getByText(FISHY.recover.condition)).toBeTruthy();
     expect(sources()).toEqual([FISHY.recover.source]);
     expect(primaries()).toEqual([FIX.showWhere]);
     expect(links()).toEqual([FISHY.recover.link]);
@@ -431,8 +432,9 @@ describe("FishyFlow, back to normal", () => {
     const wired = renderFlow("recover", { wired: true });
     expect(screen.getByRole("heading", { level: 1, name: FISHY_PANES.recover.titleWired })).toBeTruthy();
     expect(screen.getByText(FISHY_PANES.recover.bodyWired)).toBeTruthy();
+    expect(screen.getByText(FISHY.recover.condition)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: FIX.showWhere }));
-    expect(wired.fishy.reconnect).toHaveBeenCalledWith("firewall");
+    expect(wired.fishy.reconnect).toHaveBeenCalledWith("network");
   });
 });
 

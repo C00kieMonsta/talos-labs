@@ -59,6 +59,68 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("OllamaExplainerAdapter availability", () => {
+  function models(raw: unknown): Response {
+    return new Response(JSON.stringify(raw), { headers: { "content-type": "application/json" } });
+  }
+
+  it("checks the installed model at the fixed local endpoint without generating or downloading", async () => {
+    fetchMock.mockResolvedValueOnce(models({ models: [{ name: "qwen3.5:4b" }] }));
+    expect(await adapter("qwen3.5:4b").availability()).toBe("available");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [RequestInfo | URL, RequestInit];
+    expect(url).toBe("http://127.0.0.1:11434/api/tags");
+    expect(init.method).toBe("GET");
+    expect(init.body).toBeUndefined();
+    expect(init.redirect).toBe("error");
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("recognises the implicit latest tag, without matching other tags", async () => {
+    fetchMock.mockResolvedValueOnce(models({ models: [{ model: "llama3.1:latest" }] }));
+    expect(await adapter().availability()).toBe("available");
+    fetchMock.mockResolvedValueOnce(models({ models: [{ name: "llama3.1:8b" }] }));
+    expect(await adapter().availability()).toBe("provider_unavailable");
+  });
+
+  it("does not advertise a different installed model as the selected one", async () => {
+    fetchMock.mockResolvedValueOnce(models({ models: [{ name: "qwen3.5:2b" }] }));
+    expect(await adapter("qwen3.5:4b").availability()).toBe("provider_unavailable");
+  });
+
+  it.each([null, {}, { models: [] }, { models: [null, "llama3.1", {}] }])("rejects an absent model or malformed list: %j", async (raw) => {
+    fetchMock.mockResolvedValueOnce(models(raw));
+    expect(await adapter().availability()).toBe("provider_unavailable");
+  });
+
+  it("reports a stopped server, an HTTP error or an unreadable response as unavailable", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
+    expect(await adapter().availability()).toBe("provider_unavailable");
+    fetchMock.mockResolvedValueOnce(new Response("", { status: 503 }));
+    expect(await adapter().availability()).toBe("provider_unavailable");
+    fetchMock.mockResolvedValueOnce(new Response("not JSON"));
+    expect(await adapter().availability()).toBe("provider_unavailable");
+  });
+
+  it("bounds the readiness check to three seconds", async () => {
+    vi.useFakeTimers();
+    fetchMock.mockImplementationOnce(hangUntilAborted);
+    const pending = adapter().availability();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await pending).toBe("provider_unavailable");
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("checks again when the user retries after starting the server", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
+    const local = adapter("gemma4:e2b");
+    expect(await local.availability()).toBe("provider_unavailable");
+    fetchMock.mockResolvedValueOnce(models({ models: [{ name: "gemma4:e2b" }] }));
+    expect(await local.availability(true)).toBe("available");
+  });
+});
+
 describe("OllamaExplainerAdapter request shape", () => {
   it("posts to the fixed local URL with stream false, the schema as format and the system prompt first", async () => {
     fetchMock.mockResolvedValueOnce(reply(VALID_EXPLANATION));
@@ -69,6 +131,7 @@ describe("OllamaExplainerAdapter request shape", () => {
     const [url, init] = fetchMock.mock.calls[0] as [RequestInfo | URL, RequestInit];
     expect(url).toBe(OLLAMA_CHAT_URL);
     expect(init.method).toBe("POST");
+    expect(init.redirect).toBe("error");
     expect(init.signal).toBeInstanceOf(AbortSignal);
     const body = sentBody();
     expect(body.model).toBe(DEFAULT_OLLAMA_MODEL);

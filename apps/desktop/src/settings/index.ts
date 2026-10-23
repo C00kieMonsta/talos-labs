@@ -90,7 +90,6 @@ const TECHNICAL: readonly ExplainerProfile["technical"][] = ["low", "medium", "h
 /** True when the AI switch is on and the provider can answer. */
 export function aiUsable(settings: AppSettings, availability: AiAvailability | null): boolean {
   if (!settings.explainer.aiEnabled) return false;
-  if (isDeveloperProvider(settings.explainer.provider) && settings.developer.enabled) return true;
   return availability === "available";
 }
 

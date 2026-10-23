@@ -2277,3 +2277,27 @@ The owner could open a setting and become stuck on "Watching for the change" aft
 Validation: all 1,896 desktop tests pass, with desktop and QA typechecks. The regressions cover cancellation through the guided bridge and chat controller, retry, activity cleanup, a late poll, a manual recheck, the panel controls and keyboard focus. Browser checks passed in light and dark at 900 x 600 and 1100 x 760, with zero axe violations, no horizontal overflow and a visible focused heading. The step remained idle after twelve seconds and Do this later still reached the closing view. Evidence: `/tmp/talos-cancel-all-tests.log`, `/tmp/talos-cancel-typecheck.log` and `/tmp/talos-cancel-qa-final/`. The screenshot harness also includes `home-walk-cancelled`.
 
 The host release build passed. The app and helper pass deep, strict signature verification, with the correct bundle identifier and the existing app icon. The signature remains ad-hoc. Native evidence is `/tmp/talos-cancel-qa-final/native-bundle.json`. The replacement app was revealed in Finder at `apps/desktop/src-tauri/target/release/bundle/macos/Talos Labs.app`. The installed app was left for the owner to replace after quitting it.
+
+
+## Threat response and local model review on 2026-10-23
+
+The installed app at `/Applications/Talos Labs.app` is running. Its executable differs from the existing release bundle, and `codesign --verify --deep --strict` fails because the installed bundle has no resource seal. Earlier source fixes cannot be treated as verified in that installed copy.
+
+The disconnect guide now opens Network for wired and Wi-Fi Macs and covers all active network links. Incoming filtering has a separate action and an Apple source. Declining that action no longer hides the disconnect guide on a wired Mac. Recovery leaves firewall settings intact and explains that completing the steps does not prove the cause is gone. The keep-running advice includes the shutdown exception for an active attack that cannot be disconnected.
+
+The Ollama adapter checks the selected model in the local server's model list with a three-second deadline. Missing models, server errors and malformed responses report unavailable. Developer mode no longer bypasses the availability result. Probe and inference requests refuse redirects. This establishes server and model-list availability, not successful inference or a locally stored cloud-model proxy.
+
+Validation: 1,155 core tests and 1,907 desktop tests pass. The new readiness and containment regressions failed against the old implementation. Typechecks, production and isolated demo web builds, rustfmt and clippy pass. Three Rust playbook tests and three Rust contract tests pass. The watch walk produced 189 screenshots with no layout warnings. Its axe walk reports zero violations. Wired disconnection and recovery screenshots were inspected.
+
+Evidence: `/tmp/talos-protection-tests-20261023.log`, `/tmp/talos-protection-qa-20261023/` and `/tmp/talos-protection-axe-20261023.log`. Browser checks use demo adapters. No real network connection was disabled, no file was quarantined and no local-model inference was benchmarked. The file scanner, embedded runtime and verified isolation architecture remains proposed in [DESIGN-LOCAL-PROTECTION](DESIGN-LOCAL-PROTECTION.md). Changes remain uncommitted.
+
+The fresh host arm64 bundle built successfully with `CARGO_TARGET_DIR=target-check pnpm desktop:build --bundles app`. It is at `apps/desktop/src-tauri/target-check/release/bundle/macos/Talos Labs.app`. Both the app and helper pass strict signature verification. The app has its resource seal, the correct bundle identifier and an icon identical to the source. Signing is ad hoc. Evidence is `/tmp/talos-protection-qa-20261023/native-bundle.json`; the build log is `/tmp/talos-protection-native-build-20261023.log`. The running Applications copy was not replaced or quit. Native UI checks must use the new bundle after replacement.
+
+
+## Home V2 and Mineral audit on 2026-10-23
+
+The owner selected Home V2 and Mineral for the design audit. [UI-DESIGN-REVIEW](UI-DESIGN-REVIEW.md) records its contract map, measured defects and fixes. Wrapped drafts now resize up to 140 px and shrink after deletion or a width change. Watch alerts and promoted cards reveal themselves in a stacked window. A fresh panel's fade follows its own scroll position. Mineral's stale sidebar, kit-path and AI-badge rules now identify the current design decisions.
+
+Core 1,155 and desktop 1,908 tests pass. Typechecks, production and static demo builds, contrast and motion checks pass. The guided walk produced 94 screenshots and the chat walk 428, without layout warnings. Guided and chat axe walks report zero violations. The new `qa/home-design.ts` passes in Chrome and WebKit at the design widths and in both colour schemes. Its alert checks cover normal and reduced motion without a screenshot helper scrolling the page. The existing WebKit result and waiting-turn checks pass.
+
+The fresh arm64 local bundle is at `apps/desktop/src-tauri/target-check/release/bundle/macos/Talos Labs.app`. App and helper pass strict signature verification. It has a valid resource seal, the correct identifier and the source icon. Signing is ad hoc. Evidence is `/tmp/talos-home-audit-qa-20261023/native-bundle.json`. The installed copy still fails resource verification and was not replaced or quit. Native VoiceOver, live AI and actual settings changes remain separate gates.

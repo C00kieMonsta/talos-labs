@@ -1718,9 +1718,9 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await openFishy("watch=act&fishy=persistence");
     await primary(page, "See what to do");
     await guidedTitle(page, "First, cut it off from the internet");
-    await page.locator(".guided-body").getByText('In Network, click "Wi-Fi" and switch it off. This may not stop everything, but experts say do it first and do not wait.', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".guided-body").getByText('In Network, switch Wi-Fi off. Unplug all network cables and turn off any other link to a network, such as a phone hotspot.', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".guided-source").filter({ hasText: "CISA's ransomware checklist, step 1. NIST SP 800-61 (2012 edition), section 3.3.1." }).waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".guided-body").getByText("Do not switch the Mac off. Experts keep it running so the trace is not lost.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".guided-body").getByText("Keep the Mac running to preserve evidence. Switch it off if you cannot disconnect it and files are being encrypted.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".guided-source").filter({ hasText: "CISA's ransomware checklist, step 2." }).waitFor({ timeout: STEP_TIMEOUT });
     await assertFishyScreen(page, { primary: "Show me where", link: "Not now", sources: 2 });
     await assertNotRecorded(page, "watch_action_preview");
@@ -1778,7 +1778,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
   });
   await visit({ name: "guided-fishy-recover" }, async () => {
     await primary(page, "Done");
-    await guidedTitle(page, "When you're done, turn Wi-Fi back on");
+    await guidedTitle(page, "Once the cause is dealt with, turn Wi-Fi back on");
     await page.locator(".guided-body").getByText('In Network, click "Wi-Fi" and switch it back on. I\'ll keep watching more closely for a day.', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await page.locator(".guided-source").filter({ hasText: "NIST SP 800-61 (2025), RC.RP-04. SANS says the same." }).waitFor({ timeout: STEP_TIMEOUT });
     await assertFishyScreen(page, { primary: "Show me where", link: "Not now", sources: 1 });
@@ -1796,16 +1796,16 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await openFishy("watch=act&fishy=persistence&fishyWired=1");
     await primary(page, "See what to do");
     await guidedTitle(page, "First, cut it off from the internet");
-    await page.locator(".guided-body").getByText('Unplug the network cable. In Network, open Firewall, turn it on, click "Options" and switch on "Block all incoming connections". Some things you use may stop working until you allow them again.', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".guided-body").getByText('Unplug all network cables. In Network, turn off any other link to a network, such as a phone hotspot.', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await assertFishyScreen(page, { primary: "Show me where", link: "Not now", sources: 2 });
   });
   await visit({ name: "guided-fishy-recover-wired" }, async () => {
-    await showPrimary("firewall", "Stop the program");
+    await showPrimary("network", "Stop the program");
     await runPrimary("Stop it", "watch.stop_user_agent", "Keep it from starting again");
     await runPrimary("Move it aside", "watch.move_aside_user_agent", "What experts do next");
     await primary(page, "Done");
-    await guidedTitle(page, "When you're done, allow incoming connections again");
-    await page.locator(".guided-body").getByText('Plug the cable back in. In Network, open Firewall, click "Options" and switch off "Block all incoming connections". I\'ll keep watching more closely for a day.', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    await guidedTitle(page, "Once the cause is dealt with, plug the cable back in");
+    await page.locator(".guided-body").getByText("Plug the cable back in. I'll keep watching more closely for a day.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await assertFishyScreen(page, { primary: "Show me where", link: "Not now", sources: 1 });
   });
   await visit({ name: "guided-fishy-stop-no-entry" }, async () => {
@@ -1820,7 +1820,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await guidedTitle(page, "First, cut it off from the internet");
     await showPrimary("network", "Stop the program");
     await page.locator(".guided-body").getByText("Quit the program named in Details. I can't stop it for you, because it has no start-up entry I can switch off.", { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
-    await page.locator(".guided-body").getByText('In Network, open Firewall, turn it on, click "Options" and switch on "Block all incoming connections".', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
+    await page.locator(".guided-body").getByText('In Network, open Firewall, click "Options" and switch on "Block all incoming connections". This does not stop outgoing traffic.', { exact: true }).waitFor({ timeout: STEP_TIMEOUT });
     await assertFishyScreen(page, { primary: "Show me where", link: "Not now", sources: 1 });
   });
   await visit({ name: "guided-fishy-experts-ransom" }, async () => {
@@ -1857,7 +1857,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
     await primary(page, "See what to do");
     await showPrimary("network", "What experts do next");
     await primary(page, "Done");
-    await guidedTitle(page, "When you're done, turn Wi-Fi back on");
+    await guidedTitle(page, "Once the cause is dealt with, turn Wi-Fi back on");
     await primary(page, "Show me where");
     await card.waitFor({ timeout: STEP_TIMEOUT });
     if ((await card.locator(".button-primary").count()) !== 0) throw new Error("the reviewed look card still offers the completed flow");

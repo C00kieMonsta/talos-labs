@@ -51,9 +51,9 @@
   },
   {
     "id": "act.block_incoming",
-    "source": "C-SR",
-    "step": "CISA #StopRansomware v3.0, Part 2, step 1",
-    "url": "https://www.cisa.gov/sites/default/files/2025-03/StopRansomware-Guide%20508.pdf",
+    "source": "A-FW",
+    "step": "Apple, Block connections to your Mac with a firewall",
+    "url": "https://support.apple.com/guide/mac-help/block-connections-to-your-mac-with-a-firewall-mh34041/mac",
     "kind": {
       "kind": "pane",
       "pane": "firewall"
@@ -95,7 +95,7 @@
       "sig.pam_auth_changed"
     ],
     "title": "Block incoming connections",
-    "whatExpertsDo": "When the cable cannot be pulled, experts stop what the machine accepts from the network.",
+    "whatExpertsDo": "This only blocks incoming traffic and does not stop the Mac from sending data.",
     "phase": "containment",
     "outcome": "RS.MI-01"
   },
@@ -144,7 +144,7 @@
       "sig.pam_auth_changed"
     ],
     "title": "Keep the Mac running",
-    "whatExpertsDo": "Experts keep the machine on so the trace of what happened is not lost.",
+    "whatExpertsDo": "Keep the Mac on for evidence, unless an active attack cannot be cut off from the network.",
     "phase": "containment",
     "outcome": "RS.AN-07"
   },
@@ -871,8 +871,8 @@
       "sig.dyld_insert_set",
       "sig.pam_auth_changed"
     ],
-    "title": "Turn Wi-Fi back on",
-    "whatExpertsDo": "Experts plug back in and watch the machine more closely for a while.",
+    "title": "Reconnect after the cause is addressed",
+    "whatExpertsDo": "Experts deal with the cause before they reconnect, then watch for more changes.",
     "phase": "recovery",
     "outcome": "RC.RP-04"
   },

@@ -356,7 +356,7 @@ export const FISHY = {
     effect: "This does not remove the item or clear its alert.",
     source: "CISA's ransomware checklist, step 1. NIST SP 800-61 (2012 edition), section 3.3.1.",
     link: "Not now",
-    keepOn: "Do not switch the Mac off. Experts keep it running so the trace is not lost.",
+    keepOn: "Keep the Mac running to preserve evidence. Switch it off if you cannot disconnect it and files are being encrypted.",
     keepOnSource: "CISA's ransomware checklist, step 2.",
   },
   stop: {
@@ -432,7 +432,8 @@ export const FISHY = {
     },
   },
   recover: {
-    title: "When you're done, turn Wi-Fi back on",
+    title: "Once the cause is dealt with, turn Wi-Fi back on",
+    condition: "Deal with the cause before you go back online. These steps alone do not prove that it is gone.",
     body: "I'll keep watching more closely for a day.",
     source: "NIST SP 800-61 (2025), RC.RP-04. SANS says the same.",
     link: "Not now",

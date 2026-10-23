@@ -69,13 +69,20 @@ export function ChatScreen({ chat, onScrollToRow }: ChatScreenProps) {
     if (el === null) headlines.current.delete(id);
     else headlines.current.set(id, el);
   }, []);
-  // The stick-to-bottom hook owns the scroll; an automatic focus must not cut its smooth scroll short, Escape may.
+  // The log hook owns its scroll. Urgent and promoted cards also reveal themselves in the stacked page.
   const focusNewest = useCallback(
-    (options: { preventScroll?: boolean } = {}) => {
+    (options: { preventScroll?: boolean; reveal?: boolean } = {}) => {
       const id = newestHeadlineId(state.messages, state.live);
-      if (id !== null) headlines.current.get(id)?.focus({ preventScroll: options.preventScroll === true });
+      const headline = id === null ? undefined : headlines.current.get(id);
+      if (headline === undefined) return;
+      const page = logRef.current?.closest(".content");
+      if (options.reveal && page !== null && page !== undefined && page.scrollHeight > page.clientHeight + 1) {
+        const card = headline.closest(".chat-card") ?? headline;
+        card.scrollIntoView({ block: "center", behavior: chat.reducedMotion ? "auto" : "smooth" });
+      }
+      headline.focus({ preventScroll: options.preventScroll === true });
     },
-    [state.messages, state.live],
+    [state.messages, state.live, chat.reducedMotion],
   );
   // After a chip or a settled card the newest headline takes focus; after the person's own send or Stop, the field.
   // A headline wish outlives a silent commit (card_started) so the promoted card still takes focus when its result announces.
@@ -90,12 +97,12 @@ export function ChatScreen({ chat, onScrollToRow }: ChatScreenProps) {
   }, [state.announce.seq, focusNewest]);
   // The watch's act-now always moves focus to its headline; so does the walk's promoted card.
   useEffect(() => {
-    if (chat.forced > 0) focusNewest({ preventScroll: true });
+    if (chat.forced > 0) focusNewest({ preventScroll: true, reveal: true });
     // The forced counter is the trigger; the messages are read when it fires.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chat.forced]);
   useEffect(() => {
-    if (chat.promoted > 0) focusNewest({ preventScroll: true });
+    if (chat.promoted > 0) focusNewest({ preventScroll: true, reveal: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chat.promoted]);
   // A second "Look into this" goes to the round on screen, not to the end of the log.

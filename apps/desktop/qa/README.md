@@ -331,6 +331,17 @@ pnpm exec tsx qa/webkit.ts --port 1509 [--out qa/screenshots/webkit]
 
 Opens the home in Playwright's WebKit (`webkit.launch`, the engine nearest the app's WKWebView), light scheme, 1100x760, and runs `walkChatWebKit`: `home-result-webkit` (the licensed result: eight rows, three chips, no model block, no call; the log's `mask-image` is not `none`, and the panel body's once scrolled 40 px and carrying `.scrolled`, read through `maskImage` or `webkitMaskImage`; at 1100x760 the body scrolls by one row since the hidden-for-your-level line moved outside it on 2026-10-20; the body mask is a warning when it cannot scroll) and `chat-model-waiting-webkit` (`chat_first_partial=60000` at the real pace: the same one-evaluate first-frame read as `home-chat-thinking`, the dots and Stop, then no badge and one call). One plain `page.screenshot` per shot, no unroll. Exits 1 on any failed assertion; progress goes to stderr. Playwright's WebKit build must be installed (`pnpm exec playwright install webkit` once).
 
+## Home V2 interaction checks
+
+`home-design.ts` checks wrapped drafts at 900, 1100 and 1512 px in both colour schemes. It verifies growth, the height limit, shrinkage and reflow across the stacked breakpoint. It also opens watch alerts at 900 x 600 in normal and reduced motion. The focused headline and primary must appear without the harness scrolling to them.
+
+```sh
+pnpm exec tsx qa/home-design.ts --port 1518 --out /tmp/talos-home-design
+pnpm exec tsx qa/home-design.ts --webkit --port 1518 --out /tmp/talos-home-design-webkit
+```
+
+Use a static demo build on the selected port. Screenshots and `results.json` go to the output directory. The WebKit option needs the same browser installation as `webkit.ts`.
+
 ## Files
 
 - `harness.ts`: CLI args, the demo server, Chrome, and the six screen walks (`walk`, `walkGuided`, `walkAi`, `walkWatch`, `walkAccept`, `walkChat`) shared by both scripts; `walkDaily` runs at the end of `walkGuided` and as `--only daily`; `walkChatWebKit` is the WebKit pass's two shots.

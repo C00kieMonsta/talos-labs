@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { CHAT_LIMITS } from "@talos/core";
 import { ICONS } from "../app/icons";
@@ -46,7 +46,7 @@ export function composerStateLine(state: ComposerState): { text: string; link: {
   }
 }
 
-/** The rounded box (DESIGN-HOME-V2 section 3): a borderless field that grows to four lines, the gradient Send disc that becomes Stop while a turn runs, the counter at 60 left. */
+/** The rounded box (DESIGN-HOME-V2 section 3): a field that grows with wrapped text, the Send disc, and the counter at 60 left. */
 export function ChatComposer(props: ChatComposerProps) {
   const { state, streaming, draft, onDraftConsumed, onSend, onStop, onNavigate, onNearLimit, onEscape, fieldRef, noAi = false } = props;
   const [text, setText] = useState("");
@@ -70,6 +70,27 @@ export function ChatComposer(props: ChatComposerProps) {
   }, [near, left, onNearLimit]);
   const line = composerStateLine(state);
   const disabled = line !== null;
+  const resize = useCallback(() => {
+    const el = field.current;
+    if (el === null) return;
+    // Reset before measuring so deleting text shrinks the field too. CSS caps it at 140 px.
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, []);
+  useLayoutEffect(resize, [text, disabled, resize]);
+  useEffect(() => {
+    const el = field.current;
+    if (el === null || typeof ResizeObserver === "undefined") return;
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      // A height change is our own. Reflow only when the draft has a different wrapping width.
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      resize();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [disabled, resize]);
   useEffect(() => {
     if (disabled) {
       if (heldFocus.current) stateLine.current?.focus({ preventScroll: true });

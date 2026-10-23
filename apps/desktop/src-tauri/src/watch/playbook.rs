@@ -23,6 +23,7 @@ pub enum Source {
     APsLdm,
     ALdm,
     ALogin,
+    AFw,
     Cis,
 }
 
@@ -44,6 +45,7 @@ impl Source {
             Source::APsLdm => "A-PS-LDM",
             Source::ALdm => "A-LDM",
             Source::ALogin => "A-LOGIN",
+            Source::AFw => "A-FW",
             Source::Cis => "CIS",
         }
     }
@@ -266,6 +268,9 @@ const fn source_url(source: Source) -> &'static str {
         Source::ALogin => {
             "https://support.apple.com/guide/mac-help/change-login-items-extensions-settings-mtusr003/mac"
         }
+        Source::AFw => {
+            "https://support.apple.com/guide/mac-help/block-connections-to-your-mac-with-a-firewall-mh34041/mac"
+        }
         Source::Cis => "https://www.cisecurity.org/benchmark/apple_os",
     }
 }
@@ -286,13 +291,13 @@ pub static PLAYBOOK: [PlaybookAction; 26] = [
     ),
     row(
         ActionId::BlockIncoming,
-        Source::CSr,
-        "CISA #StopRansomware v3.0, Part 2, step 1",
+        Source::AFw,
+        "Apple, Block connections to your Mac with a firewall",
         ActionKind::Pane(SettingsPane::Firewall),
         Rating::ActNow,
         &ALARM,
         "Block incoming connections",
-        "When the cable cannot be pulled, experts stop what the machine accepts from the network.",
+        "This only blocks incoming traffic and does not stop the Mac from sending data.",
         "containment",
         "RS.MI-01",
     ),
@@ -304,7 +309,7 @@ pub static PLAYBOOK: [PlaybookAction; 26] = [
         Rating::ActNow,
         &ALARM,
         "Keep the Mac running",
-        "Experts keep the machine on so the trace of what happened is not lost.",
+        "Keep the Mac on for evidence, unless an active attack cannot be cut off from the network.",
         "containment",
         "RS.AN-07",
     ),
@@ -521,8 +526,8 @@ pub static PLAYBOOK: [PlaybookAction; 26] = [
         ActionKind::Pane(SettingsPane::Network),
         Rating::KeepAnEye,
         &ALARM,
-        "Turn Wi-Fi back on",
-        "Experts plug back in and watch the machine more closely for a while.",
+        "Reconnect after the cause is addressed",
+        "Experts deal with the cause before they reconnect, then watch for more changes.",
         "recovery",
         "RC.RP-04",
     ),
