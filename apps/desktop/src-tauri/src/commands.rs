@@ -1527,13 +1527,71 @@ pub async fn advisory_update(
 }
 
 #[tauri::command]
-pub fn advisory_cancel(
+pub fn advisory_cancel(window: Window, app: AppHandle) -> Result<(), String> {
+    main_only(&window)?;
+    crate::advisories::research::cancel(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn threat_watch_status(
     window: Window,
-    jobs: State<'_, crate::advisories::Jobs>,
+    app: AppHandle,
+) -> Result<crate::advisories::research::Status, String> {
+    main_only(&window)?;
+    let data = app_data_dir(&app)?;
+    let busy = app.state::<crate::advisories::Jobs>().0.busy();
+    let error = app.state::<crate::advisories::Jobs>().research_error();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::advisories::research::status(&data, busy).map(|mut status| {
+            status.last_error = error.or(status.last_error);
+            status
+        })
+    })
+    .await
+    .map_err(|_| "worker_failed".to_owned())?
+}
+
+#[tauri::command]
+pub async fn threat_watch_configure(
+    window: Window,
+    app: AppHandle,
+    settings: crate::advisories::research::Settings,
 ) -> Result<(), String> {
     main_only(&window)?;
-    jobs.0.cancel();
-    Ok(())
+    let data = app_data_dir(&app)?;
+    let flag = app.state::<crate::advisories::Jobs>().0.begin()?;
+    let cancel = flag.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        crate::advisories::research::configure(&data, settings, &cancel)
+    })
+    .await
+    .map_err(|_| "worker_failed".to_owned())
+    .and_then(|r| r);
+    app.state::<crate::advisories::Jobs>()
+        .finish_research(&flag, &result);
+    let _ = app.emit("advisories:changed", ());
+    result
+}
+
+#[tauri::command]
+pub async fn threat_watch_refresh(window: Window, app: AppHandle) -> Result<(), String> {
+    main_only(&window)?;
+    crate::advisories::research::run(app, false).await
+}
+
+#[tauri::command]
+pub fn threat_watch_source(
+    window: Window,
+    app: AppHandle,
+    incident: usize,
+    index: usize,
+) -> Result<(), String> {
+    main_only(&window)?;
+    let url = crate::advisories::research::source(&app_data_dir(&app)?, incident, index)?;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|_| "source_unavailable".into())
 }
 
 #[tauri::command]

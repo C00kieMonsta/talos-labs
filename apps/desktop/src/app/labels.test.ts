@@ -110,7 +110,7 @@ describe("fixed app copy", () => {
     expect(PERMISSION_COPY.automation.body).toBe("Talos Labs needs to ask System Events for your login items. Allow it, then check again.");
     expect(AI_UNAVAILABLE_COPY.model_not_ready).toBe("Apple Intelligence is still loading. Keep the Mac plugged in and on Wi-Fi.");
     expect(YOUR_AI.sentence).toBe("Your AI gets a short summary of the results and how you use your Mac. Never file names, passwords or your Mac's name.");
-    expect(PRIVACY_SENTENCE_REMOTE).toBe("Your files never leave this Mac. A connected AI gets a short summary and nothing else.");
+    expect(PRIVACY_SENTENCE_REMOTE).toBe("File contents stay on this Mac. AI gets summaries, questions and, for opted-in research, product names.");
     expect(PERMISSION_CARD_COPY.full_disk_access.body).toBe("Talos Labs needs Full Disk Access to read your browser add-ons. Nothing else is read.");
     expect(GRADE_SUMMARY.fair).toBe("Your Mac is in fair shape.");
     expect(FREE_LINE).toBe("Free: the check-up, how to fix urgent things yourself, and AI on this Mac");

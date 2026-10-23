@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useApp } from "../app/context";
 import type { SoftwareFinding } from "./port";
 import { advisoryError, useAdvisories } from "./useAdvisories";
+import { ThreatWatch } from "./ThreatWatch";
 
 const PRODUCTS = { node: "Node.js", php: "PHP", litellm: "LiteLLM" };
 
@@ -26,6 +27,8 @@ export function SoftwareSecurity() {
   const problem = error ?? actionError ?? (value?.lastError ? advisoryError(value.lastError) : null);
   return <section id="software-security" tabIndex={-1} className="software-security" aria-labelledby="software-security-title">
     <h3 id="software-security-title">Software security</h3>
+    <ThreatWatch />
+    <h4>Local version and payload checks</h4>
     <p>Check installed PHP, Node.js and LiteLLM against published security advisories. Versions and file paths stay on this Mac.</p>
     <p className="muted">The check runs with your Mac check-up and menu bar watch. It reads installation metadata without starting these programs. Choose a project folder to include its Python environment.</p>
     <div className="file-incident-actions">
@@ -34,9 +37,9 @@ export function SoftwareSecurity() {
       <button type="button" className="toolbar-button" disabled={busy || value === null || error !== null} onClick={() => void run("update", () => port.update())}>Update advisories</button>
       {busy && <button type="button" className="toolbar-button" onClick={() => { void port.cancel().catch((reason: unknown) => { if (mounted.current) setActionError(advisoryError(reason)); }); }}>Stop software check</button>}
     </div>
-    <p className="muted">Update advisories downloads public data from GitHub for the same three products on every Mac. No software inventory is uploaded. Updates are manual.</p>
+    <p className="muted">Update advisories downloads structured data from GitHub for these local version checks. No software inventory is uploaded by that download. These updates are manual. Internet threat watch above researches incidents across products.</p>
     {value !== null && <p className="muted">Known incident list reviewed {new Date(value.reviewedAt).toLocaleDateString()}. {value.downloadedAt === null ? "Upstream advisories have not been downloaded." : `Upstream data downloaded ${new Date(value.downloadedAt).toLocaleString()}.`} {value.stale && "Update the advisory data. Coverage is limited until it is refreshed."}</p>}
-    {busy && <p role="status">{action === "update" ? "Downloading and checking advisory data. The previous results stay visible." : "Checking installation metadata and known malicious payloads."}</p>}
+    {busy && <p role="status">{action === "update" ? "Downloading and checking advisory data. The previous results stay visible." : "A software check or research run is in progress."}</p>}
     {problem !== null && <p role="alert">{problem}</p>}
     {report === null && !busy && <p>No software check has been saved yet.</p>}
     {report != null && <>
@@ -77,7 +80,7 @@ export function SoftwareNotice() {
   const failed = value?.lastError != null;
   if (error === null && count === 0 && !stale && !incomplete && !failed && value?.busy !== true) return null;
   return <aside className="file-detection-notice software-notice" role={count > 0 || error !== null || failed ? "alert" : "status"}>
-    <p>{error !== null ? "The saved software security results could not be read." : failed ? "The last software security check did not finish." : count > 0 ? `${count} software security ${count === 1 ? "match needs" : "matches need"} review.` : value?.busy === true ? "Checking installed software." : incomplete ? "The software security check has coverage gaps." : "Software advisory data needs an update."}</p>
+    <p>{error !== null ? "The saved software security results could not be read." : failed ? "The last software security check did not finish." : count > 0 ? `${count} software security ${count === 1 ? "match needs" : "matches need"} review.` : value?.busy === true ? "Checking software security." : incomplete ? "The software security check has coverage gaps." : "Software advisory data needs an update."}</p>
     <button type="button" className="toolbar-button" onClick={() => router.navigate({ name: "settings", section: "software-security" })}>Review software security</button>
   </aside>;
 }

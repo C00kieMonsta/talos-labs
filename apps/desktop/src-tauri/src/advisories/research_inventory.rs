@@ -1,0 +1,258 @@
+//! Bounded, metadata-only product discovery. No binaries, imports or project scripts run.
+use crate::protection::files;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Inventory {
+    pub products: Vec<String>,
+    pub gaps: Vec<String>,
+}
+
+pub(super) fn public_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 100
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b" ._+-@/()".contains(&b))
+        && !value.starts_with('/')
+        && !value.contains("..")
+}
+
+struct Reader<'a> {
+    names: BTreeSet<String>,
+    gaps: BTreeSet<String>,
+    visits: usize,
+    started: Instant,
+    cancel: &'a AtomicBool,
+}
+impl Reader<'_> {
+    fn bounded(&mut self) -> bool {
+        let limited = self.visits >= 8000
+            || self.names.len() >= 512
+            || self.started.elapsed() > Duration::from_secs(5);
+        if limited {
+            self.gaps.insert(
+                "The product inventory limit was reached. Some products were not read.".into(),
+            );
+        }
+        !limited && !self.cancel.load(Ordering::SeqCst)
+    }
+    fn add(&mut self, name: &str) {
+        if !public_name(name) {
+            self.gaps
+                .insert("Some product names could not be included in internet research.".into());
+            return;
+        }
+        if public_name(name) && self.bounded() {
+            self.names.insert(name.trim().to_owned());
+        }
+    }
+    fn entries(&mut self, path: &Path) -> Vec<PathBuf> {
+        if !self.bounded() {
+            return vec![];
+        }
+        if files::directory(path).is_err() {
+            if path.exists() {
+                self.gaps.insert(
+                    "An inventory folder could not be read without following links.".into(),
+                );
+            }
+            return vec![];
+        }
+        let Ok(entries) = std::fs::read_dir(path) else {
+            self.gaps
+                .insert("An inventory folder could not be listed.".into());
+            return vec![];
+        };
+        let mut out = vec![];
+        for entry in entries {
+            self.visits += 1;
+            if !self.bounded() {
+                break;
+            }
+            if let Ok(entry) = entry {
+                out.push(entry.path());
+            }
+        }
+        out.sort();
+        out
+    }
+    fn bytes(&mut self, path: &Path, limit: u64) -> Option<Vec<u8>> {
+        if !self.bounded() {
+            return None;
+        }
+        let file = match files::open(path) {
+            Ok(file) => file,
+            Err(_) => {
+                if path.exists() {
+                    self.gaps.insert(
+                        "Some product metadata was unreadable or linked and was skipped.".into(),
+                    );
+                }
+                return None;
+            }
+        };
+        if file.metadata().ok()?.len() > limit {
+            self.gaps
+                .insert("Some product metadata exceeded the read limit.".into());
+            return None;
+        }
+        let mut bytes = vec![];
+        file.take(limit + 1).read_to_end(&mut bytes).ok()?;
+        (bytes.len() as u64 <= limit).then_some(bytes)
+    }
+    fn apps(&mut self, path: &Path) {
+        for app in self
+            .entries(path)
+            .into_iter()
+            .filter(|p| p.extension().is_some_and(|e| e == "app"))
+        {
+            let Some(bytes) = self.bytes(&app.join("Contents/Info.plist"), 256 * 1024) else {
+                continue;
+            };
+            if let Ok(plist::Value::Dictionary(dict)) = plist::from_bytes::<plist::Value>(&bytes)
+                && let Some(name) = dict
+                    .get("CFBundleDisplayName")
+                    .or_else(|| dict.get("CFBundleName"))
+                    .and_then(plist::Value::as_string)
+            {
+                self.add(name);
+            }
+        }
+    }
+    fn python(&mut self, path: &Path) {
+        for dist in self
+            .entries(path)
+            .into_iter()
+            .filter(|p| p.extension().is_some_and(|e| e == "dist-info"))
+        {
+            let Some(bytes) = self.bytes(&dist.join("METADATA"), 128 * 1024) else {
+                continue;
+            };
+            if let Ok(text) = std::str::from_utf8(&bytes)
+                && let Some(name) = text.lines().find_map(|l| l.strip_prefix("Name: "))
+            {
+                self.add(name);
+            }
+        }
+    }
+    fn python_lib(&mut self, lib: &Path) {
+        for python in self.entries(lib).into_iter().filter(|p| {
+            p.file_name()
+                .is_some_and(|s| s.to_string_lossy().starts_with("python"))
+        }) {
+            self.python(&python.join("site-packages"));
+        }
+    }
+    fn project(&mut self, path: &Path) {
+        self.python(path);
+        self.python_lib(&path.join("lib"));
+        for venv in [".venv", "venv", "env"] {
+            self.python_lib(&path.join(venv).join("lib"));
+        }
+        if let Some(bytes) = self.bytes(&path.join("package-lock.json"), 2 * 1024 * 1024) {
+            if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes)
+                && let Some(packages) = value.get("packages").and_then(serde_json::Value::as_object)
+            {
+                for key in packages.keys() {
+                    self.visits += 1;
+                    if !self.bounded() {
+                        break;
+                    }
+                    if let Some((_, name)) = key.rsplit_once("node_modules/") {
+                        self.add(name);
+                    }
+                }
+            } else {
+                self.gaps.insert(
+                    "An npm lockfile could not be interpreted. Its products were not read.".into(),
+                );
+            }
+        }
+    }
+}
+
+pub fn collect(home: &Path, roots: &[PathBuf], cancel: &AtomicBool) -> Inventory {
+    let mut reader = Reader {
+        names: BTreeSet::new(),
+        gaps: BTreeSet::new(),
+        visits: 0,
+        started: Instant::now(),
+        cancel,
+    };
+    if cfg!(target_os = "macos") {
+        reader.add("macOS");
+    }
+    reader.apps(Path::new("/Applications"));
+    reader.apps(&home.join("Applications"));
+    for prefix in ["/opt/homebrew", "/usr/local"] {
+        for formula in reader.entries(&Path::new(prefix).join("Cellar")) {
+            if let Some(name) = formula.file_name().and_then(|s| s.to_str()) {
+                reader.add(name.split('@').next().unwrap_or(name));
+            }
+        }
+        reader.python_lib(&Path::new(prefix).join("lib"));
+    }
+    reader.python_lib(&home.join(".local/lib"));
+    for version in reader.entries(&home.join("Library/Python")) {
+        reader.python(&version.join("lib/python/site-packages"));
+    }
+    for root in roots {
+        reader.project(root);
+    }
+    // The existing runtime reader also covers version managers outside Homebrew.
+    let runtimes = super::inventory::collect(home, roots, cancel);
+    for asset in runtimes.assets {
+        reader.add(match asset.product {
+            super::Product::Node => "Node.js",
+            super::Product::Php => "PHP",
+            super::Product::Litellm => "LiteLLM",
+        });
+    }
+    reader.gaps.extend(runtimes.gaps);
+    Inventory {
+        products: reader.names.into_iter().collect(),
+        gaps: reader.gaps.into_iter().collect(),
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reads_unanticipated_python_and_npm_products_without_imports() {
+        let dir = std::env::temp_dir().join(format!("talos-research-{}", files::id()));
+        let site = dir.join(".venv/lib/python3.14/site-packages/unrelated-1.dist-info");
+        std::fs::create_dir_all(&site).unwrap();
+        std::fs::write(
+            site.join("METADATA"),
+            "Name: UnanticipatedPackage\nVersion: 1\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("package-lock.json"),
+            r#"{"packages":{"node_modules/@scope/new-library":{"version":"2"}}}"#,
+        )
+        .unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut reader = Reader {
+            names: BTreeSet::new(),
+            gaps: BTreeSet::new(),
+            visits: 0,
+            started: Instant::now(),
+            cancel: &cancel,
+        };
+        reader.project(&dir);
+        assert!(reader.names.contains("UnanticipatedPackage"));
+        assert!(reader.names.contains("@scope/new-library"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

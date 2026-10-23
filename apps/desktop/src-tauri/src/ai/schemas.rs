@@ -1,5 +1,5 @@
-//! The six output schemas handed to Claude Code as `--json-schema`. Rust holds them so the
-//! webview never names a schema; tests/explainer_schemas_contract.rs pins them to the core fixture.
+//! Native output schemas for explanation and research. The webview never supplies a schema.
+//! tests/explainer_schemas_contract.rs pins the explanation schemas to the core fixture.
 
 use super::protocol::Task;
 
@@ -29,6 +29,7 @@ pub fn for_task(task: Task) -> &'static str {
         Task::Watch => WATCH,
         Task::Chat => CHAT,
         Task::Checkup => CHECKUP,
+        Task::Research => include_str!("../advisories/research-schema.json"),
     }
 }
 
@@ -45,6 +46,7 @@ mod tests {
             Task::Watch,
             Task::Chat,
             Task::Checkup,
+            Task::Research,
         ] {
             let schema: serde_json::Value = serde_json::from_str(for_task(task)).unwrap();
             assert_eq!(schema["type"], "object");

@@ -27,6 +27,18 @@ async function main() {
       await section.getByRole("button", { name: "Update advisories", exact: true }).click();
       await section.getByText(/Upstream data downloaded/).waitFor();
       assert.equal(await section.getByText(/Upstream advisories have not been downloaded/).count(), 0);
+      await section.getByRole("button", { name: "Enable threat watch", exact: true }).click();
+      await section.getByLabel("Public products or services to follow, one per line (up to 20)").fill("CloudDatabase\nNewPackage");
+      await section.getByRole("button", { name: "Research now", exact: true }).click();
+      await section.getByText("ExamplePackage maintainer reports a malicious release", { exact: true }).waitFor();
+      await section.getByText(/Installed version and exposure need verification/).waitFor();
+      await section.getByRole("button", { name: "Read source 1", exact: true }).click();
+      await section.getByRole("heading", { name: "Internet threat watch", exact: true }).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(args.out, `threat-settings-${scheme}-${width}.png`) });
+      await section.getByText("ExamplePackage maintainer reports a malicious release", { exact: true }).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(args.out, `threat-incident-${scheme}-${width}.png`) });
+      await section.getByRole("button", { name: "Turn off threat watch", exact: true }).click();
+      await section.getByText(/Threat watch is off/).waitFor();
       await section.getByText("Evidence", { exact: true }).click();
       await section.scrollIntoViewIfNeeded();
       await page.addScriptTag({ path: require.resolve("axe-core/axe.min.js") });
@@ -37,7 +49,7 @@ async function main() {
       assert.deepEqual(violations, []);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.screenshot({ path: join(args.out, `software-${scheme}-${width}.png`), fullPage: true });
-      results.push({ scheme, width, staleRefresh: true, evidence: true, seriousAxe: violations.length });
+      results.push({ scheme, width, staleRefresh: true, threatResearch: true, nameMatchOnly: true, evidence: true, seriousAxe: violations.length });
     }
     await page.goto(`${server.baseUrl}/?reset=1&onboarded=1&fixture=hardened&delay=0&pace=0&advisories=partial`);
     await page.getByRole("button", { name: "Review software security", exact: true }).click();

@@ -29,10 +29,9 @@ pub use protocol::Task;
 
 pub const STREAM_EVENT: &str = "ai:stream";
 
-/// The tasks a webview may name. The watch task is built by Rust's own loop and never from the
-/// webview (SECURITY-MODEL, "Your AI"); a request naming it is refused before any engine sees it.
+/// Watch and research prompts are built in Rust. Neither task accepts a webview prompt.
 pub fn webview_task(task: Task) -> Result<(), String> {
-    if task == Task::Watch {
+    if matches!(task, Task::Watch | Task::Research) {
         return Err("invalid_input".to_string());
     }
     Ok(())
@@ -307,13 +306,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_webview_may_name_every_task_but_watch() {
+    fn the_webview_may_name_every_task_but_watch_and_research() {
         assert_eq!(webview_task(Task::Explain), Ok(()));
         assert_eq!(webview_task(Task::Prioritise), Ok(()));
         assert_eq!(webview_task(Task::Ask), Ok(()));
         assert_eq!(webview_task(Task::Chat), Ok(()));
         assert_eq!(webview_task(Task::Checkup), Ok(()));
         assert_eq!(webview_task(Task::Watch), Err("invalid_input".to_string()));
+        assert_eq!(
+            webview_task(Task::Research),
+            Err("invalid_input".to_string())
+        );
         let request: GenerateRequest =
             serde_json::from_str(r#"{"id":"abc","task":"watch","instructions":"","prompt":""}"#)
                 .unwrap();

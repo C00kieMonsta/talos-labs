@@ -48,10 +48,10 @@ fn emergency_catalog_matches_each_release_branch_and_patch_boundary() {
         (Product::Node, "26.12.0", "26.12.1"),
         (Product::Litellm, "1.107.0", "1.107.1"),
     ] {
-        let (found, unknown) = matches(&[asset(product, old)], &catalog, REVIEWED_AT);
+        let (found, unknown, _) = matches(&[asset(product, old)], &catalog, REVIEWED_AT);
         assert!(!found.is_empty(), "{product:?} {old}");
         assert_eq!(unknown, 0);
-        let (found, unknown) = matches(&[asset(product, fixed)], &catalog, REVIEWED_AT);
+        let (found, unknown, _) = matches(&[asset(product, fixed)], &catalog, REVIEWED_AT);
         assert!(found.is_empty(), "{product:?} {fixed}");
         assert_eq!(unknown, 0);
     }
@@ -343,4 +343,29 @@ fn incomplete_rechecks_retain_previous_evidence_without_duplicates() {
     let mut complete = Vec::new();
     retain_unresolved(&mut complete, Some(&previous), false);
     assert!(complete.is_empty());
+}
+
+#[test]
+fn large_match_sets_are_bounded_before_allocating_each_finding() {
+    let prototype = bundled()
+        .unwrap()
+        .into_iter()
+        .find(|a| a.product == Product::Litellm)
+        .unwrap();
+    let advisories: Vec<_> = (0..2000)
+        .map(|i| Advisory {
+            id: format!("TALOS-FIXTURE-{i}"),
+            ..prototype.clone()
+        })
+        .collect();
+    let assets: Vec<_> = (0..3)
+        .map(|i| Asset {
+            path: format!("/fixture/{i}"),
+            ..asset(Product::Litellm, "1.107.0")
+        })
+        .collect();
+    let (found, unknown, limited) = matches(&assets, &advisories, REVIEWED_AT);
+    assert_eq!(found.len(), 4096);
+    assert_eq!(unknown, 0);
+    assert!(limited);
 }

@@ -89,6 +89,10 @@ local_cancel
 protection_watch
 protection_watch_folder
 advisory_status
+threat_watch_status
+threat_watch_configure
+threat_watch_refresh
+threat_watch_source
 advisory_scan
 advisory_update
 advisory_cancel

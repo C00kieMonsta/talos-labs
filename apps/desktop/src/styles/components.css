@@ -1456,3 +1456,10 @@ p.status[data-state] {
 .software-security .mono { overflow-wrap: anywhere; }
 .software-security details > * + * { margin-top: var(--space-1); }
 .software-advisory { margin-top: var(--space-2); }
+
+.threat-watch { padding-bottom: var(--space-3); border-bottom: 1px solid var(--border); }
+.threat-watch > * + * { margin-top: var(--space-2); }
+.threat-watch label { display: block; }
+.threat-watch textarea { display: block; width: 100%; box-sizing: border-box; }
+.threat-watch li > .mono { display: block; overflow-wrap: anywhere; }
+.threat-watch h5 { font: var(--text-title3); }

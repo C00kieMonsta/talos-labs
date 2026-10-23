@@ -22,6 +22,10 @@ export interface AdvisoryStatus {
   readonly roots: readonly string[]; readonly report: SoftwareReport | null;
 }
 export interface AdvisoryPort {
+  researchStatus(): Promise<ResearchStatus>;
+  configureResearch(settings: ResearchSettings): Promise<void>;
+  research(): Promise<void>;
+  openResearchSource(incident: number, index: number): Promise<void>;
   status(): Promise<AdvisoryStatus>;
   scan(choose?: boolean, forget?: boolean): Promise<void>;
   update(): Promise<void>;
@@ -30,6 +34,10 @@ export interface AdvisoryPort {
   subscribe(changed: () => void): () => void;
 }
 export class NativeAdvisories implements AdvisoryPort {
+  researchStatus() { return invoke<ResearchStatus>("threat_watch_status"); }
+  configureResearch(settings: ResearchSettings) { return this.changed(invoke<void>("threat_watch_configure", { settings })); }
+  research() { return this.changed(invoke<void>("threat_watch_refresh")); }
+  openResearchSource(incident: number, index: number) { return invoke<void>("threat_watch_source", { incident, index }); }
   status() { return invoke<AdvisoryStatus>("advisory_status"); }
   private async changed(action: Promise<void>) { try { await action; } finally { window.dispatchEvent(new Event("talos:advisories-changed")); } }
   scan(choose = false, forget = false) { return this.changed(invoke<void>("advisory_scan", { choose, forget })); }
@@ -45,6 +53,11 @@ export class NativeAdvisories implements AdvisoryPort {
 }
 
 export class DemoAdvisories implements AdvisoryPort {
+  private researchValue: ResearchStatus = { settings: { enabled: false, provider: "chatgpt", followed: [] }, busy: false, lastAttempt: null, lastError: null, stale: true, report: null };
+  async researchStatus() { return this.researchValue; }
+  async configureResearch(settings: ResearchSettings) { this.researchValue = { ...this.researchValue, settings }; this.changed(); }
+  async research() { this.researchValue = { ...this.researchValue, stale: false, lastAttempt: new Date().toISOString(), report: { checkedAt: new Date().toISOString(), provider: this.researchValue.settings.provider, inventory: { products: ["ExamplePackage"], gaps: [] }, researchedProducts: ["ExamplePackage"], localProducts: [["ExamplePackage"]], followedProducts: [[]], assessment: { summary: "A recent package incident needs review.", coverage: "Browser preview data. No live research was performed.", incidents: [{ title: "ExamplePackage maintainer reports a malicious release", category: "supply_chain", severity: "critical", products: ["ExamplePackage"], publishedAt: new Date().toISOString().slice(0, 10), detail: "The maintainer reports a malicious package release. This is preview data.", action: "Review the maintainer guidance before using the package.", sources: ["https://github.com/example/package/security/advisories"] }] } } }; this.changed(); }
+  async openResearchSource() { /* Preview never opens external sites. */ }
   private readonly listeners = new Set<() => void>();
   private value: AdvisoryStatus = { lastError: null, busy: false, reviewedAt: "2026-10-23T00:00:00Z", downloadedAt: null, stale: true, roots: [], report: null };
   constructor(fixture: string | null = null) {
@@ -65,4 +78,22 @@ export class DemoAdvisories implements AdvisoryPort {
   async cancel() { /* Browser fixture has no native worker. */ }
   async openSource() { /* Browser fixture never opens an external site. */ }
   subscribe(changed: () => void) { this.listeners.add(changed); return () => { this.listeners.delete(changed); }; }
+}
+
+export interface ResearchSettings { readonly enabled: boolean; readonly provider: "chatgpt" | "claude_plan"; readonly followed: readonly string[] }
+export interface ResearchIncident {
+  readonly title: string; readonly category: "vulnerability" | "active_exploitation" | "supply_chain" | "certificate" | "vendor_breach";
+  readonly severity: "critical" | "high"; readonly products: readonly string[]; readonly publishedAt: string;
+  readonly detail: string; readonly action: string; readonly sources: readonly string[];
+}
+export interface ResearchReport {
+  readonly checkedAt: string; readonly provider: ResearchSettings["provider"];
+  readonly inventory: { readonly products: readonly string[]; readonly gaps: readonly string[] };
+  readonly researchedProducts: readonly string[];
+  readonly localProducts: readonly (readonly string[])[]; readonly followedProducts: readonly (readonly string[])[];
+  readonly assessment: { readonly summary: string; readonly coverage: string; readonly incidents: readonly ResearchIncident[] };
+}
+export interface ResearchStatus {
+  readonly settings: ResearchSettings; readonly busy: boolean; readonly lastAttempt: string | null;
+  readonly lastError: string | null; readonly stale: boolean; readonly report: ResearchReport | null;
 }

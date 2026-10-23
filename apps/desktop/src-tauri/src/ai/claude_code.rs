@@ -908,6 +908,24 @@ pub fn generate_args(instructions: &str, schema: &str) -> Vec<String> {
     .collect()
 }
 
+/// Internet research uses an explicit web-only tool set. No file, command, MCP or mutation tools.
+pub fn research_args(instructions: &str, schema: &str) -> Vec<String> {
+    let mut args = generate_args(instructions, schema);
+    for (flag, value) in [
+        ("--tools", "WebSearch,WebFetch"),
+        ("--allowedTools", "WebSearch,WebFetch,StructuredOutput"),
+        ("--max-turns", "12"),
+    ] {
+        if let Some(at) = args.iter().position(|s| s == flag)
+            && let Some(argument) = args.get_mut(at + 1)
+        {
+            *argument = value.into();
+        }
+    }
+    args.extend(["--disallowedTools".into(), "mcp__*".into()]);
+    args
+}
+
 /// The chat session run: the same locked-down set with `--input-format stream-json` after
 /// `--output-format stream-json`, so one process answers one JSON line per turn. `--max-turns 2`
 /// applies per queued message in this mode (CLI reference, checked 2026-10-17).
@@ -1667,7 +1685,7 @@ impl ClaudeCode {
             self.register(task, id, &cancel);
             return Ok(cancel);
         }
-        if task == Task::Watch {
+        if matches!(task, Task::Watch | Task::Research) {
             return Err("busy".into());
         }
         let wait = if self.yield_holder() {
@@ -1709,10 +1727,10 @@ impl ClaudeCode {
     /// or a holder already cancelled).
     fn yield_holder(&self) -> bool {
         lock(&self.inflight).as_ref().is_some_and(|f| {
-            if f.task == Task::Watch {
+            if matches!(f.task, Task::Watch | Task::Research) {
                 f.cancel.store(true, Ordering::SeqCst);
             }
-            f.task == Task::Watch || f.cancel.load(Ordering::SeqCst)
+            matches!(f.task, Task::Watch | Task::Research) || f.cancel.load(Ordering::SeqCst)
         })
     }
 
@@ -1769,7 +1787,11 @@ impl ClaudeCode {
             return Ok(());
         };
         let schema = schema.unwrap_or_else(|| schemas::for_task(request.task));
-        let args = generate_args(&request.instructions, schema);
+        let args = if request.task == Task::Research {
+            research_args(&request.instructions, schema)
+        } else {
+            generate_args(&request.instructions, schema)
+        };
         let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
         let mut command = claude_command(&bin, dirs, run_dir.path(), &arg_refs);
         command.stdin(Stdio::piped());
@@ -1786,10 +1808,11 @@ impl ClaudeCode {
             })
         });
         let (tx, rx) = mpsc::channel();
-        let reader = child
-            .stdout
-            .take()
-            .map(|stdout| spawn_line_reader(stdout, tx));
+        let evidence = Arc::new(Mutex::new(crate::advisories::research::Evidence::default()));
+        let capture = (request.task == Task::Research).then(|| Arc::clone(&evidence));
+        let reader = child.stdout.take().map(|stdout| {
+            std::thread::spawn(move || read_lines_with_evidence(stdout, tx, capture))
+        });
 
         let mut interrupt_supported = false;
         let end = stream_turn(&rx, id, None, cancel, &mut interrupt_supported, None, emit);
@@ -1803,6 +1826,11 @@ impl ClaudeCode {
         match end {
             TurnEnd::Done(output) => {
                 *lock(&self.stream_error) = None;
+                let output = if request.task == Task::Research {
+                    lock(&evidence).envelope(output)
+                } else {
+                    output
+                };
                 emit(StreamPayload::done(id, output));
             }
             TurnEnd::Cancelled => emit(StreamPayload::error(id, "cancelled")),
@@ -2223,10 +2251,25 @@ fn spawn_chat_from(
 }
 
 fn read_lines_into(stdout: std::process::ChildStdout, tx: mpsc::Sender<Parsed>) {
+    read_lines_with_evidence(stdout, tx, None);
+}
+
+fn read_lines_with_evidence(
+    stdout: std::process::ChildStdout,
+    tx: mpsc::Sender<Parsed>,
+    evidence: Option<Arc<Mutex<crate::advisories::research::Evidence>>>,
+) {
     let mut lines = super::protocol::LineReader::new(std::io::BufReader::new(stdout));
     while let Ok(line) = lines.next_line() {
         match line {
             super::protocol::Line::Text(text) => {
+                if evidence
+                    .as_ref()
+                    .is_some_and(|capture| lock(capture).observe_claude(&text))
+                {
+                    // Web work counts as progress while the final structured answer is pending.
+                    let _ = tx.send(Parsed::ToolStart);
+                }
                 if tx.send(claude_stream::parse_line(&text)).is_err() {
                     break;
                 }
@@ -2235,13 +2278,6 @@ fn read_lines_into(stdout: std::process::ChildStdout, tx: mpsc::Sender<Parsed>) 
             super::protocol::Line::Eof => break,
         }
     }
-}
-
-fn spawn_line_reader(
-    stdout: std::process::ChildStdout,
-    tx: mpsc::Sender<Parsed>,
-) -> JoinHandle<()> {
-    std::thread::spawn(move || read_lines_into(stdout, tx))
 }
 
 /// One turn's stream: partials at `PARTIAL_INTERVAL`, the cancel flag every 50 ms, the two

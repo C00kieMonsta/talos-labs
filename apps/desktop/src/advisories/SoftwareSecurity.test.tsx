@@ -85,7 +85,7 @@ it("keeps large result sets readable while preserving the full count", async () 
   vi.spyOn(port, "status").mockResolvedValue({ ...value, report: { ...value.report, findings: Array.from({ length: 30 }, (_, i) => ({ ...first, advisory: { ...first.advisory, id: `TALOS-FIXTURE-${i}` } })) } });
   mount(port);
   const more = await screen.findByRole("button", { name: "Show 5 more matches" });
-  expect(screen.getAllByRole("heading", { level: 4 })).toHaveLength(25);
+  expect(screen.getAllByRole("heading", { name: "LiteLLM release associated with malicious wheels", level: 4 })).toHaveLength(25);
   fireEvent.click(more);
-  expect(screen.getAllByRole("heading", { level: 4 })).toHaveLength(30);
+  expect(screen.getAllByRole("heading", { name: "LiteLLM release associated with malicious wheels", level: 4 })).toHaveLength(30);
 });

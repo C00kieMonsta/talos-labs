@@ -308,7 +308,24 @@ mod tests {
             let data = root.join("data");
             files::private_dir(&data).unwrap();
             let path = home.join("Downloads/fixture-program");
-            std::fs::copy("/bin/sleep", &path).unwrap();
+            // Exclude platform signature/cache attributes from copied system tools.
+            // Sign the disposable bytes before recording their identity and digest.
+            let mut output = files::create(&path).unwrap();
+            std::io::copy(&mut std::fs::File::open("/bin/sleep").unwrap(), &mut output).unwrap();
+            use std::os::unix::fs::PermissionsExt;
+            output
+                .set_permissions(std::fs::Permissions::from_mode(0o700))
+                .unwrap();
+            let signed = std::process::Command::new("/usr/bin/codesign")
+                .args(["--force", "--sign", "-"])
+                .arg(&path)
+                .output()
+                .unwrap();
+            assert!(
+                signed.status.success(),
+                "{}",
+                String::from_utf8_lossy(&signed.stderr)
+            );
             let mut file = files::open(&path).unwrap();
             let incident = Incident {
                 id: files::id(),

@@ -1,6 +1,8 @@
-//! Software advisories are independent of the posture score and of AI.
-//! Inventory and matching stay local. Only an explicit update makes network requests.
+//! Local software checks and separate opt-in internet research, outside the posture score.
+//! Runtime evidence stays local. Research may share public product names.
 pub mod inventory;
+pub mod research;
+mod research_inventory;
 mod sources;
 mod version;
 
@@ -18,8 +20,22 @@ pub const REVIEWED_AT: &str = "2026-10-23T00:00:00Z";
 pub struct Jobs(
     pub crate::protection::ProtectionStore,
     std::sync::Mutex<Option<String>>,
+    std::sync::Mutex<Option<String>>,
 );
 impl Jobs {
+    pub fn research_error(&self) -> Option<String> {
+        self.2
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+    pub fn finish_research(&self, flag: &std::sync::Arc<AtomicBool>, result: &Result<(), String>) {
+        *self
+            .2
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = result.as_ref().err().cloned();
+        self.0.finish(flag);
+    }
     pub fn error(&self) -> Option<String> {
         self.1
             .lock()
@@ -197,27 +213,34 @@ pub fn bundled() -> Result<Vec<Advisory>, String> {
     serde_json::from_str(include_str!("catalog.json")).map_err(|_| "catalog_invalid".into())
 }
 
-pub fn matches(assets: &[Asset], advisories: &[Advisory], at: &str) -> (Vec<Finding>, usize) {
+pub fn matches(assets: &[Asset], advisories: &[Advisory], at: &str) -> (Vec<Finding>, usize, bool) {
     let mut findings = Vec::new();
     let mut unevaluated = 0;
+    let mut limited = false;
     let mut seen = BTreeSet::new();
     for asset in assets {
         for advisory in advisories.iter().filter(|a| a.product == asset.product) {
             match version::affected(&asset.version, &advisory.affected, &advisory.patched) {
-                Some(true) if seen.insert((asset.path.clone(), advisory.id.clone())) => findings
-                    .push(Finding {
+                Some(true) if !seen.contains(&(asset.path.clone(), advisory.id.clone())) => {
+                    if findings.len() >= 4096 {
+                        limited = true;
+                        continue;
+                    }
+                    seen.insert((asset.path.clone(), advisory.id.clone()));
+                    findings.push(Finding {
                         advisory: advisory.clone(),
                         asset: asset.clone(),
                         observed_at: at.to_owned(),
                         current: true,
                         sha256: None,
-                    }),
+                    });
+                }
                 None => unevaluated += 1,
                 _ => {}
             }
         }
     }
-    (findings, unevaluated)
+    (findings, unevaluated, limited)
 }
 
 fn retain_unresolved(findings: &mut Vec<Finding>, previous: Option<&Report>, incomplete: bool) {
@@ -236,7 +259,7 @@ fn retain_unresolved(findings: &mut Vec<Finding>, previous: Option<&Report>, inc
 }
 
 fn evaluate(stored: &mut Stored, home: &Path, cancel: &AtomicBool) -> Result<(), String> {
-    let collected = inventory::collect(home, &stored.roots, cancel);
+    let mut collected = inventory::collect(home, &stored.roots, cancel);
     if cancel.load(Ordering::SeqCst) {
         return Err("cancelled".into());
     }
@@ -244,7 +267,12 @@ fn evaluate(stored: &mut Stored, home: &Path, cancel: &AtomicBool) -> Result<(),
     let mut catalog = bundled()?;
     // The bundled emergency records remain available even before upstream indexing.
     catalog.extend(stored.advisories.clone());
-    let (mut findings, unevaluated) = matches(&collected.assets, &catalog, &now);
+    let (mut findings, unevaluated, limited) = matches(&collected.assets, &catalog, &now);
+    if limited {
+        collected.gaps.push(
+            "The software result limit was reached. Some matches could not be recorded.".into(),
+        );
+    }
     findings.extend(
         collected
             .artifacts

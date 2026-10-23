@@ -308,7 +308,7 @@ impl Engine {
     ) -> Result<(), String> {
         validate(&request)?;
         // The helper's protocol has no chat case; the chat travels to it as the ask task.
-        if request.task == Task::Chat {
+        if matches!(request.task, Task::Chat | Task::Research) {
             return Err("invalid_input".into());
         }
         self.take_slot(request.task)?;

@@ -1449,7 +1449,7 @@ describe("Settings", () => {
     const about = () => within(document.querySelector("section[aria-labelledby='about-heading']") as HTMLElement);
     expect(about().getByText(PRIVACY_SENTENCE)).toBeTruthy();
     expect(screen.queryByText(PRIVACY_SENTENCE_REMOTE)).toBeNull();
-    expect(screen.queryByText(/ChatGPT/)).toBeNull();
+    expect(about().queryByText(/ChatGPT/)).toBeNull();
     cleanup();
     for (const provider of ["chatgpt", "claude_plan", "claude", "ollama"] as const) {
       mount({}, { license, settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider } } });
@@ -1931,7 +1931,7 @@ describe("Settings Privacy", () => {
       expect(text).not.toMatch(banned);
       expect(text).not.toMatch(never);
     }
-    expect(PRIVACY_READS.length).toBe(5);
+    expect(PRIVACY_READS.length).toBe(6);
     expect(PRIVACY_NEVER_READS.length).toBe(4);
   });
 });

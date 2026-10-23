@@ -18,6 +18,8 @@ pub enum Task {
     Chat,
     /// The checkup task: the plan, end and daily readings; the helper answers { summary } with no partials.
     Checkup,
+    /// Native-only internet research. Never sent to an on-device helper.
+    Research,
 }
 
 /// A request written to the helper's stdin.

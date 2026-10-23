@@ -1,0 +1,22 @@
+{
+  "type": "object", "additionalProperties": false,
+  "required": ["summary", "coverage", "incidents"],
+  "properties": {
+    "summary": {"type": "string"},
+    "coverage": {"type": "string"},
+    "incidents": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false,
+      "required": ["title", "category", "severity", "products", "publishedAt", "detail", "action", "sources"],
+      "properties": {
+        "title": {"type": "string"},
+        "category": {"type": "string", "enum": ["vulnerability", "active_exploitation", "supply_chain", "certificate", "vendor_breach"]},
+        "severity": {"type": "string", "enum": ["critical", "high"]},
+        "products": {"type": "array", "items": {"type": "string"}},
+        "publishedAt": {"type": "string"},
+        "detail": {"type": "string"},
+        "action": {"type": "string"},
+        "sources": {"type": "array", "items": {"type": "string"}}
+      }
+    }}
+  }
+}

@@ -2345,3 +2345,66 @@ Remaining native acceptance: a full fresh model download through Settings, backg
 The final universal bundle is installed at `/Applications/Talos Labs.app`. It is 43.15 MiB. The app, `talos-ai` and `talos-local` pass deep/strict signature checks. This is ad-hoc local signing, without notarisation. The installed executable SHA-256 is `ec735e2504d2e9596032fd42f25595288a453212a52d01c0ee798ea94ac7d8bf`. Its code comes from repository checkpoint `63c96bd`.
 
 Native Accessibility checks opened Settings, resized to 900 x 600 and read ClamAV 1.5.4, current rule dates and an enabled Check files button. The local model disclosure showed Qwen3.5 2B, Downloaded and verified, and an enabled Use local model button. The verified QA weights and official databases were prepared in private app data. The current provider was not changed and file monitoring was not enabled. The window was restored to 1100 x 760 and closed. Filtered native evidence is in `/tmp/talos-protection-native/settings-file-status.json` and `settings-model-status.json`. The previous installed app is preserved under `/tmp/talos-protection-native/previous`.
+
+
+## Software advisory detection, 2026-10-23
+
+The first advisory layer checks PHP and Node.js installation headers and LiteLLM distribution metadata. It matches versions locally, distinguishes a known malicious release from an exact payload hash, and keeps the posture score separate. Project environments are added through a native folder picker. The check-up and opted-in menu bar watch recheck supported metadata offline. Manual updates fetch the same fixed upstream sources on every Mac. Inventory and paths never enter those requests or model payloads.
+
+Final targeted verification:
+
+- Core suite: 1,155 tests pass. The desktop suite passed 1,935 tests before the final two advisory UI cases were added. The final targeted advisory suite passes all nine cases. Type checks and the production frontend build pass. Vite retains its existing large-chunk advisory.
+- Native advisory suite: all 17 tests pass. Coverage includes release boundaries, exact npm versions, patched-range exclusions, unsupported syntax, source validation, pagination, platform filtering, safe metadata reads, symlinks, private persistence, cancellation, stale dates, retained evidence, notification deduplication and bounded result allocation.
+- Native library and example Clippy checks pass with warnings denied.
+- Live production-path update and local inventory pass in a private temporary data folder. It reads ten runtime installations and produces 227 installation/advisory matches, zero collection gaps and zero unevaluated comparisons. These counts include older installed runtimes. They do not establish that a runtime is running, reachable or exploited. The temporary records are removed. The existing app records are unchanged.
+- The browser review flow passes in light and dark modes at 900 and 1512 px. Refresh clears the stale-data note. Prior evidence stays visible for incomplete checks. Source actions use IDs. No serious or critical axe findings, horizontal overflow or browser runtime errors were recorded. Evidence is in `/tmp/talos-advisory-browser`.
+
+The broader Rust suite recorded 662 passed, one failed and ten ignored tests. Its failure is `protection::process::tests::a_moved_aside_executable_can_still_be_matched_by_its_vnode` in concurrent file-protection work. A later all-target Clippy run was blocked by `unwrap_used` diagnostics in the concurrently added `tests/protection_process_response.rs`. Advisory tests and library/example Clippy pass independently. These wider checks are not recorded as green.
+
+Repeatable commands are in DEVELOPMENT.md under Software advisory checks. Native logs are `/tmp/talos-advisory-native-tests-final.log`, `/tmp/talos-advisory-native-smoke-final.log` and `/tmp/talos-advisory-clippy-lib-final.log`. The wider failure is in `/tmp/talos-advisory-rust-tests.log`.
+
+Limits: metadata does not verify executable bytes or vendor backports. PHP extension-specific records, other packages, lockfiles, containers, embedded runtimes, certificate stores, cloud incidents and remote servers are outside this version. Upstream sources may lag disclosure. The bundled malicious-release and hash list changes through reviewed Talos releases. Downloads use authenticated HTTPS and schema/source validation, without an independently signed Talos feed. Native folder-picker and notification-tap acceptance remain unverified. No installed application bundle was replaced by this task.
+
+
+## Native file response and 4B local AI, 2026-10-24
+
+The universal app is installed at `/Applications/Talos Labs.app`. The app and both bundled runtimes pass strict signature checks and contain arm64 and x86_64. The bundle is 44.03 MiB. Its executable SHA-256 is `06e0a1dc7d5f417c9a5ad4b7b891920055faa35b054e329ff3a6685e6f50b9be`. Signing is ad hoc. Later advisory-research edits in the shared working tree are outside this installed-build result.
+
+Native Accessibility checks used the minimum 900 by 600 window. The native picker selected a private QA subfolder inside Downloads. AI was switched off. After the empty-folder reconciliation finished, the main window was closed. A newly written EICAR fixture produced a persisted detection after 6,934 ms. No main-sized window was visible at the write. The incident survived a full app restart and appeared in the Home review alert.
+
+A second test started another background scan. ClamAV was still running when the move was confirmed. The action cancelled only the monitor's scan, moved the fixture and verified its new location in 199 ms, including the confirmation interaction. Restore also passed. The text fixture's native program preview reported zero matches, showed inspection gaps and offered no stop confirmation. This result does not claim that the account had no running malware.
+
+The 4B option showed Downloaded and verified, with Use local model enabled. Both pins have verified weights in private app data. The native Qwen3.5 4B production runner returned six synthetic responses in 4.1 to 6.2 seconds. All six passed core and local output checks. The same 2B comparison accepted three of six. This small sample is not an accuracy score. The 4B greeting still supplied an unsolicited security summary. One direct runtime sample reached 3.26 GB maximum resident memory, excluding Talos and ClamAV.
+
+Browser review, stop confirmation, move, restore, folder selection, monitoring and both model setup flows pass in Chrome and WebKit at 900, 1100 and 1512 px, light and dark. There are six Settings sections, no horizontal overflow, no serious or critical axe findings and no runtime errors. The earlier full desktop suite passed 1,935 tests. The later targeted advisory, model and file suites passed all 21 cases. Type checks passed.
+
+The original Apple AI provider and enabled setting were restored. File monitoring is off with its original all-Downloads scope. Only the restored QA fixture, its incident and its holding metadata were removed. Other incidents and software-advisory records were preserved. The window was restored to 1100 by 760 and closed. The previous bundle is under `/tmp/talos-protection-native/round3/previous`.
+
+Evidence: `/tmp/talos-protection-native/round3/background-result.json`, `priority-result.json`, `restart-alert-ax.json` and `model4b-verified-ax.json`; `/tmp/talos-local-4b-native-output.json`; `/tmp/talos-local-model-qa/4b-native-validated.json`; `/tmp/talos-protection-round3-chrome` and `/tmp/talos-protection-round3-webkit`.
+
+Remaining acceptance includes a complete fresh download through Settings, notification taps, Intel execution, lower-memory Macs and battery measurements. The 4B file was downloaded to QA storage, hash-verified and prepared in app data, then verified by the native status path. This does not test the complete Settings download interaction. Same-account program response is explicit and bounded. Full network isolation, execution blocking, persistence removal and protected root-owned quarantine remain outside this build.
+
+Final verification after the fixture-signing correction: all 32 protection cases and both dedicated force-stop/restart cases pass against checkpoint `6a3ed7e` plus the test-only follow-up. All-target Clippy passes with warnings denied in that isolated checkout. This resolves the copied-executable and missing test-lint allowance failures recorded in the earlier advisory report. The final shared working tree also passes `cargo check --all-targets` and desktop/QA type checks after the concurrent research compile errors were corrected. The new research behaviour itself is outside this pass's native acceptance.
+
+
+## Internet threat watch, 2026-10-24
+
+The corrected scope is general discovery of critical incident types with LLM internet research. It is not a fixed PHP, Node.js or LiteLLM incident check. The deterministic version and payload layer remains available as supporting evidence.
+
+The default-off native watch researches critical vulnerabilities, active exploitation, malicious packages or images, certificate incidents and vendor or cloud breaches. It uses the selected ChatGPT model with hosted live web search, or the existing verified Claude plan route with WebSearch, WebFetch and StructuredOutput only. Research is built in Rust. A webview cannot submit a research prompt, source URL or arbitrary path. Missing web support produces an error without a memory-only substitute.
+
+Discovery reads arbitrary app, Homebrew, Python and selected npm-lockfile product names without executing package code. Versions, paths and raw metadata stay local. Public product names and followed services are disclosed to the selected provider and its web services after opt-in. The provider is independent of the explanation provider. Background attempts persist before execution and run at most every six hours while Talos remains alive. Inventory names rotate in batches of 60. Followed names are always included.
+
+Results require a successful live search and citations observed in that run's provider tool results. Unobserved source URLs, unknown incident categories, missing citations, old or future source dates, oversized output and command text in recommendations are rejected. The model is instructed to prefer primary sources. Native validation proves citation provenance and structure, not the authority or truth of every claim. Product-name relevance is labelled as requiring version and exposure verification. Cloud use, certificate trust, container contents and remote-host exposure remain outside local validation.
+
+Validation:
+
+- Native advisory suite: 36 tests pass. One live-provider test is ignored by default. Cases cover new products, source provenance, fabricated citations, incomplete Responses streams, native-only task access, web-only Claude tools, live search versus fetching a known page, bounded settings and schedules, cancellation, persisted history, visible worker errors and notification deduplication across title and citation changes.
+- Full desktop UI suite: 1,946 tests pass. Eight threat-watch UI tests cover default-off behavior, consent, provider and followed-name settings, manual research, kept reports after failure, source indices, cancellation, Home review and general-awareness labels.
+- Typecheck, production web build, Rust formatting and Clippy across all targets pass. The production build retains its existing chunk-size warning.
+- Chrome preview passes at 900 and 1512 px in light and dark mode. The flow enables research, edits followed services, renders a new supply-chain incident with unverified-exposure wording, opens its stored source action and disables the watch. It also retains the deterministic advisory review and partial-result checks. There is no horizontal overflow, browser runtime error or serious/critical axe violation. Artifacts are under /tmp/talos-research-browser.
+- Live Claude research was attempted with public synthetic names only. The existing Talos connection returned NotConnected before generation. No live source-grounded model report was verified. ChatGPT subscription web-search support also remains unverified with a connected account. The UI handles unavailable connections and models explicitly.
+
+Full native regression results are in /tmp/talos-research-native-full-final.log. Targeted results are in /tmp/talos-research-native-targeted-final.log. Other logs are /tmp/talos-research-ui-full.log, /tmp/talos-research-types.log, /tmp/talos-research-build.log and /tmp/talos-research-clippy-final.log. The live check is /tmp/talos-research-live.log.
+
+No installed application bundle was replaced by this work. Research remains off until enabled in the updated build. No commit or push was made.

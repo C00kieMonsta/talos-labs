@@ -333,13 +333,17 @@ The file checker uses a separate ClamAV installation. On this development Mac it
 
 `pnpm sidecar:build` now builds both native helpers. The local runtime build needs git, CMake, Xcode and network access for the pinned upstream source on its first run. Its cache stays under `src-tauri/target-check/local-runtime`. `TAURI_ENV_TARGET_TRIPLE=universal-apple-darwin sh local-ai/build.sh` builds both architectures. Portable CPU flags prevent a build-Mac instruction requirement from reaching other Macs. App builds include both runtime and dependency notices.
 
-The model is not bundled. Settings, Your AI, Downloaded local AI offers the explicit 1.28 GB download and a separate Use action. Weights stay under app data, outside the signed bundle. Setup enforces the compiled revision, size and hash. Apple Intelligence remains a separate provider. The small Qwen model is experimental and does not change scanner outcomes.
+The weights are not bundled. Settings, Your AI, Downloaded local AI offers Qwen3.5 2B (1.28 GB) and 4B (2.74 GB). Each download needs confirmation. Use selects the verified native model and the local provider. Downloading does not select either. Weights stay under app data, outside the signed bundle. Setup enforces the compiled revision, size and hash. Apple Intelligence remains a separate provider. Both Qwen models are experimental and do not change scanner outcomes.
+
+File monitoring can use all Downloads or a chosen subfolder. Turn monitoring off before changing its folder. The picker is native. Paths outside Downloads and linked folders are refused. Incident actions yield only the monitor's scan and hold new background checks for ten seconds. Other foreground jobs are not cancelled. Program previews accept an incident ID and return an expiring plan ID. The confirmed action accepts only that plan ID. It uses macOS audit-token signals, never a webview PID or command.
 
 For native QA, use only disposable inputs. From `apps/desktop/src-tauri`:
 
 ```sh
 CARGO_TARGET_DIR=target-check cargo run --example talos-protection-smoke -- --run /path/to/official/clamav/database
 CARGO_TARGET_DIR=target-check cargo run --example talos-local-smoke -- --run /path/to/pinned/model.gguf /path/to/synthetic/requests.json
+CARGO_TARGET_DIR=target-check cargo run --example talos-local-smoke -- --run /path/to/pinned/4b/model.gguf /path/to/synthetic/requests.json qwen_4b
+CARGO_TARGET_DIR=target-check cargo test --test protection_process_response
 ```
 
 The protection example creates and removes a scratch home. It tests FSEvents, official ClamAV EICAR detection, incomplete coverage, persistence and verified move/restore. EICAR tests plumbing and is not a malware efficacy benchmark. The model example also uses scratch app data and fixed synthetic requests. Never substitute real user content for these fixtures.
@@ -348,8 +352,16 @@ The protection example creates and removes a scratch home. It tests FSEvents, of
 
 ## Software advisory checks
 
-Native inventory, matching, upstream parsers and the emergency catalog are in `src-tauri/src/advisories/`. The React port and software review panel are in `src/advisories/`. These findings are separate from `SystemState`, the CIS score and model payloads. Keep new product sources and inventory paths native and fixed. Add new project scope only through the native picker.
+Native inventory, matching, upstream parsers and the emergency catalog are in `src-tauri/src/advisories/`. The React port and software review panel are in `src/advisories/`. Deterministic findings are separate from `SystemState`, the CIS score and explanation payloads. Keep new product sources and inventory paths native and fixed. Add new project scope only through the native picker.
 
 Use `cargo test --lib advisories::` for version boundaries, metadata safety and persistence. `cargo run --example talos-advisories -- --update` downloads public upstream data into a private temporary folder, checks local metadata and prints counts and advisory IDs. It removes its temporary records and does not change the app's records. `pnpm exec tsx qa/advisories.ts` from `apps/desktop` checks the review flow, stale refresh, partial evidence, layouts and accessibility in the browser demo. Demo fixtures are `advisories=affected` and `advisories=partial`.
 
 The initial inventory supports Homebrew and standard Node/PHP headers, nvm, Volta, fnm, user Python packages and selected project environments. It does not read lockfiles, run package managers, inspect containers, test certificate stores or connect to remote hosts. Current-version and backport applicability require vendor review. A new malicious-release indicator requires a reviewed catalog change. Every added indicator needs its primary source, version/hash evidence and a review date.
+
+### Internet threat watch
+
+`advisories/research.rs` owns opt-in settings, scheduling, provider calls, citation provenance, local name correlation, notification history and private persistence. `research_inventory.rs` discovers arbitrary app, Homebrew, Python and selected npm-lockfile product names. `research-instructions.txt` and `research-schema.json` define the native research task. `src/advisories/ThreatWatch.tsx` shows research separately from local version evidence. The research provider setting is independent of the explanation provider.
+
+Research is default-off. Background attempts run every six hours while the app remains alive. Followed public product names are always included; detected names rotate in batches of 60. A failure or unsupported web tool keeps the last report and real timestamp. No provider fallback substitutes a memory-only answer. The model is instructed to use primary sources. Native validation checks citation provenance and structure, not the truth of every claim. Do not convert AI-written ranges or product-name matches into confirmed vulnerability findings.
+
+Run `cargo test --lib advisories` and `pnpm exec vitest run src/advisories`. The ignored native test `live_claude_research_returns_current_tool_grounded_sources` makes one live call through an existing Talos Claude connection using public synthetic product names. Run it only when that sign-in is available. A disconnected account fails before generation. It prints counts only. `pnpm exec tsx qa/advisories.ts` includes the general research preview, opt-in, followed services, source review, responsive layouts and axe checks. Preview data never establishes live provider support.

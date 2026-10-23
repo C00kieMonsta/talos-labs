@@ -12,6 +12,7 @@ import { CHAT } from "../copy";
 import type { GuidedController } from "../state";
 import { FileDetectionNotice } from "../../protection/FileDetectionNotice";
 import { SoftwareNotice } from "../../advisories/SoftwareSecurity";
+import { ThreatNotice } from "../../advisories/ThreatWatch";
 import { HomeBar } from "./HomeBar";
 
 /** The width under which the panel and the chat stack (DESIGN-HOME-V2 section 1). */
@@ -77,6 +78,7 @@ export function Home({ controller, onStart }: { controller: GuidedController; on
       <div className="pane-panel">
         <FileDetectionNotice />
         <SoftwareNotice />
+        <ThreatNotice />
         <CheckUpPanel chat={chat} controller={controller} onStart={onStart} folded={folded} bandRef={setBand} panelRef={panel} />
       </div>
       <section className="pane-chat" aria-label={CHAT.askTalos}>

@@ -105,9 +105,22 @@ pub(super) fn node(value: &Value) -> Result<Vec<Advisory>, String> {
     for (id, row) in rows {
         if let Some(platforms) = row.get("affectedEnvironments").and_then(Value::as_array)
             && !platforms.is_empty()
-            && !platforms
-                .iter()
-                .any(|p| matches!(p.as_str(), Some("all" | "darwin")))
+            && platforms.iter().all(|p| {
+                matches!(
+                    p.as_str(),
+                    Some(
+                        "win32"
+                            | "linux"
+                            | "aix"
+                            | "freebsd"
+                            | "openbsd"
+                            | "sunos"
+                            | "android"
+                            | "os390"
+                            | "netbsd"
+                    )
+                )
+            })
         {
             continue;
         }

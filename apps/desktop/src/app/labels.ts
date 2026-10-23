@@ -424,13 +424,13 @@ export const PERMISSION_STATUS_LABELS: Readonly<Record<PermissionStatus, string>
   unknown: "Could not tell",
 };
 
-export const PRIVACY_SENTENCE = "Nothing leaves this Mac. AI explanations are written here by Apple Intelligence.";
+export const PRIVACY_SENTENCE = "Apple Intelligence writes explanations on this Mac. Optional threat research shares product names.";
 export const PRIVACY_SENTENCE_REMOTE =
-  "Your files never leave this Mac. A connected AI gets a short summary and nothing else.";
+  "File contents stay on this Mac. AI gets summaries, questions and, for opted-in research, product names.";
 
 /** The About sentence: the v0.2 line for On this Mac, the two-part statement for every other provider. */
 export function privacySentence(provider: ExplainerProvider): string {
-  return provider === "local" ? "AI answers are written on this Mac by the downloaded model. Your questions and file contents are not sent to a cloud AI." : provider === "apple" ? PRIVACY_SENTENCE : PRIVACY_SENTENCE_REMOTE;
+  return provider === "local" ? "The downloaded model writes explanations on this Mac. Optional threat research shares product names." : provider === "apple" ? PRIVACY_SENTENCE : PRIVACY_SENTENCE_REMOTE;
 }
 
 /* JOURNAL region (Session A): the Settings Privacy section (docs/DESIGN-JOURNAL.md section 7). */
@@ -465,6 +465,7 @@ export const PRIVACY_READS = [
   "Which programs listen on the network, start in the background or share files",
   "The names and permissions of browser extensions",
   "File contents in folders you choose for a file check",
+  "App and package names, plus lockfiles in project folders you choose",
 ] as const;
 
 export const PRIVACY_NEVER_READS = [
