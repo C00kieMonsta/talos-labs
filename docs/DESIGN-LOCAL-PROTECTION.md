@@ -1,21 +1,28 @@
 # Malware detection containment and local AI
 
-Status: proposed architecture, 2026-10-23. The owner wants malware detection, fast isolation and a compact model inside Talos. The current app provides posture checks and change monitoring. A file scanner, an embedded model and verified host isolation remain to be built.
+Status: first native integration built on 2026-10-23. File checks, a persistent detection store, confirmed file move and restore, opt-in Downloads monitoring and an experimental embedded model are implemented. Verified host isolation and execution blocking remain future work.
 
-Keep the Home V2 panel beside the chat and the Mineral controls. Detection and containment run in native code. The model explains evidence and suggests actions from the fixed catalogue. Protection must work with no model, no internet and no open main window.
+Keep the Home V2 panel beside the chat and the Mineral controls. Detection and file actions run in native code and work independently of AI. The six Settings sections remain. Local model setup sits inside Your AI. File checks sit inside Watch. Unresolved file detections have a separate Home alert and do not alter the posture grade.
 
-## Current gaps
+## Current implementation and limits
 
-| Area | Current implementation | Required change |
+| Area | Implemented | Limit or next step |
 |---|---|---|
-| Installed app | The running `/Applications/Talos Labs.app` differs from the latest existing release bundle. Its deep, strict signature check fails because its resource seal is missing. | Use a fresh bundled build. Recheck Full Disk Access and live behaviour against that exact binary. |
-| Design verification | `V1-VERIFICATION.md` separates browser fixtures from open native checks. Several ledger rows still say built without a live provider or Mac pass. | Reproduce each reported discrepancy against the current bundled app. Track expected behaviour, observed behaviour and native evidence. A screenshot count alone cannot close a functional issue. |
-| Malware checks | `collect/macos/malware_protection.rs` checks XProtect presence and version. The watch adds protection settings and change signals. | Scan file bytes with maintained detection rules. Separate a posture finding, a suspicious change and a malware match. |
-| Detection latency | `watch/settings.rs` offers 15, 60 and 240 minute sweeps. | Add event collection and a bounded scan queue. Keep periodic reconciliation for missed events. |
-| First scan | Change monitoring learns a baseline. | Scan existing files in the supported locations too. A pre-existing infection must not become trusted because it predates the baseline. |
-| Containment | User-agent stop and move-aside actions affect a launch plist. The executable remains in place. Network steps open Settings. | Verify process, persistence, file and network outcomes separately. Moving a plist does not establish malware removal. |
-| Local AI | Apple Intelligence uses the Swift helper. Ollama is a Developer-mode HTTP adapter. | Add a model runtime managed by Rust and a consumer setup flow. Ollama is not embedded in the app. |
-| Background AI | Rust's `ModelProvider` accepts Apple, ChatGPT and Claude plan. | Add the embedded local provider to the native watch. The webview adapter cannot serve a closed-window background loop. |
+| File detection | External local ClamAV at fixed installation paths. Official databases, unsigned bytecode disabled, age checks and a persisted timestamp floor. User-selected Downloads, home Applications or home LaunchAgents. | ClamAV must be installed separately. This Mac has 1.5.4. Rule updates require the explicit Settings action. A failed or stale database blocks scanning. Malware efficacy has not been benchmarked. |
+| File handling | Private snapshots, bounded archive expansion, no symlink traversal, stable identity and SHA-256 checks. | At most 32 MiB per file, 256 MiB per batch, 500 files, 1,000 retained incidents and bounded time/depth. Encrypted, unreadable, changed and clipped files stay unscanned. The child is resource limited, without an OS sandbox or a hard memory cap. |
+| Background collection | Explicit opt-in Downloads FSEvents watch while the licensed menu bar watch runs. One pending wake, at most 32 changed paths, two-second throttling, initial and ten-minute folder reconciliation. No model call on the file path. | Events observe changes after they happen. They cannot prevent execution. Queue overflow and partial scans keep coverage gaps visible. Cold database loading still dominates latency. There is no guaranteed response deadline. |
+| Detection records | Native records with original path, hash, file identity, engine/rule dates and verified action state. Home alert and local notification for a new match. | Metadata stays local. Notifications follow the watch notification switch and macOS permission. Store corruption fails visibly. |
+| File move and recovery | Incident-ID-only actions. Confirmed, exclusive rename and content/identity recheck. Private same-account holding folder. Interrupted moves are reconciled from bytes and locations. Removal preserves held files and restore metadata. | This does not stop a process, remove other copies or prevent the current account from accessing a held file. A path-race failure attempts an exclusive rollback and remains unverified if it cannot recover. |
+| Network and process containment | Existing fixed playbook and manual Network guidance remain available beside a detection. | No verified host isolation, process termination for scanner incidents, execution authorization, root-owned quarantine or automatic containment. These need the separate signed helper and extension work below. |
+| Embedded model | Pinned llama.cpp completion sidecar with Metal. Explicit 1.28 GB Qwen3.5 2B Q4_K_M setup, disk check and compiled SHA-256 pin. Fixed chat template and task schemas. Native local provider in chat and the watch. | Experimental explanation quality. It can repeat or misstate details. It has no action tools and cannot change a detection. No default provider change, automatic download or cloud fallback. |
+| Model resources | 8K context, 600 generated tokens, one request at a time, four CPU threads, cancellable child and exit after every answer. Download/request scratch is private and swept at startup. | Full answer is delivered after generation. No token streaming. 8/16 GB hardware, battery use and memory-pressure behaviour remain unmeasured. |
+| Installation | Previous pass replaced the broken installed app and verified its resource seal. The current work builds a new universal runtime and bundle. | Ad-hoc local signing is not Developer ID signing or notarisation. See SIGNING.md. |
+
+The model pin is revision `f6d5376be1edb4d416d56da11e5397a961aca8ae` of [Unsloth's Qwen GGUF](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF). The file is 1,280,835,840 bytes. Its SHA-256 is `aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223`. The runtime pin is `b6c83aad55a4ce17ec96fced7770cd1be8758193`, tag b8390. Its notices are included in the app's third-party notices. Runtime architecture flags are portable rather than derived from the build Mac.
+
+The final portable runtime returned six synthetic samples in 3.1 to 5.8 seconds on this 48 GiB Apple Silicon Mac with the Metal cache warmed. Core and the local repetition/format checks accepted three and rejected three. One accepted answer still had an incorrect scope flag. An earlier direct completion sample peaked at 1.53 GB resident memory. These are runtime measurements, not total Talos-plus-scanner memory or an 8 GB hardware claim. A broader quality suite is still required before making this model a default.
+
+The architecture below describes the stronger target. Its signed extensions, root-owned storage and isolation acceptance criteria are not satisfied by this first integration.
 
 ## Corrections in the current build
 
@@ -85,7 +92,7 @@ Bundle the runtime as a restricted native sidecar. Fetch the chosen weights thro
 
 Start with a bounded 4K to 8K text context, short answers and one request at a time. Confirm the existing catalogue prompt fits before setting that limit. Unload on idle and memory pressure. Pause background explanations during urgent scanning. Stream validated fields to the existing chat. Preserve schema validation and authored fallbacks.
 
-The model sees typed incident summaries and catalogue IDs. It has no scanner file access, network access or system-action tools. It cannot declare a detection benign, lower native severity or close an incident. Extending the existing Ollama route must also distinguish locally stored models from Ollama cloud models. A loopback server address alone does not establish offline inference.
+The model sees typed incident summaries and catalogue IDs. It receives no scanner bytes or raw file paths and has no system-action tools. The runtime still runs as the current account. An OS sandbox remains future work. It cannot declare a detection benign, lower native severity or close an incident. Extending the existing Ollama route must also distinguish locally stored models from Ollama cloud models. A loopback server address alone does not establish offline inference.
 
 ## Delivery and acceptance
 

@@ -2313,3 +2313,30 @@ Backed up the old installed app to `/tmp/talos-second-native/previous/Talos Labs
 Native AX interaction verifies typed “Check again”, completed collection, Full check-up, Back, and cancellation of the manual disk step's watcher. The report contains all 17 sections, with listeners permission_denied and the other 16 readable. No security setting was changed. The first background capture was blank; the foreground home rendered. The owner confirmed that the closes during inspection were manual. They are not counted as app failures. A stable native 900 px capture and the actual System Settings destination remain unverified.
 
 Evidence is under `/tmp/talos-second-native/` and `/tmp/talos-second-{design,recovery}-{chrome,webkit}/`. Logs use `/tmp/talos-second-*.log`. See UI-DESIGN-REVIEW for the scope and remaining native gates. Source changes remain uncommitted.
+
+
+## File protection and embedded local AI, 2026-10-23
+
+This is a first native integration. It does not establish endpoint protection, malware efficacy or verified host isolation. The local Qwen provider remains experimental and is not selected automatically.
+
+| Check | Result |
+|---|---|
+| Core and desktop typechecks, including QA scripts | Pass |
+| Full JavaScript suites | 1,155 core and 1,926 desktop tests pass |
+| Default Rust suites | 681 pass, 12 existing native/integration cases ignored |
+| `cargo clippy --all-targets -- -D warnings`, formatting and diff whitespace | Pass |
+| Production web build and separate static demo build | Pass |
+| File review, move, restore, monitoring and model setup browser flows | Chrome and WebKit pass at 900, 1100 and 1512 px, light and dark. Six Settings sections, no horizontal overflow, no serious/critical axe violations and no browser runtime errors. |
+| Home V2 regression checks | Chrome and WebKit draft sizing and alert visibility pass. Chrome passes 28 scan/chat recovery cases at 900 and 1100 px in both schemes. |
+| Native scanner plumbing | Official ClamAV 1.5.4 databases, inert EICAR fixture, ordinary file, oversized file and symlink. Partial coverage, durable incident, verified move and restore pass in a scratch home. |
+| Native file safety and recovery | Links, hardlinks, replacements, corrupt state, cancellation, exclusive destinations, timestamp rollback, startup scratch cleanup, interrupted actions, preservation/recovery after removal and late-worker admission tests pass. A fresh copy of a held file is a separate incident. Rescans refresh the identity of an existing detection. |
+| Local runtime build | Pinned static completion runner builds for arm64 and x86_64. Universal file contains both architectures. CPU flags are portable. Metal is embedded. Network transports are disabled. |
+| Native model inference | Six synthetic requests pass through the pinned GGUF, fixed Qwen template, JSON grammar and production Rust child runner. All return parseable objects. Core plus local output checks accept three and reject three. |
+
+Native measurements used this Mac, macOS 27.0.1, Apple Silicon and 48 GiB RAM. They are not cross-hardware benchmarks. The scratch FSEvents notification arrived in 12 ms. Event-to-persisted-verdict took 8,758 ms. A confirmed move then took 21 ms and restore passed. An earlier scan during concurrent builds took 21.6 seconds. Cold database loading remains a response-latency limit. No automatic isolation deadline has been established.
+
+The final portable model runner returned six samples in 3.1 to 5.8 seconds. Repeated summaries, leaked response field names and a blanket safety claim were rejected by core or the new local checks. Two accepted explanation samples were useful. One accepted firewall answer still had the wrong scope flag. Format validation does not establish factual accuracy. An earlier narrow runtime sample used about 1.53 GB peak resident memory. Total app-plus-scanner memory, low-memory behaviour and battery use remain unmeasured.
+
+Browser evidence is under `/tmp/talos-protection-browser-chrome`, `/tmp/talos-protection-browser-webkit`, `/tmp/talos-protection-home-design`, `/tmp/talos-protection-home-webkit` and `/tmp/talos-protection-home-recovery`. Native logs are `/tmp/talos-protection-native-smoke.log` and `/tmp/talos-local-native-output.json`. Local model validation detail is `/tmp/talos-local-model-qa/validated.json`. The tracked QA script and Rust examples make the checks repeatable.
+
+Remaining native acceptance: a full fresh model download through Settings, background file detection with the main window closed, a file-notification tap, Intel execution, 8/16 GB hardware and battery measurements. ClamAV is a separately installed dependency. Rules currently update through the explicit Settings action. Supported execution blocking, verified process containment, two-way network isolation and root-owned quarantine require the signed helper/system-extension work in DESIGN-LOCAL-PROTECTION.

@@ -123,7 +123,8 @@ describe("watch copy", () => {
       tryAgain: "I'll check again within the hour.",
       couldNotCheck: "I made the change but could not check it. I'll check again within the hour.",
     });
-    expect(NOT_ANTIVIRUS.startsWith("I'm not antivirus.")).toBe(true);
+    expect(NOT_ANTIVIRUS).toContain("File checks are separate.");
+    expect(NOT_ANTIVIRUS).not.toContain("I never read your files");
   });
 
   it("the window, settings and probe labels carry no banned word", () => {

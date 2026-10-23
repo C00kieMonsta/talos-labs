@@ -72,3 +72,15 @@ journal_export
 journal_clear
 remove_talos_data
 app_quit
+protection_status
+protection_scan
+protection_cancel
+protection_update
+protection_action
+protection_reveal
+local_status
+local_install
+local_availability
+local_generate
+local_cancel
+protection_watch

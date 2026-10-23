@@ -11,12 +11,12 @@ const context = toExplainerContext(report, MACOS_CATALOG, DEFAULT_SETTINGS.profi
 const EXPLANATION: Explanation = { ruleId: "TL-MAC-001", whyItMattersForYou: "Your disk holds your photos.", whatCouldHappen: "A thief reads it.", urgency: "today" };
 
 /** A fake ai:stream bus: the test emits events for the id the adapter sent to ai_generate. */
-function bus(script: (id: string, emit: (e: Omit<StreamEvent, "id">) => void) => void | Promise<void>) {
+function bus(script: (id: string, emit: (e: Omit<StreamEvent, "id">) => void) => void | Promise<void>, provider: "apple" | "local" = "apple") {
   let handler: ((e: StreamEvent) => void) | null = null;
   let generated: string[] = [];
   const invoke = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
-    if (cmd === "ai_availability") return "available";
-    if (cmd === "ai_generate") {
+    if (cmd === (provider === "local" ? "local_availability" : "ai_availability")) return "available";
+    if (cmd === (provider === "local" ? "local_generate" : "ai_generate")) {
       const request = args?.["request"] as { id: string; task: string; instructions: string; prompt: string };
       generated.push(request.id);
       const emit = (e: Omit<StreamEvent, "id">) => handler?.({ id: request.id, ...e });
@@ -32,7 +32,7 @@ function bus(script: (id: string, emit: (e: Omit<StreamEvent, "id">) => void) =>
       handler = null;
     };
   });
-  const adapter = new AppleExplainerAdapter({ reportSource: async () => report, invoke, listen });
+  const adapter = new AppleExplainerAdapter({ provider, reportSource: async () => report, invoke, listen });
   return { adapter, invoke, listen, get ids() { return generated; }, emit: (e: StreamEvent) => handler?.(e) };
 }
 
@@ -242,5 +242,25 @@ describe("AppleExplainerAdapter and the rules the person chose to leave", () => 
     expect(all.kept).toContain("TL-MAC-001");
     // The budget cap may let one more rule in once 001 is gone; every other kept rule is still there.
     for (const id of all.kept.filter((x) => x !== "TL-MAC-001")) expect(built.kept).toContain(id);
+  });
+});
+
+
+describe("embedded local transport", () => {
+  it("uses local commands and a grounded prompt, with no cloud fallback", async () => {
+    const b=bus((_id,emit)=>emit({kind:"done",json:EXPLANATION}),"local");
+    expect(await b.adapter.availability()).toBe("available");
+    expect((await b.adapter.explain({context,ruleId:"TL-MAC-001"})).ok).toBe(true);
+    expect(b.invoke.mock.calls.map(([command])=>command)).toEqual(["local_availability","local_generate"]);
+    const request=(b.invoke.mock.calls[1]?.[1]?.["request"] as {prompt:string});
+    const prompt=JSON.parse(request.prompt);
+    expect(prompt.ruleId).toBe("TL-MAC-001");expect(prompt.catalog).toBeUndefined();
+    expect(prompt.checks.find((check:{ruleId:string})=>check.ruleId==="TL-MAC-001").observation).toBe("Your disk is not locked");
+  });
+  it("keeps the same output rejection and cancellation rules", async () => {
+    const b=bus((_id,emit)=>emit({kind:"partial",json:{answer:"```sh\nsudo rm -rf /\n```"}}),"local");
+    expect(await b.adapter.ask({context,question:"How do I fix this?",history:[]})).toEqual({ok:false,reason:"rejected_output"});
+    expect(b.invoke.mock.calls.map(([command])=>command)).toContain("local_cancel");
+    expect(b.invoke.mock.calls.map(([command])=>command)).not.toContain("ai_generate");
   });
 });

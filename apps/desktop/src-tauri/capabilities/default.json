@@ -83,6 +83,18 @@
     "allow-journal-export",
     "allow-journal-clear",
     "allow-remove-talos-data",
-    "allow-app-quit"
+    "allow-app-quit",
+    "allow-protection-status",
+    "allow-protection-scan",
+    "allow-protection-cancel",
+    "allow-protection-update",
+    "allow-protection-action",
+    "allow-protection-reveal",
+    "allow-local-status",
+    "allow-local-install",
+    "allow-local-availability",
+    "allow-local-generate",
+    "allow-local-cancel",
+    "allow-protection-watch"
   ]
 }

@@ -1,3 +1,4 @@
+import { FileProtectionSection } from "../protection/FileProtectionSection";
 import type { WatchInterval } from "@talos/core";
 import { WATCH_INTERVALS } from "@talos/core";
 import { useApp } from "../app/context";
@@ -35,6 +36,7 @@ export function WatchSection() {
       <button type="button" className="guided-link watch-coverage-link" onClick={() => router.navigate(COVERAGE_ROUTE)}>
         {COVERAGE.title}
       </button>
+      <FileProtectionSection />
     </Section>
   );
 }

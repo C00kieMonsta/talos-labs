@@ -1,3 +1,5 @@
+import { DemoLocalModel } from "../local-model/port";
+import { DemoProtection } from "../protection/port";
 import type {
   AiAvailability,
   AutomationStatus,
@@ -347,6 +349,7 @@ export function createDemoAdapters(options: DemoOptions): Adapters {
   const explainerFor = async (settings: ExplainerSettings): Promise<ExplainerPort> => {
     if (!settings.aiEnabled) return new NoExplainer();
     switch (settings.provider) {
+      case "local":
       case "apple":
         return apple;
       case "chatgpt":
@@ -380,5 +383,7 @@ export function createDemoAdapters(options: DemoOptions): Adapters {
     briefs: new DemoBriefStore({ dailyReading: options.dailyReading === true, provider: options.provider ?? "chatgpt" }),
     journal,
     removal: new DemoRemoval(),
+    protection: new DemoProtection(typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("file_scan")),
+    localModel: new DemoLocalModel(),
   };
 }

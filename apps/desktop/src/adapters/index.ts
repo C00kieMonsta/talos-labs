@@ -1,3 +1,6 @@
+import { NativeLocalModel, type LocalModelPort } from "../local-model/port";
+import { NativeProtection } from "../protection/port";
+import type { ProtectionPort } from "../protection/port";
 import type {
   DailyPort,
   ExplainerPort,
@@ -66,6 +69,8 @@ export { DemoRemoval, TauriRemoval, REMOVAL_ITEMS, type RemovalItem, type Remova
 export type { ReportSource } from "./explainer-shared";
 
 export interface Adapters {
+  protection: ProtectionPort;
+  localModel: LocalModelPort;
   systemState: SystemStatePort;
   license: LicensePort;
   secrets: SecretStorePort;
@@ -97,9 +102,13 @@ export interface ExplainerDeps {
   readonly reportSource: ReportSource;
 }
 
+let localExplainer: AppleExplainerAdapter | undefined;
+
 export async function createExplainer(settings: ExplainerSettings, deps: ExplainerDeps): Promise<ExplainerPort> {
   if (!settings.aiEnabled) return new NoExplainer();
   switch (settings.provider) {
+    case "local":
+      return localExplainer ??= new AppleExplainerAdapter({ reportSource: deps.reportSource, provider: "local" });
     case "apple":
       return AppleExplainerAdapter.shared(deps.reportSource);
     case "chatgpt":
@@ -131,6 +140,8 @@ export function createAdapters(): Adapters {
   bindJournalPort(journal, () => reports.loadLast());
   const reportSource: ReportSource = () => reports.current();
   return {
+    protection: new NativeProtection(),
+    localModel: new NativeLocalModel(),
     systemState: new TauriSystemStateAdapter(),
     // A placeholder or otherwise unusable key rejects every licence rather than accepting forged ones.
     license: new LicenseAdapter(createVerifierOrRejectAll(LICENSE_PUBLIC_KEY_HEX), __BUILD_DATE__, REVOKED),

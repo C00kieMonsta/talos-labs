@@ -325,3 +325,23 @@ Added by v0.3 (DESIGN-V03.md section 8, "Only on a real Mac"):
 - The Full Disk Access "Quit & Reopen" path landing back in the guide with `talos.continue` written at open time.
 - VoiceOver reading of the status region and the auto-advance announcement.
 - The unsigned-build socket table still makes 019 to 022 rechecks `unreadable` under `tauri dev`, so a batch holding them shows the "could not check it" row on a dev build; the pass state needs a signed build.
+
+
+## File checker and embedded local runtime
+
+The file checker uses a separate ClamAV installation. On this development Mac it was installed with `brew install clamav`. No ClamAV service is enabled by Talos. Open Settings, Watch, Check files and update the detection rules before scanning. Rule updates use the official mirror. Monitoring is off until explicitly enabled and pauses with the menu bar watch. It scans Downloads only. Folder checks are bounded and report gaps.
+
+`pnpm sidecar:build` now builds both native helpers. The local runtime build needs git, CMake, Xcode and network access for the pinned upstream source on its first run. Its cache stays under `src-tauri/target-check/local-runtime`. `TAURI_ENV_TARGET_TRIPLE=universal-apple-darwin sh local-ai/build.sh` builds both architectures. Portable CPU flags prevent a build-Mac instruction requirement from reaching other Macs. App builds include both runtime and dependency notices.
+
+The model is not bundled. Settings, Your AI, Downloaded local AI offers the explicit 1.28 GB download and a separate Use action. Weights stay under app data, outside the signed bundle. Setup enforces the compiled revision, size and hash. Apple Intelligence remains a separate provider. The small Qwen model is experimental and does not change scanner outcomes.
+
+For native QA, use only disposable inputs. From `apps/desktop/src-tauri`:
+
+```sh
+CARGO_TARGET_DIR=target-check cargo run --example talos-protection-smoke -- --run /path/to/official/clamav/database
+CARGO_TARGET_DIR=target-check cargo run --example talos-local-smoke -- --run /path/to/pinned/model.gguf /path/to/synthetic/requests.json
+```
+
+The protection example creates and removes a scratch home. It tests FSEvents, official ClamAV EICAR detection, incomplete coverage, persistence and verified move/restore. EICAR tests plumbing and is not a malware efficacy benchmark. The model example also uses scratch app data and fixed synthetic requests. Never substitute real user content for these fixtures.
+
+`qa/local-protection.ts` exercises confirmed file actions, monitoring switches and optional model setup in Chrome or WebKit at 900, 1100 and 1512 px, in both colour schemes. It runs axe and checks browser errors. Browser fixtures do not establish native detection or inference.

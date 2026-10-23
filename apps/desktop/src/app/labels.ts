@@ -307,6 +307,7 @@ export const PROVIDER_NAMES: Readonly<Record<ExplainerProvider, string>> = {
   claude_plan: "Claude",
   claude: "Claude API key",
   ollama: "Local Ollama",
+  local: "Local Qwen",
 };
 
 /** The plans a subscription route needs. */
@@ -322,6 +323,7 @@ export const MODEL_MARK_NAMES: Readonly<Record<ExplainerProvider, string>> = {
   claude_plan: "Claude",
   claude: "Claude",
   ollama: "a local model",
+  local: "Qwen on this Mac",
 };
 
 /** The strip's Back names where it leads: the label beside the chevron, "Back to {label}" on the aria-label. */
@@ -428,7 +430,7 @@ export const PRIVACY_SENTENCE_REMOTE =
 
 /** The About sentence: the v0.2 line for On this Mac, the two-part statement for every other provider. */
 export function privacySentence(provider: ExplainerProvider): string {
-  return provider === "apple" ? PRIVACY_SENTENCE : PRIVACY_SENTENCE_REMOTE;
+  return provider === "local" ? "AI answers are written on this Mac by the downloaded model. Your questions and file contents are not sent to a cloud AI." : provider === "apple" ? PRIVACY_SENTENCE : PRIVACY_SENTENCE_REMOTE;
 }
 
 /* JOURNAL region (Session A): the Settings Privacy section (docs/DESIGN-JOURNAL.md section 7). */
@@ -440,6 +442,7 @@ export const PRIVACY_SETTINGS = {
   /** What the log holds, after the provider sentence. */
   holds: "I keep a log of what I checked and did. It lists the areas I read, the fixes that ran, the watch runs and the AI calls.",
   neverHolds: "It never holds file names, paths or program names. Your computer's name and what your AI wrote stay out of it.",
+  fileRecords: "File checks keep matched file names, paths and hashes on this Mac. They help verify a move or restore.",
   export: "Export the log",
   exportButton: "Export",
   exported: "Saved.",
@@ -461,11 +464,12 @@ export const PRIVACY_READS = [
   "Update, screen lock, guest and automatic login settings",
   "Which programs listen on the network, start in the background or share files",
   "The names and permissions of browser extensions",
+  "File contents in folders you choose for a file check",
 ] as const;
 
 export const PRIVACY_NEVER_READS = [
-  "Your documents, photos, mail or messages",
-  "Passwords, keys or the contents of any secret",
+  "Your mail or messaging accounts",
+  "Passwords from your Keychain or password manager",
   "Your computer's name or your browsing history",
   "What you type into macOS's own password dialog",
 ] as const;

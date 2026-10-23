@@ -24,6 +24,7 @@ debug-raw = []
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+notify = "8.2"
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
@@ -77,3 +78,7 @@ strip = true
 # is that release with those two fixes (search "Talos patch"); drop this once upstream carries them.
 [patch.crates-io]
 tray-icon = { path = "vendor/tray-icon" }
+
+# Keep integrity checks practical when validating gigabyte model files in a debug build.
+[profile.dev.package.sha2]
+opt-level = 3

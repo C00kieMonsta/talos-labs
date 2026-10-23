@@ -38,8 +38,8 @@ describe("settings defaults", () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
   });
 
-  it("lists the five providers in order and splits them by who may choose them", () => {
-    expect(PROVIDERS).toEqual(["apple", "chatgpt", "claude_plan", "claude", "ollama"]);
+  it("lists the six providers in order and splits them by who may choose them", () => {
+    expect(PROVIDERS).toEqual(["apple", "chatgpt", "claude_plan", "claude", "ollama", "local"]);
     expect(CONSUMER_PROVIDERS).toEqual(["apple", "chatgpt", "claude_plan"]);
     expect(DEVELOPER_PROVIDERS).toEqual(["claude", "ollama"]);
     for (const p of CONSUMER_PROVIDERS) expect(isDeveloperProvider(p)).toBe(false);

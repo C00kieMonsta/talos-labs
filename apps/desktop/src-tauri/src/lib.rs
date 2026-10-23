@@ -21,6 +21,7 @@ pub mod fix;
 pub mod journal;
 pub mod license_store;
 pub mod menu;
+pub mod protection;
 pub mod removal;
 pub mod report_store;
 pub mod secret;
@@ -63,7 +64,10 @@ pub fn run() {
             Some(vec![WATCH_FLAG]),
         ))
         .manage(commands::AppState::default())
+        .manage(protection::ProtectionStore::default())
+        .manage(protection::monitor::MonitorState::default())
         .manage(ai::AiState::default())
+        .manage(ai::local::LocalRuntime::default())
         .manage(ai::provider::Providers::default())
         .manage(fix::plan::PlanStore::default())
         .manage(tray::TrayState::default())
@@ -92,7 +96,16 @@ pub fn run() {
                 app.handle()
                     .set_activation_policy(ActivationPolicy::Regular)?;
             }
+            if let Ok(data) = commands::app_data_dir(app.handle()) {
+                if let Ok(dir) = protection::root(&data) {
+                    let _ = protection::files::sweep(&dir, &["scan-"]);
+                }
+                if let Ok(dir) = ai::local::model_dir(&data) {
+                    let _ = protection::files::sweep(&dir, &["download-", "request-"]);
+                }
+            }
             watch::start(app.handle().clone());
+            protection::monitor::initialize(app.handle());
             // Run folders and session entries a killed or quit process left behind.
             ai::provider::sweep_at_start(app.handle());
             Ok(())
@@ -123,6 +136,11 @@ pub fn run() {
             commands::license_read,
             commands::license_write,
             commands::license_delete,
+            ai::local_status,
+            ai::local_install,
+            ai::local_availability,
+            ai::local_generate,
+            ai::local_cancel,
             ai::ai_availability,
             ai::ai_generate,
             ai::ai_cancel,
@@ -172,6 +190,13 @@ pub fn run() {
             commands::journal_clear,
             commands::remove_talos_data,
             commands::app_quit,
+            commands::protection_watch,
+            commands::protection_status,
+            commands::protection_scan,
+            commands::protection_cancel,
+            commands::protection_update,
+            commands::protection_action,
+            commands::protection_reveal,
         ])
         .build(tauri::generate_context!());
     let app = match built {

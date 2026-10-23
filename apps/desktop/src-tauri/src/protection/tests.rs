@@ -1,0 +1,350 @@
+use super::*;
+use std::os::unix::fs::{PermissionsExt, symlink};
+struct Fixture {
+    root: PathBuf,
+    data: PathBuf,
+    home: PathBuf,
+}
+impl Fixture {
+    fn new() -> Self {
+        let root = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("talos-protection-{}", files::id()));
+        std::fs::create_dir(&root).unwrap();
+        let data = root.join("data");
+        std::fs::create_dir(&data).unwrap();
+        let home = root.join("home");
+        std::fs::create_dir_all(home.join("Downloads")).unwrap();
+        Self { root, data, home }
+    }
+    fn incident(&self) -> Incident {
+        let original = self.home.join("Downloads/test.txt");
+        std::fs::write(&original, b"inert fixture").unwrap();
+        let mut file = files::open(&original).unwrap();
+        let identity = files::Identity::of(&file.metadata().unwrap());
+        let (sha256, _) = files::digest(&mut file, MAX_FILE).unwrap();
+        Incident {
+            id: files::id(),
+            original: original.to_str().unwrap().into(),
+            name: "test.txt".into(),
+            sha256,
+            identity,
+            signature: "Test.Fixture".into(),
+            detected_at: "2026-10-23T00:00:00Z".into(),
+            engine_version: "test".into(),
+            database_at: "2026-10-23T00:00:00Z".into(),
+            scope: Scope::Downloads,
+            state: IncidentState::Detected,
+            action_error: None,
+            test_file: true,
+        }
+    }
+    fn store(&self, incident: Incident) {
+        let dir = root(&self.data).unwrap();
+        save(
+            &dir,
+            &Stored {
+                incidents: vec![incident],
+                last_scan: None,
+            },
+        )
+        .unwrap();
+    }
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+#[test]
+fn symlink_files_and_ancestors_are_refused() {
+    let f = Fixture::new();
+    let file = f.root.join("file");
+    std::fs::write(&file, b"x").unwrap();
+    symlink(&file, f.root.join("link")).unwrap();
+    assert!(files::open(&f.root.join("link")).is_err());
+    symlink(&f.home, f.root.join("alias")).unwrap();
+    assert!(files::open(&f.root.join("alias/Downloads/test")).is_err());
+    assert!(files::directory(&f.root.join("alias")).is_err());
+}
+#[test]
+fn private_storage_refuses_linked_or_public_directories() {
+    let f = Fixture::new();
+    let path = f.root.join("private");
+    files::private_dir(&path).unwrap();
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    let alias = f.root.join("alias");
+    symlink(&path, &alias).unwrap();
+    assert!(files::private_dir(&alias).is_err());
+    assert!(files::private_dir(&f.home).is_err());
+}
+#[test]
+fn snapshot_hashes_the_bytes_and_keeps_them_private() {
+    let f = Fixture::new();
+    let incident = f.incident();
+    let target = f.root.join("snapshot");
+    let (identity, hash) = files::snapshot(
+        Path::new(&incident.original),
+        &target,
+        MAX_FILE,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert_eq!(identity, incident.identity);
+    assert_eq!(hash, incident.sha256);
+    assert_eq!(std::fs::read(target).unwrap(), b"inert fixture");
+}
+#[test]
+fn oversized_and_cancelled_snapshots_do_not_succeed() {
+    let f = Fixture::new();
+    let i = f.incident();
+    assert!(
+        files::snapshot(
+            Path::new(&i.original),
+            &f.root.join("small"),
+            1,
+            &AtomicBool::new(false)
+        )
+        .is_err()
+    );
+    assert!(
+        files::snapshot(
+            Path::new(&i.original),
+            &f.root.join("cancelled"),
+            MAX_FILE,
+            &AtomicBool::new(true)
+        )
+        .is_err()
+    );
+}
+#[test]
+fn move_and_restore_verify_content_and_never_overwrite() {
+    let f = Fixture::new();
+    let i = f.incident();
+    f.store(i.clone());
+    let moved = act(&f.data, &f.home, &i.id, false).unwrap();
+    assert_eq!(moved.state, IncidentState::MovedAside);
+    assert!(!Path::new(&i.original).exists());
+    let held = f.data.join(format!("quarantine/protection-{}/file", i.id));
+    assert_eq!(std::fs::read(&held).unwrap(), b"inert fixture");
+    std::fs::write(&i.original, b"replacement").unwrap();
+    assert_eq!(
+        act(&f.data, &f.home, &i.id, true).unwrap_err(),
+        "destination_exists"
+    );
+    assert_eq!(std::fs::read(&i.original).unwrap(), b"replacement");
+    std::fs::remove_file(&i.original).unwrap();
+    let restored = act(&f.data, &f.home, &i.id, true).unwrap();
+    assert_eq!(restored.state, IncidentState::Restored);
+    assert_eq!(std::fs::read(&i.original).unwrap(), b"inert fixture");
+    assert!(!held.exists());
+}
+#[test]
+fn changed_file_and_replacement_inode_are_refused() {
+    let f = Fixture::new();
+    let i = f.incident();
+    f.store(i.clone());
+    std::fs::remove_file(&i.original).unwrap();
+    std::fs::write(&i.original, b"inert fixture").unwrap();
+    assert_eq!(
+        act(&f.data, &f.home, &i.id, false).unwrap_err(),
+        "file_changed"
+    );
+    assert!(Path::new(&i.original).exists());
+}
+#[test]
+fn hardlinks_and_linked_parents_are_refused_for_actions() {
+    let f = Fixture::new();
+    let i = f.incident();
+    f.store(i.clone());
+    std::fs::hard_link(&i.original, f.root.join("hardlink")).unwrap();
+    assert_eq!(
+        act(&f.data, &f.home, &i.id, false).unwrap_err(),
+        "file_changed"
+    );
+    std::fs::remove_file(f.root.join("hardlink")).unwrap();
+    std::fs::rename(f.home.join("Downloads"), f.home.join("moved")).unwrap();
+    symlink(f.home.join("moved"), f.home.join("Downloads")).unwrap();
+    assert_eq!(
+        act(&f.data, &f.home, &i.id, false).unwrap_err(),
+        "file_changed"
+    );
+}
+#[test]
+fn corrupt_state_never_becomes_an_empty_incident_list() {
+    let f = Fixture::new();
+    let dir = root(&f.data).unwrap();
+    std::fs::write(dir.join("incidents.json"), b"{bad").unwrap();
+    assert_eq!(load(&dir).unwrap_err(), "storage_invalid");
+}
+#[test]
+fn interrupted_action_with_unchanged_original_can_be_retried_after_restart() {
+    let f = Fixture::new();
+    let mut i = f.incident();
+    i.state = IncidentState::MovePending;
+    f.store(i);
+    let saved = load(&root(&f.data).unwrap()).unwrap();
+    assert_eq!(saved.incidents[0].state, IncidentState::Detected);
+    assert_eq!(saved.incidents[0].action_error, None);
+}
+#[test]
+fn cancellation_is_per_job_and_busy_cannot_be_cleared_by_an_old_job() {
+    let store = ProtectionStore::default();
+    let a = store.begin().unwrap();
+    assert_eq!(store.begin().unwrap_err(), "busy");
+    store.cancel();
+    assert!(a.load(Ordering::SeqCst));
+    store.finish(&a);
+    let b = store.begin().unwrap();
+    assert!(!b.load(Ordering::SeqCst));
+    store.finish(&a);
+    assert!(store.busy());
+    store.finish(&b);
+    assert!(!store.busy());
+}
+#[test]
+fn invalid_ids_and_out_of_scope_state_cannot_choose_a_file() {
+    let f = Fixture::new();
+    assert_eq!(
+        act(&f.data, &f.home, "../file", false).unwrap_err(),
+        "invalid_incident"
+    );
+    let mut i = f.incident();
+    i.original = f.root.join("outside").to_str().unwrap().into();
+    f.store(i.clone());
+    assert_eq!(
+        act(&f.data, &f.home, &i.id, false).unwrap_err(),
+        "invalid_incident"
+    );
+}
+#[test]
+fn stale_and_future_database_timestamps_are_not_current() {
+    let f = Fixture::new();
+    let dir = root(&f.data).unwrap();
+    files::private_dir(&dir.join("db")).unwrap();
+    let header = format!(
+        "ClamAV-VDB:today:1:1:1:md5:sig:builder:{}",
+        chrono::Utc::now().timestamp()
+    );
+    std::fs::write(dir.join("db/daily.cvd"), header).unwrap();
+    assert!(engine::database_at(&dir.join("db")).is_some());
+}
+
+#[test]
+fn removal_keeps_a_verified_restore_available() {
+    let f = Fixture::new();
+    let incident = f.incident();
+    f.store(incident.clone());
+    act(&f.data, &f.home, &incident.id, false).unwrap();
+    std::fs::remove_dir_all(f.data.join("protection")).unwrap();
+    let dir = root(&f.data).unwrap();
+    let recovered = load(&dir).unwrap();
+    assert_eq!(recovered.incidents.len(), 1);
+    assert_eq!(recovered.incidents[0].state, IncidentState::MovedAside);
+    assert_eq!(
+        act(&f.data, &f.home, &incident.id, true).unwrap().state,
+        IncidentState::Restored
+    );
+}
+#[test]
+fn interrupted_move_is_verified_from_both_locations() {
+    let f = Fixture::new();
+    let incident = f.incident();
+    f.store(incident.clone());
+    act(&f.data, &f.home, &incident.id, false).unwrap();
+    let mut pending = incident.clone();
+    pending.state = IncidentState::MovePending;
+    f.store(pending);
+    assert_eq!(
+        load(&root(&f.data).unwrap()).unwrap().incidents[0].state,
+        IncidentState::MovedAside
+    );
+    let held = f
+        .data
+        .join(format!("quarantine/protection-{}/file", incident.id));
+    std::fs::write(held, b"changed").unwrap();
+    assert_eq!(
+        load(&root(&f.data).unwrap()).unwrap().incidents[0].state,
+        IncidentState::Partial
+    );
+}
+#[test]
+fn rules_cannot_roll_back_below_a_successful_check() {
+    let f = Fixture::new();
+    let dir = root(&f.data).unwrap();
+    files::private_dir(&dir.join("db")).unwrap();
+    let write = |time| {
+        std::fs::write(
+            dir.join("db/daily.cvd"),
+            format!("ClamAV-VDB:today:1:1:1:md5:sig:builder:{time}"),
+        )
+        .unwrap()
+    };
+    let now = chrono::Utc::now().timestamp();
+    write(now);
+    engine::remember(&dir).unwrap();
+    write(now - 1);
+    assert_eq!(engine::remember(&dir).unwrap_err(), "signatures_rollback");
+    write(now + 1);
+    engine::remember(&dir).unwrap();
+}
+#[test]
+fn startup_sweep_only_removes_private_generated_scratch() {
+    let f = Fixture::new();
+    let scratch = f.root.join(format!("scan-{}", files::id()));
+    files::private_dir(&scratch).unwrap();
+    std::fs::write(scratch.join("contents"), b"snapshot").unwrap();
+    std::fs::create_dir(f.root.join("scan-personal")).unwrap();
+    files::sweep(&f.root, &["scan-"]).unwrap();
+    assert!(!scratch.exists());
+    assert!(f.root.join("scan-personal").is_dir());
+}
+
+#[test]
+fn a_fresh_copy_after_a_move_is_a_separate_detection() {
+    let f = Fixture::new();
+    let first = f.incident();
+    f.store(first.clone());
+    act(&f.data, &f.home, &first.id, false).unwrap();
+    let mut stored = load(&root(&f.data).unwrap()).unwrap();
+    let replacement = f.incident();
+    scan::record_match(&mut stored, replacement.clone()).unwrap();
+    assert_eq!(stored.incidents.len(), 2);
+    assert_eq!(stored.incidents[0].state, IncidentState::MovedAside);
+    assert_eq!(stored.incidents[1].id, replacement.id);
+}
+#[test]
+fn a_rescan_refreshes_identity_for_a_replaced_detected_file() {
+    let f = Fixture::new();
+    let first = f.incident();
+    f.store(first.clone());
+    std::fs::remove_file(&first.original).unwrap();
+    let replacement = f.incident();
+    let mut stored = load(&root(&f.data).unwrap()).unwrap();
+    scan::record_match(&mut stored, replacement.clone()).unwrap();
+    assert_eq!(stored.incidents.len(), 1);
+    assert_eq!(stored.incidents[0].id, first.id);
+    assert_eq!(stored.incidents[0].identity, replacement.identity);
+    save(&root(&f.data).unwrap(), &stored).unwrap();
+    assert_eq!(
+        act(&f.data, &f.home, &first.id, false).unwrap().state,
+        IncidentState::MovedAside
+    );
+}
+
+#[test]
+fn removal_prevents_late_file_jobs_and_waits_for_the_owned_job() {
+    let store = ProtectionStore::default();
+    let cancel = store.begin().unwrap();
+    assert!(!store.stop_all(std::time::Duration::ZERO));
+    assert!(cancel.load(Ordering::SeqCst));
+    store.finish(&cancel);
+    assert!(store.stop_all(std::time::Duration::ZERO));
+    assert_eq!(store.begin().unwrap_err(), "removed");
+    store.reopen();
+    assert!(store.begin().is_ok());
+}

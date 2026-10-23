@@ -280,7 +280,7 @@ function failureNotice(state: ChatState, reason: ExplainerFailure, until: string
     case "timeout":
     case "network":
     case "unavailable": {
-      const text = state.provider === "apple" ? AI_UNAVAILABLE_COPY.helper_unavailable : EXPLAIN.didNotAnswer[remote];
+      const text = ["apple", "local"].includes(state.provider) ? AI_UNAVAILABLE_COPY.helper_unavailable : EXPLAIN.didNotAnswer[remote];
       return { text, wayOut: { kind: "chip", label: CHAT.tryAgain, action: "try_again" }, composer: { kind: "ready" } };
     }
     // A busy after the one re-send keeps its meaning: still writing, never "didn't answer".

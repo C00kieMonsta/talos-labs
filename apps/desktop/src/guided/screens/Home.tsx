@@ -10,6 +10,7 @@ import { panelViewOf } from "../../checkup/derive";
 import { usePanelExtra } from "../../checkup/usePanelExtra";
 import { CHAT } from "../copy";
 import type { GuidedController } from "../state";
+import { FileDetectionNotice } from "../../protection/FileDetectionNotice";
 import { HomeBar } from "./HomeBar";
 
 /** The width under which the panel and the chat stack (DESIGN-HOME-V2 section 1). */
@@ -73,6 +74,7 @@ export function Home({ controller, onStart }: { controller: GuidedController; on
   return (
     <div className="home-split">
       <div className="pane-panel">
+        <FileDetectionNotice />
         <CheckUpPanel chat={chat} controller={controller} onStart={onStart} folded={folded} bandRef={setBand} panelRef={panel} />
       </div>
       <section className="pane-chat" aria-label={CHAT.askTalos}>

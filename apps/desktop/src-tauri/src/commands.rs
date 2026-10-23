@@ -1331,6 +1331,26 @@ pub async fn remove_talos_data(
         crate::removal::set_removed(false);
         return Err("busy".to_owned());
     }
+    let handle = app.clone();
+    let settled = tauri::async_runtime::spawn_blocking(move || {
+        crate::watch::stop_for_removal(&handle);
+        let files = handle
+            .state::<crate::protection::ProtectionStore>()
+            .stop_all(std::time::Duration::from_secs(3));
+        let model = handle
+            .state::<crate::ai::local::LocalRuntime>()
+            .0
+            .stop_all(std::time::Duration::from_secs(3));
+        files && model
+    })
+    .await
+    .unwrap_or(false);
+    if !settled {
+        app.state::<crate::protection::ProtectionStore>().reopen();
+        app.state::<crate::ai::local::LocalRuntime>().0.reopen();
+        crate::removal::set_removed(false);
+        return Err("busy".into());
+    }
     let live = crate::removal::Live::new(app.clone(), &bases.data);
     tauri::async_runtime::spawn_blocking(move || crate::removal::run(&bases, &live))
         .await
@@ -1343,6 +1363,147 @@ pub fn app_quit(window: Window, app: AppHandle) -> Result<(), String> {
     main_only(&window)?;
     app.exit(0);
     Ok(())
+}
+
+#[tauri::command]
+pub async fn protection_watch(
+    window: Window,
+    app: AppHandle,
+    enabled: bool,
+) -> Result<crate::protection::monitor::MonitorStatus, String> {
+    main_only(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::protection::monitor::configure(&app, enabled)
+    })
+    .await
+    .map_err(|_| "worker_failed".to_owned())?
+}
+
+// ---------- file checks: native inventory, ids-only actions, independent of AI ----------
+#[tauri::command]
+pub async fn protection_status(
+    window: Window,
+    app: AppHandle,
+    state: State<'_, crate::protection::ProtectionStore>,
+) -> Result<crate::protection::Status, String> {
+    main_only(&window)?;
+    let data = app_data_dir(&app)?;
+    let busy = state.busy();
+    let monitor = app
+        .state::<crate::protection::monitor::MonitorState>()
+        .snapshot();
+    tauri::async_runtime::spawn_blocking(move || {
+        if crate::removal::removed() {
+            return Err("removed".into());
+        }
+        crate::protection::status(&data, busy).map(|mut status| {
+            status.monitor = monitor;
+            status
+        })
+    })
+    .await
+    .map_err(|_| "worker_failed".to_owned())?
+}
+#[tauri::command]
+pub async fn protection_scan(
+    window: Window,
+    app: AppHandle,
+    state: State<'_, crate::protection::ProtectionStore>,
+    scope: crate::protection::Scope,
+) -> Result<crate::protection::ScanReport, String> {
+    main_only(&window)?;
+    let data = app_data_dir(&app)?;
+    let home = dirs::home_dir()
+        .and_then(|p| p.canonicalize().ok())
+        .ok_or("home_unavailable")?;
+    let cancel = state.begin()?;
+    let flag = cancel.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        crate::protection::scan(&data, &home, scope, &flag)
+    })
+    .await;
+    state.finish(&cancel);
+    result.map_err(|_| "worker_failed".to_owned())?
+}
+#[tauri::command]
+pub fn protection_cancel(
+    window: Window,
+    state: State<'_, crate::protection::ProtectionStore>,
+) -> Result<(), String> {
+    main_only(&window)?;
+    state.cancel();
+    Ok(())
+}
+#[tauri::command]
+pub async fn protection_update(
+    window: Window,
+    app: AppHandle,
+    state: State<'_, crate::protection::ProtectionStore>,
+) -> Result<crate::protection::engine::EngineStatus, String> {
+    main_only(&window)?;
+    let data = app_data_dir(&app)?;
+    let cancel = state.begin()?;
+    let flag = cancel.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let root = crate::protection::root(&data)?;
+        crate::protection::engine::update(&root, &flag)
+    })
+    .await;
+    state.finish(&cancel);
+    result.map_err(|_| "worker_failed".to_owned())?
+}
+#[tauri::command]
+pub async fn protection_action(
+    window: Window,
+    app: AppHandle,
+    state: State<'_, crate::protection::ProtectionStore>,
+    incident: String,
+    restore: bool,
+) -> Result<crate::protection::Incident, String> {
+    main_only(&window)?;
+    let data = app_data_dir(&app)?;
+    let home = dirs::home_dir()
+        .and_then(|p| p.canonicalize().ok())
+        .ok_or("home_unavailable")?;
+    let cancel = state.begin()?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        crate::protection::act(&data, &home, &incident, restore)
+    })
+    .await;
+    state.finish(&cancel);
+    result.map_err(|_| "worker_failed".to_owned())?
+}
+#[tauri::command]
+pub fn protection_reveal(window: Window, app: AppHandle, incident: String) -> Result<(), String> {
+    main_only(&window)?;
+    if !crate::protection::files::valid_id(&incident) {
+        return Err("invalid_incident".into());
+    }
+    let data = app_data_dir(&app)?;
+    let root = crate::protection::root(&data)?;
+    let stored = crate::protection::load(&root)?;
+    let item = stored
+        .incidents
+        .iter()
+        .find(|x| x.id == incident)
+        .ok_or("invalid_incident")?;
+    let path = if item.state == crate::protection::IncidentState::MovedAside {
+        data.join(format!("quarantine/protection-{incident}/file"))
+    } else {
+        std::path::PathBuf::from(&item.original)
+    };
+    let home = dirs::home_dir()
+        .and_then(|p| p.canonicalize().ok())
+        .ok_or("home_unavailable")?;
+    if item.state != crate::protection::IncidentState::MovedAside
+        && !path.starts_with(item.scope.under(&home))
+    {
+        return Err("invalid_incident".into());
+    }
+    let _file = crate::protection::files::open(&path).map_err(|_| "file_changed")?;
+    app.opener()
+        .reveal_item_in_dir(path)
+        .map_err(|_| "open_failed".into())
 }
 
 #[cfg(test)]

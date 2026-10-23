@@ -72,7 +72,7 @@ function demoRansomNote(): boolean {
 /** What Rust's watch cycle may call: the AI switch and the consumer provider; Developer providers stay in the webview. */
 function watchAiFor(settings: AppSettings): WatchAi {
   const { aiEnabled, provider } = settings.explainer;
-  const consumer = provider === "apple" || provider === "chatgpt" || provider === "claude_plan";
+  const consumer = provider === "apple" || provider === "chatgpt" || provider === "claude_plan" || provider === "local";
   return { enabled: aiEnabled && consumer, provider: consumer ? provider : null };
 }
 

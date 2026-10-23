@@ -13,7 +13,7 @@
     "desktop:app": "pnpm desktop:build --debug --bundles app && open \"src-tauri/target/debug/bundle/macos/Talos Labs.app\"",
     "typecheck": "tsc --noEmit && tsc --noEmit -p qa/tsconfig.json",
     "test": "vitest run",
-    "sidecar:build": "sh sidecar/build.sh"
+    "sidecar:build": "sh sidecar/build.sh && sh local-ai/build.sh"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.134.0",

@@ -493,6 +493,7 @@ closed_words! {
         ClaudePlan = "claude_plan",
         Claude = "claude",
         Ollama = "ollama",
+        Local = "local",
     }
 }
 
@@ -500,6 +501,7 @@ impl From<ModelProvider> for CallProvider {
     fn from(provider: ModelProvider) -> Self {
         match provider {
             ModelProvider::Apple => CallProvider::Apple,
+            ModelProvider::Local => CallProvider::Local,
             ModelProvider::Chatgpt => CallProvider::Chatgpt,
             ModelProvider::ClaudePlan => CallProvider::ClaudePlan,
         }

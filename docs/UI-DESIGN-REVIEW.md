@@ -123,3 +123,10 @@ The new `qa/home-recovery.ts` exercises failures through the app's controls. It 
 The original installed copy is preserved at `/tmp/talos-second-native/previous/Talos Labs.app`. Native evidence, installation hashes, report summaries and AX snapshots are in `/tmp/talos-second-native/`. Browser evidence is in `/tmp/talos-second-{design,recovery}-{chrome,webkit}/`. Logs use `/tmp/talos-second-*.log`.
 
 The first native capture was blank while the app was in the background. Foreground activation exposed the rendered home. The owner confirmed that the closes during inspection were manual. They are not counted as app failures. A stable native 900 px capture and the actual System Settings destination were not established in this pass. The browser's 900 px checks pass. Live AI, native VoiceOver, real setting changes, signed notifications and notarisation remain separate checks. File malware detection, embedded inference and verified host isolation remain proposals.
+
+
+## File checks and optional local AI, 2026-10-23
+
+The six licensed Settings sections remain. Downloaded local AI is a disclosure inside Your AI. File checks and Downloads monitoring are inside Watch. Restore remains reachable without a licence. Home shows a separate persistent file-detection notice with a Review action. It does not alter the posture grade.
+
+`qa/local-protection.ts` passes in Chrome and WebKit at 900, 1100 and 1512 px, in light and dark. It exercises both file confirmations, monitoring opt-in/out and the separate model download/selection actions. It checks six sections, horizontal overflow, browser errors and serious/critical axe violations. The existing Home V2 sizing and alert checks pass in both engines. Browser fixtures do not establish native detection or inference. See the local protection entry in QA-REPORT for native evidence and remaining limits.

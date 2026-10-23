@@ -9,7 +9,7 @@ export type { WatchInterval };
  * person's own subscriptions, connected in the browser; "claude" (API key) and "ollama" need
  * Developer mode.
  */
-export type ExplainerProvider = "apple" | "chatgpt" | "claude_plan" | "claude" | "ollama";
+export type ExplainerProvider = "apple" | "chatgpt" | "claude_plan" | "claude" | "ollama" | "local";
 
 export interface ExplainerSettings {
   provider: ExplainerProvider;
@@ -69,7 +69,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   watch: { enabled: true, everyMinutes: 60, notify: true },
 };
 
-export const PROVIDERS = ["apple", "chatgpt", "claude_plan", "claude", "ollama"] as const satisfies readonly ExplainerProvider[];
+export const PROVIDERS = ["apple", "chatgpt", "claude_plan", "claude", "ollama", "local"] as const satisfies readonly ExplainerProvider[];
 /** Offered on the Connect screen. */
 export const CONSUMER_PROVIDERS: readonly ExplainerProvider[] = ["apple", "chatgpt", "claude_plan"];
 /** Only reachable in Developer mode. */

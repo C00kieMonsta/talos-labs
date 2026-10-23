@@ -96,7 +96,7 @@ closed_enum! {
 
 closed_enum! {
     /// The provider a model sentence came from.
-    ModelProvider { Apple = "apple", Chatgpt = "chatgpt", ClaudePlan = "claude_plan" }
+    ModelProvider { Apple = "apple", Chatgpt = "chatgpt", ClaudePlan = "claude_plan", Local = "local" }
 }
 
 closed_enum! {
@@ -1416,6 +1416,7 @@ fn apply_transition(
     if !after {
         settle_inactive(app, store)?;
     }
+    crate::protection::monitor::synchronize(app);
     let change = transition(before, after);
     if change == Transition::Start {
         activate(store);
@@ -1442,6 +1443,7 @@ pub fn set_enabled(app: &AppHandle, enabled: bool) -> Result<(), String> {
 /// "Remove Talos": the switch goes off in memory only, a running cycle is waited for (it then
 /// writes nothing), the baseline is forgotten and the tray item goes. No file is written.
 pub fn stop_for_removal(app: &AppHandle) {
+    crate::protection::monitor::stop(app);
     app.state::<WatchStore>().stop_in_memory();
     publish(app);
 }

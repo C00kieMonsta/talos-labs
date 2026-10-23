@@ -6,6 +6,7 @@ pub mod chatgpt_watch;
 pub mod claude_code;
 pub mod claude_stream;
 pub mod engine;
+pub mod local;
 pub mod partial_json;
 pub mod protocol;
 pub mod provider;
@@ -216,6 +217,74 @@ pub async fn claude_code_info(
     tauri::async_runtime::spawn_blocking(move || claude.info(&claude_code::Dirs::under(&dir)))
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn local_status(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, local::LocalRuntime>,
+) -> Result<local::LocalStatus, String> {
+    crate::commands::guard::check(&window, crate::commands::guard::Callers::MainOnly)?;
+    let dir = crate::commands::app_data_dir(&app)?;
+    let engine = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || engine.status(&dir))
+        .await
+        .map_err(|_| "internal".to_owned())?
+}
+#[tauri::command]
+pub async fn local_install(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, local::LocalRuntime>,
+) -> Result<local::LocalStatus, String> {
+    crate::commands::guard::check(&window, crate::commands::guard::Callers::MainOnly)?;
+    let dir = crate::commands::app_data_dir(&app)?;
+    let engine = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || engine.install(&dir))
+        .await
+        .map_err(|_| "internal".to_owned())?
+}
+#[tauri::command]
+pub async fn local_availability(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, local::LocalRuntime>,
+) -> Result<String, String> {
+    crate::commands::guard::check(&window, crate::commands::guard::Callers::MainOnly)?;
+    let dir = crate::commands::app_data_dir(&app)?;
+    let engine = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || engine.availability(&dir))
+        .await
+        .map_err(|_| "internal".to_owned())
+}
+#[tauri::command]
+pub async fn local_generate(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, local::LocalRuntime>,
+    request: GenerateRequest,
+) -> Result<(), String> {
+    crate::commands::guard::check(&window, crate::commands::guard::Callers::MainOnly)?;
+    webview_task(request.task)?;
+    let dir = crate::commands::app_data_dir(&app)?;
+    let engine = state.0.clone();
+    let emit = move |payload: StreamPayload| {
+        let _ = app.emit(STREAM_EVENT, payload);
+    };
+    tauri::async_runtime::spawn_blocking(move || engine.generate(&dir, request, &emit))
+        .await
+        .map_err(|_| "internal".to_owned())?
+}
+#[tauri::command]
+pub fn local_cancel(
+    window: tauri::Window,
+    state: State<'_, local::LocalRuntime>,
+    id: String,
+) -> Result<(), String> {
+    crate::commands::guard::check(&window, crate::commands::guard::Callers::MainOnly)?;
+    state.0.cancel(&id);
+    Ok(())
 }
 
 #[cfg(test)]

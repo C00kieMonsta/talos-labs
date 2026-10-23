@@ -11,7 +11,7 @@ export const GUIDED_SECTION_LABELS: Readonly<Record<SectionKey, string>> = {
 };
 
 /** What the watch is not, in the app, the readme and the website (DESIGN-WATCH.md section 1). */
-export const NOT_ANTIVIRUS = "I'm not antivirus. I read your Mac's settings and the list of programs that start on their own, then tell you when something changed. I never read your files. macOS's own virus checks do that part.";
+export const NOT_ANTIVIRUS = "The settings watch looks for changes to your Mac's settings and start-up items. File checks are separate. They read only the folders you choose.";
 
 /** The first run's one sentence and one button (DESIGN-SIMPLE section 1); `reads` and `neverReads` answer the "What will you read?" and "Does this leave my Mac?" chips. */
 export const FIRST_RUN = {

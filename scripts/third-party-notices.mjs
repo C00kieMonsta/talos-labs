@@ -59,7 +59,12 @@ function normalise(text) {
     .trim();
 }
 
-const components = [];
+const components = [{
+  kind: "Native local model runtime", name: "llama.cpp", version: "b8390 (b6c83aad55a4ce17ec96fced7770cd1be8758193)",
+  licence: "MIT and bundled dependency licences", url: "https://github.com/ggml-org/llama.cpp",
+  note: "Static completion runner. Metal embedded, network transports disabled. Model weights are optional and separately downloaded.", authors: "The ggml authors",
+  texts: [readFileSync(resolve(root, "apps/desktop/local-ai/licenses/upstream-notices.txt"), "utf8")],
+}];
 
 // Rust: crates reached from the app over normal dependencies, on either architecture.
 const packages = new Map();

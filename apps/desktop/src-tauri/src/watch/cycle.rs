@@ -1388,6 +1388,28 @@ impl Judge for AppleJudge {
     }
 }
 
+struct LocalJudge {
+    engine: std::sync::Arc<crate::ai::local::LocalEngine>,
+    dir: std::path::PathBuf,
+}
+impl Judge for LocalJudge {
+    fn provider(&self) -> ModelProvider {
+        ModelProvider::Local
+    }
+    fn judge(&self, context: &WatchContext) -> Result<Value, String> {
+        let (instructions, prompt) = super::context::on_device_prompt(context);
+        self.engine.generate_value(
+            &self.dir,
+            &crate::ai::GenerateRequest {
+                id: request_id(),
+                task: crate::ai::Task::Watch,
+                instructions,
+                prompt,
+            },
+        )
+    }
+}
+
 /// The provider to call this cycle: the one the webview chose when it is available, else the
 /// first connected one in the order ChatGPT, Claude plan, on this Mac.
 fn choose_judge(app: &AppHandle, settings: &WatchSettingsFile) -> Option<Box<dyn Judge>> {
@@ -1400,6 +1422,16 @@ fn choose_judge(app: &AppHandle, settings: &WatchSettingsFile) -> Option<Box<dyn
     let providers = app.state::<crate::ai::provider::Providers>();
     let ai = app.state::<crate::ai::AiState>();
     let wanted = settings.ai.provider;
+    if wanted == Some(ModelProvider::Local) {
+        if app.state::<crate::protection::ProtectionStore>().busy() {
+            return None;
+        }
+        let local = app.state::<crate::ai::local::LocalRuntime>().0.clone();
+        if !local.busy() && local.availability(&dir) == "available" {
+            return Some(Box::new(LocalJudge { engine: local, dir }));
+        }
+        return None;
+    }
     let try_chatgpt = wanted.is_none_or(|p| p == ModelProvider::Chatgpt);
     let try_claude = wanted.is_none_or(|p| p == ModelProvider::ClaudePlan);
     let try_apple = wanted.is_none_or(|p| p == ModelProvider::Apple);

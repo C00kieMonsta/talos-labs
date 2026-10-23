@@ -135,6 +135,7 @@ describe("fixed app copy", () => {
       neverReads: "What I never read",
       holds: "I keep a log of what I checked and did. It lists the areas I read, the fixes that ran, the watch runs and the AI calls.",
       neverHolds: "It never holds file names, paths or program names. Your computer's name and what your AI wrote stay out of it.",
+      fileRecords: "File checks keep matched file names, paths and hashes on this Mac. They help verify a move or restore.",
       export: "Export the log",
       exportButton: "Export",
       exported: "Saved.",

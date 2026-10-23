@@ -1,3 +1,5 @@
+import { LocalModelSection } from "../local-model/LocalModelSection";
+import { FileProtectionSection } from "../protection/FileProtectionSection";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { CHATGPT_MODEL_PATTERN, CORE_VERSION, acceptedFailing } from "@talos/core";
@@ -371,6 +373,7 @@ function PrivacySection({ capabilities, onPermission, fullDiskAccessFlow }: Pick
       <p className="muted">
         {PRIVACY_SETTINGS.holds} {PRIVACY_SETTINGS.neverHolds}
       </p>
+      <p className="muted">{PRIVACY_SETTINGS.fileRecords}</p>
       <div className="setting-row">
         <span className="setting-text">
           <strong>{PRIVACY_SETTINGS.export}</strong>
@@ -696,14 +699,22 @@ function licenceLine(license: LicenseState): ReactNode {
 }
 
 export function Settings({ aiAvailability, onAiAction, capabilities, onPermission, fullDiskAccessFlow, onBuy, guided, onChangeAi = noop, canChangeAi = true, onDisconnect = resolved, providerInfo = NO_PROVIDER_INFO }: SettingsProps) {
-  const { gate } = useApp();
+  const { gate, router } = useApp();
+  const section = router.route.name === "settings" ? router.route.section : undefined;
+  useEffect(() => {
+    if (section === undefined) return;
+    const timer = requestAnimationFrame(() => { const target = document.getElementById(section); target?.scrollIntoView?.({ block: "center" }); target?.focus({ preventScroll: true }); });
+    return () => cancelAnimationFrame(timer);
+  }, [section]);
   // The six sections of DESIGN-SIMPLE section 5; the Watch section exists only when licensed.
   return (
     <div className="screen settings">
       <YourAiSection aiAvailability={aiAvailability} onAiAction={onAiAction} onChangeAi={onChangeAi} canChange={canChangeAi} onDisconnect={onDisconnect}>
         <AboutYouDisclosure />
+        <LocalModelSection />
       </YourAiSection>
       {!gate.watchLocked && <WatchSection />}
+      {gate.watchLocked && <FileProtectionSection />}
       <MovedAsideSection />
       <LicenceSection onBuy={onBuy} />
       <PrivacySection capabilities={capabilities} onPermission={onPermission} fullDiskAccessFlow={fullDiskAccessFlow} />

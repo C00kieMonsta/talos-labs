@@ -356,3 +356,15 @@ pnpm exec tsx qa/home-recovery.ts --webkit --port 1518 --out /tmp/talos-home-rec
 - `home-design.ts`, `home-recovery.ts`: focused layout and failure recovery checks in Chrome or WebKit.
 - `tsconfig.json`: the scripts are typechecked by `pnpm --filter @talos/desktop typecheck`.
 - `scratch/`: git-ignored space for ad-hoc output.
+
+
+## File checks and compact model setup
+
+`file_scan=detected`, `missing` or `stale` selects an in-memory protection fixture. These fixtures read no files and download no model.
+
+```sh
+pnpm exec tsx qa/local-protection.ts --port 1518 --out /tmp/talos-protection-browser
+pnpm exec tsx qa/local-protection.ts --webkit --port 1518 --out /tmp/talos-protection-webkit
+```
+
+This checks the separate Home detection alert, confirmed move and restore, monitoring switches, explicit model setup and selection, six Settings sections, axe, horizontal overflow and browser errors. It covers both schemes at 900, 1100 and 1512 px. Use the native scratch examples in DEVELOPMENT.md to verify the scanner and inference. Browser fixtures do not establish native protection.

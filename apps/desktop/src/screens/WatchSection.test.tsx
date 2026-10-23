@@ -78,7 +78,8 @@ describe("WatchSection", () => {
     expect(screen.getByRole("heading", { level: 2, name: WATCH_SETTINGS.title }).id).toBe("watch-heading");
     expect((screen.getByRole("switch", { name: WATCH_SETTINGS.enabled }) as HTMLInputElement).checked).toBe(true);
     expect((screen.getByRole("switch", { name: WATCH_SETTINGS.notify }) as HTMLInputElement).checked).toBe(false);
-    expect(screen.getAllByRole("switch").length).toBe(2);
+    expect(screen.getAllByRole("switch").length).toBe(3);
+    expect((screen.getByRole("switch", { name: "Watch Downloads for file changes" }) as HTMLInputElement).checked).toBe(false);
     expect(screen.queryByRole("switch", { name: "Start when I log in" })).toBeNull();
     expect(screen.queryByText(/Allow in the Background/)).toBeNull();
     expect(screen.getByText(WATCH_SETTINGS.sentence)).toBeTruthy();
@@ -92,7 +93,7 @@ describe("WatchSection", () => {
     expect(Array.from(group.querySelectorAll("label.segment")).map((l) => l.classList.contains("segment-on"))).toEqual([false, false, true]);
     for (const minutes of WATCH_INTERVALS) expect(screen.getByLabelText(INTERVAL_LABELS[minutes])).toBeTruthy();
     expect(screen.getByText(NOT_ANTIVIRUS).className).toBe("muted");
-    expect(document.querySelectorAll(".button-primary").length).toBe(0);
+    expect(document.querySelectorAll('section[aria-labelledby="watch-heading"] > .settings-group > .button-primary').length).toBe(0);
   });
 
   it("writes the three keys through the controller and never on mount", async () => {
@@ -156,7 +157,7 @@ describe("WatchSection", () => {
     expect(sentence.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(link);
     expect(value.router.navigate).toHaveBeenCalledWith({ name: "coverage", returnTo: { name: "settings" } });
-    expect(document.querySelectorAll(".button-primary").length).toBe(0);
+    expect(document.querySelectorAll('section[aria-labelledby="watch-heading"] > .settings-group > .button-primary').length).toBe(0);
   });
 
   it("keeps the flag write when the permission call rejects", async () => {

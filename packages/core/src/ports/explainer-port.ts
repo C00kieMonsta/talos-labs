@@ -7,7 +7,7 @@ import type { DayInput } from "../daily/types";
 import type { ModelScope } from "../journal/types";
 
 /** chatgpt and claude_plan are the person's own subscriptions; claude is the Developer-mode API key. */
-export type ExplainerId = "apple" | "chatgpt" | "claude_plan" | "claude" | "ollama" | "none";
+export type ExplainerId = "apple" | "chatgpt" | "claude_plan" | "claude" | "ollama" | "local" | "none";
 
 /**
  * What the provider reports before a request. The four Apple states come from the

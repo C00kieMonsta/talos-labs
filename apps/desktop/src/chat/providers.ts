@@ -11,6 +11,7 @@ export function waitingKey(provider: ExplainerProvider): WaitingKey {
     case "claude_plan":
     case "claude":
       return "claude_plan";
+    case "local":
     case "apple":
     case "ollama":
       return "apple";

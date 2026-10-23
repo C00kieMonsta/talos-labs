@@ -1343,7 +1343,7 @@ describe("Settings", () => {
     expect(document.querySelectorAll(".profile-form").length).toBe(1);
     // The Watch section's interval radios come first on the page; only the provider group is read here.
     const radios = screen.getAllByRole("radio").filter((r) => (r as HTMLInputElement).name === "provider").map((r) => (r.closest("label") as HTMLElement).textContent?.trim());
-    expect(radios).toEqual(["On this Mac", "ChatGPT", "Claude", "Claude API key", "Local Ollama"]);
+    expect(radios).toEqual(["On this Mac", "ChatGPT", "Claude", "Claude API key", "Local Ollama", "Local Qwen"]);
     expect((screen.getByLabelText("Local Ollama") as HTMLInputElement).checked).toBe(true);
     expect(screen.getByLabelText("Model name")).toBeTruthy();
     expect(screen.getByText(claudeCodeLine(null))).toBeTruthy();
@@ -1931,7 +1931,7 @@ describe("Settings Privacy", () => {
       expect(text).not.toMatch(banned);
       expect(text).not.toMatch(never);
     }
-    expect(PRIVACY_READS.length).toBe(4);
+    expect(PRIVACY_READS.length).toBe(5);
     expect(PRIVACY_NEVER_READS.length).toBe(4);
   });
 });

@@ -1,3 +1,5 @@
+import { localOutputUsable } from "./local-output";
+import { localInstructions, localPrompt } from "./local-prompt";
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import {
@@ -52,6 +54,7 @@ export type InvokeFn = (cmd: string, args?: Record<string, unknown>) => Promise<
 export type ListenFn = (event: "ai:stream", handler: (payload: StreamEvent) => void) => Promise<() => void>;
 
 export interface AppleExplainerOptions {
+  readonly provider?: "apple" | "local";
   readonly reportSource: ReportSource;
   readonly catalog?: RuleCatalog;
   readonly invoke?: InvokeFn;
@@ -130,7 +133,7 @@ type RunResult<T> = ExplainerResult<T> | { readonly ok: false; readonly reason: 
 
 /** Streams from the on-device model through the Rust engine. Core builds the prompt and validates the answer. */
 export class AppleExplainerAdapter implements ExplainerPort {
-  readonly id = "apple" as const;
+  readonly id: "apple" | "local";
   private static instance: AppleExplainerAdapter | null = null;
   private readonly reportSource: ReportSource;
   private readonly catalog: RuleCatalog;
@@ -138,6 +141,7 @@ export class AppleExplainerAdapter implements ExplainerPort {
   private readonly listen: ListenFn;
 
   constructor(options: AppleExplainerOptions) {
+    this.id = options.provider ?? "apple";
     this.reportSource = options.reportSource;
     this.catalog = options.catalog ?? MACOS_CATALOG;
     this.invoke = options.invoke ?? ((cmd, args) => tauriInvoke<unknown>(cmd, args));
@@ -152,7 +156,7 @@ export class AppleExplainerAdapter implements ExplainerPort {
 
   async availability(fresh = false): Promise<AiAvailability> {
     try {
-      const state = await this.invoke("ai_availability", { fresh });
+      const state = await this.invoke(this.id === "local" ? "local_availability" : "ai_availability", this.id === "local" ? {} : { fresh });
       return typeof state === "string" && (AVAILABILITY as readonly string[]).includes(state)
         ? (state as AiAvailability)
         : "helper_unavailable";
@@ -235,7 +239,7 @@ export class AppleExplainerAdapter implements ExplainerPort {
         resolve(result);
       };
       const cancel = (reason: ExplainerFailure) => {
-        void this.invoke("ai_cancel", { id }).catch(() => undefined);
+        void this.invoke(this.id === "local" ? "local_cancel" : "ai_cancel", { id }).catch(() => undefined);
         finish({ ok: false, reason });
       };
       const onAbort = () => cancel("cancelled");
@@ -246,7 +250,10 @@ export class AppleExplainerAdapter implements ExplainerPort {
           if (isRecord(event.json)) options?.onPartial?.(event.json as Partial<T>);
           return;
         }
-        if (event.kind === "done") return finish(validate(event.json, report, built.kept));
+        if (event.kind === "done") {
+          if(this.id === "local" && !localOutputUsable(event.json)) return finish(failure("rejected_output"));
+          return finish(validate(event.json, report, built.kept));
+        }
         if (event.code === "context_window") return finish({ ok: false, reason: "context_window" });
         finish({ ok: false, reason: mapAiError(event.code) });
       };
@@ -259,9 +266,9 @@ export class AppleExplainerAdapter implements ExplainerPort {
           // The chat travels as the ask task with its own instructions; Rust and the sidecar know no chat task.
           const wireTask = task === "chat" ? "ask" : task;
           const base = task === "chat" ? buildOnDeviceChatInstructions() : task === "checkup" ? buildOnDeviceCheckupInstructions() : task === "explain" ? buildOnDeviceExplainInstructions() : buildOnDeviceInstructions();
-          const instructions = withHiddenSentence(base, input.context);
-          const request = { id, task: wireTask, instructions, prompt: built.text };
-          return this.invoke("ai_generate", { request }).catch((error: unknown) => {
+          const instructions = withHiddenSentence(this.id === "local" ? localInstructions(task) : base, input.context);
+          const request = { id, task: wireTask, instructions, prompt: this.id === "local" ? localPrompt(built.text) : built.text };
+          return this.invoke(this.id === "local" ? "local_generate" : "ai_generate", { request }).catch((error: unknown) => {
             finish({ ok: false, reason: typeof error === "string" ? mapAiError(error) : "unknown" });
           });
         })
