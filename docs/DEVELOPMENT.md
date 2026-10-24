@@ -1,5 +1,7 @@
 # Development
 
+Hosted automation is paused from 24 October 2026. The `ci` and `release` workflows are disabled on GitHub. Their source files accept manual runs only. Pushes, pull requests and tags do not start hosted jobs. Run the checks below locally. Re-enable a hosted workflow only when requested by the owner.
+
 ## Toolchain
 
 | Tool | Version |

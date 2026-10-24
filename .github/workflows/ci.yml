@@ -1,8 +1,8 @@
 name: ci
 
+# Hosted checks are paused during local development. Run explicitly when needed.
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}

@@ -69,6 +69,8 @@ Every request from the owner, in the order it was made, with its state. Updated 
 
 | 63 | 2026-10-24 | Simplify the heavy UI, make navigation clear, explain AI failures and let guidance lead | Built a guided workspace with an optional checklist, four labelled destinations and software findings grouped by recovery action. Guide me starts with the urgent setting without a model request. AI readiness and request failures show distinct causes and recovery actions. Drafts survive navigation. Core 1,155 and desktop 1,956 tests pass. Chrome and WebKit guidance and 56 recovery cases pass. The local review bundle and helpers pass signature checks. Both installed and rebuilt Apple helpers report model_not_ready. No live Apple answer was obtained. The installed app was not replaced. Changes remain uncommitted | docs/DESIGN-HOME-V2.md, guided workspace; docs/QA-REPORT.md |
 
+| 64 | 2026-10-24 | Pause CI while development stays local | Disabled ci and release on GitHub. Both report disabled_manually. No queued or running jobs remain. Local workflow files now accept manual runs only, with push, pull-request and tag triggers removed. Local checks remain available. Workflow and documentation edits are uncommitted | .github/workflows; docs/DEVELOPMENT.md |
+
 ## Standing items the owner must do or decide
 
 - Back up `~/.talos/signing.key`. It is the only verified copy of the licence signing key. Still open: vault and offline drive/path. The storage and restore steps are in docs/KEY-BACKUP.md.

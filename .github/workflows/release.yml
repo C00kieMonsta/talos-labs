@@ -3,9 +3,8 @@ name: release
 # Builds, signs and notarises the universal macOS app and attaches the DMG to a DRAFT release.
 # Nothing here publishes a release; the owner reviews the draft and publishes it by hand (docs/RELEASE.md).
 
+# Hosted builds are paused during local development. Releases require an explicit run.
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       chatgpt:
