@@ -1491,3 +1491,6 @@ p.status[data-state] {
 .research-incident > summary { display: flex; justify-content: space-between; gap: 20px; cursor: pointer; font-weight: 500; }
 .research-incident > summary::before { content: "›"; color: var(--fg-secondary); }
 .research-incident[open] > summary { margin-bottom: 12px; }
+.software-update-action { margin: 12px 0; }
+.software-auto-choice { display: flex; align-items: center; gap: 10px; margin: 16px 0; }
+.software-auto-status:has(p) { padding-top: 16px; }

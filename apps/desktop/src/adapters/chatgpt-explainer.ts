@@ -39,6 +39,7 @@ import type {
 } from "@talos/core";
 import type { InvokeFn } from "./apple-explainer";
 import { snapshotHasCommandText } from "./apple-explainer";
+import { nativeChatGptFetch } from "./chatgpt-http";
 import {
   acceptedIds,
   askTurns,
@@ -205,7 +206,7 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     this.chatInstructions = buildChatInstructions(options.catalog ?? MACOS_CATALOG);
     this.checkupInstructions = buildCheckupInstructions(options.catalog ?? MACOS_CATALOG);
     this.invoke = options.invoke ?? ((cmd, args) => tauriInvoke<unknown>(cmd, args));
-    this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
+    this.fetchImpl = options.fetchImpl ?? nativeChatGptFetch;
     this.now = options.now ?? (() => new Date().toISOString());
   }
 

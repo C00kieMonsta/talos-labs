@@ -22,6 +22,9 @@ export interface AdvisoryStatus {
   readonly roots: readonly string[]; readonly report: SoftwareReport | null;
 }
 export interface AdvisoryPort {
+  previewUpdates(product: Product): Promise<SoftwareUpdatePreview>;
+  applyUpdates(plan: string, automatic: boolean): Promise<void>;
+  updateSettings(disable?: boolean): Promise<SoftwareUpdateSettings>;
   researchStatus(): Promise<ResearchStatus>;
   configureResearch(settings: ResearchSettings): Promise<void>;
   research(): Promise<void>;
@@ -34,6 +37,9 @@ export interface AdvisoryPort {
   subscribe(changed: () => void): () => void;
 }
 export class NativeAdvisories implements AdvisoryPort {
+  previewUpdates(product: Product) { return invoke<SoftwareUpdatePreview>("software_update_preview", { product }); }
+  applyUpdates(plan: string, automatic: boolean) { return this.changed(invoke<void>("software_update_apply", { plan, automatic })); }
+  updateSettings(disable = false) { return invoke<SoftwareUpdateSettings>("software_updates_settings", { disable }); }
   researchStatus() { return invoke<ResearchStatus>("threat_watch_status"); }
   configureResearch(settings: ResearchSettings) { return this.changed(invoke<void>("threat_watch_configure", { settings })); }
   research() { return this.changed(invoke<void>("threat_watch_refresh")); }
@@ -53,6 +59,16 @@ export class NativeAdvisories implements AdvisoryPort {
 }
 
 export class DemoAdvisories implements AdvisoryPort {
+  private automaticUpdates: SoftwareUpdateSettings = { grants: [], lastAttempt: null, lastFinished: null, lastError: null };
+  async updateSettings(disable = false) { if (disable) this.automaticUpdates = { ...this.automaticUpdates, grants: [] }; return this.automaticUpdates; }
+  async previewUpdates(product: Product): Promise<SoftwareUpdatePreview> {
+    const assets = [...new Map((this.value.report?.findings ?? []).filter((f) => f.asset.product === product).map((f) => [f.asset.path, f.asset])).values()];
+    return { id: "demo-update-plan", product, items: assets.map((a, i) => ({ version: a.version, path: a.path, manager: product === "node" && i === 0 ? "Homebrew" : "App or project", target: product === "node" && i === 0 ? "22.99.0" : null, reason: product === "node" && i === 0 ? null : "update_not_supported" })) };
+  }
+  async applyUpdates(_plan: string, automatic: boolean) {
+    if (automatic) this.automaticUpdates = { ...this.automaticUpdates, grants: [{ formula: { name: "node", prefix: "/demo/homebrew" }, major: 22, expiresAt: new Date(Date.now() + 30 * 86400000).toISOString() }] };
+    this.automaticUpdates = { ...this.automaticUpdates, lastFinished: new Date().toISOString() }; this.changed();
+  }
   private researchValue: ResearchStatus = { settings: { enabled: false, provider: "chatgpt", followed: [] }, busy: false, lastAttempt: null, lastError: null, stale: true, report: null };
   async researchStatus() { return this.researchValue; }
   async configureResearch(settings: ResearchSettings) { this.researchValue = { ...this.researchValue, settings }; this.changed(); }
@@ -84,6 +100,15 @@ export class DemoAdvisories implements AdvisoryPort {
   async cancel() { /* Browser fixture has no native worker. */ }
   async openSource() { /* Browser fixture never opens an external site. */ }
   subscribe(changed: () => void) { this.listeners.add(changed); return () => { this.listeners.delete(changed); }; }
+}
+
+export interface SoftwareUpdatePreview {
+  readonly id: string; readonly product: Product;
+  readonly items: readonly { readonly version: string; readonly path: string; readonly manager: string; readonly target: string | null; readonly reason: string | null }[];
+}
+export interface SoftwareUpdateSettings {
+  readonly grants: readonly { readonly formula: { readonly name: string; readonly prefix: string }; readonly major: number; readonly expiresAt: string }[];
+  readonly lastAttempt: string | null; readonly lastFinished: string | null; readonly lastError: string | null;
 }
 
 export interface ResearchSettings { readonly enabled: boolean; readonly provider: "chatgpt" | "claude_plan"; readonly followed: readonly string[] }

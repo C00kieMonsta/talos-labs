@@ -54,6 +54,38 @@ fn entry(name: &str) -> Result<keyring::Entry, String> {
 
 type Cache = HashMap<String, Option<Zeroizing<String>>>;
 
+// Serialize the cache check and Keychain operation, including writes. Concurrent
+// availability probes must not each open the same password dialog.
+static IO_LOCK: Mutex<()> = Mutex::new(());
+
+#[link(name = "Security", kind = "framework")]
+unsafe extern "C" {
+    fn SecKeychainGetUserInteractionAllowed(state: *mut u8) -> i32;
+    fn SecKeychainSetUserInteractionAllowed(state: u8) -> i32;
+}
+
+struct QuietKeychain(u8);
+impl QuietKeychain {
+    fn enter() -> Result<Self, String> {
+        let mut previous = 0u8;
+        // SAFETY: one writable Boolean, and all Talos Keychain calls hold IO_LOCK.
+        if unsafe { SecKeychainGetUserInteractionAllowed(&mut previous) } != 0
+            || unsafe { SecKeychainSetUserInteractionAllowed(0) } != 0
+        {
+            return Err("credential_store_unavailable".into());
+        }
+        Ok(Self(previous))
+    }
+}
+impl Drop for QuietKeychain {
+    fn drop(&mut self) {
+        // SAFETY: restore the captured process setting before releasing IO_LOCK.
+        unsafe {
+            SecKeychainSetUserInteractionAllowed(self.0);
+        }
+    }
+}
+
 fn cache() -> &'static Mutex<Cache> {
     static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
@@ -81,6 +113,18 @@ pub fn forget_all() {
 
 /// A refused read (the person said no to the password prompt) is not kept, so the next read asks again.
 pub fn get(name: &str) -> Result<Option<String>, String> {
+    let _guard = IO_LOCK.lock().map_err(|_| "credential_store_unavailable")?;
+    get_inner(name)
+}
+
+/// Best-effort legacy migration only. Never show a Keychain authentication dialog.
+pub fn get_quiet(name: &str) -> Result<Option<String>, String> {
+    let _guard = IO_LOCK.lock().map_err(|_| "credential_store_unavailable")?;
+    let _quiet = QuietKeychain::enter()?;
+    get_inner(name)
+}
+
+fn get_inner(name: &str) -> Result<Option<String>, String> {
     if !valid_name(name) {
         return Err("invalid secret name".to_owned());
     }
@@ -98,6 +142,7 @@ pub fn get(name: &str) -> Result<Option<String>, String> {
 
 /// Refuses once the removal ran, so no item comes back before Quit.
 pub fn set(name: &str, value: &str) -> Result<(), String> {
+    let _guard = IO_LOCK.lock().map_err(|_| "credential_store_unavailable")?;
     if crate::removal::removed() {
         return Err("removed".to_owned());
     }
@@ -109,6 +154,7 @@ pub fn set(name: &str, value: &str) -> Result<(), String> {
 }
 
 pub fn delete(name: &str) -> Result<(), String> {
+    let _guard = IO_LOCK.lock().map_err(|_| "credential_store_unavailable")?;
     match entry(name)?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => {
             remember(name, None);

@@ -259,7 +259,7 @@ pub async fn ai_provider_status(
     let chatgpt = Arc::clone(&state.chatgpt);
     let claude = Arc::clone(&state.claude);
     tauri::async_runtime::spawn_blocking(move || match provider {
-        Provider::Chatgpt => chatgpt.status(&chatgpt_oauth::Keychain, &dir, fresh),
+        Provider::Chatgpt => chatgpt.status(&chatgpt_oauth::Credentials::new(&dir), &dir, fresh),
         Provider::ClaudePlan => claude.status(&claude_code::Dirs::under(&dir), fresh),
     })
     .await
@@ -354,7 +354,7 @@ pub async fn ai_disconnect(
     let chatgpt = Arc::clone(&state.chatgpt);
     let claude = Arc::clone(&state.claude);
     tauri::async_runtime::spawn_blocking(move || match provider {
-        Provider::Chatgpt => chatgpt.disconnect(&chatgpt_oauth::Keychain, &dir),
+        Provider::Chatgpt => chatgpt.disconnect(&chatgpt_oauth::Credentials::new(&dir), &dir),
         Provider::ClaudePlan => claude.disconnect(&claude_code::Dirs::under(&dir)),
     })
     .await

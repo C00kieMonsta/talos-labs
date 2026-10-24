@@ -1,5 +1,8 @@
 //! "Sign in with ChatGPT": PKCE in the browser, a loopback callback, the token exchange and
-//! refresh, the five Rust-only Keychain items. The webview only ever sees a current access token.
+//! refresh and protected local credentials. The webview only ever sees a current access token.
+
+pub mod credentials;
+pub use credentials::Credentials;
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -1049,7 +1052,7 @@ impl ChatGpt {
         let spawned = std::thread::Builder::new()
             .name("talos-chatgpt-connect".into())
             .spawn(move || {
-                let outcome = me.connect(&Keychain, &Ureq, &dir, open);
+                let outcome = me.connect(&Credentials::new(&dir), &Ureq, &dir, open);
                 me.job.finish(outcome);
             });
         if spawned.is_err() {
@@ -1182,7 +1185,7 @@ pub async fn chatgpt_token(
     let chatgpt = Arc::clone(&state.chatgpt);
     tauri::async_runtime::spawn_blocking(move || {
         chatgpt
-            .token(&Keychain, &Ureq, &dir, force_refresh)
+            .token(&Credentials::new(&dir), &Ureq, &dir, force_refresh)
             .map_err(|e| e.code().to_owned())
     })
     .await
@@ -1192,11 +1195,13 @@ pub async fn chatgpt_token(
 #[tauri::command]
 pub async fn chatgpt_info(
     window: tauri::Window,
+    app: tauri::AppHandle,
     state: tauri::State<'_, super::provider::Providers>,
 ) -> Result<ChatGptInfo, String> {
     crate::commands::guard::check(&window, crate::commands::guard::Callers::MainOnly)?;
     let chatgpt = Arc::clone(&state.chatgpt);
-    tauri::async_runtime::spawn_blocking(move || chatgpt.info(&Keychain))
+    let dir = crate::commands::app_data_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || chatgpt.info(&Credentials::new(&dir)))
         .await
         .map_err(|e| e.to_string())
 }

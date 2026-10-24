@@ -8,7 +8,7 @@ use std::path::Path;
 use chrono::Utc;
 use serde_json::{Map, Value};
 
-use super::chatgpt_oauth::{self, Http, Keychain, Store, Ureq};
+use super::chatgpt_oauth::{self, Credentials, Http, Store, Ureq};
 use super::schemas;
 use crate::watch::context::render;
 use crate::watch::types::WatchContext;
@@ -103,6 +103,7 @@ fn output_json(reply: &Value) -> Option<Value> {
 fn stream_result(text: &str) -> Result<Value, String> {
     let normalised = text.replace("\r\n", "\n");
     let mut completed = None;
+    let mut streamed = String::new();
     for frame in normalised.split("\n\n") {
         let data = frame
             .lines()
@@ -114,8 +115,27 @@ fn stream_result(text: &str) -> Result<Value, String> {
         }
         let event: Value = serde_json::from_str(&data).map_err(|_| "rejected_output".to_owned())?;
         match event.get("type").and_then(Value::as_str) {
+            Some("response.output_text.delta") => {
+                if let Some(delta) = event.get("delta").and_then(Value::as_str) {
+                    streamed.push_str(delta);
+                    if streamed.len() > 1024 * 1024 {
+                        return Err("rejected_output".into());
+                    }
+                }
+            }
+            Some("response.output_text.done") => {
+                if let Some(text) = event.get("text").and_then(Value::as_str) {
+                    if text.len() > 1024 * 1024 {
+                        return Err("rejected_output".into());
+                    }
+                    streamed = text.to_owned();
+                }
+            }
             Some("response.completed") => {
-                completed = event.get("response").and_then(output_json);
+                completed = event
+                    .get("response")
+                    .and_then(output_json)
+                    .or_else(|| serde_json::from_str(&streamed).ok());
             }
             Some("response.failed" | "error") => {
                 let error = event.get("response").unwrap_or(&event);
@@ -173,7 +193,13 @@ pub fn call_with(
 
 /// The production call: the kill switch, the Keychain and ureq.
 pub fn call(dir: &Path, context: &WatchContext) -> Result<Value, String> {
-    call_with(chatgpt_oauth::offered(), &Keychain, &Ureq, dir, context)
+    call_with(
+        chatgpt_oauth::offered(),
+        &Credentials::new(dir),
+        &Ureq,
+        dir,
+        context,
+    )
 }
 
 #[cfg(test)]
@@ -327,6 +353,22 @@ mod tests {
         assert!(parse_reply(&format!("{partial}data: [DONE]\n\n")).is_none());
         assert!(parse_reply("data: {\"type\":\"response.incomplete\"}\n\n").is_none());
         assert!(parse_reply("data: malformed\n\n").is_none());
+    }
+
+    #[test]
+    fn completed_stream_can_omit_repeated_output_but_must_have_a_terminal_event() {
+        let delta = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"{\\\"rating\\\":\\\"calm\\\"}\"}\n\n";
+        assert!(parse_reply(delta).is_none());
+        let completed = format!(
+            "{delta}data: {{\"type\":\"response.completed\",\"response\":{{\"status\":\"completed\",\"output\":[]}}}}\n\n"
+        );
+        assert_eq!(parse_reply(&completed).unwrap()["rating"], "calm");
+        assert!(
+            parse_reply(&format!(
+                "{completed}data: {{\"type\":\"response.failed\"}}\n\n"
+            ))
+            .is_none()
+        );
     }
 
     #[test]

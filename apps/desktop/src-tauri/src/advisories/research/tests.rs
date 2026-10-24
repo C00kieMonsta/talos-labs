@@ -1,4 +1,46 @@
 use super::*;
+
+/// Explicit opt-in only. Uses public sample names, never this Mac's inventory.
+#[test]
+#[ignore = "uses the saved ChatGPT sign-in and one live web research request"]
+fn live_chatgpt_web_research_passes_production_validation() {
+    let data = dirs::data_dir().unwrap().join("si.taloslabs.desktop");
+    let names = vec!["Node.js".to_owned(), "PHP".to_owned()];
+    let prompt = json!({"today":Utc::now().date_naive().to_string(),"publicProductNames":names,"task":"Search recent critical security incidents broadly and for these public sample products. These names are synthetic QA input, not an inventory."}).to_string();
+    let output = chatgpt(&data, &prompt, &AtomicBool::new(false)).unwrap();
+    let checked = report(
+        output.clone(),
+        Inventory {
+            products: names.clone(),
+            gaps: vec![],
+        },
+        &Settings::default(),
+        names,
+        Utc::now(),
+    );
+    if checked.is_err() {
+        let folder = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("talos-research-live-{}", files::id()));
+        files::private_dir(&folder).unwrap();
+        crate::report_store::write_private(
+            &folder.join("public-research.json"),
+            &serde_json::to_vec(&output).unwrap(),
+        )
+        .unwrap();
+        panic!(
+            "Live research failed production validation. Public-only diagnostic: {}",
+            folder.display()
+        );
+    }
+    let checked = checked.unwrap();
+    println!(
+        "Live ChatGPT web research passed production validation: {} incidents.",
+        checked.assessment.incidents.len()
+    );
+}
+
 fn assessment() -> Assessment {
     Assessment {
         summary: "New incidents need review.".into(),
@@ -51,6 +93,32 @@ fn requires_tool_evidence_and_rejects_invented_citations() {
         report(value, inventory(), &Settings::default(), vec![], now()).unwrap_err(),
         "research_rejected"
     );
+}
+#[test]
+fn one_unverified_incident_does_not_hide_other_verified_results() {
+    let mut value = envelope();
+    let mut invalid = value["output"]["incidents"][0].clone();
+    invalid["sources"] = json!(["https://example.com/unobserved"]);
+    value["output"]["incidents"]
+        .as_array_mut()
+        .unwrap()
+        .push(invalid);
+    value["output"]["summary"] = json!("Both incidents need review.");
+    value["output"]["coverage"] = json!("é".repeat(750));
+    let checked = report(value, inventory(), &Settings::default(), vec![], now()).unwrap();
+    assert_eq!(checked.assessment.incidents.len(), 1);
+    assert_eq!(
+        checked.assessment.incidents[0].sources,
+        assessment().incidents[0].sources
+    );
+    assert!(!checked.assessment.summary.contains("Both"));
+    assert!(
+        checked
+            .assessment
+            .coverage
+            .starts_with("1 result was omitted")
+    );
+    assert!(checked.assessment.coverage.len() <= 1500);
 }
 #[test]
 fn rejects_missing_sources_old_dates_future_dates_and_unknown_categories() {
@@ -157,6 +225,18 @@ fn chatgpt_requires_a_completed_search_and_answer() {
         chatgpt_reply("data: {\"type\":\"response.output_text.delta\",\"delta\":\"fake\"}\n\n")
             .is_err()
     );
+}
+#[test]
+fn streamed_search_items_are_grounded_only_after_a_completed_response() {
+    let search = json!({"type":"response.output_item.done","item":{"type":"web_search_call","status":"completed","action":{"sources":[{"url":assessment().incidents[0].sources[0]}]}}});
+    let answer = json!({"type":"response.output_item.done","item":{"type":"message","content":[{"type":"output_text","text":serde_json::to_string(&assessment()).unwrap()}]}});
+    let stream = format!("data: {search}\n\ndata: {answer}\n\n");
+    assert!(chatgpt_reply(&stream).is_err());
+    let complete = format!(
+        "{stream}data: {{\"type\":\"response.completed\",\"response\":{{\"output\":[]}}}}\n\n"
+    );
+    let parsed = chatgpt_reply(&complete).unwrap();
+    assert!(report(parsed, inventory(), &Settings::default(), vec![], now()).is_ok());
 }
 #[test]
 fn persisted_attempts_bound_background_calls_even_after_failure() {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { webkit } from "playwright-core";
 import { ensureServer, launchChrome, parseArgs } from "./harness";
 
 const require = createRequire(import.meta.url);
@@ -9,7 +10,7 @@ async function main() {
   const args = parseArgs(process.argv.slice(2), { port: 1522, out: "/tmp/talos-advisory-browser" });
   await mkdir(args.out, { recursive: true });
   const server = await ensureServer(args.port);
-  const browser = await launchChrome();
+  const browser = process.argv.includes("--webkit") ? await webkit.launch({ headless: true }) : await launchChrome();
   const results: object[] = [];
   try {
     const page = await browser.newPage({ reducedMotion: "reduce" });
@@ -24,7 +25,7 @@ async function main() {
       await section.getByRole("heading", { name: "Software security" }).waitFor();
       await section.getByText("Review LiteLLM before using it", { exact: true }).waitFor();
       assert.equal(await page.getByRole("button", { name: "Move file aside", exact: true }).count(), 0);
-      await section.getByRole("button", { name: "Check for updates", exact: true }).click();
+      await section.getByRole("button", { name: "Refresh alerts", exact: true }).click();
       await section.getByText(/Coverage and checked software/).click();
       await section.getByText(/Advisories downloaded/).waitFor();
       assert.equal(await section.getByText(/Upstream advisories have not been downloaded/).count(), 0);

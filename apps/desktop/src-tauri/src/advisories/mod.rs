@@ -4,6 +4,7 @@ pub mod inventory;
 pub mod research;
 mod research_inventory;
 mod sources;
+pub mod updates;
 mod version;
 
 use crate::protection::files;

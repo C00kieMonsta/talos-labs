@@ -21,7 +21,7 @@ it("shows one recovery action without scanning, downloading or calling AI", asyn
 it("keeps the old report after a failed refresh", async () => {
   const port = new DemoAdvisories("affected"); vi.spyOn(port, "update").mockRejectedValue("update_failed"); mount(port);
   await screen.findByRole("heading", { name: "Review LiteLLM before using it" });
-  fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+  fireEvent.click(screen.getByRole("button", { name: "Refresh alerts" }));
   expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("previous data and findings are kept"));
   expect(screen.getByRole("heading", { name: "Review LiteLLM before using it" })).toBeTruthy();
 });
@@ -38,11 +38,11 @@ it("opens Software directly from a Home notice without a licence", async () => {
 it("disables writes when stored records cannot be read", async () => {
   const port = new DemoAdvisories(); vi.spyOn(port, "status").mockRejectedValue("storage_invalid"); mount(port);
   expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("could not be read"));
-  expect((screen.getByRole("button", { name: "Check for updates" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "Refresh alerts" }) as HTMLButtonElement).disabled).toBe(true);
 });
 it("keeps project scope controls under coverage and passes only the native picker choice", async () => {
   const port = new DemoAdvisories(); const scan = vi.spyOn(port, "scan"); mount(port);
-  await waitFor(() => expect((screen.getByRole("button", { name: "Check for updates" }) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect((screen.getByRole("button", { name: "Refresh alerts" }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByText("Coverage and checked software"));
   fireEvent.click(screen.getByRole("button", { name: "Add project folder" }));
   await waitFor(() => expect(scan).toHaveBeenCalledWith(true));

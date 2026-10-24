@@ -71,6 +71,8 @@ Every request from the owner, in the order it was made, with its state. Updated 
 
 | 64 | 2026-10-24 | Pause CI while development stays local | Disabled ci and release on GitHub. Both report disabled_manually. No queued or running jobs remain. Local workflow files now accept manual runs only, with push, pull-request and tag triggers removed. Local checks remain available. Workflow and documentation edits are uncommitted | .github/workflows; docs/DEVELOPMENT.md |
 
+| 65 | 2026-10-24 | Let Talos run updates, stop repeated password prompts and fix ChatGPT | Built and installed locally. ChatGPT sign-in uses private rotating OAuth credentials without interactive Keychain reads. Real native chat, watch and live web research requests pass production validation, including a successful token refresh. Mixed-validity research keeps accepted incidents and shows omissions. Reviewed Homebrew Node.js and PHP updates support default-off 30-day automatic consent within the approved major version. nvm and app-owned runtimes remain separate. Core 1,155, desktop 1,963 and native 739 tests pass. Chrome and WebKit update and guidance flows pass. No host software update was run. The installed chat returned two real answers, including one after retrying a timeout. A reply survived navigation. Native 900 × 600 update review and cancel passed, with automatic consent still off. Changes remain uncommitted | docs/QA-REPORT.md, ChatGPT transport, credential prompts and reviewed updates |
+
 ## Standing items the owner must do or decide
 
 - Back up `~/.talos/signing.key`. It is the only verified copy of the licence signing key. Still open: vault and offline drive/path. The storage and restore steps are in docs/KEY-BACKUP.md.

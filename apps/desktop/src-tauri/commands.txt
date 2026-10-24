@@ -39,6 +39,8 @@ ai_connect_poll
 ai_connect_cancel
 ai_disconnect
 chatgpt_token
+chatgpt_http
+chatgpt_http_cancel
 chatgpt_info
 watch_status
 watch_check_now
@@ -89,6 +91,9 @@ local_cancel
 protection_watch
 protection_watch_folder
 advisory_status
+software_update_preview
+software_update_apply
+software_updates_settings
 threat_watch_status
 threat_watch_configure
 threat_watch_refresh

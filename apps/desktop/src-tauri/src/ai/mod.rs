@@ -1,6 +1,7 @@
 //! AI: the on-device `talos-ai` helper (Apple), the Claude plan route through Claude Code and
 //! the ChatGPT route through "Sign in with ChatGPT". Streaming commands share the `ai:stream` event.
 
+pub mod chatgpt_http;
 pub mod chatgpt_oauth;
 pub mod chatgpt_watch;
 pub mod claude_code;

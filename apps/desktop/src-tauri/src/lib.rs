@@ -68,8 +68,10 @@ pub fn run() {
         .manage(protection::ProtectionStore::default())
         .manage(protection::process::ProcessPlans::default())
         .manage(advisories::Jobs::default())
+        .manage(advisories::updates::Plans::default())
         .manage(protection::monitor::MonitorState::default())
         .manage(ai::AiState::default())
+        .manage(ai::chatgpt_http::Requests::default())
         .manage(ai::local::LocalRuntime::default())
         .manage(ai::provider::Providers::default())
         .manage(fix::plan::PlanStore::default())
@@ -109,12 +111,18 @@ pub fn run() {
             }
             watch::start(app.handle().clone());
             advisories::research::start(app.handle().clone());
+            advisories::updates::start(app.handle().clone());
             protection::monitor::initialize(app.handle());
             // Run folders and session entries a killed or quit process left behind.
             ai::provider::sweep_at_start(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            advisories::updates::software_update_preview,
+            advisories::updates::software_update_apply,
+            advisories::updates::software_updates_settings,
+            ai::chatgpt_http::chatgpt_http,
+            ai::chatgpt_http::chatgpt_http_cancel,
             commands::threat_watch_status,
             commands::threat_watch_configure,
             commands::threat_watch_refresh,

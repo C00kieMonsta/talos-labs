@@ -269,35 +269,44 @@ fn validate_assessment(
     let valid = text(&value.summary, 1000)
         && text(&value.coverage, 1500)
         && value.incidents.len() <= 12
-        && value.incidents.iter().all(|i| {
-            let recent = chrono::NaiveDate::parse_from_str(&i.published_at, "%Y-%m-%d")
-                .ok()
-                .is_some_and(|date| {
-                    now.is_none_or(|n| {
-                        (0..=7).contains(&n.date_naive().signed_duration_since(date).num_days())
-                    })
-                });
-            recent
-                && text(&i.title, 200)
-                && text(&i.detail, 1600)
-                && text(&i.action, 800)
-                && !crate::watch::validate::contains_command_text(&i.action)
-                && !i.products.is_empty()
-                && i.products.len() <= 12
-                && i.products
-                    .iter()
-                    .all(|p| research_inventory::public_name(p))
-                && !i.sources.is_empty()
-                && i.sources.len() <= 5
-                && i.sources
-                    .iter()
-                    .all(|s| source_url(s) && sources.is_none_or(|set| set.contains(s)))
-        });
+        && value
+            .incidents
+            .iter()
+            .all(|i| valid_incident(i, sources, now));
     if valid {
         Ok(())
     } else {
         Err("research_rejected".into())
     }
+}
+
+fn valid_incident(
+    i: &Incident,
+    sources: Option<&BTreeSet<String>>,
+    now: Option<DateTime<Utc>>,
+) -> bool {
+    let recent = chrono::NaiveDate::parse_from_str(&i.published_at, "%Y-%m-%d")
+        .ok()
+        .is_some_and(|date| {
+            now.is_none_or(|n| {
+                (0..=7).contains(&n.date_naive().signed_duration_since(date).num_days())
+            })
+        });
+    recent
+        && text(&i.title, 200)
+        && text(&i.detail, 1600)
+        && text(&i.action, 800)
+        && !crate::watch::validate::contains_command_text(&i.action)
+        && !i.products.is_empty()
+        && i.products.len() <= 12
+        && i.products
+            .iter()
+            .all(|p| research_inventory::public_name(p))
+        && !i.sources.is_empty()
+        && i.sources.len() <= 5
+        && i.sources
+            .iter()
+            .all(|s| source_url(s) && sources.is_none_or(|set| set.contains(s)))
 }
 
 /// Provider evidence is collected outside the model-authored JSON.
@@ -404,6 +413,7 @@ pub fn chatgpt_body(model: &str, prompt: &str) -> Value {
 pub fn chatgpt_reply(body: &str) -> Result<Value, String> {
     let body = body.replace("\r\n", "\n");
     let mut completed = None;
+    let mut streamed_items = Vec::new();
     for frame in body.split("\n\n") {
         let data = frame
             .lines()
@@ -415,6 +425,14 @@ pub fn chatgpt_reply(body: &str) -> Result<Value, String> {
         }
         let event: Value = serde_json::from_str(&data).map_err(|_| "research_rejected")?;
         match event.get("type").and_then(Value::as_str) {
+            Some("response.output_item.done") => {
+                if let Some(item) = event.get("item").filter(|item| item.is_object()) {
+                    if streamed_items.len() >= 256 {
+                        return Err("research_rejected".into());
+                    }
+                    streamed_items.push(item.clone());
+                }
+            }
             Some("response.completed") => completed = event.get("response").cloned(),
             Some("response.failed" | "response.incomplete" | "error") => {
                 return Err("research_provider_unavailable".into());
@@ -427,6 +445,11 @@ pub fn chatgpt_reply(body: &str) -> Result<Value, String> {
         .get("output")
         .and_then(Value::as_array)
         .ok_or("research_rejected")?;
+    let output = if output.is_empty() {
+        &streamed_items
+    } else {
+        output
+    };
     let mut evidence = Evidence::default();
     let mut answer = None;
     for item in output {
@@ -468,7 +491,7 @@ fn chatgpt(data: &Path, prompt: &str, cancel: &AtomicBool) -> Result<Value, Stri
         return Err("no_model".into());
     }
     let tokens = chatgpt_oauth::current_tokens(
-        &chatgpt_oauth::Keychain,
+        &chatgpt_oauth::Credentials::new(data),
         &chatgpt_oauth::Ureq,
         Utc::now(),
         false,
@@ -598,9 +621,50 @@ fn report(
     if sources.is_empty() {
         return Err("research_no_sources".into());
     }
-    let assessment: Assessment =
+    let mut assessment: Assessment =
         serde_json::from_value(value.get("output").cloned().ok_or("research_rejected")?)
             .map_err(|_| "research_rejected")?;
+    if !text(&assessment.summary, 1000)
+        || !text(&assessment.coverage, 1500)
+        || assessment.incidents.len() > 12
+    {
+        return Err("research_rejected".into());
+    }
+    let offered = assessment.incidents.len();
+    assessment
+        .incidents
+        .retain(|i| valid_incident(i, Some(&sources), Some(now)));
+    let omitted = offered - assessment.incidents.len();
+    if omitted > 0 {
+        if assessment.incidents.is_empty() {
+            return Err("research_rejected".into());
+        }
+        // A bad citation must not hide unrelated verified results. Do not keep the
+        // model's summary, which may describe the incidents that were removed.
+        assessment.summary = if assessment.incidents.len() == 1 {
+            "1 recent security incident needs review.".into()
+        } else {
+            format!(
+                "{} recent security incidents need review.",
+                assessment.incidents.len()
+            )
+        };
+        let notice = format!(
+            "{omitted} {} omitted because sources, dates or content could not be verified.",
+            if omitted == 1 {
+                "result was"
+            } else {
+                "results were"
+            }
+        );
+        let limit = 1500 - notice.len() - 1;
+        let mut end = assessment.coverage.len().min(limit);
+        while !assessment.coverage.is_char_boundary(end) {
+            end -= 1;
+        }
+        assessment.coverage.truncate(end);
+        assessment.coverage = format!("{notice} {}", assessment.coverage);
+    }
     validate_assessment(&assessment, Some(&sources), Some(now))?;
     let local_products = assessment
         .incidents

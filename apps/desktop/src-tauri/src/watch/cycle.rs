@@ -1439,7 +1439,11 @@ fn choose_judge(app: &AppHandle, settings: &WatchSettingsFile) -> Option<Box<dyn
         && crate::ai::chatgpt_oauth::offered()
         && providers
             .chatgpt
-            .status(&crate::ai::chatgpt_oauth::Keychain, &dir, false)
+            .status(
+                &crate::ai::chatgpt_oauth::Credentials::new(&dir),
+                &dir,
+                false,
+            )
             .state
             == ProviderState::Available
     {

@@ -17,6 +17,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         advisories::scan(&data, &home, None, false, &cancel)
     };
     let status = advisories::status(&data, false);
+    if result.is_ok() && std::env::args().any(|a| a == "--preview-updates") {
+        let preview = advisories::updates::preview(&data, advisories::Product::Node, &cancel)?;
+        println!(
+            "{}",
+            serde_json::json!({"readOnlyUpdatePreview":true,"installations":preview.items.iter().map(|i|serde_json::json!({"manager":i.manager,"from":i.version,"to":i.target,"reason":i.reason})).collect::<Vec<_>>()})
+        );
+    }
     let _ = std::fs::remove_dir_all(&data);
     result?;
     if let Some(report) = status?.report {
