@@ -8,6 +8,7 @@ import { CHAT } from "../guided/copy";
 import { ChatFoot } from "./ChatFoot";
 import { ChatMark } from "./ChatMark";
 import { ChatStatus } from "./ChatStatus";
+import { AiConnectionStatus } from "./AiConnectionStatus";
 import { ChatStreamContext } from "./ChatStreamContext";
 import { ChatTranscript } from "./ChatTranscript";
 import type { ChatHandlers } from "./handlers";
@@ -44,7 +45,7 @@ export function connectLineShown(connect: Pick<AiConnectController, "locked" | "
 
 export function ChatScreen({ chat, onScrollToRow }: ChatScreenProps) {
   const { settings, router, ai } = useApp();
-  const connectLine = connectLineShown(useConnect(), ai.availability);
+  const connectLine = connectLineShown(useConnect(), ai.availability) && ai.availability === "not_connected";
   // A round's grey reason lines draw only when the watch has a judge: the provider it asked, else the one it reported (DESIGN-AGENT 2b).
   const watchState = useWatchController().state;
   const provider = watchState?.ai.provider ?? watchState?.judge?.provider ?? null;
@@ -163,13 +164,14 @@ export function ChatScreen({ chat, onScrollToRow }: ChatScreenProps) {
         <h2 className="visually-hidden" tabIndex={-1} ref={title}>
           {CHAT.askTalos}
         </h2>
+        <AiConnectionStatus failure={state.lastFailure ?? null} onRetry={() => controller.chip("try_again")} />
         <div className="chat-head" aria-hidden="true">
           <ChatMark size={16} />
           {CHAT.askTalos}
         </div>
         <ChatTranscript messages={state.messages} handlers={handlers} extras={chat.extras} logRef={logRef} headlineRef={headlineRef} restored={chat.restored || state === mountedState} modelLines={modelLines} />
         <ChatFoot
-          chips={chat.chips}
+          chips={chat.chips.filter((chip) => chip.id !== "do_it_for_me").slice(0, 2)}
           onChip={handlers.chip}
           pill={pill}
           onPill={scrollToBottom}
@@ -177,6 +179,8 @@ export function ChatScreen({ chat, onScrollToRow }: ChatScreenProps) {
           state={state.composer}
           streaming={state.stream.kind !== "idle"}
           draft={state.draft}
+          initialText={state.composerDraft ?? ""}
+          onTextChange={chat.editDraft}
           onDraftConsumed={handlers.draftConsumed}
           onSend={handlers.send}
           onStop={handlers.stop}

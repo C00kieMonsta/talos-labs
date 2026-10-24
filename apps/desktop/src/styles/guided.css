@@ -1317,3 +1317,39 @@
     animation: none;
   }
 }
+
+/* Guided workspace: conversation first, compact context at the right. */
+.home-guidance { grid-template-columns: minmax(0, 1fr) 300px; }
+.home-guidance .pane-chat { border: 0; min-width: 0; background: var(--bg-canvas); }
+.home-guidance .pane-panel { border-left: 1px solid var(--border); padding: 24px 18px; gap: 16px; overflow-y: auto; }
+.home-guidance[data-expanded="true"] { grid-template-columns: minmax(0, 1fr) minmax(390px, 40%); }
+.guide-intro { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 28px 32px 18px; }
+.guide-intro h1 { margin: 0 0 8px; font: var(--text-title1); }
+.guide-eyebrow { font: var(--text-meta); color: var(--fg-secondary); margin-bottom: 12px; letter-spacing: .07em; }
+.guide-intro .button { flex: 0 0 auto; }
+.guide-overview { padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+.guide-overview h2 { margin-bottom: 12px; font: var(--text-title3); }
+.guide-overview p { font: var(--text-body); }
+.guide-overview-links { display: flex; gap: 14px; margin-top: 12px; }
+.home-checklist[hidden] { display: none; }
+.home-checklist .panel { max-height: none; }
+.home-guidance .file-detection-notice { margin: 0; padding: 14px; border-radius: var(--radius-sm); font: var(--text-body); }
+.home-guidance .file-detection-notice p { margin-bottom: 8px; }
+.home-guidance .file-detection-notice .toolbar-button { padding: 4px 8px; }
+@media (max-width: 1099px) {
+  .guided-content:has(.home-guidance) { height: 100%; overflow: hidden; }
+  .guided-home:has(.home-guidance) { height: 100%; }
+  .home-guidance { display: grid; height: 100%; grid-template-columns: minmax(0, 1fr) 240px; }
+  .home-guidance .pane-chat { min-height: 0; }
+  .home-guidance .pane-panel { display: flex; padding: 20px 14px; }
+  .home-guidance[data-expanded="true"] { grid-template-columns: minmax(0, 1fr) 390px; }
+  .guide-intro { padding: 22px 22px 14px; flex-wrap: wrap; gap: 12px; }
+  .guide-intro h1 { font: var(--text-title2); }
+}
+@media (max-width: 760px) {
+  .home-guidance, .home-guidance[data-expanded="true"] { grid-template-columns: minmax(0, 1fr); }
+  .home-guidance .pane-panel { display: none; }
+  .home-guidance[data-expanded="true"] .pane-panel { display: flex; position: absolute; inset: var(--toolbar-height) 0 0; background: var(--bg-canvas); z-index: 3; }
+}
+.home-guidance .pane-chat > .guided-chat { width: 100%; max-width: 900px; align-self: center; }
+.home-guidance .guide-intro { width: 100%; max-width: 900px; margin: 0 auto; }

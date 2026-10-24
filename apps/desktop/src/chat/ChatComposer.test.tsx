@@ -30,6 +30,22 @@ function mount(overrides: Partial<ChatComposerProps> = {}) {
 const field = () => screen.getByLabelText(CHAT.message) as HTMLTextAreaElement;
 
 describe("ChatComposer", () => {
+  it("restores an unsent draft on remount and reports edits and successful clearing", () => {
+    const changed = vi.fn();
+    mount({ initialText: "Keep this question", onTextChange: changed, onSend: () => false });
+    expect(field().value).toBe("Keep this question");
+    fireEvent.change(field(), { target: { value: "Keep the edited question" } });
+    expect(changed).toHaveBeenLastCalledWith("Keep the edited question");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(field().value).toBe("Keep the edited question");
+    cleanup();
+    mount({ initialText: changed.mock.lastCall![0], onTextChange: changed });
+    expect(field().value).toBe("Keep the edited question");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(changed).toHaveBeenLastCalledWith("");
+    expect(field().value).toBe("");
+  });
+
   it("Enter sends the trimmed draft and clears it; Shift+Enter adds a line; whitespace or punctuation alone cannot be sent", () => {
     const props = mount();
     for (const blank of ["   ", ",", "...", "!?", "\n\n"]) {

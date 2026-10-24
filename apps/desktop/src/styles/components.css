@@ -1463,3 +1463,31 @@ p.status[data-state] {
 .threat-watch textarea { display: block; width: 100%; box-sizing: border-box; }
 .threat-watch li > .mono { display: block; overflow-wrap: anywhere; }
 .threat-watch h5 { font: var(--text-title3); }
+
+.app-navigation { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.app-navigation button { border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--fg-secondary); padding: 7px 12px; font: var(--text-body); cursor: pointer; }
+.app-navigation button:hover { background: var(--bg-inset); color: var(--fg); }
+.app-navigation button[aria-current="page"] { color: var(--fg); background: var(--bg-elevated); font-weight: 600; box-shadow: inset 0 0 0 1px var(--border); }
+.app-navigation button:disabled { opacity: .5; cursor: default; }
+.software-heading { display: flex; justify-content: space-between; align-items: center; gap: 20px; margin-bottom: 24px; }
+.software-heading .button { flex: 0 0 auto; }
+.software-groups { border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; background: var(--bg-elevated); }
+.software-groups:empty { display: none; }
+.software-group { padding: 20px 24px; }
+.software-group + .software-group { border-top: 1px solid var(--border); }
+.software-group header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 8px; }
+.software-group h3 { font: var(--text-title3); margin: 0; }
+.software-severity { font: var(--text-meta); color: var(--accent); text-transform: capitalize; }
+.software-group details { margin-top: 12px; }
+.software-group summary, .software-coverage summary { cursor: pointer; color: var(--fg-secondary); }
+.software-installations, .software-source-list { list-style: none; padding: 0; margin: 16px 0; }
+.software-installations li + li, .software-source-list li + li { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 12px; }
+.software-coverage { padding: 18px 0; }
+.software-data-status { font: var(--text-meta); color: var(--fg-secondary); }
+.threat-watch-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.research-setup { padding: 12px 0; }
+.research-setup > * + * { margin-top: 12px; }
+.research-incident { padding: 14px 0; border-top: 1px solid var(--border); }
+.research-incident > summary { display: flex; justify-content: space-between; gap: 20px; cursor: pointer; font-weight: 500; }
+.research-incident > summary::before { content: "›"; color: var(--fg-secondary); }
+.research-incident[open] > summary { margin-bottom: 12px; }

@@ -558,7 +558,7 @@ describe("chat lines copy", () => {
     expect(CHAT.lines.ready).toEqual(["Hello. Tap Check my Mac and I'll look at your settings.", "You can ask me things here at any time."]);
     expect(CHAT.lines.diagnosing).toEqual(["I'm reading your Mac now. It takes about a minute.", "Ask me things while I work."]);
     expect(CHAT.lines.result).toBe("I found {n} things. One is urgent: {headline}.");
-    expect(CHAT.lines.tick).toBe("Tick what you want done in the list, then tap {button}.");
+    expect(CHAT.lines.tick).toBe("Choose Guide me to review the next steps.");
     expect(CHAT.lines.working).toBe("On it. I'll say when each one is done.");
     expect(CHAT.lines.done).toBe("{n} fixed. The rest need a tap from you, one at a time, in your check-up.");
     expect(CHAT.lines.ticked).toBe("All ticked. Tap {button} when you're ready.");

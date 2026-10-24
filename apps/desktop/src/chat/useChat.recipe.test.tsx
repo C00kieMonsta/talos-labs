@@ -109,7 +109,7 @@ describe("the recipe card (DESIGN-ITERATION-5 section 8)", () => {
     expect(h.hook.result.current.chips.map((c) => c.id)).toEqual(["what_is_urgent", "what_checked", "write_up"]);
     act(() => h.hook.result.current.controller.chip("do_it_for_me"));
     const walk = walkOf(h);
-    expect(walk?.headline).toBe(CHAT.chips.doItForMe);
+    expect(walk?.headline).toBe("Let’s review your security");
     expect(walk?.checklist?.done).toBe(0);
     expect(h.hook.result.current.state.walking).toBe(true);
     const card = live(h);

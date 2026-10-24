@@ -207,6 +207,10 @@ describe("AppleExplainerAdapter", () => {
     expect(mapAiError("refusal")).toBe("refused");
     expect(mapAiError("unsupported_language")).toBe("refused");
     expect(mapAiError("assets_unavailable")).toBe("unavailable");
+    expect(mapAiError("model_not_ready")).toBe("unavailable");
+    expect(mapAiError("helper_unavailable")).toBe("unavailable");
+    expect(mapAiError("helper_not_running")).toBe("unavailable");
+    expect(mapAiError("timeout")).toBe("timeout");
     expect(mapAiError("rate_limited")).toBe("unavailable");
     expect(mapAiError("busy")).toBe("busy");
     expect(mapAiError("decoding")).toBe("rejected_output");

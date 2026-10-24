@@ -4,7 +4,7 @@ Status: design, 2026-10-19, synthesised from three drafts (`docs/drafts/home-v2-
 
 ## The owner's words
 
-The layout and interaction rules remain current. Later DESIGN-TIERS and DESIGN-V1-NO-ADMIN decisions replace the original password and licence flows. The final As built sections replace earlier count and navigation wording. The 2026-10-23 audit in UI-DESIGN-REVIEW records the draft-sizing, stacked-alert and panel-fade corrections.
+The 2026-10-24 guided workspace below replaces the default layout and navigation. Later DESIGN-TIERS and DESIGN-V1-NO-ADMIN decisions replace the original password and licence flows. The final As built sections replace earlier count and navigation wording. The 2026-10-23 audit in UI-DESIGN-REVIEW records the draft-sizing, stacked-alert and panel-fade corrections.
 
 The flow, verbatim (2026-10-18): "users expect 1 button and a chat, where the first thing it does it, diagnosis the computer for threats, then select the actions to take like litereally multi select and that's it. then you have a background jobs tha runs in the back and checks regularly for threats and sends light notificatoins depending on the threat."
 
@@ -264,3 +264,18 @@ The owner's report of 2026-10-20 on the live dev build had six failing items, al
 9. "What did you check?" (`chat/scope-lines.ts`) reads `JOURNAL.watch` and its forms: the watch's runs, the calendar days the log covers from `doc.window.from` and `to` in local time, and `WatchState.recentCount` as the real changes today. The count is used only when the watch's `lastCheckAt` is on the same local date as `doc.window.to`; otherwise the NoCount form is drawn. `JOURNAL.source`, drawn first under "Here is what I checked.", reads "I wrote this from the log on your Mac. Your AI was not asked for it."
 
 Harness: `home-set-aside`, `home-set-aside-do-now`, `home-hidden-level`, `home-unread`, `home-unread-see-which`, with `chat-scope` and `chat-scope-watch-off` re-pinned. The demo serves `fixture=unsigned-build`.
+
+
+## As built (2026-10-24, guided workspace)
+
+The owner reported heavy copy, unclear navigation and AI failures without a cause. Guidance now leads Home. A compact overview stays beside it. Guide me starts an authored review with the urgent setting first. It needs no model call. Every setting change retains its existing confirmation. View checklist opens the existing panel. All checks opens the detailed security view.
+
+The header names four destinations: Guide, Security, Software and Settings. They show the current area. Navigation is disabled during a check. Guide returns to the root. Other destinations retain contextual Back. Chat messages and unsent drafts survive these trips.
+
+Software has its own route. Findings group by product and recovery type. Multiple Node.js advisories share one update item. Versions, paths, fixed releases and sources remain in the evidence disclosure. Malicious release and verified malicious artifact findings stay distinct. Coverage gaps and stale data remain visible. Internet threat watch keeps its opt-in controls and grounded reports under Software.
+
+The chat names its selected AI and readiness reason. Apple model readiness, authentication, usage limits, missing helpers, timeouts and invalid replies have separate messages. Recovery opens the relevant settings or connection flow. Apple readiness is checked again on focus and every 15 seconds while unavailable. An unavailable model receives no generation request. The model receives software counts and coverage only. Paths and advisory evidence stay local.
+
+The canvas is flat. Chat type and controls are smaller. The default Home omits the grade ring and expanded checklist. Scan failures show their cause and retry on Home. This section supersedes the earlier default split proportions, folded bar, gear-only navigation and grain canvas. The checklist, tiers, watcher cancellation and security boundaries retain their existing behavior.
+
+`qa/guidance.ts` covers this layout in Chrome and WebKit. `qa/home-recovery.ts` covers scan and model retries. Earlier snapshot walks describe the prior default composition and need migration before serving as a visual baseline.

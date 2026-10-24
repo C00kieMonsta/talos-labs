@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RuleId } from "@talos/core";
 import { useApp } from "../../app/context";
-import { motionOff } from "../../app/motion";
+import { SCAN_ERROR_LABELS } from "../../app/labels";
 import { ChatScreen } from "../../chat/ChatScreen";
 import { useChatLive } from "../../chat/ChatLive";
 import { CheckUpPanel } from "../../checkup/CheckUpPanel";
@@ -13,78 +13,41 @@ import type { GuidedController } from "../state";
 import { FileDetectionNotice } from "../../protection/FileDetectionNotice";
 import { SoftwareNotice } from "../../advisories/SoftwareSecurity";
 import { ThreatNotice } from "../../advisories/ThreatWatch";
-import { HomeBar } from "./HomeBar";
 
-/** The width under which the panel and the chat stack (DESIGN-HOME-V2 section 1). */
-export const STACKED_QUERY = "(max-width: 1099px)";
-
-function stackedNow(): boolean {
-  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(STACKED_QUERY).matches;
-}
-
-/** True once the band has scrolled out of a stacked window: the folded bar takes the panel's place at the top of the chat. */
-export function useFolded(band: HTMLDivElement | null): boolean {
-  const [out, setOut] = useState(false);
-  const [stacked, setStacked] = useState(stackedNow);
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return;
-    const query = window.matchMedia(STACKED_QUERY);
-    const onChange = () => setStacked(query.matches);
-    onChange();
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
-  }, []);
-  useEffect(() => {
-    if (band === null || typeof IntersectionObserver === "undefined") {
-      setOut(false);
-      return;
-    }
-    const observer = new IntersectionObserver((entries) => {
-      const entry = entries[entries.length - 1];
-      if (entry !== undefined) setOut(!entry.isIntersecting);
-    });
-    observer.observe(band);
-    return () => observer.disconnect();
-  }, [band]);
-  return stacked && out;
-}
-
-
-/** The one home (DESIGN-HOME-V2 section 1): the check-up panel and the chat beside it in every phase, the chat mounted once. */
+/** Guidance is the primary workspace. The full checklist opens on request or for an active panel step. */
 export function Home({ controller, onStart }: { controller: GuidedController; onStart(): void }) {
-  const { scan, gate } = useApp();
+  const { scan, gate, router } = useApp();
   const { phase } = controller;
   const panel = useRef<CheckUpPanelHandle | null>(null);
-  const scrollToRow = useCallback((ruleId: RuleId) => panel.current?.scrollToRow(ruleId), []);
-  // The chat lives above the routes, so a turn in flight and the round's rows outlive a visit to Settings.
   const { chat, setScrollToRow } = useChatLive();
-  useEffect(() => {
-    setScrollToRow(scrollToRow);
-    return () => setScrollToRow(null);
-  }, [scrollToRow, setScrollToRow]);
-  const [band, setBand] = useState<HTMLDivElement | null>(null);
-  const folded = useFolded(band);
-  const scrollPanelBack = useCallback(() => {
-    if (band === null || typeof band.scrollIntoView !== "function") return;
-    band.scrollIntoView({ block: "start", behavior: motionOff() ? "auto" : "smooth" });
-  }, [band]);
-  const licensed = gate.licensed;
-  // The bar reads the same view as the panel, so its title and counts never disagree with the band.
+  const [details, setDetails] = useState(false);
+  const scrollToRow = useCallback((ruleId: RuleId) => { setDetails(true); requestAnimationFrame(() => panel.current?.scrollToRow(ruleId)); }, []);
+  useEffect(() => { setScrollToRow(scrollToRow); return () => setScrollToRow(null); }, [scrollToRow, setScrollToRow]);
   const extra = usePanelExtra(controller, chat);
-  const view = useMemo(() => panelViewOf(phase, chat.state, scan.scan, licensed, extra), [phase, chat.state, scan.scan, licensed, extra]);
-  const start = phase.kind === "first_run" ? onStart : controller.start;
-  return (
-    <div className="home-split">
-      <div className="pane-panel">
-        <FileDetectionNotice />
-        <SoftwareNotice />
-        <ThreatNotice />
-        <CheckUpPanel chat={chat} controller={controller} onStart={onStart} folded={folded} bandRef={setBand} panelRef={panel} />
+  const view = useMemo(() => panelViewOf(phase, chat.state, scan.scan, gate.licensed, extra), [phase, chat.state, scan.scan, gate.licensed, extra]);
+  const activePanelStep = view.kind === "result" ? view.walk?.id : undefined;
+  useEffect(() => { if (activePanelStep) setDetails(true); }, [activePanelStep]);
+  const expanded = details;
+  const ready = view.kind === "ready";
+  const count = view.kind === "result" ? view.count : null;
+  const diagnosing = view.kind === "diagnosing";
+  const heading = ready ? view.variant === "first_run" ? "Start with a Mac check" : view.band.title : diagnosing ? "Checking your Mac" : "Let’s take care of your Mac";
+  const description = ready ? view.variant === "failed" && view.error !== null ? SCAN_ERROR_LABELS[view.error] : view.variant === "stopped" ? "Run another check when you’re ready." : "I’ll check your settings and guide you through the next step." : diagnosing ? "Your results will appear here." : chat.state.walking ? "We’ll work through one item at a time." : count !== null && count > 0 ? "I’ll guide you through what needs attention." : "Ask about your results or review the full check.";
+  return <div className="home-split home-guidance" data-expanded={expanded}>
+    <section className="pane-chat" aria-label={CHAT.askTalos}>
+      <div className="guide-intro">
+        <div><p className="guide-eyebrow">YOUR SECURITY GUIDE</p><h1>{heading}</h1><p className="muted" role={ready && view.variant === "failed" ? "alert" : undefined}>{description}</p></div>
+        {ready && <button type="button" className="button button-primary" onClick={phase.kind === "first_run" ? onStart : controller.start}>{view.variant === "first_run" ? "Check my Mac" : view.button}</button>}
+        {count !== null && count > 0 && !chat.state.walking && <button type="button" className="button button-primary" disabled={chat.busy} onClick={() => chat.controller.send("Guide me")}>Guide me</button>}
       </div>
-      <section className="pane-chat" aria-label={CHAT.askTalos}>
-        {folded && <HomeBar view={view} licensed={licensed} onStart={start} handlers={chat.controller} onShowList={scrollPanelBack} />}
-        <ChatScreen chat={chat} onScrollToRow={scrollToRow} />
-      </section>
-    </div>
-  );
+      <ChatScreen chat={chat} onScrollToRow={scrollToRow} />
+    </section>
+    <aside className="pane-panel" aria-label="Security overview">
+      <div className="guide-overview"><h2>At a glance</h2><p>{diagnosing ? "Mac check in progress" : count !== null ? `${count} ${count === 1 ? "setting" : "settings"} to review` : "Mac settings"}</p><div className="guide-overview-links"><button type="button" className="guided-link" aria-expanded={expanded} aria-controls="home-checklist" onClick={() => setDetails((shown) => !shown)}>{expanded ? "Hide checklist" : "View checklist"}</button><button type="button" className="guided-link" onClick={() => router.navigate({ name: "overview" })}>All checks</button></div></div>
+      <FileDetectionNotice /><SoftwareNotice /><ThreatNotice />
+      <div id="home-checklist" className="home-checklist" hidden={!expanded}>
+        <CheckUpPanel chat={chat} controller={controller} onStart={onStart} panelRef={panel} />
+      </div>
+    </aside>
+  </div>;
 }

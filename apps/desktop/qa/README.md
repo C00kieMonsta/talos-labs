@@ -368,3 +368,17 @@ pnpm exec tsx qa/local-protection.ts --webkit --port 1518 --out /tmp/talos-prote
 ```
 
 This checks the separate Home detection alert, confirmed move and restore, monitoring switches, explicit model setup and selection, six Settings sections, axe, horizontal overflow and browser errors. It covers both schemes at 900, 1100 and 1512 px. Use the native scratch examples in DEVELOPMENT.md to verify the scanner and inference. Browser fixtures do not establish native protection.
+
+
+## Guided workspace, 24 October 2026
+
+The current default layout uses the conversation with a compact overview. The labelled navigation replaces the gear. The older Home V2 snapshot walks still describe the prior composition. Use these current flow checks:
+
+```sh
+pnpm exec tsx qa/guidance.ts --port 1525 --out /tmp/talos-guidance-browser
+pnpm exec tsx qa/guidance.ts --webkit --port 1526 --out /tmp/talos-guidance-webkit
+pnpm exec tsx qa/home-recovery.ts --port 1527 --out /tmp/talos-guidance-recovery
+pnpm exec tsx qa/advisories.ts --port 1522 --out /tmp/talos-advisory-browser
+```
+
+Guidance covers both schemes at 900 × 600, 900 × 850, 1100 × 760 and 1512 × 900. It checks the model readiness reason, guided review without generation, navigation, draft retention, checklist disclosure, grouped advisories, overflow and serious or critical axe findings. Screenshots and results.json go to the output folder. `advisories=node` creates 13 demo advisories across two Node installations for the grouping check. All browser model replies and incidents are fixtures. They do not verify a live provider.

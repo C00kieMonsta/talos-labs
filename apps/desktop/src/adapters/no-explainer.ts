@@ -48,7 +48,7 @@ export class NoApiKeyExplainer implements ExplainerPort {
   readonly id = "claude" as const;
 
   async availability(_fresh?: boolean): Promise<AiAvailability> {
-    return "available";
+    return "not_connected";
   }
 
   async explain(_input: ExplainInput): Promise<ExplainerResult<Explanation>> {

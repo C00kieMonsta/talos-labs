@@ -1,6 +1,8 @@
+import { aiStatus } from "./ai-status";
+import { CHAT_LIMITS } from "@talos/core";
 import type { AiAvailability, DailyReading, ExplainerFailure, GuidedStep, ReportDiff, RuleId } from "@talos/core";
 import type { ChatCard as CatalogueCard } from "@talos/core";
-import { AI_UNAVAILABLE_COPY, formatTime } from "../app/labels";
+import { formatTime } from "../app/labels";
 import { HOME } from "../app/router";
 import { ACTIVITY, CHAT, EXPLAIN, FISHY, RESULT, SHOW } from "../guided/copy";
 import { guidedFor, ruleIdsOf, severityFor } from "../guided/plan";
@@ -280,7 +282,7 @@ function failureNotice(state: ChatState, reason: ExplainerFailure, until: string
     case "timeout":
     case "network":
     case "unavailable": {
-      const text = ["apple", "local"].includes(state.provider) ? AI_UNAVAILABLE_COPY.helper_unavailable : EXPLAIN.didNotAnswer[remote];
+      const text = aiStatus(state.provider, "available", true, reason).text;
       return { text, wayOut: { kind: "chip", label: CHAT.tryAgain, action: "try_again" }, composer: { kind: "ready" } };
     }
     // A busy after the one re-send keeps its meaning: still writing, never "didn't answer".
@@ -342,7 +344,7 @@ function modelFailed(state: ChatState, action: Extract<ChatAction, { type: "mode
   const [id, s1] = alloc(withoutTurn(state, turnId));
   let next = push(s1, { id, kind: "notice", at, text: notice.text, wayOut: notice.wayOut });
   if (dropped && person !== null) next = patch(next, person.id, (m) => (m.kind === "person" ? { ...m, resend: true } : m));
-  return announce({ ...next, stream: { kind: "idle" }, composer: notice.composer }, notice.text);
+  return announce({ ...next, lastFailure: reason, stream: { kind: "idle" }, composer: notice.composer }, notice.text);
 }
 
 function cardResult(state: ChatState, action: Extract<ChatAction, { type: "card_result" }>): ChatState {
@@ -448,6 +450,8 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
     }
     case "draft_received":
       return { ...state, draft: action.text };
+    case "composer_draft_changed":
+      return { ...state, composerDraft: action.text.slice(0, CHAT_LIMITS.maxQuestionChars) };
     case "draft_consumed":
       return { ...state, draft: null };
     case "person_sent": {
@@ -457,7 +461,7 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
       const typed = action.source !== "chip";
       let next = push(s2, { id: pid, kind: "person", at: action.at, text: action.text, source: typed ? "typed" : "chip", stopped: false, resend: false });
       next = push(next, { id: mid, kind: "model", at: action.at, turnId: action.turnId, text: "", provider: state.provider, streaming: true, stillWaiting: false, outsideScope: false });
-      return announce({ ...next, stream: { kind: "waiting", turnId: action.turnId, since: action.at }, composer: { kind: "busy" }, calls: state.calls + 1 }, CHAT.writing);
+      return announce({ ...next, lastFailure: null, stream: { kind: "waiting", turnId: action.turnId, since: action.at }, composer: { kind: "busy" }, calls: state.calls + 1 }, CHAT.writing);
     }
     case "turn_queued": {
       if (state.stream.kind !== "idle") return state;
@@ -529,7 +533,7 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
         const [nid, s] = alloc(next);
         next = push(s, { id: nid, kind: "notice", at: action.at, text: action.lockedMeta, wayOut: null });
       }
-      next = { ...next, stream: { kind: "idle" }, composer: next.composer.kind === "busy" ? { kind: "ready" } : next.composer };
+      next = { ...next, lastFailure: null, stream: { kind: "idle" }, composer: next.composer.kind === "busy" ? { kind: "ready" } : next.composer };
       const first = action.cards[0];
       return announce(next, first === undefined ? CHAT.doneWriting : `${CHAT.doneWriting} ${cardHeadline(first)}`);
     }
@@ -657,7 +661,7 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
       return announce(state, action.text);
     case "provider_changed":
       // The old provider's turns go; the counters and the composer's line stay, a busy composer is ready again.
-      return { ...state, messages: [], stream: { kind: "idle" }, composer: state.composer.kind === "busy" ? { kind: "ready" } : state.composer, live: null, working: null, walking: false, provider: action.provider, walkFilter: null, unlockOpen: false, historyFrom: 0 };
+      return { ...state, messages: [], lastFailure: null, stream: { kind: "idle" }, composer: state.composer.kind === "busy" ? { kind: "ready" } : state.composer, live: null, working: null, walking: false, provider: action.provider, walkFilter: null, unlockOpen: false, historyFrom: 0 };
     case "provider_relabelled": {
       // Every visible message stays; with a line, the remote provider's history starts at it and nothing typed before reaches it.
       const relabelled = { ...state, provider: action.provider };

@@ -80,6 +80,11 @@ export const AI_ERROR_MAP: Readonly<Record<string, ExplainerFailure>> = {
   busy: "busy",
   decoding: "rejected_output",
   internal: "unknown",
+  timeout: "timeout",
+  helper_unavailable: "unavailable",
+  helper_not_running: "unavailable",
+  model_not_ready: "unavailable",
+  unavailable: "unavailable",
   cancelled: "cancelled",
 };
 

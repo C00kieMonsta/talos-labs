@@ -40,6 +40,7 @@ import { visibleWalkRows } from "./walk";
 import type { ScriptedChat } from "./testing";
 import { CHAT_BUSY_RETRY_MS, CHAT_STILL_WAITING_MS, CHAT_WATCH_CHECK_MS, aiUsableFrom, noAiRefusal, roundRating, useChat } from "./useChat";
 import { stubGate } from "../app/gate.testing";
+import { DemoAdvisories, type AdvisoryPort } from "../advisories/port";
 
 afterEach(() => {
   cleanup();
@@ -72,6 +73,7 @@ interface HarnessMount {
 }
 
 interface HarnessOptions {
+  readonly advisories?: AdvisoryPort;
   /** Mount through createRoot under React.StrictMode, which double-invokes effects as the dev build does. */
   readonly strict?: boolean;
   readonly provider?: AppSettings["explainer"]["provider"];
@@ -99,7 +101,7 @@ function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemor
   const explainer = scriptedExplainer(script);
   const port: ExplainerPort = { ...explainer.port, ...options.port };
   const holder: Holder = { scan: { kind: "ready", report: options.batch === true ? BATCH_REPORT : REPORT, state: options.batch === true ? BATCH_MACHINE : DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: options.brief ?? EMPTY_BRIEF }, brief: vi.fn(async () => undefined), withPersonRequest: vi.fn((run: () => Promise<unknown>) => run()), availability: "available", watch: options.watch ?? fakeWatchState(), draft: options.draft ?? null, consume: vi.fn(), licensed, provider: options.provider ?? "chatgpt", route: HOME };
-  const adapters = fakeAdapters({ createExplainer: vi.fn(async () => port), ...(options.daily === undefined ? {} : { daily: options.daily }), ...(options.watchPort === undefined ? {} : { watch: fakeWatchPort(options.watchPort) }) });
+  const adapters = fakeAdapters({ createExplainer: vi.fn(async () => port), ...(options.daily === undefined ? {} : { daily: options.daily }), ...(options.advisories === undefined ? {} : { advisories: options.advisories }), ...(options.watchPort === undefined ? {} : { watch: fakeWatchPort(options.watchPort) }) });
   const watch = fakeWatchController();
   const wrapper = ({ children }: { children: ReactNode }) => {
     const settings: AppSettings = { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: holder.provider }, watch: { ...DEFAULT_SETTINGS.watch, enabled: true } };
@@ -208,6 +210,30 @@ describe("useChat", () => {
     expect(input.history).toEqual([]);
     expect(input.plan.stepRuleIds.length).toBeGreaterThan(0);
     expect(JSON.stringify(input)).not.toContain("/Users");
+  });
+
+  it("guides the user's review request through the urgent item without a model call or a setting change", () => {
+    const h = harness({}, true, undefined, undefined, { openingStep: false, batch: true });
+    h.holder.availability = "model_not_ready";
+    h.hook.rerender();
+    act(() => void h.hook.result.current.controller.send("help me review all the things to fix"));
+    expect(h.hook.result.current.state.walking).toBe(true);
+    const active = h.hook.result.current.state.messages.find((m) => m.kind === "card" && m.live);
+    expect(active).toMatchObject({ kind: "card", card: { ruleId: "TL-MAC-001" }, state: "idle" });
+    expect(h.explainer.calls).toHaveLength(0);
+    expect(h.bridge.run).not.toHaveBeenCalled();
+  });
+
+  it("sends aggregate software counts to the model and keeps advisory evidence and paths local", async () => {
+    const h = harness({}, true, undefined, undefined, { advisories: new DemoAdvisories("node") });
+    await act(async () => undefined);
+    act(() => void h.hook.result.current.controller.send("Why do software updates matter?"));
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(1));
+    expect(h.explainer.calls[0]?.input.context.software).toEqual({ products: 1, matches: 13, coverage: "partial" });
+    const context = JSON.stringify(h.explainer.calls[0]?.input.context);
+    expect(context).not.toContain("/Users");
+    expect(context).not.toContain("DEMO-NODE");
+    expect(context).not.toContain("Node.js security advisory");
   });
 
   it("a reply naming a passing rule for Details or Explain draws no card: the reply stands alone", async () => {
@@ -553,13 +579,13 @@ describe("useChat: the provider relabel", () => {
 
 /* DESIGN-TIERS 1.3: unlicensed, On this Mac is the only provider, so a Mac that cannot run it has no AI. */
 describe("aiUsableFrom", () => {
-  it("free: Apple Intelligence off or out of reach is no AI; licensed keeps today's rule", () => {
+  it("does not call any provider until it reports ready", () => {
     for (const state of ["device_not_eligible", "apple_intelligence_not_enabled"] as const) {
       expect(aiUsableFrom(true, state, false)).toBe(false);
-      expect(aiUsableFrom(true, state, true)).toBe(true);
+      expect(aiUsableFrom(true, state, true)).toBe(false);
     }
     expect(aiUsableFrom(true, "available", false)).toBe(true);
-    expect(aiUsableFrom(true, null, false)).toBe(true);
+    expect(aiUsableFrom(true, null, false)).toBe(false);
     expect(aiUsableFrom(false, "available", true)).toBe(false);
   });
 });
@@ -567,9 +593,12 @@ describe("aiUsableFrom", () => {
 /* DESIGN-TIERS 1.3: unlicensed with no usable AI, the refusal names the route that works. */
 describe("noAiRefusal", () => {
   const BOTH = { chatgpt: true, claude_plan: true, apple: false };
-  it("licensed or with an AI state the rules do not name: null", () => {
-    expect(noAiRefusal(true, "device_not_eligible", BOTH, "chatgpt")).toBeNull();
-    expect(noAiRefusal(false, "model_not_ready", { ...BOTH, apple: true }, "apple")).toBeNull();
+  it("keeps readiness and outage reasons in the conversation and offers a recovery action", () => {
+    expect(noAiRefusal(true, "available", BOTH, "chatgpt")).toBeNull();
+    expect(noAiRefusal(true, "device_not_eligible", BOTH, "apple")?.text).toBe("This Mac cannot run Apple Intelligence.");
+    expect(noAiRefusal(true, "provider_unavailable", BOTH, "chatgpt")?.text).toBe("Your AI provider could not be reached.");
+    expect(noAiRefusal(true, "needs_sign_in", BOTH, "chatgpt")?.wayOut).toMatchObject({ kind: "link", label: "Sign in again" });
+    expect(noAiRefusal(false, "model_not_ready", { ...BOTH, apple: true }, "apple")?.wayOut).toEqual({ kind: "chip", label: "Guide me", action: "do_it_for_me" });
   });
 
   it("Apple Intelligence off on a Mac that can run it: turn it on, with the pane", () => {

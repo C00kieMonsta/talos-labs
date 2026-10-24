@@ -1,6 +1,6 @@
+import { aiStatus } from "./ai-status";
 import { describe, expect, it } from "vitest";
 import type { ExplainerFailure } from "@talos/core";
-import { AI_UNAVAILABLE_COPY } from "../app/labels";
 import { ACTIVITY, BATCH, CHAT, END, EXPLAIN, FISHY, SHOW } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
 import { seedForStep } from "./cards";
@@ -46,7 +46,7 @@ describe("reduce: the opening", () => {
     const lines = app.body?.split("\n") ?? [];
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe(CHAT.lines.result.replace("{n}", String(SEED.card.ruleIds.length)).replace("{headline}", "your disk is not locked"));
-    expect(lines[1]).toBe("Tick what you want done in the list, then tap Fix these for me.");
+    expect(lines[1]).toBe(CHAT.lines.tick);
     expect(lines[1]).toBe(CHAT.lines.tick.replace("{button}", BATCH.button));
     const result = cards(state).find((c) => c.card.kind === "result");
     expect(result?.slot).toBe("panel");
@@ -60,7 +60,7 @@ describe("reduce: the opening", () => {
     if (recipe === undefined) throw new Error("no recipe");
     const panes = { ...SEED, recipe: { ...recipe, ticked: [], tickedLater: ["TL-MAC-001", "TL-MAC-010", "TL-MAC-026"] as const } };
     const paneLines = (run([openedAction(PLAN_L, { resultSeed: panes })]).messages[0] as Extract<ChatMessage, { kind: "app" }>).body?.split("\n") ?? [];
-    expect(paneLines[1]).toBe("Tick what you want done in the list, then tap Show me where.");
+    expect(paneLines[1]).toBe("Choose Guide me to review the next steps.");
     expect(paneLines[1]).toBe(CHAT.lines.tick.replace("{button}", SHOW.button));
     const free = resultSeed(PLAN_F, allowedFor(PLAN_F, false), REPORT, false);
     const freeLines = (run([openedAction(PLAN_F, { resultSeed: free, licensed: false })]).messages[0] as Extract<ChatMessage, { kind: "app" }>).body?.split("\n") ?? [];
@@ -305,7 +305,7 @@ describe("reduce: model turns", () => {
         case "network":
         case "unavailable":
           expect(state.composer.kind).toBe("ready");
-          expect(notice.text).toBe(EXPLAIN.didNotAnswer.chatgpt);
+          expect(notice.text).toBe(aiStatus("chatgpt", "available", true, reason).text);
           expect(notice.wayOut).toEqual({ kind: "chip", label: CHAT.tryAgain, action: "try_again" });
           // The notice's "Try again" is the one way out; the turn draws no "Send again".
           expect(person.resend).toBe(false);
@@ -325,7 +325,7 @@ describe("reduce: model turns", () => {
     const claude = run([openedAction(PLAN_L, { provider: "claude_plan" }), sent, { type: "model_failed", at: AT, turnId: "t1", reason: "limit_reached", until }], "claude_plan");
     expect((claude.messages.at(-1) as Extract<ChatMessage, { kind: "notice" }>).text).toMatch(new RegExp(`^${EXPLAIN.limit.claude_plan} ${EXPLAIN.limitBackAtPrefix}.+\\.$`));
     const apple = run([openedAction(PLAN_L, { provider: "apple" }), sent, { type: "model_failed", at: AT, turnId: "t1", reason: "timeout", until: null }], "apple");
-    expect((apple.messages.at(-1) as Extract<ChatMessage, { kind: "notice" }>).text).toBe(AI_UNAVAILABLE_COPY.helper_unavailable);
+    expect((apple.messages.at(-1) as Extract<ChatMessage, { kind: "notice" }>).text).toBe("Your AI took too long to answer.");
   });
 
   it("availability back to available after a limit re-enables the field and marks every failed turn for resend", () => {
@@ -448,6 +448,13 @@ describe("reduce: cards, rows, the lock and the watch", () => {
     expect(reduce(draft, { type: "draft_consumed" }).draft).toBeNull();
     expect(reduce(opened, { type: "counter_near_limit", left: 60 }).announce.text).toBe("60 left");
     expect(reduce(opened, { type: "chip_pressed", at: AT, chipId: "show_list", text: CHAT.chips.showList }).messages.at(-1)).toMatchObject({ kind: "person", source: "chip" });
+  });
+
+  it("preserves a bounded composer draft across provider changes and clears the old provider's failure", () => {
+    const draft = reduce({ ...opened, lastFailure: "timeout" }, { type: "composer_draft_changed", text: "Keep this question" });
+    const switched = reduce(draft, { type: "provider_changed", provider: "apple" });
+    expect(switched.composerDraft).toBe("Keep this question");
+    expect(switched.lastFailure).toBeNull();
   });
 
   it("never throws on an event that does not apply to the empty state", () => {

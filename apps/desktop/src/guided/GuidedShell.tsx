@@ -5,9 +5,9 @@ import { ICONS } from "../app/icons";
 import { BACK_LABELS } from "../app/labels";
 import type { Route } from "../app/router";
 import { Brand } from "../components/Brand";
+import { AppNavigation } from "../components/AppNavigation";
 import { Hero } from "../components/Hero";
 import { Icon } from "../components/Icon";
-import { StripGear } from "../components/StripGear";
 import type { ToolbarAction } from "../components/Toolbar";
 
 /** Which hero bands the screen in the shell wants: the spiral top-right, the horizon at the foot. */
@@ -45,7 +45,7 @@ export interface GuidedBack {
  * the scan's Stop (`actions`) or the gear; under it one centred column that is the main landmark (DESIGN-SIMPLE section 1).
  * `home` drops the column's width and padding for the split (DESIGN-HOME-V2 section 1); the panel's band draws the spiral there.
  */
-export function GuidedShell({ title, actions = [], inactive, hero, back, gear = false, home = false, children }: { title?: string; actions?: readonly ToolbarAction[]; inactive: boolean; hero?: ReactNode; back?: GuidedBack; /** True draws the gear when no action is drawn: onboarded, not scanning, not on Settings. */ gear?: boolean; home?: boolean; children: ReactNode }) {
+export function GuidedShell({ title, actions = [], inactive, hero, back, home = false, children }: { title?: string; actions?: readonly ToolbarAction[]; inactive: boolean; hero?: ReactNode; back?: GuidedBack; /** True draws the gear when no action is drawn: onboarded, not scanning, not on Settings. */ gear?: boolean; home?: boolean; children: ReactNode }) {
   const { router } = useApp();
   const [wanted, setWanted] = useState<GuidedHero | null>(null);
   const previous = router.previous;
@@ -64,21 +64,11 @@ export function GuidedShell({ title, actions = [], inactive, hero, back, gear = 
           </button>
         )}
         {title !== undefined && <h1 className="guided-strip-title">{title}</h1>}
-        {actions.length > 0 ? (
+        <AppNavigation disabled={actions.length > 0} />
+        {actions.length > 0 && (
           <div className="guided-strip-actions">
-            {actions.map((action) => (
-              <button key={action.label} type="button" className="button icon-button strip-action" title={action.label} onClick={action.onClick} disabled={action.disabled} aria-disabled={action.disabled}>
-                <Icon icon={action.icon} />
-                <span>{action.label}</span>
-              </button>
-            ))}
+            {actions.map((action) => <button key={action.label} type="button" className="button icon-button strip-action" title={action.label} onClick={action.onClick} disabled={action.disabled} aria-disabled={action.disabled}><Icon icon={action.icon} /><span>{action.label}</span></button>)}
           </div>
-        ) : (
-          gear && (
-            <div className="guided-strip-actions">
-              <StripGear onOpen={() => router.navigate({ name: "settings" })} />
-            </div>
-          )
         )}
       </header>
       <div className="shell-body">

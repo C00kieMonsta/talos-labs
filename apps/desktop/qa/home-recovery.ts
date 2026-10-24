@@ -28,22 +28,22 @@ async function main() {
         await page.setViewportSize({ width, height: width === 900 ? 600 : 760 });
         for (const reason of ["collector_crashed", "timeout", "schema_mismatch"]) {
           await page.goto(`${server.baseUrl}/?${base}&delay=0&scan_error=${reason}`);
-          await page.locator('.panel[data-view="ready"]').getByRole("heading", { name: "I couldn't finish checking.", exact: true }).waitFor();
-          await page.locator(".panel").getByRole("button", { name: "Try again", exact: true }).click();
-          await page.locator('.panel[data-view="result"]').waitFor();
+          await page.getByRole("heading", { name: "I couldn't finish checking.", exact: true }).waitFor();
+          await page.getByRole("button", { name: "Try again", exact: true }).click();
+          await page.getByRole("button", { name: "Guide me", exact: true }).waitFor();
           evidence.push({ scheme, width, case: `scan-retry-${reason}` });
         }
 
         await page.goto(`${server.baseUrl}/?${base}&delay=100`);
-        await page.locator('.panel[data-view="diagnosing"]').waitFor();
+        await page.getByRole("heading", { name: "Checking your Mac", exact: true }).waitFor();
         await page.locator('.guided-strip-actions button[title="Stop"]').click();
-        await page.locator(".panel").getByRole("button", { name: "Start again", exact: true }).click();
-        await page.locator('.panel[data-view="result"]').waitFor();
+        await page.getByRole("button", { name: "Start again", exact: true }).click();
+        await page.getByRole("button", { name: "Guide me", exact: true }).waitFor();
         evidence.push({ scheme, width, case: "scan-stop-restart" });
 
         for (const reason of ["provider_unavailable", "timeout", "rejected_output"]) {
           await page.goto(`${server.baseUrl}/?${base}&delay=0&chat_fail=${reason}&chat_fail_once=1`);
-          await page.locator('.panel[data-view="result"]').waitFor();
+          await page.getByRole("button", { name: "Guide me", exact: true }).waitFor();
           await page.locator(".chat-field").fill("Why does the backup matter?");
           await page.locator(".chat-field").press("Enter");
           const retry = page.locator(".chat").getByRole("button", { name: reason === "rejected_output" ? "Send again" : "Try again", exact: true });

@@ -1,3 +1,4 @@
+import { DEFAULT_SETTINGS } from "../settings";
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
@@ -33,7 +34,7 @@ function WantsNothing() {
 }
 
 function tree(explain: ExplainState, child: React.ReactNode, input: { router?: Partial<AppContextValue["router"]>; gear?: boolean; home?: boolean; actions?: readonly { label: string; icon: typeof ICONS.close; onClick(): void }[] } = {}) {
-  const base = fakeContextValue({
+  const base = fakeContextValue({ settings: { ...DEFAULT_SETTINGS, onboarded: true },
     adapters: fakeAdapters(),
     license: { status: "none" },
     gate: stubGate(false),
@@ -69,16 +70,12 @@ describe("GuidedShell", () => {
     expect(container.querySelector(".licence-pill")).toBeNull();
   });
 
-  it("draws the gear when asked, named Settings, and it navigates to Settings", () => {
+  it("shows labelled navigation instead of an unlabeled settings icon", () => {
     const navigate = vi.fn();
-    const { container } = render(tree({ kind: "off" }, createElement(WantsNothing), { gear: true, router: { navigate } }));
-    const gears = container.querySelectorAll("header.guided-strip button.strip-gear");
-    expect(gears.length).toBe(1);
-    const gear = gears[0] as HTMLButtonElement;
-    expect(gear.classList.contains("icon-button")).toBe(true);
-    expect(gear.getAttribute("aria-label")).toBe("Settings");
-    expect(gear.getAttribute("title")).toBe("Settings");
-    fireEvent.click(gear);
+    const { container, getByRole } = render(tree({ kind: "off" }, createElement(WantsNothing), { gear: true, router: { navigate } }));
+    expect(container.querySelectorAll("header button.strip-gear")).toHaveLength(0);
+    expect(getByRole("navigation", { name: "Main navigation" })).toBeTruthy();
+    fireEvent.click(getByRole("button", { name: "Settings" }));
     expect(navigate).toHaveBeenCalledWith({ name: "settings" });
   });
 

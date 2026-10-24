@@ -5,7 +5,6 @@ import { fakeAdapters, fakeContextValue } from "../app/testing";
 import { stubGate } from "../app/gate.testing";
 import { DemoAdvisories } from "./port";
 import { SoftwareNotice, SoftwareSecurity } from "./SoftwareSecurity";
-
 afterEach(cleanup);
 function mount(port: DemoAdvisories, notice = false) {
   const adapters = fakeAdapters({ advisories: port });
@@ -13,79 +12,54 @@ function mount(port: DemoAdvisories, notice = false) {
   render(<AppContext.Provider value={context}>{notice ? <SoftwareNotice /> : <SoftwareSecurity />}</AppContext.Provider>);
   return context;
 }
-
-it("reads saved findings without scanning, downloading or calling AI", async () => {
-  const port = new DemoAdvisories("affected");
-  const scan = vi.spyOn(port, "scan"); const update = vi.spyOn(port, "update");
-  const context = mount(port);
-  await screen.findByText("LiteLLM release associated with malicious wheels");
-  expect(scan).not.toHaveBeenCalled(); expect(update).not.toHaveBeenCalled();
-  expect(context.adapters.createExplainer).not.toHaveBeenCalled();
-  expect(screen.getByText(/does not prove the installed files are malicious/)).toBeTruthy();
+it("shows one recovery action without scanning, downloading or calling AI", async () => {
+  const port = new DemoAdvisories("affected"); const scan = vi.spyOn(port, "scan"); const update = vi.spyOn(port, "update"); const context = mount(port);
+  await screen.findByRole("heading", { name: "Review LiteLLM before using it" });
+  expect(scan).not.toHaveBeenCalled(); expect(update).not.toHaveBeenCalled(); expect(context.adapters.createExplainer).not.toHaveBeenCalled();
+  expect(screen.getByText(/Installed files have not been verified as malicious/)).toBeTruthy();
 });
-
-it("keeps the old report and download age visible after a failed refresh", async () => {
-  const port = new DemoAdvisories("affected"); vi.spyOn(port, "update").mockRejectedValue("update_failed");
-  mount(port);
-  await screen.findByText("LiteLLM release associated with malicious wheels");
-  fireEvent.click(screen.getByRole("button", { name: "Update advisories" }));
+it("keeps the old report after a failed refresh", async () => {
+  const port = new DemoAdvisories("affected"); vi.spyOn(port, "update").mockRejectedValue("update_failed"); mount(port);
+  await screen.findByRole("heading", { name: "Review LiteLLM before using it" });
+  fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
   expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("previous data and findings are kept"));
-  expect(screen.getByText("LiteLLM release associated with malicious wheels")).toBeTruthy();
-  expect(screen.getByText(/Upstream advisories have not been downloaded/)).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Review LiteLLM before using it" })).toBeTruthy();
 });
-
-it("distinguishes an incomplete recheck from a current observation", async () => {
+it("keeps retained matches and incomplete coverage visible", async () => {
   mount(new DemoAdvisories("partial"));
-  expect(await screen.findByText("The software check is incomplete.")).toBeTruthy();
-  expect(screen.getByText(/incomplete recheck could not resolve this record/)).toBeTruthy();
-  expect(screen.queryByText(/No matches in the checked installations/)).toBeNull();
+  expect(await screen.findByText("Some matches are from an earlier check. Recheck to confirm them.")).toBeTruthy();
+  expect(screen.getByText(/Some software could not be checked/)).toBeTruthy();
 });
-
-it("routes a Home alert to software security without a licence", async () => {
+it("opens Software directly from a Home notice without a licence", async () => {
   const context = mount(new DemoAdvisories("affected"), true);
-  fireEvent.click(await screen.findByRole("button", { name: "Review software security" }));
-  expect(context.router.navigate).toHaveBeenCalledWith({ name: "settings", section: "software-security" });
+  fireEvent.click(await screen.findByRole("button", { name: "Review software" }));
+  expect(context.router.navigate).toHaveBeenCalledWith({ name: "software" });
 });
-
-it("shows unreadable stored results as an alert and disables writes", async () => {
-  const port = new DemoAdvisories(); vi.spyOn(port, "status").mockRejectedValue("storage_invalid");
-  mount(port);
+it("disables writes when stored records cannot be read", async () => {
+  const port = new DemoAdvisories(); vi.spyOn(port, "status").mockRejectedValue("storage_invalid"); mount(port);
   expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("could not be read"));
-  expect((screen.getByRole("button", { name: "Check software" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "Check for updates" }) as HTMLButtonElement).disabled).toBe(true);
 });
-
-it("permits only one scan, passes scope choices, and resolves empty results within the supported scope", async () => {
+it("keeps project scope controls under coverage and passes only the native picker choice", async () => {
   const port = new DemoAdvisories(); const scan = vi.spyOn(port, "scan"); mount(port);
-  await waitFor(() => expect((screen.getByRole("button", { name: "Choose project folder" }) as HTMLButtonElement).disabled).toBe(false));
-  fireEvent.click(screen.getByRole("button", { name: "Choose project folder" }));
+  await waitFor(() => expect((screen.getByRole("button", { name: "Check for updates" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByText("Coverage and checked software"));
+  fireEvent.click(screen.getByRole("button", { name: "Add project folder" }));
   await waitFor(() => expect(scan).toHaveBeenCalledWith(true));
-  expect(await screen.findByText(/No matches in the checked installations/)).toBeTruthy();
-  expect(screen.getByText(/supported locations and advisory data only/)).toBeTruthy();
 });
-
-it("opens only the advisory id through the native port", async () => {
+it("opens evidence sources by validated advisory id", async () => {
   const port = new DemoAdvisories("affected"); const open = vi.spyOn(port, "openSource"); mount(port);
-  fireEvent.click(await screen.findByRole("button", { name: "Read source advisory" }));
+  fireEvent.click(await screen.findByText("Review evidence and sources"));
+  fireEvent.click(screen.getByRole("button", { name: "Read source advisory" }));
   expect(open).toHaveBeenCalledWith("TALOS-LITELLM-2026-10-21");
 });
-
-it("keeps a failed background check visible beside the previous result", async () => {
-  const port = new DemoAdvisories();
-  const status = await port.status();
-  vi.spyOn(port, "status").mockResolvedValue({ ...status, stale: false, lastError: "storage_limit", report: { checkedAt: new Date().toISOString(), assets: [], findings: [], gaps: [], unevaluated: 0 } });
-  mount(port, true);
-  expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("last software security check did not finish"));
-});
-
-it("keeps large result sets readable while preserving the full count", async () => {
-  const port = new DemoAdvisories("affected");
-  const value = await port.status();
-  const first = value.report?.findings[0];
-  if (value.report === null || first === undefined) throw new Error("fixture missing");
-  vi.spyOn(port, "status").mockResolvedValue({ ...value, report: { ...value.report, findings: Array.from({ length: 30 }, (_, i) => ({ ...first, advisory: { ...first.advisory, id: `TALOS-FIXTURE-${i}` } })) } });
-  mount(port);
-  const more = await screen.findByRole("button", { name: "Show 5 more matches" });
-  expect(screen.getAllByRole("heading", { name: "LiteLLM release associated with malicious wheels", level: 4 })).toHaveLength(25);
-  fireEvent.click(more);
-  expect(screen.getAllByRole("heading", { name: "LiteLLM release associated with malicious wheels", level: 4 })).toHaveLength(30);
+it("collapses repeated matches into one action while preserving every source", async () => {
+  const port = new DemoAdvisories("affected"); const value = await port.status(); const first = value.report!.findings[0]!;
+  vi.spyOn(port, "status").mockResolvedValue({ ...value, report: { ...value.report!, findings: Array.from({ length: 30 }, (_, i) => ({ ...first, advisory: { ...first.advisory, id: `DEMO-${i}` } })) } }); mount(port);
+  await screen.findByRole("heading", { name: "Review LiteLLM before using it" });
+  expect(document.querySelectorAll(".software-group")).toHaveLength(1);
+  expect(screen.getByText(/1 installation · 30 advisories/)).toBeTruthy();
+  expect(document.querySelector(".software-group details")?.hasAttribute("open")).toBe(false);
+  fireEvent.click(screen.getByText("Review evidence and sources"));
+  expect(screen.getAllByRole("button", { name: "Read source advisory" })).toHaveLength(30);
 });

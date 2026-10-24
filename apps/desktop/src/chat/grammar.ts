@@ -7,6 +7,7 @@ import { matchRules, namesNothing } from "./accept-grammar";
  */
 
 export type GrammarMatch =
+  | { readonly kind: "review_all" }
   /** A null rule: the form named nothing and no card stands for one; the controller asks which, or takes the one open card. */
   | { readonly kind: "remind"; readonly ruleId: RuleId | null; readonly when: RemindWhen }
   | { readonly kind: "what_if"; readonly ruleId: RuleId }
@@ -80,6 +81,7 @@ function resolve(phrase: string | undefined, candidates: readonly RuleId[], fall
 export function grammarMatch(text: string, context: GrammarContext): GrammarMatch | null {
   // A curly apostrophe from the Mac's smart quotes reads as the plain one.
   const trimmed = text.trim().replace(/[\u2018\u2019]/g, "'");
+  if (/^(?:(?:help me |please )?(?:review|check)(?: all)? (?:the )?(?:things|issues|everything)(?: to fix)?|guide me(?: through (?:all |the )?(?:fixes|issues|everything))?)[.!?]*$/i.test(trimmed)) return { kind: "review_all" };
   if (WHAT_CHECKED.some((p) => p.test(trimmed))) return { kind: "what_checked" };
   if (WHAT_READ.test(trimmed)) return { kind: "what_read" };
   if (LEAVES_MAC.test(trimmed)) return { kind: "leaves_mac" };

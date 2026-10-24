@@ -11,6 +11,13 @@ const CONTEXT: GrammarContext = { undone: ["TL-MAC-002", "TL-MAC-001", "TL-MAC-0
 const ids = (ids: readonly string[]) => ids as readonly RuleId[];
 
 describe("grammarMatch", () => {
+  it("routes guided review requests without requiring an idle result card", () => {
+    for (const text of ["help me review all the things to fix", "Guide me", "review everything", "guide me through all fixes"]) {
+      expect(grammarMatch(text, CONTEXT), text).toEqual({ kind: "review_all" });
+    }
+    expect(grammarMatch("review everything about my bank account", CONTEXT)).toBeNull();
+  });
+
   it("the reminder's two forms resolve through the headline words and synonyms, or the newest card with no phrase", () => {
     expect(grammarMatch("ask me tomorrow", CONTEXT)).toEqual({ kind: "remind", ruleId: "TL-MAC-002", when: "tomorrow" });
     expect(grammarMatch("Remind me on Sunday about the firewall", CONTEXT)).toEqual({ kind: "remind", ruleId: "TL-MAC-002", when: "sunday" });

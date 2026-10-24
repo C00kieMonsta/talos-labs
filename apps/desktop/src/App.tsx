@@ -47,9 +47,10 @@ import { fixInFlight, lastReport } from "./scan/machine";
 import { aiUsable as computeAiUsable, effectiveExplainer } from "./settings";
 import type { AppSettings, ExplainerSettings, WatchSettings } from "./settings";
 import { Brand } from "./components/Brand";
+import { AppNavigation } from "./components/AppNavigation";
+import { SoftwareSecurity } from "./advisories/SoftwareSecurity";
 import { Icon } from "./components/Icon";
 import { GradientDefs } from "./components/GradientDefs";
-import { StripGear } from "./components/StripGear";
 import { Toolbar } from "./components/Toolbar";
 import { ScreenErrorBoundary } from "./components/ScreenErrorBoundary";
 import { Overview } from "./screens/Overview";
@@ -568,23 +569,20 @@ export default function App({ launchLicence }: AppProps) {
 }
 
 /** The 52 px strip across the expert shell: the brand after the traffic lights, Back when a route sits under this one, then the gear at the right. */
-function ExpertTitlebar({ gear }: { gear: boolean }) {
+function ExpertTitlebar(_props: { gear: boolean }) {
   const { router } = useApp();
   const previous = router.previous;
   return (
     <header className="titlebar title-strip" data-tauri-drag-region="true">
       <Brand />
+      <AppNavigation />
       {router.canGoBack && previous !== null && (
         <button type="button" className="toolbar-back" aria-label={`Back to ${backLabelFor(previous)}`} onClick={() => router.back()}>
           <Icon icon={ICONS.chevronLeft} />
           <span>{backLabelFor(previous)}</span>
         </button>
       )}
-      {gear && (
-        <div className="guided-strip-actions">
-          <StripGear onOpen={() => router.navigate({ name: "settings" })} />
-        </div>
-      )}
+
     </header>
   );
 }
@@ -635,6 +633,8 @@ function RouteToolbar({ route }: { route: Route }) {
       return null;
     case "settings":
       return <Toolbar title="Settings" />;
+    case "software":
+      return <Toolbar title="Software" subtitle="Updates and security alerts" />;
     case "connect":
       return null;
     case "fishy":
@@ -787,6 +787,8 @@ function screenFor(route: Route, guided: GuidedController, onResetMemory: () => 
       return <FindingDetail ruleId={route.ruleId} />;
     case "settings":
       return <SettingsRoute guided={guided} onResetMemory={onResetMemory} />;
+    case "software":
+      return <div className="screen software-screen"><SoftwareSecurity /></div>;
     case "connect":
       return null;
     case "fishy":

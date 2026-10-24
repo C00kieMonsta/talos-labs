@@ -9,6 +9,7 @@ export type Route =
   /** The one home: the chat column for everyone (DESIGN-SIMPLE section 1). */
   | { name: "home" }
   | { name: "overview" }
+  | { name: "software" }
   /** The filters ride on the route so Back from a finding restores them. A fresh visit starts unfiltered. */
   | { name: "findings"; severity?: SeverityFilter; category?: CategoryFilter }
   | { name: "finding"; ruleId: RuleId }

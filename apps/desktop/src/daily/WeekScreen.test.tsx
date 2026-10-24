@@ -110,7 +110,7 @@ describe("WeekScreen", () => {
   it("draws the strip gear as the other shells do: it opens Settings, and is absent before onboarding and during a scan", async () => {
     const { container, value } = renderWeek();
     await waitFor(() => expect(container.querySelector(".daily-card")).not.toBeNull());
-    const gears = container.querySelectorAll("header.guided-strip button.strip-gear");
+    const gears = container.querySelectorAll('header.guided-strip nav.app-navigation button[aria-label="Settings"]');
     expect(gears.length).toBe(1);
     fireEvent.click(gears[0] as HTMLButtonElement);
     expect(value.router.navigate).toHaveBeenCalledWith({ name: "settings" });
@@ -121,7 +121,7 @@ describe("WeekScreen", () => {
     cleanup();
     const busy = renderWeek({ scanning: true });
     await waitFor(() => expect(busy.daily.load).toHaveBeenCalled());
-    expect(busy.container.querySelector("button.strip-gear")).toBeNull();
+    expect(busy.container.querySelector<HTMLButtonElement>('nav.app-navigation button[aria-label="Settings"]')?.disabled).toBe(true);
   });
 });
 

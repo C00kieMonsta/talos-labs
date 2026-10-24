@@ -40,6 +40,7 @@ export interface ControllerDeps {
   licensed(): boolean;
   /** Unlicensed, the no-AI refusal that names the route that works (DESIGN-TIERS 1.3); absent or null keeps CHAT.noAi with Connect. */
   noAiRefusal?(): { readonly text: string; readonly wayOut: WayOut } | null;
+  softwareReview?(): string | null;
   watchOn(): boolean;
   context(): ExplainerContext | null;
   explainer(): Promise<ExplainerPort>;
@@ -696,6 +697,9 @@ export function createChatController(deps: ControllerDeps): ChatController {
       case "snooze":
         snoozeRule(match.ruleId);
         return;
+      case "review_all":
+        guideAll(true);
+        return;
       case "do_it_for_me":
         tickAll();
         return;
@@ -911,6 +915,19 @@ export function createChatController(deps: ControllerDeps): ChatController {
     if (last !== null) send(last.text);
   };
 
+  // Review is available without a model. Every executable step still needs its normal confirmation.
+  const guideAll = (prioritizeUrgent = false) => {
+    const software = deps.softwareReview?.();
+    if (software) notice(software, { kind: "link", label: "Review software", route: { name: "software" } });
+    const next = nextStep(); const plan = bridge.plan;
+    const rows = recipeRows(deps.allowed());
+    const seed = plan === null ? null : recipeSeed(buildRecipe(plan, { ...deps.allowed(), batch: rows }, { reportId: plan.reportId }, null), plan, rows);
+    const urgent = prioritizeUrgent ? settledSteps().find((step) => ruleIdsOf(step).some((id) => severityFor(id) === "critical")) : undefined;
+    const first = urgent ? seedForStep(urgent) : seed ?? (next === null ? null : seedForStep(next));
+    if (first === null) { if (bridge.active === null) endIfDone(); else answer([], CHAT.stillChecking); return; }
+    startWalk("Let’s review your security", [first]);
+  };
+
   /** False when the chip did nothing: a turn is running, or a second "Look into this" only scrolled to the round. */
   const chip = (id: ChipId): boolean => {
     const state = getState();
@@ -918,19 +935,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
     const echo = (chipId: ChipId) => dispatch({ type: "chip_pressed", at: at(), chipId, text: chipLabel(chipId) });
     switch (id) {
       case "do_it_for_me": {
-        // Section 8: the app's own recipe, every row ticked, no model call; with nothing to batch the walk's own first card; then the walk goes on.
-        const next = nextStep();
-        const plan = bridge.plan;
         echo(id);
-        const rows = recipeRows(deps.allowed());
-        const seed = plan === null ? null : recipeSeed(buildRecipe(plan, { ...deps.allowed(), batch: rows }, { reportId: plan.reportId }, null), plan, rows);
-        const first = seed ?? (next === null ? null : seedForStep(next));
-        if (first === null) {
-          if (bridge.active === null) endIfDone();
-          else answer([], CHAT.stillChecking);
-          return true;
-        }
-        startWalk(chipLabel(id), [first]);
+        guideAll();
         return true;
       }
       case "remind_tomorrow":

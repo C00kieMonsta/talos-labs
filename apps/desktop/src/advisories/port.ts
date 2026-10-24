@@ -61,6 +61,12 @@ export class DemoAdvisories implements AdvisoryPort {
   private readonly listeners = new Set<() => void>();
   private value: AdvisoryStatus = { lastError: null, busy: false, reviewedAt: "2026-10-23T00:00:00Z", downloadedAt: null, stale: true, roots: [], report: null };
   constructor(fixture: string | null = null) {
+    if (fixture === "node") {
+      const stamp = new Date().toISOString();
+      const assets: SoftwareAsset[] = ["22.11.0", "22.18.0"].map((version) => ({ product: "node", version, path: `/Users/demo/.nvm/versions/node/v${version}/include/node/node_version.h`, evidence: "Installed runtime metadata." }));
+      const findings: SoftwareFinding[] = Array.from({ length: 13 }, (_, i) => ({ asset: assets[i % 2]!, observedAt: stamp, current: true, sha256: null, advisory: { id: `DEMO-NODE-${i}`, product: "node", title: `Node.js security advisory ${i + 1}`, severity: "high", affected: "<22.23.4", patched: ">=22.23.4", fixed: "", source: "https://nodejs.org/en/blog/vulnerability/", kind: "vulnerable_version" } }));
+      this.value = { ...this.value, report: { checkedAt: stamp, assets, findings, gaps: [], unevaluated: 0 } };
+    }
     if (fixture === "affected" || fixture === "partial") {
       const stamp = new Date().toISOString();
       const asset: SoftwareAsset = { product: "litellm", version: "1.107.0", path: "/Users/demo/project/.venv/lib/python3.14/site-packages/litellm-1.107.0.dist-info/METADATA", evidence: "Installed Python distribution metadata. Python was not started." };

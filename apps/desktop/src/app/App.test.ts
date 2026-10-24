@@ -136,16 +136,16 @@ async function openOverview(): Promise<void> {
   await waitFor(() => expect(document.querySelector(".screen.overview")).toBeTruthy());
 }
 
-/** The strip's gear, named Settings; absent on Settings itself and while a check runs. */
-function gear(): HTMLButtonElement | null {
-  return document.querySelector("header.title-strip button.strip-gear");
+/** Persistent Settings destination. Disabled while a check runs. */
+function settingsNav(): HTMLButtonElement | null {
+  return document.querySelector('header.title-strip nav.app-navigation button[aria-label="Settings"]');
 }
 
 async function openSettings(): Promise<void> {
-  // The gear hides while the launch check-up runs: wait for the chat or an expert screen before pressing it.
+  // Wait for the home or a security screen before opening Settings.
   await waitFor(() => expect(document.querySelector(".chat-composer, main.screen-host")).toBeTruthy(), { timeout: 5000 });
-  await waitFor(() => expect(gear()).toBeTruthy());
-  fireEvent.click(gear() as HTMLButtonElement);
+  await waitFor(() => expect(settingsNav()).toBeTruthy());
+  fireEvent.click(settingsNav() as HTMLButtonElement);
   await waitFor(() => expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy());
 }
 
@@ -193,7 +193,7 @@ describe("App", () => {
     await act(async () => undefined);
     expect(document.querySelector(".panel[data-view='ready']")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Check my Mac" })).toBeTruthy();
-    expect(gear()).toBeNull();
+    expect(settingsNav()).toBeNull();
     expect(document.querySelector("button.toolbar-back")).toBeNull();
     expect(document.querySelector(".pane-chat .guided-chat")).toBeTruthy();
     expect(adapters.systemState.collect).not.toHaveBeenCalled();
@@ -212,11 +212,11 @@ describe("App", () => {
     await waitFor(() => expect(document.querySelector("[role='status']")?.textContent?.trim()).toBe("Checking your Mac. 0 of 17 areas."));
     expect(document.querySelectorAll("[role='status']").length).toBe(1);
     expect(document.querySelector(".guided-strip-actions button[title='Stop']")).toBeTruthy();
-    expect(gear()).toBeNull();
+    expect(settingsNav()?.disabled).toBe(true);
     expect(document.querySelector(".panel .button-primary")).toBeNull();
   });
 
-  it("Stop lands the stopped panel with Start again, and the gear comes back", async () => {
+  it("Stop returns to a check action and enables navigation", async () => {
     vi.mocked(adapters.systemState.collect).mockImplementationOnce(() => new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error("cancelled"), { kind: "cancelled" })), 400)));
     await boot();
     await waitFor(() => expect(document.querySelector(".guided-strip-actions button[title='Stop']")).toBeTruthy());
@@ -224,7 +224,7 @@ describe("App", () => {
     await waitFor(() => expect(document.querySelector(".panel[data-view='ready']")).toBeTruthy(), { timeout: 5000 });
     expect(document.querySelector("h1.panel-title")?.textContent).toBe("I stopped before the end.");
     expect(screen.getByRole("button", { name: "Start again" })).toBeTruthy();
-    expect(gear()).toBeTruthy();
+    expect(settingsNav()).toBeTruthy();
   });
 
   it("leaves focus alone on launch, so nothing is drawn with a focus ring; a screen reached from the home focuses its heading", async () => {
@@ -255,24 +255,24 @@ describe("App", () => {
     expect(document.activeElement?.closest(".finding-card")?.getAttribute("data-rule-id")).toBe(ruleId);
   });
 
-  it("draws the gear on the home, the Overview and a finding, never on Settings nor a sidebar, and the gear opens Settings", async () => {
+  it("keeps labelled Settings navigation across Guide, security checks and settings, with contextual Back", async () => {
     await boot();
     await waitFor(() => expect(detailsLink()).toBeTruthy(), { timeout: 5000 });
-    expect(gear()).toBeTruthy();
-    expect(gear()?.getAttribute("aria-label")).toBe("Settings");
-    expect(gear()?.getAttribute("title")).toBe("Settings");
+    expect(settingsNav()).toBeTruthy();
+    expect(settingsNav()?.getAttribute("aria-label")).toBe("Settings");
+    expect(settingsNav()?.getAttribute("title")).toBe("Settings");
     await openOverview();
-    expect(gear()).toBeTruthy();
+    expect(settingsNav()).toBeTruthy();
     fireEvent.click(document.querySelector("a.finding-card-title") as HTMLAnchorElement);
     await waitFor(() => expect(document.querySelector("button.toolbar-back")).toBeTruthy());
-    expect(gear()).toBeTruthy();
+    expect(settingsNav()).toBeTruthy();
     expect(document.querySelector("aside.sidebar")).toBeNull();
     await openSettings();
-    expect(gear()).toBeNull();
+    expect(settingsNav()?.getAttribute("aria-current")).toBe("page");
     expect(document.querySelector("aside.sidebar")).toBeNull();
     expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to The issue");
     fireEvent.click(document.querySelector("header.title-strip button.toolbar-back") as HTMLButtonElement);
-    await waitFor(() => expect(gear()).toBeTruthy());
+    await waitFor(() => expect(settingsNav()).toBeTruthy());
   });
 
   it("Settings offers a Full Disk Access restart even when no native focus event returns", async () => {
@@ -319,12 +319,12 @@ describe("App", () => {
     }
   });
 
-  it("draws no gear while the launch check-up collects, and Stop in its place", async () => {
+  it("disables navigation while the launch check-up collects and offers Stop", async () => {
     vi.mocked(adapters.systemState.collect).mockImplementationOnce(() => new Promise(() => undefined));
     await boot();
     await waitFor(() => expect(adapters.systemState.collect).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(document.querySelector(".guided-strip-actions button[title='Stop']")).toBeTruthy());
-    expect(gear()).toBeNull();
+    expect(settingsNav()?.disabled).toBe(true);
     expect(document.querySelector("aside.sidebar")).toBeNull();
   });
 
@@ -661,9 +661,9 @@ describe("App", () => {
     act(() => openListener?.({ screen: "noticed" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: FISHY.noticed.headline.persistence })).toBeTruthy());
     expect(document.querySelectorAll(".button-primary").length).toBe(1);
-    // The guided shell draws no sidebar and no gear (the flow is a task to finish); it sits over the Overview, so the strip's Back leads there.
+    // The guided task keeps navigation and contextual Back to the Overview.
     expect(document.querySelector("aside.sidebar")).toBeNull();
-    expect(gear()).toBeNull();
+    expect(settingsNav()?.getAttribute("aria-current")).toBeNull();
     expect(document.querySelector("header.title-strip button.toolbar-back")?.getAttribute("aria-label")).toBe("Back to Full check-up");
     // A second noticed while the flow is on screen (the window's button pressed again, a tap on the banner) adds no second entry.
     act(() => openListener?.({ screen: "noticed" }));
@@ -760,7 +760,8 @@ describe("App", () => {
     act(() => openListener?.({ screen: "chat", question: "why does the firewall matter" }));
     await waitFor(() => expect(document.querySelector(".guided-shell .guided-chat")).toBeTruthy());
     expect(document.querySelector("aside.sidebar")).toBeNull();
-    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(screen.getByRole("navigation", { name: "Main navigation" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Guide" }).getAttribute("aria-current")).toBe("page");
     expect(document.querySelector("header.title-strip button.toolbar-back")).toBeNull();
     expect(document.querySelector(".chat-composer")).toBeTruthy();
     act(() => openListener?.({ screen: "connect" }));

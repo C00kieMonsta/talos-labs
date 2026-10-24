@@ -5,6 +5,9 @@ import { subscribeJournal } from "../journal/record";
 import { readScope } from "../journal/scope";
 import type { Adapters } from "../adapters";
 import { useApp } from "../app/context";
+import { useAdvisories } from "../advisories/useAdvisories";
+import { groupFindings, PRODUCT_NAMES } from "../advisories/groups";
+import { aiStatus } from "./ai-status";
 import { watchActive } from "../app/gate";
 import { AI_OPEN_APPLE_SETTINGS, PROVIDER_NAMES } from "../app/labels";
 import { motionOff } from "../app/motion";
@@ -102,6 +105,7 @@ export function chatProcessOff(adapters: Adapters, explainer: ExplainerSettings)
 }
 
 export interface UseChat {
+  editDraft?(text: string): void;
   readonly state: ChatState;
   readonly chips: readonly Chip[];
   readonly controller: ChatController;
@@ -135,7 +139,7 @@ export function chipPhaseOf(phase: GuidedPhase["kind"] | undefined): "ready" | "
 export function aiUsableFrom(aiEnabled: boolean, availability: AiAvailability | null, licensed = true): boolean {
   // Unlicensed, On this Mac is the only provider, so a Mac that cannot run it, or has it off, has no AI (DESIGN-TIERS 1.3).
   if (!licensed && (availability === "device_not_eligible" || availability === "apple_intelligence_not_enabled")) return false;
-  return aiEnabled && availability !== "not_connected" && availability !== "off";
+  return aiEnabled && availability === "available";
 }
 
 /** The chat over the bridge (docs/DESIGN-CHAT-UI.md section 4): the reducer, the timers, the derivations and the subscriptions. */
@@ -146,10 +150,20 @@ export interface ChatHooks {
 
 /**
  * Unlicensed with no usable AI, the refusal names the route that works, first match wins (DESIGN-TIERS 1.3): Apple Intelligence off on a Mac
- * that can run it, then a stored remote provider, then the providers this build offers; null licensed or in any other state.
+ * that can run it, then a stored remote provider, then the providers this build offers. Licensed users get the current readiness reason.
  */
 export function noAiRefusal(licensed: boolean, availability: AiAvailability | null, offered: ConnectOffered | null, stored: ExplainerProvider): { readonly text: string; readonly wayOut: WayOut } | null {
-  if (licensed) return null;
+  if (availability === "model_not_ready") return { text: "The AI model is not ready. I can guide you through the checks now.", wayOut: { kind: "chip", label: "Guide me", action: "do_it_for_me" } };
+  if (availability === "helper_unavailable") return { text: "The local AI service could not start. Guided review is available.", wayOut: { kind: "link", label: "Check AI setup", route: { name: "settings" } } };
+  if (licensed) {
+    if (availability === "available") return null;
+    const status = aiStatus(stored, availability);
+    const wayOut: WayOut = status.action === "apple" ? { kind: "pane", label: status.label, pane: "apple_intelligence" }
+      : status.action === "connect" ? { kind: "link", label: status.label, route: { name: "connect", returnTo: HOME } }
+      : status.action === "local" || status.action === "enable" ? { kind: "link", label: "Check AI setup", route: { name: "settings" } }
+      : { kind: "chip", label: "Guide me", action: "do_it_for_me" };
+    return { text: status.text, wayOut };
+  }
   if (availability === "apple_intelligence_not_enabled") return { text: CHAT.noAiAppleOff, wayOut: { kind: "pane", label: AI_OPEN_APPLE_SETTINGS, pane: "apple_intelligence" } };
   if (availability !== "device_not_eligible" && offered?.apple !== false) return null;
   const unlock: WayOut = { kind: "link", label: RESULT.unlock, route: { name: "settings" } };
@@ -162,6 +176,7 @@ export function noAiRefusal(licensed: boolean, availability: AiAvailability | nu
 
 export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: ChatHooks = {}): UseChat {
   const { adapters, settings, storedExplainer, scan, ai, gate, router, guidedMemory } = useApp();
+  const { value: software } = useAdvisories(adapters.advisories);
   const hooksRef = useRef(hooks);
   hooksRef.current = hooks;
   const watch = useWatchController();
@@ -194,8 +209,8 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
   const [scrolledTo, setScrolledTo] = useState<{ id: string; seq: number } | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
-  const live = useRef({ bridge, settings, storedExplainer, scan, ai, gate, router, guidedMemory, watch, fishy, connect, adapters });
-  live.current = { bridge, settings, storedExplainer, scan, ai, gate, router, guidedMemory, watch, fishy, connect, adapters };
+  const live = useRef({ bridge, settings, storedExplainer, scan, ai, gate, router, guidedMemory, watch, fishy, connect, adapters, software });
+  live.current = { bridge, settings, storedExplainer, scan, ai, gate, router, guidedMemory, watch, fishy, connect, adapters, software };
   // The chat lives across routes (ChatLive.tsx); what lands a card or moves the walk waits for the home.
   const onHome = router.route.name === "home";
   // The bridge object is rebuilt per phase, so the controller reads the live one on every call.
@@ -356,6 +371,11 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
       report: () => lastReport(live.current.scan.scan),
       allowed,
       licensed: () => live.current.gate.licensed,
+      softwareReview: () => {
+        const findings = live.current.software?.report?.findings ?? [];
+        const names = [...new Set(groupFindings(findings).map((g) => PRODUCT_NAMES[g.product]))];
+        return names.length > 0 ? `${names.join(", ")} ${names.length === 1 ? "also needs" : "also need"} attention. Review the software update guidance.` : null;
+      },
       noAiRefusal: () => noAiRefusal(live.current.gate.licensed, live.current.ai.availability, live.current.connect.offered, live.current.storedExplainer.provider),
       watchOn: () => watchActive(live.current.settings, live.current.gate),
       context: () => {
@@ -366,7 +386,10 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
         if (remote) loadScope();
         // The free version's hidden items stay out of what the model reads (DESIGN-TIERS 2.5).
         const hidden = hiddenRuleIds(report, live.current.gate.licensed);
-        return toExplainerContext(report, MACOS_CATALOG, live.current.settings.profile, Object.keys(live.current.guidedMemory.accepted) as RuleId[], remote ? scopeRef.current : null, hidden);
+        const checked = live.current.software?.report;
+        const matches = checked?.findings ?? [];
+        return { ...toExplainerContext(report, MACOS_CATALOG, live.current.settings.profile, Object.keys(live.current.guidedMemory.accepted) as RuleId[], remote ? scopeRef.current : null, hidden),
+          software: { products: new Set(matches.map((f) => f.asset.product)).size, matches: Math.min(matches.length, 4096), coverage: !checked ? "not_checked" as const : checked.gaps.length > 0 || checked.unevaluated > 0 || live.current.software?.stale ? "partial" as const : "checked" as const } };
       },
       explainer: () => live.current.adapters.createExplainer(live.current.settings.explainer).then((port) => personFirst(port, live.current.scan)),
       explainRunning: () => {
@@ -819,6 +842,8 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
   }, [bridge, state.live, state.messages, settings.explainer.provider, watchState, allowed, watchActiveNow, chipPhase, history.days.length, gate.licensed]);
   const chips = useMemo(() => chipsFor(state, facts), [state, facts]);
 
+  const editDraft = useCallback((text: string) => dispatch({ type: "composer_draft_changed", text }), []);
+
   const nearLimit = useCallback((left: number) => dispatch({ type: "counter_near_limit", left }), []);
 
   const noAi = !aiUsableFrom(settings.explainer.aiEnabled, ai.availability, gate.licensed);
@@ -828,11 +853,11 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
   useEffect(() => {
     if (askOffered) ensureOffered();
   }, [askOffered, ensureOffered]);
-  // Unlicensed, the one provider is On this Mac: the chat reads whether this Mac can run it, so the first question gets the right answer.
-  const probeFree = !gate.licensed && settings.explainer.aiEnabled && ai.availability === null;
+  // Resolve readiness before the first model request for every provider.
+  const needsProbe = settings.explainer.aiEnabled && ai.availability === null;
   const probeAvailability = ai.probe;
   useEffect(() => {
-    if (probeFree) void probeAvailability().catch(() => undefined);
-  }, [probeFree, probeAvailability]);
-  return { state, chips, controller, busy: state.stream.kind !== "idle", extras, forced, promoted, scrolledTo, reducedMotion, restored: restored !== null && state === restored, nearLimit, pacer, noAi };
+    if (needsProbe) void probeAvailability().catch(() => undefined);
+  }, [needsProbe, probeAvailability]);
+  return { state, editDraft, chips, controller, busy: state.stream.kind !== "idle", extras, forced, promoted, scrolledTo, reducedMotion, restored: restored !== null && state === restored, nearLimit, pacer, noAi };
 }

@@ -890,3 +890,18 @@
   font: var(--text-body);
   color: var(--fg-secondary);
 }
+
+.home-guidance .guided-chat { min-height: 0; }
+.home-guidance .chat-head { display: none; }
+.ai-connection-status { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 24px 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); font: var(--text-meta); }
+.ai-connection-status > div { flex: 1; min-width: 0; }
+.ai-connection-status strong { display: block; color: var(--fg); font-weight: 600; }
+.ai-connection-status .ai-status-text { display: block; color: var(--fg-secondary); }
+.ai-status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: 0 0 auto; }
+.ai-connection-status[data-ready="true"] .ai-status-dot { background: var(--fg-secondary); }
+.home-guidance .msg-body { font-size: 15px; line-height: 1.55; }
+.home-guidance .chat-headline { font-size: 18px; line-height: 1.4; }
+.home-guidance .chat-foot { padding-top: 12px; }
+.home-guidance .chat-chip { font-size: 13px; }
+.home-guidance .chat-field { font-size: 15px; }
+.home-guidance .chat-composer { border-radius: 14px; }

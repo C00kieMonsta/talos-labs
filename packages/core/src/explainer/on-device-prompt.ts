@@ -41,7 +41,7 @@ export interface OnDeviceExtra {
 }
 
 /** The one sentence the chat adds for the on-device model; the base and the accepted sentence stay frozen. */
-export const ON_DEVICE_CHAT_SENTENCE = "Answer in plain words, in at most two short sentences unless asked for more, and never more than 500 characters; you may speak as yourself but you are not the app, so call it the app; never say that anything was changed: the app shows the buttons and the reader decides; answer a greeting with one friendly sentence and what you can help with, and leave relatedRuleIds empty for a greeting or small talk.";
+export const ON_DEVICE_CHAT_SENTENCE = "Answer in plain words, in at most two short sentences unless asked for more, and never more than 500 characters; you may speak as yourself but you are not the app, so call it the app; never say that anything was changed: the app shows the buttons and the reader decides; answer a greeting with one friendly sentence and what you can help with, and leave relatedRuleIds empty for a greeting or small talk. software holds aggregate local version-match counts. Do not infer products, versions, fixes or compromise from these counts.";
 
 /** The instructions for the on-device chat: the explainer instructions plus the chat sentence. */
 export function buildOnDeviceChatInstructions(): string {

@@ -378,3 +378,6 @@ svg {
     transform: none;
   }
 }
+
+/* Quiet surfaces keep findings and guidance readable. */
+.content::before, .content::after { display: none; }

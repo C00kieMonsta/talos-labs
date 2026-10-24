@@ -797,7 +797,7 @@ export const CHAT = {
     resultAside: RESULT.titleAside,
     resultAsideOne: RESULT.titleAsideOne,
     /** "{button}" is the panel's primary for the same rows. */
-    tick: "Tick what you want done in the list, then tap {button}.",
+    tick: "Choose Guide me to review the next steps.",
     working: "On it. I'll say when each one is done.",
     done: "{n} fixed. The rest need a tap from you, one at a time, in your check-up.",
     /** The typed "do it for me" and "fix everything": every row ticked, nothing runs; the second form when every row was ticked already. */

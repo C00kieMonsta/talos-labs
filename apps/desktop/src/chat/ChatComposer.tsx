@@ -14,6 +14,8 @@ export const CHAT_NEAR_LIMIT = 60;
 export const COMPOSER_MAX_ROWS = 4;
 
 export interface ChatComposerProps {
+  readonly initialText?: string;
+  onTextChange?(text: string): void;
   readonly state: ComposerState;
   readonly streaming: boolean;
   /** A draft handed in by draft_received; consumed once. */
@@ -48,8 +50,8 @@ export function composerStateLine(state: ComposerState): { text: string; link: {
 
 /** The rounded box (DESIGN-HOME-V2 section 3): a field that grows with wrapped text, the Send disc, and the counter at 60 left. */
 export function ChatComposer(props: ChatComposerProps) {
-  const { state, streaming, draft, onDraftConsumed, onSend, onStop, onNavigate, onNearLimit, onEscape, fieldRef, noAi = false } = props;
-  const [text, setText] = useState("");
+  const { state, streaming, draft, onDraftConsumed, onSend, onStop, onNavigate, onNearLimit, onEscape, fieldRef, noAi = false, initialText = "", onTextChange } = props;
+  const [text, setText] = useState(initialText);
   const field = useRef<HTMLTextAreaElement | null>(null);
   const stateLine = useRef<HTMLParagraphElement | null>(null);
   // Whether the field held focus when the limit or sign-out line replaced it, so focus is handed on and back.
@@ -59,9 +61,10 @@ export function ChatComposer(props: ChatComposerProps) {
   useEffect(() => {
     if (draft === null) return;
     setText(draft);
+    onTextChange?.(draft);
     onDraftConsumed();
     field.current?.focus();
-  }, [draft, onDraftConsumed]);
+  }, [draft, onDraftConsumed, onTextChange]);
   const left = CHAT_LIMITS.maxQuestionChars - text.length;
   const near = left < CHAT_NEAR_LIMIT;
   useEffect(() => {
@@ -102,7 +105,7 @@ export function ChatComposer(props: ChatComposerProps) {
   const canSend = hasWords(text) && !streaming;
   const submit = () => {
     if (!canSend) return;
-    if (onSend(text) !== false) setText("");
+    if (onSend(text) !== false) { setText(""); onTextChange?.(""); }
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     // An IME's commit Enter must not send.
@@ -154,7 +157,7 @@ export function ChatComposer(props: ChatComposerProps) {
             placeholder={noAi ? CHAT.placeholderNoAi : CHAT.placeholder}
             value={text}
             readOnly={streaming}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => { setText(event.target.value); onTextChange?.(event.target.value); }}
             onKeyDown={onKeyDown}
           />
           {streaming ? (

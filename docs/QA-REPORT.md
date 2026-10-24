@@ -2399,6 +2399,7 @@ Results require a successful live search and citations observed in that run's pr
 
 Validation:
 
+- Full native regression suite passes: 682 library tests, with 11 opt-in tests ignored. All integration and contract suites pass.
 - Native advisory suite: 36 tests pass. One live-provider test is ignored by default. Cases cover new products, source provenance, fabricated citations, incomplete Responses streams, native-only task access, web-only Claude tools, live search versus fetching a known page, bounded settings and schedules, cancellation, persisted history, visible worker errors and notification deduplication across title and citation changes.
 - Full desktop UI suite: 1,946 tests pass. Eight threat-watch UI tests cover default-off behavior, consent, provider and followed-name settings, manual research, kept reports after failure, source indices, cancellation, Home review and general-awareness labels.
 - Typecheck, production web build, Rust formatting and Clippy across all targets pass. The production build retains its existing chunk-size warning.
@@ -2408,3 +2409,25 @@ Validation:
 Full native regression results are in /tmp/talos-research-native-full-final.log. Targeted results are in /tmp/talos-research-native-targeted-final.log. Other logs are /tmp/talos-research-ui-full.log, /tmp/talos-research-types.log, /tmp/talos-research-build.log and /tmp/talos-research-clippy-final.log. The live check is /tmp/talos-research-live.log.
 
 No installed application bundle was replaced by this work. Research remains off until enabled in the updated build. No commit or push was made.
+
+
+## Guided workspace and AI recovery, 24 October 2026
+
+Home now leads with guidance and one Guide me action. The checklist is available on request. The header has labelled Guide, Security, Software and Settings destinations. Software advisories group by product and recovery type. Evidence and coverage remain available through disclosures.
+
+The installed Apple helper and the fresh review bundle both returned `model_not_ready` from a read-only availability request. Both exited with code 0. This is a model readiness blocker on this Mac. No live Apple answer was obtained. The UI shows that state, links to Apple settings, offers Change AI for eligible users and rechecks readiness on focus. Guided review needs no generation request and starts with the critical setting. The AI context receives aggregate software counts and coverage. It receives no installation paths or advisory source text.
+
+Verification:
+
+| Check | Result |
+|---|---|
+| `pnpm -r test` | 1,155 core tests in 96 files and 1,956 desktop tests in 152 files pass. |
+| `pnpm -r typecheck` | Core, desktop and QA pass. |
+| `qa/guidance.ts` | Eight Chrome and eight WebKit flows pass in light and dark. Sizes: 900 × 600, 900 × 850, 1100 × 760 and 1512 × 900. Model reason, no-model guided review, navigation, draft retention, checklist and grouped advisories pass. No runtime errors, horizontal overflow or serious/critical axe findings. |
+| `qa/home-recovery.ts` | 28 Chrome and 28 WebKit cases pass. Three scan failures, Stop/restart and three model failure retries recover through visible controls. A model retry sends the original question once. |
+| `qa/advisories.ts` | Four software and threat-watch flows pass. Retained findings remain visible after an incomplete recheck. No browser runtime errors or serious/critical axe findings. |
+| Native review bundle | `pnpm --filter @talos/desktop desktop:build --debug --bundles app` passes. The host-architecture debug app is 84.15 MiB. `codesign --verify --deep --strict` passes for the app and both helpers. This is a local ad-hoc signed build. |
+
+Browser evidence is under `/tmp/talos-guidance-browser`, `/tmp/talos-guidance-webkit`, `/tmp/talos-guidance-recovery`, `/tmp/talos-guidance-recovery-webkit` and `/tmp/talos-advisory-browser`. Browser answers and threat reports are fixtures. They do not verify live web research or model quality. The production web build retains its existing chunk-size warning. The current snapshot script is documented in qa/README. Older Home V2 snapshot walks still describe the prior layout.
+
+The review bundle is at `apps/desktop/src-tauri/target/debug/bundle/macos/Talos Labs.app`. The installed application was not replaced. Changes remain uncommitted.

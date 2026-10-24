@@ -209,6 +209,8 @@ export type ChatComposer =
   | { readonly kind: "did_not_answer"; readonly provider: ExplainerProvider };
 
 export interface ChatState {
+  readonly lastFailure?: ExplainerFailure | null;
+  readonly composerDraft?: string;
   readonly messages: readonly ChatMessage[];
   readonly stream: ChatStream;
   readonly composer: ChatComposer;
@@ -266,6 +268,7 @@ export type ChatAction =
   | { readonly type: "notice_added"; readonly at: number; readonly text: string; readonly wayOut: WayOut }
   | { readonly type: "draft_received"; readonly text: string; readonly autoSend: boolean }
   | { readonly type: "draft_consumed" }
+  | { readonly type: "composer_draft_changed"; readonly text: string }
   | { readonly type: "person_sent"; readonly at: number; readonly text: string; readonly turnId: string; readonly source?: "typed" | "chip" }
   /** A typed turn or "Why?" while an explanation is being written: the turn, the busy line and the Writing block, no call. */
   | { readonly type: "turn_queued"; readonly at: number; readonly text: string; readonly turnId: string }

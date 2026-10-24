@@ -1,6 +1,5 @@
 import { LocalModelSection } from "../local-model/LocalModelSection";
 import { FileProtectionSection } from "../protection/FileProtectionSection";
-import { SoftwareSecurity } from "../advisories/SoftwareSecurity";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { CHATGPT_MODEL_PATTERN, CORE_VERSION, acceptedFailing } from "@talos/core";
@@ -703,6 +702,7 @@ export function Settings({ aiAvailability, onAiAction, capabilities, onPermissio
   const { gate, router } = useApp();
   const section = router.route.name === "settings" ? router.route.section : undefined;
   useEffect(() => {
+    if (section === "software-security") { router.replace({ name: "software" }); return; }
     if (section === undefined) return;
     const timer = requestAnimationFrame(() => { const target = document.getElementById(section); target?.scrollIntoView?.({ block: "center" }); target?.focus({ preventScroll: true }); });
     return () => cancelAnimationFrame(timer);
@@ -716,7 +716,7 @@ export function Settings({ aiAvailability, onAiAction, capabilities, onPermissio
       </YourAiSection>
       {!gate.watchLocked && <WatchSection />}
       {gate.watchLocked && <FileProtectionSection />}
-      <SoftwareSecurity />
+      <div className="setting-row"><span>Software updates and alerts</span><button type="button" className="toolbar-button" onClick={() => router.navigate({ name: "software" })}>Open software</button></div>
       <MovedAsideSection />
       <LicenceSection onBuy={onBuy} />
       <PrivacySection capabilities={capabilities} onPermission={onPermission} fullDiskAccessFlow={fullDiskAccessFlow} />

@@ -88,6 +88,8 @@ export interface ExplainerFinding {
  * Catalog text lives in the system prompt. No field can hold a machine-originated string.
  */
 export interface ExplainerContext {
+  /** Aggregate local software evidence only. No product names, paths or source text. */
+  readonly software?: { readonly products: number; readonly matches: number; readonly coverage: "not_checked" | "partial" | "checked" };
   readonly schemaVersion: 1;
   readonly os: Os;
   /** Regex-validated. */

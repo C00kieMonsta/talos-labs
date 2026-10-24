@@ -33,7 +33,7 @@ function useResearch(port: AdvisoryPort) {
   useEffect(() => { void refresh(); const stop = port.subscribe(() => { void refresh(); }); return () => { ++sequence.current; stop(); }; }, [port, refresh]);
   return { value, error, refresh };
 }
-const CATEGORY = { vulnerability: "Critical vulnerability", active_exploitation: "Active exploitation", supply_chain: "Supply-chain incident", certificate: "Certificate or trust incident", vendor_breach: "Vendor or cloud breach" };
+const CATEGORY = { vulnerability: "Vulnerability", active_exploitation: "Active exploitation", supply_chain: "Supply-chain incident", certificate: "Certificate or trust incident", vendor_breach: "Vendor or cloud breach" };
 const PROVIDER = { chatgpt: "ChatGPT", claude_plan: "Claude plan" };
 
 export function ThreatWatch() {
@@ -57,42 +57,36 @@ export function ThreatWatch() {
     return { enabled, provider, followed: [...new Set(followed.split("\n").map((s) => s.trim()).filter(Boolean))] };
   }
   const problem = error ?? actionError ?? (value?.lastError ? errorText(value.lastError) : null);
-  return <div className="threat-watch" aria-labelledby="threat-watch-title">
-    <h4 id="threat-watch-title">Internet threat watch</h4>
-    <p>Use an LLM with live web search to track critical vulnerabilities, active exploitation, compromised packages, certificate incidents and vendor breaches across products.</p>
-    <p className="muted">When enabled, Talos researches every six hours while the app or menu bar app is running. It shares detected product names and your followed products with the selected provider and its web services. Versions and file paths stay on this Mac. Research uses your provider allowance.</p>
-    <label className="settings-label" htmlFor="research-provider">Research provider</label>{" "}
-    <select id="research-provider" value={provider} disabled={busy || value === null || error !== null} onChange={(e) => setProvider(e.target.value as ResearchSettings["provider"])}><option value="chatgpt">ChatGPT</option><option value="claude_plan">Claude plan</option></select>
-    <p><button className="toolbar-button" type="button" onClick={() => router.navigate({ name: "connect", returnTo: { name: "settings", section: "software-security" } })}>Manage AI connection</button></p>
-    <label className="settings-label" htmlFor="research-followed">Public products or services to follow, one per line (up to 20)</label>
-    <textarea id="research-followed" value={followed} maxLength={2019} rows={3} disabled={busy || value === null || error !== null} placeholder="A database service, certificate authority or software package" onChange={(e) => setFollowed(e.target.value)} />
-    <div className="file-incident-actions">
-      <button className="toolbar-button" type="button" disabled={busy || value === null || error !== null} onClick={() => void run(() => port.configureResearch(settings(!value?.settings.enabled)))}>{value?.settings.enabled ? "Turn off threat watch" : "Enable threat watch"}</button>
-      {value?.settings.enabled && <><button className="toolbar-button" type="button" disabled={busy} onClick={() => void run(() => port.configureResearch(settings(true)))}>Save research settings</button><button className="toolbar-button" type="button" disabled={busy} onClick={() => void run(async () => { await port.configureResearch(settings(true)); await port.research(); })}>Research now</button></>}
-      {busy && <button className="toolbar-button" type="button" onClick={() => { void port.cancel().catch((reason: unknown) => setActionError(errorText(reason))); }}>Stop research</button>}
-    </div>
-    <p role="status">{busy ? "A software check or research run is in progress. The previous report stays visible." : value?.settings.enabled ? "Threat watch is enabled. Background attempts run at most four times per day. Missed runs resume when Talos opens." : "Threat watch is off. Enable it to allow internet research."}</p>
-    {busy && <p className="muted">Stop discards the result. A request already sent may finish at the provider.</p>}
+  return <section className="threat-watch" aria-labelledby="threat-watch-title">
+    <header className="threat-watch-heading"><h3 id="threat-watch-title">Internet threat watch</h3><span className="muted small">{value?.settings.enabled ? "On · every six hours" : "Off"}</span></header>
+    <p className="muted">Tracks new critical flaws, malicious packages, certificate incidents and vendor breaches.</p>
     {problem !== null && <p role="alert">{problem}</p>}
-    {value?.lastAttempt && <p className="muted">Last attempt: {new Date(value.lastAttempt).toLocaleString()}.</p>}
+    {busy && <p role="status">Research is in progress. <button type="button" className="guided-link" onClick={() => { void port.cancel().catch((reason: unknown) => setActionError(errorText(reason))); }}>Stop research</button></p>}
+    <details className="research-setup"><summary>{value?.settings.enabled ? "Research settings" : "Set up threat watch"}</summary>
+      <p>Searches the web while Talos is running. Product names go to your chosen AI provider. Versions and paths stay local. Uses your provider allowance.</p>
+      <label className="settings-label" htmlFor="research-provider">Research provider</label>
+      <select id="research-provider" value={provider} disabled={busy || value === null || error !== null} onChange={(e) => setProvider(e.target.value as ResearchSettings["provider"])}><option value="chatgpt">ChatGPT</option><option value="claude_plan">Claude plan</option></select>{" "}
+      <button className="guided-link" type="button" onClick={() => router.navigate({ name: "connect", returnTo: { name: "software" } })}>Connect AI</button>
+      <details><summary>Follow a product or cloud service (optional)</summary><label htmlFor="research-followed">Public products or services, one per line (up to 20)</label><textarea id="research-followed" value={followed} maxLength={2019} rows={3} disabled={busy || value === null || error !== null} placeholder="Product or service name" onChange={(e) => setFollowed(e.target.value)} /></details>
+      <div className="file-incident-actions"><button className="toolbar-button" type="button" disabled={busy || value === null || error !== null} onClick={() => void run(() => port.configureResearch(settings(!value?.settings.enabled)))}>{value?.settings.enabled ? "Turn off threat watch" : "Enable threat watch"}</button>{value?.settings.enabled && <button className="toolbar-button" type="button" disabled={busy} onClick={() => void run(() => port.configureResearch(settings(true)))}>Save settings</button>}</div>
+      <p className="muted small">Background attempts run at most four times per day, including failures. Stop discards the result; a request already sent may finish at the provider.</p>
+    </details>
+    {value?.settings.enabled && <button className="toolbar-button" type="button" disabled={busy} onClick={() => void run(async () => { await port.configureResearch(settings(true)); await port.research(); })}>Research now</button>}
     {report != null && <>
+      <p className="muted small">AI research by {PROVIDER[report.provider]} · {new Date(report.checkedAt).toLocaleString()}{value?.stale ? " · Needs refresh" : ""}</p>
       <p>{report.assessment.summary}</p>
-      <p className="muted">AI research by {PROVIDER[report.provider]}, {new Date(report.checkedAt).toLocaleString()}. Review the linked sources before acting. {value?.stale && "This report is over 24 hours old or has an invalid timestamp. Coverage is stale."}</p>
-      <p>{report.assessment.coverage}</p>
-      {report.inventory.gaps.length > 0 && <div role="status"><p>Product discovery has gaps.</p><ul>{report.inventory.gaps.map((gap) => <li key={gap}>{gap}</li>)}</ul></div>}
-      {report.assessment.incidents.length === 0 && <p>No urgent incidents were returned by this research run. Coverage is incomplete. This does not establish that your software is safe.</p>}
+      {report.assessment.incidents.length === 0 && <p>No urgent incidents returned. This research does not establish that your software is safe.</p>}
       {report.assessment.incidents.map((incident, index) => {
         const local = report.localProducts[index] ?? []; const followedMatches = report.followedProducts[index] ?? [];
-        return <article className="card file-incident" key={`${index}:${incident.title}`}>
-          <h5>{incident.title}</h5><p>{CATEGORY[incident.category]}. {incident.severity}. Source date: {incident.publishedAt}.</p>
-          <p>{local.length > 0 ? `Detected product name: ${local.join(", ")}. Installed version and exposure need verification.` : followedMatches.length > 0 ? `Followed product: ${followedMatches.join(", ")}. Your use and exposure need verification.` : "General awareness. Local relevance is unknown."}</p>
-          <p>{incident.detail}</p><p>Suggested next step, for review: {incident.action}</p>
-          <ul>{incident.sources.map((url, sourceIndex) => <li key={url}><button className="toolbar-button" type="button" onClick={() => { void port.openResearchSource(index, sourceIndex).catch((reason: unknown) => setActionError(errorText(reason))); }}>Read source {sourceIndex + 1}</button><span className="mono small">{url}</span></li>)}</ul>
-        </article>;
+        return <details className="research-incident" key={`${index}:${incident.title}`}><summary><span>{incident.title}</span><span className="muted small">{incident.severity}</span></summary>
+          <p className="muted small">{CATEGORY[incident.category]} · {incident.publishedAt}</p>
+          <p>{local.length > 0 ? `Detected product: ${local.join(", ")}. Version and exposure need verification.` : followedMatches.length > 0 ? `Followed product: ${followedMatches.join(", ")}. Your exposure needs verification.` : "General awareness. Local relevance is unknown."}</p><p>{incident.detail}</p><p>Next step to review: {incident.action}</p>
+          <ul>{incident.sources.map((url, sourceIndex) => <li key={url}><button className="guided-link" type="button" onClick={() => { void port.openResearchSource(index, sourceIndex).catch((reason: unknown) => setActionError(errorText(reason))); }}>Read source {sourceIndex + 1}</button><span className="mono small">{url}</span></li>)}</ul>
+        </details>;
       })}
-      <details><summary>Discovery scope</summary><p>{report.inventory.products.length} public product names detected. This run included {report.researchedProducts.length} names. Larger inventories rotate across runs. Broad searches also cover products outside this inventory.</p><p>Product names come from Applications, Homebrew, user Python package metadata, and Python environments and npm lockfiles in selected folders. Containers, remote hosts and cloud accounts need separate checks. A name match does not establish a vulnerable version, active use or compromise.</p><p>{report.researchedProducts.join(", ") || "No product-specific names were sent."}</p></details>
+      <details><summary>Research coverage</summary><p>{report.assessment.coverage}</p><p>{report.inventory.products.length} product names detected. This run included {report.researchedProducts.length}. Larger inventories rotate across runs.</p>{report.inventory.gaps.length > 0 && <ul>{report.inventory.gaps.map((gap) => <li key={gap}>{gap}</li>)}</ul>}<p className="muted small">{report.researchedProducts.join(", ")}</p><p>Research uses product names. It does not inspect cloud accounts, certificate stores, containers or remote hosts.</p></details>
     </>}
-  </div>;
+  </section>;
 }
 
 export function ThreatNotice() {
@@ -100,5 +94,5 @@ export function ThreatNotice() {
   if (value === null && error === null) return null;
   const relevant = value?.report?.localProducts.filter((p, i) => p.length > 0 || (value.report?.followedProducts[i]?.length ?? 0) > 0).length ?? 0;
   if (!error && !value?.lastError && relevant === 0 && !(value?.settings.enabled && value.stale && value.report !== null)) return null;
-  return <aside className="file-detection-notice" role="status"><p>{error ? "Threat research status could not be read." : value?.lastError ? "Threat research did not finish. Review its status and last report." : relevant > 0 ? `${relevant} researched security ${relevant === 1 ? "incident may concern" : "incidents may concern"} a detected or followed product.` : "Threat research needs a fresh report."}</p><button className="toolbar-button" type="button" onClick={() => router.navigate({ name: "settings", section: "software-security" })}>Review threat watch</button></aside>;
+  return <aside className="file-detection-notice" role="status"><p>{error ? "Threat research status could not be read." : value?.lastError ? "Threat research did not finish. Review its status and last report." : relevant > 0 ? `${relevant} researched security ${relevant === 1 ? "incident may concern" : "incidents may concern"} a detected or followed product.` : "Threat research needs a fresh report."}</p><button className="toolbar-button" type="button" onClick={() => router.navigate({ name: "software" })}>Review threat watch</button></aside>;
 }
