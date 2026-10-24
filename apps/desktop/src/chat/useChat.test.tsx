@@ -335,6 +335,19 @@ describe("useChat", () => {
     expect(h.explainer.calls).toHaveLength(0);
   });
 
+  it("asks which finding and handles its named choice offline, leaving the final confirmation to the person", () => {
+    const h=harness();h.holder.availability="provider_unavailable";h.hook.rerender();
+    act(()=>h.hook.result.current.controller.send("ignore this one"));
+    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({kind:"app",headline:"Which finding would you like to leave alone?"});
+    h.hook.rerender({...h.bridge});
+    act(()=>h.hook.result.current.controller.send(guidedFor("TL-MAC-026").headline));
+    const accept=cards(h.hook.result.current.state.messages).find(c=>c.card.kind==="accept");
+    expect(accept?.card.ruleId).toBe("TL-MAC-026");
+    expect(h.bridge.accept).not.toHaveBeenCalled();expect(h.explainer.calls).toHaveLength(0);
+    act(()=>h.hook.result.current.controller.primary(accept!.id));
+    expect(h.bridge.accept).toHaveBeenCalledWith(["TL-MAC-026"]);
+  });
+
   it("Do it for me lands the recipe card (a batch card); its primary starts the plan's batch step narrowed to the ticked ids through the bridge and the settled outcome lands as the result line", async () => {
     const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { batch: true });
     act(() => h.hook.result.current.controller.chip("do_it_for_me"));

@@ -59,11 +59,12 @@ export class NativeAdvisories implements AdvisoryPort {
 }
 
 export class DemoAdvisories implements AdvisoryPort {
+  private readonly manualNode: boolean;
   private automaticUpdates: SoftwareUpdateSettings = { grants: [], lastAttempt: null, lastFinished: null, lastError: null };
   async updateSettings(disable = false) { if (disable) this.automaticUpdates = { ...this.automaticUpdates, grants: [] }; return this.automaticUpdates; }
   async previewUpdates(product: Product): Promise<SoftwareUpdatePreview> {
     const assets = [...new Map((this.value.report?.findings ?? []).filter((f) => f.asset.product === product).map((f) => [f.asset.path, f.asset])).values()];
-    return { id: "demo-update-plan", product, items: assets.map((a, i) => ({ version: a.version, path: a.path, manager: product === "node" && i === 0 ? "Homebrew" : "App or project", target: product === "node" && i === 0 ? "22.99.0" : null, reason: product === "node" && i === 0 ? null : "update_not_supported" })) };
+    return { id: "demo-update-plan", product, items: assets.map((a, i) => ({ version: a.version, path: a.path, manager: this.manualNode ? "nvm" : product === "node" && i === 0 ? "Homebrew" : "App or project", target: !this.manualNode && product === "node" && i === 0 ? "22.99.0" : null, reason: !this.manualNode && product === "node" && i === 0 ? null : "update_not_supported" })) };
   }
   async applyUpdates(_plan: string, automatic: boolean) {
     if (automatic) this.automaticUpdates = { ...this.automaticUpdates, grants: [{ formula: { name: "node", prefix: "/demo/homebrew" }, major: 22, expiresAt: new Date(Date.now() + 30 * 86400000).toISOString() }] };
@@ -77,10 +78,12 @@ export class DemoAdvisories implements AdvisoryPort {
   private readonly listeners = new Set<() => void>();
   private value: AdvisoryStatus = { lastError: null, busy: false, reviewedAt: "2026-10-23T00:00:00Z", downloadedAt: null, stale: true, roots: [], report: null };
   constructor(fixture: string | null = null) {
-    if (fixture === "node") {
+    this.manualNode = fixture === "node-manual";
+    if (fixture === "node" || this.manualNode) {
       const stamp = new Date().toISOString();
-      const assets: SoftwareAsset[] = ["22.11.0", "22.18.0"].map((version) => ({ product: "node", version, path: `/Users/demo/.nvm/versions/node/v${version}/include/node/node_version.h`, evidence: "Installed runtime metadata." }));
-      const findings: SoftwareFinding[] = Array.from({ length: 13 }, (_, i) => ({ asset: assets[i % 2]!, observedAt: stamp, current: true, sha256: null, advisory: { id: `DEMO-NODE-${i}`, product: "node", title: `Node.js security advisory ${i + 1}`, severity: "high", affected: "<22.23.4", patched: ">=22.23.4", fixed: "", source: "https://nodejs.org/en/blog/vulnerability/", kind: "vulnerable_version" } }));
+      const versions = this.manualNode ? ["20.16.0", "20.19.2", "20.5.1", "22.11.0", "22.18.0", "22.19.0", "22.20.0", "22.21.0"] : ["22.11.0", "22.18.0"];
+      const assets: SoftwareAsset[] = versions.map((version) => ({ product: "node", version, path: `/Users/demo/.nvm/versions/node/v${version}/include/node/node_version.h`, evidence: "Installed runtime metadata." }));
+      const findings: SoftwareFinding[] = Array.from({ length: 13 }, (_, i) => ({ asset: assets[i % assets.length]!, observedAt: stamp, current: true, sha256: null, advisory: { id: `DEMO-NODE-${i}`, product: "node", title: `Node.js security advisory ${i + 1}`, severity: "high", affected: "<22.23.4", patched: ">=22.23.4", fixed: "", source: "https://nodejs.org/en/blog/vulnerability/", kind: "vulnerable_version" } }));
       this.value = { ...this.value, report: { checkedAt: stamp, assets, findings, gaps: [], unevaluated: 0 } };
     }
     if (fixture === "affected" || fixture === "partial") {

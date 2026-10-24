@@ -1,6 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
-type HttpEvent = { kind: "headers"; status: number; request_id: string | null } | { kind: "data"; bytes: number[] } | { kind: "done" };
+type HttpEvent = { kind: "headers"; status: number; request_id: string | null; retry_after?: string | null } | { kind: "data"; bytes: number[] } | { kind: "done" };
 
 /** Native networking avoids WebKit CORS failures. The host supplies its own credential. */
 export const nativeChatGptFetch: typeof fetch = async (input, init) => {
@@ -30,7 +30,10 @@ export const nativeChatGptFetch: typeof fetch = async (input, init) => {
       if (ended) return;
       if (event.kind === "headers" && !headersSeen) {
         headersSeen = true;
-        resolve(new Response(body, { status: event.status, headers: event.request_id ? { "x-request-id": event.request_id } : {} }));
+        const headers = new Headers();
+        if (event.request_id) headers.set("x-request-id",event.request_id);
+        if (event.retry_after) headers.set("retry-after",event.retry_after);
+        resolve(new Response(body, { status: event.status, headers }));
       } else if (event.kind === "data") stream.enqueue(Uint8Array.from(event.bytes));
       else if (event.kind === "done") { ended = true; cleanup(); stream.close(); }
     };

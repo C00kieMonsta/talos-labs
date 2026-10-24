@@ -108,6 +108,71 @@ const instructions = buildExplainerSystemPrompt(MACOS_CATALOG);
 const ACCEPTED_CONTEXT = { ...TEST_CONTEXT, findings: TEST_CONTEXT.findings.map((f) => (f.ruleId === "TL-MAC-001" ? { ...f, accepted: true } : f)) };
 const PRIORITISATION_WITHOUT_001 = { order: ["TL-MAC-002", "TL-MAC-023"], reasons: [{ ruleId: "TL-MAC-002", reason: "The firewall is quick." }], startWith: ["TL-MAC-002"] } as const;
 
+describe("ChatGPT request recovery", () => {
+  it("a failed renewal leaves sign-in usable for a later request", async () => {
+    const h=harness();h.invoke.mockRejectedValueOnce("provider_unavailable");
+    expect(await h.adapter.explain(explainInput)).toEqual({ok:false,reason:"network"});
+    expect(h.fetchMock).not.toHaveBeenCalled();expect(await h.adapter.availability()).toBe("available");
+    h.fetchMock.mockResolvedValueOnce(sse(streamed(VALID_EXPLANATION)));
+    expect(await h.adapter.explain(explainInput)).toEqual({ok:true,value:VALID_EXPLANATION});
+  });
+  it("the same deadline and Stop apply while waiting for native sign-in renewal", async () => {
+    vi.useFakeTimers();const h=harness();h.invoke.mockImplementationOnce(()=>new Promise(()=>undefined));
+    const pending=h.adapter.explain(explainInput);
+    await vi.advanceTimersByTimeAsync(CHATGPT_REQUEST_TIMEOUT_MS);
+    expect(await pending).toEqual({ok:false,reason:"timeout"});expect(h.fetchMock).not.toHaveBeenCalled();
+    const other=harness();other.invoke.mockImplementationOnce(()=>new Promise(()=>undefined));
+    const controller=new AbortController();const stopped=other.adapter.explain(explainInput,{signal:controller.signal});
+    await vi.advanceTimersByTimeAsync(1);controller.abort();
+    expect(await stopped).toEqual({ok:false,reason:"cancelled"});expect(other.fetchMock).not.toHaveBeenCalled();
+  });
+  it("accepts a completed reply without waiting for the connection to close", async () => {
+    const h = harness(); const cancel = vi.fn();
+    h.fetchMock.mockResolvedValueOnce(new Response(new ReadableStream({
+      start(controller) { controller.enqueue(new TextEncoder().encode(streamed(VALID_EXPLANATION).join(""))); }, cancel,
+    })));
+    expect(await h.adapter.explain(explainInput)).toEqual({ok:true,value:VALID_EXPLANATION});
+    expect(cancel).toHaveBeenCalledOnce(); expect(h.fetchMock).toHaveBeenCalledOnce();
+  });
+  it("retries one transient HTTP failure with the same request and keeps the provider usable", async () => {
+    const h = harness();
+    h.fetchMock.mockResolvedValueOnce(errorResponse(503)).mockResolvedValueOnce(sse(streamed(VALID_EXPLANATION)));
+    expect(await h.adapter.explain(explainInput)).toEqual({ok:true,value:VALID_EXPLANATION});
+    expect(h.sentBodies()).toHaveLength(2); expect(h.sentBodies()[0]).toBe(h.sentBodies()[1]);
+    expect(await h.adapter.availability()).toBe("available");
+  });
+  it("retries a connection failure or a server failure only before any output", async () => {
+    for (const kind of ["connect","stream"]) {
+      const h = harness();
+      if(kind === "connect") h.fetchMock.mockRejectedValueOnce(new TypeError("network"));
+      else h.fetchMock.mockResolvedValueOnce(sse(['data: {"type":"response.failed","response":{"error":{"code":"server_error"}}}\n\n']));
+      h.fetchMock.mockResolvedValueOnce(sse(streamed(VALID_EXPLANATION)));
+      expect(await h.adapter.explain(explainInput)).toEqual({ok:true,value:VALID_EXPLANATION});
+      expect(h.fetchMock).toHaveBeenCalledTimes(2);
+    }
+  });
+  it("stops after one retry and allows the next request without a sign-in reset", async () => {
+    const h = harness(); h.fetchMock.mockImplementation(async () => errorResponse(502));
+    expect(await h.adapter.explain(explainInput)).toEqual({ok:false,reason:"network"});
+    expect(h.fetchMock).toHaveBeenCalledTimes(2);
+    h.fetchMock.mockResolvedValueOnce(sse(streamed(VALID_EXPLANATION)));
+    expect(await h.adapter.explain(explainInput)).toEqual({ok:true,value:VALID_EXPLANATION});
+  });
+  it("respects a longer server retry delay without forcing another request", async () => {
+    const h = harness();const response=errorResponse(503);response.headers.set("retry-after","30");
+    h.fetchMock.mockResolvedValueOnce(response);
+    expect(await h.adapter.explain(explainInput)).toEqual({ok:false,reason:"network"});
+    expect(h.fetchMock).toHaveBeenCalledOnce();
+  });
+  it("cancels during retry backoff without another request", async () => {
+    vi.useFakeTimers();const h=harness();const controller=new AbortController();
+    h.fetchMock.mockResolvedValueOnce(errorResponse(503));
+    const pending=h.adapter.explain(explainInput,{signal:controller.signal});
+    await vi.advanceTimersByTimeAsync(1);controller.abort();
+    expect(await pending).toEqual({ok:false,reason:"cancelled"});expect(h.fetchMock).toHaveBeenCalledOnce();
+  });
+});
+
 beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
@@ -150,7 +215,7 @@ describe("ChatGPT diagnostics and model fallback", () => {
   it("does not write diagnostics in a production build", async () => {
     vi.stubEnv("DEV", false);
     const h = harness();
-    h.fetchMock.mockResolvedValueOnce(errorResponse(503));
+    h.fetchMock.mockImplementation(async () => errorResponse(503));
     await h.adapter.explain(explainInput);
     expect(console.warn).not.toHaveBeenCalled();
   });
@@ -165,11 +230,11 @@ describe("ChatGPT diagnostics and model fallback", () => {
 
   it("records a stream error code and the HTTP status", async () => {
     const h = harness();
-    h.fetchMock.mockResolvedValueOnce(sse([`data: ${JSON.stringify({ type: "response.failed", response: { error: { code: "server_error", message: TOKEN } } })}\n\n`]));
-    expect(await h.adapter.explain(explainInput)).toEqual({ ok: false, reason: "provider_unavailable" });
+    h.fetchMock.mockImplementation(async () => sse([`data: ${JSON.stringify({ type: "response.failed", response: { error: { code: "server_error", message: TOKEN } } })}\n\n`]));
+    expect(await h.adapter.explain(explainInput)).toEqual({ ok: false, reason: "network" });
     expect(console.warn).toHaveBeenCalledWith("[talos:chatgpt]", expect.objectContaining({ phase: "stream", status: 200, code: "server_error" }));
     expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(TOKEN);
-    expect(h.fetchMock).toHaveBeenCalledTimes(1);
+    expect(h.fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("uses the next visible account model when the selected model is unavailable", async () => {
@@ -215,9 +280,10 @@ describe("ChatGPT diagnostics and model fallback", () => {
 
   it.each([403, 429, 500])("does not switch models for a general HTTP %i failure", async (status) => {
     const h = harness();
-    h.fetchMock.mockResolvedValueOnce(errorResponse(status));
+    h.fetchMock.mockImplementation(async () => errorResponse(status));
     await h.adapter.explain(explainInput);
-    expect(h.fetchMock).toHaveBeenCalledTimes(1);
+    expect(h.fetchMock).toHaveBeenCalledTimes(status === 500 ? 2 : 1);
+    expect(h.sentBodies().every(body => (JSON.parse(body) as {model:string}).model === "gpt-5-account")).toBe(true);
   });
 
   it("stops when the catalog fails and logs its status", async () => {
@@ -414,12 +480,12 @@ describe("ChatGptExplainerAdapter streaming", () => {
     expect(h.sentInit().signal?.aborted).toBe(true);
   });
 
-  it("a response.failed or error event is provider_unavailable and is remembered", async () => {
+  it("a transient error after partial output is not replayed and does not invalidate sign-in", async () => {
     const h = harness();
     h.fetchMock.mockResolvedValueOnce(sse([delta("{"), 'event: error\ndata: {"type":"error","code":"server_error"}\n\n']));
-    expect(await h.adapter.explain(explainInput)).toEqual({ ok: false, reason: "provider_unavailable" });
-    expect(await h.adapter.availability()).toBe("provider_unavailable");
-    expect(h.invoke).not.toHaveBeenCalledWith("ai_provider_status", expect.anything());
+    expect(await h.adapter.explain(explainInput)).toEqual({ ok: false, reason: "network" });
+    expect(h.fetchMock).toHaveBeenCalledTimes(1);
+    expect(await h.adapter.availability()).toBe("available");
     expect(await h.adapter.availability(true)).toBe("available");
   });
 
@@ -664,8 +730,8 @@ describe("ChatGptExplainerAdapter HTTP map", () => {
     expect(h.fetchMock).toHaveBeenCalledTimes(4);
   });
 
-  it("other 4xx, 5xx and network errors are provider_unavailable and cached until a fresh probe", async () => {
-    for (const make of [() => errorResponse(500), () => errorResponse(418), () => errorResponse(400, { error: { code: "bad_request" } })]) {
+  it("nontransient 4xx errors require a fresh probe; network failures do not invalidate sign-in", async () => {
+    for (const make of [() => errorResponse(418), () => errorResponse(400, { error: { code: "bad_request" } })]) {
       const h = harness();
       h.fetchMock.mockResolvedValueOnce(make());
       expect(await h.adapter.explain(explainInput)).toEqual({ ok: false, reason: "provider_unavailable" });
@@ -674,8 +740,10 @@ describe("ChatGptExplainerAdapter HTTP map", () => {
       expect(await h.adapter.availability(true)).toBe("available");
     }
     const net = harness();
-    net.fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    expect(await net.adapter.explain(explainInput)).toEqual({ ok: false, reason: "provider_unavailable" });
+    net.fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    expect(await net.adapter.explain(explainInput)).toEqual({ ok: false, reason: "network" });
+    expect(net.fetchMock).toHaveBeenCalledTimes(2);
+    expect(await net.adapter.availability()).toBe("available");
   });
 
   it("maps the chatgpt_token errors", async () => {
@@ -685,8 +753,8 @@ describe("ChatGptExplainerAdapter HTTP map", () => {
     expect(await signedOut.adapter.explain(explainInput)).toEqual({ ok: false, reason: "needs_sign_in" });
     expect(await signedOut.adapter.availability()).toBe("needs_sign_in");
     const down = harness({ tokenError: "provider_unavailable" });
-    expect(await down.adapter.explain(explainInput)).toEqual({ ok: false, reason: "provider_unavailable" });
-    expect(await down.adapter.availability()).toBe("provider_unavailable");
+    expect(await down.adapter.explain(explainInput)).toEqual({ ok: false, reason: "network" });
+    expect(await down.adapter.availability()).toBe("available");
     expect(signedOut.fetchMock).not.toHaveBeenCalled();
   });
 });

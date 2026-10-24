@@ -2455,3 +2455,60 @@ Live research validation found that one unobserved citation caused all five inci
 A release app was built locally, backed up and installed at `/Applications/Talos Labs.app`. The installed executable matches the build. The app, talos-ai and talos-local pass strict signature checks. The previous app is at `/tmp/talos-iteration-native/previous/Talos Labs.app`. Signing is ad hoc. After the owner unlocked the Mac, the installed chat returned two real answers. The initial turn timed out; its inline retry succeeded and the next turn succeeded. The second answer completed across a trip to Software and back. Native update review at 900 × 600 showed the 24.6.0 → 26.12.0 Homebrew target, major-version notice, seven separate installations and an unchecked automatic-consent option. Cancel closed it and native consent remained off. The window was restored to 1100 × 760. No Mac password dialog appeared during these checks. This entry does not claim a completed Homebrew install, absence of provider timeouts or broad model accuracy.
 
 Evidence is in `/tmp/talos-native-chat-live.log`, `/tmp/talos-native-watch-live-final.log`, `/tmp/talos-chatgpt-refresh-diagnostic.log`, `/tmp/talos-native-update-preview.log`, `/tmp/talos-iteration-all-js-tests.log`, `/tmp/talos-iteration-native-tests-final.log`, `/tmp/talos-updates-{chrome,webkit}/`, `/tmp/talos-guidance-{chrome,webkit}-final/` and `/tmp/talos-iteration-native/`. The live chat harness is `qa/chatgpt-live.ts --run`. The opt-in native test `live_chatgpt_web_research_passes_production_validation` verifies live research with public sample input. The update browser harness is `qa/software-updates.ts`, with `--webkit` for WebKit. No hosted CI was run. Source changes remain uncommitted.
+
+
+## Simpler Settings and safe update guidance, 24 October 2026
+
+Settings now keeps common controls visible and puts downloaded local AI and developer tools in a closed Advanced section. Those tools mount only when Advanced opens. Links to local-model setup open both disclosures. Watch coverage, file-check options, privacy explanations, activity-log tools and build details are closed by default. File detections, action confirmations, missing detection rules and incomplete scan coverage remain visible. Long incident-response citations sit under Why this step.
+
+The Malwarebytes screenshot exposed an attribution error. Derived unsigned, hidden-path and label alerts could select the first new start-up row, even when a different program caused the alert. Native Details now associates each row with its exact derived signals. The UI refuses to offer a stop or move when it cannot match the alert to a row. Verified Malwarebytes components show Keep Malwarebytes running. No broad alert is acknowledged by that screen.
+
+The native action boundary also rejects stop and move plans for Malwarebytes components that pass strict code verification against an Apple-anchored requirement, team GVZRY6KDKR and one of three fixed Malwarebytes identifiers. The executable name alone grants no trust. Apply repeats the check. This guard applies to heuristic start-up actions. It does not suppress scanner file-signature detections.
+
+Update reviews now say what Talos can do, ask the person to save work and offer Update Node.js when a supported copy is available. Automatic updates remain opt-in under their own disclosure. Separate project versions get three steps and Copy update instructions. The handoff includes versions and paths for the helper. Technical details remain closed even when all eight copies require help. Incident recovery keeps its separate guidance before opening affected software. No nvm version is replaced or removed by this change.
+
+Verification:
+
+- Core: 1,155 tests pass. Desktop: 1,969 tests in 154 files pass on Node 22. Both typechecks, including QA, pass.
+- Native: 742 tests pass, 15 opt-in tests ignored. Rust formatting and all-target Clippy with warnings denied pass.
+- The explicit installed-Malwarebytes test passes. It verifies the real agent's signature and confirms that a native stop preview returns InvalidChoice. It never applies a stop action.
+- Chrome and WebKit each pass six protection/settings flows and eight update flows. Sizes include 900 x 600, 1100 px and 1512 px. Tests cover closed default sections, reachable advanced tools, confirmed fixture actions, supported update consent and eight manual-only nvm copies. No runtime errors, horizontal overflow or serious/critical axe findings.
+- Four additional advisory and threat-watch flows pass in Chrome, including retained findings after incomplete coverage.
+
+Browser evidence is under `/tmp/talos-simple-settings-{protection,updates}-{chrome,webkit}` and `/tmp/talos-simple-settings-advisories`. Native evidence is `/tmp/talos-simple-settings-rust-full.log`, `/tmp/talos-malwarebytes-native-guard.log` and `/tmp/talos-simple-settings-clippy.log`. Browser update and detection results use fixtures. They do not prove a real software update or general malware-detection efficacy.
+
+
+The optimized universal bundle was backed up and installed at `/Applications/Talos Labs.app`. App and both helpers pass strict code-signature verification and contain arm64 and x86_64 slices. The executable matches the bundle, SHA-256 `ea331aa92f04fbb176e9a631c708553139eb980b926a06954c3a991ab3672739`. Bundle size is 45.03 MiB. The backup is `/tmp/talos-simple-settings-native/previous/Talos Labs.app`. Signing remains local and ad hoc.
+
+Native verification at 900 x 600 confirms closed Settings defaults and reachable Advanced tools. The actual Node.js review shows eight copies, three handoff steps, Copy update instructions and closed Technical details. No install action is offered for those copies. Done closes the review. Native watch settings and update consent are identical before and after these checks. The window was restored to 1100 x 760. No real program was stopped and no host software update was run. Evidence is under `/tmp/talos-simple-settings-native/`, including native accessibility snapshots and screenshots. The build log is `/tmp/talos-simple-settings-build.log`.
+
+
+## AI request recovery, 24 October 2026
+
+The reported conversation has a successful ChatGPT call at 19:25:58 UTC (6,786 ms), then provider_unavailable at 19:26:50 UTC (35,295 ms). The old release recorded no HTTP status, response error or request ID for that failure. Its exact upstream cause cannot be established from that record. A fresh synthetic request passed through the original native transport before changes. The connection was usable at the time of this audit.
+
+Confirmed app defects and corrections:
+
+- Chat waited for socket EOF after response.completed. A stalled or broken connection after completion could fail a complete reply. Chat now ends and validates at the completion event and releases the reader. Native HTTP streaming and the buffered watch/research transport also finish at parsed SSE terminal events. Missing completion still fails closed.
+- A temporary HTTP, connection or stream error latched the whole provider as unavailable. Chat now retries once before any reply text arrives, within the original 90-second deadline. Transient failures do not invalidate the sign-in or block later questions. Authentication and usage limits retain their distinct handling. Partial output, failed validation and cancellation are never automatically replayed. Longer numeric Retry-After values prevent an immediate retry.
+- Ignore this one and a named finding depended on model interpretation. Talos now asks which finding locally and resolves an exact headline to the existing leave-alone confirmation. This works with AI unavailable and survives navigation. It never accepts a finding until the person confirms.
+- Temporary renewal failures also latched the provider off. They now fail the current request without blocking later ones. Stop and the same 90-second deadline apply while waiting for native renewal. The native exchange retains its own timeout and credential-rotation handling. This adds no automatic replay of an OAuth refresh.
+- Release diagnostics were absent. Native chat now keeps the last 20 connection records in private ai-requests.json. Records contain timestamps, endpoint, phase, status, request ID, duration, byte count, terminal kind and bounded error categories. They contain no prompts, answers, credentials, file names or device names. The file has mode 0600. Clearing the activity log also removes it.
+
+Validation:
+
+- Desktop: 1,980 tests in 154 files pass on Node 22. Targeted chat/transport tests cover completion with an open connection, one bounded retry, no partial replay, cancellation during backoff, server retry delays, usable follow-up requests and offline finding selection with confirmation.
+- Native: 746 tests pass, 15 opt-in tests ignored. The fake peer test fails on a second read after completion. Separate tests cover the buffered background path, response caps, split CRLF frames, text that merely mentions response.completed, diagnostic redaction, retention and private permissions. Formatting and all-target Clippy with warnings denied pass. Core, desktop and QA typechecks pass.
+- Chrome and WebKit each pass eight guidance flows in both schemes at 900 x 600, 900 x 850, 1100 x 760 and 1512 x 900. A local choice survives Software and back while the AI is unavailable. Its final confirmation remains visible. No runtime errors, horizontal overflow or serious/critical axe findings.
+- Two live synthetic ChatGPT requests through the revised native transport return HTTP 200, parsed completion and valid production chat results with no action intents. Native durations: 7,069 and 4,984 ms. These samples verify the changed transport, not long-term provider availability. Safe native diagnostics match both completions and the on-disk file is 0600.
+
+The retry boundaries follow the transient-error guidance in the [official OpenAI TypeScript library reference](https://developers.openai.com/api/reference/typescript). Talos uses one retry within its existing time budget and does not replay a partially delivered answer.
+
+Evidence: /tmp/talos-ai-stability-desktop-full.log, /tmp/talos-ai-stability-rust-final.log, /tmp/talos-ai-stability-clippy-final.log, /tmp/talos-ai-stability-types-final.log, /tmp/talos-ai-stability-live-{before,1,2}.log and /tmp/talos-ai-stability-{chrome,webkit}/.
+
+
+The final universal app (45.11 MiB) is installed at `/Applications/Talos Labs.app`. The bundle, app and both helpers pass strict signature checks and contain arm64 and x86_64 slices. The installed executable matches the build, SHA-256 `ffa2a8b2d82315a8599270fd991185320a4ef5b89271d98416538e6b666d74a5`. The backup is `/tmp/talos-ai-stability-native/previous/Talos Labs.app`. Signing remains local and ad hoc. No source commit or push was made.
+
+The installed app reproduced the screenshot sequence with ignore this one, a detour through Software and back, then Your last backup is over a week old. It reached the leave-alone confirmation with zero model calls. The confirmation was not applied. At 900 x 600, a live read-only FileVault question completed in 5,382 ms while Software was open. Its answer remained visible on returning to Guide. The corresponding native request records HTTP 200, parsed completion, 5,371 ms and no transport error. Watch settings and update consent match the pre-test values. The window is restored to 1100 x 760.
+
+Native evidence is under `/tmp/talos-ai-stability-native/`: local-prompt-ax.json, local-choice-ax.json, local-choice-900.png, native-chat.json, native-chat-ax.json and native-chat-900.png. The final packaging log is `/tmp/talos-ai-stability-build-final.log`. This verifies the changed paths on this Mac. It does not establish long-term provider or network availability, or retroactively identify the original upstream error.

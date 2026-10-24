@@ -8,7 +8,7 @@ import { rulePasses } from "../scan/machine";
 import type { ChatBridge, ChatSettled, DoneRow } from "../guided/state";
 import { ACTIVITY, CHAT, END, FIRST_RUN, JOURNAL, LATER_FLASH, QUESTION, RESULT, SHOW, WATCH, WATCH_ON, failureCopy } from "../guided/copy";
 import { findingFor, guidedFor, paneFor, ruleIdsOf, severityFor } from "../guided/plan";
-import { acceptMatches } from "./accept-grammar";
+import { acceptMatches, acceptSelection } from "./accept-grammar";
 import { cardFor, recipeSeed, seedForStep, severityOf, watchCard, writeUpCard } from "./cards";
 import { chipLabel } from "./chips";
 import { PLANLESS_KINDS, grammarMatch } from "./grammar";
@@ -95,6 +95,7 @@ const ALL_CHIPS: readonly ChipId[] = ["do_it_for_me", "what_is_urgent", "what_fi
 const PENDING_KINDS: readonly IntentKind[] = ["remind_rule", "what_if", "write_up", "investigate", "close_watch"];
 /** 2i: a card whose primary changes the Mac is drawn live whatever the model's order. */
 const MAC_CHANGING: readonly ChatCardKind[] = ["fix", "batch", "show"];
+const ACCEPT_CHOICE_PROMPT = "Which finding would you like to leave alone?";
 
 /** The chip whose label the typed text equals, case-insensitive; null otherwise. */
 export function chipFromText(text: string): ChipId | null {
@@ -872,6 +873,14 @@ export function createChatController(deps: ControllerDeps): ChatController {
       dispatch({ type: "guard_refused", at: at(), text: CHAT.guard });
       return false;
     }
+    const lastMessage = state.messages.at(-1);
+    const pendingAccept = lastMessage?.kind === "app" && lastMessage.headline === ACCEPT_CHOICE_PROMPT ? deps.allowed().accept : [];
+    const selected = acceptSelection(trimmed, pendingAccept);
+    if (selected !== null) {
+      dispatch({ type: "chip_pressed", at: at(), chipId: "leave_alone", text: trimmed });
+      answer([{card:{kind:"accept",ruleId:selected,ruleIds:[selected],severity:severityOf([selected])},step:null,item:null}]);
+      return true;
+    }
     // A chip label that did nothing (a second "Look into this" mid-round) leaves the draft in the field.
     const chipId = chipFromText(trimmed);
     // CHECKUP region: the typed "Do it for me" ticks the result card's rows (DESIGN-SIMPLE section 3); the chip is not offered beside it.
@@ -882,6 +891,16 @@ export function createChatController(deps: ControllerDeps): ChatController {
     }
     if (chipId !== null) return chip(chipId);
     const plan = bridge.plan;
+    if (plan !== null && /^(?:ignore|forget|leave)\s+(?:this|that|it)(?:\s+one)?(?:\s+alone)?[.!]*$/i.test(trimmed)) {
+      const candidates = deps.allowed().accept;
+      dispatch({ type: "chip_pressed", at: at(), chipId: "leave_alone", text: trimmed });
+      const only = candidates.length === 1 ? candidates[0] : undefined;
+      if (only !== undefined) answer([{card:{kind:"accept",ruleId:only,ruleIds:[only],severity:severityOf([only])},step:null,item:null}]);
+      else if (candidates.length > 1) {
+        answer([], ACCEPT_CHOICE_PROMPT, candidates.map(id => `“${guidedFor(id).headline}”`).join("\n"));
+      } else lines("There is no finding here to leave alone.");
+      return true;
+    }
     const matches = plan === null ? [] : acceptMatches(trimmed, plan, bridge.doneStepIds);
     if (matches.length > 0) {
       dispatch({ type: "chip_pressed", at: at(), chipId: "leave_alone", text: trimmed });

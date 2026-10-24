@@ -37,6 +37,13 @@ export function namesNothing(phrase: string): boolean {
   return words(phrase).length === 0;
 }
 
+/** A reply to an explicit local choice. A question mentioning a finding is not a selection. */
+export function acceptSelection(text: string, candidates: readonly RuleId[]): RuleId | null {
+  const normalise = (value: string) => value.trim().toLowerCase().replace(/[\u2018\u2019]/g,"'").replace(/^["\u201c\u201d]+|["\u201c\u201d.!]+$/g,"").trim();
+  const wanted = normalise(text);
+  return candidates.find(id => normalise(guidedFor(id).headline) === wanted || (ACCEPT_SYNONYMS[id] ?? []).some(s => normalise(s) === wanted)) ?? null;
+}
+
 /** The captured phrase, or null when no pattern matches. */
 export function acceptPhrase(text: string): string | null {
   const trimmed = text.trim();

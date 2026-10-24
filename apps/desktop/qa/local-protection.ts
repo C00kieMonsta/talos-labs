@@ -16,6 +16,12 @@ async function main() {
       await page.getByRole("button",{name:"Review file detections",exact:true}).click();
       await page.locator("#file-protection").waitFor();
       assert.equal(await page.locator(".settings-section").count(),6);
+      assert.equal(await page.locator("#advanced-settings").evaluate((node: HTMLDetailsElement) => node.open),false);
+      assert.equal(await page.locator("#local-model").count(),0);
+      for (const summary of ["Watch options and coverage", "File check options", "What Talos reads and keeps", "Version and build details"]) {
+        assert.equal(await page.getByText(summary,{exact:true}).evaluate(node => (node.parentElement as HTMLDetailsElement).open),false);
+      }
+      await page.screenshot({path:join(args.out,`simple-settings-${scheme}-${width}.png`),fullPage:true});
       await page.getByRole("button",{name:"Check running programs",exact:true}).click();
       await page.getByRole("button",{name:"Confirm stop matched programs",exact:true}).click();
       await page.getByText(/1 of 1 matched programs no longer running/).waitFor();
@@ -28,12 +34,14 @@ async function main() {
       await page.getByText("The file was put back. Its detection record is kept.",{exact:true}).waitFor();
       const menuWatch=page.locator('section[aria-labelledby="watch-heading"] .settings-group > label.toggle input').first();
       if(!await menuWatch.isChecked()) await menuWatch.check();
+      await page.getByText("File check options",{exact:true}).click();
       await page.getByRole("button",{name:"Choose folder inside Downloads",exact:true}).click();
       await page.getByText("/Users/demo/Downloads/Selected folder",{exact:true}).waitFor();
       await page.getByRole("switch",{name:"Watch Downloads for file changes",exact:true}).check();
       await page.getByText("Downloads monitoring is running.",{exact:true}).waitFor();
       await page.getByRole("switch",{name:"Watch Downloads for file changes",exact:true}).uncheck();
       await page.getByRole("button",{name:"Use all Downloads",exact:true}).click();
+      await page.locator("#advanced-settings > summary").click();
       await page.locator("#local-model summary").click();
       await page.getByRole("button",{name:"Set up local model",exact:true}).click();
       assert.equal(await page.getByRole("button",{name:"Use local model",exact:true}).count(),0);

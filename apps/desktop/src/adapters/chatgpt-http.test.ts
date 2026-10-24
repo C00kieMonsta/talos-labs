@@ -33,3 +33,9 @@ it("propagates a native failure after headers as a failed body stream", async ()
   send({ kind: "headers", status: 200, request_id: null }); const response = await promise;
   const rejected = expect(response.text()).rejects.toThrow("network"); fail?.("network"); await rejected;
 });
+it("keeps the server retry delay available to the request policy", async () => {
+  const pending=nativeChatGptFetch("https://api.openai.com/v1/models");
+  send({kind:"headers",status:503,request_id:"req_retry",retry_after:"30"});
+  const response=await pending;send({kind:"done"});
+  expect(response.headers.get("retry-after")).toBe("30");
+});

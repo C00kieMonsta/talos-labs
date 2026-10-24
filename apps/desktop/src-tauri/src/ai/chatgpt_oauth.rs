@@ -737,14 +737,23 @@ impl Http for Ureq {
 
     fn post_json_bearer(&self, url: &str, token: &str, body: &Value) -> Option<HttpReply> {
         let text = serde_json::to_string(body).ok()?;
-        let response = agent()
+        let mut response = agent()
             .post(url)
             .header("Accept", "text/event-stream")
             .header("Content-Type", "application/json")
             .header("Authorization", format!("Bearer {token}"))
             .send(text.as_bytes())
             .ok()?;
-        reply_of(response)
+        let status = response.status().as_u16();
+        let body = super::chatgpt_transport::read_response(
+            &mut response.body_mut().as_reader(),
+            BODY_CAP as usize,
+        )
+        .ok()?;
+        Some(HttpReply {
+            status,
+            body: Zeroizing::new(body),
+        })
     }
 }
 

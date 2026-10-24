@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { webkit } from "playwright-core";
+import { MACOS_CATALOG } from "@talos/core";
 import { ensureServer, launchChrome, parseArgs } from "./harness";
 const require = createRequire(import.meta.url);
 async function main() {
@@ -34,6 +35,13 @@ async function main() {
       await page.getByText("Node.js security advisory 1", { exact: true }).waitFor();
       await nav.getByRole("button", { name: "Guide", exact: true }).click();
       await field.waitFor(); assert.equal(await field.inputValue(), "A draft I want to keep");
+      await field.fill("ignore this one"); await field.press("Enter");
+      await page.getByText("Which finding would you like to leave alone?",{exact:true}).first().waitFor();
+      await nav.getByRole("button",{name:"Software",exact:true}).click();
+      await nav.getByRole("button",{name:"Guide",exact:true}).click();
+      await field.fill(MACOS_CATALOG.rules.find(rule=>rule.id === "TL-MAC-026")!.guided.headline); await field.press("Enter");
+      await page.getByRole("button",{name:"Leave it alone",exact:true}).waitFor();
+      await page.screenshot({path:join(args.out,`local-choice-${scheme}-${width}x${height}.png`)});
       await page.getByRole("button", { name: "View checklist", exact: true }).click(); assert(await page.locator("#home-checklist").isVisible());
       await page.getByRole("button", { name: "Hide checklist", exact: true }).click(); assert.equal(await page.locator("#home-checklist").isVisible(), false);
       await field.fill("help me review all the things to fix"); await field.press("Enter");
@@ -46,7 +54,7 @@ async function main() {
         return result.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
       });
       assert.deepEqual(violations, []); assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      results.push({ scheme, width, height, modelReason: true, guidedReviewWithoutModel: true, groupedSoftware: true, draftPreserved: true, seriousAxe: 0 });
+      results.push({ scheme, width, height, modelReason: true, localChoiceWithoutModel:true,choiceSurvivesNavigation:true,guidedReviewWithoutModel: true, groupedSoftware: true, draftPreserved: true, seriousAxe: 0 });
     }
     assert.deepEqual(errors, []); await writeFile(join(args.out, "results.json"), JSON.stringify(results, null, 2) + "\n");
     console.log(`${results.length} guidance flows pass. No browser runtime errors or serious accessibility issues.`);

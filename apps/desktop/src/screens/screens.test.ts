@@ -1818,6 +1818,9 @@ describe("Settings and the checks the person chose to leave", () => {
     };
     const settings: AppSettings = { ...DEFAULT_SETTINGS, onboarded: true, developer: { ...DEFAULT_SETTINGS.developer, enabled: true } };
     mountWith(leftAlone("TL-MAC-001"), { guided: { controller, onResetMemory: vi.fn(), onSkipCooldown: vi.fn() } }, settings);
+    const advanced = document.getElementById("advanced-settings") as HTMLDetailsElement;
+    advanced.open = true;
+    fireEvent(advanced, new Event("toggle"));
     const block = screen.getByTestId("guided-dev");
     expect(block.textContent).toContain("TL-MAC-001 · accepted 2026-10-10T09:00:00.000Z");
     expect(block.textContent).toContain("show:TL-MAC-010 · show");

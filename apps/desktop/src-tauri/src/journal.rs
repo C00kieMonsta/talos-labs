@@ -1453,6 +1453,7 @@ fn clear_at(dir: &Path, now: DateTime<Utc>) -> Result<(), String> {
     line.push('\n');
     report_store::write_private(&path(dir), line.as_bytes())
         .map_err(|_| COMMAND_FAILED.to_owned())?;
+    crate::ai::chatgpt_transport::clear(dir).map_err(|_| COMMAND_FAILED.to_owned())?;
     state.counts = Some(Counts {
         lines: 1,
         bytes: line.len() as u64,

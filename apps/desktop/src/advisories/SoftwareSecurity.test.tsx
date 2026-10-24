@@ -58,7 +58,7 @@ it("collapses repeated matches into one action while preserving every source", a
   vi.spyOn(port, "status").mockResolvedValue({ ...value, report: { ...value.report!, findings: Array.from({ length: 30 }, (_, i) => ({ ...first, advisory: { ...first.advisory, id: `DEMO-${i}` } })) } }); mount(port);
   await screen.findByRole("heading", { name: "Review LiteLLM before using it" });
   expect(document.querySelectorAll(".software-group")).toHaveLength(1);
-  expect(screen.getByText(/1 installation · 30 advisories/)).toBeTruthy();
+  expect(screen.getByText(/1 copy needs review/)).toBeTruthy();
   expect(document.querySelector(".software-group details")?.hasAttribute("open")).toBe(false);
   fireEvent.click(screen.getByText("Review evidence and sources"));
   expect(screen.getAllByRole("button", { name: "Read source advisory" })).toHaveLength(30);

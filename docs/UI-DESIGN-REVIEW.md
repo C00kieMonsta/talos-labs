@@ -133,3 +133,14 @@ The six licensed Settings sections remain. Downloaded local AI is a disclosure i
 
 
 The universal native bundle is installed and passes strict signature checks for the app and both helpers. At 900 x 600, native Settings exposes an enabled Check files control with ClamAV/current rules and an enabled Use local model control with verified weights. The model stays optional. The window is closed after the check. This does not close the remaining live-provider or closed-window detection acceptance cases.
+
+
+## Settings and update guidance, 24 October 2026
+
+Common Settings controls remain visible. Advanced contains local AI and developer tools and stays closed on entry. Long privacy, watch, file-check and build explanations use closed disclosures. Detections and incomplete file-check coverage remain visible. A direct local-model setup link opens the required disclosures.
+
+The update sheet offers an action Talos can perform or a short handoff with Copy update instructions. Eight separate project copies no longer expand into a list of paths on entry. The technical list stays available under Technical details. Automatic consent remains closed and off until the person chooses it.
+
+A start-up alert now selects only the program associated with its derived risk signal. Verified Malwarebytes components receive keep-running guidance. A missing match produces a refresh instruction. The native boundary independently protects verified components from heuristic stop and move actions.
+
+Core, desktop and native regression suites pass. Chrome and WebKit each pass 14 focused settings, protection and update flows without runtime errors, overflow or serious/critical accessibility findings. See the matching QA-REPORT entry for evidence and limits.

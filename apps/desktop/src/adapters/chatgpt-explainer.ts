@@ -68,6 +68,27 @@ const UNSUPPORTED_CAPABILITY = "subscription_sharing_unsupported_capability";
 /** The response.failed code for a used-up plan allowance; cached as limit_reached for LIMIT_TTL_MS. */
 const USAGE_LIMIT_EXCEEDED = "subscription_sharing_usage_limit_exceeded";
 const MAX_MODEL_ATTEMPTS = 3;
+const RETRY_STREAM = Symbol("retry_stream");
+const TRANSIENT_STREAM_CODES = new Set(["server_error", "internal_error", "internal_server_error", "service_unavailable", "temporarily_unavailable", "overloaded"]);
+
+/** One short retry, inside the original deadline. Never replay a partially delivered answer. */
+function retryPause(signal: AbortSignal, delay = 350): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const done = () => { clearTimeout(timer); signal.removeEventListener("abort", done); resolve(!signal.aborted); };
+    const timer = setTimeout(done, delay);
+    signal.addEventListener("abort", done, { once: true });
+  });
+}
+
+function tokenWithinDeadline(pending: Promise<unknown>, signal: AbortSignal): Promise<unknown> {
+  return new Promise((resolve,reject) => {
+    const stop=()=>{signal.removeEventListener("abort",stop);reject(new DOMException("Stopped","AbortError"));};
+    signal.addEventListener("abort",stop,{once:true});
+    pending.then(value=>{signal.removeEventListener("abort",stop);resolve(value);},error=>{signal.removeEventListener("abort",stop);reject(error);});
+    if(signal.aborted) stop();
+  });
+}
 
 export interface ChatGptExplainerOptions {
   readonly reportSource: ReportSource;
@@ -275,11 +296,12 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     return this.request("checkup", checkupTurns(input), checkupValidator(input), options, this.checkupInstructions);
   }
 
-  private async token(forceRefresh: boolean, task: RemoteTask): Promise<TokenResult> {
+  private async token(forceRefresh: boolean, task: RemoteTask, signal: AbortSignal): Promise<TokenResult> {
     let raw: unknown;
     try {
-      raw = await this.invoke("chatgpt_token", { forceRefresh });
+      raw = await tokenWithinDeadline(this.invoke("chatgpt_token", { forceRefresh }),signal);
     } catch (error) {
+      if(signal.aborted) return {ok:false,reason:"cancelled"};
       const code = typeof error === "string" ? error : "";
       const knownCode = ["not_connected", "not_offered", "needs_sign_in", "provider_unavailable"].includes(code) ? code : "token_unavailable";
       logFailure("token", task, this.model, null, knownCode);
@@ -288,6 +310,8 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
         this.cache.needsSignIn = true;
         return { ok: false, reason: "needs_sign_in" };
       }
+      // Renewal or private storage can fail temporarily. Do not latch the whole provider off.
+      if(code === "provider_unavailable") return {ok:false,reason:"network"};
       this.cache.unavailable = true;
       return { ok: false, reason: "provider_unavailable" };
     }
@@ -322,9 +346,18 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     signal?.addEventListener("abort", onAbort);
 
     try {
-      let tokenResult = await this.token(false, task);
-      if (!tokenResult.ok) return failure(tokenResult.reason);
+      let tokenResult = await this.token(false, task, controller.signal);
+      if (!tokenResult.ok) return failure(clock.timedOut ? "timeout" : tokenResult.reason);
       let retried = false;
+      let transientRetries = 0;
+      const retryTransient = async (response?: Response) => {
+        if (transientRetries >= 1 || controller.signal.aborted) return false;
+        const after = response?.headers.get("retry-after");
+        const delay = after === null || after === undefined ? 350 : /^\d+$/.test(after) ? Number(after) * 1000 : Infinity;
+        if (delay > 2000) return false;
+        transientRetries += 1;
+        return retryPause(controller.signal, delay);
+      };
       let model = this.model.length > 0 ? this.model : tokenResult.token.model;
       const attemptedModels = new Set<string>();
       let alternatives: string[] | null = null;
@@ -351,20 +384,36 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
             body,
             signal: controller.signal,
           });
-        } catch {
+        } catch (caught) {
           if (signal?.aborted) return failure("cancelled");
           if (clock.timedOut) return failure("timeout");
           logFailure("http", task, model, null, "network_error");
-          this.cache.unavailable = true;
-          return failure("provider_unavailable");
+          const code = caught instanceof Error ? caught.message : caught;
+          if (code === "needs_sign_in" || code === "not_connected") { this.cache.needsSignIn = true; return failure("needs_sign_in"); }
+          if (code === "busy") return failure("busy");
+          if (await retryTransient()) continue;
+          if (signal?.aborted) return failure("cancelled");
+          if (clock.timedOut) return failure("timeout");
+          return failure(code === "timeout" ? "timeout" : "network");
         }
-        if (response.ok) return await this.stream(task, model, response, controller, clock, validate, report, options);
+        if (response.ok) {
+          const result = await this.stream(task, model, response, controller, clock, validate, report, options);
+          if (result !== RETRY_STREAM) return result;
+          if (await retryTransient()) continue;
+          if (signal?.aborted) return failure("cancelled");
+          return failure(clock.timedOut ? "timeout" : "network");
+        }
 
         const text = await response.text().catch(() => "");
         const status = response.status;
         const error = parseResponsesError(text, this.now());
         const details = errorDetails(text);
         logFailure("http", task, model, status, error.code, response, details);
+        if ([408, 409, 500, 502, 503, 504].includes(status)) {
+          if (await retryTransient(response)) continue;
+          if (signal?.aborted) return failure("cancelled");
+          return failure(clock.timedOut ? "timeout" : "network");
+        }
         if (modelRefused(status, error.code, details.param) && attemptedModels.size < MAX_MODEL_ATTEMPTS) {
           alternatives ??= (await this.models(tokenResult.token.accessToken, controller.signal, task, model)).filter((slug) => !attemptedModels.has(slug));
           const next = alternatives.shift();
@@ -377,8 +426,8 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
         if (clock.timedOut) return failure("timeout");
         if (status === 401 && !retried) {
           retried = true;
-          tokenResult = await this.token(true, task);
-          if (!tokenResult.ok) return failure(tokenResult.reason);
+          tokenResult = await this.token(true, task, controller.signal);
+          if (!tokenResult.ok) return failure(clock.timedOut ? "timeout" : tokenResult.reason);
           continue;
         }
         if (status === 401) {
@@ -437,12 +486,11 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     validate: Validator<T>,
     report: ScanReport,
     options: ExplainOptions<T> | undefined,
-  ): Promise<ExplainerResult<T>> {
+  ): Promise<ExplainerResult<T> | typeof RETRY_STREAM> {
     const reader = response.body?.getReader();
     if (reader === undefined) {
       logFailure("stream", task, model, response.status, "missing_body", response);
-      this.cache.unavailable = true;
-      return failure("provider_unavailable");
+      return RETRY_STREAM;
     }
     const decoder = new TextDecoder();
     let rest = "";
@@ -462,7 +510,7 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     };
 
     try {
-      for (;;) {
+      reading: for (;;) {
         const { done, value } = await reader.read();
         const chunk = done ? "" : decoder.decode(value, { stream: true });
         const split = splitSseEvents(rest + chunk + (done ? "\n\n" : ""));
@@ -472,11 +520,12 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
           if (event === null || event.type === "other") continue;
           if (event.type === "failed") {
             logFailure("stream", task, model, response.status, event.code, response);
+            if (TRANSIENT_STREAM_CODES.has(event.code)) return text.length === 0 ? RETRY_STREAM : failure("network");
             return this.failed(event.code);
           }
           if (event.type === "completed") {
             completed = event.text.length > 0 ? event.text : text;
-            continue;
+            break reading;
           }
           text += event.delta;
           const snapshot = completeJsonPrefix(text);
@@ -494,9 +543,10 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
       if (options?.signal?.aborted) return failure("cancelled");
       if (clock.timedOut) return failure("timeout");
       logFailure("stream", task, model, response.status, "stream_interrupted", response);
-      this.cache.unavailable = true;
-      return failure("provider_unavailable");
+      return text.length === 0 ? RETRY_STREAM : failure("network");
     } finally {
+      // Completion is the protocol boundary. A later socket stall cannot invalidate a completed reply.
+      await reader.cancel().catch(() => undefined);
       reader.releaseLock();
     }
 
@@ -504,8 +554,7 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
       if (options?.signal?.aborted) return failure("cancelled");
       if (clock.timedOut) return failure("timeout");
       logFailure("stream", task, model, response.status, "missing_completed", response);
-      this.cache.unavailable = true;
-      return failure("provider_unavailable");
+      return text.length === 0 ? RETRY_STREAM : failure("network");
     }
     forward(true);
     const parsed = parseJson(completed);

@@ -403,6 +403,9 @@ describe("App", () => {
     vi.mocked(adapters.briefs.clear).mockClear();
     await boot({ state: VALID, read: true });
     await openSettings();
+    const advanced = document.getElementById("advanced-settings") as HTMLDetailsElement;
+    advanced.open = true;
+    fireEvent(advanced, new Event("toggle"));
     off.mockClear();
     fireEvent.click(screen.getByRole("radio", { name: "ChatGPT" }));
     await waitFor(() => expect(adapters.briefs.clear).toHaveBeenCalledTimes(1));
@@ -795,6 +798,9 @@ describe("App", () => {
     vi.mocked(adapters.briefs.clear).mockClear();
     await boot();
     await openSettings();
+    const advanced = document.getElementById("advanced-settings") as HTMLDetailsElement;
+    advanced.open = true;
+    fireEvent(advanced, new Event("toggle"));
     fireEvent.click(within(screen.getByTestId("guided-dev")).getByRole("button", { name: "Reset" }));
     await waitFor(() => expect(adapters.journal.clear).toHaveBeenCalledTimes(1));
     expect(adapters.daily.clear).toHaveBeenCalledTimes(1);
