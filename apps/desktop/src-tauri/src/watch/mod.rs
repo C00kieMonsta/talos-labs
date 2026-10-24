@@ -10,6 +10,7 @@ pub mod notify;
 pub mod playbook;
 pub mod probes;
 pub mod rate;
+pub mod security_software;
 pub mod settings;
 pub mod signals;
 pub mod types;
@@ -1812,7 +1813,14 @@ pub fn flagged_user_agents(app: &AppHandle) -> Vec<String> {
 /// The Details document: the new launch items and listeners from the last cycle plus whether
 /// a Wi-Fi port exists, read from Rust's own hardware-ports listing.
 pub fn details(app: &AppHandle) -> WatchDetails {
-    let items = app.state::<WatchStore>().details();
+    let mut items = app.state::<WatchStore>().details();
+    for row in &mut items {
+        row.security_product = row
+            .program_path
+            .as_deref()
+            .and_then(security_software::product)
+            .map(str::to_owned);
+    }
     let listing = crate::exec::run(
         crate::exec::Bin::Networksetup,
         &["-listallhardwareports"],

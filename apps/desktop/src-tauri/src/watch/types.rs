@@ -284,6 +284,10 @@ pub struct WatchDetailsItem {
     /// The app kind: the bundle's signature in the closed words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signature: Option<SignatureWord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub security_product: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub related_signal_ids: Vec<SignalId>,
 }
 
 impl WatchDetailsItem {
@@ -299,6 +303,8 @@ impl WatchDetailsItem {
             process_name: None,
             file_path: None,
             signature: None,
+            security_product: None,
+            related_signal_ids: Vec::new(),
         }
     }
 }

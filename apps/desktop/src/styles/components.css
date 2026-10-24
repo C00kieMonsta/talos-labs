@@ -1492,5 +1492,8 @@ p.status[data-state] {
 .research-incident > summary::before { content: "›"; color: var(--fg-secondary); }
 .research-incident[open] > summary { margin-bottom: 12px; }
 .software-update-action { margin: 12px 0; }
+.software-update-action .sheet-body > details, .software-manual-guidance > details { margin-top: 18px; }
+.software-manual-guidance { margin-top: 20px; }
+.software-manual-guidance li { margin: 8px 0; }
 .software-auto-choice { display: flex; align-items: center; gap: 10px; margin: 16px 0; }
 .software-auto-status:has(p) { padding-top: 16px; }

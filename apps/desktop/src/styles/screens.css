@@ -338,6 +338,15 @@
   margin-bottom: 23px;
 }
 
+.settings-disclosure > :not(summary) { margin-top: 12px; }
+.settings-disclosure .settings-section { margin: 20px 0 0; }
+.settings-disclosure .settings-reads + .settings-reads { margin-top: 16px; }
+.settings-disclosure > summary { cursor: pointer; }
+.settings #advanced-settings > #local-model { margin-top: 18px; }
+.settings #advanced-settings > #local-model > :not(summary) { margin-top: 12px; }
+.settings .file-check-options, .settings .file-check-report { margin-top: 16px; }
+.settings .file-check-options > :not(summary) { margin-top: 12px; }
+
 .section-title {
   margin: 0 0 10px;
   font: 600 13px/1.3 var(--font);

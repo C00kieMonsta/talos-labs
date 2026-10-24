@@ -31,7 +31,7 @@ export function SoftwareSecurity() {
     {busy && <p role="status">Checking software security. <button type="button" className="guided-link" onClick={() => { void port.cancel().catch((reason: unknown) => setActionError(advisoryError(reason))); }}>Stop check</button></p>}
     {value?.stale && <p className="software-data-status" role="status">Security data needs refreshing. Use Refresh alerts.</p>}
     {(gaps.length > 0 || (report?.unevaluated ?? 0) > 0) && <p role="status">Some software could not be checked. Review the coverage below.</p>}
-    {groups.length > 0 && <p className="muted small">Version matches need an exposure check. They do not establish compromise.</p>}
+    {groups.length > 0 && <p className="muted small">An installed version needs attention. This does not mean the Mac has been attacked.</p>}
     <div className="software-groups">{groups.map((group) => <SoftwareGroupRow key={group.key} group={group} disabled={busy} onSource={(id) => { void port.openSource(id).catch((reason: unknown) => setActionError(advisoryError(reason))); }} />)}</div>
     <AutomaticSoftwareUpdates />
     <details className="software-coverage"><summary>Coverage and checked software{report ? ` (${report.assets.length})` : ""}</summary>
@@ -55,8 +55,8 @@ function SoftwareGroupRow({ group, onSource, disabled }: { group: SoftwareGroup;
   const title = group.kind === "malicious_artifact" ? `Malicious code found in ${name}` : group.kind === "malicious_release" ? `Review ${name} before using it` : `Update ${name}`;
   return <article className="software-group" data-kind={group.kind}>
     <header><h3>{title}</h3><span className="software-severity">{group.severity}</span></header>
-    <p>{malicious ? "Do not run this environment. Follow the maintainer's recovery guidance." : `Update the affected ${name} installations, then restart apps that use them.`}</p>
-    <p className="muted small">{group.installations} {group.installations === 1 ? "installation" : "installations"} · {advisories.length} {advisories.length === 1 ? "advisory" : "advisories"}</p>
+    <p>{malicious ? "Do not open apps or projects using this copy until you have reviewed the recovery guidance." : `Review the update to see which copies of ${name} Talos can update for you.`}</p>
+    <p className="muted small">{group.installations} {group.installations === 1 ? "copy needs" : "copies need"} review</p>
     {retained && <p role="status">Some matches are from an earlier check. Recheck to confirm them.</p>}
     {group.kind === "malicious_release" && <p className="muted small">The release matches an incident report. Installed files have not been verified as malicious.</p>}
     {!malicious && <SoftwareUpdateReview product={group.product} disabled={disabled} />}

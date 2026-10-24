@@ -8,11 +8,13 @@ import { DetailsDisclosure } from "./DetailsDisclosure";
 import { SourceLine } from "./SourceLine";
 import { useFishyController } from "./controller";
 import { stopsHere } from "./useFishy";
+import { SecuritySoftwareStep } from "./SecuritySoftwareStep";
 
 /** Screen 3: stop the program. A system start-up entry is shown in Finder; a listener with no entry gets the Firewall pane. */
 export function StopScreen({ hasEntry, row }: { hasEntry: boolean; row: WatchDetailsItem | null }) {
   const fishy = useFishyController();
   const copy = FISHY.stop;
+  if (row?.securityProduct !== undefined || (hasEntry && row === null)) return <SecuritySoftwareStep row={row} />;
   if (!hasEntry) {
     const show = () => {
       fishy.showPane("firewall");

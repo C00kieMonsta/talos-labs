@@ -6,11 +6,13 @@ import { ActionStep } from "./ActionStep";
 import { DetailsDisclosure } from "./DetailsDisclosure";
 import { SourceLine } from "./SourceLine";
 import { useFishyController } from "./controller";
+import { SecuritySoftwareStep } from "./SecuritySoftwareStep";
 
 /** Screen 4: move a flagged user start-up file aside, or open Login Items for every other scope. */
 export function EradicateScreen({ row }: { row: WatchDetailsItem | null }) {
   const fishy = useFishyController();
   const copy = FISHY.eradicate;
+  if (row?.securityProduct !== undefined || row === null) return <SecuritySoftwareStep row={row} />;
   const show = () => {
     fishy.showPane("login_items");
     fishy.next();

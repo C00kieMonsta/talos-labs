@@ -68,12 +68,17 @@ export function stagesFrom(stages: readonly FishyStage[], start: FishyStart | un
 export function detailsItemFor(details: WatchDetails | null, item: WatchItem | null): WatchDetailsItem | null {
   if (details === null || item === null) return null;
   const group = siblings(item.signalId);
-  return details.items.find((row) => group.includes(row.signalId)) ?? null;
+  const exact = details.items.find((row) => row.signalId === item.signalId || row.relatedSignalIds?.includes(item.signalId));
+  if (exact !== undefined) return exact;
+  // A derived persistence alert must never borrow another program from the listing.
+  if (["sig.persistence_unsigned", "sig.persistence_in_temp_or_hidden", "sig.launch_label_masquerade", "sig.launch_label_masquerade_unsigned"].includes(item.signalId)) return null;
+  const candidates = details.items.filter((row) => group.includes(row.signalId));
+  return candidates.find((row) => row.securityProduct === undefined && (row.relatedSignalIds?.length ?? 0) > 0) ?? candidates[0] ?? null;
 }
 
 /** True when the app can stop the entry as the person: anything but a system daemon, which is shown in Finder instead. */
 export function stopsHere(row: WatchDetailsItem | null): boolean {
-  return row?.scope !== "system_daemon";
+  return row !== null && row.plistPath !== undefined && row.scope !== "system_daemon" && row.securityProduct === undefined;
 }
 
 /** The stop and the move aside take the start-up entry's path; Rust binds the move to a user agent it flagged. */

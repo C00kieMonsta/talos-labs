@@ -88,6 +88,9 @@ pub(crate) fn bind_plist(
 ) -> Result<PathBuf, FixError> {
     for (dir, owner) in plist_dirs(spec)? {
         if let Ok(path) = inputs::check_plist_path(chosen, listing, &dir, owner) {
+            if crate::watch::security_software::protects_plist(&path) {
+                return Err(FixError::InvalidChoice);
+            }
             return Ok(path);
         }
     }
@@ -117,6 +120,9 @@ pub(crate) fn bind_move_aside(
         return Err(FixError::InvalidChoice);
     }
     let path = inputs::check_plist_path(chosen, &listing(), agents, true)?;
+    if crate::watch::security_software::protects_plist(&path) {
+        return Err(FixError::InvalidChoice);
+    }
     Ok(Bound {
         plist_path: Some(path),
         gui_domain: Some(gui_domain()),
@@ -236,6 +242,17 @@ pub fn apply(
     emit: &dyn Fn(FixStatus),
 ) -> Result<FixOutcome, FixError> {
     let spec = plan.spec;
+    if matches!(
+        spec.rule,
+        "watch.stop_user_agent" | "watch.move_aside_user_agent"
+    ) && plan
+        .bound
+        .plist_path
+        .as_deref()
+        .is_some_and(crate::watch::security_software::protects_plist)
+    {
+        return Err(FixError::PreconditionChanged);
+    }
     if spec.steps.is_empty() {
         return Err(FixError::NotInCatalog);
     }

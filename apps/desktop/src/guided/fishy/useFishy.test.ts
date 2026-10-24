@@ -192,8 +192,17 @@ describe("stagesFor and the choice helpers", () => {
     expect(stopsHere(row)).toBe(true);
     expect(stopsHere({ signalId: "sig.persistence_new", scope: "system_agent", plistPath: "/Library/LaunchAgents/x.plist" })).toBe(true);
     expect(stopsHere({ signalId: "sig.persistence_new", scope: "system_daemon", plistPath: "/Library/LaunchDaemons/x.plist" })).toBe(false);
-    expect(stopsHere(null)).toBe(true);
+    expect(stopsHere(null)).toBe(false);
   });
+});
+
+it("attributes unsigned and hidden alerts to their own program, never the first sibling", () => {
+  const malwarebytes = { signalId: "sig.persistence_new" as const, plistPath: "/Library/LaunchAgents/com.malwarebytes.mbam.frontend.agent.plist", scope: "system_agent" as const, securityProduct: "Malwarebytes" };
+  const suspect = { signalId: "sig.persistence_new" as const, plistPath: "/Users/me/Library/LaunchAgents/unknown.plist", scope: "user_agent" as const, relatedSignalIds: ["sig.persistence_unsigned" as const] };
+  const details = { items: [malwarebytes, suspect], wifiAvailable: true };
+  expect(detailsItemFor(details, { ...ITEM, signalId: "sig.persistence_unsigned" })).toBe(suspect);
+  expect(detailsItemFor(details, { ...ITEM, signalId: "sig.persistence_in_temp_or_hidden" })).toBeNull();
+  expect(stopsHere(malwarebytes)).toBe(false);
 });
 
 describe("useFishy", () => {

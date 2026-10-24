@@ -957,6 +957,7 @@ describe("Settings", () => {
     const full = settingsProps(props);
     const tree = createElement(input.stateful ? StatefulProvider : AppContext.Provider, { value }, createElement(Settings, full));
     render(input.offered === undefined ? tree : createElement(AiConnectContext.Provider, { value: fakeConnectController({ offered: input.offered }) }, tree));
+    if (input.settings?.developer.enabled) { const details=document.getElementById("advanced-settings") as HTMLDetailsElement; details.open=true; fireEvent(details,new Event("toggle")); }
     return { value, adapters, props: full };
   }
   /** Unlicensed with `provider` stored: StatefulProvider derives the explainer in use, as App does. */
@@ -964,10 +965,16 @@ describe("Settings", () => {
     return { ...dev(provider, explainer), developer: { ...DEFAULT_SETTINGS.developer, enabled: provider === "claude" || provider === "ollama" } };
   }
 
-  it("keeps the six sections in the design order once licensed, with no Check-up, Permissions, About you or chosen section", () => {
+  it("keeps everyday settings first and places local AI and developer tools inside collapsed Advanced settings", () => {
     mount({}, { license: VALID });
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(headings).toEqual([YOUR_AI.title, WATCH_SETTINGS.title, "Licence", PRIVACY_SETTINGS.title, "Developer mode", "About"]);
+    expect(headings).toEqual([YOUR_AI.title, WATCH_SETTINGS.title, "Licence", PRIVACY_SETTINGS.title, "About", "Advanced"]);
+    const advanced = document.getElementById("advanced-settings") as HTMLDetailsElement;
+    expect(advanced.open).toBe(false);
+    expect(document.getElementById("local-model")).toBeNull();
+    expect(document.getElementById("developer-heading")).toBeNull();
+    advanced.open=true; fireEvent(advanced,new Event("toggle"));
+    expect(document.getElementById("local-model")?.closest("#advanced-settings")).toBe(advanced);
     for (const id of ["checkup-heading", "permissions-heading", "profile-heading", "chosen-heading"]) expect(document.getElementById(id), id).toBeNull();
     expect(screen.queryByRole("switch", { name: /check-up|guided|chat/i })).toBeNull();
   });
@@ -975,12 +982,20 @@ describe("Settings", () => {
   it("unlicensed Settings has no Watch section and no switch labelled WATCH_SETTINGS.enabled", () => {
     mount();
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(headings).toEqual([YOUR_AI.title, "Licence", PRIVACY_SETTINGS.title, "Developer mode", "About"]);
+    expect(headings).toEqual([YOUR_AI.title, "Licence", PRIVACY_SETTINGS.title, "About", "Advanced"]);
     expect(document.getElementById("watch-heading")).toBeNull();
     expect(screen.queryByRole("switch", { name: WATCH_SETTINGS.enabled })).toBeNull();
     expect(screen.getByText(FREE_LINE)).toBeTruthy();
     expect(screen.getByText(PAID_LINE)).toBeTruthy();
     expect(screen.getByPlaceholderText("Paste your licence key")).toBeTruthy();
+  });
+
+  it("opens the Advanced and local model disclosures when the local-model route is requested", async () => {
+    const base=fakeContextValue({adapters:fakeAdapters(),license:VALID,gate:stubGate(true),scanState:{kind:"idle",last:null}});
+    const value={...base,router:{...base.router,route:{name:"settings" as const,section:"local-model" as const}}};
+    render(createElement(AppContext.Provider,{value},createElement(Settings,settingsProps())));
+    await waitFor(()=>expect((document.getElementById("advanced-settings") as HTMLDetailsElement).open).toBe(true));
+    await waitFor(()=>expect((document.getElementById("local-model") as HTMLDetailsElement).open).toBe(true));
   });
 
   it("the licence lines read under 1.6 syllables per word and carry no banned word", () => {
@@ -1327,6 +1342,7 @@ describe("Settings", () => {
 
   it("hides the sub-switches and providers until Developer mode is on, and returns to the on-device provider when it is turned off", () => {
     const { value } = mount();
+    const advanced = document.getElementById("advanced-settings") as HTMLDetailsElement; advanced.open=true; fireEvent(advanced,new Event("toggle"));
     const toggle = screen.getByRole("switch", { name: "Developer mode" }) as HTMLInputElement;
     expect(toggle.checked).toBe(false);
     expect(screen.queryByRole("switch", { name: "Show Terminal commands next to fixes" })).toBeNull();
@@ -1746,6 +1762,7 @@ describe("Overview: one count everywhere", () => {
 });
 
 describe("Settings and the checks the person chose to leave", () => {
+  afterEach(() => vi.unstubAllGlobals());
   const caps: Capabilities = { fullDiskAccess: false, automation: "not_determined", bundled: true };
   const props: SettingsProps = { aiAvailability: "available", onAiAction: vi.fn(), capabilities: caps, onPermission: vi.fn(), onBuy: vi.fn() };
   const report = evaluate(DEV_MACHINE, MACOS_CATALOG, { now: NOW, os: "macos" });
@@ -1787,12 +1804,12 @@ describe("Settings and the checks the person chose to leave", () => {
     const permissions = document.querySelector(".settings-permission-rows") as HTMLElement;
     const log = screen.getByText(`${PRIVACY_SETTINGS.holds} ${PRIVACY_SETTINGS.neverHolds}`);
     expect(permissions.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(list.compareDocumentPosition(log) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect((log.closest("details") as HTMLDetailsElement).open).toBe(false);
     expect(document.body.textContent).not.toMatch(/accept/i);
   });
 
   it("the Developer guided block prints the accepted date for an id in plan.accepted", () => {
-    localStorage.setItem("talos.guided", JSON.stringify(leftAlone("TL-MAC-001")));
+    vi.stubGlobal("localStorage", { getItem: (key: string) => key === "talos.guided" ? JSON.stringify(leftAlone("TL-MAC-001")) : null });
     const plan = { reportId: "r", manual: [], hidden: [], steps: [{ id: "show:TL-MAC-010", kind: "show", ruleId: "TL-MAC-010", pane: "software_update", watch: ["updates"], watchEvery: 3000, restart: false, question: null }], leftAlone: [], worthALook: [], technical: [], later: [], locked: [], accepted: ["TL-MAC-001"], unreadable: 0 } as const;
     const controller: GuidedController = {
       phase: { kind: "chat", plan, diff: null, active: null, walking: false, reminders: [] },
@@ -1804,7 +1821,6 @@ describe("Settings and the checks the person chose to leave", () => {
     const block = screen.getByTestId("guided-dev");
     expect(block.textContent).toContain("TL-MAC-001 · accepted 2026-10-10T09:00:00.000Z");
     expect(block.textContent).toContain("show:TL-MAC-010 · show");
-    localStorage.removeItem("talos.guided");
   });
 });
 
@@ -1828,7 +1844,8 @@ describe("Settings Privacy", () => {
     mount({ settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } } });
     const ids = Array.from(document.querySelectorAll("section.settings-section")).map((s) => s.getAttribute("aria-labelledby"));
     expect(ids.indexOf("privacy-heading")).toBe(ids.indexOf("licence-heading") + 1);
-    expect(ids.indexOf("developer-heading")).toBe(ids.indexOf("privacy-heading") + 1);
+    expect(ids.indexOf("about-heading")).toBe(ids.indexOf("privacy-heading") + 1);
+    expect(ids.indexOf("advanced-heading")).toBe(ids.indexOf("about-heading") + 1);
     expect(ids).not.toContain("permissions-heading");
     const section = document.querySelector("section[aria-labelledby='privacy-heading']") as HTMLElement;
     const lists = Array.from(section.querySelectorAll(".settings-reads")) as HTMLElement[];
@@ -1840,10 +1857,12 @@ describe("Settings Privacy", () => {
     const rows = section.querySelector(".settings-permission-rows") as HTMLElement;
     expect(Array.from(rows.querySelectorAll("strong")).map((n) => n.textContent)).toEqual(["Full Disk Access", "Automation"]);
     const log = within(section).getByText(`${PRIVACY_SETTINGS.holds} ${PRIVACY_SETTINGS.neverHolds}`);
-    // In order: the lists, the sentence, the permission rows, the log.
+    // Long read/retention explanations are collapsed. Permission actions stay outside.
     expect((lists[1] as HTMLElement).compareDocumentPosition(sentence) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(sentence.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(rows.compareDocumentPosition(log) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(log.closest("details")).toBe(lists[0]?.closest("details"));
+    expect((log.closest("details") as HTMLDetailsElement).open).toBe(false);
+    expect(rows.closest("details")).toBeNull();
     expect(document.querySelector(".settings-accepted-list")).toBeNull();
     expect(within(section).getByText(PRIVACY_SETTINGS.export).tagName).toBe("STRONG");
     expect(within(section).getByRole("button", { name: PRIVACY_SETTINGS.exportButton })).toBeTruthy();

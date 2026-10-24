@@ -23,6 +23,21 @@ const axe = require("axe-core") as { run(ctx: Element, opts: object): Promise<{ 
 
 afterEach(cleanup);
 
+it.each(["stop", "eradicate"] as const)("keeps verified malware protection running on the %s screen", (stage) => {
+  const {fishy, value} = renderFlow(stage, { details: { wifiAvailable:true, items:[{signalId:"sig.persistence_new",plistPath:"/Library/LaunchAgents/com.malwarebytes.mbam.frontend.agent.plist",scope:"system_agent",securityProduct:"Malwarebytes"}] } });
+  expect(screen.getByRole("heading",{name:"Keep Malwarebytes running"})).toBeTruthy();
+  expect(screen.queryByRole("button",{name:"Stop it"})).toBeNull();
+  expect(screen.queryByRole("button",{name:FISHY.eradicate.move})).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Back to Home"}));
+  expect(value.router.back).toHaveBeenCalled(); expect(fishy.runAction).not.toHaveBeenCalled();
+});
+
+it("refuses a stop recommendation until the exact program is identified", () => {
+  renderFlow("stop",{details:{wifiAvailable:true,items:[]}});
+  expect(screen.getByRole("heading",{name:"Check the program first"})).toBeTruthy();
+  expect(screen.queryByRole("button",{name:"Stop it"})).toBeNull();
+});
+
 const gate = stubGate(false);
 const CHANGED_AT = "2026-10-17T13:32:00.000Z";
 

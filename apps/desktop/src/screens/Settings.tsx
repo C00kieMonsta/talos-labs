@@ -351,6 +351,7 @@ function PrivacySection({ capabilities, onPermission, fullDiskAccessFlow }: Pick
 
   return (
     <Section id="privacy" title={PRIVACY_SETTINGS.title}>
+      <details className="settings-disclosure"><summary>What Talos reads and keeps</summary>
       <div className="settings-reads">
         <strong id="privacy-reads">{PRIVACY_SETTINGS.reads}</strong>
         <ul className="plain-list" aria-labelledby="privacy-reads">
@@ -368,12 +369,12 @@ function PrivacySection({ capabilities, onPermission, fullDiskAccessFlow }: Pick
         </ul>
       </div>
       <p className="muted">{privacySentence(settings.explainer.provider)}</p>
+      <p className="muted">{PRIVACY_SETTINGS.holds} {PRIVACY_SETTINGS.neverHolds}</p>
+      <p className="muted">{PRIVACY_SETTINGS.fileRecords}</p>
+      </details>
       <PermissionRows capabilities={capabilities} onPermission={onPermission} fullDiskAccessFlow={fullDiskAccessFlow} />
       <AcceptedRows />
-      <p className="muted">
-        {PRIVACY_SETTINGS.holds} {PRIVACY_SETTINGS.neverHolds}
-      </p>
-      <p className="muted">{PRIVACY_SETTINGS.fileRecords}</p>
+      <details className="settings-disclosure"><summary>Activity log</summary>
       <div className="setting-row">
         <span className="setting-text">
           <strong>{PRIVACY_SETTINGS.export}</strong>
@@ -393,6 +394,7 @@ function PrivacySection({ capabilities, onPermission, fullDiskAccessFlow }: Pick
         </small>
       </div>
       {developer && counts !== null && <p className="muted small">{journalDevLine(counts.lines, counts.bytes)}</p>}
+      </details>
       <RemoveTalos />
     </Section>
   );
@@ -673,15 +675,16 @@ function AboutSection() {
   return (
     <Section id="about" title="About">
       <Brand />
-      <dl className="meta">
+      <p className="muted small">Version {APP_VERSION}</p>
+      <details className="settings-disclosure"><summary>Version and build details</summary><dl className="meta">
         {rows.map(([term, detail]) => (
           <div key={term}>
             <dt>{term}</dt>
             <dd>{detail}</dd>
           </div>
         ))}
-      </dl>
-      <p className="muted small">{privacySentence(settings.explainer.provider)}</p>
+      </dl></details>
+      <details className="settings-disclosure"><summary>Privacy summary</summary><p className="muted small">{privacySentence(settings.explainer.provider)}</p></details>
       <ThirdPartyNotices />
     </Section>
   );
@@ -701,10 +704,18 @@ function licenceLine(license: LicenseState): ReactNode {
 export function Settings({ aiAvailability, onAiAction, capabilities, onPermission, fullDiskAccessFlow, onBuy, guided, onChangeAi = noop, canChangeAi = true, onDisconnect = resolved, providerInfo = NO_PROVIDER_INFO }: SettingsProps) {
   const { gate, router } = useApp();
   const section = router.route.name === "settings" ? router.route.section : undefined;
+  const [advancedOpen, setAdvancedOpen] = useState(section === "local-model");
   useEffect(() => {
     if (section === "software-security") { router.replace({ name: "software" }); return; }
     if (section === undefined) return;
-    const timer = requestAnimationFrame(() => { const target = document.getElementById(section); target?.scrollIntoView?.({ block: "center" }); target?.focus({ preventScroll: true }); });
+    if (section === "local-model") setAdvancedOpen(true);
+    const timer = requestAnimationFrame(() => {
+      const target = document.getElementById(section);
+      let parent = target?.parentElement;
+      while (parent) { if (parent instanceof HTMLDetailsElement) parent.open = true; parent = parent.parentElement; }
+      if (target instanceof HTMLDetailsElement) target.open = true;
+      target?.scrollIntoView?.({ block: "center" }); target?.focus({ preventScroll: true });
+    });
     return () => cancelAnimationFrame(timer);
   }, [section]);
   // The six sections of DESIGN-SIMPLE section 5; the Watch section exists only when licensed.
@@ -712,7 +723,6 @@ export function Settings({ aiAvailability, onAiAction, capabilities, onPermissio
     <div className="screen settings">
       <YourAiSection aiAvailability={aiAvailability} onAiAction={onAiAction} onChangeAi={onChangeAi} canChange={canChangeAi} onDisconnect={onDisconnect}>
         <AboutYouDisclosure />
-        <LocalModelSection />
       </YourAiSection>
       {!gate.watchLocked && <WatchSection />}
       {gate.watchLocked && <FileProtectionSection />}
@@ -720,8 +730,12 @@ export function Settings({ aiAvailability, onAiAction, capabilities, onPermissio
       <MovedAsideSection />
       <LicenceSection onBuy={onBuy} />
       <PrivacySection capabilities={capabilities} onPermission={onPermission} fullDiskAccessFlow={fullDiskAccessFlow} />
-      <DeveloperSection guided={guided} providerInfo={providerInfo} />
       <AboutSection />
+      <Section id="advanced" title="Advanced">
+        <details id="advanced-settings" className="settings-disclosure" open={advancedOpen} onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}><summary>Local AI and developer tools</summary>
+          {advancedOpen && <><LocalModelSection /><DeveloperSection guided={guided} providerInfo={providerInfo} /></>}
+        </details>
+      </Section>
     </div>
   );
 }

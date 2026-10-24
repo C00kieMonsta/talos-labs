@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
  * Copies `text` to the clipboard. The accessible name always starts with the visible text
  * ("Copy command", then "Copied"), and a sibling status region announces the confirmation.
  */
-export function CopyButton({ text, subject = "command" }: { text: string; subject?: string }) {
+export function CopyButton({ text, subject = "command", label }: { text: string; subject?: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | null>(null);
 
@@ -28,7 +28,7 @@ export function CopyButton({ text, subject = "command" }: { text: string; subjec
   return (
     <>
       <button type="button" className="button button-small" onClick={copy} aria-label={copied ? "Copied" : `Copy ${subject}`}>
-        {copied ? "Copied" : "Copy"}
+        {copied ? "Copied" : label ?? "Copy"}
       </button>
       <span role="status" className="visually-hidden">
         {copied ? "Copied" : ""}

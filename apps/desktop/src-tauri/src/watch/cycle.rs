@@ -241,7 +241,7 @@ fn derive(
             .zip(&outcomes)
             .filter(|(m, o)| **m && o.is_some_and(CodesignOutcome::counts_as_unsigned))
             .count() as u64;
-        for member in &fresh {
+        for (index, member) in fresh.iter().enumerate() {
             if let MemberDetail::Launch {
                 plist_path,
                 label,
@@ -250,11 +250,37 @@ fn derive(
                 ..
             } = &member.detail
             {
+                let is_unsigned = outcomes
+                    .get(index)
+                    .copied()
+                    .flatten()
+                    .is_some_and(CodesignOutcome::counts_as_unsigned);
+                let hidden = matches!(
+                    &member.detail,
+                    MemberDetail::Launch {
+                        temp_or_hidden: true,
+                        ..
+                    }
+                );
+                let impersonates = label.starts_with(APPLE_LABEL_PREFIX);
+                let related_signal_ids = [
+                    (is_unsigned, SignalId::PersistenceUnsigned),
+                    (hidden, SignalId::PersistenceInTempOrHidden),
+                    (impersonates, SignalId::LaunchLabelMasquerade),
+                    (
+                        impersonates && is_unsigned,
+                        SignalId::LaunchLabelMasqueradeUnsigned,
+                    ),
+                ]
+                .into_iter()
+                .filter_map(|(yes, signal)| yes.then_some(signal))
+                .collect();
                 details.push(WatchDetailsItem {
                     plist_path: Some(plist_path.clone()),
                     label: Some(label.clone()),
                     program_path: program.clone(),
                     scope: Some(*scope),
+                    related_signal_ids,
                     ..WatchDetailsItem::blank(SignalId::PersistenceNew)
                 });
             }
@@ -2871,6 +2897,66 @@ mod tests {
         assert!(
             !model_gate(&baseline, &context, &settings, at(T0), false, false),
             "no call on the first cycle"
+        );
+    }
+
+    #[test]
+    fn persistence_details_attribute_each_risk_to_the_correct_program() {
+        let settings = WatchSettingsFile::default();
+        let mut baseline = Baseline::new();
+        cycle(
+            &mut baseline,
+            &sweep(vec![], true),
+            &settings,
+            T0,
+            &all_valid,
+        );
+        let outcomes = sweep(
+            vec![
+                launch(
+                    "com.malwarebytes.mbam.frontend.agent",
+                    "/Applications/Malwarebytes/FrontendAgent",
+                    false,
+                ),
+                launch("unknown.agent", "/tmp/unknown", true),
+            ],
+            true,
+        );
+        let check = |programs: &[Option<String>]| {
+            programs
+                .iter()
+                .map(|p| {
+                    Some(
+                        if p.as_deref().is_some_and(|p| p.ends_with("FrontendAgent")) {
+                            CodesignOutcome::Valid
+                        } else {
+                            CodesignOutcome::Unsigned
+                        },
+                    )
+                })
+                .collect()
+        };
+        let (_, compared) = prepare(&mut baseline, &input(&outcomes, &settings, T1, &check));
+        let legitimate = compared
+            .details
+            .iter()
+            .find(|r| r.label.as_deref() == Some("com.malwarebytes.mbam.frontend.agent"))
+            .unwrap();
+        assert!(legitimate.related_signal_ids.is_empty());
+        let suspect = compared
+            .details
+            .iter()
+            .find(|r| r.label.as_deref() == Some("unknown.agent"))
+            .unwrap();
+        assert!(
+            suspect
+                .related_signal_ids
+                .contains(&SignalId::PersistenceUnsigned)
+        );
+        assert!(
+            suspect
+                .related_signal_ids
+                .contains(&SignalId::PersistenceInTempOrHidden)
         );
     }
 

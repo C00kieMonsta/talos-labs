@@ -493,6 +493,10 @@ export interface WatchDetailsItem {
   readonly filePath?: string;
   /** app kind: what codesign said about the bundle. */
   readonly signature?: SignatureWord;
+  /** Native signature verification identified an installed security component. Local details only. */
+  readonly securityProduct?: string;
+  /** Findings attributed to this exact native object, rather than another item in its listing. */
+  readonly relatedSignalIds?: readonly SignalId[];
 }
 
 /** The one document that carries machine text. Never an adapter argument, never persisted. */

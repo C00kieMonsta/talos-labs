@@ -3,6 +3,7 @@ import { useApp } from "../app/context";
 import { Sheet } from "../components/Sheet";
 import { PRODUCT_NAMES } from "./groups";
 import type { Product, SoftwareUpdatePreview, SoftwareUpdateSettings } from "./port";
+import { CopyButton } from "../components/CopyButton";
 
 const ERRORS: Readonly<Record<string, string>> = {
   update_not_supported: "This installation needs its package manager or owning app.",
@@ -33,6 +34,14 @@ export function SoftwareUpdateReview({ product, disabled = false }: { product: P
   const name = PRODUCT_NAMES[product];
   const supported = plan?.items.filter((i) => i.target !== null) ?? [];
   const manual = plan?.items.filter((i) => i.target === null) ?? [];
+  const majorChange = supported.some((i) => i.version.split(".")[0] !== i.target?.split(".")[0]);
+  const projectCopies = manual.some((i) => ["nvm", "fnm", "Volta"].includes(i.manager));
+  const needsRecovery = manual.some((i) => i.reason === "update_incident_review");
+  const instructions = [`Please help me update ${name} on this Mac.`,
+    needsRecovery ? "A release matches a reported software incident. Review the maintainer's recovery guidance before running it." : "Talos found installed versions with published security issues. This does not mean the Mac was compromised.",
+    projectCopies ? "These copies are managed separately for development projects. Update the versions those projects use, test the projects, and remove older copies only after confirming they are no longer needed." : "Update through the app or tool that installed each copy. Test the apps or projects that use it.",
+    "Please use a release that fixes the reported advisories, then refresh the software check in Talos.",
+    ...manual.map((i) => `${i.manager}: ${i.version}\n${i.path}`)].join("\n\n");
   async function review() {
     setPreparing(true); setError(null); setFinished(false); setAutomatic(false);
     try { setPlan(await port.previewUpdates(product)); }
@@ -51,19 +60,26 @@ export function SoftwareUpdateReview({ product, disabled = false }: { product: P
     {error && <p role="alert">{error}</p>}
     {finished && <p role="status">Update verified. Restart apps that use {name}.</p>}
     {plan && <Sheet title={`Update ${name}`} locked={running} onClose={() => setPlan(null)} actions={<>
-      <button type="button" className="button" data-autofocus disabled={running} onClick={() => setPlan(null)}>Cancel</button>
-      {supported.length > 0 && <button type="button" className="button button-primary" disabled={running} onClick={() => void apply()}>{running ? "Updating…" : "Update with Homebrew"}</button>}
+      <button type="button" className="button" data-autofocus disabled={running} onClick={() => setPlan(null)}>{supported.length > 0 ? "Cancel" : "Done"}</button>
+      {supported.length > 0 && <button type="button" className="button button-primary" disabled={running} onClick={() => void apply()}>{running ? "Updating…" : `Update ${name}`}</button>}
     </>}>
       {supported.length > 0 ? <>
-        <p>Talos will update {supported.length} {supported.length === 1 ? "installation" : "installations"} through Homebrew and verify the result.</p>
-        <ul>{supported.map((i) => <li key={i.path}>{i.manager}: {i.version} → {i.target}{i.version.split(".")[0] !== i.target?.split(".")[0] && <p className="muted small">This changes the major version. Check that your projects support it.</p>}</li>)}</ul>
-        <p className="muted small">Homebrew may also update dependencies. Apps may need restarting.</p>
-        <label className="software-auto-choice"><input type="checkbox" checked={automatic} disabled={running} onChange={(e) => setAutomatic(e.target.checked)} />Keep these installations updated for 30 days</label>
+        <p>Talos can update {supported.length === 1 ? "this copy" : `${supported.length} copies`} of {name} for you and check that the update worked.</p>
+        <p>Save your work first. After the update, close and reopen apps that use {name}.</p>
+        {majorChange && <p>This is a larger version change. If you use it for projects, ask the person who set them up to check that they work with the new version.</p>}
+        <details><summary>Update details</summary><p>The update uses Homebrew, the tool that installed this copy. It may also update supporting software.</p><ul>{supported.map((i) => <li key={i.path}>{i.version} → {i.target}<p className="mono small">{i.path}</p></li>)}</ul></details>
+        <details><summary>Automatic updates</summary><label className="software-auto-choice"><input type="checkbox" checked={automatic} disabled={running} onChange={(e) => setAutomatic(e.target.checked)} />Keep these installations updated for 30 days</label>
         {automatic && <p className="muted small">Checks daily while Talos is running. Major-version changes need another review. No Mac password is stored.</p>}
-      </> : <p>These installations need their package manager or owning app. Talos will not replace them directly.</p>}
-      {manual.length > 0 && <details open={supported.length === 0}><summary>{manual.length} {manual.length === 1 ? "installation needs" : "installations need"} a different action</summary>
-        <ul>{manual.map((i) => <li key={i.path}><strong>{i.manager} · {i.version}</strong><p>{errorText(i.reason)}</p>{i.manager === "nvm" && <p className="muted small">nvm keeps each version separately. Select a fixed version for your projects, then remove old versions when they are no longer needed.</p>}<p className="mono small">{i.path}</p></li>)}</ul>
-      </details>}
+        </details>
+      </> : manual.length === 0 ? <p>No affected copies remain in the latest check. Refresh alerts if you still see an update recommendation.</p> : null}
+      {manual.length > 0 && <div className="software-manual-guidance">
+        <h3>{supported.length > 0 ? "Other copies need help" : needsRecovery ? "Get help reviewing this software" : "Get help updating this software"}</h3>
+        <p>{needsRecovery ? "A release matches a reported software incident. Follow the maintainer's recovery guidance before running it." : projectCopies ? `${name} has separate copies used by development projects. Installing the latest ${name} app will not update those copies.` : `These copies of ${name} belong to another app or project. Update that app or ask the person who set it up to help.`}</p>
+        <ol><li>{needsRecovery ? "Ask a trusted technical person to review the reported incident and the affected copy." : "Ask the person who set up your apps or projects to update these copies."}</li><li>{needsRecovery ? "Follow the maintainer's recovery steps before opening the affected software." : "They should check that the apps or projects still work before removing old copies."}</li><li>When they finish, choose Refresh alerts in Talos to check again.</li></ol>
+        <p>You can copy a ready-made note with the details they need.</p>
+        <CopyButton text={instructions} subject="update instructions" label="Copy update instructions" />
+        <details><summary>Technical details ({manual.length} {manual.length === 1 ? "copy" : "copies"})</summary><ul>{manual.map((i) => <li key={i.path}><strong>{i.manager} · {i.version}</strong>{i.reason !== "update_not_supported" && <p>{errorText(i.reason)}</p>}<p className="mono small">{i.path}</p></li>)}</ul></details>
+      </div>}
       {running && <p role="status">Updating through Homebrew. <button className="guided-link" type="button" onClick={() => void port.cancel().catch((e) => setError(errorText(e)))}>Stop update</button></p>}
     </Sheet>}
   </div>;

@@ -30,12 +30,15 @@ export function WatchSection() {
   return (
     <Section id="watch" title={WATCH_SETTINGS.title}>
       <Switch label={WATCH_SETTINGS.enabled} description={WATCH_SETTINGS.sentence} checked={enabled} onChange={(next) => void watch.setEnabled(next).catch(() => undefined)} />
+      <Switch label={WATCH_SETTINGS.notify} checked={notify} onChange={(next) => void setNotify(next)} />
+      <details className="settings-disclosure"><summary>Watch options and coverage</summary>
       <Segmented legend={WATCH_SETTINGS.howOften} name="watch-interval" options={WATCH_INTERVALS} labels={INTERVAL_LABELS} value={everyMinutes} onChange={(minutes) => void watch.setInterval(minutes).catch(() => undefined)} />
-      <Switch label={WATCH_SETTINGS.notify} description={WATCH_SETTINGS.notifyDescription} checked={notify} onChange={(next) => void setNotify(next)} />
+      <p className="muted">{WATCH_SETTINGS.notifyDescription}</p>
       <p className="muted">{NOT_ANTIVIRUS}</p>
       <button type="button" className="guided-link watch-coverage-link" onClick={() => router.navigate(COVERAGE_ROUTE)}>
         {COVERAGE.title}
       </button>
+      </details>
       <FileProtectionSection />
     </Section>
   );
