@@ -56,16 +56,32 @@ export class DemoProtection implements ProtectionPort {
   private value: FileProtection;
   private cancelled = false;
   private processPlan: string | null = null;
+  private processPlanId: string | null = null;
+  private processPreviewCount = 0;
+  private readonly responseFailure: boolean;
+  private readonly partialResponse: boolean;
+  private readonly statusFailure: boolean;
+  private unreadableReads = 0;
+  private failedMove = false;
+  private failedStop = false;
   private readonly listeners = new Set<() => void>();
   subscribe(changed: () => void) { this.listeners.add(changed); return () => { this.listeners.delete(changed); }; }
   private changed() { for (const changed of this.listeners) changed(); }
   async watch(enabled: boolean) { this.value = { ...this.value, monitor: { ...this.value.monitor, enabled, running: enabled, coverageGap: false, lastError: null } }; this.changed(); return this.value.monitor; }
   async watchFolder(reset: boolean) { if (this.value.monitor.enabled) throw new Error("monitor_enabled"); this.value = { ...this.value, monitor: { ...this.value.monitor, folder: reset ? null : "/Users/demo/Downloads/Selected folder" } }; this.changed(); return this.value.monitor; }
-  constructor(fixture: string | null = null) {
+  constructor(fixture: string | null = null, monitorFixture: string | null = null) {
+    this.partialResponse = fixture === "partial-response";
+    this.statusFailure = fixture === "status-failure";
+    this.responseFailure = fixture === "response-failure" || this.partialResponse;
     const stamp = new Date().toISOString();
-    this.value = { ...EMPTY_PROTECTION, engine: { installed: fixture !== "missing", version: "1.5.4", databasePresent: fixture !== "missing", databaseAt: stamp, stale: fixture === "stale" }, incidents: fixture === "detected" ? [{ id: "a".repeat(32), name: "test-download.txt", original: "/Users/demo/Downloads/test-download.txt", sha256: "b".repeat(64), signature: "Win.Test.EICAR_HDB-1", detectedAt: stamp, engineVersion: "1.5.4", databaseAt: stamp, scope: "downloads", state: "detected", actionError: null, testFile: true }] : [] };
+    const enabled = monitorFixture === "running" || monitorFixture === "paused" || monitorFixture === "gap";
+    this.value = { ...EMPTY_PROTECTION, monitor: { ...EMPTY_PROTECTION.monitor, enabled, running: monitorFixture === "running" || monitorFixture === "gap", coverageGap: monitorFixture === "gap" }, engine: { installed: fixture !== "missing", version: "1.5.4", databasePresent: fixture !== "missing", databaseAt: stamp, stale: fixture === "stale" }, incidents: fixture === "detected" || this.responseFailure || this.statusFailure ? [{ id: "a".repeat(32), name: "test-download.txt", original: "/Users/demo/Downloads/test-download.txt", sha256: "b".repeat(64), signature: "Win.Test.EICAR_HDB-1", detectedAt: stamp, engineVersion: "1.5.4", databaseAt: stamp, scope: "downloads", state: "detected", actionError: null, testFile: true }] : [] };
+    if (fixture === "busy") {
+      const savedAt = new Date(Date.now() - 86_400_000).toISOString();
+      this.value = { ...this.value, busy: true, lastScan: { id: "c".repeat(32), scope: "downloads", startedAt: savedAt, finishedAt: savedAt, status: "completed", filesSeen: 3, filesScanned: 3, skipped: 0, detections: 0, limited: false, engineVersion: "1.5.4", databaseAt: savedAt } };
+    }
   }
-  async status() { return this.value; }
+  async status() { if (this.unreadableReads > 0) { this.unreadableReads--; throw new Error("storage_unavailable"); } return this.value; }
   async scan(scope: FileScope): Promise<FileScan> {
     this.cancelled = false;
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -79,16 +95,26 @@ export class DemoProtection implements ProtectionPort {
   async act(id: string, restore: boolean) {
     const old = this.value.incidents.find((row) => row.id === id);
     if (old === undefined) throw new Error("invalid_incident");
+    if (this.responseFailure && !restore && !this.failedMove) { this.failedMove = true; throw new Error("destination_exists"); }
     const next: FileIncident = { ...old, state: restore ? "restored" : "moved_aside" };
     this.value = { ...this.value, incidents: this.value.incidents.map((row) => row.id === id ? next : row) };
-    this.changed(); return next;
+    if (this.statusFailure) this.unreadableReads = 1; else this.changed();
+    return next;
   }
   async reveal() { /* The browser has no Finder. */ }
-  async processPreview(incident: string) { this.processPlan = incident; return { planId: "d".repeat(32), matched: 1, unreadable: 0, limited: false }; }
+  async processPreview(incident: string) { this.processPlan = incident; this.processPlanId = this.responseFailure ? `${"d".repeat(31)}${++this.processPreviewCount}` : "d".repeat(32); return { planId: this.processPlanId, matched: 1, unreadable: 0, limited: false }; }
   async processStop(plan: string): Promise<ProcessReport> {
-    if (plan !== "d".repeat(32) || this.processPlan === null) throw new Error("process_plan_expired");
+    if (plan !== (this.responseFailure ? this.processPlanId : "d".repeat(32)) || this.processPlan === null) throw new Error("process_plan_expired");
+    if (this.responseFailure && !this.failedStop) {
+      this.failedStop = true;
+      if (this.partialResponse) {
+        const partial: ProcessReport = { checkedAt: new Date().toISOString(), matched: 2, noLongerRunning: 1, forced: 1, unverified: 1, remainingMatches: 1, unreadable: 0, limited: false, complete: false };
+        this.value = { ...this.value, incidents: this.value.incidents.map(row => row.id === this.processPlan ? { ...row, processCheck: partial } : row) };
+      }
+      this.processPlan = null; this.processPlanId = null; throw new Error("process_unavailable");
+    }
     const report: ProcessReport = { checkedAt: new Date().toISOString(), matched: 1, noLongerRunning: 1, forced: 0, unverified: 0, remainingMatches: 0, unreadable: 0, limited: false, complete: true };
     this.value = { ...this.value, incidents: this.value.incidents.map((row) => row.id === this.processPlan ? { ...row, processCheck: report } : row) };
-    this.processPlan = null; this.changed(); return report;
+    this.processPlan = null; this.processPlanId = null; this.changed(); return report;
   }
 }

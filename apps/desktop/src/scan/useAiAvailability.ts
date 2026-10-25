@@ -44,7 +44,7 @@ interface ProbeSession {
 /** Lazily probes the explainer's availability; the probe never runs during onboarding. */
 export function useAiAvailability(createExplainer: () => Promise<ExplainerPort>): AiController {
   const session = useMemo<ProbeSession>(() => ({ create: createExplainer, inFlight: null, timer: null }), [createExplainer]);
-  const active = useRef(session);
+  const active = useRef<ProbeSession | null>(session);
   active.current = session;
   const [reported, setReported] = useState<{ session: ProbeSession; detail: AiAvailabilityDetail } | null>(null);
   // A provider change invalidates the displayed result before children ask to probe again.
@@ -52,10 +52,14 @@ export function useAiAvailability(createExplainer: () => Promise<ExplainerPort>)
 
   const probe = useCallback(async (fresh = false): Promise<AiAvailability> => {
     const current = session.inFlight;
-    if (current !== null && !fresh) return (await current).state;
+    if (current !== null && !fresh) {
+      const result = await current;
+      return active.current === session ? result.state : "helper_unavailable";
+    }
     // A fresh probe waits for this provider's cached one, then asks again. Other providers have their own session.
     const pending = (async (): Promise<AiAvailabilityDetail> => {
       if (current !== null) await current;
+      if (active.current !== session) return { state: "helper_unavailable", until: null };
       try {
         const explainer = await session.create();
         return await probeDetail(explainer, fresh);
@@ -66,7 +70,8 @@ export function useAiAvailability(createExplainer: () => Promise<ExplainerPort>)
     session.inFlight = pending;
     try {
       const next = await pending;
-      if (active.current === session) setReported({ session, detail: next });
+      if (active.current !== session) return "helper_unavailable";
+      setReported({ session, detail: next });
       return next.state;
     } finally {
       if (session.inFlight === pending) session.inFlight = null;
@@ -102,7 +107,13 @@ export function useAiAvailability(createExplainer: () => Promise<ExplainerPort>)
     [probe, stop, session],
   );
 
-  useEffect(() => stop, [stop]);
+  useEffect(() => {
+    active.current = session;
+    return () => {
+      stop();
+      if (active.current === session) active.current = null;
+    };
+  }, [session, stop]);
 
   const report = useCallback((next: AiAvailabilityDetail) => {
     if (active.current === session) setReported({ session, detail: next });

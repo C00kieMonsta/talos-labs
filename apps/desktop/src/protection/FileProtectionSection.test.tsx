@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { AppContext } from "../app/context";
 import { fakeAdapters, fakeContextValue } from "../app/testing";
 import { stubGate } from "../app/gate.testing";
 import { DemoProtection, type ProtectionPort } from "./port";
 import { FileProtectionSection } from "./FileProtectionSection";
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 function mount(port: ProtectionPort, licensed = true) {
   const adapters = fakeAdapters({ protection: port });
   render(<AppContext.Provider value={fakeContextValue({ adapters, license: { status: "none" }, scanState: { kind: "idle", last: null }, gate: stubGate(licensed) })}><FileProtectionSection /></AppContext.Provider>);
@@ -33,6 +33,7 @@ describe("file protection", () => {
   it("reads status without scanning or calling a model", async () => {
     const port = new DemoProtection(); const scan = vi.spyOn(port, "scan");
     const adapters = mount(port);
+    expect(await screen.findByText("File checker status: Ready to check selected files.")).toBeTruthy();
     await screen.findByRole("button", { name: "Update detection rules" });
     expect(scan).not.toHaveBeenCalled(); expect(adapters.createExplainer).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Check files" }));
@@ -44,6 +45,19 @@ describe("file protection", () => {
     mount(new DemoProtection("stale"));
     await screen.findByText(/Rules need an update/);
     expect((screen.getByRole("button", { name: "Check files" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+  it("opens and focuses setup requirements without starting a scan", async () => {
+    const port = new DemoProtection("missing");
+    const scan = vi.spyOn(port, "scan");
+    mount(port);
+    const setup = await screen.findByRole("button", { name: "Review setup requirements" });
+    const options = document.getElementById(setup.getAttribute("aria-controls") ?? "") as HTMLDetailsElement;
+    expect(options.open).toBe(false);
+    expect((screen.getByRole("button", { name: "Check files" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(setup);
+    await waitFor(() => expect(document.activeElement).toBe(options.querySelector("summary")));
+    expect(options.open).toBe(true);
+    expect(scan).not.toHaveBeenCalled();
   });
   it("requires confirmation for move and restore, with undo available without a licence", async () => {
     const port = new DemoProtection("detected");const action = vi.spyOn(port, "act");
@@ -61,6 +75,41 @@ describe("file protection", () => {
     fireEvent.click(within(confirmation).getByRole("button", { name: "Confirm put back" }));
     await screen.findByText("The file was put back. Its detection record is kept.");
     expect(action).toHaveBeenCalledWith("a".repeat(32), true);
+  });
+  it("keeps move confirmation after failure and focuses the recorded outcome on success", async () => {
+    const port = new DemoProtection("detected");
+    const action = vi.spyOn(port, "act").mockRejectedValueOnce("destination_exists").mockImplementation((id, restore) => DemoProtection.prototype.act.call(port, id, restore));
+    mount(port);
+    fireEvent.click(await screen.findByRole("button", { name: "Move file aside" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm move" }));
+    expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("left both files where they were"));
+    expect(screen.getByRole("group", { name: "Confirm file move" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm move" }));
+    const outcome = await screen.findByText("Moved aside. The file is no longer at its original location.");
+    await waitFor(() => expect(document.activeElement).toBe(outcome));
+    expect(action).toHaveBeenCalledTimes(2);
+  });
+  it("requires a fresh process preview after a failed stop consumes its plan", async () => {
+    const port = new DemoProtection("detected");
+    const preview = vi.spyOn(port, "processPreview")
+      .mockResolvedValueOnce({ planId: "1".repeat(32), matched: 1, unreadable: 0, limited: false })
+      .mockResolvedValueOnce({ planId: "2".repeat(32), matched: 1, unreadable: 0, limited: false });
+    const stop = vi.spyOn(port, "processStop")
+      .mockRejectedValueOnce("process_unavailable")
+      .mockResolvedValueOnce({ checkedAt: new Date().toISOString(), matched: 1, noLongerRunning: 1, forced: 0, unverified: 0, remainingMatches: 0, unreadable: 0, limited: false, complete: true });
+    mount(port);
+    fireEvent.click(await screen.findByRole("button", { name: "Check running programs" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm stop matched programs" }));
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("group", { name: "Review matched programs" })).toBeNull();
+    const check = screen.getByRole("button", { name: "Check running programs" });
+    await waitFor(() => expect(document.activeElement).toBe(check));
+    fireEvent.click(check);
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm stop matched programs" }));
+    expect(preview).toHaveBeenCalledTimes(2);
+    expect(stop.mock.calls.map(([plan]) => plan)).toEqual(["1".repeat(32), "2".repeat(32)]);
+    await screen.findByRole("button", { name: "Check running programs" });
+    expect(screen.queryByRole("group", { name: "Review matched programs" })).toBeNull();
   });
   it("keeps storage failures visible instead of drawing an empty detection list", async () => {
     const port = new DemoProtection();vi.spyOn(port, "status").mockRejectedValue("storage_invalid");mount(port);
@@ -82,4 +131,110 @@ describe("file protection", () => {
     expect(scan).not.toHaveBeenCalled();
     expect((screen.getByRole("button", { name: "Check files" }) as HTMLButtonElement).disabled).toBe(true);
   });
+});
+
+it("shows the saved partial stop result after an error and requires a fresh preview", async () => {
+  const port = new DemoProtection("detected");
+  const partial = { checkedAt: new Date().toISOString(), matched: 2, noLongerRunning: 1, forced: 1, unverified: 0, remainingMatches: 1, unreadable: 0, limited: false, complete: false };
+  const completed = { ...partial, noLongerRunning: 2, remainingMatches: 0, complete: true };
+  let current = await port.status();
+  vi.spyOn(port, "status").mockImplementation(async () => current);
+  const preview = vi.spyOn(port, "processPreview")
+    .mockResolvedValueOnce({ planId: "1".repeat(32), matched: 2, unreadable: 0, limited: false })
+    .mockResolvedValueOnce({ planId: "2".repeat(32), matched: 2, unreadable: 0, limited: false });
+  const stop = vi.spyOn(port, "processStop")
+    .mockImplementationOnce(async () => {
+      current = { ...current, incidents: current.incidents.map((incident) => ({ ...incident, processCheck: partial })) };
+      throw new Error("process_unavailable");
+    })
+    .mockResolvedValueOnce(completed);
+  mount(port);
+  fireEvent.click(await screen.findByRole("button", { name: "Check running programs" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm stop matched programs" }));
+  const partialStatus = await screen.findByText(/Saved stop result is incomplete/);
+  await waitFor(() => expect(document.activeElement).toBe(partialStatus));
+  expect(screen.getByText(/1 of 2 matched programs no longer running/)).toBeTruthy();
+  expect(screen.getByText(/1 matches remain/)).toBeTruthy();
+  expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("Some programs may already have stopped"));
+  expect(screen.queryByRole("group", { name: "Review matched programs" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Check running programs" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm stop matched programs" }));
+  await waitFor(() => expect(stop).toHaveBeenCalledTimes(2));
+  expect(preview).toHaveBeenCalledTimes(2);
+  expect(stop.mock.calls.map(([plan]) => plan)).toEqual(["1".repeat(32), "2".repeat(32)]);
+});
+
+it("times out a lost status reply and reloads without starting a file action", async () => {
+  const port = new DemoProtection();
+  const saved = await port.status();
+  const status = vi.spyOn(port, "status").mockReturnValueOnce(new Promise(() => {})).mockResolvedValue(saved);
+  const scan = vi.spyOn(port, "scan");
+  vi.useFakeTimers();
+  mount(port);
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(screen.getByRole("alert").textContent).toContain("file status request timed out");
+  expect((screen.getByRole("button", { name: "Check files" }) as HTMLButtonElement).disabled).toBe(true);
+  vi.useRealTimers();
+  fireEvent.click(screen.getByRole("button", { name: "Reload file status" }));
+  await screen.findByText("File checker status: Ready to check selected files.");
+  expect(status).toHaveBeenCalledTimes(2);
+  expect(scan).not.toHaveBeenCalled();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("coalesces changed events during a slow read and displays the newer detection", async () => {
+  const port = new DemoProtection("detected");
+  const fresh = await port.status();
+  let release!: (value: typeof fresh) => void;
+  const slow = new Promise<typeof fresh>(resolve => { release = resolve; });
+  const status = vi.spyOn(port, "status").mockReturnValueOnce(slow).mockResolvedValue(fresh);
+  let changed = () => {};
+  vi.spyOn(port, "subscribe").mockImplementation(listener => { changed = listener; return () => {}; });
+  mount(port);
+  await waitFor(() => expect(status).toHaveBeenCalledTimes(1));
+  act(() => { changed(); changed(); changed(); });
+  expect(status).toHaveBeenCalledTimes(1);
+  await act(async () => { release({ ...fresh, incidents: [] }); await slow; });
+  await screen.findByRole("heading", { name: "Scanner test file detected" });
+  expect(status).toHaveBeenCalledTimes(2);
+});
+
+it("ignores a reply from a replaced protection adapter", async () => {
+  const old = new DemoProtection();
+  const saved = await old.status();
+  let release!: (value: typeof saved) => void;
+  const slow = new Promise<typeof saved>(resolve => { release = resolve; });
+  const oldStatus = vi.spyOn(old, "status").mockReturnValue(slow);
+  const fresh = new DemoProtection("detected");
+  const context = (port: ProtectionPort) => fakeContextValue({ adapters: fakeAdapters({ protection: port }), license: { status: "none" }, scanState: { kind: "idle", last: null }, gate: stubGate(true) });
+  const view = render(<AppContext.Provider value={context(old)}><FileProtectionSection /></AppContext.Provider>);
+  await waitFor(() => expect(oldStatus).toHaveBeenCalledTimes(1));
+  view.rerender(<AppContext.Provider value={context(fresh)}><FileProtectionSection /></AppContext.Provider>);
+  await screen.findByRole("heading", { name: "Scanner test file detected" });
+  await act(async () => { release(saved); await slow; });
+  expect(screen.getByRole("heading", { name: "Scanner test file detected" })).toBeTruthy();
+});
+
+it("keeps a verified move outcome when reloading fails and never repeats it on reload", async () => {
+  const port = new DemoProtection("detected");
+  let saved = await port.status();
+  let unreadable = false;
+  vi.spyOn(port, "status").mockImplementation(async () => { if (unreadable) throw "storage_invalid"; return saved; });
+  const action = vi.spyOn(port, "act").mockImplementation(async () => {
+    const moved = { ...saved.incidents[0]!, state: "moved_aside" as const };
+    saved = { ...saved, incidents: [moved] }; unreadable = true;
+    return moved;
+  });
+  mount(port);
+  fireEvent.click(await screen.findByRole("button", { name: "Move file aside" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm move" }));
+  const outcome = await screen.findByText("Moved aside. The file is no longer at its original location.");
+  await waitFor(() => expect(screen.queryByRole("group", { name: "Confirm file move" })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(outcome));
+  expect((screen.getByRole("button", { name: "Put it back" }) as HTMLButtonElement).disabled).toBe(true);
+  unreadable = false;
+  fireEvent.click(screen.getByRole("button", { name: "Reload file status" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect((screen.getByRole("button", { name: "Put it back" }) as HTMLButtonElement).disabled).toBe(false);
+  expect(action).toHaveBeenCalledTimes(1);
 });

@@ -2512,3 +2512,144 @@ The final universal app (45.11 MiB) is installed at `/Applications/Talos Labs.ap
 The installed app reproduced the screenshot sequence with ignore this one, a detour through Software and back, then Your last backup is over a week old. It reached the leave-alone confirmation with zero model calls. The confirmation was not applied. At 900 x 600, a live read-only FileVault question completed in 5,382 ms while Software was open. Its answer remained visible on returning to Guide. The corresponding native request records HTTP 200, parsed completion, 5,371 ms and no transport error. Watch settings and update consent match the pre-test values. The window is restored to 1100 x 760.
 
 Native evidence is under `/tmp/talos-ai-stability-native/`: local-prompt-ax.json, local-choice-ax.json, local-choice-900.png, native-chat.json, native-chat-ax.json and native-chat-900.png. The final packaging log is `/tmp/talos-ai-stability-build-final.log`. This verifies the changed paths on this Mac. It does not establish long-term provider or network availability, or retroactively identify the original upstream error.
+
+## Security assistant review, 25 October 2026
+
+Three specialist reviews covered native security, product design and the next assistant architecture. The capability inventory, primary sources and proposed delivery gates are in [AI-SECURITY-ROADMAP](AI-SECURITY-ROADMAP.md).
+
+Changes verified:
+
+- File enumeration and no-follow entry checks use the validated directory descriptor. A deterministic regression opens a scratch directory, replaces its path with a symlink to another directory, and verifies that enumeration stays on the original directory. Lazy iteration preserves cancellation and walk limits. The descriptor is close-on-exec.
+- Home distinguishes first run, collection, failures, active changes and finished review. Zero pending fixes keeps unresolved checks visible. The status names settings coverage separately from file and software checks.
+- The authored chat opening no longer says Nothing to fix right now when unknown or review checks remain. Tests cover all-unavailable results, mixed coverage, set-aside items and the complete-result wording.
+- File checker status describes readiness separately from the last scan. Missing setup opens its requirements and moves keyboard focus to the disclosure. The scan remains disabled, and neither the handoff nor status read invokes a scan or model.
+
+| Check | Result |
+|---|---|
+| Core tests | 1,155 pass in 96 files. |
+| Desktop tests | 1,984 pass in 154 files. |
+| Native tests | 747 pass. Fifteen opt-in tests remain excluded. |
+| Types and native checks | Core, desktop and QA typechecks, all-target Clippy with warnings denied, and rustfmt pass. |
+| Production web build | Passes. Vite retains the existing chunk-size warning. |
+| Guided workspace | Eight cases per engine pass in Chrome and WebKit, both schemes, at 900 x 600, 900 x 850, 1100 x 760 and 1512 x 900. |
+| File response and setup | Six cases per engine pass in Chrome and WebKit, both schemes, at 900, 1100 and 1512 px. Existing stop, move, restore, monitoring and model setup confirmations remain covered. |
+| Unknown coverage and setup handoff | Twelve cases pass across Chrome and WebKit. They verify the main chat and overview, disabled scanning, opened requirements, keyboard focus, no horizontal overflow and no serious or critical axe findings. |
+| Diff | git diff --check passes. |
+
+Evidence is under `/tmp/talos-review-20261025-*`. The `tests.log` records the core suite. `desktop-final.log`, `types-final.log`, `native.log`, `clippy.log`, `fmt.log` and `build-final.log` record final checks. The `guidance-{chrome,webkit}/`, `protection-{chrome,webkit}/` and `status/` folders hold browser results and screenshots. The focused status script is `/tmp/talos-review-20261025-status.mts`.
+
+Browser checks use demo adapters. Native tests use their existing fixtures and scratch files. This pass did not measure malware detection efficacy, run live model comparisons, test prevention extensions or install a new app bundle. The installed app and Mac security settings are unchanged. Hybrid routing, scanner sandboxing, execution blocking and verified host isolation remain proposed work. Changes are uncommitted.
+
+## Five further security assistant iterations, 25 October 2026
+
+The owner requested at least five additional review cycles. Each uses cybersecurity, design and product strategy agents. Earlier uncommitted work is preserved. The shared browser check is `apps/desktop/qa/security-assistant.ts`. Its `--iteration` option selects a completed cycle. The roadmap records each product decision under Five iteration review.
+
+### Iteration 1 File monitoring coverage
+
+Dropped events could leave a coverage gap that a successful focused scan then cleared. The monitor now forces a full reconciliation after a gap. Queue mutation, event generation capture and gap clearing use the same lock, so an event arriving during a scan cannot be hidden by its completion. Incomplete or cancelled scans retain the gap.
+
+Home now shows a compact Downloads monitoring row. It distinguishes off, on, paused, missed files, errors and unavailable status. Review settings opens and focuses file protection. This row stays hidden when the feature is locked.
+
+Validation: six native monitor tests and thirteen focused frontend tests pass. Desktop and QA types pass. Chrome and WebKit each pass six layout flows covering four monitor states, both schemes and 900, 1100 and 1512 px. They verify the Settings handoff, focus, overflow and serious/critical axe results. Evidence: `/tmp/talos-five-cycle1-*.log` and `/tmp/talos-five-20261025/iteration-1-*`.
+
+### Iteration 2 Software threat scope and freshness
+
+Software inventory repeated the pathname race found in file enumeration. Its entries and type checks now use the validated directory descriptor. Linked or special entries and enumeration failures leave an explicit inventory gap. Sorting and the 8,000-visit bound remain.
+
+Home now separates disabled research, research with no report, a saved report, stale evidence and a failed latest attempt. It shows the saved report's original timestamp, or the last attempt when no report exists. Relevant research stays visible with its relevance qualification. Disabled research creates no stale-data alert. The review action opens and focuses Internet threat watch in Software.
+
+Validation: two native inventory tests pass, including a deterministic path-swap fixture. Fifteen focused ThreatWatch tests and desktop TypeScript checking pass. Chrome and WebKit each pass six layout flows across six research states, both schemes and all three design widths. Timestamps, disabled-state alert behavior, route focus, overflow and serious/critical axe checks pass. Evidence: `/tmp/talos-five-cycle2-*.log` and `/tmp/talos-five-20261025/iteration-2-*`.
+
+### Iteration 3 Local AI and cloud privacy
+
+The Ollama route now rejects explicit cloud tags and model metadata that advertises a remote model or host. It rechecks the selected model immediately before sending a prompt, bounds metadata and reply reads to 1 MiB, refuses malformed or missing metadata, and checks cancellation before the chat POST. A locally served model name can no longer be treated as proof of local inference. The local server remains trusted to report its configuration truthfully.
+
+A separate regression reproduced local chat history reaching a remote request when licence activation shared its millisecond. History now starts strictly after that activation boundary. The before-fix regression failed with the local question and answer in the outgoing history. It passes after the change.
+
+Cloud connection failures retain their normal recovery action and offer Review local AI. This opens the existing setup controls without changing provider or starting a download. The status explains that check-up and Guide me still work.
+
+Validation: forty Ollama adapter tests, 210 chat/state tests and four AI status tests pass. Typechecking passes. Chrome and WebKit each pass six layout flows for both cloud providers, both schemes and the design widths. They verify model setup navigation, unchanged provider selection, no download confirmation, overflow and serious/critical axe results. Evidence: `/tmp/talos-five-cycle3-*` and `/tmp/talos-five-20261025/iteration-3-*`.
+
+### Iteration 4 Incident response and recovery
+
+The native process action now persists its observed partial result when a later check fails. It returns the failure and leaves completion false. A regression verifies that a successful stop is not lost when subsequent file verification rejects the action.
+
+Failed move and restore actions retain their confirmation. Success focuses the observed result. Cancel returns focus to the action. A process preview is discarded after any stop attempt. Failure focuses Check running programs and requires a fresh preview.
+
+Validation: six native process tests and eleven focused frontend tests pass. Chrome and WebKit each pass six response-recovery layout flows. The first fixture move fails, retry succeeds, restore focuses its result, the first stop consumes its plan and fails, and a fresh plan succeeds. No runtime errors, overflow or serious/critical axe findings. Evidence: `/tmp/talos-five-cycle4-*.log` and `/tmp/talos-five-20261025/iteration-4-*`.
+
+### Iteration 5 Integrated local status and provider boundaries
+
+Home adds Protection status. The same local answer handles the typed forms Protection status, am I protected? and What is protecting my Mac? It works without a plan or available model. It reads existing statuses only. Each asynchronous source has an independent five-second deadline. Missing and failed evidence remain unavailable. Separate timestamps, incomplete coverage, test files, current advisory matches and retained evidence stay distinct. The answer and command echoes are excluded from later model conversation history. During presentation it uses the evaluated result. During a rescan it retains the saved result and its original date.
+
+A regression also reproduced a queued local request resuming on cloud after licence activation. That queue is now stopped before provider relabelling. The visible question remains available to resend. The before-fix test observed an extra explainer call. The revised provider tests reject it.
+
+Integration found two UI issues. Passive monitoring and research rows added live regions during check-up progress. They now remain passive; research problems keep their alert semantics. WebKit also exposed low contrast from navigation's disabled opacity. Disabled labels now retain the secondary text colour.
+
+Validation: seven helper tests cover independent timeout and failure, paused/first-run watch states, conflicting native licence state, stale research dates and private-data omission. Hook tests verify zero model or action calls, pre-check-up use, presentation/rescan results and exclusion from later cloud history. Home tests cover the action and busy state. Chrome and WebKit each pass six status layout flows in both schemes and all three widths. These cover gap/stale evidence, typed questions, missing setup and default-off controls. No runtime errors, overflow or serious/critical axe findings.
+
+### Final verification
+
+| Check | Result |
+|---|---|
+| Core tests | 1,155 pass in 96 files. |
+| Desktop tests | 2,029 pass in 156 files. |
+| Native tests | 751 pass. Fifteen opt-in tests remain excluded. |
+| Types | Core, desktop and QA typechecks pass. |
+| Native static checks | All-target Clippy with warnings denied and rustfmt pass. |
+| Production web build | Passes. The existing bundle-size warning remains. |
+| Five iteration browser checks | 60 layout flows across Chrome and WebKit, both schemes and 900, 1100 and 1512 px. Each flow includes its cycle's state cases. |
+| Integrated guidance and file response | Eight guidance and six protection/setup flows per engine pass. |
+| Diff | git diff --check passes. |
+
+Final logs use `/tmp/talos-five-final-{tests,native,types,clippy,fmt,build}.log`. Per-cycle browser results and screenshots are under `/tmp/talos-five-20261025/iteration-*`. Integrated browser evidence uses `/tmp/talos-five-{guidance,protection}-{chrome,webkit}/`. The harness is documented in `apps/desktop/qa/README.md`.
+
+Browser results use demo adapters. Native tests use fixtures, scratch files and controlled child processes. No host scan, account connection, package update, model download or installed-app replacement was performed. These results do not measure malware efficacy, hardware performance or prevention extensions. Hybrid routing, execution prevention, scanner sandboxing and verified host isolation remain proposed. Source changes are uncommitted.
+
+## Four long-tail security assistant iterations, 25 October 2026
+
+The next owner request asked for at least four further cycles. Cycles 6 through 9 each received security, design and strategy review. Earlier source changes remain intact. The shared browser harness accepts all nine cycle numbers. The roadmap records current changes separately from proposed delivery gates.
+
+### Cycle 6 Evidence ordering and active work
+
+Deferred native replies reproduced two stale-state defects. Home's file alert accepted an older success or failure after a newer reply. Protection status also blocked a fresh request after its report or provider changed. Request ordering now protects the alert. The authored answer has a report/provider/entitlement owner that changes across a new transcript or unmount. A fresh request can replace old pending work. Late answers cannot land in the new transcript.
+
+File protection's native busy state covers scanning, updates, file actions, process checks and monitoring. Protection status now names active work separately and labels earlier scan details as the last saved check.
+
+The before-fix chat regressions rejected a fresh request after both report and provider changes. Both now pass. The full hook suite has 144 tests. Four detection-notice tests cover stale success, stale failure and unmount without actions. Eight helper tests cover active-work wording, deadlines, unavailable evidence and privacy. Chrome and WebKit each pass six active/saved-state layout flows.
+
+### Cycle 7 Interrupted response and restart
+
+A scratch regression reproduced a crash after a restore rename but before its final state write. Restart previously returned Detected. Recovery now retains RestorePending intent and returns Restored only after verifying original identity/content and the absence of the held copy. A restore before rename stays MovedAside. A changed original stays Partial. All 24 focused native protection tests pass; the completed-restore case failed before the fix.
+
+Settings reloads saved status after failed actions, including when no notification arrives. Failed stops no longer claim no program was stopped. They show and focus saved incomplete results, counts and remaining uncertainty. The consumed plan is discarded and another stop needs a fresh preview. Twelve initial protection tests pass, including an error after partial persistence with no change event. Chrome and WebKit each pass six flows through failure, navigation, saved partial evidence and a new confirmed stop. These flows were repeated after the final read-lifecycle change.
+
+### Cycle 8 Async readiness and retry privacy
+
+A delayed readiness check could resolve available after its provider session retired. State updates were guarded, but direct return values and concurrent waiters were not. Retired or unmounted sessions now return helper_unavailable. A queued fresh check revalidates ownership before creating an explainer. The old-result regression failed before the fix. Fifteen readiness tests pass, including concurrent callers and same-provider model-session changes.
+
+The visible retry action also captures provider, model settings, AI switch, entitlement, probe session and failure context. It checks that owner after the awaited probe. Retired checks cannot resend on another route, disable new controls or show old errors. Ten connection-status tests pass, including normal same-owner recovery, owner changes, stale rejection and unmount. Both browsers pass six flows for two cloud providers, explicit AI opt-out, local status with AI off and zero chat calls.
+
+### Cycle 9 Invalid time and degraded reads
+
+Home could throw RangeError when a saved research timestamp could not be converted to ISO. It now parses dates defensively, preserves the report and relevance, and labels invalid or future time unavailable. Enabled old or uncertain reports need refresh. Eighteen focused research UI tests pass, including invalid, future and offset dates.
+
+Native advisory and research age checks truncated negative fractions of a second to zero. Fixed-time tests reproduced a timestamp 500 ms in the future being accepted as fresh. Native comparisons now reject future timestamps before rounding. The two before-fix regressions pass after the change. Advisory tests pass 18 cases; research tests pass 21, with two opt-in live cases excluded.
+
+File Settings coalesces overlapping reads and binds them to an adapter lifetime. Each read has a five-second deadline. Failure preserves evidence with a visible warning and Reload file status. Verified native action return values survive a following read failure, close the confirmation and focus the outcome. Reload cannot repeat the action. Sixteen protection UI tests cover timeout/reload, coalescing, replaced adapters and a successful move followed by a failed read. Both browsers pass six flows covering malformed/future research and recovery from a lost file notification and failed post-move read.
+
+### Final verification
+
+| Check | Result |
+|---|---|
+| Core | 1,155 tests pass in 96 files. |
+| Desktop | 2,052 tests pass in 156 files. |
+| Native | 756 tests pass. Fifteen opt-in tests remain excluded. |
+| Types and static checks | Core, desktop and QA typechecks, all-target Clippy with warnings denied, rustfmt and git diff --check pass. |
+| Production web build | Passes with the existing bundle-size warning. |
+| Four cycle browser checks | 48 layout flows across Chrome and WebKit, both schemes and 900, 1100 and 1512 px. Each includes its cycle's state cases. |
+| Integrated guidance and protection | Eight guidance and six protection/setup flows per engine pass. |
+
+The final regression logs are `/tmp/talos-tail-final-{tests,native,types,clippy,fmt,build}.log`. Per-cycle logs use `/tmp/talos-tail-cycle{6,7,8,9}-*.log`. Browser screenshots and results are in `/tmp/talos-tail-20261025/iteration-{6,7,8,9}-*`. Integrated evidence is in `/tmp/talos-tail-{guidance,protection}-{chrome,webkit}/`.
+
+Browser models, incidents and actions use demo adapters. Native recovery and process tests use scratch data and controlled children. No live model, host scan, package update, credential operation, model download or installed-app replacement was performed. The installed app remains unchanged. These checks do not establish malware efficacy, hardware qualification or general prevention. Operation IDs, interrupted-scan persistence, route receipts, task-based hybrid routing and verified host isolation remain proposed. Changes are uncommitted.

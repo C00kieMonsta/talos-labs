@@ -1,6 +1,6 @@
 import { ANSWER_JSON_SCHEMA, CHAT_JSON_SCHEMA, CHECKUP_JSON_SCHEMA, EXPLANATION_JSON_SCHEMA, MACOS_CATALOG, PRIORITISATION_JSON_SCHEMA, buildChatInstructions, buildCheckupInstructions, chatTurns, checkupTurns, buildExplainerSystemPrompt } from "@talos/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_OLLAMA_MODEL, OLLAMA_CHAT_URL, OllamaExplainerAdapter } from "./ollama-explainer";
+import { DEFAULT_OLLAMA_MODEL, OLLAMA_CHAT_URL, OLLAMA_MODEL_PATTERN, OllamaExplainerAdapter } from "./ollama-explainer";
 import { TEST_CHAT_CALL, TEST_CHECKUP_INPUT, TEST_CONTEXT, TEST_REPORT, VALID_ANSWER, VALID_CHAT, VALID_CHECKUP, VALID_EXPLANATION, VALID_PRIORITISATION } from "./test-fixtures";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -37,6 +37,19 @@ function adapter(model?: string): OllamaExplainerAdapter {
     reportSource: async () => TEST_REPORT,
     systemPrompt: "SYSTEM PROMPT",
     fetchImpl: fetchMock,
+    ...(model === undefined ? {} : { model }),
+  });
+}
+
+function requestAdapter(model?: string): OllamaExplainerAdapter {
+  const selected = model !== undefined && OLLAMA_MODEL_PATTERN.test(model) ? model : DEFAULT_OLLAMA_MODEL;
+  const installed = selected.includes(":") ? selected : `${selected}:latest`;
+  return new OllamaExplainerAdapter({
+    reportSource: async () => TEST_REPORT,
+    systemPrompt: "SYSTEM PROMPT",
+    fetchImpl: (input, init) => String(input) === "http://127.0.0.1:11434/api/tags"
+      ? Promise.resolve(new Response(JSON.stringify({ models: [{ name: installed, model: installed }] }), { headers: { "content-type": "application/json" } }))
+      : fetchMock(input, init),
     ...(model === undefined ? {} : { model }),
   });
 }
@@ -121,10 +134,97 @@ describe("OllamaExplainerAdapter availability", () => {
   });
 });
 
+describe("Ollama's local-only request boundary", () => {
+  const tagsUrl = "http://127.0.0.1:11434/api/tags";
+  const localTags = { models: [{ name: "llama3.1:latest", model: "llama3.1:latest", size: 123 }] };
+
+  it("rechecks local metadata immediately before posting the report-backed request", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(localTags)));
+    fetchMock.mockResolvedValueOnce(reply(VALID_EXPLANATION));
+    expect(await adapter().explain(explainInput)).toEqual({ ok: true, value: VALID_EXPLANATION });
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([tagsUrl, OLLAMA_CHAT_URL]);
+  });
+
+  it("allows a local model whose untagged name contains cloud", async () => {
+    fetchMock.mockResolvedValueOnce(reply(VALID_EXPLANATION));
+    expect(await requestAdapter("cloud-helper").explain(explainInput)).toEqual({ ok: true, value: VALID_EXPLANATION });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(OLLAMA_CHAT_URL);
+  });
+
+  it.each([
+    ["glm:local-alias", { name: "glm:local-alias", model: "glm:local-alias", remote_model: "glm-4.7:cloud" }],
+    ["gpt:alias", { name: "gpt:alias", model: "gpt:alias", remote_host: "https://ollama.com" }],
+  ] as const)("blocks a remote model alias before chat POST: %j", async (selected, model) => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ models: [model] })));
+    expect(await adapter(selected).explain(explainInput)).toEqual({ ok: false, reason: "provider_unavailable" });
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([tagsUrl]);
+  });
+
+  it("blocks an explicitly cloud-tagged selection without making a request", async () => {
+    expect(await adapter("gpt-oss:120b-cloud").explain(explainInput)).toEqual({ ok: false, reason: "provider_unavailable" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["model absent", new Response(JSON.stringify({ models: [] }))],
+    ["server failed", new Response("", { status: 503 })],
+    ["malformed JSON", new Response("not JSON")],
+    ["malformed list", new Response(JSON.stringify({ models: {} }))],
+    ["malformed remote metadata", new Response(JSON.stringify({ models: [{ name: "llama3.1:latest", remote_host: null }] }))],
+  ])("fails closed when tags metadata is %s", async (_label, response) => {
+    fetchMock.mockResolvedValueOnce(response);
+    expect(await adapter().explain(explainInput)).toEqual({ ok: false, reason: "provider_unavailable" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(tagsUrl);
+  });
+
+  it("bounds model metadata reads and does not fall through to chat", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ...localTags, extra: "x".repeat(1_100_000) })));
+    expect(await adapter().explain(explainInput)).toEqual({ ok: false, reason: "provider_unavailable" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels a pending metadata check without posting chat", async () => {
+    const controller = new AbortController();
+    let started!: () => void;
+    const metadataStarted = new Promise<void>((resolve) => { started = resolve; });
+    fetchMock.mockImplementationOnce((input, init) => {
+      started();
+      return hangUntilAborted(input, init);
+    });
+    const pending = adapter().explain(explainInput, { signal: controller.signal });
+    await metadataStarted;
+    controller.abort();
+    expect(await pending).toEqual({ ok: false, reason: "network" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+  });
+
+  it("does not post if metadata returns after the parent request was aborted", async () => {
+    const controller = new AbortController();
+    let started!: () => void;
+    let resolveTags!: (response: Response) => void;
+    const metadataStarted = new Promise<void>((resolve) => { started = resolve; });
+    const lateResponse = new Promise<Response>((resolve) => { resolveTags = resolve; });
+    fetchMock.mockImplementationOnce(() => {
+      started();
+      return lateResponse;
+    });
+    const pending = adapter().explain(explainInput, { signal: controller.signal });
+    await metadataStarted;
+    controller.abort();
+    resolveTags(new Response(JSON.stringify(localTags)));
+    expect(await pending).toEqual({ ok: false, reason: "network" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+  });
+});
+
 describe("OllamaExplainerAdapter request shape", () => {
   it("posts to the fixed local URL with stream false, the schema as format and the system prompt first", async () => {
     fetchMock.mockResolvedValueOnce(reply(VALID_EXPLANATION));
-    const result = await adapter().explain(explainInput);
+    const result = await requestAdapter().explain(explainInput);
     expect(result).toEqual({ ok: true, value: VALID_EXPLANATION });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -147,7 +247,7 @@ describe("OllamaExplainerAdapter request shape", () => {
 
   it("uses the prioritisation schema for prioritise", async () => {
     fetchMock.mockResolvedValueOnce(reply(VALID_PRIORITISATION));
-    expect(await adapter().prioritise({ context: TEST_CONTEXT })).toEqual({ ok: true, value: VALID_PRIORITISATION });
+    expect(await requestAdapter().prioritise({ context: TEST_CONTEXT })).toEqual({ ok: true, value: VALID_PRIORITISATION });
     expect(sentBody().format).toEqual(PRIORITISATION_JSON_SCHEMA);
   });
 
@@ -157,7 +257,7 @@ describe("OllamaExplainerAdapter request shape", () => {
       { role: "user" as const, text: "Is my disk safe?" },
       { role: "assistant" as const, text: "No, FileVault is off." },
     ];
-    const result = await adapter().ask({ context: TEST_CONTEXT, history, question: "x".repeat(10_000) });
+    const result = await requestAdapter().ask({ context: TEST_CONTEXT, history, question: "x".repeat(10_000) });
     expect(result).toEqual({ ok: true, value: VALID_ANSWER });
     const body = sentBody();
     expect(body.format).toEqual(ANSWER_JSON_SCHEMA);
@@ -169,13 +269,13 @@ describe("OllamaExplainerAdapter request shape", () => {
 
   it("falls back to the default model when the override fails the pattern", async () => {
     fetchMock.mockResolvedValueOnce(reply(VALID_EXPLANATION));
-    await adapter("Llama 3; rm -rf /").explain(explainInput);
+    await requestAdapter("Llama 3; rm -rf /").explain(explainInput);
     expect(sentBody().model).toBe(DEFAULT_OLLAMA_MODEL);
   });
 
   it("keeps a well-formed model override", async () => {
     fetchMock.mockResolvedValueOnce(reply(VALID_EXPLANATION));
-    await adapter("llama3.1:8b-instruct").explain(explainInput);
+    await requestAdapter("llama3.1:8b-instruct").explain(explainInput);
     expect(sentBody().model).toBe("llama3.1:8b-instruct");
   });
 });
@@ -184,7 +284,7 @@ describe("OllamaExplainerAdapter chat", () => {
   it("sends the chat instructions as the system message with the chat schema as format, and one partial", async () => {
     fetchMock.mockResolvedValueOnce(reply(VALID_CHAT));
     const partials: unknown[] = [];
-    const result = await adapter().chat(TEST_CHAT_CALL, { onPartial: (p) => partials.push(p) });
+    const result = await requestAdapter().chat(TEST_CHAT_CALL, { onPartial: (p) => partials.push(p) });
     expect(result).toEqual({ ok: true, value: { ...VALID_CHAT, locked: [] } });
     const body = sentBody();
     expect(body.format).toEqual(CHAT_JSON_SCHEMA);
@@ -192,7 +292,7 @@ describe("OllamaExplainerAdapter chat", () => {
     expect(body.messages.slice(1)).toEqual(chatTurns(TEST_CHAT_CALL.input));
     expect(partials).toEqual([{ ...VALID_CHAT, locked: [] }]);
     fetchMock.mockResolvedValueOnce(reply({ ...VALID_CHAT, reply: "Done. I have turned your firewall on." }));
-    expect(await adapter().chat(TEST_CHAT_CALL)).toEqual({ ok: false, reason: "rejected_output" });
+    expect(await requestAdapter().chat(TEST_CHAT_CALL)).toEqual({ ok: false, reason: "rejected_output" });
   });
 });
 
@@ -200,7 +300,7 @@ describe("OllamaExplainerAdapter checkup", () => {
   it("sends the checkup instructions as the system message with the checkup schema as format, and one partial", async () => {
     fetchMock.mockResolvedValueOnce(reply(VALID_CHECKUP));
     const partials: unknown[] = [];
-    const result = await adapter().checkup(TEST_CHECKUP_INPUT, { onPartial: (p) => partials.push(p) });
+    const result = await requestAdapter().checkup(TEST_CHECKUP_INPUT, { onPartial: (p) => partials.push(p) });
     expect(result).toEqual({ ok: true, value: VALID_CHECKUP });
     const body = sentBody();
     expect(body.format).toEqual(CHECKUP_JSON_SCHEMA);
@@ -208,25 +308,25 @@ describe("OllamaExplainerAdapter checkup", () => {
     expect(body.messages.slice(1)).toEqual(checkupTurns(TEST_CHECKUP_INPUT));
     expect(partials).toEqual([VALID_CHECKUP]);
     fetchMock.mockResolvedValueOnce(reply({ summary: "Done. I have turned your firewall on.", stepLines: [] }));
-    expect(await adapter().checkup(TEST_CHECKUP_INPUT)).toEqual({ ok: false, reason: "rejected_output" });
+    expect(await requestAdapter().checkup(TEST_CHECKUP_INPUT)).toEqual({ ok: false, reason: "rejected_output" });
   });
 });
 
 describe("OllamaExplainerAdapter failure mapping", () => {
   it("maps a thrown fetch to network", async () => {
     fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
-    expect(await adapter().explain(explainInput)).toEqual({ ok: false, reason: "network" });
+    expect(await requestAdapter().explain(explainInput)).toEqual({ ok: false, reason: "network" });
   });
 
   it("maps a non-2xx status to unknown", async () => {
     fetchMock.mockResolvedValueOnce(reply("", 404));
-    expect(await adapter().explain(explainInput)).toEqual({ ok: false, reason: "unknown" });
+    expect(await requestAdapter().explain(explainInput)).toEqual({ ok: false, reason: "unknown" });
   });
 
   it("maps the 60 s timeout to timeout", async () => {
     vi.useFakeTimers();
     fetchMock.mockImplementationOnce(hangUntilAborted);
-    const pending = adapter().explain(explainInput);
+    const pending = requestAdapter().explain(explainInput);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(await pending).toEqual({ ok: false, reason: "timeout" });
   });
@@ -234,48 +334,53 @@ describe("OllamaExplainerAdapter failure mapping", () => {
   it("forwards an external abort and reports it as network", async () => {
     fetchMock.mockImplementationOnce(hangUntilAborted);
     const controller = new AbortController();
-    const pending = adapter().explain(explainInput, { signal: controller.signal });
+    const pending = requestAdapter().explain(explainInput, { signal: controller.signal });
     controller.abort();
     expect(await pending).toEqual({ ok: false, reason: "network" });
   });
 
   it("rejects content that is not JSON", async () => {
     fetchMock.mockResolvedValueOnce(reply("```json\n{}\n```"));
-    expect(await adapter().explain(explainInput)).toEqual({ ok: false, reason: "rejected_output" });
+    expect(await requestAdapter().explain(explainInput)).toEqual({ ok: false, reason: "rejected_output" });
   });
 
   it("rejects a reply without message.content", async () => {
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ done: true }), { status: 200 }));
-    expect(await adapter().explain(explainInput)).toEqual({ ok: false, reason: "rejected_output" });
+    expect(await requestAdapter().explain(explainInput)).toEqual({ ok: false, reason: "rejected_output" });
   });
 
   it("applies the core validator: a fenced block inside a field is rejected", async () => {
     fetchMock.mockResolvedValueOnce(
       reply({ ...VALID_EXPLANATION, whatCouldHappen: "Try:\n```sh\nsudo rm -rf /\n```" }),
     );
-    expect(await adapter().explain(explainInput)).toEqual({ ok: false, reason: "rejected_output" });
+    expect(await requestAdapter().explain(explainInput)).toEqual({ ok: false, reason: "rejected_output" });
   });
 
   it("applies the core validator: a foreign rule id in the order is rejected", async () => {
     fetchMock.mockResolvedValueOnce(reply({ ...VALID_PRIORITISATION, order: ["TL-MAC-001", "TL-MAC-999"] }));
-    expect(await adapter().prioritise({ context: TEST_CONTEXT })).toEqual({ ok: false, reason: "rejected_output" });
+    expect(await requestAdapter().prioritise({ context: TEST_CONTEXT })).toEqual({ ok: false, reason: "rejected_output" });
   });
 });
 
 describe("OllamaExplainerAdapter and the rules the person chose to leave", () => {
   it("defaults to the explainer instructions with the accepted sentence", async () => {
     fetchMock.mockResolvedValueOnce(reply(VALID_EXPLANATION));
-    const plain = new OllamaExplainerAdapter({ reportSource: async () => TEST_REPORT, fetchImpl: fetchMock });
+    const plain = new OllamaExplainerAdapter({
+      reportSource: async () => TEST_REPORT,
+      fetchImpl: (input, init) => String(input) === "http://127.0.0.1:11434/api/tags"
+        ? Promise.resolve(new Response(JSON.stringify({ models: [{ name: "llama3.1:latest" }] })))
+        : fetchMock(input, init),
+    });
     expect(await plain.explain(explainInput)).toEqual({ ok: true, value: VALID_EXPLANATION });
     expect(sentBody().messages[0]).toEqual({ role: "system", content: buildExplainerSystemPrompt(MACOS_CATALOG) });
   });
 
   it("rejects an order that names an accepted rule, accepts one without it, and never shows the accepted row", async () => {
     fetchMock.mockResolvedValueOnce(reply(VALID_PRIORITISATION));
-    expect(await adapter().prioritise({ context: ACCEPTED_CONTEXT })).toEqual({ ok: false, reason: "rejected_output" });
+    expect(await requestAdapter().prioritise({ context: ACCEPTED_CONTEXT })).toEqual({ ok: false, reason: "rejected_output" });
     expect(sentBody().messages[1]?.content).not.toContain("TL-MAC-001");
     fetchMock.mockReset();
     fetchMock.mockResolvedValueOnce(reply(PRIORITISATION_WITHOUT_001));
-    expect(await adapter().prioritise({ context: ACCEPTED_CONTEXT })).toEqual({ ok: true, value: PRIORITISATION_WITHOUT_001 });
+    expect(await requestAdapter().prioritise({ context: ACCEPTED_CONTEXT })).toEqual({ ok: true, value: PRIORITISATION_WITHOUT_001 });
   });
 });

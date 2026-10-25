@@ -120,19 +120,71 @@ describe("useAiAvailability", () => {
     expect(result.current.availability).toBeNull();
   });
 
-  it("ignores an old provider's pending result after switching providers", async () => {
+  it("fails closed when an old provider's pending result resolves after a switch", async () => {
     let release!: (detail: AiAvailabilityDetail) => void;
     const first = factory(port({ availabilityDetail: () => new Promise((resolve) => { release = resolve; }) }));
     const second = factory(port({ availability: async () => "not_connected" as const }));
     const { result, rerender } = renderHook(({ make }) => useAiAvailability(make), { initialProps: { make: first } });
     let pending!: Promise<AiAvailability>;
+    let concurrent!: Promise<AiAvailability>;
     await act(async () => { pending = result.current.probe(); });
+    await act(async () => { concurrent = result.current.probe(); });
     rerender({ make: second });
     await act(async () => {
       release({ state: "available", until: null });
-      await pending;
+      expect(await Promise.all([pending, concurrent])).toEqual(["helper_unavailable", "helper_unavailable"]);
     });
     expect(result.current.availability).toBeNull();
+  });
+
+  it("does not start a queued fresh probe after its provider session retires", async () => {
+    let release!: (detail: AiAvailabilityDetail) => void;
+    const availabilityDetail = vi.fn(() => new Promise<AiAvailabilityDetail>((resolve) => { release = resolve; }));
+    const first = factory(port({ availabilityDetail }));
+    const second = factory(port({ availability: async () => "not_connected" as const }));
+    const { result, rerender } = renderHook(({ make }) => useAiAvailability(make), { initialProps: { make: first } });
+    let cached!: Promise<AiAvailability>;
+    let fresh!: Promise<AiAvailability>;
+    await act(async () => {
+      cached = result.current.probe();
+      fresh = result.current.probe(true);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    rerender({ make: second });
+    await act(async () => {
+      release({ state: "not_connected", until: null });
+      expect(await Promise.all([cached, fresh])).toEqual(["helper_unavailable", "helper_unavailable"]);
+    });
+    expect(availabilityDetail).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails closed when a pending model probe resolves after a same-provider model change", async () => {
+    let release!: (detail: AiAvailabilityDetail) => void;
+    const oldModel = factory(port({ availabilityDetail: () => new Promise((resolve) => { release = resolve; }) }));
+    const newModel = factory(port({ availability: async () => "not_connected" as const }));
+    const { result, rerender } = renderHook(({ make }) => useAiAvailability(make), { initialProps: { make: oldModel } });
+    let pending!: Promise<AiAvailability>;
+    await act(async () => { pending = result.current.probe(); });
+    rerender({ make: newModel });
+    await act(async () => {
+      release({ state: "available", until: null });
+      expect(await pending).toBe("helper_unavailable");
+    });
+    expect(result.current.availability).toBeNull();
+  });
+
+  it("fails closed when an availability probe resolves after the hook unmounts", async () => {
+    let release!: (detail: AiAvailabilityDetail) => void;
+    const make = factory(port({ availabilityDetail: () => new Promise((resolve) => { release = resolve; }) }));
+    const { result, unmount } = renderHook(() => useAiAvailability(make));
+    let pending!: Promise<AiAvailability>;
+    await act(async () => { pending = result.current.probe(); });
+    unmount();
+    await act(async () => {
+      release({ state: "available", until: null });
+      expect(await pending).toBe("helper_unavailable");
+    });
   });
 
   it("probes the new provider without waiting for the old one", async () => {

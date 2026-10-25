@@ -322,6 +322,7 @@ export async function demoRestart(): Promise<void> {
 
 export function createDemoAdapters(options: DemoOptions): Adapters {
   const state = DEMO_FIXTURES[options.fixture];
+  const query = typeof window === "undefined" ? null : new URLSearchParams(window.location.search);
   const delay = options.collectDelayMs ?? DEFAULT_COLLECT_DELAY_MS;
   const failure = options.explainerFailure ?? null;
   const systemState = new DemoSystemState(state, delay, options);
@@ -384,8 +385,8 @@ export function createDemoAdapters(options: DemoOptions): Adapters {
     briefs: new DemoBriefStore({ dailyReading: options.dailyReading === true, provider: options.provider ?? "chatgpt" }),
     journal,
     removal: new DemoRemoval(),
-    protection: new DemoProtection(typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("file_scan")),
-    advisories: new DemoAdvisories(typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("advisories")),
+    protection: new DemoProtection(query?.get("file_scan") ?? null, query?.get("file_monitor") ?? null),
+    advisories: new DemoAdvisories(query?.get("advisories") ?? null, query?.get("threat_watch") ?? null),
     localModel: new DemoLocalModel(),
   };
 }

@@ -172,8 +172,10 @@ pub fn status(data: &Path, busy: bool) -> Result<Status, String> {
 }
 fn elapsed(at: Option<&str>, now: DateTime<Utc>) -> Option<i64> {
     let at = DateTime::parse_from_rfc3339(at?).ok()?;
-    let seconds = now.signed_duration_since(at).num_seconds();
-    (seconds >= 0).then_some(seconds / 3600)
+    if at > now {
+        return None;
+    }
+    Some(now.signed_duration_since(at).num_hours())
 }
 pub fn due(value: &Stored, now: DateTime<Utc>) -> bool {
     value.settings.enabled

@@ -208,6 +208,15 @@ fn stale_data_includes_missing_future_and_expired_dates() {
 }
 
 #[test]
+fn subsecond_future_advisory_timestamp_is_stale() {
+    let now = chrono::DateTime::parse_from_rfc3339(REVIEWED_AT)
+        .unwrap()
+        .with_timezone(&chrono::Utc);
+    let future = (now + chrono::Duration::milliseconds(500)).to_rfc3339();
+    assert!(stale(Some(&future), now));
+}
+
+#[test]
 fn npm_bare_versions_are_exact_and_partial_versions_stay_in_their_minor() {
     assert_eq!(version::affected("8.5.0", "8.5.0", ""), Some(true));
     assert_eq!(version::affected("8.5.1", "8.5.0", ""), Some(false));

@@ -69,6 +69,28 @@ fn symlink_files_and_ancestors_are_refused() {
     assert!(files::open(&f.root.join("alias/Downloads/test")).is_err());
     assert!(files::directory(&f.root.join("alias")).is_err());
 }
+
+#[test]
+fn directory_enumeration_stays_on_the_validated_directory_after_path_swap() {
+    let f = Fixture::new();
+    let selected = f.root.join("selected");
+    let outside = f.root.join("outside");
+    std::fs::create_dir(&selected).unwrap();
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::write(selected.join("in-scope.txt"), b"fixture").unwrap();
+    std::fs::write(outside.join("outside.txt"), b"fixture").unwrap();
+
+    let opened = files::directory(&selected).unwrap();
+    let moved = f.root.join("moved");
+    std::fs::rename(&selected, &moved).unwrap();
+    symlink(&outside, &selected).unwrap();
+
+    let mut entries = files::entries(&opened).unwrap();
+    let name = entries.next_name().unwrap().unwrap();
+    assert_eq!(name, std::ffi::OsString::from("in-scope.txt"));
+    assert_eq!(files::entry_type(&opened, &name).unwrap(), (false, true));
+    assert_eq!(entries.next_name().unwrap(), None);
+}
 #[test]
 fn private_storage_refuses_linked_or_public_directories() {
     let f = Fixture::new();
@@ -271,6 +293,66 @@ fn interrupted_move_is_verified_from_both_locations() {
     assert_eq!(
         load(&root(&f.data).unwrap()).unwrap().incidents[0].state,
         IncidentState::Partial
+    );
+}
+
+#[test]
+fn interrupted_restore_after_rename_is_recovered_as_restored() {
+    let f = Fixture::new();
+    let incident = f.incident();
+    f.store(incident.clone());
+    act(&f.data, &f.home, &incident.id, false).unwrap();
+    let held = f
+        .data
+        .join(format!("quarantine/protection-{}/file", incident.id));
+    std::fs::rename(&held, &incident.original).unwrap();
+
+    let mut pending = incident;
+    pending.state = IncidentState::RestorePending;
+    f.store(pending);
+
+    let saved = load(&root(&f.data).unwrap()).unwrap();
+    assert_eq!(saved.incidents[0].state, IncidentState::Restored);
+    assert_eq!(saved.incidents[0].action_error, None);
+}
+
+#[test]
+fn interrupted_restore_before_rename_remains_moved_aside() {
+    let f = Fixture::new();
+    let incident = f.incident();
+    f.store(incident.clone());
+    act(&f.data, &f.home, &incident.id, false).unwrap();
+
+    let mut pending = incident;
+    pending.state = IncidentState::RestorePending;
+    f.store(pending);
+
+    let saved = load(&root(&f.data).unwrap()).unwrap();
+    assert_eq!(saved.incidents[0].state, IncidentState::MovedAside);
+    assert_eq!(saved.incidents[0].action_error, None);
+}
+
+#[test]
+fn interrupted_restore_with_mismatched_original_stays_partial() {
+    let f = Fixture::new();
+    let incident = f.incident();
+    f.store(incident.clone());
+    act(&f.data, &f.home, &incident.id, false).unwrap();
+    let held = f
+        .data
+        .join(format!("quarantine/protection-{}/file", incident.id));
+    std::fs::remove_file(&held).unwrap();
+    std::fs::write(&incident.original, b"replacement").unwrap();
+
+    let mut pending = incident;
+    pending.state = IncidentState::RestorePending;
+    f.store(pending);
+
+    let saved = load(&root(&f.data).unwrap()).unwrap();
+    assert_eq!(saved.incidents[0].state, IncidentState::Partial);
+    assert_eq!(
+        saved.incidents[0].action_error.as_deref(),
+        Some("interrupted")
     );
 }
 #[test]

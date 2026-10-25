@@ -174,11 +174,11 @@ export function openingStep(undone: readonly GuidedStep[], reminders: readonly R
 
 /* CHAT LINES region (DESIGN-HOME-V2 section 3): the opening is two lines under the day divider; the turns before it stay above. */
 
-/** The opening's first line: the count (the locked rows included, as the band counts), and the urgent row's headline when one is critical; the tick line naming the panel's primary follows when there is one. With nothing to fix, the set-aside count. */
-export function openingLines(ruleIds: readonly RuleId[], count: number = ruleIds.length, button: string | null = null, aside = 0): string[] {
+/** The opening names actionable rows, then the panel action. With no fixes, it names set-aside items or unresolved checks. */
+export function openingLines(ruleIds: readonly RuleId[], count: number = ruleIds.length, button: string | null = null, aside = 0, needsReview = false): string[] {
   const n = count;
-  if (n === 0 && aside > 0) return [aside === 1 ? CHAT.lines.resultAsideOne : CHAT.lines.resultAside.replace("{n}", String(aside))];
-  if (n === 0) return [CHAT.lines.resultNone];
+  if (n === 0 && aside > 0) return [aside === 1 ? CHAT.lines.resultAsideOne : CHAT.lines.resultAside.replace("{n}", String(aside)), ...(needsReview ? [CHAT.lines.resultIncomplete] : [])];
+  if (n === 0) return [needsReview ? CHAT.lines.resultIncomplete : CHAT.lines.resultNone];
   const critical = ruleIds.find((id) => severityFor(id) === "critical");
   const headline = critical === undefined ? null : lowerFirst(guidedFor(critical).headline);
   const first = headline === null ? (n === 1 ? CHAT.lines.resultCalmOne : CHAT.lines.resultCalm.replace("{n}", String(n))) : (n === 1 ? CHAT.lines.resultOne : CHAT.lines.result.replace("{n}", String(n))).replace("{headline}", headline);
@@ -206,7 +206,8 @@ function opened(state: ChatState, action: Extract<ChatAction, { type: "opened" }
   const landed = state.messages.some((m) => m.kind === "app" && m.label === "opening");
   // The diagnosing turn reads in the past once the result lands under it.
   const diagnosing = CHAT.lines.diagnosing.join("\n");
-  const kept = landed ? [] : state.messages.filter((m) => m.kind !== "card" && m.kind !== "row").map((m) => (m.kind === "app" && m.label === "phase" && m.body === diagnosing ? { ...m, body: CHAT.lines.diagnosed } : m));
+  const needsReview = action.plan.unreadable > 0 || action.plan.worthALook.length > 0;
+  const kept = landed ? [] : state.messages.filter((m) => m.kind !== "card" && m.kind !== "row").map((m) => (m.kind === "app" && m.label === "phase" && m.body === diagnosing ? { ...m, body: needsReview ? CHAT.lines.diagnosedIncomplete : CHAT.lines.diagnosed } : m));
   const base = { ...state, messages: kept, stream: { kind: "idle" as const }, composer: state.composer.kind === "busy" ? { kind: "ready" as const } : state.composer, draft: state.draft, live: null, working: null, walking: false, provider, walkFilter: null, unlockOpen: false };
   const seed = action.resultSeed;
   const ruleIds = seed === null ? undone.flatMap(ruleIdsOf) : seed.card.ruleIds;
@@ -214,7 +215,7 @@ function opened(state: ChatState, action: Extract<ChatAction, { type: "opened" }
   const locked = seed?.recipe === undefined ? 0 : seed.recipe.document.locked.filter((id) => !ruleIds.includes(id)).length;
   // The tick line names the primary the panel draws for the same rows and licence.
   const button = seed?.recipe === undefined ? null : primaryLabel(resultRows(ruleIds, seed.recipe));
-  const lines = openingLines(ruleIds, ruleIds.length + locked, button, action.aside ?? 0);
+  const lines = openingLines(ruleIds, ruleIds.length + locked, button, action.aside ?? 0, needsReview);
   const [id, s1] = alloc(base);
   // A due reminder is one line before the sentence, one per id (2f).
   const reminders = action.reminders ?? [];

@@ -71,6 +71,87 @@ pub fn directory(path: &Path) -> std::io::Result<File> {
     }
     Ok(current)
 }
+
+/// Iterate names from an already validated directory descriptor. Reopening the path with
+/// `read_dir` would allow a symlink swap between validation and enumeration.
+pub struct Entries(*mut libc::DIR);
+impl Drop for Entries {
+    fn drop(&mut self) {
+        unsafe { libc::closedir(self.0) };
+    }
+}
+impl Entries {
+    pub fn next_name(&mut self) -> std::io::Result<Option<std::ffi::OsString>> {
+        use std::os::unix::ffi::OsStringExt;
+        loop {
+            #[cfg(target_os = "macos")]
+            unsafe {
+                *libc::__error() = 0;
+            }
+            #[cfg(not(target_os = "macos"))]
+            unsafe {
+                *libc::__errno_location() = 0;
+            }
+            let entry = unsafe { libc::readdir(self.0) };
+            if entry.is_null() {
+                #[cfg(target_os = "macos")]
+                let errno = unsafe { *libc::__error() };
+                #[cfg(not(target_os = "macos"))]
+                let errno = unsafe { *libc::__errno_location() };
+                if errno == libc::EINTR {
+                    continue;
+                }
+                return if errno == 0 {
+                    Ok(None)
+                } else {
+                    Err(std::io::Error::from_raw_os_error(errno))
+                };
+            }
+            let name = unsafe { std::ffi::CStr::from_ptr((*entry).d_name.as_ptr()) };
+            if name.to_bytes() != b"." && name.to_bytes() != b".." {
+                return Ok(Some(std::ffi::OsString::from_vec(name.to_bytes().to_vec())));
+            }
+        }
+    }
+}
+
+pub fn entries(directory: &File) -> std::io::Result<Entries> {
+    // fdopendir takes ownership. Keep the duplicate out of child helpers launched by the app.
+    let fd = unsafe { libc::fcntl(directory.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 0) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let stream = unsafe { libc::fdopendir(fd) };
+    if stream.is_null() {
+        let error = std::io::Error::last_os_error();
+        // POSIX leaves fd open when fdopendir fails.
+        unsafe { libc::close(fd) };
+        return Err(error);
+    }
+    Ok(Entries(stream))
+}
+
+/// Read an entry's type relative to a validated directory, without following links.
+pub fn entry_type(directory: &File, name: &std::ffi::OsStr) -> std::io::Result<(bool, bool)> {
+    let name = component(name)?;
+    let mut metadata = std::mem::MaybeUninit::<libc::stat>::uninit();
+    let result = unsafe {
+        libc::fstatat(
+            directory.as_raw_fd(),
+            name.as_ptr(),
+            metadata.as_mut_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mode = unsafe { metadata.assume_init() }.st_mode;
+    Ok((
+        mode & libc::S_IFMT == libc::S_IFDIR,
+        mode & libc::S_IFMT == libc::S_IFREG,
+    ))
+}
 pub fn open(path: &Path) -> std::io::Result<File> {
     let parent = directory(
         path.parent()

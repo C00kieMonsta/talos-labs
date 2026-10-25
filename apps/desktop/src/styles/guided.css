@@ -1330,7 +1330,11 @@
 .guide-overview { padding-bottom: 16px; border-bottom: 1px solid var(--border); }
 .guide-overview h2 { margin-bottom: 12px; font: var(--text-title3); }
 .guide-overview p { font: var(--text-body); }
-.guide-overview-links { display: flex; gap: 14px; margin-top: 12px; }
+.guide-overview-links { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; }
+.home-file-coverage { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.home-file-coverage .setting-text { min-width: 0; }
+.home-file-coverage .setting-text small { display: block; margin-top: 3px; }
+.home-file-coverage .guided-link { flex: 0 0 auto; }
 .home-checklist[hidden] { display: none; }
 .home-checklist .panel { max-height: none; }
 .home-guidance .file-detection-notice { margin: 0; padding: 14px; border-radius: var(--radius-sm); font: var(--text-body); }

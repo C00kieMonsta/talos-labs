@@ -382,3 +382,16 @@ pnpm exec tsx qa/advisories.ts --port 1522 --out /tmp/talos-advisory-browser
 ```
 
 Guidance covers both schemes at 900 × 600, 900 × 850, 1100 × 760 and 1512 × 900. It checks the model readiness reason, guided review without generation, navigation, draft retention, checklist disclosure, grouped advisories, overflow and serious or critical axe findings. Screenshots and results.json go to the output folder. `advisories=node` creates 13 demo advisories across two Node installations for the grouping check. All browser model replies and incidents are fixtures. They do not verify a live provider.
+
+## Five security assistant iterations, 25 October 2026
+
+Run each cycle in both engines from `apps/desktop`:
+
+```sh
+pnpm exec tsx qa/security-assistant.ts --iteration=1 --port=1548 --out=/tmp/talos-five-iterations
+pnpm exec tsx qa/security-assistant.ts --iteration=1 --webkit --port=1549 --out=/tmp/talos-five-iterations
+```
+
+Choose `--iteration=1` through `5`: Downloads coverage, research freshness, local AI recovery, response retry, and local Protection status. Each checks light and dark at 900, 1100 and 1512 px, including overflow, runtime errors and serious/critical axe findings. The response-failure fixture consumes the first stop plan and rejects the first move. Status fixtures use `file_monitor=off|running|paused|gap`, `threat_watch=off|never-run|fresh|stale|failed|failed-empty`, and `file_scan=response-failure|missing|detected`. These are demo observations and actions. They do not measure native detection efficacy.
+
+Four further long-tail cycles use `--iteration=6` through `9`: active work versus saved evidence, partial process outcomes, retry recovery with AI disabled, and invalid dates plus failed status reload. Use separate ports for simultaneous engines. Additional fixtures are `file_scan=busy|partial-response|status-failure` and `threat_watch=invalid-time|future-time`. The status-failure move returns verified evidence, loses its notification, and fails its next read. Reload recovers the saved state without another move. Async race, timeout and provider-switch proofs live in the related unit tests, where deferred replies can be controlled exactly.

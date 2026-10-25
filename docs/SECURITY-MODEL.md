@@ -390,3 +390,35 @@ The optional 2B and 4B models have separate compiled size, revision and hash pin
 A separate confirmed process action matches same-account native executable mappings to the detected file's vnode identity. It rechecks the incident's hash and file identity. Rust holds the audit tokens in a bounded, single-use plan that expires after sixty seconds. The webview receives counts and a random plan ID. Before each TERM or KILL, native code rechecks the UID, mapped vnode and token version. There is no PID-only fallback. Exec and PID reuse invalidate the token. The action persists an incomplete result before signalling and observes the confirmed set and remaining matches for a bounded interval. New matches are reported, not silently added to a confirmed action. Scripts, other accounts, protected processes, unsupported layouts and later respawns remain outside this guarantee. This does not establish persistence removal or network isolation.
 
 Neither an explanation nor a successful file move establishes malware removal or network isolation. The root-owned quarantine, process authorization and Network Extension described in DESIGN-LOCAL-PROTECTION remain outside this build. Ad-hoc bundles are local test builds.
+
+## Directory enumeration review, 2026-10-25
+
+The file scanner now enumerates each directory through its validated open descriptor. Entry types are read relative to the same descriptor without following symlinks. The enumeration descriptor is close-on-exec, so another helper cannot inherit it. Iteration is lazy and remains subject to the walk's cancellation, depth and time limits. Nested directories and file snapshots still revalidate their path ancestry through no-follow opens.
+
+This closes a pathname race between validation and enumeration that could expose names outside the selected scope. It does not add a scanner sandbox or protection against a compromised kernel or same-account attacker. The deterministic regression uses two scratch directories and swaps the selected path for a symlink after opening it.
+
+[AI-SECURITY-ROADMAP](AI-SECURITY-ROADMAP.md) records the full capability review and proposed hybrid assistant architecture. Proposed routing and prevention features do not change the current boundaries. Native code owns verdicts and action preconditions. Models remain advisory. A local model has the same lack of action authority as a remote model.
+
+## Local model routing review, 2026-10-25
+
+Ollama's loopback endpoint can serve remote models. Talos now rejects cloud tags and selected-model entries with nonempty or malformed remote_model or remote_host fields. It rechecks that metadata before each request and refuses a missing, unreadable or oversized model list. Cancellation before the chat POST prevents the prompt from being sent. Metadata and reply reads are bounded to 1 MiB. The adapter refuses HTTP redirects.
+
+These checks trust the local Ollama server's metadata. They do not attest its network behaviour or prevent a malicious server from lying or changing configuration after the check. The pinned embedded model is a separate route. Neither route has action authority or an automatic cloud fallback.
+
+When licence activation enables a stored remote provider, its history excludes every turn at or before the activation timestamp. This includes local turns from the same millisecond. A frozen-clock regression verifies that the first remote request contains no earlier question or answer.
+
+A local question queued behind another AI task is stopped when that effective provider changes during activation. The visible turn remains resendable. Its saved request envelope cannot resume on the newly active cloud provider. Regression tests reproduce the extra remote call before this change and reject it after the change.
+
+Protection status is a fixed local answer. It reads existing file, advisory and research status without triggering collection, research, updates, model setup or inference. Each asynchronous source has a five-second deadline and an independent unavailable fallback. The answer uses counts, fixed labels and normalized dates. It excludes paths, signatures, raw errors and model-authored research text. Authored answers and their command echoes are excluded from later model conversation history. Status reads are observations of separate layers, not an atomic snapshot or a whole-Mac safety verdict.
+
+## Long-tail reliability review, 2026-10-25
+
+Local status answers belong to a report, provider and entitlement revision. A change invalidates pending answers and permits a fresh request. Unmount discards a late answer. Home detection alerts also reject older status replies. Busy file protection is separate from the last saved scan result.
+
+Readiness results belong to the exact explainer session. Retired sessions, concurrent waiters and queued fresh probes fail closed. A retry callback also checks provider, model settings, AI enabled state, entitlement, probe session, failure context and mount lifetime before it can resend. A successful old readiness check cannot authorize work on a new route.
+
+Interrupted restore recovery preserves the saved restore intent. It reports Restored only after verifying the original file's identity and content and the absence of the held copy. A still-held file remains MovedAside. Mismatched evidence remains Partial. Native errors can follow partial process changes, so the UI does not infer that no program stopped. It reloads saved results after failures and consumes stop previews after every attempt.
+
+Settings coalesces overlapping status reads and applies only the current adapter lifetime. Each read has a five-second deadline. A failed read retains prior evidence with an unavailable warning and a read-only reload. Verified action return values remain visible if the following read fails. Reload never replays a move, restore or stop.
+
+Advisory and research freshness use the full parsed timestamp before reducing age to display units. Invalid or future dates cannot count as current, including subsecond future times. Home suppresses invalid research times and shows that the saved evidence needs refresh.

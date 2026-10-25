@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RuleId } from "@talos/core";
-import { grammarMatch } from "./grammar";
+import { PLANLESS_KINDS, grammarMatch } from "./grammar";
 import type { GrammarContext } from "./grammar";
 import { machineText } from "./guard";
 
@@ -11,6 +11,13 @@ const CONTEXT: GrammarContext = { undone: ["TL-MAC-002", "TL-MAC-001", "TL-MAC-0
 const ids = (ids: readonly string[]) => ids as readonly RuleId[];
 
 describe("grammarMatch", () => {
+  it("answers exact protection questions locally without a plan", () => {
+    for (const text of ["Protection status", "am I protected?", "What is protecting my Mac?"]) {
+      expect(grammarMatch(text, CONTEXT)).toEqual({ kind: "protection_status" });
+    }
+    expect(PLANLESS_KINDS).toContain("protection_status");
+    expect(grammarMatch("am I protected from this specific exploit?", CONTEXT)).toBeNull();
+  });
   it("routes guided review requests without requiring an idle result card", () => {
     for (const text of ["help me review all the things to fix", "Guide me", "review everything", "guide me through all fixes"]) {
       expect(grammarMatch(text, CONTEXT), text).toEqual({ kind: "review_all" });

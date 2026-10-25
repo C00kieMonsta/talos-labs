@@ -41,6 +41,7 @@ import type { ScriptedChat } from "./testing";
 import { CHAT_BUSY_RETRY_MS, CHAT_STILL_WAITING_MS, CHAT_WATCH_CHECK_MS, aiUsableFrom, noAiRefusal, roundRating, useChat } from "./useChat";
 import { stubGate } from "../app/gate.testing";
 import { DemoAdvisories, type AdvisoryPort } from "../advisories/port";
+import { DemoProtection, type ProtectionPort } from "../protection/port";
 
 afterEach(() => {
   cleanup();
@@ -74,6 +75,7 @@ interface HarnessMount {
 
 interface HarnessOptions {
   readonly advisories?: AdvisoryPort;
+  readonly protection?: ProtectionPort;
   /** Mount through createRoot under React.StrictMode, which double-invokes effects as the dev build does. */
   readonly strict?: boolean;
   readonly provider?: AppSettings["explainer"]["provider"];
@@ -101,7 +103,7 @@ function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemor
   const explainer = scriptedExplainer(script);
   const port: ExplainerPort = { ...explainer.port, ...options.port };
   const holder: Holder = { scan: { kind: "ready", report: options.batch === true ? BATCH_REPORT : REPORT, state: options.batch === true ? BATCH_MACHINE : DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: options.brief ?? EMPTY_BRIEF }, brief: vi.fn(async () => undefined), withPersonRequest: vi.fn((run: () => Promise<unknown>) => run()), availability: "available", watch: options.watch ?? fakeWatchState(), draft: options.draft ?? null, consume: vi.fn(), licensed, provider: options.provider ?? "chatgpt", route: HOME };
-  const adapters = fakeAdapters({ createExplainer: vi.fn(async () => port), ...(options.daily === undefined ? {} : { daily: options.daily }), ...(options.advisories === undefined ? {} : { advisories: options.advisories }), ...(options.watchPort === undefined ? {} : { watch: fakeWatchPort(options.watchPort) }) });
+  const adapters = fakeAdapters({ createExplainer: vi.fn(async () => port), ...(options.daily === undefined ? {} : { daily: options.daily }), ...(options.advisories === undefined ? {} : { advisories: options.advisories }), ...(options.protection === undefined ? {} : { protection: options.protection }), ...(options.watchPort === undefined ? {} : { watch: fakeWatchPort(options.watchPort) }) });
   const watch = fakeWatchController();
   const wrapper = ({ children }: { children: ReactNode }) => {
     const settings: AppSettings = { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: holder.provider }, watch: { ...DEFAULT_SETTINGS.watch, enabled: true } };
@@ -545,6 +547,54 @@ describe("useChat: the free version", () => {
 
 /* DESIGN-TIERS 2.7 and 1.10: a key pasted or removed relabels the provider in use; the transcript stays. */
 describe("useChat: the provider relabel", () => {
+  it("does not replay a queued local-history envelope after licence activation", async () => {
+    const h = harness({}, false, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { provider: "apple" });
+    h.holder.stored = "chatgpt";
+    act(() => h.hook.result.current.controller.send("A local-only question"));
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+    expect(h.explainer.calls).toHaveLength(1);
+
+    h.holder.scan = {
+      ...(h.holder.scan as Extract<ScanState, { kind: "ready" }>),
+      explain: { kind: "running", target: "TL-MAC-001", partial: null, from: { byRule: {}, order: null, priority: null } },
+    };
+    h.hook.rerender();
+    act(() => h.hook.result.current.controller.send("A queued follow-up"));
+    expect(h.hook.result.current.state.stream.kind).toBe("queued");
+
+    h.holder.licensed = true;
+    h.holder.provider = "chatgpt";
+    h.hook.rerender();
+    h.holder.scan = { ...(h.holder.scan as Extract<ScanState, { kind: "ready" }>), explain: { kind: "off" } };
+    h.hook.rerender();
+    await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+
+    expect(h.explainer.calls).toHaveLength(1);
+    expect(h.explainer.calls[0]?.input.history).toEqual([]);
+    expect(h.hook.result.current.state.messages.some((message) => message.kind === "person" && message.text === "A local-only question")).toBe(true);
+    expect(h.hook.result.current.state.messages.some((message) => message.kind === "person" && message.text === "A queued follow-up" && message.stopped)).toBe(true);
+  });
+
+  it("keeps local history private when activation shares its millisecond", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-25T15:00:00Z"));
+    try {
+      const h = harness({}, false, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { provider: "apple" });
+      h.holder.stored = "chatgpt";
+      h.hook.rerender();
+      act(() => h.hook.result.current.controller.send("Why does my disk matter?"));
+      await waitFor(() => expect(h.hook.result.current.state.stream.kind).toBe("idle"));
+      expect(h.explainer.calls).toHaveLength(1);
+      h.holder.licensed = true;
+      h.holder.provider = "chatgpt";
+      h.hook.rerender();
+      act(() => h.hook.result.current.controller.send("And the firewall?"));
+      await waitFor(() => expect(h.explainer.calls).toHaveLength(2));
+      expect(h.explainer.calls[1]?.input.history).toEqual([]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("a key pasted with ChatGPT stored keeps the transcript, says answers now leave this Mac, and the first remote turn carries no earlier history", async () => {
     const h = harness({}, false, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { provider: "apple" });
     h.holder.stored = "chatgpt";
@@ -2692,5 +2742,96 @@ describe("everything set aside", () => {
     const bodies = h.hook.result.current.state.messages.filter((m) => m.kind === "app").map((m) => (m.kind === "app" ? m.body : null));
     expect(bodies).toContain(CHAT.lines.resultAside.replace("{n}", "10"));
     expect(bodies).not.toContain(CHAT.listEmpty);
+  });
+});
+
+describe("useChat: local protection status", () => {
+  const answers = (messages: readonly ChatMessage[]) => messages.filter((m): m is Extract<ChatMessage, { kind: "app" }> => m.kind === "app" && m.headline === "Protection status");
+
+  it.each(["report", "provider"] as const)("drops an old status read after a %s change and accepts a fresh request", async change => {
+    const protection = new DemoProtection();
+    const saved = await protection.status();
+    let release!: (value: typeof saved) => void;
+    const oldRead = new Promise<typeof saved>(resolve => { release = resolve; });
+    const status = vi.spyOn(protection, "status").mockReturnValueOnce(oldRead);
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { protection });
+    act(() => { expect(h.hook.result.current.controller.send("Protection status")).toBe(true); });
+    await waitFor(() => expect(status).toHaveBeenCalledTimes(1));
+    if (change === "provider") {
+      h.holder.provider = "claude_plan";
+      h.hook.rerender();
+    } else {
+      h.hook.rerender({ ...h.bridge, plan: { ...h.plan, reportId: "new-status-owner" } });
+    }
+    act(() => { expect(h.hook.result.current.controller.send("Protection status")).toBe(true); });
+    await waitFor(() => expect(answers(h.hook.result.current.state.messages)).toHaveLength(1));
+    await act(async () => { release(saved); await oldRead; });
+    expect(answers(h.hook.result.current.state.messages)).toHaveLength(1);
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("uses the evaluated result during presentation and keeps the saved result during a rescan", async () => {
+    const h = harness();
+    h.holder.scan = { kind: "presenting", report: REPORT, state: DEV_MACHINE, revealed: 0, phase: "areas", previous: null };
+    h.hook.rerender();
+    act(() => { h.hook.result.current.controller.send("Protection status"); });
+    await waitFor(() => expect(answers(h.hook.result.current.state.messages)).toHaveLength(1));
+    expect(answers(h.hook.result.current.state.messages)[0]!.body).toContain(`Mac settings: ${REPORT.score.counts.fail} failing`);
+    const previous = { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF } as const;
+    h.holder.scan = { kind: "evaluating", state: DEV_MACHINE, previous };
+    h.hook.rerender();
+    await act(async () => { await Promise.resolve(); });
+    act(() => { h.hook.result.current.controller.send("Protection status"); });
+    await waitFor(() => expect(answers(h.hook.result.current.state.messages)).toHaveLength(2));
+    expect(answers(h.hook.result.current.state.messages)[1]!.body).toContain(`Mac settings: ${REPORT.score.counts.fail} failing`);
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("combines saved gaps without a model, scan, research refresh or response action", async () => {
+    const protection = new DemoProtection("detected", "gap");
+    const advisories = new DemoAdvisories("partial", "failed");
+    const scans = vi.spyOn(protection, "scan");
+    const moves = vi.spyOn(protection, "act");
+    const updates = vi.spyOn(protection, "update");
+    const softwareScans = vi.spyOn(advisories, "scan");
+    const research = vi.spyOn(advisories, "research");
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { protection, advisories });
+    h.holder.availability = "model_not_ready";
+    h.hook.rerender();
+    act(() => { expect(h.hook.result.current.controller.send("Protection status")).toBe(true); });
+    await waitFor(() => expect(answers(h.hook.result.current.state.messages)).toHaveLength(1));
+    const body = answers(h.hook.result.current.state.messages)[0]!.body!;
+    expect(body).toContain("0 non-test signature matches to review, 1 scanner test file");
+    expect(body).toContain("coverage is incomplete");
+    expect(body).toContain("Coverage is incomplete");
+    expect(body).toContain("Needs refresh");
+    expect(body).toContain("Latest attempt failed");
+    expect(body).not.toContain("/Users/");
+    expect(h.explainer.calls).toHaveLength(0);
+    for (const action of [scans, moves, updates, softwareScans, research, h.bridge.run, h.bridge.rescan]) expect(action).not.toHaveBeenCalled();
+  });
+
+  it("answers before a check-up exists and distinguishes locked features from missing evidence", async () => {
+    const protection = new DemoProtection();
+    const status = vi.spyOn(protection, "status");
+    const h = harness({}, false, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { protection });
+    h.holder.scan = { kind: "idle", last: null };
+    h.holder.availability = "model_not_ready";
+    h.hook.rerender({ ...h.bridge, plan: null });
+    act(() => { expect(h.hook.result.current.controller.send("am I protected?")).toBe(true); });
+    await waitFor(() => expect(answers(h.hook.result.current.state.messages)).toHaveLength(1));
+    expect(answers(h.hook.result.current.state.messages)[0]!.body).toContain("no check-up result yet");
+    expect(answers(h.hook.result.current.state.messages)[0]!.body).toContain("require the full version");
+    expect(status).not.toHaveBeenCalled();
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("keeps the local answer out of a later cloud conversation", async () => {
+    const h = harness();
+    act(() => { h.hook.result.current.controller.send("Protection status"); });
+    await waitFor(() => expect(answers(h.hook.result.current.state.messages)).toHaveLength(1));
+    act(() => { h.hook.result.current.controller.send("What should I fix first today?"); });
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(1));
+    expect(h.explainer.calls[0]!.input.history).toEqual([]);
   });
 });

@@ -354,9 +354,12 @@ fn run(
                     {
                         return;
                     }
+                    // Keep the generation, queued paths, and coverage gap in one critical
+                    // section. A scanner must never capture a generation for paths it has
+                    // not drained, or clear a gap after a callback has raised it.
+                    let mut paths = state.paths.lock().unwrap_or_else(PoisonError::into_inner);
                     state.revision.fetch_add(1, Ordering::SeqCst);
                     if let Ok(event) = &event {
-                        let mut paths = state.paths.lock().unwrap_or_else(PoisonError::into_inner);
                         for path in event.paths.iter().take(64) {
                             if paths.contains(path) {
                                 continue;
@@ -376,6 +379,7 @@ fn run(
                     if queue.try_send(()).is_err() {
                         state.gap.store(true, Ordering::SeqCst);
                     }
+                    drop(paths);
                 });
             let result = created.and_then(|mut item| {
                 item.watch(
@@ -427,18 +431,17 @@ fn run(
             *inner.active.lock().unwrap_or_else(PoisonError::into_inner) = None;
             continue;
         }
-        let revision = inner.revision.load(Ordering::SeqCst);
-        let paths = inner
-            .paths
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .drain(..)
-            .collect::<Vec<_>>();
-        let full = Instant::now() >= reconcile
-            || paths.is_empty()
-            || paths
-                .iter()
-                .all(|path| !std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()));
+        let (revision, paths) = {
+            let mut queued = inner.paths.lock().unwrap_or_else(PoisonError::into_inner);
+            let paths = queued.drain(..).collect::<Vec<_>>();
+            let revision = inner.revision.load(Ordering::SeqCst);
+            (revision, paths)
+        };
+        let full = needs_full_reconciliation(
+            inner.gap.load(Ordering::SeqCst),
+            Instant::now() >= reconcile,
+            &paths,
+        );
         let report = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             super::scan::run_focused(
                 &data,
@@ -455,11 +458,14 @@ fn run(
         *inner.active.lock().unwrap_or_else(PoisonError::into_inner) = None;
         match report {
             Ok(report) => {
-                inner.gap.store(
-                    report.status != "completed"
-                        || revision != inner.revision.load(Ordering::SeqCst),
-                    Ordering::SeqCst,
+                let queued = inner.paths.lock().unwrap_or_else(PoisonError::into_inner);
+                let gap = scan_leaves_gap(
+                    report.status == "completed",
+                    revision != inner.revision.load(Ordering::SeqCst),
+                    !queued.is_empty(),
                 );
+                inner.gap.store(gap, Ordering::SeqCst);
+                drop(queued);
                 *inner.error.lock().unwrap_or_else(PoisonError::into_inner) = None;
                 let _ = app.emit("protection:changed", ());
                 let fresh = super::root(&data)
@@ -499,9 +505,50 @@ fn run(
     }
 }
 
+fn needs_full_reconciliation(gap: bool, reconcile_due: bool, paths: &[std::path::PathBuf]) -> bool {
+    gap || reconcile_due
+        || paths.is_empty()
+        || paths
+            .iter()
+            .all(|path| !std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()))
+}
+fn scan_leaves_gap(completed: bool, generation_changed: bool, queued_paths: bool) -> bool {
+    !completed || generation_changed || queued_paths
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn an_existing_coverage_gap_forces_full_reconciliation_with_queued_files() {
+        let root =
+            std::env::temp_dir().join(format!("talos-monitor-{}", super::super::files::id()));
+        std::fs::create_dir(&root).unwrap();
+        let file = root.join("changed.txt");
+        std::fs::write(&file, b"inert fixture").unwrap();
+
+        assert!(!needs_full_reconciliation(
+            false,
+            false,
+            std::slice::from_ref(&file)
+        ));
+        assert!(needs_full_reconciliation(
+            true,
+            false,
+            std::slice::from_ref(&file)
+        ));
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn scan_completion_clears_only_a_stable_complete_coverage_pass() {
+        assert!(!scan_leaves_gap(true, false, false));
+        assert!(scan_leaves_gap(false, false, false));
+        assert!(scan_leaves_gap(true, true, false));
+        assert!(scan_leaves_gap(true, false, true));
+    }
+
     #[test]
     fn action_priority_cancels_only_the_monitor_and_holds_new_checks() {
         let state = MonitorState::default();

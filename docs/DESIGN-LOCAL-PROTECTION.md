@@ -1,6 +1,6 @@
 # Malware detection containment and local AI
 
-Status: native integration extended on 2026-10-23. File checks, persistent detections, confirmed file move and restore, same-account program response, opt-in Downloads folder monitoring and two experimental embedded models are implemented. Verified host isolation and execution blocking remain future work.
+Status: native integration extended on 2026-10-23 and reviewed on 2026-10-25. File checks, persistent detections, confirmed file move and restore, same-account program response, opt-in Downloads folder monitoring and two experimental embedded models are implemented. Verified host isolation and execution blocking remain future work.
 
 Keep the Home V2 panel beside the chat and the Mineral controls. Detection and file actions run in native code and work independently of AI. The six Settings sections remain. Local model setup sits inside Your AI. File checks sit inside Watch. Unresolved file detections have a separate Home alert and do not alter the posture grade.
 
@@ -30,6 +30,12 @@ The process response uses the macOS SDK's public `task_name_for_pid`, `TASK_AUDI
 The architecture below describes the stronger target. Its signed extensions, root-owned storage and isolation acceptance criteria are not satisfied by this first integration.
 
 ## Corrections in the current build
+
+The 2026-10-25 security review found a gap between directory validation and enumeration. The scan opened a directory without following links, then enumerated it again by path. A symlink swap between those operations could expose names outside the selected scope. Later snapshot opens already refused linked ancestors, so this finding concerns enumeration rather than a demonstrated file-content read. Enumeration and entry-type checks now use the validated directory descriptor. The iterator remains lazy so cancellation and scan limits apply between entries. A deterministic scratch-directory regression swaps the path after opening and verifies that only the original directory is enumerated.
+
+The same review keeps checker readiness separate from scan results in Settings. Home names its result as a settings check-up and keeps unknown or set-aside checks visible when no fixes are pending. The authored chat opening names unresolved checks and says it checked what it could. It no longer says there is nothing to fix when unknown or review results remain. Neither surface uses a settings result or an installed scanner as proof that the Mac is free of malware.
+
+The broader capability assessment and proposed delivery order are in [AI-SECURITY-ROADMAP](AI-SECURITY-ROADMAP.md). Automatic local/cloud routing is proposed. The current build selects a provider explicitly. It does not upload local questions after a model or network failure. Scanner isolation, representative efficacy tests, supported execution prevention and verified host containment remain separate engineering gates.
 
 The disconnect guide opens Network on both wired and Wi-Fi Macs. It names other network links too. Declining incoming filtering no longer hides the disconnection step. Recovery does not ask the person to switch off incoming filtering and says the cause must be addressed first.
 
@@ -108,3 +114,15 @@ The model sees typed incident summaries and catalogue IDs. It receives no scanne
 5. Add the embedded model in both chat and the native watch. Measure cold load, first visible text, valid output rate, explanation accuracy, peak memory and battery use. Compare 8 GB and 16 GB Apple Silicon Macs before choosing a default.
 
 Acceptance requires detection and response to work with AI off, the main window closed and the network disconnected. Restart must preserve unresolved incidents. A rejected model answer, stale rules, dropped event or scanner crash must leave coverage and incident state accurate. No malware-free or fully isolated claim may come from an unreadable scan or an unverified action.
+
+## Coverage and response review, 2026-10-25
+
+The monitor forces full reconciliation after a coverage gap. A focused scan cannot clear an earlier gap. Queue changes, revision capture and gap clearing share a lock. New events during a scan and partial, cancelled or failed results keep the gap visible. File and software inventory enumeration use the validated directory descriptor after pathname replacement.
+
+A process response records the observed partial result even when a later identity check fails. The action still returns its failure and never marks that report complete. This preserves evidence of a stop that occurred before the failure. It does not add persistence removal, network isolation or a containment verdict.
+
+Failed file actions keep their confirmation open for review or retry. Successful move and restore actions focus the observed outcome. Process previews are single-use after success or failure. An unsuccessful stop focuses its saved partial result, or Check running programs when no result exists. Another stop requires a new preview.
+
+The long-tail review preserves restore intent during restart reconciliation. A completed restore becomes Restored only when original identity/content and the absence of the held copy verify it. A restore that never renamed stays MovedAside; mismatched evidence stays Partial. A saved incomplete stop report receives focus after a failed stop, with remaining and unverified results visible.
+
+Settings reloads native status after either an action success or failure. Reads are coalesced, timed out after five seconds and scoped to the current adapter lifetime. A lost notification triggers a follow-up read when another refresh arrives. Successful move/restore return values remain visible if the following read fails. The confirmation closes, action controls wait for fresh status, and Reload file status does not replay the action.

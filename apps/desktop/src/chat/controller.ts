@@ -41,6 +41,9 @@ export interface ControllerDeps {
   /** Unlicensed, the no-AI refusal that names the route that works (DESIGN-TIERS 1.3); absent or null keeps CHAT.noAi with Connect. */
   noAiRefusal?(): { readonly text: string; readonly wayOut: WayOut } | null;
   softwareReview?(): string | null;
+  protectionStatus?(): Promise<readonly string[]>;
+  /** Identity of the transcript and entitlement that own a local status read. */
+  localAnswerKey?(): unknown;
   watchOn(): boolean;
   context(): ExplainerContext | null;
   explainer(): Promise<ExplainerPort>;
@@ -270,10 +273,11 @@ export function createChatController(deps: ControllerDeps): ChatController {
     const undone = bridge.undone();
     const stepRuleIds = undone.flatMap((s) => (s.kind === "batch" ? [s.ruleIds[0] ?? null] : s.kind === "fix" || s.kind === "show" ? [s.ruleId] : [])).filter((id): id is RuleId => id !== null).slice(0, CHAT_LIMITS.maxPlanIds);
     const lastCheck = watch?.lastCheckAt ?? null;
+    const historyFrom = getState().historyFrom;
     return {
       context,
       // A key that turned a remote provider on starts its history there: the on-device turns never leave this Mac (DESIGN-TIERS 2.7).
-      history: clampChatHistory(historyFor(messages.filter((m) => m.at >= getState().historyFrom)), deps.provider()),
+      history: clampChatHistory(historyFor(messages.filter((m) => historyFrom === 0 || m.at > historyFrom)), deps.provider()),
       question: clampChatQuestion(question),
       plan: { stepRuleIds, fixed: bridge.fixed, later: plan.later, accepted: plan.accepted, leftAlone: plan.leftAlone },
       allowed: toAllowedInput(deps.allowed()),
@@ -672,8 +676,24 @@ export function createChatController(deps: ControllerDeps): ChatController {
       .catch(() => dispatch({ type: "app_answered", at: at(), answer: { headline: null, body: null, label: "scope", cards: [], scope: { lines: [JOURNAL.empty], gaps: [], hint: null } } }));
   };
 
+  let statusPending: { readonly key: unknown } | null = null;
+  const protectionStatus = () => {
+    const key = deps.localAnswerKey?.();
+    if (statusPending !== null && statusPending.key === key) return;
+    const request = { key };
+    statusPending = request;
+    const current = () => statusPending === request && deps.localAnswerKey?.() === key;
+    void Promise.resolve().then(() => current() ? deps.protectionStatus?.() ?? ["Protection status is unavailable."] : null)
+      .catch(() => ["Protection status is unavailable. No scan or AI request was started."])
+      .then(body => { if (body !== null && current()) dispatch({ type: "app_answered", at: at(), answer: { headline: "Protection status", body: body.join("\n"), label: "scope", cards: [] } }); })
+      .finally(() => { if (statusPending === request) statusPending = null; });
+  };
+
   const agentTurn = (match: GrammarMatch) => {
     switch (match.kind) {
+      case "protection_status":
+        protectionStatus();
+        return;
       case "what_checked":
         whatChecked();
         return;
@@ -910,6 +930,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     // The agent grammars route the typed forms before any call; a near-miss goes to the model.
     const match = grammarMatch(trimmed, grammarContext());
     if (match !== null && (plan !== null || PLANLESS_KINDS.includes(match.kind))) {
+      if (match.kind === "protection_status" && statusPending !== null && statusPending.key === deps.localAnswerKey?.()) return false;
       dispatch({ type: "chip_pressed", at: at(), text: trimmed });
       agentTurn(match);
       return true;

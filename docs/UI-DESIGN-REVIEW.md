@@ -144,3 +144,41 @@ The update sheet offers an action Talos can perform or a short handoff with Copy
 A start-up alert now selects only the program associated with its derived risk signal. Verified Malwarebytes components receive keep-running guidance. A missing match produces a refresh instruction. The native boundary independently protects verified components from heuristic stop and move actions.
 
 Core, desktop and native regression suites pass. Chrome and WebKit each pass 14 focused settings, protection and update flows without runtime errors, overflow or serious/critical accessibility findings. See the matching QA-REPORT entry for evidence and limits.
+
+## Personal security assistant review, 25 October 2026
+
+The review preserves the guided workspace, optional checklist, four destinations and Mineral tokens. It focuses on the meaning of each status and the next useful action.
+
+| Finding | Change |
+|---|---|
+| The overview did not distinguish first run, failure and a completed check with no fixes. | Check-up status names the current phase. Zero pending fixes keeps a separate review line when checks are unknown or set aside. |
+| A settings result could be read as the whole Mac's protection state. | Home explains that the check-up covers selected settings. File and software checks remain separate. Their existing review actions stay visible. |
+| An installed file checker could be confused with a completed scan. | File checker status names setup, missing rules, stale rules or readiness. Last file check remains the result of an actual scan. Reading readiness starts no scan or model call. |
+| Missing scanner setup pointed to a disclosure without opening it. | Review setup requirements opens File check options and focuses its summary. The control names its target through aria-controls. Check files stays disabled until the native checker is ready. |
+
+The all-unavailable fixture exposed an additional false reassurance in the authored chat opening. It now says I checked what I could and Some checks need a closer look when unknown or review results remain. It preserves the existing set-aside count. A complete check with no pending work keeps its normal result. This rule applies with AI off.
+
+Chrome and WebKit coverage includes light and dark at 900, 1100 and 1512 px. The focused status cases verify unknown coverage, disabled scanning and keyboard focus after opening setup. Existing guidance and file-response walks cover navigation, confirmation, monitoring and model setup. These use fixture adapters. Native detection efficacy, hardware qualification and the proposed hybrid assistant have separate gates in [AI-SECURITY-ROADMAP](AI-SECURITY-ROADMAP.md). Test totals and evidence are recorded in the matching QA-REPORT entry.
+
+## Five further assistant iterations, 25 October 2026
+
+| Cycle | Interface decision |
+|---|---|
+| 1. File coverage | Home shows off, running, paused, missed files and unavailable status. Review settings opens and focuses file protection. |
+| 2. Software threats | Internet research shows off, never run, saved, stale and failed states. A failed refresh preserves the report's original date. Review opens and focuses the research controls. |
+| 3. AI availability | Cloud errors offer Review local AI beside the existing recovery action. Opening setup changes no provider and starts no download. |
+| 4. Response and recovery | Failed move and restore keep the confirmation open. Success focuses the result. A consumed stop preview is discarded, and failure focuses the fresh-check action. |
+| 5. Integrated status | Protection status sits beside the checklist links. It answers from local status with scope, dates and gaps. The links wrap at narrow widths. |
+
+These changes keep four navigation destinations and the optional checklist. The status answer remains useful when no model is ready or no check-up exists. It performs no response action. The per-cycle browser checks and final regression results are in [QA-REPORT](QA-REPORT.md).
+
+## Four long-tail iterations, 25 October 2026
+
+| Cycle | Long-tail behavior |
+|---|---|
+| 6. Evidence ordering | Older file-status replies cannot overwrite the Home alert. A pending answer cannot cross report, provider or entitlement changes. Active tasks and saved results have separate wording. |
+| 7. Interrupted response | Restores recovered after restart retain their verified outcome. Failed stops show saved partial evidence and require a new preview. They do not claim that no program stopped. |
+| 8. Provider recovery | A delayed readiness result cannot retry a request after its provider, model, AI switch or entitlement changes. New controls do not inherit the old operation's checking or error state. |
+| 9. Degraded evidence | Invalid and future research dates preserve the report and show time unavailable. Lost Settings status reads time out and offer Reload file status. A verified action closes its confirmation even if reloading fails. |
+
+Reload reads saved state and performs no action. Stale action controls remain disabled until the read succeeds. The existing navigation, checklist disclosure and local setup controls remain. Fixture browser checks cover each cycle in Chrome and WebKit, with native scratch tests for restore recovery and freshness. See [QA-REPORT](QA-REPORT.md).

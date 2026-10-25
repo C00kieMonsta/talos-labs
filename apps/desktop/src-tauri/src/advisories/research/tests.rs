@@ -250,6 +250,17 @@ fn persisted_attempts_bound_background_calls_even_after_failure() {
     stored.last_attempt = Some("2026-10-23T06:00:00Z".into());
     assert!(due(&stored, now()));
 }
+
+#[test]
+fn subsecond_future_research_timestamp_is_stale_and_due() {
+    let now = now();
+    let future = (now + chrono::Duration::milliseconds(500)).to_rfc3339();
+    assert_eq!(elapsed(Some(&future), now), None);
+    let mut stored = Stored::default();
+    stored.settings.enabled = true;
+    stored.last_attempt = Some(future);
+    assert!(due(&stored, now));
+}
 #[test]
 fn cancelled_writes_keep_history_and_settings_are_bounded() {
     let dir = std::env::temp_dir().join(format!("talos-research-{}", files::id()));

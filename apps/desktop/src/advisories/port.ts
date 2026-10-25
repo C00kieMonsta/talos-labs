@@ -73,12 +73,22 @@ export class DemoAdvisories implements AdvisoryPort {
   private researchValue: ResearchStatus = { settings: { enabled: false, provider: "chatgpt", followed: [] }, busy: false, lastAttempt: null, lastError: null, stale: true, report: null };
   async researchStatus() { return this.researchValue; }
   async configureResearch(settings: ResearchSettings) { this.researchValue = { ...this.researchValue, settings }; this.changed(); }
-  async research() { this.researchValue = { ...this.researchValue, stale: false, lastAttempt: new Date().toISOString(), report: { checkedAt: new Date().toISOString(), provider: this.researchValue.settings.provider, inventory: { products: ["ExamplePackage"], gaps: [] }, researchedProducts: ["ExamplePackage"], localProducts: [["ExamplePackage"]], followedProducts: [[]], assessment: { summary: "A recent package incident needs review.", coverage: "Browser preview data. No live research was performed.", incidents: [{ title: "ExamplePackage maintainer reports a malicious release", category: "supply_chain", severity: "critical", products: ["ExamplePackage"], publishedAt: new Date().toISOString().slice(0, 10), detail: "The maintainer reports a malicious package release. This is preview data.", action: "Review the maintainer guidance before using the package.", sources: ["https://github.com/example/package/security/advisories"] }] } } }; this.changed(); }
+  async research() { const checkedAt = new Date().toISOString(); this.researchValue = { ...this.researchValue, stale: false, lastAttempt: checkedAt, lastError: null, report: demoResearchReport(checkedAt, this.researchValue.settings.provider) }; this.changed(); }
   async openResearchSource() { /* Preview never opens external sites. */ }
   private readonly listeners = new Set<() => void>();
   private value: AdvisoryStatus = { lastError: null, busy: false, reviewedAt: "2026-10-23T00:00:00Z", downloadedAt: null, stale: true, roots: [], report: null };
-  constructor(fixture: string | null = null) {
+  constructor(fixture: string | null = null, researchFixture: string | null = null) {
     this.manualNode = fixture === "node-manual";
+    if (researchFixture !== null && researchFixture !== "off") {
+      const old = researchFixture === "stale" || researchFixture === "failed";
+      const checkedAt = new Date(Date.now() - (old ? 7 : 0) * 86_400_000).toISOString();
+      const noReport = researchFixture === "never-run" || researchFixture === "failed-empty";
+      this.researchValue = { settings: { enabled: true, provider: "chatgpt", followed: [] }, busy: false, lastAttempt: researchFixture === "never-run" ? null : checkedAt, lastError: researchFixture === "failed" || researchFixture === "failed-empty" ? "research_provider_unavailable" : null, stale: old, report: noReport ? null : demoResearchReport(checkedAt, "chatgpt") };
+      if (researchFixture === "invalid-time" || researchFixture === "future-time") {
+        const invalidTime = researchFixture === "invalid-time" ? "saved-time-invalid" : new Date(Date.now() + 86_400_000).toISOString();
+        this.researchValue = { ...this.researchValue, report: { ...demoResearchReport(checkedAt, "chatgpt"), checkedAt: invalidTime } };
+      }
+    }
     if (fixture === "node" || this.manualNode) {
       const stamp = new Date().toISOString();
       const versions = this.manualNode ? ["20.16.0", "20.19.2", "20.5.1", "22.11.0", "22.18.0", "22.19.0", "22.20.0", "22.21.0"] : ["22.11.0", "22.18.0"];
@@ -130,4 +140,8 @@ export interface ResearchReport {
 export interface ResearchStatus {
   readonly settings: ResearchSettings; readonly busy: boolean; readonly lastAttempt: string | null;
   readonly lastError: string | null; readonly stale: boolean; readonly report: ResearchReport | null;
+}
+
+function demoResearchReport(checkedAt: string, provider: ResearchSettings["provider"]): ResearchReport {
+  return { checkedAt, provider, inventory: { products: ["ExamplePackage"], gaps: [] }, researchedProducts: ["ExamplePackage"], localProducts: [["ExamplePackage"]], followedProducts: [[]], assessment: { summary: "A recent package incident needs review.", coverage: "Browser preview data. No live research was performed.", incidents: [{ title: "ExamplePackage maintainer reports a malicious release", category: "supply_chain", severity: "critical", products: ["ExamplePackage"], publishedAt: checkedAt.slice(0, 10), detail: "The maintainer reports a malicious package release. This is preview data.", action: "Review the maintainer guidance before using the package.", sources: ["https://github.com/example/package/security/advisories"] }] } };
 }

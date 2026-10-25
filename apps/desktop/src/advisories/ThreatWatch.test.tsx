@@ -65,6 +65,60 @@ it("routes relevant research from Home to software security", async () => {
   expect(context.router.navigate).toHaveBeenCalledWith({ name: "software" });
   expect(screen.getByText(/may concern a detected or followed product/)).toBeTruthy();
 });
+it.each([
+  ["off", "Off.", "Set up threat watch", null, false],
+  ["never-run", "On. No report yet.", "Review threat watch", null, false],
+  ["fresh", "Last research:", "Review threat watch", "alert", true],
+  ["stale", "Needs refresh. Last report:", "Review threat watch", "alert", true],
+  ["failed", "Latest research failed. Showing last report:", "Review threat watch", "alert", true],
+  ["failed-empty", "Latest research failed. No report is available. Last attempt:", "Review threat watch", "alert", true],
+])("shows truthful Home research status for %s", async (fixture, label, action, role, hasDate) => {
+  const port = new DemoAdvisories(null, fixture); mount(port, true);
+  const status = role === null ? (await screen.findByRole("region", { name: "Internet threat watch" })).querySelector("small")! : await screen.findByRole(role);
+  expect(status.getAttribute("role")).toBe(role);
+  expect(status.textContent).toContain(label);
+  expect(screen.getByRole("button", { name: action })).toBeTruthy();
+  if (hasDate) expect(status.querySelector("time")?.getAttribute("dateTime")).toBeTruthy();
+  else expect(status.querySelector("time")).toBeNull();
+});
+it("keeps a relevant incident visible with stale cached research", async () => {
+  const port = new DemoAdvisories(null, "stale"); mount(port, true);
+  const status = await screen.findByRole("alert");
+  expect(status.textContent).toContain("Needs refresh. Last report:");
+  expect(status.textContent).toContain("may concern a detected or followed product");
+});
+it("keeps invalid saved report times visible as needing review without rendering a date", async () => {
+  const port = new DemoAdvisories(); await port.research(); const value = await port.researchStatus();
+  if (!value.report) throw new Error("fixture missing");
+  vi.spyOn(port, "researchStatus").mockResolvedValue({ ...value, stale: false, settings: { ...value.settings, enabled: true }, report: { ...value.report, checkedAt: "not-a-timestamp", localProducts: [["ExamplePackage"]] } });
+  mount(port, true);
+  const status = await screen.findByRole("alert");
+  expect(status.textContent).toContain("Needs refresh. Last report time unavailable.");
+  expect(status.textContent).toContain("may concern a detected or followed product");
+  expect(status.querySelector("time")).toBeNull();
+});
+it("treats future saved report times as unavailable and preserves failure alert copy", async () => {
+  const port = new DemoAdvisories(); await port.research(); const value = await port.researchStatus();
+  if (!value.report) throw new Error("fixture missing");
+  vi.spyOn(port, "researchStatus").mockResolvedValue({ ...value, stale: false, lastError: "research_provider_unavailable", settings: { ...value.settings, enabled: true }, report: { ...value.report, checkedAt: new Date(Date.now() + 60_000).toISOString(), localProducts: [["ExamplePackage"]] } });
+  mount(port, true);
+  const status = await screen.findByRole("alert");
+  expect(status.textContent).toContain("Latest research failed. Showing last report. Report time unavailable.");
+  expect(status.textContent).toContain("may concern a detected or followed product");
+  expect(status.querySelector("time")).toBeNull();
+});
+it("normalizes a valid offset timestamp and keeps a fresh report out of refresh status", async () => {
+  const port = new DemoAdvisories(); await port.research(); const value = await port.researchStatus();
+  if (!value.report) throw new Error("fixture missing");
+  const checkedAt = new Date(Date.now() - 60_000).toISOString().replace("Z", "+00:00");
+  vi.spyOn(port, "researchStatus").mockResolvedValue({ ...value, stale: false, settings: { ...value.settings, enabled: true }, report: { ...value.report, checkedAt, localProducts: [["ExamplePackage"]] } });
+  mount(port, true);
+  const status = await screen.findByRole("alert");
+  expect(status.textContent).toContain("Last research:");
+  expect(status.textContent).not.toContain("Needs refresh");
+  expect(status.querySelector("time")?.getAttribute("dateTime")).toBe(new Date(checkedAt).toISOString());
+  expect(status.textContent).toContain("may concern a detected or followed product");
+});
 it("keeps general awareness separate from detected software", async () => {
   const port = new DemoAdvisories(); await port.research(); const value = await port.researchStatus();
   if (!value.report) throw new Error("fixture missing");

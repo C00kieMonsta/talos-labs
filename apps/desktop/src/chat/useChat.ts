@@ -32,6 +32,7 @@ import { chatActivityRow } from "./ChatActivity";
 import type { Chip } from "./chips";
 import { chipsFor } from "./chips";
 import { createChatController } from "./controller";
+import { protectionStatus } from "./protection-status";
 import type { ChatController } from "./controller";
 import { ChatDraftContext, consumeWatchCard, useWatchCardSeq } from "./draft";
 import type { ActivityExtras } from "./handlers";
@@ -211,6 +212,11 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
   stateRef.current = state;
   const live = useRef({ bridge, settings, storedExplainer, scan, ai, gate, router, guidedMemory, watch, fishy, connect, adapters, software });
   live.current = { bridge, settings, storedExplainer, scan, ai, gate, router, guidedMemory, watch, fishy, connect, adapters, software };
+  const localAnswerOwner = useRef({ reportId: bridge.plan?.reportId ?? null, provider: settings.explainer.provider, licensed: gate.licensed });
+  const owner = localAnswerOwner.current;
+  if (owner.reportId !== (bridge.plan?.reportId ?? null) || owner.provider !== settings.explainer.provider || owner.licensed !== gate.licensed) {
+    localAnswerOwner.current = { reportId: bridge.plan?.reportId ?? null, provider: settings.explainer.provider, licensed: gate.licensed };
+  }
   // The chat lives across routes (ChatLive.tsx); what lands a card or moves the walk waits for the home.
   const onHome = router.route.name === "home";
   // The bridge object is rebuilt per phase, so the controller reads the live one on every call.
@@ -371,6 +377,22 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
       report: () => lastReport(live.current.scan.scan),
       allowed,
       licensed: () => live.current.gate.licensed,
+      localAnswerKey: () => localAnswerOwner.current,
+      protectionStatus: () => {
+        const scan = live.current.scan.scan;
+        const report = scan.kind === "presenting" ? scan.report
+          : scan.kind === "collecting" || scan.kind === "evaluating" ? scan.previous?.report ?? null
+          : lastReport(scan);
+        return protectionStatus({
+          report,
+          watch: live.current.watch.state,
+          watchEnabled: live.current.settings.watch.enabled,
+          fullVersion: !live.current.gate.watchLocked,
+          protection: live.current.adapters.protection,
+          advisories: live.current.adapters.advisories,
+          now: Date.now(),
+        });
+      },
       softwareReview: () => {
         const findings = live.current.software?.report?.findings ?? [];
         const names = [...new Set(groupFindings(findings).map((g) => PRODUCT_NAMES[g.product]))];
@@ -503,6 +525,12 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
     providerSeen.current = providerNow;
     // A key pasted or removed: the stored choice stands and only the provider in use changed, so the transcript stays (DESIGN-TIERS 2.7).
     if (storedSame) {
+      const queued = stateRef.current.stream;
+      if (queued.kind === "queued") {
+        // The queued envelope was built for the old provider and may contain on-device history. Stop it before relabeling.
+        resumedFor.current = queued;
+        controllerRef.current?.stop();
+      }
       const leaves = providerNow === "chatgpt" || providerNow === "claude_plan" || providerNow === "claude";
       dispatch({ type: "provider_relabelled", at: Date.now(), provider: providerNow, line: leaves ? CHAT.lines.nowRemote.replace("{name}", PROVIDER_NAMES[providerNow === "claude" ? "claude_plan" : providerNow]) : null });
       return;
@@ -796,6 +824,7 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
     mounted.current = true;
     return () => {
       mounted.current = false;
+      localAnswerOwner.current = { ...localAnswerOwner.current };
       queueMicrotask(() => {
         if (mounted.current) return;
         abort.current?.abort();

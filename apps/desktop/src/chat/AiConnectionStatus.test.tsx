@@ -1,22 +1,46 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { AiAvailability, ExplainerFailure } from "@talos/core";
 import { AppContext } from "../app/context";
 import { fakeAdapters, fakeContextValue } from "../app/testing";
 import { stubGate } from "../app/gate.testing";
 import { DEFAULT_SETTINGS } from "../settings";
+import type { ExplainerProvider } from "../settings";
 import { AiConnectionStatus } from "./AiConnectionStatus";
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
-function draw(availability: AiAvailability, failure: ExplainerFailure | null = null) {
-  const base = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: stubGate(true), scanState: { kind: "idle", last: null }, settings: { ...DEFAULT_SETTINGS, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "apple" } } });
+function draw(availability: AiAvailability, failure: ExplainerFailure | null = null, provider: "apple" | "chatgpt" = "apple") {
+  const base = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: stubGate(true), scanState: { kind: "idle", last: null }, settings: { ...DEFAULT_SETTINGS, explainer: { ...DEFAULT_SETTINGS.explainer, provider } } });
   const probe = vi.fn(async (): Promise<AiAvailability> => availability);
   const value = { ...base, ai: { ...base.ai, availability, probe } };
   const retry = vi.fn();
   render(<AppContext.Provider value={value}><AiConnectionStatus failure={failure} onRetry={retry} /></AppContext.Provider>);
   return { value, probe, retry };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+function deferredRetry(provider: ExplainerProvider = "chatgpt") {
+  const base = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: stubGate(true), scanState: { kind: "idle", last: null }, settings: { ...DEFAULT_SETTINGS, explainer: { ...DEFAULT_SETTINGS.explainer, provider } } });
+  const pending = deferred<AiAvailability>();
+  const probe = vi.fn((fresh = false): Promise<AiAvailability> => fresh ? pending.promise : Promise.resolve("provider_unavailable"));
+  const retry = vi.fn();
+  let context = { ...base, ai: { ...base.ai, availability: "provider_unavailable" as AiAvailability, probe } };
+  const view = render(<AppContext.Provider value={context}><AiConnectionStatus failure="network" onRetry={retry} /></AppContext.Provider>);
+  function update({ nextProvider, model, enabled, licensed }: { nextProvider?: ExplainerProvider; model?: string; enabled?: boolean; licensed?: boolean }) {
+    const explainer = { ...context.settings.explainer, ...(nextProvider ? { provider: nextProvider } : {}), ...(model ? { chatgptModel: model } : {}), ...(enabled === undefined ? {} : { aiEnabled: enabled }) };
+    const nextProbe = nextProvider || model ? vi.fn(async (): Promise<AiAvailability> => "provider_unavailable") : context.ai.probe;
+    context = { ...context, settings: { ...context.settings, explainer }, gate: licensed === undefined ? context.gate : stubGate(licensed), ai: { ...context.ai, probe: nextProbe } };
+    view.rerender(<AppContext.Provider value={context}><AiConnectionStatus failure="network" onRetry={retry} /></AppContext.Provider>);
+  }
+  return { context, pending, probe, retry, update, unmount: view.unmount };
 }
 
 it("explains an unready Apple model, opens macOS settings and rechecks when focus returns", async () => {
@@ -49,4 +73,46 @@ it("stops readiness polling when the status unmounts", async () => {
   await vi.advanceTimersByTimeAsync(30_000);
   fireEvent(window, new Event("focus"));
   expect(h.probe).toHaveBeenCalledTimes(1);
+});
+
+it("offers local guidance after a cloud provider fails without changing the selection", () => {
+  const h = draw("provider_unavailable", null, "chatgpt");
+  expect(screen.getByText("Your AI provider could not be reached.")).toBeTruthy();
+  expect(screen.getByText("Your check-up and Guide me still work. Review local AI in Settings.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Review local AI" }));
+  expect(h.value.router.navigate).toHaveBeenCalledWith({ name: "settings", section: "local-model" });
+  expect(h.value.updateExplainer).not.toHaveBeenCalled();
+});
+
+it.each(["provider", "model", "aiEnabled", "entitlement"] as const)("does not retry a failed request after the %s owner changes", async (field) => {
+  const h = deferredRetry();
+  fireEvent.click(screen.getByRole("button", { name: "Check connection" }));
+  await waitFor(() => expect((screen.getByRole("button", { name: "Check connection" }) as HTMLButtonElement).disabled).toBe(true));
+  if (field === "provider") h.update({ nextProvider: "claude_plan" });
+  else if (field === "model") h.update({ model: "gpt-next" });
+  else if (field === "aiEnabled") h.update({ enabled: false });
+  else h.update({ licensed: false });
+  await act(async () => { h.pending.resolve("available"); await h.pending.promise; });
+  expect(h.retry).not.toHaveBeenCalled();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect((screen.getByRole("button", { name: field === "aiEnabled" ? "Turn on AI" : "Check connection" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("does not apply a late retry result after the status unmounts", async () => {
+  const h = deferredRetry();
+  fireEvent.click(screen.getByRole("button", { name: "Check connection" }));
+  await waitFor(() => expect((screen.getByRole("button", { name: "Check connection" }) as HTMLButtonElement).disabled).toBe(true));
+  h.unmount();
+  await act(async () => { h.pending.resolve("available"); await h.pending.promise; });
+  expect(h.retry).not.toHaveBeenCalled();
+});
+
+it("does not show a stale probe error for a newly selected model", async () => {
+  const h = deferredRetry();
+  fireEvent.click(screen.getByRole("button", { name: "Check connection" }));
+  await waitFor(() => expect((screen.getByRole("button", { name: "Check connection" }) as HTMLButtonElement).disabled).toBe(true));
+  h.update({ model: "gpt-next" });
+  await act(async () => { h.pending.reject(new Error("probe failed")); await h.pending.promise.catch(() => undefined); });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect((screen.getByRole("button", { name: "Check connection" }) as HTMLButtonElement).disabled).toBe(false);
 });

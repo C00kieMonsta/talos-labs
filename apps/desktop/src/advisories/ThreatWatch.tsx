@@ -35,6 +35,11 @@ function useResearch(port: AdvisoryPort) {
 }
 const CATEGORY = { vulnerability: "Vulnerability", active_exploitation: "Active exploitation", supply_chain: "Supply-chain incident", certificate: "Certificate or trust incident", vendor_breach: "Vendor or cloud breach" };
 const PROVIDER = { chatgpt: "ChatGPT", claude_plan: "Claude plan" };
+function parseResearchTime(value: string | null): Date | null {
+  if (value === null || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)) return null;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
 
 export function ThreatWatch() {
   const { adapters, router } = useApp(); const port = adapters.advisories;
@@ -57,7 +62,7 @@ export function ThreatWatch() {
     return { enabled, provider, followed: [...new Set(followed.split("\n").map((s) => s.trim()).filter(Boolean))] };
   }
   const problem = error ?? actionError ?? (value?.lastError ? errorText(value.lastError) : null);
-  return <section className="threat-watch" aria-labelledby="threat-watch-title">
+  return <section className="threat-watch" id="threat-watch" tabIndex={-1} aria-labelledby="threat-watch-title">
     <header className="threat-watch-heading"><h3 id="threat-watch-title">Internet threat watch</h3><span className="muted small">{value?.settings.enabled ? "On · every six hours" : "Off"}</span></header>
     <p className="muted">Tracks new critical flaws, malicious packages, certificate incidents and vendor breaches.</p>
     {problem !== null && <p role="alert">{problem}</p>}
@@ -93,6 +98,41 @@ export function ThreatNotice() {
   const { adapters, router } = useApp(); const { value, error } = useResearch(adapters.advisories);
   if (value === null && error === null) return null;
   const relevant = value?.report?.localProducts.filter((p, i) => p.length > 0 || (value.report?.followedProducts[i]?.length ?? 0) > 0).length ?? 0;
-  if (!error && !value?.lastError && relevant === 0 && !(value?.settings.enabled && value.stale && value.report !== null)) return null;
-  return <aside className="file-detection-notice" role="status"><p>{error ? "Threat research status could not be read." : value?.lastError ? "Threat research did not finish. Review its status and last report." : relevant > 0 ? `${relevant} researched security ${relevant === 1 ? "incident may concern" : "incidents may concern"} a detected or followed product.` : "Threat research needs a fresh report."}</p><button className="toolbar-button" type="button" onClick={() => router.navigate({ name: "software" })}>Review threat watch</button></aside>;
+  const report = value?.report ?? null;
+  const reportDate = report?.checkedAt ?? value?.lastAttempt ?? null;
+  const date = parseResearchTime(reportDate);
+  const timeUnavailable = reportDate !== null && (date === null || date.getTime() > Date.now());
+  const timeExpired = date !== null && Date.now() - date.getTime() >= 24 * 60 * 60 * 1000;
+  const reportNeedsRefresh = report !== null && (value?.stale === true || timeUnavailable || timeExpired);
+  const hasProblem = error !== null || value?.lastError != null;
+  const needsAttention = hasProblem || relevant > 0 || timeUnavailable || (value?.settings.enabled === true && reportNeedsRefresh);
+  const status = error
+    ? "Status unavailable."
+    : value?.lastError
+      ? report
+        ? timeUnavailable ? "Latest research failed. Showing last report. Report time unavailable." : "Latest research failed. Showing last report:"
+        : timeUnavailable ? "Latest research failed. No report is available. Attempt time unavailable." : "Latest research failed. No report is available. Last attempt:"
+      : value?.busy
+        ? report ? "Researching. Last report:" : "Researching."
+        : report
+          ? !value?.settings.enabled ? timeUnavailable ? "Off. Last report time unavailable." : "Off. Last report:"
+            : timeUnavailable ? "Needs refresh. Last report time unavailable." : reportNeedsRefresh ? "Needs refresh. Last report:" : "Last research:"
+          : value?.settings.enabled
+            ? value?.lastAttempt ? timeUnavailable ? "On. No report yet. Attempt time unavailable." : "On. No report yet. Last attempt:" : "On. No report yet."
+            : "Off.";
+  function review() {
+    router.navigate({ name: "software" });
+    requestAnimationFrame(() => {
+      const target = document.getElementById("threat-watch");
+      target?.focus();
+      if (target && typeof target.scrollIntoView === "function") target.scrollIntoView({ block: "start" });
+    });
+  }
+  return <section className="home-file-coverage home-threat-status" aria-label="Internet threat watch">
+    <span className="setting-text"><strong>Internet threat watch</strong><small role={needsAttention ? "alert" : undefined}>
+      {status}{date && !timeUnavailable && <> <time dateTime={date.toISOString()}>{date.toLocaleString()}</time>.</>}
+      {relevant > 0 && <> {relevant} researched security {relevant === 1 ? "incident may concern" : "incidents may concern"} a detected or followed product.</>}
+    </small></span>
+    <button className="guided-link" type="button" onClick={review}>{value?.settings.enabled || report !== null || hasProblem ? "Review threat watch" : "Set up threat watch"}</button>
+  </section>;
 }

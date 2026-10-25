@@ -184,79 +184,134 @@ impl ProcessPlans {
         };
         // A crash or cancellation keeps an incomplete record. Saving precedes signals.
         persist(data, &plan.incident, &report)?;
-        #[cfg(target_os = "macos")]
-        {
-            for token in &plan.tokens {
-                if cancel.load(Ordering::SeqCst) {
-                    break;
-                }
-                actions::checked(&path, &incident, true)?;
-                // SAFETY: fixed-size native token. C rechecks identity and incarnation.
-                unsafe {
-                    talos_process_signal(
-                        token.0.as_ptr(),
-                        0,
-                        plan.identity.device,
-                        plan.identity.inode,
-                    );
-                }
-            }
-            let start = Instant::now();
-            while start.elapsed() < Duration::from_millis(1500) && !cancel.load(Ordering::SeqCst) {
-                if plan
-                    .tokens
-                    .iter()
-                    .all(|t| unsafe { talos_process_running(t.0.as_ptr()) } != 1)
+        execute_and_persist(
+            &mut report,
+            |report| {
+                #[cfg(target_os = "macos")]
                 {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(25));
-            }
-            for token in &plan.tokens {
-                if cancel.load(Ordering::SeqCst) {
-                    break;
-                }
-                if unsafe { talos_process_running(token.0.as_ptr()) } == 1 {
-                    actions::checked(&path, &incident, true)?;
-                    if unsafe {
-                        talos_process_signal(
-                            token.0.as_ptr(),
-                            1,
-                            plan.identity.device,
-                            plan.identity.inode,
-                        )
-                    } == 0
+                    for token in &plan.tokens {
+                        if cancel.load(Ordering::SeqCst) {
+                            break;
+                        }
+                        actions::checked(&path, &incident, true)?;
+                        // SAFETY: fixed-size native token. C rechecks identity and incarnation.
+                        unsafe {
+                            talos_process_signal(
+                                token.0.as_ptr(),
+                                0,
+                                plan.identity.device,
+                                plan.identity.inode,
+                            );
+                        }
+                    }
+                    let start = Instant::now();
+                    while start.elapsed() < Duration::from_millis(1500)
+                        && !cancel.load(Ordering::SeqCst)
                     {
-                        report.forced += 1;
+                        if plan
+                            .tokens
+                            .iter()
+                            .all(|t| unsafe { talos_process_running(t.0.as_ptr()) } != 1)
+                        {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(25));
+                    }
+                    for token in &plan.tokens {
+                        if cancel.load(Ordering::SeqCst) {
+                            break;
+                        }
+                        if unsafe { talos_process_running(token.0.as_ptr()) } == 1 {
+                            actions::checked(&path, &incident, true)?;
+                            if unsafe {
+                                talos_process_signal(
+                                    token.0.as_ptr(),
+                                    1,
+                                    plan.identity.device,
+                                    plan.identity.inode,
+                                )
+                            } == 0
+                            {
+                                report.forced += 1;
+                            }
+                        }
+                    }
+                    // Observe the confirmed set and new matches for a bounded period. New
+                    // programs are reported for another review, never silently added to a plan.
+                    let start = Instant::now();
+                    while start.elapsed() < Duration::from_millis(1500)
+                        && !cancel.load(Ordering::SeqCst)
+                    {
+                        std::thread::sleep(Duration::from_millis(25));
+                    }
+                    for token in &plan.tokens {
+                        match unsafe { talos_process_running(token.0.as_ptr()) } {
+                            0 => report.no_longer_running += 1,
+                            _ => report.unverified += 1,
+                        }
                     }
                 }
-            }
-            // Observe the confirmed set and new matches for a bounded period. New
-            // programs are reported for another review, never silently added to a plan.
-            let start = Instant::now();
-            while start.elapsed() < Duration::from_millis(1500) && !cancel.load(Ordering::SeqCst) {
-                std::thread::sleep(Duration::from_millis(25));
-            }
-            for token in &plan.tokens {
-                match unsafe { talos_process_running(token.0.as_ptr()) } {
-                    0 => report.no_longer_running += 1,
-                    _ => report.unverified += 1,
-                }
-            }
-        }
-        let after = matching(&plan.identity)?;
-        report.remaining_matches = after.tokens.len();
-        report.unreadable = report.unreadable.max(after.unreadable);
-        report.limited |= after.limited;
-        report.complete = !cancel.load(Ordering::SeqCst)
-            && report.unverified == 0
-            && report.remaining_matches == 0
-            && report.unreadable == 0
-            && !report.limited;
-        persist(data, &plan.incident, &report)?;
+                let after = matching(&plan.identity)?;
+                report.remaining_matches = after.tokens.len();
+                report.unreadable = report.unreadable.max(after.unreadable);
+                report.limited |= after.limited;
+                report.complete = !cancel.load(Ordering::SeqCst)
+                    && report.unverified == 0
+                    && report.remaining_matches == 0
+                    && report.unreadable == 0
+                    && !report.limited;
+                Ok(())
+            },
+            |report| persist(data, &plan.incident, report),
+        )?;
         Ok(report)
     }
 }
+
+fn execute_and_persist<T>(
+    report: &mut ProcessReport,
+    execute: impl FnOnce(&mut ProcessReport) -> Result<T, String>,
+    save: impl FnOnce(&ProcessReport) -> Result<(), String>,
+) -> Result<T, String> {
+    let outcome = execute(report);
+    let saved = save(report);
+    match (outcome, saved) {
+        (Ok(value), Ok(())) => Ok(value),
+        (Err(error), Ok(())) => Err(error),
+        (_, Err(error)) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod reporting_tests {
+    use super::*;
+
+    #[test]
+    fn persists_observed_partial_outcome_when_a_later_identity_check_fails() {
+        let mut report = ProcessReport {
+            matched: 2,
+            ..Default::default()
+        };
+        let mut saved = None;
+        let result: Result<(), String> = execute_and_persist(
+            &mut report,
+            |report| {
+                report.forced = 1;
+                Err("file_changed".into())
+            },
+            |report| {
+                saved = Some(report.clone());
+                Ok(())
+            },
+        );
+        assert_eq!(result.unwrap_err(), "file_changed");
+        let saved = saved.unwrap();
+        assert_eq!(saved.matched, 2);
+        assert_eq!(saved.forced, 1);
+        assert!(!saved.complete);
+    }
+}
+
 fn persist(data: &Path, id: &str, report: &ProcessReport) -> Result<(), String> {
     let dir = root(data)?;
     let mut stored = load(&dir)?;

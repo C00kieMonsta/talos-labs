@@ -42,18 +42,18 @@ fn walk(
         inventory.limited = true;
         return;
     }
-    let Ok(_directory) = files::directory(path) else {
+    let Ok(directory) = files::directory(path) else {
         inventory.skipped += 1;
         return;
     };
-    let entries = match std::fs::read_dir(path) {
+    let mut entries = match files::entries(&directory) {
         Ok(entries) => entries,
         Err(_) => {
             inventory.skipped += 1;
             return;
         }
     };
-    for entry in entries {
+    loop {
         if cancel.load(Ordering::SeqCst) {
             break;
         }
@@ -64,31 +64,33 @@ fn walk(
             inventory.limited = true;
             break;
         }
-        let Ok(entry) = entry else {
+        let name = match entries.next_name() {
+            Ok(Some(name)) => name,
+            Ok(None) => break,
+            Err(_) => {
+                inventory.skipped += 1;
+                inventory.limited = true;
+                break;
+            }
+        };
+        let Ok((is_dir, is_file)) = files::entry_type(&directory, &name) else {
             inventory.skipped += 1;
             continue;
         };
-        let Ok(kind) = entry.file_type() else {
-            inventory.skipped += 1;
-            continue;
-        };
-        if kind.is_dir() {
-            walk(&entry.path(), work, depth + 1, inventory, cancel, started);
+        let entry = path.join(name);
+        if is_dir {
+            walk(&entry, work, depth + 1, inventory, cancel, started);
             continue;
         }
-        if inventory
-            .files
-            .iter()
-            .any(|file| file.original == entry.path())
-        {
+        if inventory.files.iter().any(|file| file.original == entry) {
             continue;
         }
         inventory.seen += 1;
-        if !kind.is_file() {
+        if !is_file {
             inventory.skipped += 1;
             continue;
         }
-        snapshot_file(&entry.path(), work, inventory, cancel);
+        snapshot_file(&entry, work, inventory, cancel);
     }
 }
 

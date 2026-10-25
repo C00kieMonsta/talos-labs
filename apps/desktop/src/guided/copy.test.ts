@@ -532,8 +532,8 @@ describe("chat lines copy", () => {
   const { BATCH, SHOW } = copy;
 
   it("every new sentence reads under 1.6 syllables per word, with no banned word, no never-word, no em-dash and no exclamation mark", () => {
-    const perString = [...CHAT.lines.ready, ...CHAT.lines.diagnosing, CHAT.lines.result.replace("{n}", "8").replace("{headline}", "your disk is not locked"), CHAT.lines.resultCalm.replace("{n}", "8"), CHAT.lines.resultNone, CHAT.lines.tick, CHAT.lines.working, CHAT.lines.done.replace("{n}", "3"), ...[SHOW.button, BATCH.button].flatMap((button) => [CHAT.lines.ticked.replace("{button}", button), CHAT.lines.tickedAlready.replace("{button}", button)]), CHAT.lines.nextInPanel, CHAT.listEmpty, CHAT.showInList, CHAT.lookLead.replace("{time}", "13:58"), CHAT.lookLink, CHAT.waitForResult, CHAT.placeholderNoAi, CHAT.noAi, CHAT.connectLine, CHAT.connectLink, CHAT.leavesMac, CHAT.remindWhich, CHAT.urgentNone, CHAT.lines.doItFree, CHAT.listLockedOne];
-    expect(perString.length).toBe(29);
+    const perString = [...CHAT.lines.ready, ...CHAT.lines.diagnosing, CHAT.lines.diagnosedIncomplete, CHAT.lines.result.replace("{n}", "8").replace("{headline}", "your disk is not locked"), CHAT.lines.resultCalm.replace("{n}", "8"), CHAT.lines.resultNone, CHAT.lines.resultIncomplete, CHAT.lines.tick, CHAT.lines.working, CHAT.lines.done.replace("{n}", "3"), ...[SHOW.button, BATCH.button].flatMap((button) => [CHAT.lines.ticked.replace("{button}", button), CHAT.lines.tickedAlready.replace("{button}", button)]), CHAT.lines.nextInPanel, CHAT.listEmpty, CHAT.showInList, CHAT.lookLead.replace("{time}", "13:58"), CHAT.lookLink, CHAT.waitForResult, CHAT.placeholderNoAi, CHAT.noAi, CHAT.connectLine, CHAT.connectLink, CHAT.leavesMac, CHAT.remindWhich, CHAT.urgentNone, CHAT.lines.doItFree, CHAT.listLockedOne];
+    expect(perString.length).toBe(31);
     for (const text of perString) {
       expect(syllablesPerWord(text), text).toBeLessThanOrEqual(1.6);
       expect(text, text).not.toMatch(BANNED_PATTERN);
@@ -904,6 +904,8 @@ describe("honest home copy", () => {
     CHAT.lines.resultAside.replace("{n}", "6"),
     CHAT.lines.resultAsideOne,
     CHAT.lines.diagnosed,
+    CHAT.lines.diagnosedIncomplete,
+    CHAT.lines.resultIncomplete,
   ];
   const links = [RESULT.doNow, RESULT.hiddenLink, RESULT.seeWhich, CHECKUP.bar.titleAside.replace("{n}", "6").replace("{grade}", "Poor"), CHECKUP.bar.titleAsideOne.replace("{grade}", "At risk")];
 
@@ -919,6 +921,8 @@ describe("honest home copy", () => {
     expect(CHAT.lines.resultAside).toBe("Nothing for me to fix now. {n} wait on you.");
     expect(CHAT.lines.resultAsideOne).toBe("Nothing for me to fix now. 1 waits on you.");
     expect(CHAT.lines.diagnosed).toBe("I've checked your Mac.");
+    expect(CHAT.lines.diagnosedIncomplete).toBe("I checked what I could.");
+    expect(CHAT.lines.resultIncomplete).toBe("Some checks need a closer look.");
   });
 
   it("every one passes the banned list and the never-words, with no em-dash and no exclamation mark; the sentences read under 1.6 and the links fit", () => {

@@ -187,6 +187,7 @@ pub fn load(dir: &Path) -> Result<Stored, String> {
     }
     // A process exit during a file action cannot leave a verified outcome in the UI.
     for incident in &mut stored.incidents {
+        let restore_pending = incident.state == IncidentState::RestorePending;
         if matches!(
             incident.state,
             IncidentState::MovePending | IncidentState::RestorePending
@@ -194,15 +195,13 @@ pub fn load(dir: &Path) -> Result<Stored, String> {
             incident.state = IncidentState::Partial;
             incident.action_error = Some("interrupted".into());
         }
-    }
-    for incident in &mut stored.incidents {
         if incident.state == IncidentState::Partial {
-            reconcile(dir, incident);
+            reconcile(dir, incident, restore_pending);
         }
     }
     Ok(stored)
 }
-fn reconcile(dir: &Path, incident: &mut Incident) {
+fn reconcile(dir: &Path, incident: &mut Incident, restore_pending: bool) {
     let Some(data) = dir.parent() else {
         return;
     };
@@ -213,7 +212,11 @@ fn reconcile(dir: &Path, incident: &mut Incident) {
         incident.state = IncidentState::MovedAside;
         incident.action_error = None;
     } else if absent(&held) && actions::checked(original, incident, true).is_ok() {
-        incident.state = IncidentState::Detected;
+        incident.state = if restore_pending {
+            IncidentState::Restored
+        } else {
+            IncidentState::Detected
+        };
         incident.action_error = None;
     }
 }
@@ -267,9 +270,10 @@ fn recover(dir: &Path) -> Result<Stored, String> {
         {
             continue;
         }
+        let restore_pending = incident.state == IncidentState::RestorePending;
         incident.state = IncidentState::Partial;
         incident.action_error = Some("recovered".into());
-        reconcile(dir, &mut incident);
+        reconcile(dir, &mut incident, restore_pending);
         stored.incidents.push(incident);
     }
     Ok(stored)

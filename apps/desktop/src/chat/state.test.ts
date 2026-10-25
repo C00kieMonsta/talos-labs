@@ -1,5 +1,6 @@
 import { aiStatus } from "./ai-status";
 import { describe, expect, it } from "vitest";
+import { ALL_UNAVAILABLE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, buildGuidedPlan, evaluate } from "@talos/core";
 import type { ExplainerFailure } from "@talos/core";
 import { ACTIVITY, BATCH, CHAT, END, EXPLAIN, FISHY, SHOW } from "../guided/copy";
 import { guidedFor } from "../guided/plan";
@@ -9,9 +10,10 @@ import { reduce } from "./reduce";
 import type { ChatAction, ChatMessage, ChatState } from "./state";
 import { initialChatState } from "./state";
 import { resultSeed } from "../checkup/rows";
-import { ACT_ITEM, AT, BATCH_REPORT, READING, REPLY, REPORT, allowedFor, allowedForBatch, openedAction, planFor, planForBatch, run, stepById, undoneOf } from "./testing";
+import { ACT_ITEM, AT, BATCH_REPORT, NOW, PROFILE, READING, REPLY, REPORT, allowedFor, allowedForBatch, openedAction, planFor, planForBatch, run, stepById, undoneOf } from "./testing";
 
 const PLAN_L = planFor(true);
+const COMPLETE_PLAN_L = { ...PLAN_L, unreadable: 0, worthALook: [] };
 const PLAN_F = planFor(false);
 /** The dev machine has no batch since V1 runs no admin command; the batch cases read the batch machine. */
 const PLAN_B = planForBatch(true);
@@ -89,7 +91,7 @@ describe("reduce: the opening", () => {
   });
 
   it("with nothing to fix says so in one line and draws no card; the diff and the reading ride on the message, with no rows", () => {
-    const nothing = run([openedAction(PLAN_L, { undone: [], plan: { ...PLAN_L, steps: [] } })]);
+    const nothing = run([openedAction(COMPLETE_PLAN_L, { undone: [], plan: { ...COMPLETE_PLAN_L, steps: [] } })]);
     const app = nothing.messages[0] as Extract<ChatMessage, { kind: "app" }>;
     expect(app.body).toBe(CHAT.lines.resultNone);
     expect(app.headline).toBeNull();
@@ -100,6 +102,25 @@ describe("reduce: the opening", () => {
     expect(opening.rows).toEqual([]);
     expect(opening.since).toBe(diff);
     expect(opening.reading).toBe(READING);
+  });
+
+  it("names unknown and review checks when no fixes are pending, including mixed coverage", () => {
+    const allUnknown = evaluate(ALL_UNAVAILABLE, MACOS_CATALOG, { now: NOW, os: "macos" });
+    const unknownPlan = buildGuidedPlan(allUnknown, { licensed: true }, PROFILE, EMPTY_GUIDED_MEMORY, NOW);
+    const unknown = run([openedAction(unknownPlan, { undone: [] })]);
+    expect(unknown.messages.find((m) => m.kind === "app" && m.label === "opening")).toMatchObject({ body: CHAT.lines.resultIncomplete });
+    const diagnosing = run([{ type: "phase_opened", at: AT, phase: "ready" }, { type: "phase_opened", at: AT, phase: "diagnosing" }, openedAction(unknownPlan, { undone: [] })]);
+    expect(diagnosing.messages.find((m) => m.kind === "app" && m.label === "phase" && m.body === CHAT.lines.diagnosedIncomplete)).toBeTruthy();
+
+    const mixed = { ...COMPLETE_PLAN_L, steps: [], unreadable: 1, worthALook: ["TL-MAC-001" as const] };
+    const mixedOpening = run([openedAction(mixed, { undone: [] })]).messages.find((m) => m.kind === "app" && m.label === "opening");
+    expect(mixedOpening).toMatchObject({ body: CHAT.lines.resultIncomplete });
+  });
+
+  it("keeps set-aside wording and adds review context when coverage is incomplete", () => {
+    const review = { ...COMPLETE_PLAN_L, steps: [], worthALook: ["TL-MAC-001" as const] };
+    const opening = run([openedAction(review, { undone: [], aside: 2 })]).messages.find((m) => m.kind === "app" && m.label === "opening");
+    expect(opening).toMatchObject({ body: `${CHAT.lines.resultAside.replace("{n}", "2")}\n${CHAT.lines.resultIncomplete}` });
   });
 
   it("the opening carries no brief block; brief_ready with turnId brief still lands once under it", () => {
@@ -123,7 +144,7 @@ describe("reduce: the opening", () => {
     // The panel's progress line is the one status while a check runs; the diagnosing turn is not read out over it.
     expect(diagnosing.announce).toBe(ready.announce);
     const asked = reduce(diagnosing, { type: "chip_pressed", at: AT, text: "Does this leave my Mac?" });
-    const landed = reduce(asked, openedAction(PLAN_L, { resultSeed: SEED }));
+    const landed = reduce(asked, openedAction(COMPLETE_PLAN_L, { resultSeed: SEED }));
     expect(kinds(landed)).toEqual(["app", "app", "person", "app", "card"]);
     expect(landed.messages[3]).toMatchObject({ kind: "app", label: "opening" });
     expect(landed.messages.at(-1)).toMatchObject({ kind: "card", slot: "panel" });    // The diagnosing turn reads in the past once the result lands under it; the ready turn stays as it was.
@@ -132,7 +153,7 @@ describe("reduce: the opening", () => {
   });
 
   it("with nothing to fix the opening counts what is set aside (the owner's report of 2026-10-20), else it keeps the none line", () => {
-    const empty = (aside?: number) => run([openedAction(PLAN_L, { undone: [], aside })]).messages.find((m) => m.kind === "app" && m.label === "opening");
+    const empty = (aside?: number) => run([openedAction(COMPLETE_PLAN_L, { undone: [], aside })]).messages.find((m) => m.kind === "app" && m.label === "opening");
     expect(empty(6)).toMatchObject({ body: "Nothing for me to fix now. 6 wait on you." });
     expect(empty(1)).toMatchObject({ body: CHAT.lines.resultAsideOne });
     expect(empty(0)).toMatchObject({ body: CHAT.lines.resultNone });

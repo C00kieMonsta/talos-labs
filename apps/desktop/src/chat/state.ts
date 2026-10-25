@@ -233,7 +233,7 @@ export interface ChatState {
   readonly walkFilter: readonly RuleId[] | null;
   /** The result card's licence field is open. */
   readonly unlockOpen: boolean;
-  /** The model's history starts at this time (ms): a key that turns a remote provider on leaves the on-device turns out (DESIGN-TIERS 2.7). 0 by default and after a reset. */
+  /** History must be strictly later than this activation time (ms), excluding local turns from the same millisecond. 0 means no boundary. */
   readonly historyFrom: number;
 }
 

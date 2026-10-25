@@ -53,6 +53,8 @@ const OLLAMA_MODELS_URL = "http://127.0.0.1:11434/api/tags";
 
 const REQUEST_TIMEOUT_MS = 60_000;
 const AVAILABILITY_TIMEOUT_MS = 3000;
+const MAX_METADATA_BYTES = 1024 * 1024;
+const MAX_REPLY_BYTES = 1024 * 1024;
 
 export interface OllamaExplainerOptions {
   readonly reportSource: ReportSource;
@@ -79,31 +81,7 @@ export class OllamaExplainerAdapter implements ExplainerPort {
 
   /** Checks the server and the selected model without loading weights or starting a download. */
   async availability(_fresh?: boolean): Promise<AiAvailability> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), AVAILABILITY_TIMEOUT_MS);
-    try {
-      const response = await this.fetchImpl(OLLAMA_MODELS_URL, {
-        method: "GET",
-        redirect: "error",
-        signal: controller.signal,
-      });
-      if (!response.ok) return "provider_unavailable";
-      const raw: unknown = await response.json();
-      if (typeof raw !== "object" || raw === null || !("models" in raw) || !Array.isArray(raw.models)) {
-        return "provider_unavailable";
-      }
-      const selected = taggedModel(this.model);
-      const installed = raw.models.some((row: unknown) => {
-        if (typeof row !== "object" || row === null) return false;
-        const name = "model" in row && typeof row.model === "string" ? row.model : "name" in row ? row.name : null;
-        return typeof name === "string" && taggedModel(name) === selected;
-      });
-      return installed ? "available" : "provider_unavailable";
-    } catch {
-      return "provider_unavailable";
-    } finally {
-      clearTimeout(timer);
-    }
+    return (await this.selectedModelIsLocal()) ? "available" : "provider_unavailable";
   }
 
   explain(input: ExplainInput, options?: ExplainOptions<Explanation>): Promise<ExplainerResult<Explanation>> {
@@ -158,6 +136,11 @@ export class OllamaExplainerAdapter implements ExplainerPort {
 
     let text: string;
     try {
+      const local = await this.selectedModelIsLocal(controller.signal);
+      if (!local) {
+        return failure(timedOut ? "timeout" : signal?.aborted ? "network" : "provider_unavailable");
+      }
+      if (controller.signal.aborted) return failure(timedOut ? "timeout" : "network");
       const response = await this.fetchImpl(OLLAMA_CHAT_URL, {
         method: "POST",
         redirect: "error",
@@ -166,7 +149,7 @@ export class OllamaExplainerAdapter implements ExplainerPort {
         signal: controller.signal,
       });
       if (!response.ok) return failure("unknown");
-      const json: unknown = await response.json();
+      const json: unknown = await boundedJson(response, MAX_REPLY_BYTES);
       const content = (json as { message?: { content?: unknown } } | null)?.message?.content;
       if (typeof content !== "string") return failure("rejected_output");
       text = content;
@@ -184,11 +167,98 @@ export class OllamaExplainerAdapter implements ExplainerPort {
     if (result.ok) options?.onPartial?.(result.value);
     return result;
   }
+
+  private async selectedModelIsLocal(parentSignal?: AbortSignal): Promise<boolean> {
+    if (hasCloudTag(this.model) || parentSignal?.aborted) return false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), AVAILABILITY_TIMEOUT_MS);
+    const onAbort = () => controller.abort();
+    parentSignal?.addEventListener("abort", onAbort);
+    try {
+      const response = await this.fetchImpl(OLLAMA_MODELS_URL, {
+        method: "GET",
+        redirect: "error",
+        signal: controller.signal,
+      });
+      if (!response.ok) return false;
+      const raw = await boundedJson(response, MAX_METADATA_BYTES);
+      if (!isRecord(raw) || !Array.isArray(raw.models)) return false;
+      const selected = taggedModel(this.model);
+      const matches = raw.models.filter((row: unknown): row is Record<string, unknown> => {
+        if (!isRecord(row)) return false;
+        const names = [row.model, row.name].filter((name): name is string => typeof name === "string");
+        return names.some((name) => taggedModel(name) === selected);
+      });
+      if (controller.signal.aborted || parentSignal?.aborted) return false;
+      return matches.length > 0 && matches.every((row) => {
+        const names = [row.model, row.name].filter((name): name is string => typeof name === "string");
+        return names.some((name) => taggedModel(name) === selected)
+          && !names.some(hasCloudTag)
+          && !advertisesRemote(row);
+      });
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+      parentSignal?.removeEventListener("abort", onAbort);
+    }
+  }
 }
 
 /** Ollama assigns :latest when the model name has no tag. */
 function taggedModel(model: string): string {
   return model.includes(":") ? model : `${model}:latest`;
+}
+
+/** Ollama cloud tags include values such as `cloud` and `480b-cloud`. */
+function hasCloudTag(model: string): boolean {
+  const tag = model.includes(":") ? model.slice(model.lastIndexOf(":") + 1) : "";
+  return /(?:^|-)cloud(?:-|$)/i.test(tag);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function advertisesRemote(model: Record<string, unknown>): boolean {
+  return ["remote_model", "remote_host"].some((key) => {
+    if (!(key in model)) return false;
+    const value = model[key];
+    return typeof value !== "string" || value.trim().length > 0;
+  });
+}
+
+async function boundedJson(response: Response, limit: number): Promise<unknown> {
+  const declaredLength = response.headers.get("content-length");
+  if (declaredLength !== null && Number.isFinite(Number(declaredLength)) && Number(declaredLength) > limit) {
+    void response.body?.cancel().catch(() => undefined);
+    throw new Error("response limit");
+  }
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("response body missing");
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) {
+        void reader.cancel().catch(() => undefined);
+        throw new Error("response limit");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
 }
 
 /** The order may only name rules the prompt showed: every eligible rule less the ones the person chose to leave. */

@@ -18,6 +18,7 @@ export type GrammarMatch =
   | { readonly kind: "snooze"; readonly ruleId: RuleId | null }
   /** The journal's coverage question (DESIGN-JOURNAL section 5): the "What did you check?" chip at zero calls. */
   | { readonly kind: "what_checked" }
+  | { readonly kind: "protection_status" }
   /** CHECKUP region (DESIGN-SIMPLE section 3): "do it for me" and "fix everything" tick every row of the idle result card; never a run. */
   | { readonly kind: "do_it_for_me" }
   /* CHAT LINES region (DESIGN-HOME-V2 section 3): the three fixed-answer chips' typed forms, zero calls, no plan needed. */
@@ -25,8 +26,8 @@ export type GrammarMatch =
   | { readonly kind: "leaves_mac" }
   | { readonly kind: "what_reading" };
 
-/** The three forms that need no plan: answered before the result as after it. */
-export const PLANLESS_KINDS: readonly GrammarMatch["kind"][] = ["what_read", "leaves_mac", "what_reading"];
+/** Fixed local answers work before a check-up plan exists. */
+export const PLANLESS_KINDS: readonly GrammarMatch["kind"][] = ["what_read", "leaves_mac", "what_reading", "protection_status"];
 
 export interface GrammarContext {
   /** The plan's undone and later ids: what a reminder may name. */
@@ -81,6 +82,7 @@ function resolve(phrase: string | undefined, candidates: readonly RuleId[], fall
 export function grammarMatch(text: string, context: GrammarContext): GrammarMatch | null {
   // A curly apostrophe from the Mac's smart quotes reads as the plain one.
   const trimmed = text.trim().replace(/[\u2018\u2019]/g, "'");
+  if (/^(?:protection status|am i protected|what is protecting my mac)[.!?]*$/i.test(trimmed)) return { kind: "protection_status" };
   if (/^(?:(?:help me |please )?(?:review|check)(?: all)? (?:the )?(?:things|issues|everything)(?: to fix)?|guide me(?: through (?:all |the )?(?:fixes|issues|everything))?)[.!?]*$/i.test(trimmed)) return { kind: "review_all" };
   if (WHAT_CHECKED.some((p) => p.test(trimmed))) return { kind: "what_checked" };
   if (WHAT_READ.test(trimmed)) return { kind: "what_read" };

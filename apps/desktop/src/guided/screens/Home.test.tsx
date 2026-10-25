@@ -1,11 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { DEV_MACHINE } from "@talos/core";
+import { ALL_UNAVAILABLE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, buildAllowed, buildGuidedPlan, evaluate } from "@talos/core";
 import { AppContext } from "../../app/context";
 import { stubGate } from "../../app/gate.testing";
 import { fakeAdapters, fakeContextValue } from "../../app/testing";
 import { EMPTY_BRIEF } from "../../scan/machine";
-import { allowedFor, openedAction, planFor, REPORT, run, undoneOf } from "../../chat/testing";
+import { NOW, PROFILE, allowedFor, openedAction, planFor, REPORT, run, undoneOf } from "../../chat/testing";
 import { resultSeed } from "../../checkup/rows";
 import type { ChatController } from "../../chat/controller";
 import type { UseChat } from "../../chat/useChat";
@@ -16,20 +16,30 @@ const flags = vi.hoisted(() => ({ chat: null as unknown }));
 vi.mock("../../chat/ChatLive", () => ({ useChatLive: () => ({ chat: flags.chat, setScrollToRow: vi.fn() }) }));
 vi.mock("../../chat/ChatScreen", () => ({ ChatScreen: ({ onScrollToRow }: { onScrollToRow?: (id: string) => void }) => <div className="guided-chat"><button onClick={() => onScrollToRow?.("TL-MAC-001")}>Show me in the list</button></div> }));
 afterEach(cleanup);
-function draw(result = true, phase?: GuidedPhase) {
+function draw(result = true, phase?: GuidedPhase, report = REPORT, chatBusy = false) {
   const methods = new Map<PropertyKey, ReturnType<typeof vi.fn>>();
   const handlers = new Proxy({} as ChatController, { get: (_, name) => { if (!methods.has(name)) methods.set(name, vi.fn(() => false)); return methods.get(name); } });
-  const plan = planFor(true);
-  const state = result ? run([openedAction(plan, { resultSeed: resultSeed(plan, allowedFor(plan, true), REPORT, true) })]) : run([]);
-  flags.chat = { state, controller: handlers, chips: [], busy: false, extras: {}, forced: 0, promoted: 0, scrolledTo: null, reducedMotion: true, restored: false, nearLimit: vi.fn(), pacer: { rows: {}, found: { attention: 0, review: 0 }, phase: "areas", progress: 0, revealed: 0 }, noAi: false } as unknown as UseChat;
+  const plan = result ? buildGuidedPlan(report, { licensed: true }, PROFILE, EMPTY_GUIDED_MEMORY, NOW) : planFor(true);
+  const allowed = result ? buildAllowed({ plan, report, gate: { licensed: true }, scanReady: true, watchEnabled: true, memory: EMPTY_GUIDED_MEMORY, doneStepIds: [], watchItems: [] }) : allowedFor(plan, true);
+  const state = result ? run([openedAction(plan, { resultSeed: resultSeed(plan, allowed, report, true) })]) : run([]);
+  flags.chat = { state, controller: handlers, chips: [], busy: chatBusy, extras: {}, forced: 0, promoted: 0, scrolledTo: null, reducedMotion: true, restored: false, nearLimit: vi.fn(), pacer: { rows: {}, found: { attention: 0, review: 0 }, phase: "areas", progress: 0, revealed: 0 }, noAi: false } as unknown as UseChat;
   const controller: GuidedController = { phase: phase ?? (result ? { kind: "chat", plan, diff: null, active: null, walking: false, reminders: [] } : { kind: "first_run" }), start: vi.fn(), chat: result ? { ...INERT_CHAT_BRIDGE, plan, undone: () => undoneOf(plan) } : INERT_CHAT_BRIDGE };
-  const context = fakeContextValue({ license: { status: "none" }, adapters: fakeAdapters(), gate: stubGate(true), scanState: result ? { kind: "ready", report: REPORT, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF } : { kind: "idle", last: null } });
+  const context = fakeContextValue({ license: { status: "none" }, adapters: fakeAdapters(), gate: stubGate(true), scanState: result ? { kind: "ready", report, state: DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: EMPTY_BRIEF } : { kind: "idle", last: null } });
   const start = vi.fn(); render(<AppContext.Provider value={context}><Home controller={controller} onStart={start} /></AppContext.Provider>);
   return { start, controller, handlers, context };
 }
 it("starts with one check action and keeps the full panel out of the default view", () => {
   const h = draw(false); fireEvent.click(screen.getByRole("button", { name: "Check my Mac" })); expect(h.start).toHaveBeenCalledOnce();
+  expect(screen.getByRole("heading", { name: "Check-up status" })).toBeTruthy();
+  expect(screen.getByText("Not checked yet")).toBeTruthy();
+  expect(screen.getByText("The check-up reviews selected Mac settings. File and software checks are separate.")).toBeTruthy();
   expect(document.querySelector("#home-checklist")?.hasAttribute("hidden")).toBe(true);
+});
+it("keeps unknown checks visible when there are no pending fixes", () => {
+  const unknownReport = evaluate(ALL_UNAVAILABLE, MACOS_CATALOG, { now: NOW, os: "macos" });
+  draw(true, undefined, unknownReport);
+  expect(screen.getByText("No pending setting fixes")).toBeTruthy();
+  expect(screen.getByText("Some checks still need review. Open the checklist for details.")).toBeTruthy();
 });
 it("offers guided review with one action and leaves execution to normal confirmations", () => {
   const h = draw(); fireEvent.click(screen.getByRole("button", { name: "Guide me" }));
@@ -58,4 +68,16 @@ it("reveals the checklist when the guide points at a row", () => {
 it("links directly to all security checks", () => {
   const h = draw(); fireEvent.click(screen.getByRole("button", { name: "All checks" }));
   expect(h.context.router.navigate).toHaveBeenCalledWith({ name: "overview" });
+});
+it("asks the chat for protection status without starting a scan or fix", () => {
+  const h = draw(); const scan = vi.spyOn(h.context.adapters.protection, "scan"); const act = vi.spyOn(h.context.adapters.protection, "act");
+  fireEvent.click(screen.getByRole("button", { name: "Protection status" }));
+  expect(h.handlers.send).toHaveBeenCalledOnce();
+  expect(h.handlers.send).toHaveBeenCalledWith("Protection status");
+  expect(h.handlers.primary).not.toHaveBeenCalled();
+  expect(scan).not.toHaveBeenCalled(); expect(act).not.toHaveBeenCalled();
+});
+it("disables Protection status while the chat is busy", () => {
+  draw(true, undefined, REPORT, true);
+  expect((screen.getByRole("button", { name: "Protection status" }) as HTMLButtonElement).disabled).toBe(true);
 });

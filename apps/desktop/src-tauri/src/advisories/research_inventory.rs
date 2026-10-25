@@ -57,27 +57,50 @@ impl Reader<'_> {
         if !self.bounded() {
             return vec![];
         }
-        if files::directory(path).is_err() {
-            if path.exists() {
-                self.gaps.insert(
-                    "An inventory folder could not be read without following links.".into(),
-                );
+        let directory = match files::directory(path) {
+            Ok(directory) => directory,
+            Err(_) => {
+                if path.exists() {
+                    self.gaps.insert(
+                        "An inventory folder could not be read without following links.".into(),
+                    );
+                }
+                return vec![];
             }
-            return vec![];
-        }
-        let Ok(entries) = std::fs::read_dir(path) else {
+        };
+        self.entries_from_directory(path, &directory)
+    }
+    fn entries_from_directory(&mut self, path: &Path, directory: &std::fs::File) -> Vec<PathBuf> {
+        let Ok(mut entries) = files::entries(directory) else {
             self.gaps
                 .insert("An inventory folder could not be listed.".into());
             return vec![];
         };
         let mut out = vec![];
-        for entry in entries {
+        loop {
+            let name = match entries.next_name() {
+                Ok(Some(name)) => name,
+                Ok(None) => break,
+                Err(_) => {
+                    self.gaps
+                        .insert("An inventory folder could not be listed.".into());
+                    break;
+                }
+            };
             self.visits += 1;
             if !self.bounded() {
                 break;
             }
-            if let Ok(entry) = entry {
-                out.push(entry.path());
+            match files::entry_type(directory, &name) {
+                Ok((is_dir, is_file)) if is_dir || is_file => out.push(path.join(name)),
+                Ok(_) => {
+                    self.gaps
+                        .insert("Linked inventory entries were skipped.".into());
+                }
+                Err(_) => {
+                    self.gaps
+                        .insert("An inventory entry could not be read.".into());
+                }
             }
         }
         out.sort();
@@ -226,6 +249,47 @@ pub fn collect(home: &Path, roots: &[PathBuf], cancel: &AtomicBool) -> Inventory
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
+
+    fn reader(cancel: &AtomicBool) -> Reader<'_> {
+        Reader {
+            names: BTreeSet::new(),
+            gaps: BTreeSet::new(),
+            visits: 0,
+            started: Instant::now(),
+            cancel,
+        }
+    }
+
+    #[test]
+    fn inventory_enumeration_stays_on_the_validated_directory_after_path_swap() {
+        use std::os::unix::fs::symlink;
+
+        let root = std::env::temp_dir().join(format!("talos-research-{}", files::id()));
+        let selected = root.join("selected");
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&selected).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let root = root.canonicalize().unwrap();
+        let selected = root.join("selected");
+        let outside = root.join("outside");
+        std::fs::write(selected.join("inside.app"), b"fixture").unwrap();
+        std::fs::write(outside.join("outside.app"), b"fixture").unwrap();
+
+        let opened = files::directory(&selected).unwrap();
+        let moved = root.join("moved");
+        std::fs::rename(&selected, &moved).unwrap();
+        symlink(&outside, &selected).unwrap();
+
+        let cancel = AtomicBool::new(false);
+        let mut reader = reader(&cancel);
+        let paths = reader.entries_from_directory(&selected, &opened);
+        assert_eq!(paths, vec![selected.join("inside.app")]);
+        assert!(!paths.iter().any(|path| path.ends_with("outside.app")));
+        assert!(reader.gaps.is_empty());
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn reads_unanticipated_python_and_npm_products_without_imports() {
         let dir = std::env::temp_dir().join(format!("talos-research-{}", files::id()));
@@ -243,13 +307,7 @@ mod tests {
         .unwrap();
         let dir = dir.canonicalize().unwrap();
         let cancel = AtomicBool::new(false);
-        let mut reader = Reader {
-            names: BTreeSet::new(),
-            gaps: BTreeSet::new(),
-            visits: 0,
-            started: Instant::now(),
-            cancel: &cancel,
-        };
+        let mut reader = reader(&cancel);
         reader.project(&dir);
         assert!(reader.names.contains("UnanticipatedPackage"));
         assert!(reader.names.contains("@scope/new-library"));

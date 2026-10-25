@@ -193,8 +193,11 @@ fn save(data: &Path, stored: &Stored, cancel: &AtomicBool) -> Result<(), String>
 }
 
 pub fn stale(at: Option<&str>, now: chrono::DateTime<chrono::Utc>) -> bool {
-    at.and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
-        .is_none_or(|v| !(0..=7 * 86400).contains(&now.signed_duration_since(v).num_seconds()))
+    let Some(at) = at.and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok()) else {
+        return true;
+    };
+    let age = now.signed_duration_since(at);
+    age < chrono::Duration::zero() || age > chrono::Duration::seconds(7 * 86400)
 }
 
 pub fn status(data: &Path, busy: bool) -> Result<Status, String> {

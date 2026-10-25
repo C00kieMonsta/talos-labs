@@ -788,11 +788,14 @@ export const CHAT = {
     diagnosing: ["I'm reading your Mac now. It takes about a minute.", "Ask me things while I work."],
     /** The diagnosing turn once the result lands under it, so no present-tense line sits above a finished result. */
     diagnosed: "I've checked your Mac.",
+    /** The check ended with settings that need a closer look or could not be read. */
+    diagnosedIncomplete: "I checked what I could.",
     result: "I found {n} things. One is urgent: {headline}.",
     resultOne: "I found 1 thing. It is urgent: {headline}.",
     resultCalm: "I found {n} things.",
     resultCalmOne: "I found 1 thing.",
     resultNone: "Nothing to fix right now.",
+    resultIncomplete: "Some checks need a closer look.",
     /** Nothing left to fix while items are set aside (the owner's report of 2026-10-20): the band's title, by reference. */
     resultAside: RESULT.titleAside,
     resultAsideOne: RESULT.titleAsideOne,
