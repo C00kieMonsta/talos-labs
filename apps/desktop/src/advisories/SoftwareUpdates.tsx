@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "../app/context";
 import { Sheet } from "../components/Sheet";
 import { PRODUCT_NAMES } from "./groups";
@@ -88,15 +88,40 @@ export function SoftwareUpdateReview({ product, disabled = false }: { product: P
 export function AutomaticSoftwareUpdates() {
   const { adapters } = useApp(); const port = adapters.advisories;
   const [settings, setSettings] = useState<SoftwareUpdateSettings | null>(null); const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let mounted = true;
-    const refresh = () => { void port.updateSettings().then((v) => { if (mounted) setSettings(v); }).catch(() => { if (mounted) setError("Automatic update settings could not be read."); }); };
-    refresh(); const stop = port.subscribe(refresh); return () => { mounted = false; stop(); };
+  const [revoking, setRevoking] = useState(false);
+  const mounted = useRef(false); const generation = useRef(0); const revokingRef = useRef(false);
+  const refresh = useCallback(() => {
+    if (revokingRef.current) return;
+    const request = ++generation.current;
+    void port.updateSettings().then((next) => {
+      if (mounted.current && generation.current === request && !revokingRef.current) { setSettings(next); setError(null); }
+    }).catch(() => {
+      if (mounted.current && generation.current === request && !revokingRef.current) setError("Automatic update settings could not be read.");
+    });
   }, [port]);
+  useEffect(() => {
+    mounted.current = true; revokingRef.current = false; setRevoking(false); ++generation.current;
+    refresh(); const stop = port.subscribe(refresh);
+    return () => { mounted.current = false; revokingRef.current = false; ++generation.current; stop(); };
+  }, [port, refresh]);
+  async function revoke() {
+    if (revokingRef.current) return;
+    revokingRef.current = true; setRevoking(true); setError(null);
+    const request = ++generation.current;
+    try {
+      const next = await port.updateSettings(true);
+      if (mounted.current && generation.current === request) { setSettings(next); setError(null); }
+    } catch {
+      if (mounted.current && generation.current === request) setError("Automatic updates could not be turned off. Check the approval status again.");
+    } finally {
+      if (mounted.current && generation.current === request) { revokingRef.current = false; setRevoking(false); }
+    }
+  }
   const active = settings?.grants.filter((g) => Date.parse(g.expiresAt) > Date.now()) ?? [];
   return <div className="software-auto-status">
     {error && <p role="alert">{error}</p>}
-    {active.length > 0 && <><p>Automatic updates approved for {active.length} Homebrew {active.length === 1 ? "package" : "packages"}. Approval expires {new Date(Math.min(...active.map((g) => Date.parse(g.expiresAt)))).toLocaleDateString()}.</p><button type="button" className="guided-link" onClick={() => { void port.updateSettings(true).then(setSettings).catch((e) => setError(errorText(e))); }}>Turn off automatic updates</button></>}
+    {revoking && <p role="status">Turning off automatic update approval…</p>}
+    {active.length > 0 && <><p>Automatic updates approved for {active.length} Homebrew {active.length === 1 ? "package" : "packages"}. Approval expires {new Date(Math.min(...active.map((g) => Date.parse(g.expiresAt)))).toLocaleDateString()}.</p><button type="button" className="guided-link" disabled={revoking} onClick={() => void revoke()}>{revoking ? "Turning off automatic updates…" : "Turn off automatic updates"}</button></>}
     {settings?.lastError && <p role="alert">Automatic update: {errorText(settings.lastError)}</p>}
   </div>;
 }

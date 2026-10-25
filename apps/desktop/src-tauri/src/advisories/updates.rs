@@ -136,6 +136,10 @@ fn save(data: &Path, value: &Settings) -> Result<(), String> {
     )
     .map_err(|_| "storage_unavailable".into())
 }
+fn revoke_automatic(config: &mut Settings) {
+    config.grants.clear();
+    config.revision = config.revision.wrapping_add(1);
+}
 fn edit_settings(data: &Path, edit: impl FnOnce(&mut Settings)) -> Result<Settings, String> {
     let _guard = SETTINGS_IO.lock().map_err(|_| "storage_unavailable")?;
     let mut value = settings(data)?;
@@ -570,10 +574,7 @@ pub async fn software_updates_settings(
     let data = crate::commands::app_data_dir(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         if disable {
-            edit_settings(&data, |value| {
-                value.grants.clear();
-                value.revision = value.revision.saturating_add(1);
-            })
+            edit_settings(&data, revoke_automatic)
         } else {
             settings(&data)
         }
@@ -673,10 +674,7 @@ mod tests {
                 }
             }
             if let Some(data) = &self.revoke {
-                edit_settings(data, |v| {
-                    v.grants.clear();
-                    v.revision += 1;
-                })?;
+                edit_settings(data, revoke_automatic)?;
             }
             Ok(())
         }
@@ -787,6 +785,39 @@ mod tests {
             settings(&data).unwrap().grants.is_empty(),
             "revoked approval must never return"
         );
+        std::fs::remove_dir_all(data).unwrap();
+    }
+    #[test]
+    fn revocation_at_max_revision_does_not_restore_a_reviewed_grant() {
+        let (data, plan, mut backend) = fixture();
+        edit_settings(&data, |config| config.revision = u64::MAX).unwrap();
+        backend.revoke = Some(data.clone());
+        apply_with(
+            &data,
+            &plan,
+            UpdateMode::Reviewed {
+                approve_automatic: true,
+            },
+            &AtomicBool::new(false),
+            &backend,
+        )
+        .unwrap();
+        let revoked = settings(&data).unwrap();
+        assert!(revoked.grants.is_empty());
+        assert_eq!(revoked.revision, 0);
+        backend.assets.borrow_mut()[0].version = "22.1.0".into();
+        assert_eq!(
+            apply_with(
+                &data,
+                &plan,
+                UpdateMode::Scheduled,
+                &AtomicBool::new(false),
+                &backend,
+            )
+            .unwrap_err(),
+            "update_approval_expired"
+        );
+        assert_eq!(backend.installs.get(), 1);
         std::fs::remove_dir_all(data).unwrap();
     }
     #[test]

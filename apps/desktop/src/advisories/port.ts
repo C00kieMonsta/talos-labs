@@ -60,8 +60,15 @@ export class NativeAdvisories implements AdvisoryPort {
 
 export class DemoAdvisories implements AdvisoryPort {
   private readonly manualNode: boolean;
+  private failRevocation: boolean;
   private automaticUpdates: SoftwareUpdateSettings = { grants: [], lastAttempt: null, lastFinished: null, lastError: null };
-  async updateSettings(disable = false) { if (disable) this.automaticUpdates = { ...this.automaticUpdates, grants: [] }; return this.automaticUpdates; }
+  async updateSettings(disable = false) {
+    if (disable) {
+      if (this.failRevocation) { this.failRevocation = false; throw new Error("storage_unavailable"); }
+      this.automaticUpdates = { ...this.automaticUpdates, grants: [] };
+    }
+    return this.automaticUpdates;
+  }
   async previewUpdates(product: Product): Promise<SoftwareUpdatePreview> {
     const assets = [...new Map((this.value.report?.findings ?? []).filter((f) => f.asset.product === product).map((f) => [f.asset.path, f.asset])).values()];
     return { id: "demo-update-plan", product, items: assets.map((a, i) => ({ version: a.version, path: a.path, manager: this.manualNode ? "nvm" : product === "node" && i === 0 ? "Homebrew" : "App or project", target: !this.manualNode && product === "node" && i === 0 ? "22.99.0" : null, reason: !this.manualNode && product === "node" && i === 0 ? null : "update_not_supported" })) };
@@ -79,6 +86,8 @@ export class DemoAdvisories implements AdvisoryPort {
   private value: AdvisoryStatus = { lastError: null, busy: false, reviewedAt: "2026-10-23T00:00:00Z", downloadedAt: null, stale: true, roots: [], report: null };
   constructor(fixture: string | null = null, researchFixture: string | null = null) {
     this.manualNode = fixture === "node-manual";
+    this.failRevocation = fixture === "approval-failure";
+    if (this.failRevocation) this.automaticUpdates = { ...this.automaticUpdates, grants: [{ formula: { name: "node", prefix: "/demo/homebrew" }, major: 22, expiresAt: new Date(Date.now() + 30 * 86400000).toISOString() }] };
     if (researchFixture !== null && researchFixture !== "off") {
       const old = researchFixture === "stale" || researchFixture === "failed";
       const checkedAt = new Date(Date.now() - (old ? 7 : 0) * 86_400_000).toISOString();

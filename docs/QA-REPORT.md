@@ -2653,3 +2653,50 @@ File Settings coalesces overlapping reads and binds them to an adapter lifetime.
 The final regression logs are `/tmp/talos-tail-final-{tests,native,types,clippy,fmt,build}.log`. Per-cycle logs use `/tmp/talos-tail-cycle{6,7,8,9}-*.log`. Browser screenshots and results are in `/tmp/talos-tail-20261025/iteration-{6,7,8,9}-*`. Integrated evidence is in `/tmp/talos-tail-{guidance,protection}-{chrome,webkit}/`.
 
 Browser models, incidents and actions use demo adapters. Native recovery and process tests use scratch data and controlled children. No live model, host scan, package update, credential operation, model download or installed-app replacement was performed. The installed app remains unchanged. These checks do not establish malware efficacy, hardware qualification or general prevention. Operation IDs, interrupted-scan persistence, route receipts, task-based hybrid routing and verified host isolation remain proposed. Changes are uncommitted.
+
+## Four further long-tail security assistant iterations, 25 October 2026
+
+The repeated request received four more cycles, numbered 10 through 13. Security, design and strategy agents reviewed each cycle. Each fix follows a reproduced failure. The roadmap distinguishes the resulting behavior from future native deadlines, scan checkpoints, incident history and hybrid routing.
+
+### Cycle 10 Store size and unavailable controls
+
+A 900-record fixture reproduced a writer/reader mismatch. The writer could save more than the loader's old 4 MiB limit. Both now use a 64 MiB resource ceiling. The loader limits actual bytes as well as metadata size. Bounded serialization rejects an oversized write before replacement. A regression verifies that the old store remains byte-for-byte intact and readable. All 26 focused protection tests passed at this cycle.
+
+Unavailable file status now disables rule updates, folder changes and enabling monitoring. Stop, Reload and turning off monitoring last known to be enabled remain available. The verified move result survives its failed status read. The 17 protection UI tests passed. Browser fixtures verify the uncertain controls, monitoring off and recovered reads without another move.
+
+### Cycle 11 Readiness polling and connection deadlines
+
+Deferred probes reproduced a timer backlog. Five ticks behind one pending request could run after polling stopped. Polling now skips pending work, concurrent fresh callers coalesce, and one fresh follow-up can wait behind a cached probe. Provider reset delays fit the signed 32-bit timer range. The total polling cap uses monotonic time. A clock-rollback regression verifies the cap.
+
+The connection view ends its wait after ten seconds and offers Change AI. The underlying IPC is not cancelled. Its late result cannot resend a question. Same-owner completion permits another explicit manual check; changed owners remain ignored. Nineteen availability-hook and twelve connection-view tests pass. Browser tests hold fresh readiness indefinitely, advance time, inspect the timeout and verify unchanged provider selection with zero chat or connection-start calls. The timeout state is also checked with axe before navigation.
+
+### Cycle 12 Update consent and stale approval
+
+A fake-installer regression reproduced grant restoration when revocation reached `u64::MAX`. Saturation left the consent revision unchanged. Revocation now wraps to zero, so the reviewed apply cannot restore the revoked grant. A subsequent scheduled attempt fails approval without launching the fake installer again. Six update tests pass.
+
+Deferred settings reads also reproduced an old approval reappearing after revocation. Request generations now reject those replies. Revocation is single-flight, shows pending state and retains the last known approval on failure. A successful read or revocation clears the prior error. Nine update UI tests pass. Browser fixtures cover failure, retry, disappearance of the approval and revisiting Software. Existing reviewed-update flows also pass.
+
+### Cycle 13 Preserve and date process history
+
+A same-identity rescan regression reproduced a saved partial stop report being replaced by an empty result. Detection refresh now retains that report only for the same original path, hash and native identity. A replaced identity clears its association. Both cases round-trip through the scratch store. The focused protection suite now has 27 passing tests.
+
+Complete and incomplete process reports display a full date and time as saved observations. Invalid timestamps display time unavailable. Counts and uncertainty remain visible. The copy directs users to Check running programs for current evidence and states that programs can restart. The protection UI suite now has 19 passing tests. Browser fixtures preserve a three-day-old report across a demo scan, require a fresh preview and confirm a new result only after explicit stop confirmation. These are presentation checks. Native tests establish the identity behavior.
+
+### Verification
+
+| Check | Result |
+|---|---|
+| Core tests | 1,155 pass in 96 files. |
+| Desktop tests | 2,065 pass in 156 files. |
+| Native tests | 760 pass. Fifteen opt-in tests remain excluded. |
+| Types | Core, desktop and QA typechecks pass. The final QA edit also receives a separate QA typecheck. |
+| Native static checks | All-target Clippy with warnings denied and rustfmt pass. |
+| Production web build | Passes with the existing bundle-size warning. |
+| Four cycle browser checks | 48 layout flows across Chrome and WebKit, both schemes and 900, 1100 and 1512 px. Each includes its cycle's state cases. |
+| Integrated browser checks | Eight guidance, six protection/setup and eight software-update flows per engine pass. |
+| Visual inspection | Narrow light and dark timeout screens and the dated process result remain readable. |
+| Diff | git diff --check passes. |
+
+Final regression logs use `/tmp/talos-next-final-{tests,native,types,qa-types,clippy,fmt,build}.log`. Per-cycle logs use `/tmp/talos-next-cycle{10,11,12,13}-*.log`. Browser results and screenshots are under `/tmp/talos-next-20261025/iteration-{10,11,12,13}-*`. Integrated evidence uses `/tmp/talos-next-{guidance,protection,updates}-{chrome,webkit}/`. The updated harness accepts cycles 1 through 13.
+
+Browser checks use demo adapters. Native tests use scratch data, fake installers and controlled children. No host scan, live model request, account operation, package update, model download or installed-app replacement was performed. These checks establish the tested reliability and UI behavior. They do not measure malware efficacy or hardware performance. Scan checkpointing, durable per-operation history, atomic consent/installer launch, automatic hybrid routing and stronger prevention remain proposed. Changes remain uncommitted.

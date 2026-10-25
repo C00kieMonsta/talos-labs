@@ -12,6 +12,8 @@ Home starts with guidance and a check-up status. The checklist stays closed unti
 
 Protection status combines the saved settings, watch, file and software results in one local answer. It shows gaps, missing checks and each result's date. It starts no scan or AI request. Home also shows Downloads monitoring and internet research states, with direct links to their controls. A cloud connection failure offers Review local AI without changing provider or downloading a model.
 
+Recovery keeps evidence and approval explicit. Unavailable file status blocks new work while Stop and reload remain usable. A stalled AI connection check offers Change AI after ten seconds without resending the question. Revoking automatic updates cannot be overwritten by an older settings read. Saved process results show their full check date and require a fresh check for current evidence.
+
 Delayed reads cannot overwrite a newer detection alert or carry a status answer into a new report. AI recovery stays bound to its provider and model selection. Interrupted actions preserve verified and partial outcomes. If file status cannot be loaded, Reload file status reads the saved records without repeating an action. Invalid research dates remain visible as unavailable evidence.
 
 The expanded checklist shows a grade, the urgent finding and a list of fixes. Fix these for me runs the selected changes from the fixed catalogue. A change only you can make opens the relevant System Settings pane or gives its steps. Talos rechecks supported settings while you change them. Guidance, the checklist and the expert report use the same results.

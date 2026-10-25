@@ -9,13 +9,15 @@ export const REPROBE_MAX_MS = 600_000;
 export const REPROBE_LIMIT_MS = 300_000;
 /** The least a limit re-probe waits, so a reset time already passed does not spin. */
 export const REPROBE_LIMIT_MIN_MS = 1000;
+/** Browser and Node timers use a signed 32-bit millisecond delay. */
+const MAX_TIMER_MS = 2_147_483_647;
 
 /** How long an AI surface waits before it probes a `limit_reached` again: at `until`, or the TTL when the provider gave none. */
 export function limitReprobeMs(until: string | null, now: number = Date.now()): number {
   if (until === null) return REPROBE_LIMIT_MS;
   const at = Date.parse(until);
   if (Number.isNaN(at)) return REPROBE_LIMIT_MS;
-  return Math.max(REPROBE_LIMIT_MIN_MS, at - now + REPROBE_LIMIT_MIN_MS);
+  return Math.min(MAX_TIMER_MS, Math.max(REPROBE_LIMIT_MIN_MS, at - now + REPROBE_LIMIT_MIN_MS));
 }
 
 export interface AiController {
@@ -38,12 +40,13 @@ async function probeDetail(explainer: ExplainerPort, fresh: boolean): Promise<Ai
 interface ProbeSession {
   readonly create: () => Promise<ExplainerPort>;
   inFlight: Promise<AiAvailabilityDetail> | null;
+  fresh: boolean;
   timer: ReturnType<typeof setInterval> | null;
 }
 
 /** Lazily probes the explainer's availability; the probe never runs during onboarding. */
 export function useAiAvailability(createExplainer: () => Promise<ExplainerPort>): AiController {
-  const session = useMemo<ProbeSession>(() => ({ create: createExplainer, inFlight: null, timer: null }), [createExplainer]);
+  const session = useMemo<ProbeSession>(() => ({ create: createExplainer, inFlight: null, fresh: false, timer: null }), [createExplainer]);
   const active = useRef<ProbeSession | null>(session);
   active.current = session;
   const [reported, setReported] = useState<{ session: ProbeSession; detail: AiAvailabilityDetail } | null>(null);
@@ -52,7 +55,7 @@ export function useAiAvailability(createExplainer: () => Promise<ExplainerPort>)
 
   const probe = useCallback(async (fresh = false): Promise<AiAvailability> => {
     const current = session.inFlight;
-    if (current !== null && !fresh) {
+    if (current !== null && (!fresh || session.fresh)) {
       const result = await current;
       return active.current === session ? result.state : "helper_unavailable";
     }
@@ -68,13 +71,14 @@ export function useAiAvailability(createExplainer: () => Promise<ExplainerPort>)
       }
     })();
     session.inFlight = pending;
+    session.fresh = fresh;
     try {
       const next = await pending;
       if (active.current !== session) return "helper_unavailable";
       setReported({ session, detail: next });
       return next.state;
     } finally {
-      if (session.inFlight === pending) session.inFlight = null;
+      if (session.inFlight === pending) { session.inFlight = null; session.fresh = false; }
     }
   }, [session]);
 
@@ -86,17 +90,19 @@ export function useAiAvailability(createExplainer: () => Promise<ExplainerPort>)
   const reprobe = useCallback(
     (everyMs: number, maxMs = REPROBE_MAX_MS) => {
       stop();
-      const startedAt = Date.now();
+      const startedAt = performance.now();
       // A retired interval's response or cleanup must not stop its replacement.
       const stopThis = () => {
         clearInterval(interval);
         if (session.timer === interval) session.timer = null;
       };
       const interval = setInterval(() => {
-        if (Date.now() - startedAt >= maxMs) {
+        if (performance.now() - startedAt >= maxMs) {
           stopThis();
           return;
         }
+        // Polling must not leave requests queued behind work that can outlive Stop.
+        if (session.inFlight !== null) return;
         void probe(true).then((state) => {
           if (AI_TERMINAL_STATES.includes(state)) stopThis();
         });

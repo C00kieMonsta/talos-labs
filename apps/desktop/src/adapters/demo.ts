@@ -338,8 +338,8 @@ export function createDemoAdapters(options: DemoOptions): Adapters {
   });
   const aiConnect = new DemoAiConnect(options);
   const providers: Record<"chatgpt" | "claude_plan", DemoProviderExplainer> = {
-    chatgpt: new DemoProviderExplainer("chatgpt", { catalog: MACOS_CATALOG, connect: aiConnect, failure, chat: options.chat, brief: options.brief }),
-    claude_plan: new DemoProviderExplainer("claude_plan", { catalog: MACOS_CATALOG, connect: aiConnect, failure, chat: options.chat, brief: options.brief }),
+    chatgpt: new DemoProviderExplainer("chatgpt", { catalog: MACOS_CATALOG, connect: aiConnect, failure, chat: options.chat, brief: options.brief, hangFreshProbe: query?.get("ai_probe") === "hang" }),
+    claude_plan: new DemoProviderExplainer("claude_plan", { catalog: MACOS_CATALOG, connect: aiConnect, failure, chat: options.chat, brief: options.brief, hangFreshProbe: query?.get("ai_probe") === "hang" }),
   };
   /* DAILY region: the in-memory history, bound for landed() and decorating saveLast as the Tauri adapters do. */
   const daily = new DemoDaily(options.dailyDemo ?? DEFAULT_DAILY_DEMO);

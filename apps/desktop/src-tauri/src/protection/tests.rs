@@ -204,6 +204,57 @@ fn corrupt_state_never_becomes_an_empty_incident_list() {
     std::fs::write(dir.join("incidents.json"), b"{bad").unwrap();
     assert_eq!(load(&dir).unwrap_err(), "storage_invalid");
 }
+
+#[test]
+fn large_valid_incident_store_remains_readable_after_save() {
+    let f = Fixture::new();
+    let mut incident = f.incident();
+    incident.original = "o".repeat(4096);
+    incident.name = "n".repeat(1024);
+    let stored = Stored {
+        incidents: (0..900)
+            .map(|_| {
+                let mut item = incident.clone();
+                item.id = files::id();
+                item
+            })
+            .collect(),
+        last_scan: None,
+    };
+    let dir = root(&f.data).unwrap();
+    save(&dir, &stored).unwrap();
+    assert!(std::fs::metadata(dir.join("incidents.json")).unwrap().len() > 4 * 1024 * 1024);
+    assert_eq!(load(&dir).unwrap().incidents.len(), stored.incidents.len());
+}
+
+#[test]
+fn oversized_store_write_preserves_the_previous_readable_incidents() {
+    let f = Fixture::new();
+    let incident = f.incident();
+    f.store(incident.clone());
+    let dir = root(&f.data).unwrap();
+    let previous = std::fs::read(dir.join("incidents.json")).unwrap();
+
+    let mut oversized = incident.clone();
+    oversized.engine_version = "\u{1}".repeat(11 * 1024 * 1024);
+    assert_eq!(
+        save(
+            &dir,
+            &Stored {
+                incidents: vec![oversized],
+                last_scan: None,
+            }
+        )
+        .unwrap_err(),
+        "storage_limit"
+    );
+    assert_eq!(std::fs::read(dir.join("incidents.json")).unwrap(), previous);
+    assert_eq!(
+        load(&dir).unwrap().incidents[0].engine_version,
+        incident.engine_version
+    );
+}
+
 #[test]
 fn interrupted_action_with_unchanged_original_can_be_retried_after_restart() {
     let f = Fixture::new();
@@ -403,7 +454,18 @@ fn a_fresh_copy_after_a_move_is_a_separate_detection() {
 #[test]
 fn a_rescan_refreshes_identity_for_a_replaced_detected_file() {
     let f = Fixture::new();
-    let first = f.incident();
+    let mut first = f.incident();
+    first.process_check = Some(process::ProcessReport {
+        checked_at: "2026-10-24T09:00:00Z".into(),
+        matched: 1,
+        no_longer_running: 1,
+        forced: 0,
+        unverified: 0,
+        remaining_matches: 0,
+        unreadable: 0,
+        limited: false,
+        complete: true,
+    });
     f.store(first.clone());
     std::fs::remove_file(&first.original).unwrap();
     let replacement = f.incident();
@@ -412,11 +474,48 @@ fn a_rescan_refreshes_identity_for_a_replaced_detected_file() {
     assert_eq!(stored.incidents.len(), 1);
     assert_eq!(stored.incidents[0].id, first.id);
     assert_eq!(stored.incidents[0].identity, replacement.identity);
+    assert_ne!(stored.incidents[0].identity, first.identity);
+    assert!(stored.incidents[0].process_check.is_none());
     save(&root(&f.data).unwrap(), &stored).unwrap();
     assert_eq!(
         act(&f.data, &f.home, &first.id, false).unwrap().state,
         IncidentState::MovedAside
     );
+}
+
+#[test]
+fn same_identity_rescan_preserves_timestamped_process_check_history() {
+    let f = Fixture::new();
+    let mut first = f.incident();
+    first.process_check = Some(process::ProcessReport {
+        checked_at: "2026-10-24T09:00:00Z".into(),
+        matched: 2,
+        no_longer_running: 1,
+        forced: 1,
+        unverified: 0,
+        remaining_matches: 1,
+        unreadable: 0,
+        limited: false,
+        complete: false,
+    });
+    f.store(first.clone());
+    let mut stored = load(&root(&f.data).unwrap()).unwrap();
+    let mut observed = first.clone();
+    observed.id = files::id();
+    observed.process_check = None;
+
+    scan::record_match(&mut stored, observed).unwrap();
+    assert_eq!(stored.incidents.len(), 1);
+    let process_check = stored.incidents[0].process_check.as_ref().unwrap();
+    assert_eq!(process_check.checked_at, "2026-10-24T09:00:00Z");
+    assert_eq!(process_check.matched, 2);
+    assert_eq!(process_check.remaining_matches, 1);
+    assert!(!process_check.complete);
+    save(&root(&f.data).unwrap(), &stored).unwrap();
+    let reloaded = load(&root(&f.data).unwrap()).unwrap();
+    let process_check = reloaded.incidents[0].process_check.as_ref().unwrap();
+    assert_eq!(process_check.checked_at, "2026-10-24T09:00:00Z");
+    assert_eq!(process_check.remaining_matches, 1);
 }
 
 #[test]

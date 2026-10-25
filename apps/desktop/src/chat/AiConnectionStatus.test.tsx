@@ -116,3 +116,50 @@ it("does not show a stale probe error for a newly selected model", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
   expect((screen.getByRole("button", { name: "Check connection" }) as HTMLButtonElement).disabled).toBe(false);
 });
+
+it("bounds a hung readiness check and offers route selection without auto-retrying late success", async () => {
+  vi.useFakeTimers();
+  const h = deferredRetry();
+  fireEvent.click(screen.getByRole("button", { name: "Check connection" }));
+  expect((screen.getByRole("button", { name: "Check connection" }) as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  expect(screen.getByRole("alert").textContent).toContain("The AI connection check timed out.");
+  expect(screen.getByRole("button", { name: "Check connection" }).hasAttribute("disabled")).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Change AI" }));
+  expect(h.context.router.navigate).toHaveBeenCalledWith({ name: "connect", returnTo: { name: "home" } });
+  await act(async () => { h.pending.resolve("available"); await h.pending.promise; });
+  expect(h.retry).not.toHaveBeenCalled();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect((screen.getByRole("button", { name: "Check connection" }) as HTMLButtonElement).disabled).toBe(false);
+  expect(h.probe).toHaveBeenCalledTimes(2); // initial display probe and one explicit readiness check
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Check connection" })); await Promise.resolve(); });
+  expect(h.retry).toHaveBeenCalledOnce();
+  expect(h.probe).toHaveBeenCalledTimes(3); // late completion enables a manual retry, never starts one
+});
+
+it("clears timeout recovery when AI turns off or the selected route becomes ready", async () => {
+  vi.useFakeTimers();
+  const base = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: stubGate(true), scanState: { kind: "idle", last: null }, settings: { ...DEFAULT_SETTINGS, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } } });
+  const pending = deferred<AiAvailability>();
+  const probe = vi.fn((fresh = false): Promise<AiAvailability> => fresh ? pending.promise : Promise.resolve("provider_unavailable"));
+  const retry = vi.fn();
+  let context = { ...base, ai: { ...base.ai, availability: "provider_unavailable" as AiAvailability, probe } };
+  const view = render(<AppContext.Provider value={context}><AiConnectionStatus failure="network" onRetry={retry} /></AppContext.Provider>);
+  fireEvent.click(screen.getByRole("button", { name: "Check connection" }));
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  expect(screen.getByRole("alert").textContent).toContain("timed out");
+
+  context = { ...context, settings: { ...context.settings, explainer: { ...context.settings.explainer, aiEnabled: false } } };
+  view.rerender(<AppContext.Provider value={context}><AiConnectionStatus failure="network" onRetry={retry} /></AppContext.Provider>);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("button", { name: "Turn on AI" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Change AI" })).toBeNull();
+
+  context = { ...context, settings: { ...context.settings, explainer: { ...context.settings.explainer, aiEnabled: true } }, ai: { ...context.ai, availability: "available" } };
+  view.rerender(<AppContext.Provider value={context}><AiConnectionStatus failure={null} onRetry={retry} /></AppContext.Provider>);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText("Ready to help")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Change AI" })).toBeNull();
+  await act(async () => { pending.resolve("available"); await pending.promise; });
+  expect(retry).not.toHaveBeenCalled();
+});

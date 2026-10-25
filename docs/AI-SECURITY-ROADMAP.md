@@ -231,6 +231,40 @@ Each displayed item should show its source URL and authority, advisory/CVE ID, p
 
 **Ship gates:** test malformed and impossible calendar dates, future timestamps, system-clock rollback, timezone/DST changes, sleep/wake and repeated refresh. Drop or coalesce status notifications, reopen settings, and verify the next read reflects native state. Hold one IPC response beyond five seconds; other layers still render, the slow layer is unavailable, and its late result cannot overwrite a newer answer. Require zero future-dated “current” status and zero stale result replacing a newer one.
 
+## Four further long-tail iterations
+
+### Cycle 10: Checkpoint scan evidence before completion
+
+**Current:** a scan snapshots inventory, runs the scanner, accumulates matches in memory, then saves incidents and the final report to `protection/incidents.json`. A crash before save can lose run findings. The protection store applies one 64 MiB bound to reads and serialized writes. Oversized serialized data is rejected before replacement, preserving the previous record; loaded records receive separate field validation. `report_store::write_private` syncs a private temp file, then renames it. The parent directory is not synced. See `protection/{scan,mod}.rs` and `report_store.rs`.
+
+**Proposed:** split large scans into bounded batches. Atomically persist each batch's detections and progress before scanning the next. Record scan ID, scope, signature time, completed/skipped counts and saved incident IDs, never file contents. On restart, mark unfinished scans incomplete, preserve the prior report, and do not resume automatically. Count only committed batches. Decide separately whether parent-directory sync is required for power-loss durability.
+
+**Ship gates:** crash around every batch write and simulate disk-full. Restart retains committed findings once, preserves the prior report, marks the new scan incomplete, and launches no scanner. Occupied/changed sources or a full incident store do not advance progress. Measure added time and storage against the 500-file/256-MiB caps before setting batch size.
+
+### Cycle 11: Bound readiness polling and recovery
+
+**Current:** readiness polling coalesces timer ticks while a probe is in flight, clamps provider reset delays to the signed 32-bit timer limit, and stops on a terminal result or after the polling cap. Concurrent fresh callers coalesce, but one fresh probe can queue behind an in-flight cached probe. Manual recovery clears its waiting state after 10 seconds without retrying or resending the request. The underlying IPC probe is not cancelled; a late same-owner result enables another manual check. See `useAiAvailability.ts` and `AiConnectionStatus.tsx`.
+
+**Proposed:** make the queued fresh follow-up cancellable and add a hard deadline to each native probe. Cancel IPC where supported and reject late results after route/session changes. Keep the 10-second view wait, then allow an explicit same-route check when the old probe settles. Set measured CPU and memory budgets for readiness alongside scans and local inference.
+
+**Ship gates:** hold a probe while advancing many timer ticks; assert one request, no queue and bounded session end. Test delays above 2^31 milliseconds, cancellation and provider/model/toggle changes, then release late results and assert no state update. Run readiness checks with scans and local inference; record peak memory, CPU and P95 latency. Recovery controls must unlock within the probe deadline.
+
+### Cycle 12: Make software-update revocation and recovery explicit
+
+**Current:** turning automatic updates off clears grants and increments a stored revision. The increment wraps at `u64::MAX`, avoiding the old saturation case where revocation could leave the revision unchanged; a regression test covers this. Scheduled apply checks inventory identity/version and latest target, then checks consent after metadata work just before each Homebrew launch. A revision check prevents a reviewed apply from restoring grants after revocation. The settings UI blocks refreshes during revocation, ignores stale reads, shows pending state, prevents duplicate revokes and clears old errors on success. Plans are consumed before apply and attempts are throttled for 24 hours, but per-package outcomes are not durably recorded. A running Homebrew operation can still have partial effects when stopped or timed out. See `advisories/updates.rs` and `SoftwareUpdates.tsx`.
+
+**Proposed:** serialize revocation with the final consent-check/launch boundary so it blocks every not-yet-launched update. Treat an update already inside Homebrew as potentially partial. Persist per-package start, exit and verification outcomes. Never replay a consumed plan after timeout. Before a user retry or later scheduled attempt, refresh inventory and fixed-version metadata, verify the installed version, then require current consent for any new launch.
+
+**Ship gates:** race revocation before and after metadata checks and at installer launch; no new launch occurs after revocation, and no grant reappears. Stop or time out Homebrew before and after a version change; restart and confirm the stored outcome is partial or verified, with no automatic replay. A retry requires fresh inventory, target and consent checks.
+
+### Cycle 13: Keep incident observations separate from response outcomes
+
+**Current:** rescans of the same path, hash and file identity preserve a timestamped process check; a replacement identity clears it. The UI shows full date/time and offers a fresh check. Counts reflect check time only. See `protection/scan.rs`, `protection/process.rs` and `FileProtectionSection.tsx`.
+
+**Proposed:** store a private local incident history that separates detector observations, response attempts and verified outcomes, linked by identity. Retain results across identity changes. A past stop never proves current containment. A future assistant may summarize typed history locally or in cloud with stored consent and minimal context. Models cannot set verdicts or invoke actions. This inference follows [NIST agent-security work](https://www.nist.gov/news-events/news/2026/01/caisi-issues-request-information-about-securing-ai-agent-systems) and [OpenAI prompt-injection defenses](https://openai.com/index/designing-agents-to-resist-prompt-injection/), verified 2026-10-25.
+
+**Ship gates:** same-identity rescans retain dated results; changed identities clear current association without deleting history. UI never labels a past stop as current. After restart, require a fresh check before claiming no matching process is observed. Without cloud consent, assert zero cloud calls; with consent, assert no paths, raw incidents or action authority enter model context.
+
 ## Talos product advantages
 
 The durable product is not the model. Models and security feeds can be replaced. Talos can differentiate through:

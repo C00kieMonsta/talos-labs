@@ -422,3 +422,15 @@ Interrupted restore recovery preserves the saved restore intent. It reports Rest
 Settings coalesces overlapping status reads and applies only the current adapter lifetime. Each read has a five-second deadline. A failed read retains prior evidence with an unavailable warning and a read-only reload. Verified action return values remain visible if the following read fails. Reload never replays a move, restore or stop.
 
 Advisory and research freshness use the full parsed timestamp before reducing age to display units. Invalid or future dates cannot count as current, including subsecond future times. Home suppresses invalid research times and shows that the saved evidence needs refresh.
+
+## Further long-tail reliability review, 2026-10-25
+
+Protection-store reads and serialized writes share a 64 MiB limit. Reads enforce the limit on actual bytes as well as file metadata. Serialization stops at the limit before replacing the previous private store. An oversized write returns `storage_limit` and preserves those bytes. This is a resource ceiling, not a guarantee of unlimited incident retention. Scan checkpoints before completion remain proposed.
+
+When file status is unavailable, Settings blocks scans, rule updates, folder changes and enabling monitoring. Stop, Reload file status and turning off monitoring last known to be enabled remain available. Verified action results survive the failed read. Recovery does not replay the action.
+
+Readiness polling skips ticks while a probe is pending. Concurrent fresh probes share the pending fresh request. A fresh request behind a cached check queues one follow-up. Reset delays are bounded by the signed 32-bit timer range. The polling duration uses monotonic time. A manual connection check stops displaying Checking after ten seconds and offers Change AI. It does not cancel native IPC or resend the question. A late result cannot resend automatically. Another manual check becomes available when that same pending operation finishes.
+
+Automatic-update revocation clears grants and advances the revision even at `u64::MAX`. A reviewed apply cannot restore approval using the previous revision. The UI rejects reads started before revocation, permits one revocation request at a time and retains the last known approval if saving fails. Revocation does not undo an installer already running. Serialization of the final consent-check/installer-launch boundary and durable per-package outcomes remain proposed.
+
+A detection refresh retains the saved process-check report only when original path, hash and native file identity match. A replacement identity clears that association. The full check date, counts and incompleteness describe history. They cannot establish current containment. A new stop still requires a fresh bounded preview and explicit confirmation.

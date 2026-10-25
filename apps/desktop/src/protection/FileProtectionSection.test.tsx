@@ -238,3 +238,56 @@ it("keeps a verified move outcome when reloading fails and never repeats it on r
   expect((screen.getByRole("button", { name: "Put it back" }) as HTMLButtonElement).disabled).toBe(false);
   expect(action).toHaveBeenCalledTimes(1);
 });
+
+it("blocks monitor, folder and rule changes while status is unavailable but allows turning off a known watch", async () => {
+  const port = new DemoProtection("stale", "running");
+  const saved = await port.status();
+  let changed = () => {};
+  vi.spyOn(port, "subscribe").mockImplementation(listener => { changed = listener; return () => {}; });
+  let reads = 0;
+  vi.spyOn(port, "status").mockImplementation(async () => { reads += 1; if (reads === 2) throw "storage_invalid"; return saved; });
+  const watch = vi.spyOn(port, "watch");
+  mount(port);
+  await screen.findByText(/Downloads monitoring is running/);
+  act(() => changed());
+  await screen.findByRole("alert");
+  expect((screen.getByRole("button", { name: "Update detection rules" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByText("File check options"));
+  expect((screen.getByRole("button", { name: "Choose folder inside Downloads" }) as HTMLButtonElement).disabled).toBe(true);
+  const toggle = screen.getByRole("switch", { name: "Watch Downloads for file changes" }) as HTMLInputElement;
+  expect(toggle.checked).toBe(true);
+  expect(toggle.disabled).toBe(false);
+  fireEvent.click(toggle);
+  await waitFor(() => expect(watch).toHaveBeenCalledWith(false));
+});
+
+it("labels process results as dated history and points to a current check", async () => {
+  const port = new DemoProtection("detected");
+  const saved = await port.status();
+  const checkedAt = "2026-10-24T15:42:00Z";
+  const report = { checkedAt, matched: 1, noLongerRunning: 1, forced: 0, unverified: 0, remainingMatches: 0, unreadable: 0, limited: false, complete: true };
+  vi.spyOn(port, "status").mockResolvedValue({ ...saved, incidents: saved.incidents.map(incident => ({ ...incident, processCheck: report })) });
+  const preview = vi.spyOn(port, "processPreview");
+  mount(port);
+  const outcome = await screen.findByText(/1 of 1 matched programs no longer running/);
+  expect(outcome.textContent).toContain(`Saved stop result from ${new Date(checkedAt).toLocaleString()}`);
+  expect(outcome.querySelector("time")?.getAttribute("dateTime")).toBe(checkedAt);
+  expect(outcome.textContent).toContain("Check running programs for a current result.");
+  expect(outcome.textContent).toContain("Programs can start again.");
+  fireEvent.click(screen.getByRole("button", { name: "Check running programs" }));
+  await waitFor(() => expect(preview).toHaveBeenCalledWith("a".repeat(32)));
+});
+
+it("keeps incomplete saved process wording when its timestamp is malformed", async () => {
+  const port = new DemoProtection("detected");
+  const saved = await port.status();
+  const report = { checkedAt: "not-a-time", matched: 1, noLongerRunning: 0, forced: 0, unverified: 1, remainingMatches: 1, unreadable: 0, limited: false, complete: false };
+  vi.spyOn(port, "status").mockResolvedValue({ ...saved, incidents: saved.incidents.map(incident => ({ ...incident, processCheck: report })) });
+  mount(port);
+  const outcome = await screen.findByText(/0 of 1 matched programs no longer running/);
+  expect(outcome.textContent).toContain("Saved stop result is incomplete.");
+  expect(outcome.textContent).toContain("Last saved result time unavailable");
+  expect(outcome.textContent).toContain("Check running programs for a current result.");
+  expect(outcome.textContent).not.toContain("Invalid Date");
+  expect(outcome.querySelector("time")).toBeNull();
+});

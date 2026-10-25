@@ -3,7 +3,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import type { AiAvailability, AiAvailabilityDetail, ExplainerPort } from "@talos/core";
 import { AI_TERMINAL_STATES } from "@talos/core";
 import { noExplainer } from "../app/testing";
-import { useAiAvailability } from "./useAiAvailability";
+import { limitReprobeMs, useAiAvailability } from "./useAiAvailability";
 
 afterEach(cleanup);
 
@@ -17,6 +17,26 @@ function factory(explainer: ExplainerPort): () => Promise<ExplainerPort> {
 }
 
 describe("useAiAvailability", () => {
+  it("keeps distant allowance reset dates inside the supported timer range", () => {
+    const delay = limitReprobeMs("2099-01-01T00:00:00Z", Date.parse("2026-10-25T00:00:00Z"));
+    expect(delay).toBeGreaterThan(0);
+    expect(delay).toBeLessThanOrEqual(2_147_483_647);
+  });
+
+  it("coalesces concurrent fresh requests behind one cached check", async () => {
+    let release!: (value: AiAvailability) => void;
+    const availability = vi.fn().mockImplementationOnce(() => new Promise<AiAvailability>(resolve => { release = resolve; })).mockResolvedValue("not_connected");
+    const make = factory(port({ availability }));
+    const { result } = renderHook(() => useAiAvailability(make));
+    let requests!: Promise<AiAvailability>[];
+    await act(async () => {
+      requests = [result.current.probe(), result.current.probe(true), result.current.probe(true), result.current.probe(true)];
+      await Promise.resolve();
+    });
+    expect(availability).toHaveBeenCalledTimes(1);
+    await act(async () => { release("not_connected"); await Promise.all(requests); });
+    expect(availability).toHaveBeenCalledTimes(2);
+  });
   it("is null until probed, then carries the state and no until for a plain availability", async () => {
     const make = factory(port({ availability: vi.fn(async () => "not_connected" as const) }));
     const { result } = renderHook(() => useAiAvailability(make));
@@ -216,6 +236,20 @@ describe("useAiAvailability", () => {
       vi.useRealTimers();
     });
 
+    it("does not queue more checks while a poll is pending or start them after stop", async () => {
+      let release!: (value: AiAvailability) => void;
+      const availability = vi.fn().mockImplementationOnce(() => new Promise<AiAvailability>(resolve => { release = resolve; })).mockResolvedValue("not_connected");
+      const make = factory(port({ availability }));
+      const { result } = renderHook(() => useAiAvailability(make));
+      let stop!: () => void;
+      act(() => { stop = result.current.reprobe(1000); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      expect(availability).toHaveBeenCalledTimes(1);
+      act(() => stop());
+      await act(async () => { release("not_connected"); await vi.advanceTimersByTimeAsync(5000); });
+      expect(availability).toHaveBeenCalledTimes(1);
+    });
+
     it("keeps probing fresh through the non-terminal states and stops on a terminal one", async () => {
       const states: AiAvailability[] = ["connecting", "needs_sign_in", "limit_reached", "provider_unavailable", "model_not_ready", "plan_not_eligible", "available"];
       const availability = vi.fn(async () => states.shift() ?? ("available" as const));
@@ -279,6 +313,17 @@ describe("useAiAvailability", () => {
       });
       expect(availability).toHaveBeenCalledTimes(5);
       expect(result.current.availability).toBe("not_connected");
+    });
+
+    it("keeps the polling cap when the system clock moves backwards", async () => {
+      const availability = vi.fn(async () => "not_connected" as const);
+      const make = factory(port({ availability }));
+      const { result } = renderHook(() => useAiAvailability(make));
+      act(() => { result.current.reprobe(1000, 3500); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      vi.setSystemTime(Date.now() - 3_600_000);
+      await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+      expect(availability).toHaveBeenCalledTimes(3);
     });
 
     it("does not let a retired poll stop its replacement", async () => {

@@ -32,6 +32,7 @@ export interface DemoProviderOptions {
   readonly chunkMs?: number;
   readonly chat?: DemoChatOptions;
   readonly brief?: DemoBriefOptions;
+  readonly hangFreshProbe?: boolean;
 }
 
 /** The fake ChatGPT or Claude: availability follows the demo connect, answers stream word by word. */
@@ -51,7 +52,8 @@ export class DemoProviderExplainer implements ExplainerPort {
     return this.options.connect.detail(this.id).state;
   }
 
-  async availabilityDetail(_fresh?: boolean): Promise<AiAvailabilityDetail> {
+  async availabilityDetail(fresh?: boolean): Promise<AiAvailabilityDetail> {
+    if (fresh && this.options.hangFreshProbe) return new Promise(() => {});
     return this.options.connect.detail(this.id);
   }
 

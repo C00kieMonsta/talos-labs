@@ -192,10 +192,89 @@ async function degradedEvidence(page: Page, baseUrl: string): Promise<void> {
   assert.equal(await page.getByRole("alert").count(), 0);
 }
 
+async function uncertainControls(page: Page, baseUrl: string): Promise<void> {
+  await page.goto(`${baseUrl}/?${BASE}&file_scan=status-failure&file_monitor=running`);
+  await page.getByRole("button", { name: "Review file detections", exact: true }).click();
+  await page.getByRole("button", { name: "Move file aside", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm move", exact: true }).click();
+  await page.getByRole("alert").getByText(/The displayed file status may be out of date/).waitFor();
+  await page.getByText("File check options", { exact: true }).click();
+  for (const name of ["Check files", "Update detection rules", "Choose folder inside Downloads"]) {
+    assert.equal(await page.getByRole("button", { name, exact: true }).isDisabled(), true);
+  }
+  const monitoring = page.getByRole("switch", { name: "Watch Downloads for file changes", exact: true });
+  assert.equal(await monitoring.isDisabled(), false);
+  await monitoring.uncheck();
+  await page.waitForFunction(() => !document.querySelector('.file-status-recovery'));
+  assert.equal(await monitoring.isChecked(), false);
+  assert.equal(await page.getByRole("button", { name: "Check files", exact: true }).isDisabled(), false);
+}
+
+async function stalledReadiness(page: Page, baseUrl: string, screenshotPath: string): Promise<void> {
+  await page.clock.install();
+  await page.goto(`${baseUrl}/?${BASE.replace("provider=apple&ai=model_not_ready", "provider=chatgpt&ai=provider_unavailable")}&ai_probe=hang`);
+  await page.getByRole("complementary", { name: "Security overview" }).getByText(/^\d+ settings to review$/).waitFor();
+  const connection = page.locator(".ai-connection-status");
+  await connection.getByRole("button", { name: "Check connection", exact: true }).click();
+  await connection.getByText("Checking connection…", { exact: true }).waitFor();
+  await page.clock.fastForward(10_001);
+  await connection.getByRole("alert").getByText("The AI connection check timed out. Change AI to choose another route.", { exact: true }).waitFor();
+  assert.equal(await connection.getByRole("button", { name: "Check connection", exact: true }).isDisabled(), true);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("talos.settings") ?? "{}").explainer?.provider), "chatgpt");
+  await accessible(page);
+  await page.screenshot({ path: screenshotPath, fullPage: true });
+  await connection.getByRole("button", { name: "Change AI", exact: true }).click();
+  await page.getByRole("radio").first().waitFor();
+  assert.equal(await page.evaluate(() => ((window as unknown as { __talosDemoCalls?: readonly { kind: string }[] }).__talosDemoCalls ?? []).filter(call => call.kind === "chat" || call.kind === "aiConnectStart").length), 0);
+}
+
+async function revokeApproval(page: Page, baseUrl: string): Promise<void> {
+  await page.goto(`${baseUrl}/?${BASE}&advisories=approval-failure`);
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  await nav.getByRole("button", { name: "Software", exact: true }).click();
+  const approval = page.getByText(/Automatic updates approved for 1 Homebrew package/);
+  await approval.waitFor();
+  await page.getByRole("button", { name: "Turn off automatic updates", exact: true }).click();
+  await page.getByRole("alert").getByText("Automatic updates could not be turned off. Check the approval status again.", { exact: true }).waitFor();
+  assert.equal(await approval.isVisible(), true);
+  await page.getByRole("button", { name: "Turn off automatic updates", exact: true }).click();
+  await approval.waitFor({ state: "detached" });
+  assert.equal(await page.getByRole("alert").count(), 0);
+  await nav.getByRole("button", { name: "Guide", exact: true }).click();
+  await nav.getByRole("button", { name: "Software", exact: true }).click();
+  await page.getByRole("heading", { name: "Software", exact: true }).waitFor();
+  assert.equal(await approval.count(), 0);
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  assert.equal(await page.getByText(/Update verified/).count(), 0);
+}
+
+async function historicalResponse(page: Page, baseUrl: string): Promise<void> {
+  await page.goto(`${baseUrl}/?${BASE}&file_scan=saved-response`);
+  await page.getByRole("button", { name: "Review file detections", exact: true }).click();
+  const history = page.getByText(/Saved stop result is incomplete.*1 of 2 matched programs no longer running/);
+  await history.waitFor();
+  const time = history.locator("time");
+  const checkedAt = await time.getAttribute("datetime");
+  assert(checkedAt !== null && Date.now() - Date.parse(checkedAt) > 2 * 86_400_000);
+  await page.getByText(/Check running programs for a current result/).waitFor();
+  await page.getByText("File check options", { exact: true }).click();
+  await page.getByRole("button", { name: "Check files", exact: true }).click();
+  await page.getByText("Last file check", { exact: true }).click();
+  await page.getByText(/3 files checked\. 1 matches\. 0 skipped\./).waitFor();
+  assert.equal(await time.getAttribute("datetime"), checkedAt);
+  await page.getByRole("button", { name: "Check running programs", exact: true }).click();
+  const confirm = page.getByRole("button", { name: "Confirm stop matched programs", exact: true });
+  await confirm.waitFor();
+  assert.equal(await time.getAttribute("datetime"), checkedAt);
+  await confirm.click();
+  await page.getByText(/Saved stop result from.*1 of 1 matched programs no longer running/).waitFor();
+  assert.equal(await confirm.count(), 0);
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2), { port: 1548, out: "/tmp/talos-five-iterations" });
   const iteration = Number(process.argv.find(value => value.startsWith("--iteration="))?.split("=")[1] ?? "1");
-  assert([1, 2, 3, 4, 5, 6, 7, 8, 9].includes(iteration), "Supported iterations: 1 through 9");
+  assert([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].includes(iteration), "Supported iterations: 1 through 13");
   await mkdir(args.out, { recursive: true });
   const server = await ensureServer(args.port);
   const engine = process.argv.includes("--webkit") ? "webkit" : "chrome";
@@ -216,10 +295,14 @@ async function main(): Promise<void> {
       else if (iteration === 6) await savedEvidence(page, server.baseUrl);
       else if (iteration === 7) await partialResponse(page, server.baseUrl);
       else if (iteration === 8) await retryOwnership(page, server.baseUrl);
-      else await degradedEvidence(page, server.baseUrl);
+      else if (iteration === 9) await degradedEvidence(page, server.baseUrl);
+      else if (iteration === 10) await uncertainControls(page, server.baseUrl);
+      else if (iteration === 11) await stalledReadiness(page, server.baseUrl, join(args.out, `iteration-11-${engine}-${scheme}-${width}-timeout.png`));
+      else if (iteration === 12) await revokeApproval(page, server.baseUrl);
+      else await historicalResponse(page, server.baseUrl);
       await accessible(page);
       await page.screenshot({ path: join(args.out, `iteration-${iteration}-${engine}-${scheme}-${width}.png`), fullPage: true });
-      results.push({ iteration, engine, scheme, width, states: ({ 1: 4, 2: 6, 3: 2, 4: 3, 5: 2, 6: 1, 7: 2, 8: 2, 9: 3 } as Record<number, number>)[iteration], seriousAxe: 0 });
+      results.push({ iteration, engine, scheme, width, states: ({ 1: 4, 2: 6, 3: 2, 4: 3, 5: 2, 6: 1, 7: 2, 8: 2, 9: 3, 10: 2, 11: 2, 12: 3, 13: 3 } as Record<number, number>)[iteration], seriousAxe: 0 });
     }
     assert.deepEqual(errors, []);
     await writeFile(join(args.out, `iteration-${iteration}-${engine}.json`), `${JSON.stringify(results, null, 2)}\n`);

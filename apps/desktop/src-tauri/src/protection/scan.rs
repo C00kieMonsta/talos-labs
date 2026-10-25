@@ -372,6 +372,11 @@ pub(super) fn record_match(stored: &mut Stored, mut incident: Incident) -> Resul
             && item.state == IncidentState::Detected
     }) {
         incident.id = existing.id.clone();
+        if existing.identity == incident.identity {
+            // The saved check is timestamped history for this exact file identity. Keep it on
+            // same-identity rescans, but clear it when a replacement inode is observed.
+            incident.process_check = existing.process_check.clone();
+        }
         *existing = incident;
         return Ok(());
     }

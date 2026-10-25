@@ -18,6 +18,8 @@ pub const MAX_FILE: u64 = 32 * 1024 * 1024;
 pub const MAX_TOTAL: u64 = 256 * 1024 * 1024;
 pub const MAX_FILES: usize = 500;
 pub const MAX_INCIDENTS: usize = 1000;
+// One bounded byte budget shared by reads and writes, including JSON escaping.
+const MAX_STORED_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -161,17 +163,21 @@ pub fn root(data: &Path) -> Result<PathBuf, String> {
 }
 pub fn load(dir: &Path) -> Result<Stored, String> {
     use std::io::Read;
-    let mut file = match files::open(&dir.join("incidents.json")) {
+    let file = match files::open(&dir.join("incidents.json")) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return recover(dir),
         Err(_) => return Err("storage_unavailable".into()),
     };
-    if file.metadata().map_err(|_| "storage_unavailable")?.len() > 4 * 1024 * 1024 {
+    if file.metadata().map_err(|_| "storage_unavailable")?.len() > MAX_STORED_BYTES as u64 {
         return Err("storage_invalid".into());
     }
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)
+    file.take(MAX_STORED_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
         .map_err(|_| "storage_unavailable")?;
+    if bytes.len() > MAX_STORED_BYTES {
+        return Err("storage_invalid".into());
+    }
     let mut stored: Stored = serde_json::from_slice(&bytes).map_err(|_| "storage_invalid")?;
     if stored.incidents.len() > MAX_INCIDENTS
         || stored.incidents.iter().any(|x| {
@@ -279,8 +285,38 @@ fn recover(dir: &Path) -> Result<Stored, String> {
     Ok(stored)
 }
 pub fn save(dir: &Path, stored: &Stored) -> Result<(), String> {
-    let bytes = serde_json::to_vec(stored).map_err(|_| "storage_invalid")?;
-    crate::report_store::write_private(&dir.join("incidents.json"), &bytes)
+    use std::io::Write;
+    struct Limited(Vec<u8>);
+    impl Write for Limited {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let remaining = MAX_STORED_BYTES.saturating_sub(self.0.len());
+            if remaining == 0 {
+                return Err(std::io::Error::other("store size limit"));
+            }
+            let count = bytes.len().min(remaining);
+            self.0.extend_from_slice(
+                bytes
+                    .get(..count)
+                    .ok_or_else(|| std::io::Error::other("invalid store chunk"))?,
+            );
+            Ok(count)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut bytes = Limited(Vec::new());
+    if serde_json::to_writer(&mut bytes, stored).is_err() {
+        return Err(if bytes.0.len() == MAX_STORED_BYTES {
+            "storage_limit"
+        } else {
+            "storage_invalid"
+        }
+        .into());
+    }
+    crate::report_store::write_private(&dir.join("incidents.json"), &bytes.0)
         .map_err(|_| "storage_unavailable".into())
 }
 pub fn status(data: &Path, busy: bool) -> Result<Status, String> {

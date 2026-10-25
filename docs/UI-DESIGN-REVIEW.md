@@ -182,3 +182,14 @@ These changes keep four navigation destinations and the optional checklist. The 
 | 9. Degraded evidence | Invalid and future research dates preserve the report and show time unavailable. Lost Settings status reads time out and offer Reload file status. A verified action closes its confirmation even if reloading fails. |
 
 Reload reads saved state and performs no action. Stale action controls remain disabled until the read succeeds. The existing navigation, checklist disclosure and local setup controls remain. Fixture browser checks cover each cycle in Chrome and WebKit, with native scratch tests for restore recovery and freshness. See [QA-REPORT](QA-REPORT.md).
+
+## Four further long-tail iterations, 25 October 2026
+
+| Cycle | Interface decision |
+|---|---|
+| 10. Unavailable file status | Disable rule updates, folder changes and enabling monitoring until status recovers. Keep Stop, Reload and turning off known-enabled monitoring available. Preserve a verified action result after a failed read. |
+| 11. Stalled AI recovery | End the visible connection wait after ten seconds. Offer Change AI without changing provider, starting inference or resending a question. Re-enable manual checking when the same pending probe finishes. |
+| 12. Update approval | Ignore reads started before revocation. Show a pending state and prevent duplicate revocation. A failed save retains the last known approval and an error with a retry action. Success clears the error. |
+| 13. Historical process results | Label saved stop results as history with a full date and time. Preserve counts and uncertainty. Direct the user to a fresh process check before another confirmed stop. |
+
+The four destinations and existing disclosures remain. Recovery actions name the state they can establish. A saved stop result cannot imply that a program is still stopped. Browser checks cover both schemes and the three design widths in Chrome and WebKit. Native races and deferred replies are exercised in deterministic tests. Evidence is recorded in [QA-REPORT](QA-REPORT.md).
