@@ -7,7 +7,7 @@ import { aiStatus } from "./ai-status";
 const PROBE_TIMEOUT_MS = 10_000;
 const PROBE_TIMEOUT_MESSAGE = "The AI connection check timed out. Change AI to choose another route.";
 
-export function AiConnectionStatus({ failure = null, onRetry }: { failure?: ExplainerFailure | null; onRetry(): void }) {
+export function AiConnectionStatus({ failure = null, onRetry, management = false }: { failure?: ExplainerFailure | null; onRetry(): void; management?: boolean }) {
   const { ai, settings, adapters, router, updateExplainer, gate } = useApp();
   const { provider, aiEnabled } = settings.explainer;
   const status = aiStatus(provider, ai.availability, aiEnabled, failure);
@@ -34,7 +34,7 @@ export function AiConnectionStatus({ failure = null, onRetry }: { failure?: Expl
   }, [probe, aiEnabled, ai.availability]);
   async function recover() {
     setOperation({ owner, checking: false, error: null });
-    if (status.action === "connect") router.navigate({ name: "connect", returnTo: { name: "home" } });
+    if (status.action === "connect") router.navigate({ name: "connect", returnTo: management ? { name: "home", panel: "ai" } : { name: "home" } });
     else if (status.action === "local") router.navigate({ name: "settings", section: "local-model" });
     else if (status.action === "enable") updateExplainer({ aiEnabled: true });
     else if (status.action === "apple") { try { await adapters.openSettingsPane("apple_intelligence"); } catch { if (mounted.current && ownerRef.current === owner) setOperation({ owner, checking: false, error: "Open System Settings, then Apple Intelligence." }); } }
@@ -68,8 +68,8 @@ export function AiConnectionStatus({ failure = null, onRetry }: { failure?: Expl
   }
   return <div className="ai-connection-status" data-ready={aiEnabled && ai.availability === "available" && failure === null}>
     <span className="ai-status-dot" aria-hidden="true" /><div><strong>{MODEL_MARK_NAMES[provider]}</strong><span className="ai-status-text">{checking ? "Checking connection…" : status.text}</span>{actionError && <span role="alert">{actionError}</span>}</div>
-    {status.action !== null && <button type="button" className="toolbar-button" disabled={checking || probeTimedOut} onClick={() => void recover()}>{status.label}</button>}
+    {status.action !== null && !(management && status.action === "enable") && <button type="button" className="toolbar-button" disabled={checking || probeTimedOut} onClick={() => void recover()}>{status.label}</button>}
     {canUseLocalGuidance && <div className="ai-local-recovery"><p className="muted small">Your check-up and Guide me still work. Review local AI in Settings.</p><button type="button" className="guided-link" onClick={() => router.navigate({ name: "settings", section: "local-model" })}>Review local AI</button></div>}
-    {(gate.licensed && (status.action === "apple" || status.action === "local") || probeTimedOut) && <button type="button" className="guided-link" onClick={() => router.navigate({ name: "connect", returnTo: { name: "home" } })}>Change AI</button>}
+    {(management && status.action !== "connect" || gate.licensed && (status.action === "apple" || status.action === "local") || probeTimedOut) && <button type="button" className="guided-link" onClick={() => router.navigate({ name: "connect", returnTo: management ? { name: "home", panel: "ai" } : { name: "home" } })}>Change AI</button>}
   </div>;
 }

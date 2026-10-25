@@ -4,10 +4,11 @@ import type { FishyStart } from "../guided/fishy/controller";
 
 export type SeverityFilter = Severity | "all";
 export type CategoryFilter = Category | "all";
+export type WorkspacePanel = "review" | "watch" | "ai" | "files" | "software" | "research";
 
 export type Route =
   /** The one home: the chat column for everyone (DESIGN-SIMPLE section 1). */
-  | { name: "home" }
+  | { name: "home"; panel?: WorkspacePanel }
   | { name: "overview" }
   | { name: "software" }
   /** The filters ride on the route so Back from a finding restores them. A fresh visit starts unfiltered. */
@@ -46,7 +47,13 @@ export interface Router {
 
 /** The identity of a route for focus and error boundaries: a finding is its rule, every other route its name. */
 export function routeKey(route: Route): string {
-  return route.name === "finding" ? `finding:${route.ruleId}` : route.name;
+  return route.name === "finding" ? `finding:${route.ruleId}` : route.name === "home" && route.panel !== undefined ? `home:${route.panel}` : route.name;
+}
+
+/** Every operational entry point opens the same panel beside the conversation. */
+export function openWorkspace(router: Router, panel: WorkspacePanel): void {
+  const next: Route = { name: "home", panel };
+  if (router.route.name === "home") router.replace(next); else router.navigate(next);
 }
 
 export const HOME: Route = { name: "home" };
@@ -54,6 +61,11 @@ export const HOME: Route = { name: "home" };
 /** A detour's returnTo is folded like the route itself, so a nested detour never carries a stale route. */
 function fold(route: Route): Route {
   switch (route.name) {
+    case "software": return { name: "home", panel: "software" };
+    case "settings":
+      if (route.section === "file-protection") return { name: "home", panel: "files" };
+      if (route.section === "software-security") return { name: "home", panel: "software" };
+      return route;
     case "connect":
     case "fishy":
     case "coverage":

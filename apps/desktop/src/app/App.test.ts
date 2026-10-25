@@ -149,6 +149,12 @@ async function openSettings(): Promise<void> {
   await waitFor(() => expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy());
 }
 
+async function openAiControls(): Promise<void> {
+  const button = document.querySelector("header .workspace-status-bar button") as HTMLButtonElement;
+  expect(button).toBeTruthy(); fireEvent.click(button);
+  await screen.findByRole("switch", { name: "Explain things with my AI" });
+}
+
 /** The Overview's own way into the list: the permanent "All checks" link under the score card. */
 async function openList(): Promise<void> {
   fireEvent.click(screen.getByRole("button", { name: "All checks" }));
@@ -377,7 +383,7 @@ describe("App", () => {
   });
 
   /* AI presence region (C7): the readings and the resident chat process go with the connection. */
-  it("Settings Disconnect clears the readings once and ends the provider's chat process", async () => {
+  it("workspace Disconnect clears the readings once and ends the provider's chat process", async () => {
     // Licensed, as main.tsx reads it before the first render: unlicensed the stored ChatGPT is not in use and Your AI shows On this Mac (DESIGN-TIERS 1.6).
     vi.mocked(adapters.license.current).mockResolvedValue(VALID);
     providerFlags.provider = "chatgpt";
@@ -386,7 +392,7 @@ describe("App", () => {
     vi.mocked(adapters.createExplainer).mockResolvedValue({ ...scripted.port, off });
     vi.mocked(adapters.briefs.clear).mockClear();
     await boot({ state: VALID, read: true });
-    await openSettings();
+    await openAiControls();
     const disconnect = await waitFor(() => screen.getByRole("button", { name: "Disconnect" }));
     off.mockClear();
     fireEvent.click(disconnect);
@@ -412,6 +418,7 @@ describe("App", () => {
     await waitFor(() => expect(off).toHaveBeenCalledTimes(1));
     vi.mocked(adapters.briefs.clear).mockClear();
     off.mockClear();
+    await openAiControls();
     fireEvent.click(screen.getByRole("switch", { name: "Explain things with my AI" }));
     await waitFor(() => expect(adapters.briefs.clear).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(off).toHaveBeenCalledTimes(1));
@@ -554,7 +561,7 @@ describe("App", () => {
       const input = screen.getByLabelText("Licence key") as HTMLInputElement;
       fireEvent.change(input, { target: { value: GOOD_KEY } });
       fireEvent.click(screen.getByRole("button", { name: "Activate" }));
-      await waitFor(() => expect(document.getElementById("watch-heading")).not.toBeNull());
+      await waitFor(() => expect(screen.queryByLabelText("Licence key")).toBeNull());
     };
     await paste();
     await waitFor(() => expect(watch.requestNotifyPermission).toHaveBeenCalledTimes(1));
@@ -808,7 +815,7 @@ describe("App", () => {
     expect(adapters.journal.append).not.toHaveBeenCalled();
   });
 
-  it("goes to the Watch section of Settings on watch:open settings_watch", async () => {
+  it("opens canonical workspace Watch controls on watch:open settings_watch", async () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;
     // The tray exists only while licensed, so the anchor is reached on a licensed Mac.
@@ -816,7 +823,7 @@ describe("App", () => {
     await boot();
     await waitFor(() => expect(openListener).not.toBeNull());
     act(() => openListener?.({ screen: "settings_watch" }));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Watch", selected: true })).toBeTruthy());
     expect(screen.getByRole("heading", { level: 2, name: WATCH_SETTINGS.title })).toBeTruthy();
     expect(document.getElementById("watch-heading")).toBeTruthy();
     await waitFor(() => expect(scroll).toHaveBeenCalled());

@@ -6,6 +6,7 @@ import { BACK_LABELS } from "../app/labels";
 import type { Route } from "../app/router";
 import { Brand } from "../components/Brand";
 import { AppNavigation } from "../components/AppNavigation";
+import { StatusBadges } from "../workspace/StatusBadges";
 import { Hero } from "../components/Hero";
 import { Icon } from "../components/Icon";
 import type { ToolbarAction } from "../components/Toolbar";
@@ -64,7 +65,7 @@ export function GuidedShell({ title, actions = [], inactive, hero, back, home = 
           </button>
         )}
         {title !== undefined && <h1 className="guided-strip-title">{title}</h1>}
-        <AppNavigation disabled={actions.length > 0} />
+        <StatusBadges /><AppNavigation disabled={actions.length > 0} />
         {actions.length > 0 && (
           <div className="guided-strip-actions">
             {actions.map((action) => <button key={action.label} type="button" className="button icon-button strip-action" title={action.label} onClick={action.onClick} disabled={action.disabled} aria-disabled={action.disabled}><Icon icon={action.icon} /><span>{action.label}</span></button>)}

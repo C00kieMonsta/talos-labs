@@ -1,12 +1,13 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AppContext } from "../app/context";
 import { fakeAdapters, fakeContextValue } from "../app/testing";
 import { stubGate } from "../app/gate.testing";
 import { DemoAdvisories } from "./port";
 import { ThreatNotice, ThreatWatch } from "./ThreatWatch";
+import { DEFAULT_SETTINGS } from "../settings";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 function mount(port: DemoAdvisories, notice = false) {
   const context = fakeContextValue({ adapters: fakeAdapters({ advisories: port }), license: { status: "none" }, scanState: { kind: "idle", last: null }, gate: stubGate(false) });
   render(<AppContext.Provider value={context}>{notice ? <ThreatNotice /> : <ThreatWatch />}</AppContext.Provider>);
@@ -15,21 +16,21 @@ function mount(port: DemoAdvisories, notice = false) {
 it("keeps research off until opted in and describes what leaves the Mac", async () => {
   const port = new DemoAdvisories(); const research = vi.spyOn(port, "research"); const configure = vi.spyOn(port, "configureResearch");
   mount(port); await screen.findByText("Off");
-  fireEvent.click(screen.getByText("Set up threat watch"));
   expect(research).not.toHaveBeenCalled(); expect(configure).not.toHaveBeenCalled();
-  expect(screen.getByText(/Product names go to your chosen AI provider/)).toBeTruthy();
+  expect(screen.getByText(/Product names go to ChatGPT every six hours/)).toBeTruthy();
+  expect((screen.getByRole("switch", { name: "Internet threat watch" })).getAttribute("aria-checked")).toBe("false");
   expect(screen.queryByRole("button", { name: "Research now" })).toBeNull();
 });
 it("saves the chosen provider and public followed products on opt-in", async () => {
   const port = new DemoAdvisories(); const configure = vi.spyOn(port, "configureResearch"); mount(port);
-  fireEvent.click(await screen.findByText("Set up threat watch"));
+  fireEvent.click(await screen.findByText("Research settings"));
   fireEvent.click(screen.getByText("Follow a product or cloud service (optional)"));
-  await waitFor(() => expect((screen.getByRole("button", { name: "Enable threat watch" }) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect((screen.getByRole("switch", { name: "Internet threat watch" }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.change(screen.getByLabelText("Research provider"), { target: { value: "claude_plan" } });
   fireEvent.change(screen.getByLabelText(/Public products or services/), { target: { value: "CloudDatabase\nNewLibrary\nCloudDatabase" } });
-  fireEvent.click(screen.getByRole("button", { name: "Enable threat watch" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Internet threat watch" }));
   await waitFor(() => expect(configure).toHaveBeenCalledWith({ enabled: true, provider: "claude_plan", followed: ["CloudDatabase", "NewLibrary"] }));
-  expect(await screen.findByRole("button", { name: "Turn off threat watch" })).toBeTruthy();
+  await waitFor(() => expect(screen.getByRole("switch", { name: "Internet threat watch" }).getAttribute("aria-checked")).toBe("true"));
 });
 it("researches new product categories and labels detected names as unverified exposure", async () => {
   const port = new DemoAdvisories(); await port.configureResearch({ enabled: true, provider: "chatgpt", followed: [] });
@@ -55,9 +56,8 @@ it("opens stored sources by indices without sending an AI-authored URL to the op
 it("supports stopping a native run and disables overlapping settings changes", async () => {
   const port = new DemoAdvisories(); const value = await port.researchStatus();
   vi.spyOn(port, "researchStatus").mockResolvedValue({ ...value, busy: true }); const cancel = vi.spyOn(port, "cancel"); mount(port);
-  fireEvent.click(await screen.findByText("Set up threat watch"));
   fireEvent.click(await screen.findByRole("button", { name: "Stop research" })); expect(cancel).toHaveBeenCalledOnce();
-  expect((screen.getByRole("button", { name: "Enable threat watch" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("switch", { name: "Internet threat watch" }) as HTMLButtonElement).disabled).toBe(true);
 });
 it("routes relevant research from Home to software security", async () => {
   const port = new DemoAdvisories(); await port.research(); const context = mount(port, true);
@@ -126,4 +126,44 @@ it("keeps general awareness separate from detected software", async () => {
   fireEvent.click(await screen.findByText("ExamplePackage maintainer reports a malicious release"));
   expect(await screen.findByText("General awareness. Local relevance is unknown.")).toBeTruthy();
   expect(screen.queryByText(/Detected product name:/)).toBeNull();
+});
+
+it("puts the switch beside its state and shows a connected provider without a connection prompt", async () => {
+  const port = new DemoAdvisories();
+  const configure = vi.spyOn(port, "configureResearch"); const research = vi.spyOn(port, "research");
+  const base = fakeContextValue({ adapters: fakeAdapters({ advisories: port }), license: { status: "none" }, gate: stubGate(true), settings: { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } }, scanState: { kind: "idle", last: null } });
+  const context = { ...base, ai: { ...base.ai, availability: "available" as const } };
+  const start = vi.spyOn(context.adapters.aiConnect, "start");
+  render(<AppContext.Provider value={context}><ThreatWatch /></AppContext.Provider>);
+  await screen.findByText("ChatGPT connected");
+  const toggle = screen.getByRole("switch", { name: "Internet threat watch" });
+  expect(toggle.closest("details")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Connect AI|Open AI controls|Review AI connection/ })).toBeNull();
+  fireEvent.click(toggle);
+  await waitFor(() => expect(configure).toHaveBeenCalledWith({ enabled: true, provider: "chatgpt", followed: [] }));
+  expect(research).not.toHaveBeenCalled();
+  expect(start).not.toHaveBeenCalled();
+});
+
+it("keeps the verified switch state and report when a settings save fails", async () => {
+  const port = new DemoAdvisories(null, "fresh");
+  vi.spyOn(port, "configureResearch").mockRejectedValue("storage_unavailable");
+  mount(port);
+  const toggle = await screen.findByRole("switch", { name: "Internet threat watch" });
+  await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+  fireEvent.click(toggle);
+  await screen.findByRole("alert");
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByText("ExamplePackage maintainer reports a malicious release")).toBeTruthy();
+});
+
+it("marks a stalled research status unavailable and keeps its switch disabled", async () => {
+  vi.useFakeTimers();
+  const port = new DemoAdvisories();
+  vi.spyOn(port, "researchStatus").mockImplementation(() => new Promise(() => {}));
+  mount(port);
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(screen.getByText("Unavailable")).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain("could not be read in time");
+  expect((screen.getByRole("switch", { name: "Internet threat watch" }) as HTMLButtonElement).disabled).toBe(true);
 });

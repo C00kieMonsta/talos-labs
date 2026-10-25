@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useApp } from "../app/context";
 import type { FileIncident, FileProtection, FileScope, ProtectionPort } from "./port";
 import type { ProcessPreview, ProcessReport } from "./port";
+import { ControlSwitch } from "../workspace/ControlSwitch";
+import { openWorkspace } from "../app/router";
 
 const ERRORS: Readonly<Record<string, string>> = {
   engine_unavailable: "ClamAV is not installed. This version uses a local ClamAV installation.",
@@ -41,8 +43,8 @@ function readStatus(port: ProtectionPort, signal: AbortSignal): Promise<FileProt
   });
 }
 
-export function FileProtectionSection() {
-  const { adapters, gate, settings } = useApp();
+export function FileProtectionSection({ view = "all" }: { view?: "all" | "files" | "monitor" }) {
+  const { adapters, gate, settings, router } = useApp();
   const port = adapters.protection;
   const [status, setStatus] = useState<FileProtection | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -136,6 +138,17 @@ export function FileProtectionSection() {
   const rememberIncident = (next: FileIncident) => setStatus(current => current === null ? null : { ...current, incidents: current.incidents.map(item => item.id === next.id ? next : item) });
   const rememberProcess = (id: string, next: ProcessReport) => setStatus(current => current === null ? null : { ...current, incidents: current.incidents.map(item => item.id === id ? { ...item, processCheck: next } : item) });
   const report = status?.lastScan;
+  if (view === "monitor") return <section className="workspace-card watch-control-card" aria-labelledby="downloads-watch-heading">
+    <div className="workspace-card-heading"><h3 id="downloads-watch-heading">Downloads monitoring</h3><span className="workspace-meta">{unverified ? "Status unavailable" : status?.monitor.coverageGap ? "Coverage incomplete" : status?.monitor.lastError ? "Needs attention" : status?.monitor.enabled ? status.monitor.running ? "Watching" : "Paused" : "Off"}</span></div>
+    <p className="muted small">Check new files with the local file checker. This is separate from web threat research.</p>
+    <ControlSwitch label="Watch Downloads for file changes" description={status?.monitor.folder ?? "All of Downloads"} checked={status?.monitor.enabled === true} disabled={gate.watchLocked || monitorBusy || (status?.monitor.enabled !== true && (unverified || running || !ready || !settings.watch.enabled))} onChange={next => void setMonitor(next)} />
+    {!settings.watch.enabled && <p className="muted small">Turn on the Mac watch above to run Downloads monitoring.</p>}
+    {!ready && !unverified && <p className="muted small">The file checker needs setup or fresh rules before monitoring can start.</p>}
+    {status?.monitor.coverageGap && <p role="status">Some files could not be checked. Coverage is incomplete.</p>}
+    {(error || statusError || status?.monitor.lastError) && <p role="alert">{error ?? statusError ?? errorLine(status?.monitor.lastError)}</p>}
+    {unverified && <button type="button" className="toolbar-button" onClick={() => void refresh()}>Reload file status</button>}
+    <button type="button" className="guided-link" onClick={() => openWorkspace(router, "files")}>File checker and monitored folder</button>
+  </section>;
   return (
     <div id="file-protection" tabIndex={-1} className="file-protection"><h3>Check files</h3><p className="muted small" role="status">File checker status: {checkerStatus}.</p>
       <p>Look for known malware in {SCOPES[scope]}. Files stay on this Mac.</p>
@@ -144,8 +157,9 @@ export function FileProtectionSection() {
         <button type="button" className="button button-primary" disabled={!ready || running || unverified} onClick={() => void run("scan", () => port.scan(scope))}>Check files</button>
         {running && <button type="button" className="toolbar-button" onClick={() => void port.cancel().catch((reason: unknown) => setError(errorLine(reason)))}>Stop</button>}
       </div>}
-      {!gate.watchLocked && <label className="toggle setting-row"><span className="setting-text"><strong>Watch Downloads for file changes</strong><small>Check new downloads while the menu bar watch runs.</small></span><input type="checkbox" role="switch" aria-label="Watch Downloads for file changes" checked={status?.monitor.enabled === true} disabled={monitorBusy || (unverified && status?.monitor.enabled !== true) || (status?.monitor.enabled !== true && (running || !ready || !settings.watch.enabled))} onChange={(event) => void setMonitor(event.target.checked)} /></label>}
-      {status?.monitor.enabled === true && <p role="status">{status.monitor.running ? "Downloads monitoring is running." : "Downloads monitoring is paused. Turn on the menu bar watch to resume."}{status.monitor.coverageGap ? " Some files could not be checked." : ""}{status.monitor.lastError !== null ? ` ${errorLine(status.monitor.lastError)}` : ""}</p>}
+      {!gate.watchLocked && view !== "files" && <label className="toggle setting-row"><span className="setting-text"><strong>Watch Downloads for file changes</strong><small>Check new downloads while the menu bar watch runs.</small></span><input type="checkbox" role="switch" aria-label="Watch Downloads for file changes" checked={status?.monitor.enabled === true} disabled={monitorBusy || (unverified && status?.monitor.enabled !== true) || (status?.monitor.enabled !== true && (running || !ready || !settings.watch.enabled))} onChange={(event) => void setMonitor(event.target.checked)} /></label>}
+      {view !== "files" && status?.monitor.enabled === true && <p role="status">{status.monitor.running ? "Downloads monitoring is running." : "Downloads monitoring is paused. Turn on the menu bar watch to resume."}{status.monitor.coverageGap ? " Some files could not be checked." : ""}{status.monitor.lastError !== null ? ` ${errorLine(status.monitor.lastError)}` : ""}</p>}
+      {view === "files" && <button type="button" className="guided-link" onClick={() => openWorkspace(router, "watch")}>Manage Downloads monitoring</button>}
       {running && <p role="status">{busy === "scan" ? "Checking file contents. You can leave this screen while I work." : busy === "update" ? "Updating detection rules." : "Checking the requested action."}</p>}
       {report != null && (report.status !== "completed" || report.skipped > 0 || report.limited) && <p role="status">Some files could not be checked. Open Last file check for details.</p>}
       {report !== null && report !== undefined && <details className="file-check-report"><summary>Last file check</summary><p role="status">{report.status === "completed" ? "File check finished." : report.status === "cancelled" ? "File check stopped." : "File check is incomplete."} {report.filesScanned} files checked. {report.detections} matches. {report.skipped} skipped.</p>{(report.skipped > 0 || report.limited) && <p className="muted">Unreadable files, links, large files and scan limits leave gaps. A file check cannot establish that the Mac is free of malware.</p>}</details>}

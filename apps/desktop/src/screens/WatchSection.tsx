@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { FileProtectionSection } from "../protection/FileProtectionSection";
 import type { WatchInterval } from "@talos/core";
 import { WATCH_INTERVALS } from "@talos/core";
@@ -18,28 +19,85 @@ export const INTERVAL_LABELS: Readonly<Record<WatchInterval, string>> = {
 };
 
 /** The Watch section of Settings, after Your AI. Checked state is the settings cache; the controller writes it back after the port answers, and Rust writes or removes the login item with the watch. */
-export function WatchSection() {
+export function WatchSection({ includeFiles = true }: { includeFiles?: boolean }) {
   const { settings, router } = useApp();
   const watch = useWatchController();
   const { enabled, everyMinutes, notify } = settings.watch;
-  const setNotify = async (next: boolean) => {
-    // The permission alert is asked for here, from the welcome button and from the paste that activates the watch; the controller records it.
-    if (next) await watch.requestNotifyPermission().catch(() => undefined);
-    await watch.setNotify(next).catch(() => undefined);
+  const [pending, setPending] = useState<{ key: WatchSettingKey; value: boolean | WatchInterval } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const pendingRef = useRef<{ key: WatchSettingKey; value: boolean | WatchInterval; done: boolean } | null>(null);
+  const settingsRef = useRef(settings.watch);
+  settingsRef.current = settings.watch;
+  const busy = useRef(false);
+  const confirmationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (confirmationTimer.current !== null) clearTimeout(confirmationTimer.current); }, []);
+
+  const finish = (request: NonNullable<typeof pendingRef.current>, confirmed: boolean) => {
+    if (pendingRef.current !== request) return;
+    if (confirmationTimer.current !== null) clearTimeout(confirmationTimer.current);
+    confirmationTimer.current = null;
+    pendingRef.current = null;
+    busy.current = false;
+    setPending(null);
+    if (confirmed) setError(null);
+    else setError(unverifiedMessage(request.key, settingsRef.current[request.key]));
   };
+
+  useEffect(() => {
+    const request = pendingRef.current;
+    if (request?.done === true && settings.watch[request.key] === request.value) finish(request, true);
+  }, [settings.watch.enabled, settings.watch.everyMinutes, settings.watch.notify]);
+
+  async function change(key: WatchSettingKey, value: boolean | WatchInterval, write: () => Promise<void>) {
+    if (busy.current) return;
+    busy.current = true;
+    setError(null);
+    const request = { key, value, done: false };
+    pendingRef.current = request;
+    setPending({ key, value });
+    try {
+      await write();
+      request.done = true;
+      if (settingsRef.current[key] === value) { finish(request, true); return; }
+      confirmationTimer.current = setTimeout(() => finish(request, false), 1000);
+    } catch {
+      finish(request, false);
+    }
+  }
+
+  async function setNotify(next: boolean) {
+    await change("notify", next, async () => {
+      // Keep the existing permission behavior: ask first, then record the requested flag.
+      if (next) await watch.requestNotifyPermission().catch(() => undefined);
+      await watch.setNotify(next);
+    });
+  }
+
+  const locked = pending !== null;
   return (
     <Section id="watch" title={WATCH_SETTINGS.title}>
-      <Switch label={WATCH_SETTINGS.enabled} description={WATCH_SETTINGS.sentence} checked={enabled} onChange={(next) => void watch.setEnabled(next).catch(() => undefined)} />
-      <Switch label={WATCH_SETTINGS.notify} checked={notify} onChange={(next) => void setNotify(next)} />
+      <Switch label={WATCH_SETTINGS.enabled} description={WATCH_SETTINGS.sentence} checked={enabled} disabled={locked} onChange={(next) => void change("enabled", next, () => watch.setEnabled(next))} />
+      <Switch label={WATCH_SETTINGS.notify} checked={notify} disabled={locked} onChange={(next) => void setNotify(next)} />
       <details className="settings-disclosure"><summary>Watch options and coverage</summary>
-      <Segmented legend={WATCH_SETTINGS.howOften} name="watch-interval" options={WATCH_INTERVALS} labels={INTERVAL_LABELS} value={everyMinutes} onChange={(minutes) => void watch.setInterval(minutes).catch(() => undefined)} />
+      <div inert={locked || undefined} aria-disabled={locked}><Segmented legend={WATCH_SETTINGS.howOften} name="watch-interval" options={WATCH_INTERVALS} labels={INTERVAL_LABELS} value={everyMinutes} onChange={(minutes) => void change("everyMinutes", minutes, () => watch.setInterval(minutes))} /></div>
       <p className="muted">{WATCH_SETTINGS.notifyDescription}</p>
       <p className="muted">{NOT_ANTIVIRUS}</p>
       <button type="button" className="guided-link watch-coverage-link" onClick={() => router.navigate(COVERAGE_ROUTE)}>
         {COVERAGE.title}
       </button>
       </details>
-      <FileProtectionSection />
+      {pending !== null && <p role="status">Saving watch settings. The displayed selection remains the last saved setting until Talos confirms the change.</p>}
+      {error !== null && <p role="alert">{error}</p>}
+      {includeFiles && <FileProtectionSection />}
     </Section>
   );
+}
+
+type WatchSettingKey = "enabled" | "everyMinutes" | "notify";
+
+function unverifiedMessage(key: WatchSettingKey, value: boolean | WatchInterval): string {
+  const current = key === "enabled" ? `The last saved setting is ${value ? "on" : "off"}.`
+    : key === "notify" ? `The last saved notification setting is ${value ? "on" : "off"}.`
+    : `The last saved schedule is every ${value} minutes.`;
+  return `The change could not be verified. ${current} Check the watch status before changing it again.`;
 }

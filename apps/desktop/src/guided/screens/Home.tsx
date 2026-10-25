@@ -10,10 +10,8 @@ import { panelViewOf } from "../../checkup/derive";
 import { usePanelExtra } from "../../checkup/usePanelExtra";
 import { CHAT } from "../copy";
 import type { GuidedController } from "../state";
-import { FileDetectionNotice } from "../../protection/FileDetectionNotice";
-import { FileCoverageStatus } from "../../protection/FileCoverageStatus";
-import { SoftwareNotice } from "../../advisories/SoftwareSecurity";
-import { ThreatNotice } from "../../advisories/ThreatWatch";
+import { ProtectionPanel } from "../../workspace/ProtectionPanel";
+import { openWorkspace } from "../../app/router";
 
 /** Guidance is the primary workspace. The full checklist opens on request or for an active panel step. */
 export function Home({ controller, onStart }: { controller: GuidedController; onStart(): void }) {
@@ -22,7 +20,7 @@ export function Home({ controller, onStart }: { controller: GuidedController; on
   const panel = useRef<CheckUpPanelHandle | null>(null);
   const { chat, setScrollToRow } = useChatLive();
   const [details, setDetails] = useState(false);
-  const scrollToRow = useCallback((ruleId: RuleId) => { setDetails(true); requestAnimationFrame(() => panel.current?.scrollToRow(ruleId)); }, []);
+  const scrollToRow = useCallback((ruleId: RuleId) => { openWorkspace(router, "review"); setDetails(true); requestAnimationFrame(() => panel.current?.scrollToRow(ruleId)); }, [router]);
   useEffect(() => { setScrollToRow(scrollToRow); return () => setScrollToRow(null); }, [scrollToRow, setScrollToRow]);
   const extra = usePanelExtra(controller, chat);
   const view = useMemo(() => panelViewOf(phase, chat.state, scan.scan, gate.licensed, extra), [phase, chat.state, scan.scan, gate.licensed, extra]);
@@ -50,12 +48,8 @@ export function Home({ controller, onStart }: { controller: GuidedController; on
       </div>
       <ChatScreen chat={chat} onScrollToRow={scrollToRow} />
     </section>
-    <aside className="pane-panel" aria-label="Security overview">
-      <div className="guide-overview"><h2>Check-up status</h2><p>{checkupStatus}</p>{reviewNeeded && <p className="muted small">Some checks still need review. Open the checklist for details.</p>}<p className="muted small">The check-up reviews selected Mac settings. File and software checks are separate.</p><div className="guide-overview-links"><button type="button" className="guided-link" aria-expanded={expanded} aria-controls="home-checklist" onClick={() => setDetails((shown) => !shown)}>{expanded ? "Hide checklist" : "View checklist"}</button><button type="button" className="guided-link" onClick={() => router.navigate({ name: "overview" })}>All checks</button><button type="button" className="guided-link" disabled={chat.busy} onClick={() => chat.controller.send("Protection status")}>Protection status</button></div></div>
-      <FileCoverageStatus /><FileDetectionNotice /><SoftwareNotice /><ThreatNotice />
-      <div id="home-checklist" className="home-checklist" hidden={!expanded}>
+    <ProtectionPanel overview={<div className="guide-overview"><h2>Check-up status</h2><p>{checkupStatus}</p>{reviewNeeded && <p className="muted small">Some checks still need review. Open the checklist for details.</p>}<p className="muted small">The check-up reviews selected Mac settings. File and software checks are separate.</p><div className="guide-overview-links"><button type="button" className="guided-link" aria-expanded={expanded} aria-controls="home-checklist" onClick={() => setDetails((shown) => !shown)}>{expanded ? "Hide checklist" : "View checklist"}</button><button type="button" className="guided-link" onClick={() => router.navigate({ name: "overview" })}>All checks</button><button type="button" className="guided-link" disabled={chat.busy} onClick={() => chat.controller.send("Protection status")}>Protection status</button></div></div>} checklist={<div id="home-checklist" className="home-checklist" hidden={!expanded}>
         <CheckUpPanel chat={chat} controller={controller} onStart={onStart} panelRef={panel} />
-      </div>
-    </aside>
+      </div>} />
   </div>;
 }

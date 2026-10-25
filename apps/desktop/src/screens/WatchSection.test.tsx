@@ -1,20 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import type { ReactNode } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { EMPTY_WATCH_MEMORY, GUIDED_BANNED_WORDS, WATCH_INTERVALS } from "@talos/core";
 import type { WatchPort } from "@talos/core";
-import { StatefulProvider, fakeAdapters, fakeContextValue, fakeWatchPort } from "../app/testing";
+import { StatefulProvider, fakeAdapters, fakeContextValue, fakeWatchPort, fakeWatchState } from "../app/testing";
 import { COVERAGE, NOT_ANTIVIRUS, WATCH_SETTINGS } from "../guided/copy";
 import { DEFAULT_SETTINGS } from "../settings";
 import type { AppSettings } from "../settings";
 import { useWatch } from "../watch/useWatch";
 import type { WatchController } from "../watch/watch-controller";
 import { INERT_WATCH, WatchControllerContext } from "../watch/watch-controller";
+import { useApp } from "../app/context";
 import { INTERVAL_LABELS, WatchSection } from "./WatchSection";
 import { stubGate } from "../app/gate.testing";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 const gate = stubGate(true);
 
@@ -36,13 +37,25 @@ function appSettings(watchSettings: Partial<AppSettings["watch"]> = {}): AppSett
 function renderSection(watchSettings: Partial<AppSettings["watch"]> = {}, watch: WatchController = fakeWatch()) {
   const settings = appSettings(watchSettings);
   const value = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate, scanState: { kind: "idle", last: null }, settings });
-  render(createElement(StatefulProvider, { value }, createElement(WatchControllerContext.Provider, { value: watch }, createElement(WatchSection))));
+  render(createElement(StatefulProvider, { value }, createElement(StatefulWatch, { watch }, createElement(WatchSection))));
   return { value, watch };
+}
+
+function StatefulWatch({ watch, children }: { watch: WatchController; children?: ReactNode }) {
+  const { settings, updateSettings } = useApp();
+  const controller: WatchController = {
+    ...watch,
+    setEnabled: async (enabled) => { await watch.setEnabled(enabled); updateSettings({ watch: { ...settings.watch, enabled } }); },
+    setInterval: async (everyMinutes) => { await watch.setInterval(everyMinutes); updateSettings({ watch: { ...settings.watch, everyMinutes } }); },
+    setNotify: async (notify) => { await watch.setNotify(notify); updateSettings({ watch: { ...settings.watch, notify } }); },
+  };
+  return createElement(WatchControllerContext.Provider, { value: controller }, children);
 }
 
 /** The real controller over a fake port, so the switch's port calls are seen in order. */
 function LiveWatch({ port, settings, children }: { port: WatchPort; settings: AppSettings["watch"]; children?: ReactNode }) {
-  const controller = useWatch({ port, settings, profile: DEFAULT_SETTINGS.profile, licensed: true, updateSettings: () => undefined, memory: EMPTY_WATCH_MEMORY, saveMemory: () => undefined });
+  const { updateSettings } = useApp();
+  const controller = useWatch({ port, settings, profile: DEFAULT_SETTINGS.profile, licensed: true, updateSettings: (patch) => updateSettings({ watch: { ...settings, ...patch } }), memory: EMPTY_WATCH_MEMORY, saveMemory: () => undefined });
   return createElement(WatchControllerContext.Provider, { value: controller }, children);
 }
 
@@ -101,6 +114,7 @@ describe("WatchSection", () => {
     for (const fn of [watch.setEnabled, watch.setInterval, watch.setNotify, watch.requestNotifyPermission]) expect(fn).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("switch", { name: WATCH_SETTINGS.enabled }));
     await waitFor(() => expect(watch.setEnabled).toHaveBeenCalledWith(false));
+    await waitFor(() => expect((screen.getByRole("switch", { name: WATCH_SETTINGS.enabled }) as HTMLInputElement).checked).toBe(false));
     fireEvent.click(screen.getByLabelText(INTERVAL_LABELS[15]));
     await waitFor(() => expect(watch.setInterval).toHaveBeenCalledWith(15));
     expect(watch.setInterval).toHaveBeenCalledTimes(1);
@@ -146,6 +160,42 @@ describe("WatchSection", () => {
     fireEvent.click(screen.getByRole("switch", { name: WATCH_SETTINGS.notify }));
     await waitFor(() => expect(off.setNotify).toHaveBeenCalledWith(false));
     expect(off.requestNotifyPermission).not.toHaveBeenCalled();
+  });
+
+  it("locks the other watch controls while a native setting change is pending and shows only the confirmed state", async () => {
+    let resolve!: () => void;
+    const port = fakeWatchPort({ setEnabled: vi.fn(() => new Promise<void>((done) => { resolve = done; })) }, fakeWatchState({ enabled: false }));
+    renderLive({ enabled: false }, port);
+    const enabled = screen.getByRole("switch", { name: WATCH_SETTINGS.enabled }) as HTMLInputElement;
+    fireEvent.click(enabled);
+    await waitFor(() => expect(port.setEnabled).toHaveBeenCalledOnce());
+    expect(enabled.checked).toBe(false);
+    expect(enabled.disabled).toBe(true);
+    expect((screen.getByRole("switch", { name: WATCH_SETTINGS.notify }) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByLabelText(INTERVAL_LABELS[15]).closest("[inert]")).not.toBeNull();
+    expect(screen.getByText(/Saving watch settings/).textContent).toContain("last saved setting");
+    fireEvent.click(enabled);
+    expect(port.setEnabled).toHaveBeenCalledOnce();
+
+    await act(async () => { resolve(); });
+    await waitFor(() => expect(enabled.checked).toBe(true));
+    expect(screen.queryByText(/Saving watch settings/)).toBeNull();
+  });
+
+  it("keeps a failed watch enable off and explains that the saved state needs checking", async () => {
+    vi.useFakeTimers();
+    const port = fakeWatchPort({ setEnabled: vi.fn(async () => { throw "storage_unavailable"; }) }, fakeWatchState({ enabled: false }));
+    renderLive({ enabled: false }, port);
+    const enabled = screen.getByRole("switch", { name: WATCH_SETTINGS.enabled }) as HTMLInputElement;
+    await act(async () => { fireEvent.click(enabled); await Promise.resolve(); });
+    expect(port.setEnabled).toHaveBeenCalledOnce();
+    expect(enabled.checked).toBe(false);
+    expect(enabled.disabled).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(enabled.checked).toBe(false);
+    expect(enabled.disabled).toBe(false);
+    expect(screen.getByRole("alert").textContent).toContain("The last saved setting is off");
+    expect(screen.getByRole("alert").textContent).toContain("Check the watch status");
   });
 
   it("draws the What I watch link after the not-antivirus line, which opens the coverage route returning to Settings", () => {

@@ -14,6 +14,7 @@ import "./styles/accept.css";
 import "./styles/chat.css";
 import "./styles/panel.css";
 import "./daily/daily.css";
+import "./styles/workspace.css";
 
 // The licence is read before the first render, so the first frame already uses the explainer it allows (DESIGN-TIERS 2.7).
 void readLaunchLicence().then((launchLicence) => {

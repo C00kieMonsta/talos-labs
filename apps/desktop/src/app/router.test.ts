@@ -1,11 +1,26 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { HOME, useRouter } from "./router";
+import { HOME, openWorkspace, useRouter } from "./router";
 import type { Route } from "./router";
 
 afterEach(cleanup);
 
 describe("useRouter", () => {
+  it("folds old software and file-settings links into their canonical chat panels", () => {
+    expect(renderHook(() => useRouter({ name: "software" })).result.current.route).toEqual({ name: "home", panel: "software" });
+    expect(renderHook(() => useRouter({ name: "settings", section: "file-protection" })).result.current.route).toEqual({ name: "home", panel: "files" });
+    expect(renderHook(() => useRouter({ name: "settings", section: "software-security" })).result.current.route).toEqual({ name: "home", panel: "software" });
+  });
+  it("switches panels without stacking copies of the workspace and preserves a detour return panel", () => {
+    const { result } = renderHook(() => useRouter());
+    act(() => openWorkspace(result.current, "watch"));
+    act(() => openWorkspace(result.current, "ai"));
+    expect(result.current.route).toEqual({ name: "home", panel: "ai" });
+    expect(result.current.canGoBack).toBe(false);
+    act(() => result.current.navigate({ name: "connect", returnTo: { name: "home", panel: "ai" } }));
+    act(() => result.current.back());
+    expect(result.current.route).toEqual({ name: "home", panel: "ai" });
+  });
   it("starts on the home", () => {
     expect(renderHook(() => useRouter()).result.current.route).toEqual(HOME);
     expect(HOME).toEqual({ name: "home" });

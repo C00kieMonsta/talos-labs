@@ -8,7 +8,6 @@ import { CHAT } from "../guided/copy";
 import { ChatFoot } from "./ChatFoot";
 import { ChatMark } from "./ChatMark";
 import { ChatStatus } from "./ChatStatus";
-import { AiConnectionStatus } from "./AiConnectionStatus";
 import { ChatStreamContext } from "./ChatStreamContext";
 import { ChatTranscript } from "./ChatTranscript";
 import type { ChatHandlers } from "./handlers";
@@ -164,7 +163,6 @@ export function ChatScreen({ chat, onScrollToRow }: ChatScreenProps) {
         <h2 className="visually-hidden" tabIndex={-1} ref={title}>
           {CHAT.askTalos}
         </h2>
-        <AiConnectionStatus failure={state.lastFailure ?? null} onRetry={() => controller.chip("try_again")} />
         <div className="chat-head" aria-hidden="true">
           <ChatMark size={16} />
           {CHAT.askTalos}

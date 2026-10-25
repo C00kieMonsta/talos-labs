@@ -1,5 +1,4 @@
 import { LocalModelSection } from "../local-model/LocalModelSection";
-import { FileProtectionSection } from "../protection/FileProtectionSection";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { CHATGPT_MODEL_PATTERN, CORE_VERSION, acceptedFailing } from "@talos/core";
@@ -26,9 +25,9 @@ import { MAX_MODEL_ID_LENGTH, PROVIDERS, isDeveloperProvider } from "../settings
 import type { DeveloperSettings, ExplainerProvider } from "../settings";
 import { RemoveTalos } from "./RemoveTalos";
 import { ThirdPartyNotices } from "./ThirdPartyNotices";
-import { WatchSection } from "./WatchSection";
 import { MOVED_ASIDE, MovedAsideSection } from "./MovedAsideSection";
-import { Section, Switch, YourAiSection } from "./YourAiSection";
+import { Section, Switch } from "./YourAiSection";
+import { openWorkspace } from "../app/router";
 
 export type PermissionKind = "full_disk_access" | "automation";
 
@@ -72,8 +71,6 @@ export interface ProviderInfo {
 }
 
 const NO_PROVIDER_INFO: ProviderInfo = { claudeCode: null, chatgptClientId: null };
-const noop = (): void => undefined;
-const resolved = async (): Promise<boolean> => true;
 
 /** "Claude Code: 2.1.287, Developer ID Application: Anthropic PBC (Q6L2SF6YDW), /path" or "Claude Code: not fetched". */
 export function claudeCodeLine(info: ClaudeCodeInfo | null): string {
@@ -226,7 +223,7 @@ function GuidedDevBlock({ controller, onResetMemory, onSkipCooldown }: NonNullab
 }
 
 /** "About you" inside Your AI: a disclosure holding the profile form, closed by default, with the one-line summary on its row. */
-function AboutYouDisclosure() {
+export function AboutYouDisclosure() {
   const { settings, updateSettings } = useApp();
   const profile: ExplainerProfile = settings.profile;
   return (
@@ -701,8 +698,8 @@ function licenceLine(license: LicenseState): ReactNode {
   return license.status === "invalid" ? "Invalid" : "None";
 }
 
-export function Settings({ aiAvailability, onAiAction, capabilities, onPermission, fullDiskAccessFlow, onBuy, guided, onChangeAi = noop, canChangeAi = true, onDisconnect = resolved, providerInfo = NO_PROVIDER_INFO }: SettingsProps) {
-  const { gate, router } = useApp();
+export function Settings({ capabilities, onPermission, fullDiskAccessFlow, onBuy, guided, providerInfo = NO_PROVIDER_INFO }: SettingsProps) {
+  const { router } = useApp();
   const section = router.route.name === "settings" ? router.route.section : undefined;
   const [advancedOpen, setAdvancedOpen] = useState(section === "local-model");
   useEffect(() => {
@@ -721,12 +718,9 @@ export function Settings({ aiAvailability, onAiAction, capabilities, onPermissio
   // The six sections of DESIGN-SIMPLE section 5; the Watch section exists only when licensed.
   return (
     <div className="screen settings">
-      <YourAiSection aiAvailability={aiAvailability} onAiAction={onAiAction} onChangeAi={onChangeAi} canChange={canChangeAi} onDisconnect={onDisconnect}>
-        <AboutYouDisclosure />
-      </YourAiSection>
-      {!gate.watchLocked && <WatchSection />}
-      {gate.watchLocked && <FileProtectionSection />}
-      <div className="setting-row"><span>Software updates and alerts</span><button type="button" className="toolbar-button" onClick={() => router.navigate({ name: "software" })}>Open software</button></div>
+      <Section id="workspace" title="Your security workspace">
+        <div className="setting-row"><span className="setting-text"><strong>AI, monitoring and incident review</strong><small>Manage daily protection beside your conversation.</small></span><button type="button" className="toolbar-button" onClick={() => openWorkspace(router, "review")}>Open workspace</button></div>
+      </Section>
       <MovedAsideSection />
       <LicenceSection onBuy={onBuy} />
       <PrivacySection capabilities={capabilities} onPermission={onPermission} fullDiskAccessFlow={fullDiskAccessFlow} />

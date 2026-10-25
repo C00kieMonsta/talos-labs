@@ -5,7 +5,7 @@ import { ThreatWatch } from "./ThreatWatch";
 import { AutomaticSoftwareUpdates, SoftwareUpdateReview } from "./SoftwareUpdates";
 import { groupFindings, PRODUCT_NAMES, type SoftwareGroup } from "./groups";
 
-export function SoftwareSecurity() {
+export function SoftwareSecurity({ includeResearch = false }: { includeResearch?: boolean }) {
   const { adapters } = useApp(); const port = adapters.advisories;
   const { value, error, refresh } = useAdvisories(port);
   const [actionError, setActionError] = useState<string | null>(null); const [action, setAction] = useState<string | null>(null);
@@ -42,7 +42,7 @@ export function SoftwareSecurity() {
       {report && <><p>Checked {new Date(report.checkedAt).toLocaleString()}. {report.unevaluated} version comparisons could not be evaluated.</p>{gaps.length > 0 && <ul>{gaps.map((gap) => <li key={gap}>{gap}</li>)}</ul>}<ul>{report.assets.map((asset) => <li key={asset.path}>{PRODUCT_NAMES[asset.product]} {asset.version}<p className="mono small">{asset.path}</p></li>)}</ul></>}
       {(value?.roots.length ?? 0) > 0 && <><ul>{value?.roots.map((root) => <li className="mono small" key={root}>{root}</li>)}</ul><button type="button" className="toolbar-button" disabled={busy} onClick={() => void run("forget", () => port.scan(false, true))}>Forget project folders</button></>}
     </details>
-    <ThreatWatch />
+    {includeResearch && <ThreatWatch />}
   </section>;
 }
 

@@ -17,7 +17,7 @@ export function Section({ id, title, children }: { id: string; title: string; ch
 }
 
 /** The kit's two-line row: the title in bold, one small line under it, the switch at the right. */
-export function Switch({ label, description, checked, onChange }: { label: string; description?: string; checked: boolean; onChange(next: boolean): void }) {
+export function Switch({ label, description, checked, disabled = false, onChange }: { label: string; description?: string; checked: boolean; disabled?: boolean; onChange(next: boolean): void }) {
   const id = useId();
   return (
     <label className="toggle setting-row">
@@ -29,6 +29,7 @@ export function Switch({ label, description, checked, onChange }: { label: strin
         type="checkbox"
         role="switch"
         aria-checked={checked}
+        disabled={disabled}
         aria-labelledby={`${id}-label`}
         aria-describedby={description === undefined ? undefined : `${id}-description`}
         checked={checked}
@@ -42,6 +43,9 @@ export function Switch({ label, description, checked, onChange }: { label: strin
 const NOT_SIGNED_IN: readonly AiAvailability[] = ["not_connected", "not_offered", "connecting"];
 
 export interface YourAiSectionProps {
+  compact?: boolean;
+  /** The workspace provides one connection/recovery control below the account row. */
+  recoveryInChildren?: boolean;
   /** null until the first probe has answered. */
   aiAvailability: AiAvailability | null;
   /** The one Apple Intelligence button (Open Apple Intelligence settings, Try again). */
@@ -60,7 +64,7 @@ export interface YourAiSectionProps {
  * Settings "Your AI": the provider row with its pill and buttons, the switch, the one privacy sentence, then the children.
  * The row names the provider in use; unlicensed, a stored remote provider gets one line under it (DESIGN-TIERS 1.6).
  */
-export function YourAiSection({ aiAvailability, onAiAction, onChangeAi, canChange = true, onDisconnect, children }: YourAiSectionProps) {
+export function YourAiSection({ aiAvailability, onAiAction, onChangeAi, canChange = true, onDisconnect, children, recoveryInChildren = false, compact = false }: YourAiSectionProps) {
   const { settings, storedExplainer, updateExplainer } = useApp();
   const id = useId();
   const [busy, setBusy] = useState(false);
@@ -98,8 +102,8 @@ export function YourAiSection({ aiAvailability, onAiAction, onChangeAi, canChang
     <Section id="ai" title={YOUR_AI.title}>
       <div className="setting-row your-ai-row">
         <span ref={rowText} tabIndex={-1} className="setting-text">
-          <strong id={`${id}-label`}>{YOUR_AI.title}</strong>
-          <small className="your-ai-name">{PROVIDER_NAMES[provider]}</small>
+          <strong id={`${id}-label`}>{compact ? PROVIDER_NAMES[provider] : YOUR_AI.title}</strong>
+          {!compact && <small className="your-ai-name">{PROVIDER_NAMES[provider]}</small>}
         </span>
         {aiEnabled && (
           <span className={state === "available" ? "pill pill-accent your-ai-pill" : "pill your-ai-pill"} data-state={state ?? "checking"}>
@@ -107,12 +111,12 @@ export function YourAiSection({ aiAvailability, onAiAction, onChangeAi, canChang
           </span>
         )}
         <div className="your-ai-actions">
-          {state !== null && label !== null && label.action !== null && (
+          {!recoveryInChildren && state !== null && label !== null && label.action !== null && (
             <button type="button" className="toolbar-button" onClick={() => onAiAction(state)}>
               {label.action}
             </button>
           )}
-          {canChange && (
+          {!recoveryInChildren && canChange && (
             <button type="button" className="toolbar-button" onClick={onChangeAi} aria-describedby={`${id}-label`}>
               {YOUR_AI.change}
             </button>

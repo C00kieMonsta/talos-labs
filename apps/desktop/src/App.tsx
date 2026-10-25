@@ -9,7 +9,7 @@ import type { LaunchLicence } from "./app/launch-licence";
 import { buildGate } from "./app/gate";
 import { ICONS } from "./app/icons";
 import { parseWatchDemoQuery } from "./app/demo-boot";
-import { HOME, routeKey, useRouter } from "./app/router";
+import { HOME, openWorkspace, routeKey, useRouter } from "./app/router";
 import type { Route, RouteMove } from "./app/router";
 import { BACK_LABELS, SCAN_ERROR_LABELS, formatDateTime } from "./app/labels";
 import { useScan } from "./scan/useScan";
@@ -48,6 +48,7 @@ import { aiUsable as computeAiUsable, effectiveExplainer } from "./settings";
 import type { AppSettings, ExplainerSettings, WatchSettings } from "./settings";
 import { Brand } from "./components/Brand";
 import { AppNavigation } from "./components/AppNavigation";
+import { StatusBadges } from "./workspace/StatusBadges";
 import { SoftwareSecurity } from "./advisories/SoftwareSecurity";
 import { Icon } from "./components/Icon";
 import { GradientDefs } from "./components/GradientDefs";
@@ -406,7 +407,7 @@ export default function App({ launchLicence }: AppProps) {
   onWatchOpen.current = (event) => {
     const { screen } = event;
     if (screen === "settings_watch") {
-      router.navigate({ name: "settings" });
+      openWorkspace(router, "watch");
       setPendingAnchor("watch");
     } else if (screen === "noticed" && router.route.name !== "fishy" && watch.state?.licensed === true && watch.state.items.length > 0) {
       // A flow already on screen stays: a second entry would land back on the flow after Done.
@@ -460,11 +461,15 @@ export default function App({ launchLicence }: AppProps) {
   // AI presence region: the day's paragraph, queued behind the plan brief (DESIGN-DAILY section 4).
   useDailyBrief({ scan, adapters, settings: appSettings, memory, licensed: gate.licensed });
   useEffect(() => {
-    if (pendingAnchor === null || router.route.name !== "settings") return;
-    // Settings sections carry their id on the heading.
-    document.getElementById(`${pendingAnchor}-heading`)?.scrollIntoView({ block: "start" });
-    setPendingAnchor(null);
-  }, [pendingAnchor, router.route.name]);
+    if (pendingAnchor === null) return;
+    if (pendingAnchor === "watch" ? router.route.name !== "home" || router.route.panel !== "watch" : router.route.name !== "settings") return;
+    // Menu entries resolve to the same visible controls as the workspace.
+    const frame = requestAnimationFrame(() => {
+      document.getElementById(`${pendingAnchor}-heading`)?.scrollIntoView({ block: "start" });
+      setPendingAnchor(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pendingAnchor, router.route]);
 
   const value: AppContextValue = useMemo(
     () => ({ adapters, catalog, settings: appSettings, storedExplainer: settings.explainer, updateExplainer, updateSettings, license, setLicense, gate, scan, router, aiUsable, ai, capabilities, refreshCapabilities, guidedMemory: memory, acceptRule, unacceptRule: unaccept }),
@@ -575,7 +580,7 @@ function ExpertTitlebar(_props: { gear: boolean }) {
   return (
     <header className="titlebar title-strip" data-tauri-drag-region="true">
       <Brand />
-      <AppNavigation />
+      <StatusBadges /><AppNavigation />
       {router.canGoBack && previous !== null && (
         <button type="button" className="toolbar-back" aria-label={`Back to ${backLabelFor(previous)}`} onClick={() => router.back()}>
           <Icon icon={ICONS.chevronLeft} />

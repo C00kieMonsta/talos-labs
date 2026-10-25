@@ -9,8 +9,7 @@ export function navigationArea(route: Route): "home" | "overview" | "software" |
   return "home";
 }
 const DESTINATIONS = [
-  { name: "home", label: "Guide" }, { name: "overview", label: "Security" },
-  { name: "software", label: "Software" }, { name: "settings", label: "Settings" },
+  { name: "home", label: "Guide" }, { name: "overview", label: "Security" }, { name: "settings", label: "Settings" },
 ] as const;
 
 /** Persistent destinations. Secondary screens keep their own Back action. */
