@@ -24,12 +24,10 @@ html:has(.watch) #root {
 }
 
 /* Dark panels on macOS carry a faint lit line just inside the top edge. */
-@media (prefers-color-scheme: dark) {
-  .watch {
-    box-shadow:
-      inset 0 0 0 1px var(--border),
-      inset 0 2px 0 -1px rgb(255 255 255 / 0.07);
-  }
+:root[data-theme="dark"] .watch {
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    inset 0 2px 0 -1px rgb(255 255 255 / 0.07);
 }
 
 .watch p {

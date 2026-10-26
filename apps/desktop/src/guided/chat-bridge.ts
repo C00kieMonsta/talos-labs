@@ -21,6 +21,10 @@ function chatPhase(core: Core): ChatPhase | null {
 }
 
 function setActive(core: Core, active: GuidedStep | null): void {
+  if (active === null || active.kind !== "show") {
+    if (core.showOpen?.timer != null) clearTimeout(core.showOpen.timer);
+    core.showOpen = null;
+  }
   const phase = chatPhase(core);
   if (phase !== null) core.setPhase({ ...phase, active });
 }
@@ -113,7 +117,7 @@ function run(core: Core, bump: () => void, openPermission: () => void, step: Gui
       startFix(core, step, passphrase, bump);
       return;
     case "show":
-      startShow(core, step);
+      startShow(core, step, bump);
       return;
     case "permission":
       startPermission(openPermission);
@@ -154,6 +158,10 @@ function observeShow(core: Core): ChatSettled | null {
   const active = chatPhase(core)?.active ?? null;
   if (active === null || active.kind !== "show") return null;
   const read = readShowOutcome(core, active);
+  if (read === "open_failed") {
+    core.showOpen = null;
+    return settled(core, active, { kind: "failed", error: "settings_unavailable", batch: false });
+  }
   if (read === "passed") {
     markWatchPassed(core, active);
     return settled(core, active, { kind: "done", line: doneLine(active), rows: [] }, "watch_passed");
@@ -322,6 +330,8 @@ export function buildChatBridge(core: Core, bump: () => void, openPermission: ()
     cancelShow: (step) => {
       if (step.kind !== "show" || chatPhase(core)?.active?.id !== step.id || readShowOutcome(core, step) === "passed") return false;
       core.watchSeen = false;
+      if (core.showOpen?.timer != null) clearTimeout(core.showOpen.timer);
+      core.showOpen = null;
       setActive(core, null);
       core.scan.stopWatch();
       return true;

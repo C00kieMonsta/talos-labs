@@ -199,7 +199,7 @@ describe("the owner's state", () => {
     // The count of set-aside items, then the critical one holding the grade.
     expect(tally.capHeldBy).toEqual(["TL-MAC-001"]);
     expect(view.band.aside).toBe(`4 set aside still count in the grade. It can't go past ${grade} while ${lowerFirst(guidedFor("TL-MAC-001").headline)}.`);
-    expect(view.band.aside).toBe(`4 set aside still count in the grade. It can't go past Poor while your disk is not locked.`);
+    expect(view.band.aside).toBe(`4 set aside still count in the grade. It can't go past Poor while FileVault is off.`);
     // The closing with nothing done: the band and the controller's helper give the same line, still counting the one item.
     const cardId = state.live as string;
     const resolved = reduce(reduce(state, { type: "card_started", cardId }), { type: "card_result", at: 0, cardId, outcome: "fixed", line: "Done.", rows: [] });

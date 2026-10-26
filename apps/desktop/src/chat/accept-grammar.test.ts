@@ -8,10 +8,10 @@ const PLAN = planFor(true);
 
 describe("the accept grammar", () => {
   it("resolves a quoted headline only among the offered choices and does not turn questions into selections", () => {
-    expect(acceptSelection('“Your disk is not locked”.',["TL-MAC-001","TL-MAC-026"])).toBe("TL-MAC-001");
+    expect(acceptSelection('“FileVault is off”.',["TL-MAC-001","TL-MAC-026"])).toBe("TL-MAC-001");
     expect(acceptSelection("Your last backup is over a week old",["TL-MAC-001","TL-MAC-027"])).toBe("TL-MAC-027");
     expect(acceptSelection("Why is the disk not locked?",["TL-MAC-001"])).toBeNull();
-    expect(acceptSelection("Your disk is not locked",["TL-MAC-026"])).toBeNull();
+    expect(acceptSelection("FileVault is off",["TL-MAC-026"])).toBeNull();
   });
   it("captures the phrase from each of the three patterns and nothing else", () => {
     expect(acceptPhrase("leave the disk alone")).toBe("the disk");

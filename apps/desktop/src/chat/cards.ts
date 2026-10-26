@@ -146,6 +146,7 @@ export function cardHeadline(seed: CardSeed): string {
 }
 
 export function lowerFirst(text: string): string {
+  if (text.startsWith("FileVault")) return text;
   return text.length === 0 ? text : text[0]!.toLowerCase() + text.slice(1);
 }
 
@@ -227,7 +228,7 @@ export function cardContent(seed: CardSeed, facts: CardFacts): CardContent {
         ...EMPTY,
         headline,
         body: `${why ?? ""} ${question ? QUESTION.ask : SHOW.lead}`.trim(),
-        primary: question ? QUESTION.yes : SHOW.button,
+        primary: question ? QUESTION.yes : card.ruleId === "TL-MAC-001" ? "Open FileVault settings" : SHOW.button,
         link: question ? QUESTION.no : SHOW.later,
         explainRuleId: card.ruleId,
       };

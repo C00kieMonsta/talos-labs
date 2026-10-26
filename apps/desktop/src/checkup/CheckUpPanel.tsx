@@ -28,6 +28,8 @@ export interface CheckUpPanelHandle {
 }
 
 export interface CheckUpPanelProps {
+  /** Keep one active manual fix visible without the full checklist or its duplicate footer. */
+  readonly focusActiveStep?: boolean;
   readonly chat: UseChat;
   readonly controller: GuidedController;
   onStart(): void;
@@ -41,7 +43,7 @@ export interface CheckUpPanelProps {
 const FLASH_MS = 1500;
 
 /** The check-up panel (DESIGN-HOME-V2 section 2): one card, the band that stays, the body that scrolls, the foot with the one primary. */
-export function CheckUpPanel({ chat, controller, onStart, folded = false, bandRef, panelRef }: CheckUpPanelProps) {
+export function CheckUpPanel({ chat, controller, onStart, folded = false, bandRef, panelRef, focusActiveStep = false }: CheckUpPanelProps) {
   const { scan, gate, capabilities, guidedMemory } = useApp();
   const bridge = controller.chat;
   const { phase } = controller;
@@ -112,6 +114,8 @@ export function CheckUpPanel({ chat, controller, onStart, folded = false, bandRe
   // The body and the foot remount on a view change, so the kit's 200 ms crossfade plays once per state; never under reduced motion.
   const entrance = still ? "" : " guided-in";
   const bodyClass = `panel-body${scrolled ? " scrolled" : ""}${more ? " more" : ""}${entrance}`;
+  const focused = focusActiveStep && (view.kind === "result" || view.kind === "done") ? view.walk : null;
+  if (focused !== null) return <section className="panel panel-guidance" data-view={view.kind} aria-label="Current setting steps"><div ref={body} className="panel-guidance-body"><WalkCard card={focused} index={view.kind === "done" ? view.index : null} handlers={handlers} extra={chat.extras[focused.id] ?? []} /></div></section>;
   return (
     <section className="panel" data-view={view.kind} aria-label={CHECKUP.eyebrow}>
       {view.kind === "diagnosing" ? <Diagnosing pacer={chat.pacer} handlers={handlers} bandRef={bandRef} titleRef={title} /> : <PanelBand band={view.band} busy={chat.busy} bandRef={bandRef} titleRef={title} onAside={() => openSetAside(handlers.navigate)} />}

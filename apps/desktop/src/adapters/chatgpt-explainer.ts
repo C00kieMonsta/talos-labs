@@ -60,6 +60,8 @@ import {
 export const CHATGPT_RESPONSES_URL = "https://api.openai.com/v1/responses";
 export const CHATGPT_MODELS_URL = "https://api.openai.com/v1/models";
 export const CHATGPT_REQUEST_TIMEOUT_MS = 90_000;
+/** Bound provider-controlled response bodies before parsing or retaining them in the webview. */
+export const CHATGPT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 /** Partial snapshots are forwarded at most this often. */
 export const CHATGPT_PARTIAL_EVERY_MS = 80;
 
@@ -334,6 +336,7 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     const signal = options?.signal;
     if (signal?.aborted) return failure("cancelled");
     const report = await this.reportSource();
+    if (signal?.aborted) return failure("cancelled");
     if (report === null) return failure("unknown");
 
     const controller = new AbortController();
@@ -344,6 +347,7 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     }, CHATGPT_REQUEST_TIMEOUT_MS);
     const onAbort = () => controller.abort();
     signal?.addEventListener("abort", onAbort);
+    if (signal?.aborted) onAbort();
 
     try {
       let tokenResult = await this.token(false, task, controller.signal);
@@ -404,7 +408,7 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
           return failure(clock.timedOut ? "timeout" : "network");
         }
 
-        const text = await response.text().catch(() => "");
+        const text = await boundedResponseText(response).catch(() => "");
         const status = response.status;
         const error = parseResponsesError(text, this.now());
         const details = errorDetails(text);
@@ -466,11 +470,12 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
         signal,
       });
       if (!response.ok) {
-        const text = await response.text().catch(() => "");
+        const text = await boundedResponseText(response).catch(() => "");
         logFailure("models", task, model, response.status, parseResponsesError(text, this.now()).code, response, errorDetails(text));
         return [];
       }
-      return modelSlugs(await response.json());
+      const text = await boundedResponseText(response);
+      return modelSlugs(JSON.parse(text) as unknown);
     } catch {
       if (!signal.aborted) logFailure("models", task, model, null, "catalog_unavailable");
       return [];
@@ -495,6 +500,7 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     const decoder = new TextDecoder();
     let rest = "";
     let text = "";
+    let receivedBytes = 0;
     let completed: string | null = null;
     let lastPartialAt = 0;
     let pendingPartial: unknown = null;
@@ -512,6 +518,13 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     try {
       reading: for (;;) {
         const { done, value } = await reader.read();
+        if (!done) {
+          receivedBytes += value.byteLength;
+          if (receivedBytes > CHATGPT_MAX_RESPONSE_BYTES) {
+            controller.abort();
+            return failure("rejected_output");
+          }
+        }
         const chunk = done ? "" : decoder.decode(value, { stream: true });
         const split = splitSseEvents(rest + chunk + (done ? "\n\n" : ""));
         rest = split.rest;
@@ -575,6 +588,39 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     this.cache.unavailable = true;
     return failure("provider_unavailable");
   }
+}
+
+async function boundedResponseText(response: Response): Promise<string> {
+  const declaredLength = response.headers.get("content-length");
+  if (declaredLength !== null && Number.isFinite(Number(declaredLength)) && Number(declaredLength) > CHATGPT_MAX_RESPONSE_BYTES) {
+    void response.body?.cancel().catch(() => undefined);
+    throw new Error("response limit");
+  }
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > CHATGPT_MAX_RESPONSE_BYTES) {
+        void reader.cancel().catch(() => undefined);
+        throw new Error("response limit");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
 
 /** The order may only name rules the prompt showed: every eligible rule less the ones the person chose to leave. */

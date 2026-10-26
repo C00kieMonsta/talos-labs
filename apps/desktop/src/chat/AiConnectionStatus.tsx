@@ -67,7 +67,7 @@ export function AiConnectionStatus({ failure = null, onRetry, management = false
     }
   }
   return <div className="ai-connection-status" data-ready={aiEnabled && ai.availability === "available" && failure === null}>
-    <span className="ai-status-dot" aria-hidden="true" /><div><strong>{MODEL_MARK_NAMES[provider]}</strong><span className="ai-status-text">{checking ? "Checking connection…" : status.text}</span>{actionError && <span role="alert">{actionError}</span>}</div>
+    <span className="ai-status-dot" aria-hidden="true" /><div>{!management && <strong>{MODEL_MARK_NAMES[provider]}</strong>}<span className="ai-status-text">{checking ? "Checking connection…" : status.text}</span>{actionError && <span role="alert">{actionError}</span>}</div>
     {status.action !== null && !(management && status.action === "enable") && <button type="button" className="toolbar-button" disabled={checking || probeTimedOut} onClick={() => void recover()}>{status.label}</button>}
     {canUseLocalGuidance && <div className="ai-local-recovery"><p className="muted small">Your check-up and Guide me still work. Review local AI in Settings.</p><button type="button" className="guided-link" onClick={() => router.navigate({ name: "settings", section: "local-model" })}>Review local AI</button></div>}
     {(management && status.action !== "connect" || gate.licensed && (status.action === "apple" || status.action === "local") || probeTimedOut) && <button type="button" className="guided-link" onClick={() => router.navigate({ name: "connect", returnTo: management ? { name: "home", panel: "ai" } : { name: "home" } })}>Change AI</button>}

@@ -142,6 +142,8 @@ export function settledLine(settled: ChatSettled): { line: string; rows: readonl
 
 /** The controller: every handler of the transcript plus what the hook calls back into after the scan machine moves. */
 export interface ChatController extends ChatHandlers {
+  /** Opens one current manual fix in the panel. It does not run the fix or change a setting. */
+  reviewRule(ruleId: RuleId): boolean;
   /** A settled fix, batch, permission or watcher for the working card: the result line, then the end or lock card. */
   settled(settled: ChatSettled): void;
   /** The lock card once per check-up, else nothing; called after every settled card. */
@@ -833,6 +835,17 @@ export function createChatController(deps: ControllerDeps): ChatController {
     walkCursor = stepId;
   };
 
+  const reviewRule = (ruleId: RuleId): boolean => {
+    const state = getState();
+    if (state.working !== null || state.stream.kind !== "idle" || !deps.allowed().show.includes(ruleId)) return false;
+    if (deps.report()?.results.find(result => result.ruleId === ruleId)?.status !== "fail") return false;
+    const step = settledSteps().find(step => step.kind === "show" && step.ruleId === ruleId);
+    if (step === undefined) return false;
+    dispatch({ type: "card_appended", at: at(), seed: { ...seedForStep(step), slot: "panel" } });
+    walkCursor = step.id;
+    return true;
+  };
+
   /* CHECKUP region: "Do it now" on a put-off row (the owner's report of 2026-10-20). */
   const doNow = (ruleId: RuleId): boolean => {
     if (getState().working !== null) return false;
@@ -1462,6 +1475,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     cancelWatch,
     promote: (rowId) => dispatch({ type: "row_promoted", at: at(), rowId }),
     promoteStep,
+    reviewRule,
     doNow,
     stop: () => {
       const state = getState();

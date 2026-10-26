@@ -71,6 +71,10 @@ Four kit colours were adjusted so every pair clears WCAG AA. The reasons are als
 
 The measured table is `apps/desktop/src/styles/CONTRAST.md`, written by `pnpm exec tsx scripts/contrast.ts` from `apps/desktop`. The script reads `tokens.css`, rewrites the file and exits non-zero when any pair fails (text 4.5:1, icons, meter fills, rings and strong borders 3:1). New foreground/background combinations go into `PAIRS` in `scripts/contrast.ts`.
 
+### Application appearance, 26 October 2026
+
+The desktop app uses the light Mineral palette by default, regardless of the macOS appearance preference. `color-scheme: light` keeps native form controls on the same paper surfaces. A dark espresso title strip, pale active navigation, and peach focus rings provide contrast and depth without turning the full workspace into a dark canvas. No appearance preference was added. The full dark palette remains available only through an explicit `data-theme="dark"` attribute; the app does not set that attribute today. The contrast script evaluates both the default light palette and this reserved explicit dark palette.
+
 ## 3. Severity and grades
 
 The kit gives three status colours: success `#32624e`, review `#83643f`, critical `#9b403b`. The app needs five severities and four grades, so the rest are derived in the same hue family and measured. The rust accent is never one of them. Ratios below are light, from CONTRAST.md; "tint" is the badge text on its own `--sev-*-bg`, then on the card (`--bg-elevated`) and the canvas.

@@ -108,7 +108,7 @@ export type WatchCardRating = "look" | "act";
 export type CardState = "idle" | "working" | "resolved" | "failed" | "stale";
 
 export interface CardFailure {
-  readonly error: FixError | "still_failing" | "unreadable";
+  readonly error: FixError | "still_failing" | "unreadable" | "settings_unavailable";
   readonly batch: boolean;
 }
 

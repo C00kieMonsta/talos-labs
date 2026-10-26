@@ -38,6 +38,7 @@ export function useGuided(scan: ScanController, deps: GuidedDeps): GuidedControl
       plannedReport: null,
       batchFailures: 0,
       watchSeen: false,
+      showOpen: null,
       checking: false,
       inScan: false,
       setPhase: (next) => {
@@ -49,6 +50,10 @@ export function useGuided(scan: ScanController, deps: GuidedDeps): GuidedControl
     coreRef.current = core;
   }
   const core = coreRef.current;
+  useEffect(() => () => {
+    if (core.showOpen?.timer != null) clearTimeout(core.showOpen.timer);
+    core.showOpen = null;
+  }, [core]);
   core.deps = deps;
   core.scan = scan;
   // A memory that is neither the one held nor the one last saved was changed elsewhere (the Settings reset, Details).

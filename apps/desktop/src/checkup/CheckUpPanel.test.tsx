@@ -41,7 +41,7 @@ const READY: ScanState = { kind: "ready", report: REPORT, state: DEV_MACHINE, ex
 const READY_B: ScanState = { ...READY, report: BATCH_REPORT, state: BATCH_MACHINE };
 
 function stubController(): ChatController {
-  return { send: vi.fn(() => true), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), cancelWatch: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn(), toggleRecipe: vi.fn(), toggleLater: vi.fn(), leaveAloneRow: vi.fn(), unlockToggle: vi.fn(), scrollToRow: vi.fn(), permission: vi.fn(), reopen: vi.fn(), settled: vi.fn(), afterSettle: vi.fn(), walkNext: vi.fn(() => false), endIfDone: vi.fn(), resend: vi.fn(), resume: vi.fn() };
+  return { reviewRule: vi.fn(() => false), send: vi.fn(() => true), chip: vi.fn(), primary: vi.fn(), link: vi.fn(), checkAgain: vi.fn(), cancelWatch: vi.fn(), promote: vi.fn(), promoteStep: vi.fn(), stop: vi.fn(), licenceAccepted: vi.fn(), navigate: vi.fn(), draftConsumed: vi.fn(), explainState: vi.fn(), save: vi.fn(), toggleRecipe: vi.fn(), toggleLater: vi.fn(), leaveAloneRow: vi.fn(), unlockToggle: vi.fn(), scrollToRow: vi.fn(), permission: vi.fn(), reopen: vi.fn(), settled: vi.fn(), afterSettle: vi.fn(), walkNext: vi.fn(() => false), endIfDone: vi.fn(), resend: vi.fn(), resume: vi.fn() };
 }
 
 function chatOf(state: ChatState, controller = stubController(), view: PacerView = pacer()): UseChat {
@@ -515,7 +515,7 @@ describe("CheckUpPanel: working, done, closing, the bar", () => {
     cleanup();
     const cancelled = reduce(watching, { type: "card_watch_cancelled", cardId: walkId });
     draw(CHAT_PHASE(plan), chatOf(cancelled, controller), { plan, scan: { kind: "rechecking", report: REPORT, state: DEV_MACHINE, key: "diskEncryption", watching: null, explain: { kind: "off" }, brief: EMPTY_BRIEF } });
-    expect((screen.getByRole("button", { name: SHOW.button }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Open FileVault settings" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Do this later" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -687,7 +687,7 @@ describe("CheckUpPanel: everything set aside", () => {
   it("draws the title with the count, the nine rows with the critical mark, Do it now on the eight put off, the hidden line, and no primary", () => {
     const { container } = draw(CHAT_PHASE(plan), chatOf(state()), { plan, memory });
     expect(container.querySelector("h1.panel-title")?.textContent).toBe(`Nothing for me to fix now. 10 wait on you. Your Mac: ${GRADE_LABELS[REPORT.score.grade ?? "poor"]}.`);
-    expect(container.querySelector(".panel-urgent")?.textContent).toBe("Still urgent: your disk is not locked.");
+    expect(container.querySelector(".panel-urgent")?.textContent).toBe("Still urgent: FileVault is off.");
     const rows = container.querySelectorAll("ul.aside-list > li.row-aside");
     expect(rows).toHaveLength(9);
     expect(container.querySelectorAll(".row-aside .row-link")).toHaveLength(8);

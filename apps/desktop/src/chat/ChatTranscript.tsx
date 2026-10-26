@@ -3,6 +3,7 @@ import type { RuleId } from "@talos/core";
 import { CHAT } from "../guided/copy";
 import { cardHeadline } from "./cards";
 import { ChatApp } from "./ChatApp";
+import type { ResultAction } from "./ChatApp";
 import { ChatCard } from "./ChatCard";
 import { ChatDay } from "./ChatDay";
 import { ChatExchange, exchangeName } from "./ChatExchange";
@@ -84,6 +85,7 @@ type Side = "app" | "person";
 const sideOf = (m: ChatMessage): Side => (m.kind === "person" ? "person" : "app");
 
 export interface ChatTranscriptProps {
+  readonly resultAction?: ResultAction;
   readonly messages: readonly ChatMessage[];
   readonly handlers: ChatHandlers;
   readonly extras: ActivityExtras;
@@ -102,10 +104,12 @@ export interface ChatTranscriptProps {
  * div.chat: a region, not a log; nothing inside it is live. Exchanges in order; every turn is a `.msg` row with the avatar column on the app
  * side and the bubble on the person's, grouped 4 px apart when the side repeats (DESIGN-HOME-V2 section 3). A panel card is never drawn here.
  */
-export function ChatTranscript({ messages, handlers, extras, logRef, headlineRef, restored = false, modelLines = false, now }: ChatTranscriptProps) {
+export function ChatTranscript({ messages, handlers, extras, logRef, headlineRef, restored = false, modelLines = false, now, resultAction }: ChatTranscriptProps) {
   // CHECKUP region: a panel card (the result, the accept card, the walk's live card) is the check-up panel's to draw, never the log's.
   const exchanges = exchangesOf(messages.filter((m) => !(m.kind === "card" && m.slot === "panel") && !emptyAnswer(m)));
   const panelRows = panelRowsOf(messages);
+  const currentOpening = [...messages].reverse().find(message => message.kind === "app" && message.label === "opening")?.id;
+  const guidanceActive = messages.some(message => message.kind === "card" && message.slot === "panel" && message.card.kind !== "result" && message.live && (message.state === "idle" || message.state === "working" || message.state === "failed"));
   let previous: Side | null = null;
   const names = new Map<string, number>();
   const body = (m: ChatMessage) => {
@@ -114,7 +118,7 @@ export function ChatTranscript({ messages, handlers, extras, logRef, headlineRef
         // The scope answer has its own lines and link (DESIGN-JOURNAL section 5).
         if (m.label === "scope" && m.scope !== undefined && m.scope !== null) return <ChatScope message={m} headlineRef={(el) => headlineRef(m.id, el)} onNavigate={handlers.navigate} />;
         // A round's rows are keyed by its roundId, a card's by the card id.
-        return <ChatApp message={m} headlineRef={(el) => headlineRef(m.id, el)} onPromoteStep={handlers.promoteStep} activity={m.round === null ? [] : (extras[m.round.roundId] ?? [])} modelLines={modelLines} />;
+        return <ChatApp message={m} headlineRef={(el) => headlineRef(m.id, el)} onPromoteStep={handlers.promoteStep} activity={m.round === null ? [] : (extras[m.round.roundId] ?? [])} modelLines={modelLines} resultAction={resultAction?.messageId === m.id ? resultAction : undefined} hideGuideHint={guidanceActive && m.id === currentOpening} />;
       case "person":
         return <ChatPerson message={m} onResend={handlers.send} />;
       case "model":

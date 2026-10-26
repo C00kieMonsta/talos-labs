@@ -1,7 +1,7 @@
 /* Design tokens. Values from the Mineral design kit (brand/mineral, tokens/talos-tokens.css). Contrast table: CONTRAST.md. */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
@@ -65,6 +65,13 @@
   --bg-sidebar-fallback: var(--bg-sidebar);
   --bg-hover: #e5d8cb;
   --bg-pressed: #ddd0c4;
+  /* Espresso title strip: the persistent dark accent in the light-led workspace. */
+  --shell-bg: #35241f;
+  --shell-fg: #fffcf8;
+  --shell-fg-muted: #e4d3c7;
+  --shell-border: #927b6d;
+  --shell-hover: #49352e;
+  --shell-focus: #f0cab7;
   --fg: #2c211c;
   /* Kit secondary #756158 darkened one step so it clears 4.5:1 on clay and the hover step. */
   --fg-secondary: #6f5b52;
@@ -111,8 +118,8 @@
   --grade-at_risk-track: #f2d8d4;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-theme="dark"] {
+    color-scheme: dark;
     --bg-canvas: #241b18;
     --bg-elevated: #312723;
     --bg-inset: #41352f;
@@ -160,7 +167,6 @@
     --grade-poor-track: #45301e;
     --grade-at_risk: #f1aaa4;
     --grade-at_risk-track: #4a2a28;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -225,8 +231,7 @@
   --grade-fair: #785a37;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-theme="dark"] {
     --gradient-canvas-start: #241b18;
     --gradient-canvas-end: #1b1411;
     --grain-opacity: 0.75;
@@ -260,5 +265,4 @@
     --notice-fg: #e3c48b;
     --sev-medium-fg: #e3c48b;
     --grade-fair: #e3c48b;
-  }
 }

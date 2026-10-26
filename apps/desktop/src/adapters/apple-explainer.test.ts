@@ -259,7 +259,7 @@ describe("embedded local transport", () => {
     const request=(b.invoke.mock.calls[1]?.[1]?.["request"] as {prompt:string});
     const prompt=JSON.parse(request.prompt);
     expect(prompt.ruleId).toBe("TL-MAC-001");expect(prompt.catalog).toBeUndefined();
-    expect(prompt.checks.find((check:{ruleId:string})=>check.ruleId==="TL-MAC-001").observation).toBe("Your disk is not locked");
+    expect(prompt.checks.find((check:{ruleId:string})=>check.ruleId==="TL-MAC-001").observation).toBe("FileVault is off");
   });
   it("keeps the same output rejection and cancellation rules", async () => {
     const b=bus((_id,emit)=>emit({kind:"partial",json:{answer:"```sh\nsudo rm -rf /\n```"}}),"local");

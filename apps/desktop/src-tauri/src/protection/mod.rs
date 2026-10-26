@@ -18,6 +18,7 @@ pub const MAX_FILE: u64 = 32 * 1024 * 1024;
 pub const MAX_TOTAL: u64 = 256 * 1024 * 1024;
 pub const MAX_FILES: usize = 500;
 pub const MAX_INCIDENTS: usize = 1000;
+const MAX_RECOVERY_ENTRIES: usize = MAX_INCIDENTS * 2;
 // One bounded byte budget shared by reads and writes, including JSON escaping.
 const MAX_STORED_BYTES: usize = 64 * 1024 * 1024;
 
@@ -228,19 +229,37 @@ fn reconcile(dir: &Path, incident: &mut Incident, restore_pending: bool) {
 }
 // Removal preserves bytes and this metadata. Reinstallation must keep Put it back available.
 fn recover(dir: &Path) -> Result<Stored, String> {
-    use std::io::Read;
-    let mut stored = Stored::default();
     let quarantine = dir
         .parent()
         .ok_or("storage_unavailable")?
         .join("quarantine");
-    if !quarantine.exists() {
-        return Ok(stored);
+    match std::fs::symlink_metadata(&quarantine) {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Stored::default());
+        }
+        Err(_) => return Err("storage_unavailable".into()),
     }
-    files::directory(&quarantine).map_err(|_| "storage_unavailable")?;
-    for entry in std::fs::read_dir(&quarantine).map_err(|_| "storage_unavailable")? {
-        let entry = entry.map_err(|_| "storage_unavailable")?;
-        let name = entry.file_name();
+    let directory = files::directory(&quarantine).map_err(|_| "storage_unavailable")?;
+    recover_from_directory(dir, &quarantine, &directory)
+}
+
+fn recover_from_directory(
+    dir: &Path,
+    quarantine: &Path,
+    directory: &std::fs::File,
+) -> Result<Stored, String> {
+    use std::io::Read;
+    let mut stored = Stored::default();
+    let mut entries = files::entries(directory).map_err(|_| "storage_unavailable")?;
+    let mut visited = 0;
+    loop {
+        let name = entries.next_name().map_err(|_| "storage_unavailable")?;
+        let Some(name) = name else { break };
+        visited += 1;
+        if visited > MAX_RECOVERY_ENTRIES {
+            return Err("incident_limit".into());
+        }
         let Some(id) = name
             .to_str()
             .and_then(|name| name.strip_prefix("protection-"))
@@ -253,9 +272,10 @@ fn recover(dir: &Path) -> Result<Stored, String> {
         if stored.incidents.len() >= MAX_INCIDENTS {
             return Err("incident_limit".into());
         }
-        files::directory(&entry.path()).map_err(|_| "storage_invalid")?;
+        let entry_path = quarantine.join(&name);
+        files::directory(&entry_path).map_err(|_| "storage_invalid")?;
         let mut bytes = Vec::new();
-        files::open(&entry.path().join("incident.json"))
+        files::open(&entry_path.join("incident.json"))
             .map_err(|_| "storage_invalid")?
             .take(32769)
             .read_to_end(&mut bytes)
@@ -272,7 +292,7 @@ fn recover(dir: &Path) -> Result<Stored, String> {
         {
             return Err("storage_invalid".into());
         }
-        if matches!(std::fs::symlink_metadata(entry.path().join("file")),Err(error) if error.kind()==std::io::ErrorKind::NotFound)
+        if matches!(std::fs::symlink_metadata(entry_path.join("file")),Err(error) if error.kind()==std::io::ErrorKind::NotFound)
         {
             continue;
         }

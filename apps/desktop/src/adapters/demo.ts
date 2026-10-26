@@ -314,6 +314,12 @@ export class DemoReportStore implements ReportStorePort {
 
 export async function demoOpenSettingsPane(pane: SettingsPane): Promise<void> {
   recordDemoCall({ kind: "openSettingsPane", arg: pane });
+  if (typeof window !== "undefined") {
+    const mode = new URLSearchParams(window.location.search).get("settings_open");
+    if (mode === "failed") throw new Error("demo settings pane open failed");
+    // Resolves after the app's 10-second deadline so the harness can verify late-owner guards.
+    if (mode === "hang") await new Promise<void>(resolve => window.setTimeout(resolve, 15_000));
+  }
 }
 
 export async function demoRestart(): Promise<void> {

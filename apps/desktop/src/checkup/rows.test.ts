@@ -109,7 +109,7 @@ describe("the set-aside helpers", () => {
   });
 
   it("asideUrgentOf names it while the score is not capped, and leaves it to heldBy when it is", () => {
-    expect(asideUrgentOf(tally())).toBe("Still urgent: your disk is not locked.");
+    expect(asideUrgentOf(tally())).toBe("Still urgent: FileVault is off.");
     expect(asideUrgentOf(tally(["TL-MAC-001"]))).toBeNull();
     expect(asideUrgentOf(null)).toBeNull();
   });

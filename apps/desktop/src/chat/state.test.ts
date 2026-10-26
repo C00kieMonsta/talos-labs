@@ -47,7 +47,7 @@ describe("reduce: the opening", () => {
     expect(app.urgent).toBeNull();
     const lines = app.body?.split("\n") ?? [];
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toBe(CHAT.lines.result.replace("{n}", String(SEED.card.ruleIds.length)).replace("{headline}", "your disk is not locked"));
+    expect(lines[0]).toBe(CHAT.lines.result.replace("{n}", String(SEED.card.ruleIds.length)).replace("{headline}", "FileVault is off"));
     expect(lines[1]).toBe(CHAT.lines.tick);
     expect(lines[1]).toBe(CHAT.lines.tick.replace("{button}", BATCH.button));
     const result = cards(state).find((c) => c.card.kind === "result");
@@ -371,7 +371,7 @@ describe("reduce: cards, rows, the lock and the watch", () => {
     expect(kinds(state)).toEqual(["app", "row", "app", "card", "row"]);
     expect(cards(state).filter((c) => c.live)).toHaveLength(1);
     expect(state.live).not.toBe(liveId);
-    expect(state.messages[1]?.kind === "row" && state.messages[1].headline).toBe("Your disk is not locked");
+    expect(state.messages[1]?.kind === "row" && state.messages[1].headline).toBe("FileVault is off");
   });
 
   it("card_started sets working and clears live; a second card cannot start; live is null while working", () => {
@@ -1055,7 +1055,7 @@ describe("the result card", () => {
     expect(seedF.card.ruleIds).toEqual(["TL-MAC-001"]);
     const state = run([openedAction(PLAN_F, { resultSeed: seedF })]);
     const app = state.messages[0];
-    expect(app?.kind === "app" && app.body?.split("\n")[0]).toBe(CHAT.lines.result.replace("{n}", "8").replace("{headline}", "your disk is not locked"));
+    expect(app?.kind === "app" && app.body?.split("\n")[0]).toBe(CHAT.lines.result.replace("{n}", "8").replace("{headline}", "FileVault is off"));
   });
 
   it("walk_filter_set starts the walk over the filter and walk_ended clears it; recipe_narrowed keeps the later rows and never stales the card while one remains", () => {

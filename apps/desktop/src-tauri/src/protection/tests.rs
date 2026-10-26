@@ -91,6 +91,70 @@ fn directory_enumeration_stays_on_the_validated_directory_after_path_swap() {
     assert_eq!(files::entry_type(&opened, &name).unwrap(), (false, true));
     assert_eq!(entries.next_name().unwrap(), None);
 }
+
+#[test]
+fn quarantine_recovery_enumerates_only_the_validated_directory_after_path_swap() {
+    let f = Fixture::new();
+    let dir = root(&f.data).unwrap();
+    let quarantine = f.data.join("quarantine");
+    let moved = f.data.join("quarantine-moved");
+    let outside = f.root.join("outside");
+    std::fs::create_dir(&quarantine).unwrap();
+    std::fs::create_dir(&outside).unwrap();
+    let opened = files::directory(&quarantine).unwrap();
+
+    let incident = f.incident();
+    let outside_entry = outside.join(format!("protection-{}", incident.id));
+    std::fs::create_dir(&outside_entry).unwrap();
+    std::fs::write(
+        outside_entry.join("incident.json"),
+        serde_json::to_vec(&incident).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(outside_entry.join("file"), b"inert fixture").unwrap();
+
+    std::fs::rename(&quarantine, &moved).unwrap();
+    symlink(&outside, &quarantine).unwrap();
+    let reopened = std::fs::read_dir(&quarantine)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        reopened,
+        [outside_entry.file_name().unwrap().to_os_string()]
+    );
+
+    let recovered = recover_from_directory(&dir, &quarantine, &opened).unwrap();
+    assert!(recovered.incidents.is_empty());
+}
+
+#[test]
+fn quarantine_recovery_fails_closed_when_unrelated_entries_exceed_its_limit() {
+    let f = Fixture::new();
+    let dir = root(&f.data).unwrap();
+    let quarantine = f.data.join("quarantine");
+    std::fs::create_dir(&quarantine).unwrap();
+    for index in 0..=MAX_RECOVERY_ENTRIES {
+        std::fs::write(quarantine.join(format!("unrelated-{index:04}")), b"fixture").unwrap();
+    }
+    let opened = files::directory(&quarantine).unwrap();
+
+    assert_eq!(
+        recover_from_directory(&dir, &quarantine, &opened).unwrap_err(),
+        "incident_limit"
+    );
+}
+
+#[test]
+fn dangling_quarantine_link_is_not_reported_as_an_empty_incident_store() {
+    let f = Fixture::new();
+    let dir = root(&f.data).unwrap();
+    let missing = f.root.join("missing-quarantine-target");
+    symlink(&missing, f.data.join("quarantine")).unwrap();
+
+    assert_eq!(recover(&dir).unwrap_err(), "storage_unavailable");
+}
+
 #[test]
 fn private_storage_refuses_linked_or_public_directories() {
     let f = Fixture::new();
@@ -432,10 +496,97 @@ fn startup_sweep_only_removes_private_generated_scratch() {
     let scratch = f.root.join(format!("scan-{}", files::id()));
     files::private_dir(&scratch).unwrap();
     std::fs::write(scratch.join("contents"), b"snapshot").unwrap();
+    let nested = scratch.join("nested");
+    files::private_dir(&nested).unwrap();
+    std::fs::write(nested.join("more"), b"fixture").unwrap();
     std::fs::create_dir(f.root.join("scan-personal")).unwrap();
     files::sweep(&f.root, &["scan-"]).unwrap();
     assert!(!scratch.exists());
     assert!(f.root.join("scan-personal").is_dir());
+}
+
+#[test]
+fn startup_sweep_refuses_generated_name_that_is_not_a_directory() {
+    let f = Fixture::new();
+    let generated_file = f.root.join(format!("scan-{}", files::id()));
+    std::fs::write(&generated_file, b"keep this file").unwrap();
+
+    assert!(files::sweep(&f.root, &["scan-"]).is_err());
+    assert_eq!(std::fs::read(generated_file).unwrap(), b"keep this file");
+}
+
+#[test]
+fn startup_sweep_does_not_delete_a_same_named_directory_after_root_replacement() {
+    let f = Fixture::new();
+    let root = f.root.join("sweep-root");
+    let outside = f.root.join("replacement");
+    let moved = f.root.join("validated-root-moved");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::create_dir(&outside).unwrap();
+    let scratch_name = format!("scan-{}", files::id());
+    let original_scratch = root.join(&scratch_name);
+    let replacement_scratch = outside.join(&scratch_name);
+    files::private_dir(&original_scratch).unwrap();
+    files::private_dir(&replacement_scratch).unwrap();
+    std::fs::write(original_scratch.join("contents"), b"original").unwrap();
+    std::fs::write(replacement_scratch.join("contents"), b"outside fixture").unwrap();
+
+    let result = files::sweep_after_open(&root, &["scan-"], || {
+        std::fs::rename(&root, &moved).unwrap();
+        std::fs::rename(&outside, &root).unwrap();
+    });
+
+    assert!(result.is_ok());
+    assert!(
+        root.join(&scratch_name).exists(),
+        "sweep must not delete outside scratch under the replacement root"
+    );
+    assert!(!moved.join(&scratch_name).exists());
+}
+
+#[test]
+fn startup_sweep_keeps_scratch_above_its_byte_limit() {
+    let f = Fixture::new();
+    let scratch = f.root.join(format!("scan-{}", files::id()));
+    files::private_dir(&scratch).unwrap();
+    let large = files::create(&scratch.join("large-partial")).unwrap();
+    large.set_len(files::MAX_SWEEP_BYTES + 1).unwrap();
+    drop(large);
+
+    assert!(files::sweep(&f.root, &["scan-"]).is_err());
+    assert_eq!(
+        std::fs::metadata(scratch.join("large-partial"))
+            .unwrap()
+            .len(),
+        files::MAX_SWEEP_BYTES + 1
+    );
+}
+
+#[test]
+fn startup_sweep_keeps_generated_names_without_private_directory_mode() {
+    let f = Fixture::new();
+    let scratch = f.root.join(format!("scan-{}", files::id()));
+    std::fs::create_dir(&scratch).unwrap();
+    std::fs::set_permissions(&scratch, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(scratch.join("contents"), b"fixture").unwrap();
+
+    assert!(files::sweep(&f.root, &["scan-"]).is_err());
+    assert!(scratch.join("contents").exists());
+}
+
+#[test]
+fn startup_sweep_does_not_follow_links_inside_generated_scratch() {
+    let f = Fixture::new();
+    let scratch = f.root.join(format!("scan-{}", files::id()));
+    let outside = f.root.join("outside");
+    files::private_dir(&scratch).unwrap();
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::write(outside.join("keep"), b"outside fixture").unwrap();
+    symlink(&outside, scratch.join("link")).unwrap();
+
+    assert!(files::sweep(&f.root, &["scan-"]).is_err());
+    assert!(outside.join("keep").exists());
+    assert!(scratch.join("link").exists());
 }
 
 #[test]

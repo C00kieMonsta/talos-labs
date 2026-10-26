@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AppContext } from "../app/context";
 import { fakeAdapters, fakeContextValue, fakeWatchController, fakeWatchState } from "../app/testing";
 import { stubGate } from "../app/gate.testing";
@@ -7,7 +7,19 @@ import { WatchControllerContext } from "../watch/watch-controller";
 import { ProtectionPanel } from "./ProtectionPanel";
 
 vi.mock("../chat/ChatLive", () => ({ useChatLive: () => ({ chat: { state: {}, controller: { chip: vi.fn() } } }) }));
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+it("keeps focus on guidance placed inside the new panel before its deferred focus runs", () => {
+  let frame: FrameRequestCallback = () => {};
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => { frame = callback; return 1; });
+  const base = fakeContextValue({ adapters: fakeAdapters(), gate: stubGate(true), license: { status: "none" }, scanState: { kind: "idle", last: null } });
+  const value = { ...base, router: { ...base.router, route: { name: "home" as const, panel: "review" as const } } };
+  render(<AppContext.Provider value={value}><ProtectionPanel overview={<h2 tabIndex={-1}>FileVault setup</h2>} checklist={null} /></AppContext.Provider>);
+  const guidance = screen.getByRole("heading", { name: "FileVault setup" });
+  guidance.focus();
+  act(() => frame(0));
+  expect(document.activeElement).toBe(guidance);
+});
 
 it("offers a direct resume action for a paused watch and starts it only on request", () => {
   const base = fakeContextValue({ adapters: fakeAdapters(), gate: stubGate(true), license: { status: "none" }, scanState: { kind: "idle", last: null } });

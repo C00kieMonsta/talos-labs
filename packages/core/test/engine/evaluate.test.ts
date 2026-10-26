@@ -91,7 +91,7 @@ describe("evaluate on dev-machine", () => {
 
   it("headline is the guided headline on fail and review, and a Couldn't-check sentence on unknown", () => {
     const headline = (id: string) => report.findings.find((f) => f.ruleId === `TL-MAC-${id}`)?.headline;
-    expect(headline("001")).toBe("Your disk is not locked");
+    expect(headline("001")).toBe("FileVault is off");
     expect(headline("022")).toBe("A shared folder has no password");
     expect(headline("017")).toBe("Your Mac allows short passwords");
     expect(headline("023")).toBe("Some programs start on their own");
@@ -105,9 +105,9 @@ describe("evaluate on dev-machine", () => {
   });
 
   it("headlineFor falls back to the failTitle when the guided headline is missing or empty", () => {
-    const rule = { title: "Your disk is encrypted", failTitle: "Your disk is not encrypted", guided: { headline: "Your disk is not locked" } };
-    expect(headlineFor(rule, "fail")).toBe("Your disk is not locked");
-    expect(headlineFor(rule, "review")).toBe("Your disk is not locked");
+    const rule = { title: "Your disk is encrypted", failTitle: "Your disk is not encrypted", guided: { headline: "FileVault is off" } };
+    expect(headlineFor(rule, "fail")).toBe("FileVault is off");
+    expect(headlineFor(rule, "review")).toBe("FileVault is off");
     expect(headlineFor(rule, "unknown")).toBe("Couldn't check whether your disk is encrypted");
     expect(headlineFor({ title: rule.title, failTitle: rule.failTitle }, "fail")).toBe("Your disk is not encrypted");
     expect(headlineFor({ ...rule, guided: { headline: "" } }, "review")).toBe("Your disk is not encrypted");
@@ -172,7 +172,7 @@ describe("evaluate on the other fixtures", () => {
     for (const finding of report.findings) {
       expect(finding.headline, finding.ruleId).toMatch(/^Couldn't check whether /);
     }
-    expect(headline("001")).toBe("Couldn't check whether your disk is encrypted");
+    expect(headline("001")).toBe("Couldn't check whether FileVault is on");
     expect(headline("003")).toBe("Couldn't check whether your Mac stays quiet to network probes");
     expect(headline("005")).toBe("Couldn't check whether system protection (SIP) is on");
     expect(headline("006")).toBe("Couldn't check whether built-in malware protection is present");

@@ -24,6 +24,26 @@ pub(super) fn public_name(value: &str) -> bool {
         && !value.contains("..")
 }
 
+/// `Path::exists` follows links and hides dangling links and metadata errors. Keep optional
+/// absent paths quiet, but report links, unreadable ancestors, and existing invalid paths.
+fn requires_gap(path: &Path) -> bool {
+    let mut candidate = Some(path);
+    let mut final_path = true;
+    while let Some(current) = candidate {
+        match std::fs::symlink_metadata(current) {
+            Ok(metadata) => {
+                return final_path || metadata.file_type().is_symlink() || !metadata.is_dir();
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                candidate = current.parent();
+                final_path = false;
+            }
+            Err(_) => return true,
+        }
+    }
+    false
+}
+
 struct Reader<'a> {
     names: BTreeSet<String>,
     gaps: BTreeSet<String>,
@@ -60,7 +80,7 @@ impl Reader<'_> {
         let directory = match files::directory(path) {
             Ok(directory) => directory,
             Err(_) => {
-                if path.exists() {
+                if requires_gap(path) {
                     self.gaps.insert(
                         "An inventory folder could not be read without following links.".into(),
                     );
@@ -113,7 +133,7 @@ impl Reader<'_> {
         let file = match files::open(path) {
             Ok(file) => file,
             Err(_) => {
-                if path.exists() {
+                if requires_gap(path) {
                     self.gaps.insert(
                         "Some product metadata was unreadable or linked and was skipped.".into(),
                     );
@@ -286,6 +306,45 @@ mod tests {
         assert_eq!(paths, vec![selected.join("inside.app")]);
         assert!(!paths.iter().any(|path| path.ends_with("outside.app")));
         assert!(reader.gaps.is_empty());
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn dangling_inventory_root_is_reported_as_incomplete() {
+        use std::os::unix::fs::symlink;
+
+        let root = std::env::temp_dir().join(format!("talos-research-{}", files::id()));
+        std::fs::create_dir(&root).unwrap();
+        let selected = root.join("selected");
+        symlink(root.join("missing-target"), &selected).unwrap();
+        let root = root.canonicalize().unwrap();
+        let selected = root.join("selected");
+
+        let cancel = AtomicBool::new(false);
+        let mut reader = reader(&cancel);
+        assert!(reader.entries(&selected).is_empty());
+        assert_eq!(reader.gaps.len(), 1);
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn absent_optional_paths_stay_quiet_but_dangling_metadata_links_add_gaps() {
+        use std::os::unix::fs::symlink;
+
+        let root = std::env::temp_dir().join(format!("talos-research-{}", files::id()));
+        std::fs::create_dir(&root).unwrap();
+        let missing = root.join("missing");
+        let dangling = root.join("dangling");
+        symlink(root.join("missing-target"), &dangling).unwrap();
+
+        let cancel = AtomicBool::new(false);
+        let mut reader = reader(&cancel);
+        assert!(reader.bytes(&missing, 1024).is_none());
+        assert!(reader.gaps.is_empty());
+        assert!(reader.bytes(&dangling, 1024).is_none());
+        assert_eq!(reader.gaps.len(), 1);
 
         std::fs::remove_dir_all(root).unwrap();
     }

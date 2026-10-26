@@ -6,9 +6,9 @@ The user message is a JSON object produced by the app: a task field (explain, pr
 
 3. Catalog
 Catalog version 0.3.2. Benchmark: CIS Apple macOS 26 Tahoe Benchmark v1.0.0. One entry per rule.
-TL-MAC-001 | Your disk is encrypted | severity critical | category encryption
-  Why it matters: FileVault scrambles everything on your disk so it can only be read with your password. Without it, anyone who takes the Mac, or just its drive, can read your files from another computer.
-  Fix shown in the app: Turn on FileVault and write down the recovery key.
+TL-MAC-001 | FileVault is on | severity critical | category encryption
+  Why it matters: Apple silicon and T2 Macs already encrypt internal storage. FileVault adds login-password protection for stored files if your Mac is lost or stolen.
+  Fix shown in the app: Turn on FileVault and choose a way to recover access.
 TL-MAC-002 | The firewall is on | severity high | category network
   Why it matters: The firewall decides which programs may accept connections from other computers on the network. With it off, any program that opens a port is reachable from the cafe Wi-Fi or hotel network you are on.
   Fix shown in the app: Turn the firewall on in System Settings.

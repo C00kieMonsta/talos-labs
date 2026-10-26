@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { ALL_UNAVAILABLE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, buildAllowed, buildGuidedPlan, evaluate } from "@talos/core";
+import { ALL_UNAVAILABLE, DEV_MACHINE, FILEVAULT_ON, EMPTY_GUIDED_MEMORY, MACOS_CATALOG, buildAllowed, buildGuidedPlan, evaluate } from "@talos/core";
 import { AppContext } from "../../app/context";
 import { stubGate } from "../../app/gate.testing";
 import { fakeAdapters, fakeContextValue } from "../../app/testing";
@@ -14,7 +14,7 @@ import { INERT_CHAT_BRIDGE } from "../testing";
 import { Home } from "./Home";
 const flags = vi.hoisted(() => ({ chat: null as unknown }));
 vi.mock("../../chat/ChatLive", () => ({ useChatLive: () => ({ chat: flags.chat, setScrollToRow: vi.fn() }) }));
-vi.mock("../../chat/ChatScreen", () => ({ ChatScreen: ({ onScrollToRow }: { onScrollToRow?: (id: string) => void }) => <div className="guided-chat"><button onClick={() => onScrollToRow?.("TL-MAC-001")}>Show me in the list</button></div> }));
+vi.mock("../../chat/ChatScreen", () => ({ ChatScreen: ({ onScrollToRow, resultAction }: { onScrollToRow?: (id: string) => void; resultAction?: { label: string; disabled: boolean; onClick(): void } }) => <div className="guided-chat"><button onClick={() => onScrollToRow?.("TL-MAC-001")}>Show me in the list</button>{resultAction && <button disabled={resultAction.disabled} onClick={resultAction.onClick}>{resultAction.label}</button>}</div> }));
 afterEach(cleanup);
 function draw(result = true, phase?: GuidedPhase, report = REPORT, chatBusy = false) {
   const methods = new Map<PropertyKey, ReturnType<typeof vi.fn>>();
@@ -45,6 +45,32 @@ it("offers guided review with one action and leaves execution to normal confirma
   const h = draw(); fireEvent.click(screen.getByRole("button", { name: "Guide me" }));
   expect(h.handlers.send).toHaveBeenCalledWith("Guide me"); expect(h.handlers.primary).not.toHaveBeenCalled();
   expect(document.querySelector(".pane-chat")?.previousElementSibling).toBeNull();
+});
+it("offers the FileVault steps beside the result and reveals its panel without applying a setting", () => {
+  const h = draw();
+  vi.mocked(h.handlers.reviewRule).mockReturnValue(true);
+  fireEvent.click(screen.getByRole("button", { name: "Set up FileVault" }));
+  expect(h.handlers.reviewRule).toHaveBeenCalledWith("TL-MAC-001");
+  expect(h.handlers.primary).not.toHaveBeenCalled();
+  expect(h.handlers.send).not.toHaveBeenCalled();
+  expect(document.querySelector("#home-checklist")?.hasAttribute("hidden")).toBe(false);
+});
+it("disables the FileVault shortcut while another chat action is busy", () => {
+  const h = draw(true, undefined, REPORT, true);
+  const button = screen.getByRole("button", { name: "Set up FileVault" }) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  fireEvent.click(button);
+  expect(h.handlers.reviewRule).not.toHaveBeenCalled();
+});
+it("omits the FileVault shortcut when its result is unavailable", () => {
+  const report = evaluate(ALL_UNAVAILABLE, MACOS_CATALOG, { now: NOW, os: "macos" });
+  draw(true, undefined, report);
+  expect(screen.queryByRole("button", { name: "Set up FileVault" })).toBeNull();
+});
+it("omits the FileVault shortcut once FileVault is verified on", () => {
+  const report = evaluate(FILEVAULT_ON, MACOS_CATALOG, { now: NOW, os: "macos" });
+  draw(true, undefined, report);
+  expect(screen.queryByRole("button", { name: "Set up FileVault" })).toBeNull();
 });
 it("shows the scan failure and retry without opening the checklist", () => {
   const h = draw(false, { kind: "failed", error: "timeout" });

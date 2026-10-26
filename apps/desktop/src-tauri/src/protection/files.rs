@@ -133,6 +133,15 @@ pub fn entries(directory: &File) -> std::io::Result<Entries> {
 
 /// Read an entry's type relative to a validated directory, without following links.
 pub fn entry_type(directory: &File, name: &std::ffi::OsStr) -> std::io::Result<(bool, bool)> {
+    let metadata = entry_stat(directory, name)?;
+    let mode = metadata.st_mode;
+    Ok((
+        mode & libc::S_IFMT == libc::S_IFDIR,
+        mode & libc::S_IFMT == libc::S_IFREG,
+    ))
+}
+
+fn entry_stat(directory: &File, name: &std::ffi::OsStr) -> std::io::Result<libc::stat> {
     let name = component(name)?;
     let mut metadata = std::mem::MaybeUninit::<libc::stat>::uninit();
     let result = unsafe {
@@ -146,11 +155,7 @@ pub fn entry_type(directory: &File, name: &std::ffi::OsStr) -> std::io::Result<(
     if result != 0 {
         return Err(std::io::Error::last_os_error());
     }
-    let mode = unsafe { metadata.assume_init() }.st_mode;
-    Ok((
-        mode & libc::S_IFMT == libc::S_IFDIR,
-        mode & libc::S_IFMT == libc::S_IFREG,
-    ))
+    Ok(unsafe { metadata.assume_init() })
 }
 pub fn open(path: &Path) -> std::io::Result<File> {
     let parent = directory(
@@ -333,10 +338,120 @@ pub fn rename_exclusive(source: &Path, target: &Path) -> std::io::Result<()> {
 
 /// Called once before background jobs start. Only app-generated, private scratch folders qualify.
 pub fn sweep(dir: &Path, prefixes: &[&str]) -> std::io::Result<()> {
-    directory(dir)?;
-    for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
-        let name = entry.file_name();
+    let opened = directory(dir)?;
+    sweep_from_directory(&opened, prefixes)
+}
+
+#[cfg(test)]
+pub(super) fn sweep_after_open(
+    dir: &Path,
+    prefixes: &[&str],
+    after_open: impl FnOnce(),
+) -> std::io::Result<()> {
+    let opened = directory(dir)?;
+    after_open();
+    sweep_from_directory(&opened, prefixes)
+}
+
+const MAX_SWEEP_ENTRIES: usize = 100_000;
+pub(super) const MAX_SWEEP_BYTES: u64 = 3_000_000_000;
+const MAX_SWEEP_DEPTH: usize = 32;
+
+fn require_private_directory(file: &File) -> std::io::Result<()> {
+    let metadata = file.metadata()?;
+    if metadata.uid() != unsafe { libc::geteuid() } || metadata.mode() & 0o077 != 0 {
+        return Err(std::io::Error::other("private directory required"));
+    }
+    Ok(())
+}
+
+fn open_directory_at(parent: &File, name: &std::ffi::OsStr) -> std::io::Result<File> {
+    let name = component(name)?;
+    let fd = unsafe {
+        libc::openat(
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+fn unlink_at(parent: &File, name: &std::ffi::OsStr, flags: libc::c_int) -> std::io::Result<()> {
+    let name = component(name)?;
+    if unsafe { libc::unlinkat(parent.as_raw_fd(), name.as_ptr(), flags) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+struct SweepBudget {
+    entries: usize,
+    bytes: u64,
+}
+
+fn count_sweep_entry(budget: &mut SweepBudget) -> std::io::Result<()> {
+    budget.entries = budget
+        .entries
+        .checked_add(1)
+        .filter(|count| *count <= MAX_SWEEP_ENTRIES)
+        .ok_or_else(|| std::io::Error::other("sweep entry limit"))?;
+    Ok(())
+}
+
+fn remove_tree_at(
+    parent: &File,
+    name: &std::ffi::OsStr,
+    depth: usize,
+    budget: &mut SweepBudget,
+) -> std::io::Result<()> {
+    if depth > MAX_SWEEP_DEPTH {
+        return Err(std::io::Error::other("sweep depth limit"));
+    }
+    let metadata = entry_stat(parent, name)?;
+    match metadata.st_mode & libc::S_IFMT {
+        libc::S_IFDIR => {
+            let directory = open_directory_at(parent, name)?;
+            require_private_directory(&directory)?;
+            let mut children = entries(&directory)?;
+            loop {
+                let child = children.next_name()?.map(|name| name.to_owned());
+                let Some(child) = child else { break };
+                count_sweep_entry(budget)?;
+                remove_tree_at(&directory, &child, depth + 1, budget)?;
+            }
+            unlink_at(parent, name, libc::AT_REMOVEDIR)
+        }
+        libc::S_IFREG => {
+            if metadata.st_uid != unsafe { libc::geteuid() } {
+                return Err(std::io::Error::other("private file required"));
+            }
+            let size = u64::try_from(metadata.st_size)
+                .map_err(|_| std::io::Error::other("invalid file size"))?;
+            budget.bytes = budget
+                .bytes
+                .checked_add(size)
+                .filter(|total| *total <= MAX_SWEEP_BYTES)
+                .ok_or_else(|| std::io::Error::other("sweep byte limit"))?;
+            unlink_at(parent, name, 0)
+        }
+        _ => Err(std::io::Error::other("unexpected scratch entry")),
+    }
+}
+
+fn sweep_from_directory(directory: &File, prefixes: &[&str]) -> std::io::Result<()> {
+    let mut entries = entries(directory)?;
+    let mut budget = SweepBudget {
+        entries: 0,
+        bytes: 0,
+    };
+    loop {
+        let name = entries.next_name()?;
+        let Some(name) = name else { break };
+        count_sweep_entry(&mut budget)?;
         let Some(name) = name.to_str() else {
             continue;
         };
@@ -344,8 +459,11 @@ pub fn sweep(dir: &Path, prefixes: &[&str]) -> std::io::Result<()> {
             .iter()
             .any(|prefix| name.strip_prefix(prefix).is_some_and(valid_id))
         {
-            private_dir(&entry.path())?;
-            std::fs::remove_dir_all(entry.path())?;
+            let name = std::ffi::OsStr::new(name);
+            if !entry_type(directory, name)?.0 {
+                return Err(std::io::Error::other("private directory required"));
+            }
+            remove_tree_at(directory, name, 0, &mut budget)?;
         }
     }
     Ok(())

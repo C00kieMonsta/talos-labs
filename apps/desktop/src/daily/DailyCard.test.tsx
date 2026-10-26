@@ -126,7 +126,7 @@ describe("DailyCard", () => {
   it("free: the open line names only a drawn item, else counts the hidden ones as the band does, and says nothing over hidden items put off", () => {
     const free = (report: ScanReport, memory: GuidedMemory = EMPTY_GUIDED_MEMORY) => buildGuidedPlan(report, { licensed: false }, DEFAULT_SETTINGS.profile, memory, NOW);
     // 001 fails and is drawn: the line names it.
-    expect(lineOf(free(REPORT), REPORT)).toBe("Still open: Your disk is not locked.");
+    expect(lineOf(free(REPORT), REPORT)).toBe("Still open: FileVault is off.");
     // 001 passes: every item to fix is hidden, and n is the band's 7, not the 8 hidden items with 029.
     const locked = evaluate(FILEVAULT_ON, MACOS_CATALOG, { now: NOW, os: "macos" });
     const tally = tallyOf(free(locked), locked);

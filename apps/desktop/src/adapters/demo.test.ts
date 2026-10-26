@@ -178,7 +178,7 @@ describe("createDemoAdapters: explainer", () => {
     expect(validateExplanation(explained.value, report).ok).toBe(true);
     expect(explained.value.urgency).toBe("today");
     expect(explained.value.whyItMattersForYou).toMatch(/^Because /);
-    expect(explained.value.whatCouldHappen).toMatch(/^Without it, anyone who takes the Mac/);
+    expect(explained.value.whatCouldHappen).toMatch(/^FileVault adds login-password protection/);
 
     const prioritised = await settled(explainer.prioritise({ context }));
     expect(prioritised.ok).toBe(true);

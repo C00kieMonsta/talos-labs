@@ -539,10 +539,12 @@ export const COVERAGE = {
 } as const;
 
 /** watchOn swaps the "next time you open me" sentence for the watch's own. */
-export function failureCopy(error: FixError | "still_failing" | "unreadable", batch: boolean, hasPane: boolean, watchOn = false): FailureCopy {
+export function failureCopy(error: FixError | "still_failing" | "unreadable" | "settings_unavailable", batch: boolean, hasPane: boolean, watchOn = false): FailureCopy {
   const nothing = "Nothing was changed.";
   const instead = hasPane ? "I'll show you where to do it instead." : "I've left it alone.";
   switch (error) {
+    case "settings_unavailable":
+      return { title: "I couldn't open System Settings.", body: "Open System Settings yourself and follow the steps shown here.", primary: "try_again", later: true };
     case "cancelled":
       return { title: "The fix was stopped.", body: "Nothing more was run.", primary: "try_again", later: true };
     case "timeout":

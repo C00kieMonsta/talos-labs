@@ -24,10 +24,8 @@
   border-bottom: 1px solid var(--border);
 }
 
-@media (prefers-color-scheme: dark) {
-  .panel-head {
-    background: var(--gradient-band, linear-gradient(135deg, #3a2c27 0%, #4a3630 60%, #553d33 100%));
-  }
+:root[data-theme="dark"] .panel-head {
+  background: var(--gradient-band, linear-gradient(135deg, #3a2c27 0%, #4a3630 60%, #553d33 100%));
 }
 
 .panel-head > .hero-spiral {

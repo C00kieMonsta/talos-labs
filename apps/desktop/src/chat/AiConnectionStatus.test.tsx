@@ -163,3 +163,22 @@ it("clears timeout recovery when AI turns off or the selected route becomes read
   await act(async () => { pending.resolve("available"); await pending.promise; });
   expect(retry).not.toHaveBeenCalled();
 });
+
+it("does not repeat the provider in the managed recovery row", () => {
+  const base = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: stubGate(true), scanState: { kind: "idle", last: null }, settings: { ...DEFAULT_SETTINGS, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "chatgpt" } } });
+  const probe = vi.fn(async (): Promise<AiAvailability> => "not_connected");
+  const value = { ...base, ai: { ...base.ai, availability: "not_connected" as AiAvailability, probe } };
+  render(<AppContext.Provider value={value}><><strong>ChatGPT</strong><AiConnectionStatus management failure={null} onRetry={vi.fn()} /></></AppContext.Provider>);
+
+  expect(screen.getAllByText("ChatGPT")).toHaveLength(1);
+  expect(screen.getByText("Your AI is not connected.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Connect AI" }));
+  expect(value.router.navigate).toHaveBeenCalledWith({ name: "connect", returnTo: { name: "home", panel: "ai" } });
+  expect(value.updateExplainer).not.toHaveBeenCalled();
+});
+
+it("keeps the provider label when the recovery row has no parent provider", () => {
+  draw("not_connected", null, "chatgpt");
+  expect(screen.getByText("ChatGPT")).toBeTruthy();
+  expect(screen.getByText("Your AI is not connected.")).toBeTruthy();
+});

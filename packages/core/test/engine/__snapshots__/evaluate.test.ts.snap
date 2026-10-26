@@ -8,14 +8,14 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
     "evidence": [
       {
         "key": "systemVolumeEncrypted",
-        "label": "System disk encrypted",
+        "label": "FileVault protection enabled",
         "value": {
           "kind": "bool",
           "value": false,
         },
       },
     ],
-    "explanation": "FileVault scrambles everything on your disk so it can only be read with your password. Without it, anyone who takes the Mac, or just its drive, can read your files from another computer.",
+    "explanation": "Apple silicon and T2 Macs already encrypt internal storage. FileVault adds login-password protection for stored files if your Mac is lost or stolen.",
     "fix": {
       "apply": {
         "kind": "deep_link",
@@ -37,20 +37,20 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
       "sideEffects": "restart",
       "steps": [
         "Open System Settings, then Privacy & Security, and scroll to FileVault.",
-        "Click Turn On, enter your password and write down the recovery key it shows you.",
-        "Leave the Mac plugged in; encryption finishes in the background and may ask for a restart.",
+        "Turn on FileVault and choose iCloud recovery or a recovery key, if your organisation allows the choice.",
+        "If you create a recovery key, keep it away from this Mac. Talos never asks for your password or key.",
       ],
-      "summary": "Turn on FileVault and write down the recovery key.",
+      "summary": "Turn on FileVault and choose a way to recover access.",
       "verify": "Privacy & Security shows FileVault as on and the check-up passes.",
     },
     "guided": {
-      "done": "Done. Your disk is locked.",
-      "headline": "Your disk is not locked",
+      "done": "Done. FileVault is on.",
+      "headline": "FileVault is off",
       "verb": "Show me where",
-      "where": "Click "Turn On" next to FileVault and write down the recovery key. Your Mac may restart.",
-      "why": "If your Mac is lost or stolen, anyone can read your files.",
+      "where": "Turn on FileVault. If you create a recovery key, keep it away from this Mac.",
+      "why": "FileVault adds password protection for your stored files if your Mac is lost or stolen.",
     },
-    "headline": "Your disk is not locked",
+    "headline": "FileVault is off",
     "points": 20,
     "requires": [
       "diskEncryption",
@@ -58,7 +58,7 @@ exports[`evaluate on dev-machine > snapshot of findings guards wording changes 1
     "ruleId": "TL-MAC-001",
     "severity": "critical",
     "status": "fail",
-    "title": "Your disk is encrypted",
+    "title": "FileVault is on",
     "unknownReason": null,
   },
   {

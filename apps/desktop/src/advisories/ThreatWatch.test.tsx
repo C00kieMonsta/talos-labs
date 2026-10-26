@@ -17,7 +17,7 @@ it("keeps research off until opted in and describes what leaves the Mac", async 
   const port = new DemoAdvisories(); const research = vi.spyOn(port, "research"); const configure = vi.spyOn(port, "configureResearch");
   mount(port); await screen.findByText("Off");
   expect(research).not.toHaveBeenCalled(); expect(configure).not.toHaveBeenCalled();
-  expect(screen.getByText(/Product names go to ChatGPT every six hours/)).toBeTruthy();
+  expect(screen.getByText(/When threat watch is on, product names go to ChatGPT every six hours/)).toBeTruthy();
   expect((screen.getByRole("switch", { name: "Internet threat watch" })).getAttribute("aria-checked")).toBe("false");
   expect(screen.queryByRole("button", { name: "Research now" })).toBeNull();
 });
@@ -31,6 +31,74 @@ it("saves the chosen provider and public followed products on opt-in", async () 
   fireEvent.click(screen.getByRole("switch", { name: "Internet threat watch" }));
   await waitFor(() => expect(configure).toHaveBeenCalledWith({ enabled: true, provider: "claude_plan", followed: ["CloudDatabase", "NewLibrary"] }));
   await waitFor(() => expect(screen.getByRole("switch", { name: "Internet threat watch" }).getAttribute("aria-checked")).toBe("true"));
+});
+it("keeps scheduled research copy tied to saved settings until provider and product edits are saved", async () => {
+  const port = new DemoAdvisories();
+  await port.configureResearch({ enabled: true, provider: "claude_plan", followed: ["SavedService"] });
+  const configure = vi.spyOn(port, "configureResearch");
+  const view = render(<AppContext.Provider value={fakeContextValue({ adapters: fakeAdapters({ advisories: port }), license: { status: "none" }, scanState: { kind: "idle", last: null }, gate: stubGate(false) })}><ThreatWatch /></AppContext.Provider>);
+  const privacy = await screen.findByText(/When threat watch is on, product names go to Claude plan every six hours/);
+  fireEvent.change(screen.getByLabelText("Research provider"), { target: { value: "chatgpt" } });
+  fireEvent.click(screen.getByText("Research settings"));
+  fireEvent.click(screen.getByText("Follow a product or cloud service (optional)"));
+  fireEvent.change(screen.getByLabelText(/Public products or services/), { target: { value: "NewService" } });
+  expect(privacy.textContent).toContain("Claude plan");
+  expect(screen.getByRole("status").textContent).toContain("Save them to use this provider and product list for scheduled research.");
+  expect(screen.getByRole("button", { name: "Save research settings" })).toBeTruthy();
+  expect(configure).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Save research settings" }));
+  await waitFor(() => expect(configure).toHaveBeenCalledWith({ enabled: true, provider: "chatgpt", followed: ["NewService"] }));
+  await screen.findByText(/When threat watch is on, product names go to ChatGPT every six hours/);
+  await waitFor(() => expect(screen.queryByText(/Unsaved research settings/)).toBeNull());
+
+  view.unmount();
+  mount(port);
+  expect(await screen.findByText(/When threat watch is on, product names go to ChatGPT every six hours/)).toBeTruthy();
+  await waitFor(() => expect(screen.queryByText(/Unsaved research settings/)).toBeNull());
+  fireEvent.click(await screen.findByText("Research settings"));
+  fireEvent.click(screen.getByText("Follow a product or cloud service (optional)"));
+  expect((screen.getByLabelText(/Public products or services/) as HTMLTextAreaElement).value).toBe("NewService");
+});
+it("keeps provider and followed-product drafts after a rejected save and permits retry", async () => {
+  const port = new DemoAdvisories();
+  await port.configureResearch({ enabled: true, provider: "chatgpt", followed: ["SavedService"] });
+  const configureSaved = port.configureResearch.bind(port);
+  const configure = vi.spyOn(port, "configureResearch").mockRejectedValueOnce("storage_unavailable").mockImplementationOnce(configureSaved);
+  mount(port);
+  await screen.findByText(/When threat watch is on, product names go to ChatGPT every six hours/);
+  fireEvent.change(screen.getByLabelText("Research provider"), { target: { value: "claude_plan" } });
+  fireEvent.click(screen.getByText("Research settings"));
+  fireEvent.click(screen.getByText("Follow a product or cloud service (optional)"));
+  fireEvent.change(screen.getByLabelText(/Public products or services/), { target: { value: "DraftService" } });
+
+  fireEvent.click(screen.getByRole("button", { name: "Save research settings" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Could not confirm that threat watch settings were saved.");
+  expect(screen.getByText(/product names go to ChatGPT every six hours/)).toBeTruthy();
+  expect((screen.getByLabelText(/Public products or services/) as HTMLTextAreaElement).value).toBe("DraftService");
+  expect(screen.getByRole("button", { name: "Save research settings" })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Save research settings" }));
+  await waitFor(() => expect(configure).toHaveBeenCalledTimes(2));
+  expect(await screen.findByText(/product names go to Claude plan every six hours/)).toBeTruthy();
+});
+it("compares followed-product drafts after trimming and deduplicating the same way as Save", async () => {
+  const port = new DemoAdvisories();
+  await port.configureResearch({ enabled: false, provider: "chatgpt", followed: ["SavedService"] });
+  mount(port);
+  await screen.findByText(/When threat watch is on, product names go to ChatGPT every six hours/);
+  fireEvent.click(screen.getByText("Research settings"));
+  fireEvent.click(screen.getByText("Follow a product or cloud service (optional)"));
+  const input = screen.getByLabelText(/Public products or services/) as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: " SavedService \nSavedService\n" } });
+  expect(screen.queryByText(/Unsaved research settings/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Save research settings" })).toBeNull();
+
+  fireEvent.change(input, { target: { value: " NewService \nNewService\n" } });
+  expect(screen.getByText(/Unsaved research settings/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Save research settings" }));
+  await waitFor(() => expect(screen.queryByText(/Unsaved research settings/)).toBeNull());
+  expect(screen.queryByRole("button", { name: "Save research settings" })).toBeNull();
 });
 it("researches new product categories and labels detected names as unverified exposure", async () => {
   const port = new DemoAdvisories(); await port.configureResearch({ enabled: true, provider: "chatgpt", followed: [] });
@@ -152,7 +220,7 @@ it("keeps the verified switch state and report when a settings save fails", asyn
   const toggle = await screen.findByRole("switch", { name: "Internet threat watch" });
   await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
   fireEvent.click(toggle);
-  await screen.findByRole("alert");
+  expect((await screen.findByRole("alert")).textContent).toContain("Could not confirm that threat watch settings were saved.");
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   expect(screen.getByText("ExamplePackage maintainer reports a malicious release")).toBeTruthy();
 });

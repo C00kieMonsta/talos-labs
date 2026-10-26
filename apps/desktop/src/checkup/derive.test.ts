@@ -331,7 +331,7 @@ describe("panelViewOf: everything set aside", () => {
     expect(view.count).toBe(0);
     expect(view.asideCount).toBe(10);
     expect(view.band.title).toBe(`Nothing for me to fix now. 10 wait on you. Your Mac: ${GRADE}.`);
-    expect(view.band.urgent).toBe(RESULT.asideUrgent.replace("{headline}", "your disk is not locked"));
+    expect(view.band.urgent).toBe(RESULT.asideUrgent.replace("{headline}", "FileVault is off"));
     expect(view.band.aside).toBe(RESULT.setAside.replace("{n}", "10"));
     expect(view.band.eyebrow).toMatchObject({ reading: READING, dropWord: true, dropIcon: true });
     expect(view.asideRows).toHaveLength(9);
@@ -369,7 +369,7 @@ describe("panelViewOf: everything set aside", () => {
     const ended = endedOf();
     const view = panelViewOf(phase, ended, READY, true, { fixed: 0, undone: 0, watchOn: false, tally: putOff });
     expect(view.kind).toBe("closing");
-    expect(view.band.urgent).toBe("Still urgent: your disk is not locked.");
+    expect(view.band.urgent).toBe("Still urgent: FileVault is off.");
     expect(view.band.eyebrow).toMatchObject({ dropIcon: true });
     const capped = panelViewOf(phase, ended, READY, true, { fixed: 0, undone: 0, watchOn: false, tally: { ...putOff, capHeldBy: ["TL-MAC-001" as const] } });
     expect(capped.band.urgent).toBeNull();

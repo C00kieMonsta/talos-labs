@@ -252,7 +252,7 @@ export function FixCard({ finding, fixing, watching, busy = false, inApp = true,
         )}
         {apply.kind === "deep_link" && (
           <button type="button" className="button button-primary" onClick={() => onOpenPane(apply.pane)}>
-            <Icon icon={ICONS.external} /> {OPEN_SETTINGS_LABEL}
+            <Icon icon={ICONS.external} /> {apply.pane === "filevault" ? "Open FileVault settings" : OPEN_SETTINGS_LABEL}
           </button>
         )}
         {apply.kind !== "in_app" && apply.reveal !== null && choice !== null && (

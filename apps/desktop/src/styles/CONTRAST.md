@@ -8,6 +8,11 @@ Derived backgrounds: `canvas-darkest` and `canvas-lightest` are the canvas gradi
 
 | Foreground | Background | Ratio | Minimum | Result |
 |---|---|---|---|---|
+| --shell-fg #fffcf8 | --shell-bg #35241f | 14.42:1 | 4.5:1 | pass |
+| --shell-fg-muted #e4d3c7 | --shell-bg #35241f | 10.14:1 | 4.5:1 | pass |
+| --shell-fg #fffcf8 | --shell-hover #49352e | 11.21:1 | 4.5:1 | pass |
+| --shell-focus #f0cab7 | --shell-bg #35241f | 9.72:1 | 3:1 | pass |
+| --shell-border #927b6d | --shell-bg #35241f | 3.71:1 | 3:1 | pass |
 | --fg #2c211c | --bg-canvas #f5efe8 | 13.71:1 | 4.5:1 | pass |
 | --fg #2c211c | --bg-elevated #fffcf8 | 15.31:1 | 4.5:1 | pass |
 | --fg #2c211c | --bg-inset #ebdfd4 | 11.96:1 | 4.5:1 | pass |
@@ -136,6 +141,11 @@ Derived backgrounds: `canvas-darkest` and `canvas-lightest` are the canvas gradi
 
 | Foreground | Background | Ratio | Minimum | Result |
 |---|---|---|---|---|
+| --shell-fg #fffcf8 | --shell-bg #35241f | 14.42:1 | 4.5:1 | pass |
+| --shell-fg-muted #e4d3c7 | --shell-bg #35241f | 10.14:1 | 4.5:1 | pass |
+| --shell-fg #fffcf8 | --shell-hover #49352e | 11.21:1 | 4.5:1 | pass |
+| --shell-focus #f0cab7 | --shell-bg #35241f | 9.72:1 | 3:1 | pass |
+| --shell-border #927b6d | --shell-bg #35241f | 3.71:1 | 3:1 | pass |
 | --fg #f6ede6 | --bg-canvas #241b18 | 14.60:1 | 4.5:1 | pass |
 | --fg #f6ede6 | --bg-elevated #312723 | 12.58:1 | 4.5:1 | pass |
 | --fg #f6ede6 | --bg-inset #41352f | 10.24:1 | 4.5:1 | pass |

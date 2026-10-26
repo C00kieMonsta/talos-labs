@@ -15,6 +15,7 @@ import { useStickToBottom } from "./scroll";
 import { useWatchController } from "../watch/watch-controller";
 import type { ChatMessage, ChipId } from "./state";
 import type { UseChat } from "./useChat";
+import type { ResultAction } from "./ChatApp";
 
 /** The newest headline the person can be sent to: the live card first, else the newest card or app headline. */
 export function newestHeadlineId(messages: readonly ChatMessage[], live: string | null): string | null {
@@ -30,6 +31,7 @@ export function newestHeadlineId(messages: readonly ChatMessage[], live: string 
 }
 
 export interface ChatScreenProps {
+  readonly resultAction?: ResultAction;
   /** The hook's value, called once by the home and shared with the check-up panel. */
   readonly chat: UseChat;
   /** "Show me in the list" on a chat card: the home scrolls the panel row into view and flashes it. */
@@ -42,7 +44,7 @@ export function connectLineShown(connect: Pick<AiConnectController, "locked" | "
   return !(connect.locked && (connect.offered?.apple === false || availability === "device_not_eligible"));
 }
 
-export function ChatScreen({ chat, onScrollToRow }: ChatScreenProps) {
+export function ChatScreen({ chat, onScrollToRow, resultAction }: ChatScreenProps) {
   const { settings, router, ai } = useApp();
   const connectLine = connectLineShown(useConnect(), ai.availability) && ai.availability === "not_connected";
   // A round's grey reason lines draw only when the watch has a judge: the provider it asked, else the one it reported (DESIGN-AGENT 2b).
@@ -167,7 +169,7 @@ export function ChatScreen({ chat, onScrollToRow }: ChatScreenProps) {
           <ChatMark size={16} />
           {CHAT.askTalos}
         </div>
-        <ChatTranscript messages={state.messages} handlers={handlers} extras={chat.extras} logRef={logRef} headlineRef={headlineRef} restored={chat.restored || state === mountedState} modelLines={modelLines} />
+        <ChatTranscript messages={state.messages} handlers={handlers} extras={chat.extras} logRef={logRef} headlineRef={headlineRef} restored={chat.restored || state === mountedState} modelLines={modelLines} resultAction={resultAction} />
         <ChatFoot
           chips={chat.chips.filter((chip) => chip.id !== "do_it_for_me").slice(0, 2)}
           onChip={handlers.chip}

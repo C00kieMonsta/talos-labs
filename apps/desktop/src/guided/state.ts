@@ -44,7 +44,7 @@ export interface GuidedController {
 }
 
 /** How a chat card settled: `expired` is a show card whose watcher timed out, everything else is the step's own done or failed state. */
-export type ChatSettledState = Extract<StepState, { kind: "done" | "failed" }> | { readonly kind: "expired" };
+export type ChatSettledState = Extract<StepState, { kind: "done" | "failed" }> | { readonly kind: "failed"; readonly error: "settings_unavailable"; readonly batch: false } | { readonly kind: "expired" };
 
 export interface ChatSettled {
   readonly step: GuidedStep;

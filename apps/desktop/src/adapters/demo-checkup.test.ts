@@ -45,9 +45,9 @@ describe("CannedAnswers.checkup", () => {
     expect(plan.ok && plan.value.stepLines.map((l) => l.ruleId)).toEqual(["TL-MAC-001", "TL-MAC-002", "TL-MAC-026"]);
     const end = input({ moment: "end", stepRuleIds: [], fixedRuleIds: ["TL-MAC-002", "TL-MAC-003"], nextRuleId: "TL-MAC-001" });
     const closed = validateCheckup(canned.checkup(end), known, end);
-    expect(closed.ok && closed.value.summary).toContain('"Your disk is not locked" is still open');
+    expect(closed.ok && closed.value.summary).toContain('"FileVault is off" is still open');
     expect(closed.ok && closed.value.summary).toMatch(/^Fixing "The firewall is off" closed the door that mattered most\. /);
-    expect(plan.ok && plan.value.stepLines[0]?.line).toMatch(/^"Your disk is not locked" matters most for you because /);
+    expect(plan.ok && plan.value.stepLines[0]?.line).toMatch(/^"FileVault is off" matters most for you because /);
     expect(closed.ok && closed.value.stepLines).toEqual([]);
     const nothingNext = input({ moment: "end", stepRuleIds: [], fixedRuleIds: ["TL-MAC-002"] });
     expect(canned.checkup(nothingNext).summary).toContain("Nothing else on the list needs you today.");
@@ -69,9 +69,9 @@ describe("CannedAnswers.checkup", () => {
     }
     // The consequence is the catalogue's second sentence, and the first field never repeats the finding's title.
     const disk = canned.explanation({ context, ruleId: "TL-MAC-001" });
-    expect(disk.whatCouldHappen).toMatch(/^Without it, anyone who takes the Mac/);
+    expect(disk.whatCouldHappen).toMatch(/^FileVault adds login-password protection/);
     expect(disk.whyItMattersForYou).toMatch(/^Because /);
-    expect(disk.whyItMattersForYou).not.toContain("Your disk is not locked");
+    expect(disk.whyItMattersForYou).not.toContain("FileVault is off");
     for (const moment of ["plan", "end", "daily"] as const) {
       const text = canned.checkup({ moment, context, stepRuleIds: moment === "plan" ? ["TL-MAC-001", "TL-MAC-002"] : [], fixedRuleIds: moment === "end" ? ["TL-MAC-002", "TL-MAC-003", "TL-MAC-004", "TL-MAC-005"] : [], nextRuleId: moment === "end" ? "TL-MAC-001" : null, previous: null, day: moment === "daily" ? { score: 72, previousScore: 70, fixed: 1, appeared: 0, unreadable: 0, cycles: 3, changes: 1, worst: "calm", calmStreak: 2, trend7: [null, 70, 70, 70, 71, 71, 72] } : undefined }).summary;
       expect(text.length, moment).toBeLessThanOrEqual(240);

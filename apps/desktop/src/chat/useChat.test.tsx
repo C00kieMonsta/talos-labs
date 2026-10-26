@@ -166,6 +166,36 @@ function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemor
 const kinds = (messages: readonly ChatMessage[]) => messages.filter((m) => !(m.kind === "card" && m.slot === "panel")).map((m) => m.kind);
 const cards = (messages: readonly ChatMessage[]) => messages.filter((m): m is Extract<ChatMessage, { kind: "card" }> => m.kind === "card" && m.slot !== "panel");
 
+describe("direct manual-fix review", () => {
+  it("opens the current FileVault steps without a model call or setting change, including without a licence", () => {
+    for (const licensed of [true, false]) {
+      const h = harness({}, licensed, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { openingStep: false });
+      let opened = false;
+      act(() => { opened = h.hook.result.current.controller.reviewRule("TL-MAC-001"); });
+      expect(opened).toBe(true);
+      const active = h.hook.result.current.state.messages.find(message => message.kind === "card" && message.id === h.hook.result.current.state.live);
+      expect(active).toMatchObject({ kind: "card", slot: "panel", step: { kind: "show", ruleId: "TL-MAC-001" }, state: "idle" });
+      expect(h.bridge.run).not.toHaveBeenCalled();
+      expect(h.explainer.calls).toHaveLength(0);
+      cleanup();
+    }
+  });
+  it("revalidates the live report before opening old FileVault guidance", () => {
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { openingStep: false });
+    const action = h.hook.result.current.controller.reviewRule;
+    h.holder.scan = { ...h.holder.scan, report: { ...REPORT, results: REPORT.results.map(result => result.ruleId === "TL-MAC-001" ? { ...result, status: "pass" as const } : result) } } as ScanState;
+    h.hook.rerender();
+    expect(action("TL-MAC-001")).toBe(false);
+    expect(h.bridge.run).not.toHaveBeenCalled();
+  });
+  it("does not revive accepted FileVault findings", () => {
+    const memory = { ...EMPTY_GUIDED_MEMORY, accepted: { "TL-MAC-001": NOW } };
+    const h = harness({}, true, memory, memory, { openingStep: false });
+    expect(h.hook.result.current.controller.reviewRule("TL-MAC-001")).toBe(false);
+    expect(h.bridge.run).not.toHaveBeenCalled();
+  });
+});
+
 describe("roundRating", () => {
   it("act_now gives the act card, keep_an_eye the look card over the top item, calm no card", () => {
     expect(roundRating(fakeWatchState({ rating: "act_now", items: [ACT_ITEM] }))).toEqual({ line: ACTIVITY.investigate.act, item: ACT_ITEM, rating: "act" });
@@ -2732,7 +2762,7 @@ describe("everything set aside", () => {
       h.hook.result.current.controller.doNow?.("TL-MAC-001");
     });
     const bodies = h.hook.result.current.state.messages.filter((m) => m.kind === "app").map((m) => (m.kind === "app" ? m.body : null));
-    expect(bodies.at(-1)).toBe(CHAT.lines.resultOne.replace("{headline}", "your disk is not locked"));
+    expect(bodies.at(-1)).toBe(CHAT.lines.resultOne.replace("{headline}", "FileVault is off"));
   });
 
   it("Show me the list counts what waits on the person when everything is set aside, as the opening does", () => {

@@ -1,5 +1,21 @@
 # UI design review
 
+## Light-led workspace, 26 October 2026
+
+Talos uses the light Mineral surfaces by default, even when macOS prefers dark mode. Native form controls use `color-scheme: light` to match. The espresso title strip remains a dark brand accent, with paper navigation selection, cream status pills and a peach keyboard focus ring. No appearance setting was added. An explicit `data-theme="dark"` palette remains available for future use, but the app does not set it today.
+
+The FileVault action appears as a compact paper card directly below the opening result. It has one rust primary action and a short handoff sentence. Guide me stays secondary while this urgent action is present. File and software detail surfaces, research source links, Watch gaps and AI connection states use the same light surfaces and Mineral tokens.
+
+Chromium and WebKit each covered 900 × 600, 900 × 850, 1100 × 760 and 1512 × 900 in both emulated OS schemes, with reduced motion enabled. Each run captured 64 workspace screenshots and passed with no axe violations, horizontal overflow, browser errors or keyboard tab failures. These are fixture-backed browser checks. They do not exercise live AI, native settings handoffs or real security actions. Evidence is in `/tmp/talos-filevault-theme-v2/`, `/tmp/talos-filevault-theme-v2-webkit/` and `/tmp/talos-theme-webkit-20261026/`.
+
+A focused follow-up confirmed the title-strip keyboard ring uses the peach shell token at 2 px on a dark background. The contrast script passes all measured pairs.
+
+Fixture-only follow-up at 900 × 600 covered first launch, a timed-out check with its retry action, Settings, AI connected and unavailable states, and the Connect chooser's “Not now” return to the AI panel. The return preserved the disconnected status and did not start a connection. No account or native settings action was invoked.
+
+The managed AI recovery row no longer repeats the provider name already shown by its parent. It keeps the failure text and recovery control. The chat recovery status retains its provider label.
+
+After that change, the 900 × 600 dark-emulated AI-unavailable fixture passed a focused axe check with 0 violations, 40 passing rules and 0 page errors. The component suite passed 14 tests.
+
 ## Current workspace, 25 October 2026
 
 Daily protection is managed beside the conversation. The main navigation has Guide, Security and Settings. The side panel has Review, Watch and AI. Legacy software and file-settings links open the matching panel. The chat, its draft and its in-flight answer stay in place while panels change.

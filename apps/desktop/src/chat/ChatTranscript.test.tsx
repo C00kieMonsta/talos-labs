@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement, createRef } from "react";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AppContext } from "../app/context";
 import { fakeAdapters, fakeContextValue } from "../app/testing";
 import { ACTIVITY, CHAT } from "../guided/copy";
@@ -37,6 +37,19 @@ function mount(state: ChatState, restored = false, extras: Record<string, Activi
 const PLAN = planFor(true);
 
 describe("ChatTranscript", () => {
+  it("places the result action only on its current opening and replaces the generic Guide me hint", () => {
+    const original = run([openedAction(PLAN)]).messages.find(message => message.kind === "app" && message.label === "opening")!;
+    const current = { ...original, id: "current-result" };
+    const onClick = vi.fn();
+    const { container } = render(createElement(ChatTranscript, { messages: [original, current], handlers: HANDLERS, extras: {}, logRef: createRef<HTMLDivElement>(), headlineRef: () => undefined, resultAction: { messageId: current.id, label: "Set up FileVault", description: "Review the setup steps.", disabled: false, onClick } }));
+    const action = screen.getByRole("button", { name: "Set up FileVault" });
+    const openings = container.querySelectorAll('.chat-app[data-label="opening"]');
+    expect(openings[0]?.contains(action)).toBe(false);
+    expect(openings[1]?.contains(action)).toBe(true);
+    expect(openings[1]?.textContent).not.toContain(CHAT.lines.tick);
+    fireEvent.click(action);
+    expect(onClick).toHaveBeenCalledOnce();
+  });
   it("a restored transcript flags the log so its cards skip the arrival fade; a fresh one does not", () => {
     const state = run([openedAction(PLAN)]);
     expect(mount(state, true).container.querySelector(".chat")?.getAttribute("data-restored")).toBe("true");

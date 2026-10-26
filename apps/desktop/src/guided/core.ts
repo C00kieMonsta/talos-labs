@@ -30,6 +30,8 @@ export interface Core {
   batchFailures: number;
   /** True after a watcher was seen running for the current step, so a null watcher means it expired. */
   watchSeen: boolean;
+  /** Owns the asynchronous pane launch for the current manual step. */
+  showOpen: { readonly stepId: string; readonly reportId: string; failed: boolean; timer: ReturnType<typeof setTimeout> | null } | null;
   /** A free recheck is in flight for the current step ("Check again"). */
   checking: boolean;
   /** True from the first collecting render until the report lands, so the previous report is captured once. */
@@ -62,6 +64,8 @@ export function start(core: Core): void {
   core.fixed = [];
   core.batchFailures = 0;
   core.watchSeen = false;
+  if (core.showOpen?.timer != null) clearTimeout(core.showOpen.timer);
+  core.showOpen = null;
   core.previousReport = lastReport(core.scan.scan);
   core.setPhase({ kind: "scanning" });
   void core.scan.start();

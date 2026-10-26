@@ -119,7 +119,7 @@ describe("FindingDetail, free", () => {
   it("001, the critical item: the pane, no apply button, no offer", () => {
     renderDetail("TL-MAC-001", NONE);
     const card = fixCard();
-    expect(actionNames(card)).toEqual([OPEN_SETTINGS_LABEL]);
+    expect(actionNames(card)).toEqual(["Open FileVault settings"]);
     expect(card.querySelector(".fix-action-caption")).toBeNull();
     expect(offer()).toBeNull();
     // No score promise on the fix card: the number was wrong under the critical cap.

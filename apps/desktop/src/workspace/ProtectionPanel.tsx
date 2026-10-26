@@ -14,7 +14,7 @@ import { AiPreferences } from "./AiPreferences";
 import { ReviewQueue } from "./ReviewQueue";
 import { watchIndicator } from "./StatusBadges";
 
-export function ProtectionPanel({ overview, checklist }: { overview: ReactNode; checklist: ReactNode }) {
+export function ProtectionPanel({ overview, checklist, focusedReview }: { overview: ReactNode; checklist: ReactNode; focusedReview?: ReactNode }) {
   const { router, gate } = useApp();
   const { chat } = useChatLive();
   const watch = useWatchController();
@@ -31,7 +31,13 @@ export function ProtectionPanel({ overview, checklist }: { overview: ReactNode; 
     tabNavigation.current = false;
     const frame = requestAnimationFrame(() => {
       const current = body.current;
-      if (current) { current.scrollTop = 0; if (!preserveFocus) current.focus({ preventScroll: true }); }
+      if (current) {
+        current.scrollTop = 0;
+        // A new view may already focus its specific guidance or recovery target.
+        const focused = document.activeElement;
+        const contentFocused = focused instanceof HTMLElement && focused !== current && current.contains(focused);
+        if (!preserveFocus && !contentFocused) current.focus({ preventScroll: true });
+      }
     });
     return () => cancelAnimationFrame(frame);
   }, [panel]);
@@ -50,7 +56,7 @@ export function ProtectionPanel({ overview, checklist }: { overview: ReactNode; 
           {panel === "files" ? <><Back label="Back to review" /><FileProtectionSection view="files" /></>
             : panel === "software" ? <><Back label="Back to review" /><SoftwareSecurity includeResearch={false} /></>
             : panel === "research" ? <><Back label="Back to review" /><ResearchReview /></>
-            : <>{overview}<ReviewQueue />{checklist}</>}
+            : focusedReview ?? <>{overview}<ReviewQueue />{checklist}</>}
         </Tabs.Content>
         <Tabs.Content value="watch" className="workspace-tab-content">
           <div className="workspace-card watch-control-card"><div className="workspace-card-heading"><Radio size={18} aria-hidden="true" /><h3>Mac watch</h3><span className="workspace-meta">{monitoring.label}</span></div>

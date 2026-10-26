@@ -64,7 +64,7 @@ describe("cards", () => {
     expect(batch.primary).toBe(BATCH.button);
     expect(batch.list.length).toBeGreaterThan(1);
     const show = cardContent(seedForStep(stepById(PLAN, "show:TL-MAC-001")), FACTS);
-    expect(show.primary).toBe(SHOW.button);
+    expect(show.primary).toBe("Open FileVault settings");
     expect(show.body).toContain(SHOW.lead);
     expect(show.explainRuleId).toBe("TL-MAC-001");
     const permission = cardContent(seedForStep(stepById(PLAN, "permission:full_disk_access")), FACTS);

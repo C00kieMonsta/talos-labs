@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEV_MACHINE, MACOS_CATALOG, buildChatInstructions, buildCheckupInstructions, buildExplainerSystemPrompt, chatTurns, checkupTurns, evaluate, explainTurns, responsesRequestBody, toExplainerContext } from "@talos/core";
 import type { Checkup, ChatResult, Explanation, SystemState } from "@talos/core";
 import { DEFAULT_SETTINGS } from "../settings";
-import { CHATGPT_MODELS_URL, CHATGPT_PARTIAL_EVERY_MS, CHATGPT_REQUEST_TIMEOUT_MS, CHATGPT_RESPONSES_URL, ChatGptExplainerAdapter, LIMIT_TTL_MS } from "./chatgpt-explainer";
+import { CHATGPT_MAX_RESPONSE_BYTES, CHATGPT_MODELS_URL, CHATGPT_PARTIAL_EVERY_MS, CHATGPT_REQUEST_TIMEOUT_MS, CHATGPT_RESPONSES_URL, ChatGptExplainerAdapter, LIMIT_TTL_MS } from "./chatgpt-explainer";
 import { TEST_CHAT_CALL, TEST_CHECKUP_INPUT, TEST_CONTEXT, TEST_REPORT, VALID_ANSWER, VALID_CHAT, VALID_CHECKUP, VALID_EXPLANATION, VALID_PRIORITISATION } from "./test-fixtures";
 
 const NOW = "2026-10-16T12:00:00.000Z";
@@ -109,6 +109,51 @@ const ACCEPTED_CONTEXT = { ...TEST_CONTEXT, findings: TEST_CONTEXT.findings.map(
 const PRIORITISATION_WITHOUT_001 = { order: ["TL-MAC-002", "TL-MAC-023"], reasons: [{ ruleId: "TL-MAC-002", reason: "The firewall is quick." }], startWith: ["TL-MAC-002"] } as const;
 
 describe("ChatGPT request recovery", () => {
+  it("does not request an account token when cancellation arrives during report loading", async () => {
+    let finishReport!: (report: typeof TEST_REPORT | null) => void;
+    const report = new Promise<typeof TEST_REPORT | null>((resolve) => { finishReport = resolve; });
+    const invoke = vi.fn(async (): Promise<unknown> => ({ accessToken: TOKEN, expiresAt: "", model: "gpt-5" }));
+    const fetchMock = vi.fn<typeof fetch>();
+    const adapter = new ChatGptExplainerAdapter({ reportSource: () => report, invoke, fetchImpl: fetchMock });
+    const abort = new AbortController();
+    const pending = adapter.explain(explainInput, { signal: abort.signal });
+
+    abort.abort();
+    finishReport(TEST_REPORT);
+
+    expect(await pending).toEqual({ ok: false, reason: "cancelled" });
+    expect(invoke).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("bounds an oversized non-success response before parsing provider error details", async () => {
+    const h = harness();
+    const cancel = vi.fn();
+    h.fetchMock.mockResolvedValueOnce(new Response(new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new Uint8Array(CHATGPT_MAX_RESPONSE_BYTES + 1)); },
+      cancel,
+    }), { status: 400 }));
+
+    expect(await h.adapter.explain(explainInput)).toEqual({ ok: false, reason: "provider_unavailable" });
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(h.fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("bounds an oversized model catalog and does not issue a model retry", async () => {
+    const h = harness();
+    const cancel = vi.fn();
+    h.fetchMock
+      .mockResolvedValueOnce(errorResponse(404, { error: { code: "model_not_found" } }))
+      .mockResolvedValueOnce(new Response(new ReadableStream<Uint8Array>({
+        start(controller) { controller.enqueue(new Uint8Array(CHATGPT_MAX_RESPONSE_BYTES + 1)); },
+        cancel,
+      }), { status: 200 }));
+
+    expect(await h.adapter.explain(explainInput)).toEqual({ ok: false, reason: "provider_unavailable" });
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(h.fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("a failed renewal leaves sign-in usable for a later request", async () => {
     const h=harness();h.invoke.mockRejectedValueOnce("provider_unavailable");
     expect(await h.adapter.explain(explainInput)).toEqual({ok:false,reason:"network"});
@@ -429,6 +474,22 @@ describe("ChatGptExplainerAdapter request shape", () => {
 });
 
 describe("ChatGptExplainerAdapter streaming", () => {
+  it("rejects and cancels an oversized provider stream before retaining its payload", async () => {
+    const h = harness();
+    const cancel = vi.fn();
+    h.fetchMock.mockResolvedValueOnce(new Response(new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new Uint8Array(CHATGPT_MAX_RESPONSE_BYTES + 1)); },
+      cancel,
+    }), { status: 200 }));
+    const partials: Partial<Explanation>[] = [];
+
+    expect(await h.adapter.explain(explainInput, { onPartial: (partial) => partials.push(partial) })).toEqual({ ok: false, reason: "rejected_output" });
+    expect(h.sentInit().signal?.aborted).toBe(true);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(partials).toEqual([]);
+    expect(h.fetchMock).toHaveBeenCalledOnce();
+  });
+
   it("forwards partial snapshots in order, throttled, and validates the completed text", async () => {
     let t = Date.parse(NOW);
     const h = harness({ clock: () => new Date(t).toISOString() });
@@ -524,7 +585,7 @@ describe("ChatGptExplainerAdapter chat", () => {
     expect(h.sentBodies()[0]).toBe(JSON.stringify(responsesRequestBody("chat", "gpt-5-account", buildChatInstructions(MACOS_CATALOG), chatTurns(TEST_CHAT_CALL.input))));
     const body = JSON.parse(h.sentBodies()[0] ?? "{}") as { instructions: string; input: { content: string }[]; text: { format: { name: string } } };
     expect(body.instructions).toContain("For the chat task");
-    expect(body.instructions).toContain("TL-MAC-001: Your disk is not locked");
+    expect(body.instructions).toContain("TL-MAC-001: FileVault is off");
     expect(body.text.format.name).toBe("chat");
     expect(body.input.at(-1)?.content).toContain('"task":"chat"');
     expect(body.input.at(-1)?.content).not.toContain("locked");
@@ -591,7 +652,7 @@ describe("ChatGptExplainerAdapter checkup", () => {
     expect(body).not.toHaveProperty("max_output_tokens");
     expect(body.text.format.name).toBe("checkup");
     expect(body.instructions).toContain("For the checkup task");
-    expect(body.instructions).toContain("TL-MAC-001: Your disk is not locked");
+    expect(body.instructions).toContain("TL-MAC-001: FileVault is off");
     expect(body.input.at(-1)?.content).toContain('"task":"checkup","moment":"plan"');
     expect(partials.length).toBeGreaterThan(0);
   });

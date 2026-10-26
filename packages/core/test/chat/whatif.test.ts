@@ -14,7 +14,7 @@ describe("whatIfFor", () => {
     const rule = MACOS_CATALOG.rules.find((r) => r.id === "TL-MAC-001");
     expect(disk).toEqual({ ruleId: "TL-MAC-001", headline: rule?.guided.headline, why: rule?.guided.why, points: result?.points, critical: true });
     expect(disk?.points).toBe(20);
-    expect(disk?.why).toBe("If your Mac is lost or stolen, anyone can read your files.");
+    expect(disk?.why).toBe("FileVault adds password protection for your stored files if your Mac is lost or stolen.");
     const firewall = whatIfFor(DEV, "TL-MAC-002");
     expect(firewall?.critical).toBe(false);
     expect(firewall?.points).toBeGreaterThan(0);

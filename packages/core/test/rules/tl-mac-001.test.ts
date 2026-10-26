@@ -33,7 +33,7 @@ describe("TL-MAC-001 evidence never contradicts itself", () => {
     const result = runRule(TL_MAC_001, state);
     expect(result.status).toBe("fail");
     expect(result.evidence).toEqual([
-      { key: "systemVolumeEncrypted", label: "System disk encrypted", value: { kind: "bool", value: false } },
+      { key: "systemVolumeEncrypted", label: "FileVault protection enabled", value: { kind: "bool", value: false } },
     ]);
   });
 

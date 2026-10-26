@@ -58,15 +58,25 @@ impl Inventory {
         if !self.available(cancel) {
             return Vec::new();
         }
-        match files::directory(path) {
-            Ok(_) => {}
+        let directory = match files::directory(path) {
+            Ok(directory) => directory,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
             Err(_) => {
                 self.gap("An inventory folder could not be read. Linked folders are skipped.");
                 return Vec::new();
             }
-        }
-        let entries = match std::fs::read_dir(path) {
+        };
+        self.children_from_directory(path, &directory, cancel, relevant)
+    }
+
+    fn children_from_directory(
+        &mut self,
+        path: &Path,
+        directory: &std::fs::File,
+        cancel: &AtomicBool,
+        relevant: impl Fn(&str) -> bool,
+    ) -> Vec<PathBuf> {
+        let mut entries = match files::entries(directory) {
             Ok(entries) => entries,
             Err(_) => {
                 self.gap("An inventory folder could not be listed.");
@@ -74,24 +84,25 @@ impl Inventory {
             }
         };
         let mut paths = Vec::new();
-        for entry in entries {
+        loop {
             if !self.available(cancel) {
                 break;
             }
-            match entry {
-                Ok(e) => {
-                    if !relevant(&e.file_name().to_string_lossy()) {
-                        continue;
-                    }
-                    match e.file_type() {
-                        Ok(kind) if kind.is_dir() => paths.push(e.path()),
-                        Ok(kind) if kind.is_symlink() => {
-                            self.gap("Linked inventory entries were skipped.")
-                        }
-                        Ok(_) => {}
-                        Err(_) => self.gap("An inventory entry could not be read."),
-                    }
+            let name = match entries.next_name() {
+                Ok(Some(name)) => name,
+                Ok(None) => break,
+                Err(_) => {
+                    self.gap("An inventory entry could not be read.");
+                    break;
                 }
+            };
+            if !relevant(&name.to_string_lossy()) {
+                continue;
+            }
+            match files::entry_type(directory, &name) {
+                Ok((true, _)) => paths.push(path.join(name)),
+                Ok((false, false)) => self.gap("A non-regular inventory entry was skipped."),
+                Ok((false, true)) => {}
                 Err(_) => self.gap("An inventory entry could not be read."),
             }
         }
@@ -287,6 +298,46 @@ impl Inventory {
                 ));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn directory_enumeration_stays_on_the_validated_descriptor_after_a_path_swap() {
+        let root = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("talos-inventory-{}", files::id()));
+        let selected = root.join("selected");
+        let moved = root.join("selected-moved");
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&selected).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::create_dir(selected.join("in-scope")).unwrap();
+        std::fs::create_dir(outside.join("outside-only")).unwrap();
+        let opened = files::directory(&selected).unwrap();
+
+        std::fs::rename(&selected, &moved).unwrap();
+        symlink(&outside, &selected).unwrap();
+        // This is the behavior of the old read_dir(path) implementation after the swap.
+        let reopened = std::fs::read_dir(&selected)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<Vec<_>>();
+        assert_eq!(reopened, [std::ffi::OsString::from("outside-only")]);
+
+        let mut inventory = Inventory::new();
+        let found =
+            inventory
+                .children_from_directory(&selected, &opened, &AtomicBool::new(false), |_| true);
+
+        assert_eq!(found, [selected.join("in-scope")]);
+        assert!(!found.iter().any(|path| path.ends_with("outside-only")));
+        std::fs::remove_dir_all(root).unwrap();
     }
 }
 

@@ -3,8 +3,8 @@ import { ev, fail, MACOS_ONLY, pass, section } from "../helpers";
 
 export const TL_MAC_001: Rule = {
   id: "TL-MAC-001",
-  title: "Your disk is encrypted",
-  failTitle: "Your disk is not encrypted",
+  title: "FileVault is on",
+  failTitle: "FileVault is off",
   severity: "critical",
   category: "encryption",
   cis: "2.6.6",
@@ -13,23 +13,23 @@ export const TL_MAC_001: Rule = {
   evidenceKeys: ["systemVolumeEncrypted", "method"],
   evidenceVocabulary: { method: ["filevault", "bitlocker", "luks", "none", "unknown"] },
   explanation:
-    "FileVault scrambles everything on your disk so it can only be read with your password. Without it, anyone who takes the Mac, or just its drive, can read your files from another computer.",
+    "Apple silicon and T2 Macs already encrypt internal storage. FileVault adds login-password protection for stored files if your Mac is lost or stolen.",
   guided: {
-    headline: "Your disk is not locked",
-    why: "If your Mac is lost or stolen, anyone can read your files.",
+    headline: "FileVault is off",
+    why: "FileVault adds password protection for your stored files if your Mac is lost or stolen.",
     verb: "Show me where",
-    done: "Done. Your disk is locked.",
-    where: "Click \"Turn On\" next to FileVault and write down the recovery key. Your Mac may restart.",
+    done: "Done. FileVault is on.",
+    where: "Turn on FileVault. If you create a recovery key, keep it away from this Mac.",
   },
   fix: {
-    summary: "Turn on FileVault and write down the recovery key.",
+    summary: "Turn on FileVault and choose a way to recover access.",
     settingsPath: ["System Settings", "Privacy & Security", "FileVault"],
     settingsPane: "filevault",
     commands: [],
     steps: [
       "Open System Settings, then Privacy & Security, and scroll to FileVault.",
-      "Click Turn On, enter your password and write down the recovery key it shows you.",
-      "Leave the Mac plugged in; encryption finishes in the background and may ask for a restart.",
+      "Turn on FileVault and choose iCloud recovery or a recovery key, if your organisation allows the choice.",
+      "If you create a recovery key, keep it away from this Mac. Talos never asks for your password or key.",
     ],
     verify: "Privacy & Security shows FileVault as on and the check-up passes.",
     effort: "ten_minutes",
@@ -44,7 +44,7 @@ export const TL_MAC_001: Rule = {
   },
   evaluate(state) {
     const data = section(state, "diskEncryption");
-    const evidence = [ev.bool("systemVolumeEncrypted", "System disk encrypted", data.systemVolumeEncrypted)];
+    const evidence = [ev.bool("systemVolumeEncrypted", "FileVault protection enabled", data.systemVolumeEncrypted)];
     if (!data.systemVolumeEncrypted) {
       return fail(evidence);
     }

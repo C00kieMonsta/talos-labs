@@ -164,7 +164,7 @@ export const VALID_CHAT = (() => {
   const showId = allowed.show[0];
   const fixId = allowed.fix[0];
   const intents = showId !== undefined ? [{ kind: "show_where", ruleId: showId, signalId: null, when: null }] : fixId !== undefined ? [{ kind: "fix_rule", ruleId: fixId, signalId: null, when: null }] : [];
-  return { reply: "Your disk is not locked. Start from the button below.", relatedRuleIds: ["TL-MAC-001"], outsideScope: false, intents } as const;
+  return { reply: "FileVault is off. Review the setup steps below.", relatedRuleIds: ["TL-MAC-001"], outsideScope: false, intents } as const;
 })();
 
 /** The plan moment on TEST_REPORT: the step ids from the real plan, a first launch. */

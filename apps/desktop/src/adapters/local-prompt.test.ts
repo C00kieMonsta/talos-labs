@@ -9,7 +9,7 @@ describe("small model context",()=>{
     const built=buildOnDevicePrompt("chat",context,MACOS_CATALOG,{question:"Why encryption?",history:[]});
     const output=JSON.parse(localPrompt(built.text));
     expect(output.question).toBe("Why encryption?");
-    expect(output.checks.find((row:{ruleId:string})=>row.ruleId==="TL-MAC-001").observation).toBe("Your disk is not locked");
+    expect(output.checks.find((row:{ruleId:string})=>row.ruleId==="TL-MAC-001").observation).toBe("FileVault is off");
     expect(output.catalog).toBeUndefined();expect(output.names).toBeUndefined();
     expect(output.context).toBeUndefined();expect(output.profile).toEqual(context.profile);
   });

@@ -55,7 +55,7 @@ export interface WalkCardProps {
  * The choices list draws only when a step offers two actions; the fix engine offers one today, so the step's verb is the primary.
  */
 export function WalkCard({ card, index, extra = [], handlers }: WalkCardProps) {
-  const { settings, gate, scan } = useApp();
+  const { settings, gate, scan, catalog } = useApp();
   const headline = useRef<HTMLHeadingElement | null>(null);
   // A card landing in the slot scrolls into view and takes focus, as the chat's promoted card does.
   useEffect(() => {
@@ -92,6 +92,8 @@ export function WalkCard({ card, index, extra = [], handlers }: WalkCardProps) {
   const cue = card.card.severity === "critical" || card.card.severity === "high" ? card.card.severity : "none";
   const failure = card.state === "failed" && card.failure !== null ? failureCopy(card.failure.error, card.failure.batch, ruleId !== null && paneFor(ruleId) !== null, watchActive(settings, gate)) : null;
   const why = strings?.why ?? null;
+  const steps = catalog.rules.find(rule => rule.id === ruleId)?.fix.steps;
+  const manualSteps = card.card.kind === "show" ? idle && ruleId === "TL-MAC-001" ? steps?.slice(1) : card.failure?.error === "settings_unavailable" ? steps : undefined : undefined;
   return (
     <div className="walk" data-cue={cue} data-kind={card.card.kind} data-state={card.state} data-card-id={card.id}>
       {index !== null && <p className="meta">{walkMeta(index, walkNote(card))}</p>}
@@ -100,22 +102,24 @@ export function WalkCard({ card, index, extra = [], handlers }: WalkCardProps) {
       </h2>
       {failure !== null && failure.body !== null && <p className="walk-why">{failure.body}</p>}
       {failure === null && why !== null && <p className="walk-why">{why}</p>}
+      {manualSteps && <ol className="walk-steps">{manualSteps.map(step => <li key={step}>{step}</li>)}</ol>}
+      {working && card.card.kind === "show" && card.result === null && <p className="walk-result">Opening System Settings…</p>}
       {(working || failure !== null) && <WalkActivity card={card} extra={extra} />}
       {working && card.result !== null && (
         <p className="walk-result">
           {card.result} {strings?.where ?? ""} {SHOW.notice}
         </p>
       )}
-      {working && card.card.kind === "show" && card.result !== null && (
+      {working && card.card.kind === "show" && (
         <div className="walk-actions">
-          <button type="button" className="guided-link" onClick={() => handlers.checkAgain(card.id)}>
+          {card.result !== null && <button type="button" className="guided-link" onClick={() => handlers.checkAgain(card.id)}>
             {FIX.seeIfItWorked}
-          </button>
+          </button>}
           <button type="button" className="toolbar-button" onClick={() => {
             handlers.cancelWatch(card.id);
             headline.current?.focus({ preventScroll: true });
           }}>
-            {SHOW.cancel}
+            {card.result === null ? "Cancel" : SHOW.cancel}
           </button>
         </div>
       )}

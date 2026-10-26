@@ -11,23 +11,12 @@ const css = readFileSync(resolve(root, "src/styles/tokens.css"), "utf8");
 type Scheme = Record<string, string>;
 type Numbers = Record<string, number>;
 
-/** Every `:root { }` block in source order, tagged dark when it sits inside the dark media query. */
+/** Every root palette block, tagging explicit dark-theme overrides. */
 function rootBlocks(text: string): { body: string; dark: boolean }[] {
   const out: { body: string; dark: boolean }[] = [];
-  const darkRanges: [number, number][] = [];
-  for (const m of text.matchAll(/@media \(prefers-color-scheme: dark\)\s*\{/g)) {
-    let depth = 1;
-    let i = m.index + m[0].length;
-    while (i < text.length && depth > 0) {
-      if (text[i] === "{") depth += 1;
-      else if (text[i] === "}") depth -= 1;
-      i += 1;
-    }
-    darkRanges.push([m.index, i]);
-  }
-  for (const m of text.matchAll(/:root\s*\{([^}]*)\}/g)) {
-    const dark = darkRanges.some(([a, b]) => m.index > a && m.index < b);
-    out.push({ body: m[1]!, dark });
+  for (const m of text.matchAll(/(:root(?:\[data-theme="dark"\])?)\s*\{([^}]*)\}/g)) {
+    const dark = m[1]!.includes('[data-theme="dark"]');
+    out.push({ body: m[2]!, dark });
   }
   return out;
 }
@@ -45,20 +34,23 @@ function parseNumbers(text: string): Numbers {
 }
 
 const light: Scheme = {};
-const dark: Scheme = {};
+const darkOverrides: Scheme = {};
 const lightNumbers: Numbers = {};
-const darkNumbers: Numbers = {};
-// Source order is the cascade: an unscoped :root block applies to both schemes and overrides any dark block above it.
+const darkNumberOverrides: Numbers = {};
+// The light palette is the default. Explicit dark selectors have higher specificity than shared root values.
 for (const block of rootBlocks(css)) {
   const hex = parseHex(block.body);
   const numbers = parseNumbers(block.body);
-  if (!block.dark) {
+  if (block.dark) {
+    Object.assign(darkOverrides, hex);
+    Object.assign(darkNumberOverrides, numbers);
+  } else {
     Object.assign(light, hex);
     Object.assign(lightNumbers, numbers);
   }
-  Object.assign(dark, hex);
-  Object.assign(darkNumbers, numbers);
 }
+const dark: Scheme = { ...light, ...darkOverrides };
+const darkNumbers: Numbers = { ...lightNumbers, ...darkNumberOverrides };
 
 function luminance(hex: string): number {
   const channel = (i: number) => {
@@ -172,6 +164,7 @@ Object.assign(dark, derived(dark, darkNumbers, "screen"));
 
 /** [foreground, background, minimum] with the AA floor for the use: 4.5 text, 3 icons, meters, rings, borders. */
 const PAIRS: readonly (readonly [string, string, number])[] = [
+  ["shell-fg", "shell-bg", 4.5], ["shell-fg-muted", "shell-bg", 4.5], ["shell-fg", "shell-hover", 4.5], ["shell-focus", "shell-bg", 3], ["shell-border", "shell-bg", 3],
   ["fg", "bg-canvas", 4.5], ["fg", "bg-elevated", 4.5], ["fg", "bg-inset", 4.5], ["fg", "bg-sidebar", 4.5], ["fg", "bg-hover", 4.5], ["fg", "bg-pressed", 4.5],
   ["fg-secondary", "bg-canvas", 4.5], ["fg-secondary", "bg-elevated", 4.5], ["fg-secondary", "bg-inset", 4.5], ["fg-secondary", "bg-sidebar", 4.5], ["fg-secondary", "bg-hover", 4.5],
   ["fg-tertiary", "bg-canvas", 3], ["fg-tertiary", "bg-elevated", 3],

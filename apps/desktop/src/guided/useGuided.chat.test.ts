@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, waitFor } from "@testing-library/react";
 import type { BatchOutcome } from "@talos/core";
-import { BATCH_MACHINE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, HARDENED } from "@talos/core";
+import { ALL_UNAVAILABLE, BATCH_MACHINE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, HARDENED } from "@talos/core";
 import { fakeAdapters, fakeBatchPlan, fakeFixPort, fakePlan, fakeSystemState } from "../app/testing";
 import { DEFAULT_SETTINGS } from "../settings";
 import type { AppSettings } from "../settings";
 import { NOW, renderGuided, reportFor } from "./testing";
 import type { HarnessOptions } from "./testing";
 import { resetLaunchGuard } from "./timing";
+import { SETTINGS_OPEN_TIMEOUT_MS } from "./runShow";
 
 afterEach(() => {
   cleanup();
@@ -150,11 +151,69 @@ describe("the chat home", () => {
 });
 
 describe("putting a card off", () => {
+  it("keeps a stalled pane launch bounded and ignores its late success", async () => {
+    const h = await renderChat();
+    vi.useFakeTimers();
+    let resolve!: () => void;
+    h.control.openPane.mockImplementationOnce(() => new Promise<undefined>(done => { resolve = () => done(undefined); }));
+    const step = h.hook.result.current.guided.chat.nextUndone();
+    if (step?.kind !== "show") throw new Error("expected FileVault guidance");
+    await act(async () => h.hook.result.current.guided.chat.run(step));
+    expect(h.hook.result.current.guided.chat.watchingSince()).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(SETTINGS_OPEN_TIMEOUT_MS); });
+    let result: ReturnType<typeof h.hook.result.current.guided.chat.observeShow> = null;
+    act(() => { result = h.hook.result.current.guided.chat.observeShow(); });
+    expect(result).toMatchObject({ state: { kind: "failed", error: "settings_unavailable" } });
+    await act(async () => resolve());
+    expect(h.hook.result.current.guided.chat.watchingSince()).toBeNull();
+    expect(h.hook.result.current.guided.chat.memory().pendingRestart).not.toContain(step.ruleId);
+    expect(h.hook.result.current.guided.chat.fixed).toEqual([]);
+  });
+  it("ignores an old pane rejection after a cancelled launch is replaced", async () => {
+    const h = await renderChat();
+    let reject!: (reason: Error) => void;
+    h.control.openPane.mockImplementationOnce(() => new Promise<undefined>((_resolve, fail) => { reject = fail; }));
+    const step = h.hook.result.current.guided.chat.nextUndone();
+    if (step?.kind !== "show") throw new Error("expected FileVault guidance");
+    await act(async () => h.hook.result.current.guided.chat.run(step));
+    act(() => { expect(h.hook.result.current.guided.chat.cancelShow(step)).toBe(true); });
+    await act(async () => h.hook.result.current.guided.chat.run(step));
+    expect(h.hook.result.current.guided.chat.watchingSince()).not.toBeNull();
+    await act(async () => reject(new Error("retired launch")));
+    expect(h.hook.result.current.guided.chat.observeShow()).toBeNull();
+    expect(h.hook.result.current.guided.chat.watchingSince()).not.toBeNull();
+  });
+  it("keeps an unreadable FileVault recheck uncertain without marking it fixed", async () => {
+    const h = await renderChat({ adapters: fakeAdapters({ systemState: fakeSystemState(DEV_MACHINE, {}, ALL_UNAVAILABLE) }) });
+    const step = h.hook.result.current.guided.chat.nextUndone();
+    if (step?.kind !== "show") throw new Error("expected FileVault guidance");
+    await act(async () => h.hook.result.current.guided.chat.run(step));
+    let result: Awaited<ReturnType<typeof h.hook.result.current.guided.chat.checkAgain>> = null;
+    await act(async () => { result = await h.hook.result.current.guided.chat.checkAgain(step); });
+    expect(result).toBeNull();
+    expect(h.hook.result.current.guided.chat.fixed).toEqual([]);
+    const scan = h.hook.result.current.scan.scan;
+    expect(scan.kind === "ready" && scan.report.results.find(row => row.ruleId === step.ruleId)?.status).toBe("unknown");
+  });
+  it("reports a failed settings launch without claiming a change or leaving a watcher running", async () => {
+    const h = await renderChat();
+    h.control.openPane.mockRejectedValueOnce(new Error("settings launch failed"));
+    const step = h.hook.result.current.guided.chat.nextUndone();
+    if (step?.kind !== "show") throw new Error("expected FileVault guidance");
+    await act(async () => h.hook.result.current.guided.chat.run(step));
+    let result: ReturnType<typeof h.hook.result.current.guided.chat.observeShow> = null;
+    act(() => { result = h.hook.result.current.guided.chat.observeShow(); });
+    expect(result).toMatchObject({ outcome: "did_not_change", state: { kind: "failed", error: "settings_unavailable", batch: false } });
+    const scan = h.hook.result.current.scan.scan;
+    expect(scan.kind === "ready" && scan.watching).toBeNull();
+    expect(h.hook.result.current.guided.chat.fixed).toEqual([]);
+    expect(h.adapters.fixes.apply).not.toHaveBeenCalled();
+  });
   it("cancels a show watcher without fixing or putting off its step, then lets it start again", async () => {
     const h = await renderChat();
     const step = h.hook.result.current.guided.chat.nextUndone();
     if (step?.kind !== "show") throw new Error("expected a show step");
-    act(() => h.hook.result.current.guided.chat.run(step));
+    await act(async () => h.hook.result.current.guided.chat.run(step));
     expect(h.hook.result.current.scan.scan.kind === "ready" && h.hook.result.current.scan.scan.watching).not.toBeNull();
     const memory = h.hook.result.current.guided.chat.memory();
     let cancelled = false;
@@ -169,7 +228,7 @@ describe("putting a card off", () => {
     expect(after.undone().map((s) => s.id)).toContain(step.id);
     expect(h.hook.result.current.scan.scan.kind === "ready" && h.hook.result.current.scan.scan.watching).toBeNull();
     expect(h.adapters.fixes.apply).not.toHaveBeenCalled();
-    act(() => h.hook.result.current.guided.chat.run(step));
+    await act(async () => h.hook.result.current.guided.chat.run(step));
     expect(h.hook.result.current.guided.chat.active?.id).toBe(step.id);
     expect(h.hook.result.current.guided.chat.watchingSince()).not.toBeNull();
   });
