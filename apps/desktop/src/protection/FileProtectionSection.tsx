@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useApp } from "../app/context";
 import type { FileIncident, FileProtection, FileScope, ProtectionPort } from "./port";
 import type { ProcessPreview, ProcessReport } from "./port";
@@ -216,16 +216,22 @@ function ProcessAction({ incident, disabled, onPreview, onStop }: { incident: Fi
   const checkRef = useRef<HTMLButtonElement>(null);
   const reviewRef = useRef<HTMLParagraphElement>(null);
   const report = incident.processCheck;
-  const reportRef = useRef(report);
-  reportRef.current = report;
+  const focusAfterStop = useRef<"success" | "failure" | null>(null);
+  useLayoutEffect(() => {
+    const target = focusAfterStop.current;
+    if (target === null || preview !== null) return;
+    focusAfterStop.current = null;
+    if (target === "success" || report?.complete === false) outcomeRef.current?.focus();
+    else checkRef.current?.focus();
+  }, [preview, report]);
   async function check() { const value = await onPreview(); if (value !== undefined) { setPreview(value); requestAnimationFrame(() => reviewRef.current?.focus()); } }
   function cancelPreview() { setPreview(null); requestAnimationFrame(() => checkRef.current?.focus()); }
   async function stop() {
     if (preview === null) return;
     const result = await onStop(preview.planId);
     // Native plans are single-use even if stopping fails. Require a fresh preview before another attempt.
+    focusAfterStop.current = result === undefined ? "failure" : "success";
     setPreview(null);
-    requestAnimationFrame(() => result !== undefined || reportRef.current?.complete === false ? outcomeRef.current?.focus() : checkRef.current?.focus());
   }
   const checkedAt = report ? new Date(report.checkedAt) : null;
   const hasReportTime = checkedAt !== null && Number.isFinite(checkedAt.getTime());

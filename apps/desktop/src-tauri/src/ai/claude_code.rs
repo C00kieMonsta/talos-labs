@@ -8,6 +8,7 @@
 //! JSON line per turn on stdin, ended by closing stdin.
 
 use std::io::{Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -277,30 +278,283 @@ const RUN_DIR_HEX: usize = 16;
 pub const RUN_DIR_MAX_AGE: Duration = Duration::from_secs(15 * 60);
 
 /// The run dirs this process holds, so a sweep never removes one under a live call.
-static LIVE_RUN_DIRS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct RunDirIdentity {
+    device: u64,
+    inode: u64,
+}
+
+#[derive(Clone)]
+struct LiveRunDir {
+    path: PathBuf,
+    name: std::ffi::OsString,
+    identity: RunDirIdentity,
+}
+
+static LIVE_RUN_DIRS: Mutex<Vec<LiveRunDir>> = Mutex::new(Vec::new());
 
 /// A fresh 0700 folder under `/private/tmp`, so no ancestor CLAUDE.md, account name or per-user
 /// path is in reach.
-pub struct RunDir(PathBuf);
+pub struct RunDir {
+    path: PathBuf,
+    root: std::fs::File,
+    name: std::ffi::OsString,
+    identity: RunDirIdentity,
+}
 
 impl RunDir {
     pub fn create() -> std::io::Result<RunDir> {
-        let dir = PathBuf::from(RUN_DIR_ROOT)
-            .join(format!("{RUN_DIR_PREFIX}{}", random_hex(RUN_DIR_HEX / 2)));
-        create_private_dir(&dir)?;
-        lock(&LIVE_RUN_DIRS).push(dir.clone());
-        Ok(RunDir(dir))
+        Self::create_under(Path::new(RUN_DIR_ROOT))
+    }
+
+    fn create_under(root_path: &Path) -> std::io::Result<RunDir> {
+        let root = open_run_dir_root(root_path)?;
+        let name =
+            std::ffi::OsString::from(format!("{RUN_DIR_PREFIX}{}", random_hex(RUN_DIR_HEX / 2)));
+        let directory = create_run_dir_at(&root, &name)?;
+        let identity = run_dir_identity(&directory)?;
+        let path = root_path.join(&name);
+        lock(&LIVE_RUN_DIRS).push(LiveRunDir {
+            path: path.clone(),
+            name: name.clone(),
+            identity,
+        });
+        Ok(RunDir {
+            path,
+            root,
+            name,
+            identity,
+        })
     }
     pub fn path(&self) -> &Path {
-        &self.0
+        &self.path
     }
 }
 
 impl Drop for RunDir {
     fn drop(&mut self) {
-        lock(&LIVE_RUN_DIRS).retain(|dir| dir != &self.0);
-        let _ = std::fs::remove_dir_all(&self.0);
+        lock(&LIVE_RUN_DIRS).retain(|dir| dir.path != self.path);
+        let _ = remove_run_dir_at(&self.root, &self.name, self.identity);
     }
+}
+
+fn open_run_dir_root(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(path)
+}
+
+fn run_dir_identity(file: &std::fs::File) -> std::io::Result<RunDirIdentity> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = file.metadata()?;
+    Ok(RunDirIdentity {
+        device: metadata.dev(),
+        inode: metadata.ino(),
+    })
+}
+
+fn run_name(name: &std::ffi::OsStr) -> std::io::Result<std::ffi::CString> {
+    let Some(text) = name.to_str().filter(|text| is_run_dir_name(text)) else {
+        return Err(std::io::Error::other("invalid run directory name"));
+    };
+    std::ffi::CString::new(text.as_bytes()).map_err(std::io::Error::other)
+}
+
+fn run_stat_at(parent: &std::fs::File, name: &std::ffi::OsStr) -> std::io::Result<libc::stat> {
+    let name = run_component(name)?;
+    let mut metadata = std::mem::MaybeUninit::<libc::stat>::uninit();
+    let result = unsafe {
+        libc::fstatat(
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            metadata.as_mut_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(unsafe { metadata.assume_init() })
+}
+
+fn run_component(name: &std::ffi::OsStr) -> std::io::Result<std::ffi::CString> {
+    use std::os::unix::ffi::OsStrExt;
+    std::ffi::CString::new(name.as_bytes()).map_err(std::io::Error::other)
+}
+
+fn run_entry_identity(metadata: &libc::stat) -> RunDirIdentity {
+    RunDirIdentity {
+        device: metadata.st_dev as u64,
+        inode: metadata.st_ino,
+    }
+}
+
+fn open_run_dir_at(
+    parent: &std::fs::File,
+    name: &std::ffi::OsStr,
+    expected: RunDirIdentity,
+) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::MetadataExt;
+    let name_c = run_name(name)?;
+    let before = run_stat_at(parent, name)?;
+    if before.st_mode & libc::S_IFMT != libc::S_IFDIR
+        || before.st_uid != unsafe { libc::getuid() }
+        || before.st_mode & 0o077 != 0
+        || run_entry_identity(&before) != expected
+    {
+        return Err(std::io::Error::other("run directory identity changed"));
+    }
+    let fd = unsafe {
+        libc::openat(
+            parent.as_raw_fd(),
+            name_c.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let directory = unsafe { std::fs::File::from_raw_fd(fd) };
+    let metadata = directory.metadata()?;
+    if !metadata.is_dir()
+        || metadata.uid() != unsafe { libc::getuid() }
+        || metadata.mode() & 0o077 != 0
+        || run_dir_identity(&directory)? != expected
+    {
+        return Err(std::io::Error::other("run directory identity changed"));
+    }
+    Ok(directory)
+}
+
+const MAX_RUN_CLEANUP_ENTRIES: usize = 100_000;
+const MAX_RUN_CLEANUP_BYTES: u64 = 3_000_000_000;
+const MAX_RUN_CLEANUP_DEPTH: usize = 32;
+
+struct RunCleanupBudget {
+    entries: usize,
+    bytes: u64,
+}
+
+fn remove_run_contents(
+    directory: &std::fs::File,
+    depth: usize,
+    budget: &mut RunCleanupBudget,
+) -> std::io::Result<()> {
+    remove_run_contents_with(directory, depth, budget, &mut |_, _| {})
+}
+
+fn remove_run_contents_with(
+    directory: &std::fs::File,
+    depth: usize,
+    budget: &mut RunCleanupBudget,
+    after_stat: &mut impl FnMut(&std::fs::File, &std::ffi::OsStr),
+) -> std::io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+
+    if depth > MAX_RUN_CLEANUP_DEPTH {
+        return Err(std::io::Error::other("run cleanup depth limit"));
+    }
+    let mut entries = crate::protection::files::entries(directory)?;
+    while let Some(name) = entries.next_name()? {
+        budget.entries = budget
+            .entries
+            .checked_add(1)
+            .filter(|count| *count <= MAX_RUN_CLEANUP_ENTRIES)
+            .ok_or_else(|| std::io::Error::other("run cleanup entry limit"))?;
+        let metadata = run_stat_at(directory, &name)?;
+        let name_c = run_component(&name)?;
+        after_stat(directory, &name);
+        if metadata.st_uid != unsafe { libc::getuid() } {
+            return Err(std::io::Error::other("run entry owner changed"));
+        }
+        if metadata.st_mode & libc::S_IFMT == libc::S_IFDIR {
+            let fd = unsafe {
+                libc::openat(
+                    directory.as_raw_fd(),
+                    name_c.as_ptr(),
+                    libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                )
+            };
+            if fd < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            let child = unsafe { std::fs::File::from_raw_fd(fd) };
+            let child_metadata = child.metadata()?;
+            if child_metadata.uid() != unsafe { libc::getuid() }
+                || run_dir_identity(&child)? != run_entry_identity(&metadata)
+            {
+                return Err(std::io::Error::other("run entry identity changed"));
+            }
+            remove_run_contents_with(&child, depth + 1, budget, after_stat)?;
+            let current = run_stat_at(directory, &name)?;
+            if run_entry_identity(&current) != run_entry_identity(&metadata)
+                || current.st_mode & libc::S_IFMT != libc::S_IFDIR
+            {
+                return Err(std::io::Error::other("run entry identity changed"));
+            }
+            if unsafe { libc::unlinkat(directory.as_raw_fd(), name_c.as_ptr(), libc::AT_REMOVEDIR) }
+                != 0
+            {
+                return Err(std::io::Error::last_os_error());
+            }
+        } else {
+            if metadata.st_mode & libc::S_IFMT == libc::S_IFREG {
+                let size = u64::try_from(metadata.st_size)
+                    .map_err(|_| std::io::Error::other("invalid run entry size"))?;
+                budget.bytes = budget
+                    .bytes
+                    .checked_add(size)
+                    .filter(|total| *total <= MAX_RUN_CLEANUP_BYTES)
+                    .ok_or_else(|| std::io::Error::other("run cleanup byte limit"))?;
+            }
+            let current = run_stat_at(directory, &name)?;
+            if run_entry_identity(&current) != run_entry_identity(&metadata)
+                || current.st_mode & libc::S_IFMT == libc::S_IFDIR
+            {
+                return Err(std::io::Error::other("run entry identity changed"));
+            }
+            if unsafe { libc::unlinkat(directory.as_raw_fd(), name_c.as_ptr(), 0) } != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn create_run_dir_at(
+    root: &std::fs::File,
+    name: &std::ffi::OsStr,
+) -> std::io::Result<std::fs::File> {
+    let name_c = run_name(name)?;
+    if unsafe { libc::mkdirat(root.as_raw_fd(), name_c.as_ptr(), 0o700) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let expected = run_entry_identity(&run_stat_at(root, name)?);
+    open_run_dir_at(root, name, expected)
+}
+
+fn remove_run_dir_at(
+    root: &std::fs::File,
+    name: &std::ffi::OsStr,
+    expected: RunDirIdentity,
+) -> std::io::Result<()> {
+    let directory = open_run_dir_at(root, name, expected)?;
+    let mut budget = RunCleanupBudget {
+        entries: 0,
+        bytes: 0,
+    };
+    remove_run_contents(&directory, 0, &mut budget)?;
+    let name_c = run_name(name)?;
+    let current = run_stat_at(root, name)?;
+    if run_entry_identity(&current) != expected || current.st_mode & libc::S_IFMT != libc::S_IFDIR {
+        return Err(std::io::Error::other("run directory identity changed"));
+    }
+    if unsafe { libc::unlinkat(root.as_raw_fd(), name_c.as_ptr(), libc::AT_REMOVEDIR) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 fn is_run_dir_name(name: &str) -> bool {
@@ -316,36 +570,52 @@ fn is_run_dir_name(name: &str) -> bool {
 /// a real directory (no symlink), owned by this uid, older than `RUN_DIR_MAX_AGE` and not held by
 /// a live call in this process. Returns how many went.
 pub fn sweep_run_dirs(root: &Path, now: std::time::SystemTime) -> usize {
-    use std::os::unix::fs::MetadataExt;
-    let Ok(entries) = std::fs::read_dir(root) else {
+    sweep_run_dirs_inner(root, now, |_| {})
+}
+
+fn sweep_run_dirs_inner(
+    root: &Path,
+    now: std::time::SystemTime,
+    mut after_stale_check: impl FnMut(&Path),
+) -> usize {
+    let Ok(root_directory) = open_run_dir_root(root) else {
         return 0;
     };
-    // SAFETY: getuid has no preconditions and cannot fail.
-    let uid = unsafe { libc::getuid() };
+    let Ok(mut entries) = crate::protection::files::entries(&root_directory) else {
+        return 0;
+    };
     let live = lock(&LIVE_RUN_DIRS).clone();
     let mut removed = 0;
-    for entry in entries.flatten() {
-        let name = entry.file_name();
+    while let Ok(Some(name)) = entries.next_name() {
         if !name.to_str().is_some_and(is_run_dir_name) {
             continue;
         }
-        let path = entry.path();
-        if live.contains(&path) {
+        let path = root.join(&name);
+        if live.iter().any(|live| live.path == path) {
             continue;
         }
-        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+        let Ok(meta) = run_stat_at(&root_directory, &name) else {
             continue;
         };
-        if !meta.is_dir() || meta.uid() != uid {
+        if meta.st_mode & libc::S_IFMT != libc::S_IFDIR || meta.st_uid != unsafe { libc::getuid() }
+        {
             continue;
         }
-        let stale = meta
-            .modified()
+        let identity = run_entry_identity(&meta);
+        let Ok(directory) = open_run_dir_at(&root_directory, &name, identity) else {
+            continue;
+        };
+        let stale = directory
+            .metadata()
             .ok()
+            .and_then(|meta| meta.modified().ok())
             .and_then(|at| now.duration_since(at).ok())
             .is_some_and(|age| age >= RUN_DIR_MAX_AGE);
-        if stale && std::fs::remove_dir_all(&path).is_ok() {
-            removed += 1;
+        if stale {
+            after_stale_check(&path);
+            if remove_run_dir_at(&root_directory, &name, identity).is_ok() {
+                removed += 1;
+            }
         }
     }
     removed
@@ -360,8 +630,10 @@ pub fn sweep_stale_run_dirs() {
 /// a run dir, so the live ones go too, then the stale ones.
 pub fn sweep_run_dirs_at_exit() {
     let live = std::mem::take(&mut *lock(&LIVE_RUN_DIRS));
-    for dir in live {
-        let _ = std::fs::remove_dir_all(&dir);
+    if let Ok(root) = open_run_dir_root(Path::new(RUN_DIR_ROOT)) {
+        for run in live {
+            let _ = remove_run_dir_at(&root, &run.name, run.identity);
+        }
     }
     sweep_stale_run_dirs();
 }
@@ -432,7 +704,7 @@ fn names_a_dead_run_dir(cwd: &str) -> bool {
     {
         return false;
     }
-    if lock(&LIVE_RUN_DIRS).iter().any(|live| live == path) {
+    if lock(&LIVE_RUN_DIRS).iter().any(|live| live.path == path) {
         return false;
     }
     !path.exists()
@@ -2460,6 +2732,16 @@ mod tests {
         dir
     }
 
+    fn live_run_entry(path: &Path) -> LiveRunDir {
+        let name = path.file_name().unwrap().to_os_string();
+        let directory = std::fs::File::open(path).unwrap();
+        LiveRunDir {
+            path: path.to_path_buf(),
+            name,
+            identity: run_dir_identity(&directory).unwrap(),
+        }
+    }
+
     fn copy_of_ls(dir: &Path) -> PathBuf {
         let copy = dir.join("ls-copy");
         std::fs::copy("/bin/ls", &copy).unwrap();
@@ -2917,7 +3199,7 @@ mod tests {
             .unwrap();
         // A dir this process holds is never swept, whatever its age.
         let live = make("talos-claude-1111111111111111", old);
-        lock(&LIVE_RUN_DIRS).push(live.clone());
+        lock(&LIVE_RUN_DIRS).push(live_run_entry(&live));
 
         assert_eq!(sweep_run_dirs(&root, now), 1);
         assert!(!stale.exists(), "the stale dir is gone");
@@ -2930,12 +3212,184 @@ mod tests {
         assert!(link.exists(), "a symlink is never followed");
         assert!(live.exists(), "held by this process");
 
-        lock(&LIVE_RUN_DIRS).retain(|dir| dir != &live);
+        lock(&LIVE_RUN_DIRS).retain(|dir| dir.path != live);
         assert_eq!(sweep_run_dirs(&root, now), 1, "released, it is stale");
         assert!(!live.exists());
         assert_eq!(sweep_run_dirs(&root, now), 0);
         assert_eq!(sweep_run_dirs(&root.join("missing"), now), 0);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn stale_sweep_does_not_follow_a_swapped_root() {
+        use std::os::unix::fs::symlink;
+
+        let base = temp_root("sweep-swap");
+        let root = base.join("validated-root");
+        let replacement = base.join("replacement-root");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(&replacement).unwrap();
+        let base = base.canonicalize().unwrap();
+        let root = base.join("validated-root");
+        let moved = base.join("validated-root-moved");
+        let replacement = base.join("replacement-root");
+        let name = "talos-claude-0123456789abcdef";
+        let original = root.join(name);
+        let outside = replacement.join(name);
+        create_private_dir(&original).unwrap();
+        create_private_dir(&outside).unwrap();
+        std::fs::write(original.join("contents"), b"original fixture").unwrap();
+        std::fs::write(outside.join("contents"), b"outside fixture").unwrap();
+        let now = std::time::SystemTime::now();
+        let stale_at = now - RUN_DIR_MAX_AGE - Duration::from_secs(60);
+        std::fs::File::open(&original)
+            .unwrap()
+            .set_modified(stale_at)
+            .unwrap();
+        std::fs::File::open(&outside)
+            .unwrap()
+            .set_modified(stale_at)
+            .unwrap();
+
+        let removed = sweep_run_dirs_inner(&root, now, |_| {
+            std::fs::rename(&root, &moved).unwrap();
+            symlink(&replacement, &root).unwrap();
+        });
+
+        assert_eq!(removed, 1);
+        assert!(
+            outside.join("contents").exists(),
+            "sweep must stay inside the opened root"
+        );
+        assert!(!moved.join(name).exists());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn stale_sweep_refuses_a_file_replacing_the_checked_run_dir() {
+        let root = temp_root("sweep-file-swap").canonicalize().unwrap();
+        let moved = root.join("original-moved");
+        let name = "talos-claude-0123456789abcdef";
+        let candidate = root.join(name);
+        create_private_dir(&candidate).unwrap();
+        std::fs::write(candidate.join("contents"), b"original fixture").unwrap();
+        let now = std::time::SystemTime::now();
+        std::fs::File::open(&candidate)
+            .unwrap()
+            .set_modified(now - RUN_DIR_MAX_AGE - Duration::from_secs(60))
+            .unwrap();
+
+        let removed = sweep_run_dirs_inner(&root, now, |_| {
+            std::fs::rename(&candidate, &moved).unwrap();
+            std::fs::write(&candidate, b"replacement file").unwrap();
+        });
+
+        assert_eq!(removed, 0);
+        assert_eq!(std::fs::read(&candidate).unwrap(), b"replacement file");
+        assert!(moved.join("contents").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn stale_sweep_refuses_a_directory_replacing_the_checked_run_dir() {
+        let root = temp_root("sweep-dir-swap").canonicalize().unwrap();
+        let moved = root.join("original-moved");
+        let name = "talos-claude-0123456789abcdef";
+        let candidate = root.join(name);
+        create_private_dir(&candidate).unwrap();
+        std::fs::write(candidate.join("contents"), b"original fixture").unwrap();
+        let now = std::time::SystemTime::now();
+        std::fs::File::open(&candidate)
+            .unwrap()
+            .set_modified(now - RUN_DIR_MAX_AGE - Duration::from_secs(60))
+            .unwrap();
+
+        let removed = sweep_run_dirs_inner(&root, now, |_| {
+            std::fs::rename(&candidate, &moved).unwrap();
+            create_private_dir(&candidate).unwrap();
+            std::fs::write(candidate.join("contents"), b"replacement directory").unwrap();
+        });
+
+        assert_eq!(removed, 0);
+        assert_eq!(
+            std::fs::read(candidate.join("contents")).unwrap(),
+            b"replacement directory"
+        );
+        assert!(moved.join("contents").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn run_dir_drop_stays_inside_its_opened_root() {
+        use std::os::unix::fs::symlink;
+
+        let base = temp_root("run-dir-drop-swap").canonicalize().unwrap();
+        let root = base.join("root");
+        let moved = base.join("root-moved");
+        let replacement = base.join("replacement");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(&replacement).unwrap();
+
+        let run = RunDir::create_under(&root).unwrap();
+        let original = run.path().to_path_buf();
+        let name = original.file_name().unwrap();
+        let outside = replacement.join(name);
+        create_private_dir(&outside).unwrap();
+        std::fs::write(outside.join("contents"), b"outside fixture").unwrap();
+
+        std::fs::rename(&root, &moved).unwrap();
+        symlink(&replacement, &root).unwrap();
+        drop(run);
+
+        assert!(
+            !moved.join(name).exists(),
+            "the original run dir is removed"
+        );
+        assert_eq!(
+            std::fs::read(outside.join("contents")).unwrap(),
+            b"outside fixture",
+            "drop must not follow the replaced root path"
+        );
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn run_cleanup_checks_child_identity_before_removing_replacement_contents() {
+        let root = temp_root("run-child-swap").canonicalize().unwrap();
+        let child = root.join("nested");
+        let moved = root.join("nested-moved");
+        create_private_dir(&child).unwrap();
+        std::fs::write(child.join("original"), b"original fixture").unwrap();
+        let directory = std::fs::File::open(&root).unwrap();
+        let mut budget = RunCleanupBudget {
+            entries: 0,
+            bytes: 0,
+        };
+        let mut swapped = false;
+
+        let result = remove_run_contents_with(&directory, 0, &mut budget, &mut |_, name| {
+            if name == "nested" && !swapped {
+                std::fs::rename(&child, &moved).unwrap();
+                create_private_dir(&child).unwrap();
+                std::fs::write(child.join("replacement"), b"replacement fixture").unwrap();
+                swapped = true;
+            }
+        });
+
+        assert!(
+            swapped,
+            "the test replaced the entry after its initial stat"
+        );
+        assert!(result.is_err(), "cleanup refuses a different opened inode");
+        assert_eq!(
+            std::fs::read(child.join("replacement")).unwrap(),
+            b"replacement fixture"
+        );
+        assert_eq!(
+            std::fs::read(moved.join("original")).unwrap(),
+            b"original fixture"
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -2949,10 +3403,14 @@ mod tests {
         let run = RunDir::create().unwrap();
         let name = run.path().file_name().unwrap().to_str().unwrap();
         assert!(is_run_dir_name(name), "{name}");
-        assert!(lock(&LIVE_RUN_DIRS).contains(&run.path().to_path_buf()));
+        assert!(
+            lock(&LIVE_RUN_DIRS)
+                .iter()
+                .any(|live| live.path == run.path())
+        );
         let path = run.path().to_path_buf();
         drop(run);
-        assert!(!lock(&LIVE_RUN_DIRS).contains(&path));
+        assert!(!lock(&LIVE_RUN_DIRS).iter().any(|live| live.path == path));
     }
 
     #[test]
@@ -3522,7 +3980,7 @@ mod tests {
             .path()
             .to_path_buf();
         assert!(
-            lock(&LIVE_RUN_DIRS).contains(&held),
+            lock(&LIVE_RUN_DIRS).iter().any(|live| live.path == held),
             "the live session holds its run dir"
         );
         assert!(held.exists());
@@ -3572,11 +4030,17 @@ mod tests {
         );
         assert!(old.contains("\"request_id\":\"int-1\""), "{old}");
         let deadline = Instant::now() + Duration::from_secs(5);
-        while lock(&LIVE_RUN_DIRS).contains(&first_dir) && Instant::now() < deadline {
+        while lock(&LIVE_RUN_DIRS)
+            .iter()
+            .any(|live| live.path == first_dir)
+            && Instant::now() < deadline
+        {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(
-            !lock(&LIVE_RUN_DIRS).contains(&first_dir),
+            !lock(&LIVE_RUN_DIRS)
+                .iter()
+                .any(|live| live.path == first_dir),
             "the old run dir is released"
         );
         assert!(!first_dir.exists(), "and removed");
@@ -4193,7 +4657,10 @@ mod tests {
         let still_there = unsafe { libc::kill(pid as i32, 0) } == 0;
         assert!(!still_there, "reaped");
         assert!(!run_dir.exists(), "run dir gone");
-        assert!(!lock(&LIVE_RUN_DIRS).contains(&run_dir), "not held");
+        assert!(
+            !lock(&LIVE_RUN_DIRS).iter().any(|live| live.path == run_dir),
+            "not held"
+        );
         f.finish();
     }
 

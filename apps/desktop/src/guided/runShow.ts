@@ -45,7 +45,8 @@ export function readShowOutcome(core: Core, step: ShowStep): "passed" | "expired
   const watching = scan.watching;
   if (watching !== null && watching.ruleId === step.ruleId) {
     core.watchSeen = true;
-    return watching.passedAt !== null ? "passed" : null;
+    // A manual recheck updates the report without writing the watcher's timestamp.
+    return watching.passedAt !== null || rulePasses(scan.report, step.ruleId) ? "passed" : null;
   }
   if (rulePasses(scan.report, step.ruleId)) return "passed";
   return core.watchSeen && watching === null ? "expired" : null;

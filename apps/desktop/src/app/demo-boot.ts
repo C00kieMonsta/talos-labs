@@ -312,6 +312,7 @@ export function parseDemoQuery(search: string): DemoFlags {
   const automation = pickOne(params.get("automation"), AUTOMATION);
   const bundled = params.get("bundled") !== "0";
   const pollAfter = count(params, "poll_after") ?? count(params, "watch_after");
+  const pollUnavailableAfter = count(params, "poll_unavailable_after");
   const pace = count(params, "pace");
   const batch = pickOne(params.get("batch"), DEMO_BATCH_OUTCOMES);
   const scanError = pickOne(params.get("scan_error"), DEMO_SCAN_ERRORS);
@@ -347,6 +348,7 @@ export function parseDemoQuery(search: string): DemoFlags {
       ...(automation !== null ? { automation } : {}),
       ...(bundled ? {} : { bundled }),
       ...(pollAfter !== null ? { pollAfter } : {}),
+      ...(pollUnavailableAfter !== null ? { pollUnavailableAfter } : {}),
       ...(fail.length > 0 ? { fail } : {}),
       ...(chatDemo.options !== null ? { chat: chatDemo.options } : {}),
       ...(writeUpSave !== null ? { writeUpSave } : {}),

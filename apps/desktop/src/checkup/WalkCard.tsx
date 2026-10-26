@@ -57,12 +57,19 @@ export interface WalkCardProps {
 export function WalkCard({ card, index, extra = [], handlers }: WalkCardProps) {
   const { settings, gate, scan, catalog } = useApp();
   const headline = useRef<HTMLHeadingElement | null>(null);
+  const focusedCard = useRef<string | null>(null);
   // A card landing in the slot scrolls into view and takes focus, as the chat's promoted card does.
   useEffect(() => {
     const box = headline.current?.closest(".walk") ?? null;
-    if (box !== null && typeof box.scrollIntoView === "function") box.scrollIntoView({ block: "nearest", behavior: motionOff() ? "auto" : "smooth" });
-    headline.current?.focus({ preventScroll: true });
-  }, [card.id]);
+    const arrived = focusedCard.current !== card.id;
+    focusedCard.current = card.id;
+    if (arrived && box !== null && typeof box.scrollIntoView === "function") box.scrollIntoView({ block: "nearest", behavior: motionOff() ? "auto" : "smooth" });
+    // A state change can remove the pressed control. Restore its place without
+    // interrupting a question or another control the person moved to meanwhile.
+    const focused = document.activeElement;
+    const containerFocused = focused instanceof HTMLElement && box !== null && focused.contains(box);
+    if (arrived || focused === document.body || containerFocused) headline.current?.focus({ preventScroll: true });
+  }, [card.id, card.state]);
   const idle = card.state === "idle";
   const working = card.state === "working";
   if (card.card.kind === "accept" && card.card.ruleId !== null) {

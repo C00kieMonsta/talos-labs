@@ -141,14 +141,39 @@ impl Reader<'_> {
                 return None;
             }
         };
-        if file.metadata().ok()?.len() > limit {
+        self.read_bounded(file.metadata().map(|metadata| metadata.len()), file, limit)
+    }
+    fn read_bounded(
+        &mut self,
+        metadata_len: std::io::Result<u64>,
+        input: impl Read,
+        limit: u64,
+    ) -> Option<Vec<u8>> {
+        let metadata_len = match metadata_len {
+            Ok(length) => length,
+            Err(_) => {
+                self.gaps
+                    .insert("Some product metadata could not be read.".into());
+                return None;
+            }
+        };
+        if metadata_len > limit {
             self.gaps
                 .insert("Some product metadata exceeded the read limit.".into());
             return None;
         }
         let mut bytes = vec![];
-        file.take(limit + 1).read_to_end(&mut bytes).ok()?;
-        (bytes.len() as u64 <= limit).then_some(bytes)
+        if input
+            .take(limit.saturating_add(1))
+            .read_to_end(&mut bytes)
+            .is_err()
+            || u64::try_from(bytes.len()).map_or(true, |length| length > limit)
+        {
+            self.gaps
+                .insert("Some product metadata could not be read within its limit.".into());
+            return None;
+        }
+        Some(bytes)
     }
     fn apps(&mut self, path: &Path) {
         for app in self
@@ -347,6 +372,76 @@ mod tests {
         assert_eq!(reader.gaps.len(), 1);
 
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn metadata_and_read_errors_mark_inventory_incomplete() {
+        use std::io::{Cursor, Read};
+
+        struct FailingRead;
+        impl Read for FailingRead {
+            fn read(&mut self, _buffer: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("fixture read failure"))
+            }
+        }
+
+        let cancel = AtomicBool::new(false);
+        let mut metadata_reader = reader(&cancel);
+        assert!(
+            metadata_reader
+                .read_bounded(
+                    Err(std::io::Error::other("fixture metadata failure")),
+                    Cursor::new(b"package"),
+                    32,
+                )
+                .is_none()
+        );
+        assert_eq!(metadata_reader.gaps.len(), 1);
+
+        let mut read_reader = reader(&cancel);
+        assert!(read_reader.read_bounded(Ok(7), FailingRead, 32).is_none());
+        assert_eq!(read_reader.gaps.len(), 1);
+    }
+
+    #[test]
+    fn metadata_that_grows_past_the_limit_marks_inventory_incomplete() {
+        use std::io::Cursor;
+
+        let cancel = AtomicBool::new(false);
+        let mut reader = reader(&cancel);
+        assert!(
+            reader
+                .read_bounded(Ok(1), Cursor::new(b"five!"), 4)
+                .is_none()
+        );
+        assert_eq!(reader.gaps.len(), 1);
+        assert!(reader.gaps.iter().next().unwrap().contains("limit"));
+    }
+
+    #[test]
+    fn known_oversized_metadata_is_rejected_before_reading() {
+        use std::cell::Cell;
+        use std::io::Read;
+
+        struct CountingRead<'a>(&'a Cell<usize>);
+        impl Read for CountingRead<'_> {
+            fn read(&mut self, _buffer: &mut [u8]) -> std::io::Result<usize> {
+                self.0.set(self.0.get() + 1);
+                Err(std::io::Error::other("oversized metadata must not be read"))
+            }
+        }
+
+        let cancel = AtomicBool::new(false);
+        let mut reader = reader(&cancel);
+        let reads = Cell::new(0);
+        assert!(
+            reader
+                .read_bounded(Ok(5), CountingRead(&reads), 4)
+                .is_none()
+        );
+        assert_eq!(reads.get(), 0);
+        assert_eq!(reader.gaps.len(), 1);
+        assert!(reader.gaps.iter().next().unwrap().contains("limit"));
     }
 
     #[test]

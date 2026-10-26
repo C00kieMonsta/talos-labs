@@ -16,16 +16,12 @@ export function useResearchConnection(provider: ResearchSettings["provider"]): R
   const chat = settings.explainer;
   const owner = useMemo(() => ({
     provider,
-    chatProvider: chat.provider,
-    aiEnabled: chat.aiEnabled,
-    chatgptModel: chat.chatgptModel,
-    claudeModel: chat.claudeModel,
-    ollamaModel: chat.ollamaModel,
+    chat: { ...chat },
     adapters,
     createExplainer: adapters.createExplainer,
     probe: ai.probe,
     chatAvailability: ai.availability,
-  }), [provider, chat.provider, chat.aiEnabled, chat.chatgptModel, chat.claudeModel, chat.ollamaModel, adapters, ai.probe, ai.availability]);
+  }), [provider, chat.provider, chat.aiEnabled, chat.chatgptModel, chat.claudeModel, chat.ollamaModel, adapters, adapters.createExplainer, ai.probe, ai.availability]);
   const ownerRef = useRef(owner);
   ownerRef.current = owner;
   const generation = useRef(0);
@@ -45,14 +41,18 @@ export function useResearchConnection(provider: ResearchSettings["provider"]): R
     });
     const read = (async (): Promise<AiAvailability | null> => {
       try {
-        if (owner.provider === owner.chatProvider && owner.aiEnabled) {
+        if (owner.provider === owner.chat.provider && owner.chat.aiEnabled) {
           if (!fresh && owner.chatAvailability !== null) return owner.chatAvailability;
-          return await ai.probe(fresh);
+          return await owner.probe(fresh);
         }
-        const explainer = await adapters.createExplainer({ ...chat, provider: owner.provider, aiEnabled: true });
+        const explainer = await owner.adapters.createExplainer({ ...owner.chat, provider: owner.provider, aiEnabled: true });
         return await readAvailability(explainer);
       } catch {
         return null;
+      } finally {
+        // The view deadline cannot cancel native IPC. Keep that probe coalesced
+        // until it settles, even after the view stops displaying Checking.
+        if (current()) inFlight.current = false;
       }
     })();
     try {
@@ -60,9 +60,8 @@ export function useResearchConnection(provider: ResearchSettings["provider"]): R
       if (current()) setSaved({ owner, state: { availability, checking: false } });
     } finally {
       if (timer !== undefined) clearTimeout(timer);
-      if (generation.current === ticket) inFlight.current = false;
     }
-  }, [owner, ai.probe, adapters.createExplainer, chat]);
+  }, [owner]);
 
   useEffect(() => {
     let mounted = true;

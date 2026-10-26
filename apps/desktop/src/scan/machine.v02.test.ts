@@ -89,6 +89,21 @@ describe("fixing", () => {
     expect(rulePasses(REPORT, "TL-MAC-002")).toBe(false);
   });
 
+  it("requires an explicit pass result and treats missing, unknown and not-applicable as unverified", () => {
+    const ruleId: RuleId = "TL-MAC-002";
+    const passing = FIXED.results.find((result) => result.ruleId === ruleId);
+    expect(passing?.status).toBe("pass");
+    expect(rulePasses(FIXED, ruleId)).toBe(true);
+
+    const withStatus = (status: "unknown" | "not_applicable") => ({
+      ...FIXED,
+      results: FIXED.results.map((result) => result.ruleId === ruleId ? { ...result, status } : result),
+    });
+    expect(rulePasses(withStatus("unknown"), ruleId)).toBe(false);
+    expect(rulePasses(withStatus("not_applicable"), ruleId)).toBe(false);
+    expect(rulePasses({ ...FIXED, results: FIXED.results.filter((result) => result.ruleId !== ruleId) }, ruleId)).toBe(false);
+  });
+
   it("fix_failed records the error and step; fix_dismissed clears the sub-state", () => {
     let s = reduce(ready(), { type: "fix_previewed", plan });
     s = reduce(s, { type: "fix_failed", error: "cancelled", step: 1 });

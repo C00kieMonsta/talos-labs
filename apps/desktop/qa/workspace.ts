@@ -126,7 +126,7 @@ async function main() {
     for (const scheme of SCHEMES) {
       for (const size of SIZES) {
         const prefix = `${scheme}-${size.width}x${size.height}`;
-        const base = `${server.baseUrl}/?reset=1&onboarded=1&licensed=1&fixture=dev-machine&delay=0&pace=0&provider=chatgpt&ai=available&watch=paused&coverage=unsigned&file_scan=detected&file_monitor=gap&threat_watch=fresh`;
+        const base = `${server.baseUrl}/?reset=1&onboarded=1&licensed=1&fixture=dev-machine&delay=0&pace=0&provider=chatgpt&ai=available&technical=high&watch=paused&coverage=unsigned&file_scan=detected&file_monitor=gap&threat_watch=fresh`;
         await open(page, base, size, scheme);
         await page.waitForFunction(() => !document.querySelector(".guide-intro h1")?.textContent?.includes("Checking your Mac"), undefined, { timeout: 30_000 }).catch(() => undefined);
         await page.getByRole("button", { name: "ChatGPT ready. Open AI controls", exact: true }).waitFor();
@@ -143,6 +143,7 @@ async function main() {
         const connectedShot = `workspace-review-${prefix}.png`;
         await capture(page, join(args.out, connectedShot)); screenshotNames.push(connectedShot);
         const overflow = await checkLayout(page, `Review ${prefix}`, pageErrors, axeFindings);
+        await page.getByText("These reports have not been confirmed to affect your Mac.", { exact: true }).waitFor();
 
         const resultSummary = page.locator("details.research-incident").first().locator("summary");
         await resultSummary.click();
@@ -173,6 +174,23 @@ async function main() {
         await checkLayout(page, `Watch paused ${prefix}`, pageErrors, axeFindings);
         await toggle(page, "Keep an eye on my Mac from the menu bar");
         await toggle(page, "Watch Downloads for file changes");
+        assert.equal(await researchToggle.getAttribute("aria-checked"), "true", "fresh research fixture starts opted in");
+        await toggle(page, "Internet threat watch");
+        const researchSettings = page.locator("#threat-watch details.research-setup");
+        await researchSettings.locator("summary").first().click();
+        await researchSettings.getByText("Follow a product or cloud service (optional)", { exact: true }).click();
+        await page.getByLabel("Public products or services, one per line (up to 20)").fill("WorkspaceDemoProduct");
+        assert.equal(await researchToggle.getAttribute("aria-checked"), "false", "draft edits do not re-enable threat watch");
+        assert.equal(await researchToggle.isDisabled(), true, "enabling requires saving or discarding draft research settings");
+        if (size.width === 900 && size.height === 600) {
+          await page.locator("#threat-watch").evaluate(node => node.scrollIntoView({ block: "start" }));
+          const saveRequiredShot = `workspace-research-save-required-${prefix}.png`;
+          await capture(page, join(args.out, saveRequiredShot)); screenshotNames.push(saveRequiredShot);
+          await checkLayout(page, `Research save required ${prefix}`, pageErrors, axeFindings);
+        }
+        await page.getByRole("button", { name: "Save research settings", exact: true }).click();
+        await page.getByRole("button", { name: "Save research settings", exact: true }).waitFor({ state: "detached" });
+        assert.equal(await researchToggle.isDisabled(), false, "the switch is available after the explicit save succeeds");
         await toggle(page, "Internet threat watch");
 
         await page.getByRole("tab", { name: "AI", exact: true }).click();

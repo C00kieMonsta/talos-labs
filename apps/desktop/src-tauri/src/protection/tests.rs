@@ -516,6 +516,28 @@ fn startup_sweep_refuses_generated_name_that_is_not_a_directory() {
 }
 
 #[test]
+fn startup_sweep_does_not_delete_regular_file_swapped_after_candidate_check() {
+    let f = Fixture::new();
+    let scratch_name = format!("scan-{}", files::id());
+    let scratch = f.root.join(&scratch_name);
+    let moved = f.root.join("original-scratch-moved");
+    files::private_dir(&scratch).unwrap();
+    std::fs::write(scratch.join("contents"), b"fixture").unwrap();
+
+    let result = files::sweep_after_candidate_check(&f.root, &["scan-"], || {
+        std::fs::rename(&scratch, &moved)?;
+        std::fs::write(&scratch, b"retain this replacement file")
+    });
+
+    assert!(result.is_err());
+    assert_eq!(
+        std::fs::read(scratch).unwrap(),
+        b"retain this replacement file"
+    );
+    assert_eq!(std::fs::read(moved.join("contents")).unwrap(), b"fixture");
+}
+
+#[test]
 fn startup_sweep_does_not_delete_a_same_named_directory_after_root_replacement() {
     let f = Fixture::new();
     let root = f.root.join("sweep-root");

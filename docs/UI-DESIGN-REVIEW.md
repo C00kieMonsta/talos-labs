@@ -10,6 +10,18 @@ Chromium and WebKit each covered 900 × 600, 900 × 850, 1100 × 760 and 1512 ×
 
 A focused follow-up confirmed the title-strip keyboard ring uses the peach shell token at 2 px on a dark background. The contrast script passes all measured pairs.
 
+## Clearer security review, 26 October 2026
+
+The default review is aimed at people who do not manage software inventories. It leads with verified file and software findings and a plain next step. Unconfirmed threat research stays behind an optional research-details disclosure. The visible summary says that reports have not been confirmed to affect the Mac. Sources and uncertainty remain available when opened. High technical profile and Developer mode open technical evidence by default.
+
+Software review describes what Talos can and cannot update before a person confirms a plan. Paths, version matrices and coverage live under technical-details disclosures. Historical malware alerts are labeled as saved alerts and do not claim a current detection. A short recovery-steps action gives a safe next step without starting a scan or update.
+
+The research, software and update flows were checked with demo fixtures. The advisory browser walk covered four viewport and scheme cases with no runtime errors, overflow or serious/critical accessibility findings. The expanded workspace matrix covered eight viewport and scheme cases with 66 screenshots and no overflow, runtime errors, keyboard-focus failures or serious/critical accessibility findings. Exact evidence is in `/tmp/talos-advisory-lowtech/results.json` and `/tmp/talos-workspace-advisory-high/results.json`.
+
+The process-stop failure path now moves focus after React commits the fresh-preview state. This avoids focusing a button before it replaces the consumed confirmation. The focused failure test passed five repeated runs. The protection component test passed with the focused advisory tests. The final desktop suite passed 2,149 tests after this fix. These checks use fixtures. They do not stop or inspect real processes.
+
+The final low-profile browser check covers the default Review queue and optional checks in Chromium and WebKit. The FileVault guided flow also passed 15 fixture cases in each engine. Neither check changes macOS settings or invokes a live account.
+
 Fixture-only follow-up at 900 × 600 covered first launch, a timed-out check with its retry action, Settings, AI connected and unavailable states, and the Connect chooser's “Not now” return to the AI panel. The return preserved the disconnected status and did not start a connection. No account or native settings action was invoked.
 
 The managed AI recovery row no longer repeats the provider name already shown by its parent. It keeps the failure text and recovery control. The chat recovery status retains its provider label.

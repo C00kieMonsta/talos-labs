@@ -90,11 +90,14 @@ async function main() {
     const guidance1512 = join(args.out, "filevault-guidance-open-dark-1512x900.png");
     await page.screenshot({ path: guidance1512, animations: "disabled" });
     await page.setViewportSize({ width: 900, height: 600 });
+    const idleCardId = await page.locator("#home-checklist .panel-guidance .walk").getAttribute("data-card-id");
     await page.getByRole("button", { name: "Back to review", exact: true }).click();
     await page.getByRole("button", { name: "Return to current step", exact: true }).waitFor();
     assert.equal(await page.locator("#home-checklist .panel.panel-guidance").count(), 0, "Back to review left the focused card mounted over the queue");
     await page.getByRole("button", { name: "Return to current step", exact: true }).click();
     await page.locator("#home-checklist .panel.panel-guidance .walk[data-kind=show]").waitFor();
+    await page.waitForFunction(() => document.activeElement?.matches('#home-checklist .panel.panel-guidance .walk h2.walk-headline'));
+    assert.equal(await page.locator("#home-checklist .panel-guidance .walk").getAttribute("data-card-id"), idleCardId, "idle Return created a different guidance card");
     assert.equal(await page.locator("#home-checklist .panel.panel-guidance .walk[data-kind=show]").getByRole("button", { name: "Open FileVault settings", exact: true }).isVisible(), true, "Return to current step did not preserve the idle FileVault action");
     results.push({ name: "free-guidance-back-return-idle", checks: ["Back returns to the Review queue", "Return restores the same idle FileVault guidance", "the primary remains visible at 900×600"], screenshots: [cta900, cta1512, guidance900, guidance1512] });
 
@@ -139,20 +142,29 @@ async function main() {
     await page.getByRole("button", { name: "Set up FileVault", exact: true }).waitFor({ state: "detached" });
     assert.equal(await page.getByRole("button", { name: "Guide me", exact: true }).count(), 0, "Guide me is visible during the active focused step");
     const genericHintVisible = await page.getByText("Choose Guide me to review the next steps.", { exact: true }).count() > 0;
+    const genericHintDiagnostic = genericHintVisible ? await page.evaluate(() => ({
+      opening: [...document.querySelectorAll<HTMLElement>('.chat-app[data-label="opening"]')].map(node => ({ text: node.innerText, body: node.querySelector(".chat-app-body")?.textContent ?? null })),
+      focusedCard: [...document.querySelectorAll<HTMLElement>("#home-checklist .walk")].map(node => ({ state: node.dataset.state, kind: node.dataset.kind, id: node.dataset.cardId })),
+      panelText: document.querySelector("#home-checklist")?.textContent ?? null,
+    })) : null;
     const activeDark = join(args.out, "filevault-guidance-active-dark-900x600.png");
     await page.screenshot({ path: activeDark, animations: "disabled" });
     await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
     const activeLight = join(args.out, "filevault-guidance-active-light-900x600.png");
     await page.screenshot({ path: activeLight, animations: "disabled" });
     await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+    const activeCardId = await activeWalk.getAttribute("data-card-id");
     await page.getByRole("button", { name: "Back to review", exact: true }).click();
     await page.getByRole("button", { name: "Return to current step", exact: true }).waitFor();
     await page.getByRole("button", { name: "Return to current step", exact: true }).click();
     const restoredActiveWalk = page.locator('#home-checklist .panel.panel-guidance .walk[data-kind="show"][data-state="working"]');
     await restoredActiveWalk.waitFor();
+    await page.waitForFunction(() => document.activeElement?.matches('#home-checklist .panel.panel-guidance .walk h2.walk-headline'));
+    assert.equal(await restoredActiveWalk.getAttribute("data-card-id"), activeCardId, "active Return replaced the working card");
+    assert.equal((await calls(page)).filter(call => call.kind === "openSettingsPane").length, 1, "returning to the active card reopened System Settings");
     await restoredActiveWalk.getByRole("button", { name: "Cancel", exact: true }).click();
     assert.equal(await page.getByText("Done. FileVault is on.", { exact: true }).count(), 0, "opening settings must not claim encryption succeeded");
-    results.push({ name: "explicit-open-back-return-cancel", checks: ["settings action requires explicit keyboard activation", "opens only FileVault pane", "active watcher removes repeated setup offer", "Back and Return preserve the active watcher", "Guide me is hidden while active", "cancel leaves status unverified"], screenshots: [activeDark, activeLight], ...(genericHintVisible ? { issues: ["generic Guide me hint remains visible during the active focused step"] } : {}) });
+    results.push({ name: "explicit-open-back-return-cancel", checks: ["settings action requires explicit keyboard activation", "opens only FileVault pane", "active watcher removes repeated setup offer", "Back and Return preserve the active watcher", "Guide me is hidden while active", "cancel leaves status unverified"], screenshots: [activeDark, activeLight], ...(genericHintVisible ? { issues: [`generic Guide me hint remains visible during the active focused step: ${JSON.stringify(genericHintDiagnostic)}`] } : {}) });
 
     await ready(page, `${server.baseUrl}/?${BASE_QUERY.replace("licensed=0", "licensed=1")}`);
     results.push({ name: "paid-offer", checks: ["paid tier retains the setup offer"] });
@@ -176,18 +188,25 @@ async function main() {
     await failedShow.waitFor();
     await failedShow.getByRole("heading", { name: "I couldn't open System Settings.", exact: true }).waitFor();
     await failedShow.getByText("Open System Settings yourself and follow the steps shown here.", { exact: true }).waitFor();
+    const failureFocus = await page.evaluate(() => {
+      const active = document.activeElement;
+      const headline = document.querySelector('.panel .walk[data-kind="show"][data-state="failed"] h2.walk-headline');
+      return { hasFocus: active === headline, active: active instanceof HTMLElement ? `${active.tagName}.${active.className} ${active.innerText?.slice(0, 80)}` : null };
+    });
     assert.ok(await failedShow.locator("ol.walk-steps li").count() >= 1, "manual FileVault recovery steps are missing");
     assert.equal((await calls(page)).filter(call => call.kind === "openSettingsPane").length, 1, "failed open should have one explicit pane attempt");
     assert.equal((await calls(page)).some(call => /chat|fixPreview|fixApply|encrypt/i.test(call.kind)), false, "failed open triggered AI or a setting-change request");
     assert.equal(await failedShow.getByText("Done. FileVault is on.", { exact: true }).count(), 0, "failed open must not claim success");
     const retry = failedShow.getByRole("button", { name: "Try again", exact: true });
     await retry.waitFor({ state: "visible" });
+    await retry.focus();
+    assert.equal(await retry.evaluate(node => document.activeElement === node), true, "retry action did not receive keyboard focus");
     await page.waitForTimeout(100);
     assert.equal((await calls(page)).filter(call => call.kind === "openSettingsPane").length, 1, "settings open retried without user action");
-    await retry.click();
+    await page.keyboard.press("Enter");
     await page.waitForFunction(() => ((window as unknown as { __talosDemoCalls?: RecordedCall[] }).__talosDemoCalls ?? []).filter(call => call.kind === "openSettingsPane").length === 2);
     await page.locator('.panel .walk[data-kind="show"][data-state="failed"]').waitFor();
-    results.push({ name: "open-failed-manual-recovery", checks: ["failure copy and manual steps appear", "no success or model/fix request", "retry only after explicit click"] });
+    results.push({ name: "open-failed-manual-recovery", checks: ["failure copy and manual steps appear", "no success or model/fix request", "retry only after explicit click"], ...(!failureFocus.hasFocus ? { issues: [`failed-state focus was ${failureFocus.active}`] } : {}) });
 
     await page.clock.install();
     const hangingUrl = `${server.baseUrl}/?${BASE_QUERY}&settings_open=hang`;
@@ -221,6 +240,60 @@ async function main() {
     assert.equal((await calls(page)).filter(call => call.kind === "openSettingsPane").length, 1, "cancelled open was retried without user action");
     results.push({ name: "cancel-late-completion", checks: ["cancel clears pending watcher", "late open cannot restart watcher or claim success"] });
 
+    await ready(page, `${server.baseUrl}/?${BASE_QUERY}&poll_after=1`);
+    const passPrimary = await openGuidance(page);
+    await passPrimary.click();
+    await page.clock.fastForward(1);
+    const passedWatch = page.locator('#home-checklist .panel-guidance .walk[data-kind="show"][data-state="working"]');
+    await passedWatch.waitFor();
+    await passedWatch.getByText("I've opened the right page.").waitFor();
+    const passRecheck = passedWatch.getByRole("button", { name: "See if it worked", exact: true });
+    await passRecheck.waitFor({ state: "visible" });
+    await passRecheck.click();
+    await page.clock.fastForward(10);
+    const passSettled = await page.waitForFunction(() => document.body.innerText.includes("1 fixed, 7 still open"), undefined, { timeout: 2_000 }).then(() => true).catch(() => false);
+    const passDiagnostic = await page.evaluate(() => ({
+      url: window.location.href,
+      card: (() => { const node = document.querySelector<HTMLElement>('#home-checklist .panel-guidance .walk[data-kind="show"]'); return node === null ? null : { state: node.dataset.state, text: node.innerText }; })(),
+      bodyText: document.body.innerText,
+      calls: (window as unknown as { __talosDemoCalls?: RecordedCall[] }).__talosDemoCalls ?? [],
+    }));
+    await writeFile(join(args.out, "external-pass-diagnostic.json"), JSON.stringify(passDiagnostic, null, 2));
+    const passScreenshot = join(args.out, "external-pass-after-recheck.png");
+    await page.screenshot({ path: passScreenshot, animations: "disabled" });
+    assert.equal((await calls(page)).filter(call => call.kind === "openSettingsPane").length, 1, "external pass triggered a second pane launch");
+    const passRecordSaved = (await calls(page)).some(call => call.kind === "dailyRecordFix");
+    assert.equal(passRecordSaved, true, "verified FileVault pass did not record one completed fix");
+    results.push({ name: "external-pass-during-watch", checks: ["opened confirmation exposes See if it worked", "explicit recheck verifies the external pass", "settled answer records one fix and leaves seven findings open", "pane was opened only once"], screenshots: [passScreenshot], ...(!passSettled ? { issues: [`verified external pass did not settle: ${JSON.stringify(passDiagnostic)}`] } : {}) });
+
+    await ready(page, `${server.baseUrl}/?${BASE_QUERY}&poll_unavailable_after=1`);
+    const unknownPrimary = await openGuidance(page);
+    await unknownPrimary.click();
+    await page.clock.fastForward(1);
+    const unknownWatch = page.locator('#home-checklist .panel-guidance .walk[data-kind="show"][data-state="working"]');
+    await unknownWatch.getByText("I've opened the right page.").waitFor();
+    await unknownWatch.getByRole("button", { name: "See if it worked", exact: true }).click();
+    await page.clock.fastForward(10);
+    await unknownWatch.waitFor();
+    assert.equal(await page.getByText("Done. FileVault is on.", { exact: true }).count(), 0, "unreadable recheck claimed FileVault was enabled");
+    assert.equal((await calls(page)).filter(call => call.kind === "openSettingsPane").length, 1, "unreadable recheck relaunched settings");
+    results.push({ name: "unknown-during-watch", checks: ["unreadable recheck keeps the action unverified", "unknown state does not claim success or relaunch settings"] });
+
+    await ready(page, hangingUrl);
+    const navPrimary = await openGuidance(page);
+    await navPrimary.click();
+    await page.locator('.panel .walk[data-kind="show"][data-state="working"]').getByText("Opening System Settings…", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.clock.fastForward(15_000);
+    assert.equal((await calls(page)).filter(call => call.kind === "openSettingsPane").length, 1, "navigation retried the pending settings launch");
+    await page.getByRole("button", { name: "Guide", exact: true }).click();
+    await page.getByRole("heading", { name: "Your security workspace", exact: true }).waitFor();
+    await page.getByRole("tab", { name: "Watch", exact: true }).click();
+    const retiredWork = await page.locator('.panel .walk[data-kind="show"][data-state="working"]').count();
+    assert.equal(retiredWork, 0, "late pending launch started a watcher after navigation");
+    assert.equal(await page.getByText("Done. FileVault is on.", { exact: true }).count(), 0, "late pending launch after navigation claimed success");
+    results.push({ name: "pending-launch-navigation-retirement", checks: ["navigating away during pending open does not replay it", "late resolution cannot start a retired watcher"] });
+
     for (const scenario of [
       { name: "already-on", query: "fixture=filevault-on", accepted: "", expected: false },
       { name: "unavailable", query: "fixture=all-unavailable", accepted: "", expected: false },
@@ -230,7 +303,8 @@ async function main() {
       await page.goto(`${server.baseUrl}/?reset=1&onboarded=1&${scenario.query}&delay=0&pace=0&licensed=0&provider=apple&ai=model_not_ready${scenario.accepted}`, { waitUntil: "domcontentloaded" });
       await page.getByRole("heading", { name: "Your security workspace", exact: true }).waitFor();
       await page.getByRole("tab", { name: "Review", exact: true }).click();
-      await page.getByRole("button", { name: "View checklist", exact: true }).click();
+      const checklist = page.getByRole("button", { name: /^(View checklist|See all results)$/ });
+      await checklist.click();
       await page.locator('.panel[data-view="result"]').waitFor();
       if (scenario.expected) await page.getByRole("button", { name: "Set up FileVault", exact: true }).waitFor();
       else await page.getByRole("button", { name: "Set up FileVault", exact: true }).waitFor({ state: "detached" });

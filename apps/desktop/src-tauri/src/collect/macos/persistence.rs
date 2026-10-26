@@ -1,6 +1,6 @@
 //! Third-party launch agents and daemons.
 
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -63,37 +63,69 @@ pub fn program_exists(program: &str) -> bool {
         .any(|dir| Path::new(dir).join(program).exists())
 }
 
-fn item_for(path: &Path, scope: LaunchItemScope) -> Option<LaunchItem> {
+const MAX_LAUNCH_PLIST_BYTES: usize = 1_048_576;
+
+fn read_bounded(input: &mut impl Read) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(MAX_LAUNCH_PLIST_BYTES.min(8192));
+    input
+        .take((MAX_LAUNCH_PLIST_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_LAUNCH_PLIST_BYTES {
+        return Err(std::io::Error::other("plist size limit"));
+    }
+    Ok(bytes)
+}
+
+fn read_launch_plist(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        // Avoid blocking if a plist path is replaced with a FIFO. Symlink targets remain
+        // supported for Homebrew and other launch-agent layouts.
+        .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::other("regular plist file required"));
+    }
+    read_bounded(&mut file)
+}
+
+fn item_for(path: &Path, scope: LaunchItemScope) -> Result<Option<LaunchItem>, std::io::Error> {
     let stem = path
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
     let plist_path = path.to_string_lossy().into_owned();
-    match std::fs::read(path) {
+    match read_launch_plist(path) {
         Ok(bytes) => {
-            let parsed = parse_launch_plist(&bytes)?;
+            let Some(parsed) = parse_launch_plist(&bytes) else {
+                return Ok(None);
+            };
             // launchd refuses a plist with no program; nothing starts from it.
-            let program = parsed.program?;
+            let Some(program) = parsed.program else {
+                return Ok(None);
+            };
             let program_exists = Some(program_exists(&program));
-            Some(LaunchItem {
+            Ok(Some(LaunchItem {
                 scope,
                 plist_path,
                 label: parsed.label.unwrap_or(stem),
                 program: Some(program),
                 program_exists,
                 run_at_load: parsed.run_at_load,
-            })
+            }))
         }
         // A plist only root can read is still a persistence item; report what the name tells us.
-        Err(err) if is_permission_error(&err) => Some(LaunchItem {
+        Err(err) if is_permission_error(&err) => Ok(Some(LaunchItem {
             scope,
             plist_path,
             label: stem,
             program: None,
             program_exists: None,
             run_at_load: false,
-        }),
-        Err(_) => None,
+        })),
+        Err(err) => Err(err),
     }
 }
 
@@ -108,18 +140,27 @@ fn scan_dir(
         Err(err) if is_not_found(&err) => return Ok(()),
         Err(err) => return Err(Fail::io(&err, &format!("read_dir: {label}"))),
     };
-    let mut paths: Vec<PathBuf> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|ext| ext == "plist"))
-        .collect();
+    let mut paths: Vec<PathBuf> =
+        collect_entry_paths(entries.map(|entry| entry.map(|entry| entry.path())))
+            .map_err(|err| Fail::io(&err, &format!("read_dir: {label}")))?
+            .into_iter()
+            .filter(|p| p.extension().is_some_and(|ext| ext == "plist"))
+            .collect();
     paths.sort();
     for path in paths {
-        if let Some(item) = item_for(&path, scope) {
+        if let Some(item) =
+            item_for(&path, scope).map_err(|err| Fail::io(&err, &format!("read: {label}")))?
+        {
             items.push(item);
         }
     }
     Ok(())
+}
+
+fn collect_entry_paths(
+    entries: impl IntoIterator<Item = std::io::Result<PathBuf>>,
+) -> std::io::Result<Vec<PathBuf>> {
+    entries.into_iter().collect()
 }
 
 fn inner(cancel: &AtomicBool) -> Result<Persistence, Fail> {
@@ -155,6 +196,8 @@ pub fn collect(cancel: &AtomicBool) -> Section<Persistence> {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
 
     const XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -172,6 +215,110 @@ mod tests {
 </dict>
 </plist>
 "#;
+
+    #[test]
+    fn persistence_directory_entry_error_invalidates_the_inventory() {
+        let entries = [
+            Ok(PathBuf::from("visible.plist")),
+            Err(std::io::Error::other("fixture iterator failure")),
+        ];
+        assert!(collect_entry_paths(entries).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn launch_item_preserves_supported_symlinked_plists() {
+        let root = std::env::temp_dir().join(format!(
+            "talos-persistence-link-{}",
+            crate::protection::files::id()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let target = root.join("unrelated-data");
+        std::fs::write(&target, XML.as_bytes()).unwrap();
+        let link = root.join("linked.plist");
+        symlink(&target, &link).unwrap();
+
+        assert!(
+            item_for(&link, LaunchItemScope::UserAgent)
+                .unwrap()
+                .is_some()
+        );
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn oversized_launch_plist_fails_closed_with_bounded_read() {
+        let root = std::env::temp_dir().join(format!(
+            "talos-persistence-oversize-{}",
+            crate::protection::files::id()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("large.plist");
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len((MAX_LAUNCH_PLIST_BYTES + 1) as u64).unwrap();
+
+        let mut items = Vec::new();
+        assert!(
+            scan_dir(
+                &root,
+                LaunchItemScope::UserAgent,
+                "fixture LaunchAgents",
+                &mut items
+            )
+            .is_err()
+        );
+        assert!(items.is_empty());
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_growing_reader_is_consumed_only_through_the_limit_plus_one() {
+        struct GrowingReader {
+            read: usize,
+        }
+        impl std::io::Read for GrowingReader {
+            fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+                let count = buffer.len().min(4096);
+                buffer[..count].fill(b'x');
+                self.read += count;
+                Ok(count)
+            }
+        }
+
+        let mut reader = GrowingReader { read: 0 };
+        assert!(read_bounded(&mut reader).is_err());
+        assert_eq!(reader.read, MAX_LAUNCH_PLIST_BYTES + 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fifo_plist_fails_without_blocking() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let root = std::env::temp_dir().join(format!(
+            "talos-persistence-fifo-{}",
+            crate::protection::files::id()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("pipe.plist");
+        let path_c = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(path_c.as_ptr(), 0o600) }, 0);
+
+        let mut items = Vec::new();
+        assert!(
+            scan_dir(
+                &root,
+                LaunchItemScope::UserAgent,
+                "fixture LaunchAgents",
+                &mut items
+            )
+            .is_err()
+        );
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn parses_program_arguments_first_only() {

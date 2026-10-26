@@ -50,6 +50,28 @@ describe("ChatTranscript", () => {
     fireEvent.click(action);
     expect(onClick).toHaveBeenCalledOnce();
   });
+  it.each(["idle", "working", "failed"] as const)("hides the current opening's generic hint while a panel step is %s, even without live focus", (state) => {
+    const opened = run([openedAction(PLAN)]);
+    const opening = opened.messages.find(message => message.kind === "app" && message.label === "opening")!;
+    const withStep = reduce(opened, { type: "card_appended", at: AT, seed: { ...seedForStep(PLAN.steps.find(step => step.kind === "show")!), slot: "panel" } });
+    const card = [...withStep.messages].reverse().find(message => message.kind === "card")!;
+    const older = { ...opening, id: "older", body: CHAT.lines.tick };
+    const current = { ...opening, id: "current", body: CHAT.lines.tick };
+    const messages = [older, current, { ...card, state, live: false }];
+    const { container } = render(createElement(ChatTranscript, { messages, handlers: HANDLERS, extras: {}, logRef: createRef<HTMLDivElement>(), headlineRef: () => undefined }));
+    const openings = container.querySelectorAll('.chat-app[data-label="opening"]');
+    expect(openings[0]?.textContent).toContain(CHAT.lines.tick);
+    expect(openings[1]?.textContent).not.toContain(CHAT.lines.tick);
+  });
+  it("does not let a previous check-up's panel step hide the new opening's hint", () => {
+    const opened = run([openedAction(PLAN)]);
+    const opening = opened.messages.find(message => message.kind === "app" && message.label === "opening")!;
+    const withStep = reduce(opened, { type: "card_appended", at: AT, seed: { ...seedForStep(PLAN.steps.find(step => step.kind === "show")!), slot: "panel" } });
+    const card = [...withStep.messages].reverse().find(message => message.kind === "card")!;
+    const messages = [opening, { ...card, state: "working" as const, live: false }, { ...opening, id: "new-result", body: CHAT.lines.tick }];
+    const { container } = render(createElement(ChatTranscript, { messages, handlers: HANDLERS, extras: {}, logRef: createRef<HTMLDivElement>(), headlineRef: () => undefined }));
+    expect(container.querySelectorAll('.chat-app[data-label="opening"]')[1]?.textContent).toContain(CHAT.lines.tick);
+  });
   it("a restored transcript flags the log so its cards skip the arrival fade; a fresh one does not", () => {
     const state = run([openedAction(PLAN)]);
     expect(mount(state, true).container.querySelector(".chat")?.getAttribute("data-restored")).toBe("true");

@@ -99,6 +99,21 @@ it("ignores a pending provider result after the research provider changes", asyn
   expect(result.current.availability).toBe("not_connected");
 });
 
+it("does not overlap a timed-out provider probe when focus returns before the probe settles", async () => {
+  vi.useFakeTimers();
+  const pending = deferred<AiAvailability>();
+  const h = fixture({ createExplainer: async () => ({ ...noExplainer, availability: () => pending.promise }) });
+  const { result } = renderHook(() => useResearchConnection("claude_plan"), { wrapper: h.wrapper });
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(result.current).toEqual({ availability: null, checking: false });
+  await act(async () => { window.dispatchEvent(new Event("focus")); await Promise.resolve(); });
+  expect(h.createExplainer).toHaveBeenCalledOnce();
+  await act(async () => { pending.resolve("available"); await pending.promise; });
+  expect(result.current.availability).toBeNull();
+  await act(async () => { window.dispatchEvent(new Event("focus")); await Promise.resolve(); });
+  expect(h.createExplainer).toHaveBeenCalledTimes(2);
+});
+
 it("ignores a late reply after unmount", async () => {
   const pending = deferred<AiAvailability>();
   const h = fixture({ createExplainer: async () => ({ ...noExplainer, availability: () => pending.promise }) });
@@ -107,4 +122,18 @@ it("ignores a late reply after unmount", async () => {
   unmount();
   await act(async () => { pending.resolve("available"); await pending.promise; });
   expect(h.context.updateExplainer).not.toHaveBeenCalled();
+});
+
+it("keeps an existing probe when settings are normalized to the same provider and model values", async () => {
+  const pending = deferred<AiAvailability>();
+  const h = fixture({ createExplainer: async () => ({ ...noExplainer, availability: () => pending.promise }) });
+  let value = h.context;
+  const wrapper = ({ children }: { children: React.ReactNode }) => <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+  const { rerender } = renderHook(() => useResearchConnection("claude_plan"), { wrapper });
+  await act(async () => { await Promise.resolve(); });
+  value = { ...value, settings: { ...value.settings, explainer: { ...value.settings.explainer } } };
+  rerender();
+  await act(async () => { await Promise.resolve(); });
+  expect(h.createExplainer).toHaveBeenCalledOnce();
+  await act(async () => { pending.resolve("available"); await pending.promise; });
 });

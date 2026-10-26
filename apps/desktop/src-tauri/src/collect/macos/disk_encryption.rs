@@ -19,10 +19,10 @@ pub fn parse_fdesetup(text: &str) -> Result<bool, Fail> {
         } else {
             None
         };
-        if let Some(parsed) = parsed {
-            if state.replace(parsed).is_some() {
-                return Err(Fail::parse("fdesetup"));
-            }
+        if let Some(parsed) = parsed
+            && state.replace(parsed).is_some()
+        {
+            return Err(Fail::parse("fdesetup"));
         }
     }
     state.ok_or_else(|| Fail::parse("fdesetup"))

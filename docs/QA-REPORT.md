@@ -1,5 +1,44 @@
 # QA report
 
+## FileVault action and two-hour review, 26 October 2026
+
+Review window: 18:29:45 to 20:29:45 UTC. Cybersecurity and UI/UX agents are reviewing the app throughout this window. This section is in progress until the closing checks are recorded.
+
+The FileVault result now offers Set up FileVault beside the chat finding. It opens a focused Review card with the recovery choices and an explicit Open FileVault settings button. At 900 × 600, the button and steps fit together. Back and Return preserve the current step and any active watcher. The generic Guide me hint and button are hidden while a step owns the panel.
+
+The rule describes FileVault password protection rather than claiming that all storage encryption is absent. Apple silicon and T2 Macs already encrypt internal storage. FileVault adds credential protection. Opening Settings does not count as enabling FileVault. Only a verified collector result can finish the step. Recovery guidance follows [Apple's FileVault instructions](https://support.apple.com/en-gb/guide/mac-help/mh11785/mac) and [Apple Platform Security](https://support.apple.com/guide/security/sec4c6dc1b6e/web).
+
+Settings launch has a ten-second view deadline. Failed launches show manual steps and retry. A timed-out, canceled or retired launch cannot later start a watcher or record a pending restart. A successful open starts only the existing read-only check. A working card retains its guidance ownership even after giving up the transcript's live focus flag.
+
+The palette now uses light paper surfaces, dark text, rust actions and an espresso title strip. The default remains light under a dark OS preference. Existing explicit dark tokens remain available. The contrast check covers the new shell tokens. No UI framework migration was needed for these changes.
+
+The beginner view is the default for low and medium technical profiles. It keeps local file/software actions visible and does not mount the research feed in Review. Optional security news and technical disclosures retain the evidence. High technical profiles and Developer mode retain the detailed view. Unknown, incomplete and previously observed results remain distinct. An exact malicious-payload match keeps a clear Do not run instruction. A failed refresh labels the retained malware alert as saved evidence rather than a new detection.
+
+A manual FileVault recheck exposed a completion bug: the native report could pass while the active watch timestamp remained null. The step now recognizes the verified report, finishes, and stops its watcher. Browser evidence confirms the fix record and settled result. Unreadable rechecks remain unverified. Focus recovery covers both Chromium's body fallback and WebKit's containing-panel fallback without stealing a question field's focus. Research connection checks also coalesce pending native work after a view timeout and across semantically unchanged settings.
+
+Confirmed security fixes include bounded ChatGPT response reads, cancellation checks before provider work, exact FileVault status parsing, descriptor-bound inventory and recovery reads, bounded quarantine recovery enumeration, and descriptor-bound scratch cleanup. Cleanup retains its generated-directory selection rule even if a candidate changes to a regular file after validation. Directory iterator failures in app, Chrome and persistence inventories now produce an unavailable section instead of a successful partial list.
+
+The focused FileVault walk passes 15 scenarios in Chromium and 15 in WebKit. It reports no page or console errors. Screenshots cover the inline action and focused card at 900 × 600 and 1512 × 900. Failure, timeout, cancellation, late completion and Back/Return cases use demo adapters. Both engines also pass the beginner layout at four supported window sizes in both OS schemes, with zero axe findings, overflow or browser errors. Local alerts stay reachable; news headlines and raw paths stay out of the default visible view. The separate detailed workspace matrix captures 66 screenshots per engine and reports zero axe findings, keyboard failures, overflow or browser errors.
+
+The sustained browser walk ran five cycles per engine with a ninety-second real pause after each cycle. Chromium ran for 454,213 ms and WebKit for 455,391 ms, sequentially. Total elapsed time was 15 minutes 9.6 seconds. Navigation, retained drafts, Back/Return, canceled launches and explicit retry stayed consistent. No browser errors occurred.
+
+| Check | Result on the reviewed tree |
+|---|---|
+| Core tests | 1,155 passed in 96 files |
+| Desktop tests | 2,149 passed in 162 files, including the process-stop focus regression |
+| Type checks | Core, desktop and QA pass |
+| Native tests | 741 library tests and 45 integration-contract tests pass. 15 live/environment tests ignored and 3 host-signature tests excluded |
+| Native formatting and all-target Clippy | Pass, with warnings denied |
+| Production app bundle | Final incremental build in progress after the bounded inventory-read coverage fix |
+
+Native exclusions are `collect::macos::apps::tests::the_real_runner_reads_a_system_binary_and_an_unsigned_file`, `watch::signals::tests::codesign_runs_with_the_separator_on_a_real_binary`, and `ai::claude_code::tests::verify_refuses_other_signers_and_unsigned_copies`. The remaining process tests use controlled children and scratch files. Contract tests cover native/catalog and action schemas.
+
+Current evidence logs are `/tmp/talos-twohour-final-tests.log` (core), `/tmp/talos-twohour-desktop-final.log`, `/tmp/talos-twohour-final-types.log`, `/private/tmp/talos-twohour-native-final.log`, `/private/tmp/talos-twohour-fmt-final.log`, and `/private/tmp/talos-twohour-clippy-final.log`. Browser results are under `/tmp/talos-filevault-guidance-final2/`, `/tmp/talos-filevault-guidance-webkit-final3/`, `/tmp/talos-beginner-matrix-chromium/`, `/tmp/talos-beginner-matrix-webkit/`, and `/tmp/talos-workspace-soak-{chromium,webkit}/`.
+
+The review uses demo providers and scratch native fixtures. It does not enable FileVault, run a host malware scan, contact a live model or install a build. One existing targeted native test incidentally checked the signature of `/bin/ls`; subsequent native verification excludes that test. Native window rendering, real System Settings handoff and verified FileVault enablement remain owner-run checks.
+
+## Original baseline, 15 October 2026
+
 Date: 15 October 2026.
 Build: Talos Labs v0.1, catalog 0.1.0, core 0.1.0, CIS Apple macOS 26 Tahoe Benchmark v1.0.0.
 

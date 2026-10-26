@@ -108,8 +108,14 @@ export function ChatTranscript({ messages, handlers, extras, logRef, headlineRef
   // CHECKUP region: a panel card (the result, the accept card, the walk's live card) is the check-up panel's to draw, never the log's.
   const exchanges = exchangesOf(messages.filter((m) => !(m.kind === "card" && m.slot === "panel") && !emptyAnswer(m)));
   const panelRows = panelRowsOf(messages);
-  const currentOpening = [...messages].reverse().find(message => message.kind === "app" && message.label === "opening")?.id;
-  const guidanceActive = messages.some(message => message.kind === "card" && message.slot === "panel" && message.card.kind !== "result" && message.live && (message.state === "idle" || message.state === "working" || message.state === "failed"));
+  let currentOpeningIndex = -1;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i];
+    if (message?.kind === "app" && message.label === "opening") { currentOpeningIndex = i; break; }
+  }
+  const currentOpening = messages[currentOpeningIndex]?.id;
+  // Working cards give up `live`, but still own the current setting step.
+  const guidanceActive = messages.slice(currentOpeningIndex + 1).some(message => message.kind === "card" && message.slot === "panel" && message.card.kind !== "result" && (message.state === "idle" || message.state === "working" || message.state === "failed"));
   let previous: Side | null = null;
   const names = new Map<string, number>();
   const body = (m: ChatMessage) => {

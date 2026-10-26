@@ -97,6 +97,8 @@ export interface DemoOptions {
   readonly bundled?: boolean;
   /** A watched section passes on this poll. */
   readonly pollAfter?: number | null;
+  /** A watched section becomes unreadable on this poll and every later poll. */
+  readonly pollUnavailableAfter?: number | null;
   /** Rules forced to fail on the fixture; only TL-MAC-013 is supported (a 60 minute screen saver). */
   readonly fail?: readonly RuleId[];
   /** The provider the URL seeded; the fake ChatGPT or Claude explainer starts in `ai`. */
@@ -192,7 +194,7 @@ export class DemoSystemState implements SystemStatePort {
   constructor(
     state: SystemState,
     private readonly delayMs: number,
-    private readonly options: Pick<DemoOptions, "fdaAfter" | "automation" | "bundled" | "pollAfter" | "fail" | "scanError"> = {},
+    private readonly options: Pick<DemoOptions, "fdaAfter" | "automation" | "bundled" | "pollAfter" | "pollUnavailableAfter" | "fail" | "scanError"> = {},
   ) {
     this.pendingFailure = options.scanError ?? null;
     this.state = withForcedFailures(state, options.fail ?? []);
@@ -242,7 +244,11 @@ export class DemoSystemState implements SystemStatePort {
     const count = (this.sectionPolls.get(key) ?? 0) + 1;
     this.sectionPolls.set(key, count);
     const after = this.options.pollAfter;
-    if (typeof after === "number" && count >= after) this.pass([key]);
+    const unavailableAfter = this.options.pollUnavailableAfter;
+    if (typeof unavailableAfter === "number" && count >= unavailableAfter) {
+      const unavailable = { status: "unavailable" as const, reason: "permission_denied" as const, detail: "demo: scripted unreadable section" };
+      this.sections = { ...this.sections, [key]: unavailable };
+    } else if (typeof after === "number" && count >= after) this.pass([key]);
     return this.sections[key];
   }
 

@@ -269,6 +269,12 @@ fn fda_fail(err: &std::io::Error, label: &str) -> Fail {
     }
 }
 
+fn collect_entry_paths(
+    entries: impl IntoIterator<Item = std::io::Result<PathBuf>>,
+) -> std::io::Result<Vec<PathBuf>> {
+    entries.into_iter().collect()
+}
+
 /// `Default` and `Profile N` directories. A missing user data directory means no profile yet.
 fn chrome_profile_dirs(user_data: &Path, label: &str) -> Result<Vec<PathBuf>, Fail> {
     let entries = match std::fs::read_dir(user_data) {
@@ -281,9 +287,10 @@ fn chrome_profile_dirs(user_data: &Path, label: &str) -> Result<Vec<PathBuf>, Fa
             ));
         }
     };
-    let mut dirs: Vec<PathBuf> = entries
-        .flatten()
-        .map(|e| e.path())
+    let paths = collect_entry_paths(entries.map(|entry| entry.map(|entry| entry.path())))
+        .map_err(|err| fda_fail(&err, &format!("read_dir: Application Support/{label}")))?;
+    let mut dirs: Vec<PathBuf> = paths
+        .into_iter()
         .filter(|p| {
             let name = p
                 .file_name()
@@ -312,22 +319,34 @@ fn chrome_disabled_ids(profile: &Path) -> HashSet<String> {
 }
 
 /// The version directory with the highest numeric version; ties fall back to name order.
-fn latest_version_dir(id_dir: &Path) -> Option<PathBuf> {
-    let versions = std::fs::read_dir(id_dir).ok()?;
-    versions
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_dir())
-        .max_by(|a, b| {
-            let key = |p: &Path| {
-                version_key(
-                    &p.file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default(),
-                )
-            };
-            key(a).cmp(&key(b)).then_with(|| a.cmp(b))
-        })
+fn latest_version_dir(id_dir: &Path, label: &str) -> Result<Option<PathBuf>, Fail> {
+    let versions = match std::fs::read_dir(id_dir) {
+        Ok(versions) => versions,
+        Err(err) if is_not_found(&err) => return Ok(None),
+        Err(err) => {
+            return Err(fda_fail(
+                &err,
+                &format!("read_dir: Application Support/{label}/Extensions"),
+            ));
+        }
+    };
+    let paths = collect_entry_paths(versions.map(|entry| entry.map(|entry| entry.path())))
+        .map_err(|err| {
+            fda_fail(
+                &err,
+                &format!("read_dir: Application Support/{label}/Extensions"),
+            )
+        })?;
+    Ok(paths.into_iter().filter(|p| p.is_dir()).max_by(|a, b| {
+        let key = |p: &Path| {
+            version_key(
+                &p.file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+            )
+        };
+        key(a).cmp(&key(b)).then_with(|| a.cmp(b))
+    }))
 }
 
 /// Reads `<profile>/Extensions/<id>/<version>/manifest.json` for every profile, skipping disabled ids.
@@ -352,13 +371,25 @@ pub fn chrome_extensions(
                 ));
             }
         };
+        let ids = collect_entry_paths(ids.map(|entry| entry.map(|entry| entry.path()))).map_err(
+            |err| {
+                fda_fail(
+                    &err,
+                    &format!("read_dir: Application Support/{label}/Extensions"),
+                )
+            },
+        )?;
         let disabled = chrome_disabled_ids(&profile);
-        for id_entry in ids.flatten() {
-            let id = id_entry.file_name().to_string_lossy().into_owned();
+        for id_path in ids {
+            let id = id_path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
             if disabled.contains(&id) {
                 continue;
             }
-            let Some(latest) = latest_version_dir(&id_entry.path()) else {
+            let Some(latest) = latest_version_dir(&id_path, label)? else {
                 continue;
             };
             let Ok(text) = std::fs::read_to_string(latest.join("manifest.json")) else {
@@ -517,6 +548,15 @@ mod tests {
 
     fn no_locale(_: &str, _: &str) -> Option<String> {
         None
+    }
+
+    #[test]
+    fn chrome_directory_entry_error_is_not_silently_dropped() {
+        let entries = [
+            Ok(PathBuf::from("extension-a")),
+            Err(std::io::Error::other("fixture iterator failure")),
+        ];
+        assert!(collect_entry_paths(entries).is_err());
     }
 
     #[test]

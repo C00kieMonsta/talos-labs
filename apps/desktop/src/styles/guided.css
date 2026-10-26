@@ -64,6 +64,25 @@
   color: var(--fg);
 }
 
+.guided-strip.title-strip .guided-strip-actions .strip-action {
+  color: var(--shell-fg-muted);
+}
+
+.guided-strip.title-strip .guided-strip-actions .strip-action:hover {
+  background: var(--shell-hover);
+  color: var(--shell-fg);
+}
+
+.guided-strip.title-strip .guided-strip-actions .strip-action:disabled {
+  color: var(--shell-fg-muted);
+  opacity: 1;
+}
+
+.guided-strip.title-strip .guided-strip-actions .strip-action:focus-visible {
+  outline: 2px solid var(--shell-focus);
+  outline-offset: 2px;
+}
+
 /* Step frame: a 200 ms crossfade, no transform. */
 .guided-step {
   animation: guided-in var(--motion-base) var(--ease-out);

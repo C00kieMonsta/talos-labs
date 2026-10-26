@@ -353,6 +353,22 @@ pub(super) fn sweep_after_open(
     sweep_from_directory(&opened, prefixes)
 }
 
+#[cfg(test)]
+pub(super) fn sweep_after_candidate_check(
+    dir: &Path,
+    prefixes: &[&str],
+    after_check: impl FnOnce() -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let opened = directory(dir)?;
+    let mut hook = Some(after_check);
+    sweep_from_directory_with(&opened, prefixes, &mut || {
+        if let Some(after_check) = hook.take() {
+            after_check()?;
+        }
+        Ok(())
+    })
+}
+
 const MAX_SWEEP_ENTRIES: usize = 100_000;
 pub(super) const MAX_SWEEP_BYTES: u64 = 3_000_000_000;
 const MAX_SWEEP_DEPTH: usize = 32;
@@ -378,6 +394,20 @@ fn open_directory_at(parent: &File, name: &std::ffi::OsStr) -> std::io::Result<F
         return Err(std::io::Error::last_os_error());
     }
     Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+pub(super) fn create_private_directory_at(
+    parent: &File,
+    name: &std::ffi::OsStr,
+) -> std::io::Result<File> {
+    require_private_directory(parent)?;
+    let name_c = component(name)?;
+    if unsafe { libc::mkdirat(parent.as_raw_fd(), name_c.as_ptr(), 0o700) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let directory = open_directory_at(parent, name)?;
+    require_private_directory(&directory)?;
+    Ok(directory)
 }
 
 fn unlink_at(parent: &File, name: &std::ffi::OsStr, flags: libc::c_int) -> std::io::Result<()> {
@@ -412,6 +442,9 @@ fn remove_tree_at(
         return Err(std::io::Error::other("sweep depth limit"));
     }
     let metadata = entry_stat(parent, name)?;
+    if depth == 0 && metadata.st_mode & libc::S_IFMT != libc::S_IFDIR {
+        return Err(std::io::Error::other("private directory required"));
+    }
     match metadata.st_mode & libc::S_IFMT {
         libc::S_IFDIR => {
             let directory = open_directory_at(parent, name)?;
@@ -443,6 +476,14 @@ fn remove_tree_at(
 }
 
 fn sweep_from_directory(directory: &File, prefixes: &[&str]) -> std::io::Result<()> {
+    sweep_from_directory_with(directory, prefixes, &mut || Ok(()))
+}
+
+fn sweep_from_directory_with(
+    directory: &File,
+    prefixes: &[&str],
+    after_candidate_check: &mut dyn FnMut() -> std::io::Result<()>,
+) -> std::io::Result<()> {
     let mut entries = entries(directory)?;
     let mut budget = SweepBudget {
         entries: 0,
@@ -463,8 +504,24 @@ fn sweep_from_directory(directory: &File, prefixes: &[&str]) -> std::io::Result<
             if !entry_type(directory, name)?.0 {
                 return Err(std::io::Error::other("private directory required"));
             }
+            after_candidate_check()?;
             remove_tree_at(directory, name, 0, &mut budget)?;
         }
     }
     Ok(())
+}
+
+pub(super) fn remove_scan_tree_at(directory: &File, name: &std::ffi::OsStr) -> std::io::Result<()> {
+    require_private_directory(directory)?;
+    let name_text = name
+        .to_str()
+        .ok_or_else(|| std::io::Error::other("generated scratch name required"))?;
+    if !name_text.strip_prefix("scan-").is_some_and(valid_id) {
+        return Err(std::io::Error::other("generated scratch name required"));
+    }
+    let mut budget = SweepBudget {
+        entries: 0,
+        bytes: 0,
+    };
+    remove_tree_at(directory, name, 0, &mut budget)
 }

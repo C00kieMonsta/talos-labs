@@ -32,7 +32,7 @@ describe("parseDemoQuery", () => {
 
   it("reads every parameter", () => {
     const flags = parseDemoQuery(
-      "?fixture=hardened&explainer=timeout&delay=50&reset=1&provider=ollama&dev=1&onboarded=1&licensed=1&fix=wrong_password&batch=partial&scan_error=timeout&fix_delay=10&ai=model_not_ready&ai_ready=500&ai_until=2026-10-16T18%3A00%3A00.000Z&connect=closed&connect_delay=0&claude_fetch=1&fda_after=2&automation=denied&bundled=0&poll_after=3&pace=0&guided=0&memory=%7B%22version%22%3A1%7D&since=1&continue=guided&technical=medium&watch=act&fishy=remote&fishyGate=1&fishyWired=1&watchAi=chatgpt&ransomNote=1&watchReason=0&watchNext=0&watch_flip=act_now&watch_flip_after=250&check_delay=600&watchMemory=%7B%22version%22%3A1%7D",
+      "?fixture=hardened&explainer=timeout&delay=50&reset=1&provider=ollama&dev=1&onboarded=1&licensed=1&fix=wrong_password&batch=partial&scan_error=timeout&fix_delay=10&ai=model_not_ready&ai_ready=500&ai_until=2026-10-16T18%3A00%3A00.000Z&connect=closed&connect_delay=0&claude_fetch=1&fda_after=2&automation=denied&bundled=0&poll_after=3&poll_unavailable_after=4&pace=0&guided=0&memory=%7B%22version%22%3A1%7D&since=1&continue=guided&technical=medium&watch=act&fishy=remote&fishyGate=1&fishyWired=1&watchAi=chatgpt&ransomNote=1&watchReason=0&watchNext=0&watch_flip=act_now&watch_flip_after=250&check_delay=600&watchMemory=%7B%22version%22%3A1%7D",
     );
     expect(flags).toEqual({
       options: {
@@ -54,6 +54,7 @@ describe("parseDemoQuery", () => {
         automation: "denied",
         bundled: false,
         pollAfter: 3,
+        pollUnavailableAfter: 4,
       },
       reset: true,
       licensed: true,

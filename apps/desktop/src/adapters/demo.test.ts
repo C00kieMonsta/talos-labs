@@ -58,6 +58,20 @@ describe("createDemoAdapters: systemState", () => {
     expect(seen).toEqual(expectedProgress(() => "unavailable"));
   });
 
+  it("poll_unavailable_after affects only watched-section rechecks and stays unknown", async () => {
+    const ordinary = createDemoAdapters({ fixture: "dev-machine", collectDelayMs: 0 });
+    await ordinary.systemState.collect({ onProgress: () => undefined });
+    expect(await ordinary.systemState.collectSection("diskEncryption")).toEqual(DEV_MACHINE.sections.diskEncryption);
+
+    const scripted = createDemoAdapters({ fixture: "dev-machine", collectDelayMs: 0, pollUnavailableAfter: 2 });
+    const initial = await scripted.systemState.collect({ onProgress: () => undefined });
+    expect(initial).toBe(DEV_MACHINE);
+    expect(await scripted.systemState.collectSection("diskEncryption")).toEqual(DEV_MACHINE.sections.diskEncryption);
+    const unavailable = await scripted.systemState.collectSection("diskEncryption");
+    expect(unavailable).toEqual({ status: "unavailable", reason: "permission_denied", detail: "demo: scripted unreadable section" });
+    expect(await scripted.systemState.collectSection("diskEncryption")).toEqual(unavailable);
+  });
+
   it("rejects with cancelled when the signal aborts mid-scan and stops emitting", async () => {
     const adapters = createDemoAdapters({ fixture: "dev-machine", collectDelayMs: 5 });
     const controller = new AbortController();

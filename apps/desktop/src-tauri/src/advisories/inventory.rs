@@ -301,46 +301,6 @@ impl Inventory {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::os::unix::fs::symlink;
-
-    #[test]
-    fn directory_enumeration_stays_on_the_validated_descriptor_after_a_path_swap() {
-        let root = std::env::temp_dir()
-            .canonicalize()
-            .unwrap()
-            .join(format!("talos-inventory-{}", files::id()));
-        let selected = root.join("selected");
-        let moved = root.join("selected-moved");
-        let outside = root.join("outside");
-        std::fs::create_dir_all(&selected).unwrap();
-        std::fs::create_dir_all(&outside).unwrap();
-        std::fs::create_dir(selected.join("in-scope")).unwrap();
-        std::fs::create_dir(outside.join("outside-only")).unwrap();
-        let opened = files::directory(&selected).unwrap();
-
-        std::fs::rename(&selected, &moved).unwrap();
-        symlink(&outside, &selected).unwrap();
-        // This is the behavior of the old read_dir(path) implementation after the swap.
-        let reopened = std::fs::read_dir(&selected)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name())
-            .collect::<Vec<_>>();
-        assert_eq!(reopened, [std::ffi::OsString::from("outside-only")]);
-
-        let mut inventory = Inventory::new();
-        let found =
-            inventory
-                .children_from_directory(&selected, &opened, &AtomicBool::new(false), |_| true);
-
-        assert_eq!(found, [selected.join("in-scope")]);
-        assert!(!found.iter().any(|path| path.ends_with("outside-only")));
-        std::fs::remove_dir_all(root).unwrap();
-    }
-}
-
 fn define(text: &str, name: &str) -> Option<String> {
     text.lines().find_map(|line| {
         let mut parts = line.split_whitespace();
@@ -416,4 +376,44 @@ pub fn collect_selected(roots: &[PathBuf], cancel: &AtomicBool) -> Inventory {
         out.runtime(root, Product::Php);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn directory_enumeration_stays_on_the_validated_descriptor_after_a_path_swap() {
+        let root = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("talos-inventory-{}", files::id()));
+        let selected = root.join("selected");
+        let moved = root.join("selected-moved");
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&selected).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::create_dir(selected.join("in-scope")).unwrap();
+        std::fs::create_dir(outside.join("outside-only")).unwrap();
+        let opened = files::directory(&selected).unwrap();
+
+        std::fs::rename(&selected, &moved).unwrap();
+        symlink(&outside, &selected).unwrap();
+        // This is the behavior of the old read_dir(path) implementation after the swap.
+        let reopened = std::fs::read_dir(&selected)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<Vec<_>>();
+        assert_eq!(reopened, [std::ffi::OsString::from("outside-only")]);
+
+        let mut inventory = Inventory::new();
+        let found =
+            inventory
+                .children_from_directory(&selected, &opened, &AtomicBool::new(false), |_| true);
+
+        assert_eq!(found, [selected.join("in-scope")]);
+        assert!(!found.iter().any(|path| path.ends_with("outside-only")));
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

@@ -76,10 +76,17 @@ pub fn bundle_candidate(path: &Path, home: &Path) -> Option<PathBuf> {
 
 fn entries_of(dir: &Path, label: &str) -> Result<Vec<PathBuf>, Fail> {
     match std::fs::read_dir(dir) {
-        Ok(entries) => Ok(entries.flatten().map(|e| e.path()).collect()),
+        Ok(entries) => collect_entry_paths(entries.map(|entry| entry.map(|entry| entry.path())))
+            .map_err(|err| Fail::io(&err, &format!("read_dir: {label}"))),
         Err(err) if is_not_found(&err) => Ok(Vec::new()),
         Err(err) => Err(Fail::io(&err, &format!("read_dir: {label}"))),
     }
+}
+
+fn collect_entry_paths(
+    entries: impl IntoIterator<Item = std::io::Result<PathBuf>>,
+) -> std::io::Result<Vec<PathBuf>> {
+    entries.into_iter().collect()
 }
 
 /// True when the folder itself is a symlink, so a user Applications folder linked into
@@ -438,6 +445,15 @@ mod tests {
             exit_code: Some(code),
             truncated: false,
         })
+    }
+
+    #[test]
+    fn app_directory_entry_error_is_not_silently_dropped() {
+        let entries = [
+            Ok(PathBuf::from("visible.app")),
+            Err(std::io::Error::other("fixture iterator failure")),
+        ];
+        assert!(collect_entry_paths(entries).is_err());
     }
 
     #[test]

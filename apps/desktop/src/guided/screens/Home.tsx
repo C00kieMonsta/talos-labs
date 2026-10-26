@@ -12,16 +12,18 @@ import { CHAT } from "../copy";
 import type { GuidedController } from "../state";
 import { ProtectionPanel } from "../../workspace/ProtectionPanel";
 import { openWorkspace } from "../../app/router";
+import { showTechnicalDetails } from "../../app/presentation";
 
 /** Guidance is the primary workspace. The full checklist opens on request or for an active panel step. */
 export function Home({ controller, onStart }: { controller: GuidedController; onStart(): void }) {
-  const { scan, gate, router } = useApp();
+  const { scan, gate, router, settings } = useApp();
+  const detailed = showTechnicalDetails(settings);
   const { phase } = controller;
   const panel = useRef<CheckUpPanelHandle | null>(null);
   const { chat, setScrollToRow } = useChatLive();
   const [details, setDetails] = useState(false);
   const [focusStep, setFocusStep] = useState(false);
-  const scrollToRow = useCallback((ruleId: RuleId) => { openWorkspace(router, "review"); setDetails(true); requestAnimationFrame(() => panel.current?.scrollToRow(ruleId)); }, [router]);
+  const scrollToRow = useCallback((ruleId: RuleId) => { openWorkspace(router, "review"); setFocusStep(false); setDetails(true); requestAnimationFrame(() => panel.current?.scrollToRow(ruleId)); }, [router]);
   useEffect(() => { setScrollToRow(scrollToRow); return () => setScrollToRow(null); }, [scrollToRow, setScrollToRow]);
   const extra = usePanelExtra(controller, chat);
   const view = useMemo(() => panelViewOf(phase, chat.state, scan.scan, gate.licensed, extra), [phase, chat.state, scan.scan, gate.licensed, extra]);
@@ -61,14 +63,14 @@ export function Home({ controller, onStart }: { controller: GuidedController; on
   ) : undefined;
   const overview = (
     <div className="guide-overview">
-      <h2>Check-up status</h2><p>{checkupStatus}</p>
+      <h2>{detailed ? "Check-up status" : "Your Mac check"}</h2><p>{checkupStatus}</p>
       {activePanelStep && <button type="button" className="toolbar-button" onClick={() => setFocusStep(true)}>Return to current step</button>}
       {reviewNeeded && <p className="muted small">Some checks still need review. Open the checklist for details.</p>}
       <p className="muted small">The check-up reviews selected Mac settings. File and software checks are separate.</p>
       <div className="guide-overview-links">
-        <button type="button" className="guided-link" aria-expanded={expanded} aria-controls="home-checklist" onClick={() => setDetails(shown => !shown)}>{expanded ? "Hide checklist" : "View checklist"}</button>
-        <button type="button" className="guided-link" onClick={() => router.navigate({ name: "overview" })}>All checks</button>
-        <button type="button" className="guided-link" disabled={chat.busy} onClick={() => chat.controller.send("Protection status")}>Protection status</button>
+        <button type="button" className="guided-link" aria-expanded={expanded} aria-controls="home-checklist" onClick={() => setDetails(shown => !shown)}>{detailed ? expanded ? "Hide checklist" : "View checklist" : expanded ? "Hide all results" : "See all results"}</button>
+        {detailed && <><button type="button" className="guided-link" onClick={() => router.navigate({ name: "overview" })}>All checks</button>
+        <button type="button" className="guided-link" disabled={chat.busy} onClick={() => chat.controller.send("Protection status")}>Protection status</button></>}
       </div>
     </div>
   );

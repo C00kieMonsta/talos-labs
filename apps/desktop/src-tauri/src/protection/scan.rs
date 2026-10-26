@@ -16,10 +16,13 @@ struct Inventory {
     limited: bool,
     capacity: usize,
 }
-struct Scratch(PathBuf);
+struct Scratch {
+    parent: std::fs::File,
+    name: std::ffi::OsString,
+}
 impl Drop for Scratch {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = files::remove_scan_tree_at(&self.parent, &self.name);
     }
 }
 
@@ -206,11 +209,20 @@ pub(super) fn run_focused(
         return Err("signatures_stale".into());
     }
     let started_at = chrono::Utc::now().to_rfc3339();
-    let work = dir.join(format!("scan-{}", files::id()));
-    files::private_dir(&work).map_err(|_| "storage_unavailable")?;
-    let _scratch = Scratch(work.clone());
+    let work_name = format!("scan-{}", files::id());
+    let work = dir.join(&work_name);
+    let work_parent = files::directory(&dir).map_err(|_| "storage_unavailable")?;
+    let work_directory =
+        files::create_private_directory_at(&work_parent, std::ffi::OsStr::new(&work_name))
+            .map_err(|_| "storage_unavailable")?;
+    let _scratch = Scratch {
+        parent: work_parent,
+        name: std::ffi::OsString::from(work_name),
+    };
     let snapshot_dir = work.join("files");
-    files::private_dir(&snapshot_dir).map_err(|_| "storage_unavailable")?;
+    let _snapshot_directory =
+        files::create_private_directory_at(&work_directory, std::ffi::OsStr::new("files"))
+            .map_err(|_| "storage_unavailable")?;
     let mut stored = load(&dir)?;
     let scope_root = if let Some(folder) = folder {
         if scope != Scope::Downloads {
@@ -390,6 +402,49 @@ pub(super) fn record_match(stored: &mut Stored, mut incident: Incident) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scratch_drop_does_not_follow_a_swapped_data_root() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::fs::symlink;
+
+        let base = std::env::temp_dir().join(format!("talos-scratch-{}", files::id()));
+        let root = base.join("validated-root");
+        let replacement = base.join("replacement-root");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&replacement).unwrap();
+        let base = base.canonicalize().unwrap();
+        let root = base.join("validated-root");
+        let moved = base.join("validated-root-moved");
+        let replacement = base.join("replacement-root");
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let name = format!("scan-{}", files::id());
+        let original = root.join(&name);
+        let outside = replacement.join(&name);
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(outside.join("contents"), b"outside fixture").unwrap();
+        let parent = files::directory(&root).unwrap();
+        let work_directory =
+            files::create_private_directory_at(&parent, std::ffi::OsStr::new(&name)).unwrap();
+        assert!(work_directory.metadata().unwrap().is_dir());
+        std::fs::write(original.join("contents"), b"original fixture").unwrap();
+        let scratch = Scratch {
+            parent,
+            name: std::ffi::OsString::from(name.clone()),
+        };
+
+        std::fs::rename(&root, &moved).unwrap();
+        symlink(&replacement, &root).unwrap();
+        drop(scratch);
+
+        assert!(
+            outside.join("contents").exists(),
+            "scratch cleanup must stay within the opened data root"
+        );
+        assert!(!moved.join(&name).exists());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
     #[test]
     fn limits_encryption_and_missing_output_never_count_as_scanned() {
         let f = Snapshot {

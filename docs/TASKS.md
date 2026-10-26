@@ -87,6 +87,10 @@ Every request from the owner, in the order it was made, with its state. Updated 
 
 | 72 | 2026-10-25 | Make watch controls discoverable, fix connected AI prompts and consolidate incident review with a stronger UI | Built one Review, Watch and AI panel beside the chat. Visible switches own each watch state. Header indicators expose AI and Mac watch gaps. Connected AI has one management row. Research cards retain relevance, evidence and sources. File and software confirmations stay in the panel. Radix primitives add keyboard interaction with existing Mineral styling. Core 1,155 and desktop 2,090 tests pass. Workspace, guidance, protection and update flows pass in Chrome and WebKit. Installed app unchanged. Remaining changes are uncommitted | docs/UI-DESIGN-REVIEW.md, Current workspace; docs/QA-REPORT.md, Unified security workspace |
 
+| 73 | 2026-10-26 | Offer a FileVault action, lighten the UI, and run cybersecurity and UI/UX agents for two hours | In progress. Review window 18:29:45 to 20:29:45 UTC. Direct FileVault setup, focused steps, launch failure recovery, verified manual completion and the lighter palette are built. Security fixes cover response limits, cancellation, directory races, bounded persistence reads and explicit pass checks. Final integration and closing evidence remain in progress. No commits or installation performed | docs/QA-REPORT.md, FileVault action and two-hour review |
+
+| 74 | 2026-10-26 | Make the default experience suitable for people with little technical knowledge | Built and under final review. Default Review shows local actions, keeps research optional and avoids version/path inventories. Software review gives the next step and a shareable note when Talos cannot update a project installation. Expert profiles and Developer mode retain technical details. Verified malware, uncertain checks and older alerts remain explicit | docs/UI-DESIGN-REVIEW.md; docs/QA-REPORT.md |
+
 ## Standing items the owner must do or decide
 
 - Back up `~/.talos/signing.key`. It is the only verified copy of the licence signing key. Still open: vault and offline drive/path. The storage and restore steps are in docs/KEY-BACKUP.md.

@@ -151,6 +151,35 @@ describe("the chat home", () => {
 });
 
 describe("putting a card off", () => {
+  it("does not start a watcher when a settings launch resolves after unmount", async () => {
+    const h = await renderChat();
+    let resolve!: () => void;
+    h.control.openPane.mockImplementationOnce(() => new Promise<undefined>(done => { resolve = () => done(undefined); }));
+    const step = h.hook.result.current.guided.chat.nextUndone();
+    if (step?.kind !== "show") throw new Error("expected FileVault guidance");
+    await act(async () => h.hook.result.current.guided.chat.run(step));
+    expect(h.control.openPane).toHaveBeenCalledOnce();
+    const startWatch = vi.spyOn(h.hook.result.current.scan, "startWatch");
+    h.hook.unmount();
+    await act(async () => resolve());
+    expect(startWatch).not.toHaveBeenCalled();
+    expect(h.saved.some(memory => memory.pendingRestart.includes(step.ruleId))).toBe(false);
+  });
+  it("does not start a retired watcher after a new check-up has landed", async () => {
+    const h = await renderChat();
+    let resolve!: () => void;
+    h.control.openPane.mockImplementationOnce(() => new Promise<undefined>(done => { resolve = () => done(undefined); }));
+    const step = h.hook.result.current.guided.chat.nextUndone();
+    if (step?.kind !== "show") throw new Error("expected FileVault guidance");
+    await act(async () => h.hook.result.current.guided.chat.run(step));
+    await act(async () => h.hook.result.current.guided.start());
+    await scanToReady(h.hook);
+    await act(async () => resolve());
+    expect(h.hook.result.current.guided.chat.watchingSince()).toBeNull();
+    expect(h.hook.result.current.guided.chat.active).toBeNull();
+    expect(h.hook.result.current.guided.chat.memory().pendingRestart).not.toContain(step.ruleId);
+    expect(h.hook.result.current.guided.chat.fixed).toEqual([]);
+  });
   it("keeps a stalled pane launch bounded and ignores its late success", async () => {
     const h = await renderChat();
     vi.useFakeTimers();
@@ -194,6 +223,19 @@ describe("putting a card off", () => {
     expect(h.hook.result.current.guided.chat.fixed).toEqual([]);
     const scan = h.hook.result.current.scan.scan;
     expect(scan.kind === "ready" && scan.report.results.find(row => row.ruleId === step.ruleId)?.status).toBe("unknown");
+  });
+  it("finishes a FileVault step when a manual recheck verifies it on while its watcher is active", async () => {
+    const h = await renderChat({ adapters: fakeAdapters({ systemState: fakeSystemState(DEV_MACHINE, {}, HARDENED) }) });
+    const step = h.hook.result.current.guided.chat.nextUndone();
+    if (step?.kind !== "show") throw new Error("expected FileVault guidance");
+    await act(async () => h.hook.result.current.guided.chat.run(step));
+    expect(h.hook.result.current.guided.chat.watchingSince()).not.toBeNull();
+    let result: Awaited<ReturnType<typeof h.hook.result.current.guided.chat.checkAgain>> = null;
+    await act(async () => { result = await h.hook.result.current.guided.chat.checkAgain(step); });
+    act(() => { result ??= h.hook.result.current.guided.chat.observeShow(); });
+    expect(result).toMatchObject({ outcome: "watch_passed", state: { kind: "done", line: "Done. FileVault is on." } });
+    expect(h.hook.result.current.guided.chat.fixed).toContain(step.ruleId);
+    expect(h.hook.result.current.guided.chat.watchingSince()).toBeNull();
   });
   it("reports a failed settings launch without claiming a change or leaving a watcher running", async () => {
     const h = await renderChat();

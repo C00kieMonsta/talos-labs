@@ -43,7 +43,7 @@ it("keeps unsupported installations visible and offers no execution", async () =
   draw(port); fireEvent.click(screen.getByRole("button", { name: "Review update" }));
   await screen.findByRole("dialog"); expect(screen.queryByRole("button", { name: "Update Node.js" })).toBeNull();
   expect(screen.getByRole("heading", {name:"Get help updating this software"})).toBeTruthy();
-  expect(screen.getByText(/Installing the latest Node.js app will not update those copies/)).toBeTruthy();
+  expect(screen.getByText(/Talos cannot update these Node.js copies directly/)).toBeTruthy();
   expect(screen.getByRole("button", {name:"Copy update instructions"})).toBeTruthy();
   expect((screen.getByText("Technical details (1 copy)").closest("details") as HTMLDetailsElement).open).toBe(false);
   expect(apply).not.toHaveBeenCalled();

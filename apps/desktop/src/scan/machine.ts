@@ -365,10 +365,9 @@ export function replaceSection<K extends SectionKey>(
   return { ...state, sections };
 }
 
-/** True when the rule is no longer in the report, which only lists fail, review and unknown. */
+/** True only when the engine recorded an explicit pass for the rule. */
 export function rulePasses(report: ScanReport, ruleId: RuleId): boolean {
-  const finding = report.findings.find((f) => f.ruleId === ruleId);
-  return finding === undefined;
+  return report.results.find((result) => result.ruleId === ruleId)?.status === "pass";
 }
 
 /** Stands in for a plan the engine refused to build. */

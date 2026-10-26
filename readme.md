@@ -12,6 +12,10 @@ Home starts with guidance and a check-up status. The checklist stays closed unti
 
 The chat has one security panel with Review, Watch and AI tabs. Review combines the check-up summary, file detections, software updates and dated research cards. Watch puts each monitoring switch beside its state. AI holds the account and connection controls. Header indicators make disconnected AI and inactive monitoring visible. Settings holds app preferences and advanced setup. Protection status still combines saved evidence in a local answer without starting a scan or AI request.
 
+A failed FileVault check offers Set up FileVault beside the finding. The focused Review card explains recovery choices and opens the exact System Settings pane on request. Talos checks the result before marking the step done. The interface uses light surfaces and a dark title strip.
+
+The default view guides people with little technical knowledge. Review shows local file alerts and software actions. General security news, installation paths, version lists and hashes are optional details. An expert technical profile or Developer mode opens the detailed view. Confirmed malware alerts, incomplete checks and older evidence stay explicit in both views. Unsupported software updates offer a note to share with the person who set up the app or project.
+
 Recovery keeps evidence and approval explicit. Unavailable file status blocks new work while Stop and reload remain usable. A stalled AI connection check offers Change AI after ten seconds without resending the question. Revoking automatic updates cannot be overwritten by an older settings read. Saved process results show their full check date and require a fresh check for current evidence.
 
 Delayed reads cannot overwrite a newer detection alert or carry a status answer into a new report. AI recovery stays bound to its provider and model selection. Interrupted actions preserve verified and partial outcomes. If file status cannot be loaded, Reload file status reads the saved records without repeating an action. Invalid research dates remain visible as unavailable evidence.

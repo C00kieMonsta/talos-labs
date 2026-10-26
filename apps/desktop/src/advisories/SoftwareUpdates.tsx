@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "../app/context";
+import { showTechnicalDetails } from "../app/presentation";
 import { Sheet } from "../components/Sheet";
 import { PRODUCT_NAMES } from "./groups";
 import type { Product, SoftwareUpdatePreview, SoftwareUpdateSettings } from "./port";
@@ -26,7 +27,8 @@ function errorText(reason: unknown): string {
 }
 
 export function SoftwareUpdateReview({ product, disabled = false }: { product: Product; disabled?: boolean }) {
-  const { adapters } = useApp(); const port = adapters.advisories;
+  const { adapters, settings } = useApp(); const port = adapters.advisories;
+  const technical = showTechnicalDetails(settings);
   const [plan, setPlan] = useState<SoftwareUpdatePreview | null>(null);
   const [preparing, setPreparing] = useState(false); const [running, setRunning] = useState(false);
   const [automatic, setAutomatic] = useState(false); const [error, setError] = useState<string | null>(null);
@@ -67,18 +69,18 @@ export function SoftwareUpdateReview({ product, disabled = false }: { product: P
         <p>Talos can update {supported.length === 1 ? "this copy" : `${supported.length} copies`} of {name} for you and check that the update worked.</p>
         <p>Save your work first. After the update, close and reopen apps that use {name}.</p>
         {majorChange && <p>This is a larger version change. If you use it for projects, ask the person who set them up to check that they work with the new version.</p>}
-        <details><summary>Update details</summary><p>The update uses Homebrew, the tool that installed this copy. It may also update supporting software.</p><ul>{supported.map((i) => <li key={i.path}>{i.version} → {i.target}<p className="mono small">{i.path}</p></li>)}</ul></details>
+        <details open={technical}><summary>Technical update details</summary><p>The update uses Homebrew, the tool that installed this copy. It may also update supporting software.</p><ul>{supported.map((i) => <li key={i.path}>{i.version} → {i.target}<p className="mono small">{i.path}</p></li>)}</ul></details>
         <details><summary>Automatic updates</summary><label className="software-auto-choice"><input type="checkbox" checked={automatic} disabled={running} onChange={(e) => setAutomatic(e.target.checked)} />Keep these installations updated for 30 days</label>
         {automatic && <p className="muted small">Checks daily while Talos is running. Major-version changes need another review. No Mac password is stored.</p>}
         </details>
       </> : manual.length === 0 ? <p>No affected copies remain in the latest check. Refresh alerts if you still see an update recommendation.</p> : null}
       {manual.length > 0 && <div className="software-manual-guidance">
         <h3>{supported.length > 0 ? "Other copies need help" : needsRecovery ? "Get help reviewing this software" : "Get help updating this software"}</h3>
-        <p>{needsRecovery ? "A release matches a reported software incident. Follow the maintainer's recovery guidance before running it." : projectCopies ? `${name} has separate copies used by development projects. Installing the latest ${name} app will not update those copies.` : `These copies of ${name} belong to another app or project. Update that app or ask the person who set it up to help.`}</p>
+        <p>{needsRecovery ? "A release matches a reported software incident. Follow the maintainer's recovery guidance before running it." : projectCopies ? `Talos cannot update these ${name} copies directly. They are used by development projects, so update the versions those projects use.` : `Talos cannot update these ${name} copies directly. They belong to another app or project. Ask the person who set it up to help.`}</p>
         <ol><li>{needsRecovery ? "Ask a trusted technical person to review the reported incident and the affected copy." : "Ask the person who set up your apps or projects to update these copies."}</li><li>{needsRecovery ? "Follow the maintainer's recovery steps before opening the affected software." : "They should check that the apps or projects still work before removing old copies."}</li><li>When they finish, choose Refresh alerts in Talos to check again.</li></ol>
         <p>You can copy a ready-made note with the details they need.</p>
         <CopyButton text={instructions} subject="update instructions" label="Copy update instructions" />
-        <details><summary>Technical details ({manual.length} {manual.length === 1 ? "copy" : "copies"})</summary><ul>{manual.map((i) => <li key={i.path}><strong>{i.manager} · {i.version}</strong>{i.reason !== "update_not_supported" && <p>{errorText(i.reason)}</p>}<p className="mono small">{i.path}</p></li>)}</ul></details>
+        <details open={technical}><summary>Technical details ({manual.length} {manual.length === 1 ? "copy" : "copies"})</summary><ul>{manual.map((i) => <li key={i.path}><strong>{i.manager} · {i.version}</strong>{i.reason !== "update_not_supported" && <p>{errorText(i.reason)}</p>}<p className="mono small">{i.path}</p></li>)}</ul></details>
       </div>}
       {running && <p role="status">Updating through Homebrew. <button className="guided-link" type="button" onClick={() => void port.cancel().catch((e) => setError(errorText(e)))}>Stop update</button></p>}
     </Sheet>}

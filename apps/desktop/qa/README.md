@@ -10,7 +10,7 @@ pnpm dev:demo                                   # port 1430
 VITE_TALOS_DEMO=1 pnpm exec vite --strictPort --port 1431   # any other port
 ```
 
-Then open `http://localhost:1430/?reset=1` in a browser. Both scripts below start a server themselves when nothing answers on the port they were given, and kill it again when they finish. A server you started yourself is left alone.
+Then open `http://localhost:1430/?reset=1` in a browser. Harness scripts start a server when nothing answers on the requested port, then stop that server when they finish. A server you started yourself is left alone.
 
 Demo mode is a build-time switch. `VITE_TALOS_DEMO=1` must be in the environment of the Vite process; nothing in the page or in localStorage can turn it on. `tauri dev` and `tauri build` refuse to run with it set. See `docs/SECURITY-MODEL.md`.
 
@@ -23,9 +23,33 @@ pnpm exec tsx qa/workspace.ts --port 1580 --out /tmp/talos-workspace-chrome
 pnpm exec tsx qa/workspace.ts --webkit --port 1581 --out /tmp/talos-workspace-webkit
 ```
 
-Each engine covers both schemes at 900 × 600, 900 × 850, 1100 × 760 and 1512 × 900. It checks keyboard tab navigation, persistent chat drafts, research cards and sources, file confirmation and cancel, connected and disconnected AI, paused watch and incomplete coverage. It exercises the visible Mac, Downloads and internet watch switches. Research controls must show the selected provider's readiness and omit a connect prompt when connected. Each run captures 64 screenshots and checks overflow, runtime errors and serious or critical axe findings. Browser fixtures make no live provider or system calls.
+Each engine covers both schemes at 900 × 600, 900 × 850, 1100 × 760 and 1512 × 900. It checks keyboard tab navigation, persistent chat drafts, research cards and sources, file confirmation and cancel, connected and disconnected AI, paused watch and incomplete coverage. It exercises the visible Mac, Downloads and internet watch switches. Research controls must show the selected provider's readiness and omit a connect prompt when connected. Each run captures 66 screenshots and checks overflow, runtime errors and serious or critical axe findings. Browser fixtures make no live provider or system calls. This detailed matrix uses the high technical profile.
 
 The current `guidance.ts`, `local-protection.ts`, `software-updates.ts` and `security-assistant.ts` flows use these same panels. File and software reviews open from Review. Downloads monitoring and internet research open from Watch. AI recovery opens from AI. Settings has five sections, with local model setup under Advanced. The repeated cycle harness retains its original assertions about consent, uncertain evidence and explicit actions.
+
+## FileVault guidance, 26 October 2026
+
+```sh
+pnpm exec tsx qa/filevault-guidance.ts --port 1586 --out /tmp/talos-filevault-guidance
+pnpm exec tsx qa/filevault-guidance.ts --webkit --port 1587 --out /tmp/talos-filevault-guidance-webkit
+```
+
+This fixture walk covers the inline Set up FileVault action, the focused Review steps, and the explicit Open FileVault settings action. It checks free and licensed states, keyboard focus, a visible primary at 900 × 600, Back and Return preserving the current step, failed and stalled settings launch, cancellation, late completion and states where no setup action belongs. Opening guidance makes no settings or AI call. A demo settings launch records the requested pane and changes no Mac setting.
+
+The default palette is light, including under a dark OS preference. The title strip stays dark. Light and dark browser emulation checks this policy. An explicit internal `data-theme="dark"` override retains the alternate tokens.
+
+## Beginner view and sustained navigation, 26 October 2026
+
+```sh
+pnpm exec tsx qa/workspace-profile-check.ts --port 1603 --out /tmp/talos-beginner-chromium > /tmp/talos-beginner-chromium.json
+pnpm exec tsx qa/workspace-profile-check.ts --webkit --port 1604 --out /tmp/talos-beginner-webkit > /tmp/talos-beginner-webkit.json
+pnpm exec tsx qa/workspace-soak.ts --port 1594 --out /tmp/talos-workspace-soak-chromium
+pnpm exec tsx qa/workspace-soak.ts --webkit --port 1595 --out /tmp/talos-workspace-soak-webkit
+```
+
+The profile check covers the low technical profile at four supported window sizes in both OS schemes. Local file and software actions must stay reachable. Research headlines and raw local paths must stay out of the default visible view. Security news remains reachable through the collapsed optional section. It also verifies that high technical profiles and Developer mode keep the detailed view. The harness captures screenshots, rejects any axe violation or horizontal overflow, and writes its JSON result to stdout.
+
+The soak runs five cycles in one browser session with a ninety-second real pause after each cycle. It checks keyboard and pointer navigation, retained drafts, FileVault Back and Return focus, canceled launches, late completion and explicit retry. Each engine takes about seven and a half minutes. `progress.json` and `results.json` record actual elapsed time and browser errors. Run the two engines sequentially for a fifteen-minute observation. The canceled launch uses a demo adapter and opens no Mac setting.
 
 ## URL parameters
 
@@ -41,6 +65,7 @@ Scan and fixtures:
 | `fda_after` | `N` | `fullDiskAccess` flips to true on the Nth capability poll. Absent: never granted |
 | `automation` | `granted`, `denied`, `not_determined` | What `capabilities()` reports for Automation. With `not_determined` the `loginItems` row holds for 9 s (`DEMO_PROMPT_HOLD_MS`), the way the real Automation prompt blocks `osascript`, so the prompting copy can be captured |
 | `poll_after` | `N` | A watched section passes on the Nth poll of the away-watch |
+| `poll_unavailable_after` | `N` | A watched section becomes unreadable on the Nth and each later away-watch poll |
 | `watch_after` | `N` | Alias of `poll_after` (v0.3) |
 | `fail` | `013` or `TL-MAC-013`, `001` or `TL-MAC-001`, comma-separated | Forces the named rules to fail on the fixture. 013 makes the screen saver idle time 60 minutes, which gives a user-level fix on `dev-machine`; 001 swaps in the dev machine's unencrypted disk, so `hardened` can fail the one critical rule |
 | `scan_error` | `collector_crashed`, `timeout`, `schema_mismatch` | The demo collector rejects with that error once, so the next `start()` succeeds. Serves the `home-failed` shot and its "Try again" assertion |
