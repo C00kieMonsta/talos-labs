@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FileWarning, Package, ShieldCheck } from "lucide-react";
+import { FileWarning, Inbox, Package } from "lucide-react";
 import { useApp } from "../app/context";
 import { openWorkspace } from "../app/router";
 import { groupFindings, PRODUCT_NAMES } from "../advisories/groups";
@@ -38,6 +38,7 @@ export function ReviewQueue() {
   const detections = files.value?.incidents.filter(item => item.state !== "restored" && item.state !== "moved_aside") ?? [];
   const groups = groupFindings(software.value?.report?.findings ?? []);
   const names = [...new Set(groups.map(group => PRODUCT_NAMES[group.product]))];
+  const missingChecks = files.value?.lastScan == null || software.value?.report == null;
   return <div className="review-queue">
     <div className="workspace-section-heading"><h3>On this Mac</h3><span className="workspace-meta">Local evidence</span></div>
     {files.unavailable || detections.length > 0 ? <article className="workspace-card" data-kind="file">
@@ -50,7 +51,7 @@ export function ReviewQueue() {
       <p className="muted small">{software.error || software.value?.lastError ? "The latest check did not finish. Review saved evidence before acting." : "Published security matches. Review affected copies and available updates."}</p>
       <button type="button" className="toolbar-button" onClick={() => openWorkspace(router, "software")}>Review software</button>
     </article> : null}
-    {files.value !== null && software.value !== null && !files.unavailable && !software.error && !software.value.lastError && detections.length === 0 && groups.length === 0 && <div className="workspace-empty"><ShieldCheck size={20} aria-hidden="true" /><p>No saved file or software alerts to review.</p><small>This reflects the saved checks and their scope.</small></div>}
+    {files.value !== null && software.value !== null && !files.unavailable && !software.error && !software.value.lastError && detections.length === 0 && groups.length === 0 && <div className="workspace-empty"><Inbox size={20} aria-hidden="true" /><p>{missingChecks ? "Some checks have no saved result." : "No saved file or software alerts to review."}</p><small>{missingChecks ? "Run the missing checks to build this review." : "This reflects the saved checks and their scope."}</small></div>}
     {(files.value === null && !files.unavailable || software.value === null && !software.error) && <p role="status" className="workspace-meta">Reading saved file and software evidence…</p>}
     <div className="file-incident-actions"><button type="button" className="guided-link" onClick={() => openWorkspace(router, "files")}>File checks</button><button type="button" className="guided-link" onClick={() => openWorkspace(router, "software")}>Software checks and updates</button></div>
     {research.error && <p role="alert">{research.error}</p>}

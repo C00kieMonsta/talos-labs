@@ -1,5 +1,27 @@
 # UI design review
 
+## Current workspace, 25 October 2026
+
+Daily protection is managed beside the conversation. The main navigation has Guide, Security and Settings. The side panel has Review, Watch and AI. Legacy software and file-settings links open the matching panel. The chat, its draft and its in-flight answer stay in place while panels change.
+
+| Place | Responsibility |
+|---|---|
+| Review | Check-up summary and optional checklist, file detections, grouped software matches and dated AI research cards. File responses and software update reviews open inside this panel. |
+| Watch | Mac watch, notifications and schedule, Downloads monitoring, and internet threat research. Each switch is visible beside its state. A paused Mac watch offers Resume. |
+| AI | The current account, connection recovery, provider choice, disconnect, AI switch and About you. A connected account has one Change action. |
+| Settings | Licence, privacy and permissions, retained start-up items, app information and advanced local-model/developer setup. |
+| Header | Text and icon indicators for AI readiness and Mac watch state. Warning states open the canonical controls. Unknown, off, paused, gated and incomplete coverage stay distinct. |
+
+Research reads readiness for its selected provider. It reuses chat readiness when both use the same enabled provider. A separate provider receives an availability check without changing chat, enabling research or starting sign-in. Unknown status is not connected. A successful connection removes the connection prompt. Enabling research remains explicit, with product-name disclosure visible before the switch.
+
+Research cards show source type, severity, product relevance and unverified exposure before expansion. Expanding a card reveals evidence, the next step and indexed source actions. Titles align left and long source URLs wrap. Native file detections and version matches retain separate labels and their original confirmations.
+
+The implementation uses [Radix Tabs](https://www.radix-ui.com/primitives/docs/components/tabs) and [Radix Switch](https://www.radix-ui.com/primitives/docs/components/switch), with the existing Mineral tokens. This adds accessible keyboard behavior while keeping one styling system. Cards, selected tabs, focus rings and restrained press/hover transitions give controls a clear hierarchy. Reduced motion suppresses transitions. The panel body scrolls independently at the supported Mac window sizes.
+
+Keyboard tab selection retains focus on the selected tab. Header links and detail navigation focus the panel body. Clicking Review from a detail returns to the queue. Opening a panel starts no scan, research or model generation. Mac watch changes show pending state and retain the last verified selection until confirmed. Failed writes remain visible. Test evidence is in the matching [QA report](QA-REPORT.md).
+
+The dated reviews below retain their historical layouts and test results.
+
 The 2026-10-22 review covered the desktop UI and its regression checks. The owner confirmed that the other active session should keep the move-aside engine and adapters. Those source changes were preserved. The Home V2 and Mineral audit of 2026-10-23 follows below.
 
 ## Current design

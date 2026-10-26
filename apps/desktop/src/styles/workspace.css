@@ -297,7 +297,9 @@
 .workspace-body .research-incident-body > * + * { margin-top: 7px; }
 .workspace-body .research-incident-body a,
 .workspace-body .research-incident-body code,
-.workspace-body .research-incident-body .workspace-meta { overflow-wrap: anywhere; word-break: break-word; }
+.workspace-body .research-incident-body .workspace-meta,
+.workspace-body .research-incident-body .mono { min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; white-space: normal; }
+.workspace-body .research-incident-body .mono { display: block; }
 
 .workspace-switch-row { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; }
 .workspace-switch-row > .setting-text { min-width: 0; flex: 1 1 auto; }

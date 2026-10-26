@@ -1,9 +1,19 @@
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { DemoProtection, type FileProtection } from "../protection/port";
-import { useFileEvidence } from "./ReviewQueue";
+import { ReviewQueue, useFileEvidence } from "./ReviewQueue";
+import { AppContext } from "../app/context";
+import { fakeAdapters, fakeContextValue } from "../app/testing";
+import { stubGate } from "../app/gate.testing";
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+it("keeps missing checks explicit instead of presenting an empty queue as a completed check", async () => {
+  const value = fakeContextValue({ adapters: fakeAdapters(), gate: stubGate(true), license: { status: "none" }, scanState: { kind: "idle", last: null } });
+  render(<AppContext.Provider value={value}><ReviewQueue /></AppContext.Provider>);
+  await screen.findByText("Some checks have no saved result.");
+  expect(screen.queryByText("No saved file or software alerts to review.")).toBeNull();
+});
 
 it("rejects a late old file reply after newer incident evidence arrives", async () => {
   const port = new DemoProtection("detected");

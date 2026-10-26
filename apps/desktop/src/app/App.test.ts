@@ -816,8 +816,6 @@ describe("App", () => {
   });
 
   it("opens canonical workspace Watch controls on watch:open settings_watch", async () => {
-    const scroll = vi.fn();
-    Element.prototype.scrollIntoView = scroll;
     // The tray exists only while licensed, so the anchor is reached on a licensed Mac.
     vi.mocked(adapters.license.current).mockResolvedValueOnce(VALID);
     await boot();
@@ -826,7 +824,7 @@ describe("App", () => {
     await waitFor(() => expect(screen.getByRole("tab", { name: "Watch", selected: true })).toBeTruthy());
     expect(screen.getByRole("heading", { level: 2, name: WATCH_SETTINGS.title })).toBeTruthy();
     expect(document.getElementById("watch-heading")).toBeTruthy();
-    await waitFor(() => expect(scroll).toHaveBeenCalled());
+    expect(screen.getByRole("switch", { name: WATCH_SETTINGS.enabled }).closest(".workspace-panel")).toBeTruthy();
   });
 });
 

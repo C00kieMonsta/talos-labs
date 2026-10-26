@@ -408,7 +408,6 @@ export default function App({ launchLicence }: AppProps) {
     const { screen } = event;
     if (screen === "settings_watch") {
       openWorkspace(router, "watch");
-      setPendingAnchor("watch");
     } else if (screen === "noticed" && router.route.name !== "fishy" && watch.state?.licensed === true && watch.state.items.length > 0) {
       // A flow already on screen stays: a second entry would land back on the flow after Done.
       fishy.open(router.route, "noticed");
@@ -461,15 +460,10 @@ export default function App({ launchLicence }: AppProps) {
   // AI presence region: the day's paragraph, queued behind the plan brief (DESIGN-DAILY section 4).
   useDailyBrief({ scan, adapters, settings: appSettings, memory, licensed: gate.licensed });
   useEffect(() => {
-    if (pendingAnchor === null) return;
-    if (pendingAnchor === "watch" ? router.route.name !== "home" || router.route.panel !== "watch" : router.route.name !== "settings") return;
-    // Menu entries resolve to the same visible controls as the workspace.
-    const frame = requestAnimationFrame(() => {
-      document.getElementById(`${pendingAnchor}-heading`)?.scrollIntoView({ block: "start" });
-      setPendingAnchor(null);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [pendingAnchor, router.route]);
+    if (pendingAnchor === null || router.route.name !== "settings") return;
+    document.getElementById(`${pendingAnchor}-heading`)?.scrollIntoView({ block: "start" });
+    setPendingAnchor(null);
+  }, [pendingAnchor, router.route.name]);
 
   const value: AppContextValue = useMemo(
     () => ({ adapters, catalog, settings: appSettings, storedExplainer: settings.explainer, updateExplainer, updateSettings, license, setLicense, gate, scan, router, aiUsable, ai, capabilities, refreshCapabilities, guidedMemory: memory, acceptRule, unacceptRule: unaccept }),

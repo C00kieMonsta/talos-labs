@@ -1,5 +1,7 @@
 # The home, version 2: the check-up panel and the chat beside it
 
+Current layout, 2026-10-25: the conversation stays beside a single security panel with Review, Watch and AI tabs. File and software responses open inside the panel. Header indicators lead to its controls. The latest layout and keyboard behavior are recorded in [UI-DESIGN-REVIEW](UI-DESIGN-REVIEW.md#current-workspace-25-october-2026). Earlier mock dimensions and Settings placements below remain historical references.
+
 Status: design, 2026-10-19, synthesised from three drafts (`docs/drafts/home-v2-{split,stacked,stage}.md`) after two judges scored them (split 61 and 63, stacked 60 and 57, stage 57 and 51). The split layout is the base; the grafts and the rejections the judges named are applied below. Mock: `apps/desktop/qa/mock/home-v2/index.html?s=<state>` (states `ready`, `diagnosing`, `result`, `result-free`, `result-unlock`, `accept`, `working`, `done`, `chat`, `chat-writing`, `chat-thinking`, `no-ai`, `watch`), rendered by `cd apps/desktop && pnpm exec tsx qa/mock/home-v2/shot.ts` into `docs/mocks/home-v2/<state>-<scheme>-<width>.png` (42 shots, all read). DESIGN-SIMPLE.md stays the behaviour contract; this file moves where things are drawn and restyles the chat. `docs/SECURITY-MODEL.md` is unchanged.
 
 ## The owner's words

@@ -2700,3 +2700,38 @@ Complete and incomplete process reports display a full date and time as saved ob
 Final regression logs use `/tmp/talos-next-final-{tests,native,types,qa-types,clippy,fmt,build}.log`. Per-cycle logs use `/tmp/talos-next-cycle{10,11,12,13}-*.log`. Browser results and screenshots are under `/tmp/talos-next-20261025/iteration-{10,11,12,13}-*`. Integrated evidence uses `/tmp/talos-next-{guidance,protection,updates}-{chrome,webkit}/`. The updated harness accepts cycles 1 through 13.
 
 Browser checks use demo adapters. Native tests use scratch data, fake installers and controlled children. No host scan, live model request, account operation, package update, model download or installed-app replacement was performed. These checks establish the tested reliability and UI behavior. They do not measure malware efficacy or hardware performance. Scan checkpointing, durable per-operation history, atomic consent/installer launch, automatic hybrid routing and stronger prevention remain proposed. Changes remain uncommitted.
+
+## Unified security workspace, 25 October 2026
+
+The owner reported hidden threat-watch controls, a false Connect AI prompt, scattered incident review and static controls. The conversation now stays beside one Review, Watch and AI panel. Main navigation has Guide, Security and Settings. Legacy file and software routes open their matching panel. Settings retains licence, privacy, app information and advanced setup.
+
+### Behavior and regression coverage
+
+| Area | Result |
+|---|---|
+| Watch controls | Mac watch, Downloads monitoring and internet research have visible switches beside their state. A paused Mac watch offers an explicit Resume action. Pending writes lock conflicting controls and keep the last verified setting. Failed writes show the saved state. Opening the panel starts no check or research. |
+| AI status | Header indicators distinguish ready, disconnected, unavailable, off and unknown. Research checks its selected provider without changing chat. Connected research has no Connect AI prompt. The AI panel owns the account, Change, Disconnect, recovery and AI switch. |
+| Incident review | Review holds file detections, grouped software matches and AI research cards. File responses and software update confirmations stay beside the chat. Cards retain severity, relevance, date, unverified exposure and indexed source actions. Missing saved checks remain explicit. |
+| Async ownership | Five-second read deadlines expose uncertain file, software, research and provider state. Old file replies cannot replace newer evidence. Disconnect cleanup remains bound to the effective provider and model settings, including the free-account provider normalization. |
+| Interaction | Radix tabs and switches use existing Mineral tokens. Keyboard tab changes keep focus on the selected tab. Detail and header links focus the panel. Clicking Review from a detail returns to the queue. Long source URLs wrap. Switch names and descriptions remain separate for assistive technology. |
+
+The component regressions cover visible research opt-in without generation or sign-in, failed settings writes, missing reads, truthful status navigation, disconnect ownership, paused-watch resume and return from detail. Existing AI entitlement, profile, provider, update-consent and file-response assertions remain in force through the new routes.
+
+### Verification
+
+| Check | Result |
+|---|---|
+| Core tests | 1,155 pass in 96 files. |
+| Desktop tests | 2,090 pass in 161 files. |
+| Types and diff | Core, desktop and QA typechecks and git diff --check pass. |
+| Production web build | Passes with the existing bundle-size warning. |
+| Workspace browser matrix | Eight viewport and scheme cases per engine pass in Chrome and WebKit. Each covers eight workspace states. The 128 screenshots have no serious or critical axe findings, browser runtime errors, horizontal overflow or keyboard focus failures. |
+| Guidance | Eight flows per engine pass. They cover model readiness, local guidance, grouped software review, draft retention and checklist behavior. |
+| File protection and setup | Six flows per engine pass. They cover confirmed process stop, move and restore, monitoring, folder round-trip and fixture-only 2B/4B model setup. |
+| Software updates | Eight flows per engine pass. They cover default-off consent, cancel, reviewed apply, revocation and manual guidance. |
+| Earlier recovery cycles | Cycles 2, 3, 4 and 6 through 13 pass in both engines, with six viewport and scheme flows per cycle. These 132 flows retain evidence, local-AI handoff, opt-out, recovery and consent assertions. Cycles 1 and 5 were not rerun in this pass. |
+| Visual inspection | Light and dark 900 px and 1512 px workspace, connected AI, paused watch and expanded research remain readable. |
+
+Regression logs use `/tmp/talos-workspace-final-{tests,types,qa-types,build}.log`. Workspace screenshots and results are under `/tmp/talos-workspace-final-{chrome,webkit}/`. Integrated results use `/tmp/talos-workspace-{guidance,protection,updates}-{chrome,webkit}/`. Earlier-cycle evidence is in `/tmp/talos-workspace-cycles/`. A final strict QA typecheck covers the migrated cycle harness. The harness commands are in `apps/desktop/qa/README.md`. The current design contract is in `docs/UI-DESIGN-REVIEW.md`.
+
+These browser checks use demo adapters. No host scan, live model request, account connection, host package update or model download was performed. The installed app was not replaced. Native code did not change in this refactor. The earlier native results above are historical, not new runs for this UI. Remaining source changes are uncommitted.

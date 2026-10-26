@@ -434,3 +434,13 @@ Readiness polling skips ticks while a probe is pending. Concurrent fresh probes 
 Automatic-update revocation clears grants and advances the revision even at `u64::MAX`. A reviewed apply cannot restore approval using the previous revision. The UI rejects reads started before revocation, permits one revocation request at a time and retains the last known approval if saving fails. Revocation does not undo an installer already running. Serialization of the final consent-check/installer-launch boundary and durable per-package outcomes remain proposed.
 
 A detection refresh retains the saved process-check report only when original path, hash and native file identity match. A replacement identity clears that association. The full check date, counts and incompleteness describe history. They cannot establish current containment. A new stop still requires a fresh bounded preview and explicit confirmation.
+
+## Unified workspace review, 2026-10-25
+
+Moving daily controls into the chat's side panel changes no native authority. File moves, restores, process stops and software updates retain their typed native plans, validation and confirmations. Opening Review, Watch or AI starts no scan, research, model generation, sign-in or setup download. Resume Mac watch is a separate explicit request for the existing bounded check-now action.
+
+Research-provider readiness uses availability only. When research and enabled chat share a provider, it uses the shared readiness session. A different provider is probed without changing chat settings. A five-second view deadline and owner checks reject late replies. Unknown results cannot count as connected. Research opt-in still stores the chosen provider and followed products only after a user action. The product-name disclosure remains visible beside the switch.
+
+Header indicators describe AI readiness and native Mac watch state. Paused, off, unavailable, unknown and incomplete coverage remain separate. They are not malware-free or host-isolation verdicts. Research cards label unverified exposure and keep source access bound to native report indices. Failed status reads retain earlier evidence with an unavailable warning. Failed watch settings writes keep the last verified selection and show the verification failure.
+
+Disconnect cleanup is bound to semantic effective provider/model/AI state and adapter identity. Normalizing a stored cloud choice to the same effective Apple provider still clears the old readings. A delayed disconnect cannot clear a different route's new readings or stop its process. Unlicensed stored sign-ins remain removable through the existing account component.

@@ -74,6 +74,18 @@ async function capture(page: Page, path: string) {
   await page.screenshot({ path, animations: "disabled" });
 }
 
+async function tabHasFocus(page: Page, label: string) {
+  try {
+    await page.waitForFunction(expected => {
+      const active = document.activeElement;
+      return active?.getAttribute("role") === "tab" && active.textContent?.trim().endsWith(expected);
+    }, label, { timeout: 1_000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function toggle(page: Page, label: string) {
   const control = page.getByRole("switch", { name: label });
   await control.waitFor({ state: "visible" });
@@ -99,6 +111,7 @@ async function main() {
   let browser: Browser | null = null;
   const pageErrors: string[] = [];
   const consoleErrors: string[] = [];
+  const keyboardFailures: string[] = [];
   const axeFindings: Finding[] = [];
   const results: ViewResult[] = [];
   const screenshotNames: string[] = [];
@@ -120,6 +133,13 @@ async function main() {
         await page.getByRole("button", { name: "Mac watch paused. Open watch controls", exact: true }).waitFor();
         assert.deepEqual(await page.locator('nav[aria-label="Main navigation"] button').allTextContents(), ["Guide", "Security", "Settings"]);
         await page.getByRole("heading", { name: "Your security workspace", exact: true }).waitFor();
+        const reviewTab = page.getByRole("tab", { name: "Review", exact: true });
+        await reviewTab.focus();
+        assert.equal(await reviewTab.evaluate(node => document.activeElement === node), true, `Review did not receive focus at ${prefix}`);
+        await page.keyboard.press("ArrowRight");
+        if (!(await tabHasFocus(page, "Watch"))) keyboardFailures.push(`${prefix}: ArrowRight left focus on ${await page.evaluate(() => (document.activeElement as HTMLElement | null)?.innerText)}`);
+        await page.keyboard.press("ArrowLeft");
+        if (!(await tabHasFocus(page, "Review"))) keyboardFailures.push(`${prefix}: ArrowLeft left focus on ${await page.evaluate(() => (document.activeElement as HTMLElement | null)?.innerText)}`);
         const connectedShot = `workspace-review-${prefix}.png`;
         await capture(page, join(args.out, connectedShot)); screenshotNames.push(connectedShot);
         const overflow = await checkLayout(page, `Review ${prefix}`, pageErrors, axeFindings);
@@ -223,12 +243,13 @@ async function main() {
   }
 
   const serious = axeFindings.filter(item => item.impact === "serious" || item.impact === "critical");
-  const report = { engine: webkitRun ? "webkit" : "chromium", results, axeFindings, seriousAxe: serious, pageErrors, consoleErrors };
+  const report = { engine: webkitRun ? "webkit" : "chromium", results, axeFindings, seriousAxe: serious, pageErrors, consoleErrors, keyboardFailures };
   await writeFile(join(args.out, "results.json"), `${JSON.stringify(report, null, 2)}\n`);
-  console.log(`${results.length} workspace viewport/scheme runs; ${screenshotNames.length + results.reduce((sum, result) => sum + result.screenshots.length, 0)} screenshots; ${serious.length} serious/critical axe findings; ${pageErrors.length} page errors; ${consoleErrors.length} console errors.`);
+  console.log(`${results.length} workspace viewport/scheme runs; ${screenshotNames.length + results.reduce((sum, result) => sum + result.screenshots.length, 0)} screenshots; ${serious.length} serious/critical axe findings; ${pageErrors.length} page errors; ${consoleErrors.length} console errors; ${keyboardFailures.length} keyboard focus failures.`);
   assert.deepEqual(pageErrors, [], "browser runtime errors");
   assert.deepEqual(serious, [], "serious or critical axe violations");
   assert.deepEqual(results.flatMap(result => result.overflow), [], "horizontal overflow");
+  assert.deepEqual(keyboardFailures, [], "keyboard tab focus");
 }
 
 main().catch(error => {

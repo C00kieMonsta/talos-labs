@@ -206,7 +206,7 @@ describe("WatchSection", () => {
     const sentence = screen.getByText(NOT_ANTIVIRUS);
     expect(sentence.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(link);
-    expect(value.router.navigate).toHaveBeenCalledWith({ name: "coverage", returnTo: { name: "settings" } });
+    expect(value.router.navigate).toHaveBeenCalledWith({ name: "coverage", returnTo: { name: "home", panel: "watch" } });
     expect(document.querySelectorAll('section[aria-labelledby="watch-heading"] > .settings-group > .button-primary').length).toBe(0);
   });
 

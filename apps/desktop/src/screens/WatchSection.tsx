@@ -9,8 +9,8 @@ import { COVERAGE, NOT_ANTIVIRUS, WATCH_SETTINGS } from "../guided/copy";
 import { useWatchController } from "../watch/watch-controller";
 import { Section, Switch } from "./YourAiSection";
 
-/** "What I watch" from Settings, returning here on Back. */
-const COVERAGE_ROUTE: Route = { name: "coverage", returnTo: { name: "settings" } };
+/** Coverage returns to the canonical controls beside the conversation. */
+const COVERAGE_ROUTE: Route = { name: "coverage", returnTo: { name: "home", panel: "watch" } };
 
 export const INTERVAL_LABELS: Readonly<Record<WatchInterval, string>> = {
   15: WATCH_SETTINGS.every15,
@@ -18,7 +18,7 @@ export const INTERVAL_LABELS: Readonly<Record<WatchInterval, string>> = {
   240: WATCH_SETTINGS.every240,
 };
 
-/** The Watch section of Settings, after Your AI. Checked state is the settings cache; the controller writes it back after the port answers, and Rust writes or removes the login item with the watch. */
+/** Checked state follows verified native settings. Rust owns the login item and watch. */
 export function WatchSection({ includeFiles = true }: { includeFiles?: boolean }) {
   const { settings, router } = useApp();
   const watch = useWatchController();
@@ -30,10 +30,11 @@ export function WatchSection({ includeFiles = true }: { includeFiles?: boolean }
   settingsRef.current = settings.watch;
   const busy = useRef(false);
   const confirmationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (confirmationTimer.current !== null) clearTimeout(confirmationTimer.current); }, []);
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; pendingRef.current = null; if (confirmationTimer.current !== null) clearTimeout(confirmationTimer.current); }; }, []);
 
   const finish = (request: NonNullable<typeof pendingRef.current>, confirmed: boolean) => {
-    if (pendingRef.current !== request) return;
+    if (!mounted.current || pendingRef.current !== request) return;
     if (confirmationTimer.current !== null) clearTimeout(confirmationTimer.current);
     confirmationTimer.current = null;
     pendingRef.current = null;
@@ -57,6 +58,7 @@ export function WatchSection({ includeFiles = true }: { includeFiles?: boolean }
     setPending({ key, value });
     try {
       await write();
+      if (!mounted.current || pendingRef.current !== request) return;
       request.done = true;
       if (settingsRef.current[key] === value) { finish(request, true); return; }
       confirmationTimer.current = setTimeout(() => finish(request, false), 1000);

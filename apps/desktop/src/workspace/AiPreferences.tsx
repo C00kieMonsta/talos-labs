@@ -3,13 +3,14 @@ import type { ExplainerFailure } from "@talos/core";
 import { useApp } from "../app/context";
 import { AiConnectionStatus } from "../chat/AiConnectionStatus";
 import { chatProcessOff } from "../chat/useChat";
-import { useConnect } from "../scan/ai-connect";
+import { canChangeAi, useConnect } from "../scan/ai-connect";
 import { AboutYouDisclosure } from "../screens/Settings";
 import { YourAiSection } from "../screens/YourAiSection";
 
 export function AiPreferences({ failure, onRetry }: { failure: ExplainerFailure | null; onRetry(): void }) {
   const { ai, adapters, settings, scan } = useApp();
   const connect = useConnect();
+  useEffect(() => { if (settings.explainer.aiEnabled) connect.ensureOffered(); }, [settings.explainer.aiEnabled, connect.ensureOffered]);
   const needsRecovery = settings.explainer.aiEnabled && (ai.availability !== "available" || failure !== null);
   const mounted = useRef(false);
   const current = useRef({ explainer: settings.explainer, adapters }); current.current = { explainer: settings.explainer, adapters };
@@ -33,7 +34,7 @@ export function AiPreferences({ failure, onRetry }: { failure: ExplainerFailure 
     return cleared;
   }
   return <div className="workspace-ai-controls">
-    <YourAiSection compact recoveryInChildren={needsRecovery} aiAvailability={ai.availability} onAiAction={() => undefined} onChangeAi={() => connect.open({ name: "home", panel: "ai" })} onDisconnect={disconnect}>
+    <YourAiSection compact canChange={canChangeAi(connect)} recoveryInChildren={needsRecovery} aiAvailability={ai.availability} onAiAction={() => undefined} onChangeAi={() => connect.open({ name: "home", panel: "ai" })} onDisconnect={disconnect}>
       {needsRecovery && <AiConnectionStatus management failure={failure} onRetry={onRetry} />}
       <AboutYouDisclosure />
     </YourAiSection>

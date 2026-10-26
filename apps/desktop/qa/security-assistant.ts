@@ -9,49 +9,86 @@ import { ensureServer, launchChrome, parseArgs } from "./harness";
 const require = createRequire(import.meta.url);
 const BASE = "reset=1&onboarded=1&licensed=1&provider=apple&ai=model_not_ready&fixture=dev-machine&delay=0&pace=0";
 
+async function home(page: Page, baseUrl: string, query: string): Promise<void> {
+  await page.goto(`${baseUrl}/?${query}`);
+  await page.getByRole("complementary", { name: "Security workspace", exact: true }).waitFor();
+}
+
+async function panel(page: Page, name: "Review" | "Watch" | "AI"): Promise<void> {
+  await page.getByRole("tab", { name, exact: true }).click();
+  await page.getByRole("tabpanel", { name }).waitFor();
+}
+
+async function fileView(page: Page): Promise<void> {
+  const current = page.locator("#file-protection");
+  if (await current.count() && await current.isVisible()) return;
+  await panel(page, "Review");
+  const entry = page.getByRole("button", { name: "Review file detections", exact: true });
+  if (await entry.count()) await entry.click();
+  else await page.getByRole("button", { name: "File checks", exact: true }).click();
+  await page.locator("#file-protection").waitFor();
+}
+
+async function softwareView(page: Page): Promise<void> {
+  await panel(page, "Review");
+  await page.getByRole("button", { name: "Software checks and updates", exact: true }).click();
+  await page.getByRole("heading", { name: "Software security", exact: true }).waitFor();
+}
+
 async function coverage(page: Page, baseUrl: string): Promise<void> {
   for (const [fixture, line] of [
-    ["off", "Off."],
-    ["running", "On."],
-    ["paused", "Paused."],
-    ["gap", "Missed some files."],
+    ["off", "Off"],
+    ["running", "Watching"],
+    ["paused", "Paused"],
+    ["gap", "Coverage incomplete"],
   ] as const) {
-    await page.goto(`${baseUrl}/?${BASE}&file_monitor=${fixture}`);
-    const region = page.getByRole("region", { name: "Downloads monitoring", exact: true });
-    await region.getByText(line, { exact: true }).waitFor();
-    await region.getByRole("button", { name: "Review settings", exact: true }).click();
-    await page.locator("#file-protection").waitFor();
-    assert.equal(await page.locator("#file-protection").evaluate(node => node === document.activeElement), true);
+    await home(page, baseUrl, `${BASE}&file_monitor=${fixture}`);
+    await panel(page, "Watch");
+    const card = page.locator('[aria-labelledby="downloads-watch-heading"]');
+    await card.getByText(line, { exact: true }).waitFor();
+    assert.equal(await card.getByRole("switch", { name: "Watch Downloads for file changes", exact: true }).isChecked(), fixture !== "off");
   }
 }
 
 async function research(page: Page, baseUrl: string): Promise<void> {
-  for (const [fixture, expected, timestamp] of [
-    ["off", /Off\./, false],
-    ["never-run", /On\. No report yet\./, false],
-    ["current", /Last research:/, true],
-    ["stale", /Needs refresh\. Last report:/, true],
-    ["failed", /Latest research failed\. Showing last report:/, true],
-    ["failed-empty", /Latest research failed\. No report is available\./, true],
+  for (const [fixture, hasReport] of [
+    ["off", false],
+    ["never-run", false],
+    ["current", true],
+    ["stale", true],
+    ["failed", true],
+    ["failed-empty", false],
   ] as const) {
-    await page.goto(`${baseUrl}/?${BASE}&threat_watch=${fixture}`);
-    const region = page.getByRole("region", { name: "Internet threat watch", exact: true });
-    await region.getByText(expected).waitFor();
-    assert.equal(await region.locator("time").count(), timestamp ? 1 : 0);
-    if (timestamp) assert(await region.locator("time").getAttribute("datetime"));
+    await home(page, baseUrl, `${BASE}&threat_watch=${fixture}`);
+    await panel(page, "Watch");
+    const region = page.locator("#threat-watch");
+    await region.getByText(fixture === "off" ? "Off" : "On · every six hours", { exact: true }).waitFor();
+    await region.getByRole("switch", { name: "Internet threat watch", exact: true }).waitFor();
     if (fixture === "off") assert.equal(await region.getByRole("alert").count(), 0);
-    await region.getByRole("button").click();
-    await page.locator("#threat-watch").waitFor();
-    await page.waitForFunction(() => document.activeElement?.id === "threat-watch");
+    if (fixture === "failed" || fixture === "failed-empty") await region.getByRole("alert").waitFor();
+    if (hasReport) {
+      await panel(page, "Review");
+      const results = page.getByRole("region", { name: "Threat research results", exact: true });
+      await results.waitFor();
+      assert.equal(await results.locator("time").count(), 1);
+      assert(await results.locator("time").getAttribute("datetime"));
+    } else if (fixture === "failed-empty") {
+      await panel(page, "Review");
+      await page.getByText("No saved threat research yet.", { exact: true }).waitFor();
+      await panel(page, "Watch");
+      await page.locator("#threat-watch").getByRole("alert").waitFor();
+    }
   }
 }
 
 async function localRecovery(page: Page, baseUrl: string): Promise<void> {
   for (const provider of ["chatgpt", "claude_plan"]) {
-    await page.goto(`${baseUrl}/?${BASE.replace("provider=apple&ai=model_not_ready", `provider=${provider}&ai=provider_unavailable`)}`);
-    const connection = page.locator(".ai-connection-status");
+    await home(page, baseUrl, BASE.replace("provider=apple&ai=model_not_ready", `provider=${provider}&ai=provider_unavailable`));
+    await panel(page, "AI");
+    const connection = page.getByRole("tabpanel", { name: "AI" }).locator(".ai-connection-status");
+    await connection.waitFor();
+    await page.getByRole("heading", { name: "Your AI", exact: true }).waitFor();
     await connection.getByRole("button", { name: "Review local AI", exact: true }).waitFor();
-    await connection.getByText("Your check-up and Guide me still work. Review local AI in Settings.", { exact: true }).waitFor();
     await connection.getByRole("button", { name: "Review local AI", exact: true }).click();
     await page.locator("#local-model").waitFor();
     await page.waitForFunction(() => (document.querySelector("#advanced-settings") as HTMLDetailsElement | null)?.open === true && (document.querySelector("#local-model") as HTMLDetailsElement | null)?.open === true);
@@ -59,13 +96,11 @@ async function localRecovery(page: Page, baseUrl: string): Promise<void> {
     assert.equal(selected, provider, "reviewing local AI must not change the selected provider");
     assert.equal(await page.getByRole("button", { name: "Download 1.28 GB", exact: true }).count(), 0);
   }
-  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Guide", exact: true }).click();
-  await page.getByRole("button", { name: "Review local AI", exact: true }).waitFor();
 }
 
 async function responseRecovery(page: Page, baseUrl: string): Promise<void> {
-  await page.goto(`${baseUrl}/?${BASE}&file_scan=response-failure`);
-  await page.getByRole("button", { name: "Review file detections", exact: true }).click();
+  await home(page, baseUrl, `${BASE}&file_scan=response-failure`);
+  await fileView(page);
   await page.getByRole("button", { name: "Move file aside", exact: true }).click();
   await page.getByRole("button", { name: "Confirm move", exact: true }).click();
   await page.getByRole("alert").getByText("A file is already there. I left both files where they were.", { exact: true }).waitFor();
@@ -88,8 +123,8 @@ async function responseRecovery(page: Page, baseUrl: string): Promise<void> {
 }
 
 async function protectionStatus(page: Page, baseUrl: string): Promise<void> {
-  await page.goto(`${baseUrl}/?${BASE}&file_monitor=gap&file_scan=detected&threat_watch=stale&advisories=partial`);
-  await page.getByRole("complementary", { name: "Security overview" }).getByText(/^\d+ settings to review$/).waitFor();
+  await home(page, baseUrl, `${BASE}&file_monitor=gap&file_scan=detected&threat_watch=stale&advisories=partial`);
+  await page.locator(".guide-overview").waitFor();
   await page.getByRole("button", { name: "Protection status", exact: true }).click();
   await page.getByRole("heading", { name: "Protection status", exact: true }).waitFor();
   await page.getByText(/Some files could not be checked; coverage is incomplete/).waitFor();
@@ -102,8 +137,7 @@ async function protectionStatus(page: Page, baseUrl: string): Promise<void> {
   await field.fill("am I protected?");
   await field.press("Enter");
   await page.waitForFunction(() => [...document.querySelectorAll("h1,h2,h3,h4")].filter(node => node.textContent === "Protection status").length === 2);
-  await page.goto(`${baseUrl}/?${BASE}&file_monitor=off&file_scan=missing&threat_watch=off`);
-  await page.getByRole("complementary", { name: "Security overview" }).getByText(/^\d+ settings to review$/).waitFor();
+  await home(page, baseUrl, `${BASE}&file_monitor=off&file_scan=missing&threat_watch=off`);
   await page.getByRole("button", { name: "Protection status", exact: true }).click();
   await page.getByRole("heading", { name: "Protection status", exact: true }).waitFor();
   await page.getByText(/File checks: setup needed/).waitFor();
@@ -122,30 +156,35 @@ async function accessible(page: Page): Promise<void> {
 }
 
 async function savedEvidence(page: Page, baseUrl: string): Promise<void> {
-  await page.goto(`${baseUrl}/?${BASE}&file_scan=busy&file_monitor=gap`);
-  await page.getByRole("complementary", { name: "Security overview" }).getByText(/^\d+ settings to review$/).waitFor();
+  await home(page, baseUrl, `${BASE}&file_scan=busy&file_monitor=gap`);
+  await page.locator(".guide-overview").getByText(/^\d+ settings to review$/).waitFor();
   await page.getByRole("button", { name: "Protection status", exact: true }).click();
-  await page.getByText(/A file protection task is running/).waitFor();
+  await page.getByText(/A file protection task is running/).waitFor().catch(async error => {
+    const answer = await page.locator('.chat-app[data-label="scope"]').innerText();
+    const calls = await page.evaluate(() => (window as unknown as { __talosDemoCalls?: readonly { kind: string; [key: string]: unknown }[] }).__talosDemoCalls ?? []);
+    throw new Error(`Protection status active evidence missing. Answer: ${answer}\nDemo calls: ${JSON.stringify(calls)}`, { cause: error });
+  });
   await page.getByText(/Last saved downloads check: completed/).waitFor();
   await page.getByText(/Some files could not be checked; coverage is incomplete/).waitFor();
-  await page.getByRole("region", { name: "Downloads monitoring" }).getByRole("button", { name: "Review settings" }).click();
-  await page.locator("#file-protection").waitFor();
+  await fileView(page);
   assert.equal(await page.getByRole("button", { name: "Check files", exact: true }).isDisabled(), true);
   await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
+  await panel(page, "Watch");
+  const downloads = page.locator('[aria-labelledby="downloads-watch-heading"]');
+  await downloads.getByText("Coverage incomplete", { exact: true }).waitFor();
 }
 
 async function partialResponse(page: Page, baseUrl: string): Promise<void> {
-  await page.goto(`${baseUrl}/?${BASE}&file_scan=partial-response`);
-  await page.getByRole("button", { name: "Review file detections", exact: true }).click();
+  await home(page, baseUrl, `${BASE}&file_scan=partial-response`);
+  await fileView(page);
   await page.getByRole("button", { name: "Check running programs", exact: true }).click();
   await page.getByRole("button", { name: "Confirm stop matched programs", exact: true }).click();
   await page.getByRole("alert").getByText(/Some programs may already have stopped/).waitFor();
   await page.getByText(/1 of 2 matched programs no longer running/).waitFor();
   assert.equal(await page.getByRole("button", { name: "Confirm stop matched programs", exact: true }).count(), 0);
   await page.waitForFunction(() => document.activeElement?.textContent?.includes("1 of 2 matched programs no longer running") === true);
-  const nav = page.getByRole("navigation", { name: "Main navigation" });
-  await nav.getByRole("button", { name: "Guide", exact: true }).click();
-  await page.getByRole("button", { name: "Review file detections", exact: true }).click();
+  await panel(page, "Review");
+  await fileView(page);
   await page.getByText(/1 of 2 matched programs no longer running/).waitFor();
   await page.getByRole("button", { name: "Check running programs", exact: true }).click();
   await page.getByRole("button", { name: "Confirm stop matched programs", exact: true }).click();
@@ -154,32 +193,35 @@ async function partialResponse(page: Page, baseUrl: string): Promise<void> {
 
 async function retryOwnership(page: Page, baseUrl: string): Promise<void> {
   for (const provider of ["chatgpt", "claude_plan"]) {
-    await page.goto(`${baseUrl}/?${BASE.replace("provider=apple&ai=model_not_ready", `provider=${provider}&ai=provider_unavailable`)}`);
-    const connection = page.locator(".ai-connection-status");
+    await home(page, baseUrl, BASE.replace("provider=apple&ai=model_not_ready", `provider=${provider}&ai=provider_unavailable`));
+    await panel(page, "AI");
+    const aiPanel = page.getByRole("tabpanel", { name: "AI" });
+    const connection = aiPanel.locator(".ai-connection-status");
     await connection.getByRole("button", { name: "Check connection", exact: true }).click();
     await page.waitForFunction(() => (document.querySelector('.ai-connection-status .toolbar-button') as HTMLButtonElement | null)?.disabled === false);
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("talos.settings") ?? "{}").explainer?.provider), provider);
-    const nav = page.getByRole("navigation", { name: "Main navigation" });
-    await nav.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByRole("switch", { name: "Explain things with my AI", exact: true }).uncheck();
-    await nav.getByRole("button", { name: "Guide", exact: true }).click();
-    await connection.getByText("AI is off. Guided review is available.", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "Protection status", exact: true }).click();
-    await page.getByRole("heading", { name: "Protection status", exact: true }).waitFor();
+    await aiPanel.getByRole("switch", { name: "Explain things with my AI", exact: true }).uncheck();
+    await page.getByRole("button", { name: "AI off. Open AI controls", exact: true }).waitFor();
     assert.equal(await page.evaluate(() => ((window as unknown as { __talosDemoCalls?: readonly { kind: string }[] }).__talosDemoCalls ?? []).filter(call => call.kind === "chat").length), 0);
   }
 }
 
 async function degradedEvidence(page: Page, baseUrl: string): Promise<void> {
   for (const fixture of ["invalid-time", "future-time"]) {
-    await page.goto(`${baseUrl}/?${BASE}&threat_watch=${fixture}`);
-    const research = page.getByRole("region", { name: "Internet threat watch", exact: true });
-    await research.getByText(/Needs refresh\. Last report time unavailable/).waitFor();
-    assert.equal(await research.locator("time").count(), 0);
-    await page.getByRole("textbox", { name: "Message", exact: true }).waitFor();
+    await home(page, baseUrl, `${BASE}&threat_watch=${fixture}`);
+    await panel(page, "Watch");
+    const research = page.locator("#threat-watch");
+    await research.waitFor();
+    await panel(page, "Review");
+    await page.getByRole("region", { name: "Threat research results", exact: true }).waitFor();
+    const results = page.getByRole("region", { name: "Threat research results", exact: true });
+    await results.getByText(/Report time unavailable/).waitFor().catch(async error => {
+      throw new Error(`Expected unavailable research timestamp in Review: ${await page.getByRole("tabpanel", { name: "Review" }).innerText()}`, { cause: error });
+    });
+    assert.equal(await results.locator("time").count(), 0);
   }
-  await page.goto(`${baseUrl}/?${BASE}&file_scan=status-failure`);
-  await page.getByRole("button", { name: "Review file detections", exact: true }).click();
+  await home(page, baseUrl, `${BASE}&file_scan=status-failure`);
+  await fileView(page);
   await page.getByRole("button", { name: "Move file aside", exact: true }).click();
   await page.getByRole("button", { name: "Confirm move", exact: true }).click();
   await page.getByRole("alert").getByText(/The displayed file status may be out of date/).waitFor();
@@ -193,8 +235,8 @@ async function degradedEvidence(page: Page, baseUrl: string): Promise<void> {
 }
 
 async function uncertainControls(page: Page, baseUrl: string): Promise<void> {
-  await page.goto(`${baseUrl}/?${BASE}&file_scan=status-failure&file_monitor=running`);
-  await page.getByRole("button", { name: "Review file detections", exact: true }).click();
+  await home(page, baseUrl, `${BASE}&file_scan=status-failure&file_monitor=running`);
+  await fileView(page);
   await page.getByRole("button", { name: "Move file aside", exact: true }).click();
   await page.getByRole("button", { name: "Confirm move", exact: true }).click();
   await page.getByRole("alert").getByText(/The displayed file status may be out of date/).waitFor();
@@ -202,19 +244,23 @@ async function uncertainControls(page: Page, baseUrl: string): Promise<void> {
   for (const name of ["Check files", "Update detection rules", "Choose folder inside Downloads"]) {
     assert.equal(await page.getByRole("button", { name, exact: true }).isDisabled(), true);
   }
+  await panel(page, "Watch");
   const monitoring = page.getByRole("switch", { name: "Watch Downloads for file changes", exact: true });
   assert.equal(await monitoring.isDisabled(), false);
   await monitoring.uncheck();
   await page.waitForFunction(() => !document.querySelector('.file-status-recovery'));
   assert.equal(await monitoring.isChecked(), false);
+  await fileView(page);
   assert.equal(await page.getByRole("button", { name: "Check files", exact: true }).isDisabled(), false);
 }
 
 async function stalledReadiness(page: Page, baseUrl: string, screenshotPath: string): Promise<void> {
   await page.clock.install();
-  await page.goto(`${baseUrl}/?${BASE.replace("provider=apple&ai=model_not_ready", "provider=chatgpt&ai=provider_unavailable")}&ai_probe=hang`);
-  await page.getByRole("complementary", { name: "Security overview" }).getByText(/^\d+ settings to review$/).waitFor();
-  const connection = page.locator(".ai-connection-status");
+  await home(page, baseUrl, `${BASE.replace("provider=apple&ai=model_not_ready", "provider=chatgpt&ai=provider_unavailable")}&ai_probe=hang`);
+  await page.locator(".guide-overview").getByRole("heading", { name: "Check-up status", exact: true }).waitFor();
+  await page.locator(".guide-overview").getByText(/^\d+ settings to review$/).waitFor();
+  await panel(page, "AI");
+  const connection = page.getByRole("tabpanel", { name: "AI" }).locator(".ai-connection-status");
   await connection.getByRole("button", { name: "Check connection", exact: true }).click();
   await connection.getByText("Checking connection…", { exact: true }).waitFor();
   await page.clock.fastForward(10_001);
@@ -229,9 +275,8 @@ async function stalledReadiness(page: Page, baseUrl: string, screenshotPath: str
 }
 
 async function revokeApproval(page: Page, baseUrl: string): Promise<void> {
-  await page.goto(`${baseUrl}/?${BASE}&advisories=approval-failure`);
-  const nav = page.getByRole("navigation", { name: "Main navigation" });
-  await nav.getByRole("button", { name: "Software", exact: true }).click();
+  await home(page, baseUrl, `${BASE}&advisories=approval-failure`);
+  await softwareView(page);
   const approval = page.getByText(/Automatic updates approved for 1 Homebrew package/);
   await approval.waitFor();
   await page.getByRole("button", { name: "Turn off automatic updates", exact: true }).click();
@@ -240,17 +285,17 @@ async function revokeApproval(page: Page, baseUrl: string): Promise<void> {
   await page.getByRole("button", { name: "Turn off automatic updates", exact: true }).click();
   await approval.waitFor({ state: "detached" });
   assert.equal(await page.getByRole("alert").count(), 0);
-  await nav.getByRole("button", { name: "Guide", exact: true }).click();
-  await nav.getByRole("button", { name: "Software", exact: true }).click();
-  await page.getByRole("heading", { name: "Software", exact: true }).waitFor();
+  await panel(page, "Review");
+  await softwareView(page);
+  await page.getByRole("heading", { name: "Software security", exact: true }).waitFor();
   assert.equal(await approval.count(), 0);
   assert.equal(await page.getByRole("dialog").count(), 0);
   assert.equal(await page.getByText(/Update verified/).count(), 0);
 }
 
 async function historicalResponse(page: Page, baseUrl: string): Promise<void> {
-  await page.goto(`${baseUrl}/?${BASE}&file_scan=saved-response`);
-  await page.getByRole("button", { name: "Review file detections", exact: true }).click();
+  await home(page, baseUrl, `${BASE}&file_scan=saved-response`);
+  await fileView(page);
   const history = page.getByText(/Saved stop result is incomplete.*1 of 2 matched programs no longer running/);
   await history.waitFor();
   const time = history.locator("time");

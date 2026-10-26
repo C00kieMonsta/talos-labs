@@ -6,7 +6,8 @@ import { webkit } from "playwright-core";
 import { ensureServer, launchChrome, parseArgs } from "./harness";
 const require=createRequire(import.meta.url);
 async function main() {
-  const args=parseArgs(process.argv.slice(2),{port:1518,out:"/tmp/talos-protection-browser"});await mkdir(args.out,{recursive:true});
+  const webkitRun=process.argv.includes("--webkit");
+  const args=parseArgs(process.argv.slice(2),{port:webkitRun?1583:1582,out:webkitRun?"/tmp/talos-workspace-protection-webkit":"/tmp/talos-workspace-protection-chrome"});await mkdir(args.out,{recursive:true});
   const server=await ensureServer(args.port);const browser=process.argv.includes("--webkit")?await webkit.launch({headless:true}):await launchChrome();const results:object[]=[];
   try {
     const page=await browser.newPage({reducedMotion:"reduce"});const errors:string[]=[];page.on("pageerror",error=>errors.push(error.message));
@@ -15,13 +16,10 @@ async function main() {
       await page.goto(`${server.baseUrl}/?reset=1&onboarded=1&licensed=1&provider=chatgpt&ai=available&fixture=dev-machine&delay=0&pace=0&file_scan=detected`);
       await page.getByRole("button",{name:"Review file detections",exact:true}).click();
       await page.locator("#file-protection").waitFor();
-      assert.equal(await page.locator(".settings-section").count(),6);
-      assert.equal(await page.locator("#advanced-settings").evaluate((node: HTMLDetailsElement) => node.open),false);
-      assert.equal(await page.locator("#local-model").count(),0);
-      for (const summary of ["Watch options and coverage", "File check options", "What Talos reads and keeps", "Version and build details"]) {
-        assert.equal(await page.getByText(summary,{exact:true}).evaluate(node => (node.parentElement as HTMLDetailsElement).open),false);
-      }
-      await page.screenshot({path:join(args.out,`simple-settings-${scheme}-${width}.png`),fullPage:true});
+      assert.equal(await page.getByRole("button",{name:"Check files",exact:true}).isVisible(),true);
+      assert.equal(await page.locator(".file-check-options").evaluate((node: HTMLDetailsElement) => node.open),false);
+      assert.equal(await page.getByRole("switch",{name:"Watch Downloads for file changes"}).count(),0);
+      await page.screenshot({path:join(args.out,`file-review-${scheme}-${width}.png`),fullPage:true});
       await page.getByRole("button",{name:"Check running programs",exact:true}).click();
       await page.getByRole("button",{name:"Confirm stop matched programs",exact:true}).click();
       await page.getByText(/1 of 1 matched programs no longer running/).waitFor();
@@ -32,15 +30,25 @@ async function main() {
       await page.getByRole("button",{name:"Put it back",exact:true}).click();
       await page.getByRole("button",{name:"Confirm put back",exact:true}).click();
       await page.getByText("The file was put back. Its detection record is kept.",{exact:true}).waitFor();
-      const menuWatch=page.locator('section[aria-labelledby="watch-heading"] .settings-group > label.toggle input').first();
+      await page.getByRole("tab",{name:"Watch",exact:true}).click();
+      const menuWatch=page.getByRole("switch",{name:"Keep an eye on my Mac from the menu bar",exact:true});
       if(!await menuWatch.isChecked()) await menuWatch.check();
+      await page.getByRole("button",{name:"File checker and monitored folder",exact:true}).click();
       await page.getByText("File check options",{exact:true}).click();
       await page.getByRole("button",{name:"Choose folder inside Downloads",exact:true}).click();
       await page.getByText("/Users/demo/Downloads/Selected folder",{exact:true}).waitFor();
-      await page.getByRole("switch",{name:"Watch Downloads for file changes",exact:true}).check();
-      await page.getByText("Downloads monitoring is running.",{exact:true}).waitFor();
-      await page.getByRole("switch",{name:"Watch Downloads for file changes",exact:true}).uncheck();
+      await page.getByRole("tab",{name:"Watch",exact:true}).click();
+      const downloadsSwitch=page.getByRole("switch",{name:"Watch Downloads for file changes",exact:true});
+      assert.equal(await downloadsSwitch.count(),1);
+      if(await downloadsSwitch.getAttribute("aria-checked")!=="true") await downloadsSwitch.click();
+      await page.getByText("Watching",{exact:true}).waitFor();
+      await downloadsSwitch.click();
+      await page.getByRole("button",{name:"File checker and monitored folder",exact:true}).click();
+      await page.getByText("File check options",{exact:true}).click();
       await page.getByRole("button",{name:"Use all Downloads",exact:true}).click();
+      await page.getByRole("navigation",{name:"Main navigation"}).getByRole("button",{name:"Settings",exact:true}).click();
+      await page.locator("#advanced-settings").waitFor();
+      assert.equal(await page.locator(".settings-section").count(),5);
       await page.locator("#advanced-settings > summary").click();
       await page.locator("#local-model summary").click();
       await page.getByRole("button",{name:"Set up local model",exact:true}).click();
@@ -56,7 +64,7 @@ async function main() {
       await page.addScriptTag({path:require.resolve("axe-core/axe.min.js")});
       const violations=await page.evaluate(async()=>{const value=await (window as unknown as {axe:{run():Promise<{violations:{id:string;impact:string|null}[]}>}}).axe.run();return value.violations.filter(item=>item.impact==="serious"||item.impact==="critical");});assert.deepEqual(violations,[]);
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"horizontal overflow");
-      await page.screenshot({path:join(args.out,`settings-${scheme}-${width}.png`),fullPage:true});results.push({scheme,width,confirmedActions:true,monitorToggle:true,localSetup:true,seriousAxe:violations.length});
+      await page.screenshot({path:join(args.out,`settings-${scheme}-${width}.png`),fullPage:true});results.push({scheme,width,confirmedActions:true,folderRoundTrip:true,macWatchAndDownloads:true,localModel2B4B:true,seriousAxe:violations.length});
     }
     assert.deepEqual(errors,[]);await writeFile(join(args.out,"results.json"),JSON.stringify(results,null,2)+"\n");console.log(`${results.length} protection and local setup flows pass. No browser runtime errors.`);
   } finally {await browser.close();await server.stop();}

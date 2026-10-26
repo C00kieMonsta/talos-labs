@@ -21,22 +21,26 @@ export function ProtectionPanel({ overview, checklist }: { overview: ReactNode; 
   const panel = router.route.name === "home" ? router.route.panel ?? "review" : "review";
   const tab = panel === "files" || panel === "software" || panel === "research" ? "review" : panel;
   const body = useRef<HTMLDivElement>(null);
-  const previous = useRef(panel);
+  const previous = useRef<WorkspacePanel | null>(null);
+  const tabNavigation = useRef(false);
   useEffect(() => {
     if (previous.current === panel) return;
+    const initial = previous.current === null;
     previous.current = panel;
+    const preserveFocus = tabNavigation.current || initial && router.route.name === "home" && router.route.panel === undefined;
+    tabNavigation.current = false;
     const frame = requestAnimationFrame(() => {
       const current = body.current;
-      if (current) { current.scrollTop = 0; current.focus({ preventScroll: true }); }
+      if (current) { current.scrollTop = 0; if (!preserveFocus) current.focus({ preventScroll: true }); }
     });
     return () => cancelAnimationFrame(frame);
   }, [panel]);
   const monitoring = watchIndicator(watch.state, !gate.watchLocked);
   return <aside className="pane-panel workspace-panel" aria-label="Security workspace">
-    <Tabs.Root value={tab} onValueChange={value => openWorkspace(router, value as WorkspacePanel)} className="workspace-panel">
+    <Tabs.Root value={tab} onValueChange={value => { tabNavigation.current = true; openWorkspace(router, value as WorkspacePanel); }} className="workspace-panel">
       <header className="workspace-header"><h2>Your security workspace</h2><p>Review evidence. Control what runs.</p>
         <Tabs.List className="workspace-tabs" aria-label="Security workspace views">
-          <Tabs.Trigger value="review" className="workspace-tab"><Inbox size={14} aria-hidden="true" /> Review</Tabs.Trigger>
+          <Tabs.Trigger value="review" className="workspace-tab" onClick={() => { if (tab === "review" && panel !== "review") { tabNavigation.current = true; openWorkspace(router, "review"); } }}><Inbox size={14} aria-hidden="true" /> Review</Tabs.Trigger>
           <Tabs.Trigger value="watch" className="workspace-tab"><Radio size={14} aria-hidden="true" /> Watch</Tabs.Trigger>
           <Tabs.Trigger value="ai" className="workspace-tab"><Bot size={14} aria-hidden="true" /> AI</Tabs.Trigger>
         </Tabs.List>
@@ -50,6 +54,7 @@ export function ProtectionPanel({ overview, checklist }: { overview: ReactNode; 
         </Tabs.Content>
         <Tabs.Content value="watch" className="workspace-tab-content">
           <div className="workspace-card watch-control-card"><div className="workspace-card-heading"><Radio size={18} aria-hidden="true" /><h3>Mac watch</h3><span className="workspace-meta">{monitoring.label}</span></div>
+            {monitoring.label === "Mac watch paused" && <p className="workspace-meta">Scheduled checks are paused. <button type="button" className="toolbar-button" onClick={() => watch.checkNow()}>Resume Mac watch</button></p>}
             {gate.watchLocked ? <p className="muted small">The Mac watch needs a licence. Manual checks and saved review remain available.</p> : <WatchSection includeFiles={false} />}
           </div>
           {!gate.watchLocked && <FileProtectionSection view="monitor" />}

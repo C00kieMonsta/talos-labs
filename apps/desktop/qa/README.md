@@ -14,6 +14,19 @@ Then open `http://localhost:1430/?reset=1` in a browser. Both scripts below star
 
 Demo mode is a build-time switch. `VITE_TALOS_DEMO=1` must be in the environment of the Vite process; nothing in the page or in localStorage can turn it on. `tauri dev` and `tauri build` refuse to run with it set. See `docs/SECURITY-MODEL.md`.
 
+## Unified workspace, 25 October 2026
+
+The current navigation has Guide, Security and Settings. Guide holds the conversation and a single Review, Watch and AI panel. Operational controls have moved out of Settings. The older screenshot walks below describe their dated layouts. Use the current workspace and interaction checks for this layout:
+
+```sh
+pnpm exec tsx qa/workspace.ts --port 1580 --out /tmp/talos-workspace-chrome
+pnpm exec tsx qa/workspace.ts --webkit --port 1581 --out /tmp/talos-workspace-webkit
+```
+
+Each engine covers both schemes at 900 × 600, 900 × 850, 1100 × 760 and 1512 × 900. It checks keyboard tab navigation, persistent chat drafts, research cards and sources, file confirmation and cancel, connected and disconnected AI, paused watch and incomplete coverage. It exercises the visible Mac, Downloads and internet watch switches. Research controls must show the selected provider's readiness and omit a connect prompt when connected. Each run captures 64 screenshots and checks overflow, runtime errors and serious or critical axe findings. Browser fixtures make no live provider or system calls.
+
+The current `guidance.ts`, `local-protection.ts`, `software-updates.ts` and `security-assistant.ts` flows use these same panels. File and software reviews open from Review. Downloads monitoring and internet research open from Watch. AI recovery opens from AI. Settings has five sections, with local model setup under Advanced. The repeated cycle harness retains its original assertions about consent, uncertain evidence and explicit actions.
+
 ## URL parameters
 
 All optional. They are read once, when the page loads (`src/app/demo-boot.ts`).
@@ -367,12 +380,12 @@ pnpm exec tsx qa/local-protection.ts --port 1518 --out /tmp/talos-protection-bro
 pnpm exec tsx qa/local-protection.ts --webkit --port 1518 --out /tmp/talos-protection-webkit
 ```
 
-This checks the separate Home detection alert, confirmed move and restore, monitoring switches, explicit model setup and selection, six Settings sections, axe, horizontal overflow and browser errors. It covers both schemes at 900, 1100 and 1512 px. Use the native scratch examples in DEVELOPMENT.md to verify the scanner and inference. Browser fixtures do not establish native protection.
+This checks file review in the side panel, confirmed move and restore, monitoring switches, explicit model setup and selection, five Settings sections, axe, horizontal overflow and browser errors. It covers both schemes at 900, 1100 and 1512 px. Use the native scratch examples in DEVELOPMENT.md to verify the scanner and inference. Browser fixtures do not establish native protection.
 
 
 ## Guided workspace, 24 October 2026
 
-The current default layout uses the conversation with a compact overview. The labelled navigation replaces the gear. The older Home V2 snapshot walks still describe the prior composition. Use these current flow checks:
+The guided layout introduced the conversation with a compact overview and labelled navigation. The unified workspace above now owns its current placement. The older Home V2 snapshot walks describe the prior composition. Use these flow checks:
 
 ```sh
 pnpm exec tsx qa/guidance.ts --port 1525 --out /tmp/talos-guidance-browser
