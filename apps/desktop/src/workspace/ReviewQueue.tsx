@@ -37,6 +37,8 @@ export function ReviewQueue() {
   const files = useFileEvidence(adapters.protection);
   const software = useAdvisories(adapters.advisories);
   const detections = files.value?.incidents.filter(item => item.state !== "restored" && item.state !== "moved_aside") ?? [];
+  const fileReport = files.value?.lastScan;
+  const fileIncomplete = fileReport != null && (fileReport.status !== "completed" || fileReport.skipped > 0 || fileReport.limited);
   const groups = groupFindings(software.value?.report?.findings ?? []);
   const names = [...new Set(groups.map(group => PRODUCT_NAMES[group.product]))];
   const missingChecks = files.value?.lastScan == null || software.value?.report == null;
@@ -44,35 +46,40 @@ export function ReviewQueue() {
   const maliciousArtifact = groups.some(group => group.kind === "malicious_artifact");
   const currentArtifact = groups.some(group => group.kind === "malicious_artifact" && group.findings.some(finding => finding.current));
   const softwareProblem = software.error || software.value?.lastError;
+  const softwareIncomplete = (software.value?.report?.gaps.length ?? 0) > 0 || (software.value?.report?.unevaluated ?? 0) > 0;
   const softwareTitle = maliciousArtifact && softwareProblem ? "A saved malware alert needs review"
     : currentArtifact ? "Malicious software was found"
       : maliciousArtifact ? "An earlier malware alert needs review"
         : softwareProblem ? "Software status needs review"
+          : softwareIncomplete && groups.length === 0 ? "Some software could not be checked"
           : detailed ? `${names.join(", ")} ${names.length === 1 ? "needs" : "need"} attention`
             : softwareUrgent ? "Review software before using it" : "A software update needs review";
   const softwareDescription = maliciousArtifact && softwareProblem ? "Do not run the affected copy. The latest check did not finish. Review the saved alert with Talos."
     : currentArtifact ? "Do not run this copy. Open the review for the next steps."
       : maliciousArtifact ? "If you still have that copy, do not run it until it has been checked again."
         : softwareProblem ? "The latest check did not finish. Review saved results before acting."
+          : softwareIncomplete && groups.length === 0 ? "The software check is incomplete. Open the review for the next steps."
           : softwareUrgent ? "An installed version matches a reported malicious release. Review it before using it."
             : "Talos found a known security issue. Review the update options with guidance.";
   const checkingMac = scan.scan.kind === "collecting" || scan.scan.kind === "evaluating" || scan.scan.kind === "presenting";
   // During the first check, keep the guide focused while still showing saved alerts.
-  if (!detailed && checkingMac && !files.unavailable && !softwareProblem && detections.length === 0 && groups.length === 0) return null;
+  if (!detailed && checkingMac && !files.unavailable && !fileIncomplete && !softwareProblem && !softwareIncomplete && detections.length === 0 && groups.length === 0) return null;
   return <div className="review-queue">
     <div className="workspace-section-heading"><h3>{detailed ? "On this Mac" : "What needs your attention"}</h3>{detailed && <span className="workspace-meta">Local evidence</span>}</div>
-    {files.unavailable || detections.length > 0 ? <article className="workspace-card" data-kind="file">
-      <div className="workspace-card-heading"><FileWarning size={18} aria-hidden="true" /><h3>{files.unavailable ? "File status needs review" : detailed ? `${detections.length} file ${detections.length === 1 ? "detection" : "detections"}` : detections.length === 1 ? "A file needs your attention" : `${detections.length} files need your attention`}</h3></div>
-      <p className="muted small">{files.unavailable ? "Saved file status could not be read. Earlier results may be out of date." : detections.every(item => item.testFile) ? "A test file was detected. Talos can guide you through the saved result." : "Review the file with Talos before opening it. You can choose what to do next."}</p>
-      <button type="button" className="toolbar-button" onClick={() => openWorkspace(router, "files")}>Review file detections</button>
+    {files.unavailable || fileIncomplete || detections.length > 0 ? <article className="workspace-card" data-kind="file">
+      <div className="workspace-card-heading"><FileWarning size={18} aria-hidden="true" /><h3>{files.unavailable ? detections.length > 0 ? "A saved file alert needs review" : "File status needs review" : detections.length === 0 ? "Some files could not be checked" : detailed ? `${detections.length} file ${detections.length === 1 ? "detection" : "detections"}` : detections.length === 1 ? "A file needs your attention" : `${detections.length} files need your attention`}</h3></div>
+      <p className="muted small">{files.unavailable ? detections.length > 0 ? "Do not open the affected file until it has been checked again. Saved file status could not be read." : "Saved file status could not be read. Earlier results may be out of date." : detections.length === 0 ? "The last file check is incomplete. Open the review for the next steps." : detections.every(item => item.testFile) ? "A test file was detected. Talos can guide you through the saved result." : "Review the file with Talos before opening it. You can choose what to do next."}</p>
+      {fileIncomplete && detections.length > 0 && <p role="status" className="workspace-meta">Some files could not be checked. The review explains the next steps.</p>}
+      <button type="button" className="toolbar-button" onClick={() => openWorkspace(router, "files")}>{detections.length === 0 ? "Review file check" : "Review file detections"}</button>
     </article> : null}
-    {softwareProblem || groups.length > 0 ? <article className="workspace-card" data-kind="software">
+    {softwareProblem || softwareIncomplete || groups.length > 0 ? <article className="workspace-card" data-kind="software">
       <div className="workspace-card-heading"><Package size={18} aria-hidden="true" /><h3>{softwareTitle}</h3></div>
       <p className="muted small">{softwareDescription}</p>
+      {softwareIncomplete && groups.length > 0 && <p role="status" className="workspace-meta">Some software could not be checked. The review explains the next steps.</p>}
       {groups.some(group => group.findings.some(finding => !finding.current)) && <p className="workspace-meta">Some results are from an earlier check. Open the review to check them again.</p>}
       <button type="button" className="toolbar-button" onClick={() => openWorkspace(router, "software")}>Review software</button>
     </article> : null}
-    {files.value !== null && software.value !== null && !files.unavailable && !software.error && !software.value.lastError && detections.length === 0 && groups.length === 0 && <div className="workspace-empty"><Inbox size={20} aria-hidden="true" /><p>{missingChecks ? "Some checks have no saved result." : "No saved file or software alerts to review."}</p><small>{missingChecks ? "Choose a file or software check when you’re ready." : "This reflects the saved checks and their scope."}</small>{missingChecks && !detailed && <ReviewLinks />}</div>}
+    {files.value !== null && software.value !== null && !files.unavailable && !fileIncomplete && !software.error && !software.value.lastError && !softwareIncomplete && detections.length === 0 && groups.length === 0 && <div className="workspace-empty"><Inbox size={20} aria-hidden="true" /><p>{missingChecks ? "Some checks have no saved result." : "No saved file or software alerts to review."}</p><small>{missingChecks ? "Choose a file or software check when you’re ready." : "This reflects the saved checks and their scope."}</small>{missingChecks && !detailed && <ReviewLinks />}</div>}
     {(files.value === null && !files.unavailable || software.value === null && !software.error) && <p role="status" className="workspace-meta">Reading saved file and software evidence…</p>}
     {detailed ? <><ReviewLinks /><ResearchQueue /></> : <details className="workspace-more-checks"><summary>More checks and security news</summary><p className="muted small">Run optional checks or read security news. News alone does not mean your Mac is affected.</p><ReviewLinks /><button type="button" className="guided-link" onClick={() => openWorkspace(router, "research")}>Security news</button></details>}
   </div>;

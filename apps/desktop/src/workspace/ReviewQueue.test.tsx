@@ -18,6 +18,46 @@ it("keeps missing checks explicit instead of presenting an empty queue as a comp
   expect(screen.queryByText("No saved file or software alerts to review.")).toBeNull();
 });
 
+it.each([
+  { gaps: ["A selected folder could not be read."], unevaluated: 0, hasFinding: false },
+  { gaps: [], unevaluated: 1, hasFinding: false },
+  { gaps: ["A selected folder could not be read."], unevaluated: 0, hasFinding: true },
+  { gaps: [], unevaluated: 1, hasFinding: true },
+])("keeps partial software coverage visible in the beginner queue: %j", async ({ gaps, unevaluated, hasFinding }) => {
+  const advisories = new DemoAdvisories("node");
+  const saved = await advisories.status();
+  vi.spyOn(advisories, "status").mockResolvedValue({ ...saved, report: { ...saved.report!, gaps, unevaluated, findings: hasFinding ? saved.report!.findings : [] } });
+  const value = fakeContextValue({ adapters: fakeAdapters({ advisories }), gate: stubGate(true), license: { status: "none" }, scanState: { kind: "evaluating", state: DEV_MACHINE, previous: null } });
+  render(<AppContext.Provider value={value}><ReviewQueue /></AppContext.Provider>);
+  await screen.findByRole("heading", { name: hasFinding ? "A software update needs review" : "Some software could not be checked" });
+  expect(screen.getByText(hasFinding ? "Some software could not be checked. The review explains the next steps." : "The software check is incomplete. Open the review for the next steps.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Review software" })).toBeTruthy();
+  expect(screen.queryByText("No saved file or software alerts to review.")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Review software" }));
+  expect(value.router.navigate).toHaveBeenCalledWith({ name: "home", panel: "software" });
+});
+
+it.each([
+  ["partial", 0, false, false],
+  ["cancelled", 0, false, false],
+  ["failed", 0, false, false],
+  ["completed", 1, false, false],
+  ["completed", 0, true, false],
+  ["partial", 0, false, true],
+] as const)("keeps incomplete file checks visible: %s, skipped=%s, limited=%s, detection=%s", async (status, skipped, limited, hasDetection) => {
+  const protection = new DemoProtection(hasDetection ? "detected" : null);
+  const saved = await protection.status();
+  const lastScan = (await new DemoProtection("busy").status()).lastScan!;
+  vi.spyOn(protection, "status").mockResolvedValue({ ...saved, lastScan: { ...lastScan, status, skipped, limited } });
+  const value = fakeContextValue({ adapters: fakeAdapters({ protection }), gate: stubGate(true), license: { status: "none" }, scanState: { kind: "evaluating", state: DEV_MACHINE, previous: null } });
+  render(<AppContext.Provider value={value}><ReviewQueue /></AppContext.Provider>);
+  await screen.findByRole("heading", { name: hasDetection ? "A file needs your attention" : "Some files could not be checked" });
+  expect(screen.getByText(hasDetection ? "Some files could not be checked. The review explains the next steps." : "The last file check is incomplete. Open the review for the next steps.")).toBeTruthy();
+  expect(screen.queryByText("No saved file or software alerts to review.")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: hasDetection ? "Review file detections" : "Review file check" }));
+  expect(value.router.navigate).toHaveBeenCalledWith({ name: "home", panel: "files" });
+});
+
 it.each([false, true])("keeps the first check focused while preserving saved file alerts=%s", async (hasAlert) => {
   const value = fakeContextValue({ adapters: fakeAdapters({ protection: new DemoProtection(hasAlert ? "detected" : "missing") }), gate: stubGate(true), license: { status: "none" }, scanState: { kind: "evaluating", state: DEV_MACHINE, previous: null } });
   render(<AppContext.Provider value={value}><ReviewQueue /></AppContext.Provider>);
@@ -74,6 +114,23 @@ it("keeps a saved malware alert visible without claiming the latest check confir
   await screen.findByRole("heading", { name: "A saved malware alert needs review" });
   expect(screen.queryByRole("heading", { name: "Malicious software was found" })).toBeNull();
   expect(screen.getByText(/Do not run the affected copy. The latest check did not finish/)).toBeTruthy();
+});
+
+it("preserves a saved file warning after status becomes unavailable without claiming a fresh detection", async () => {
+  const protection = new DemoProtection("detected");
+  const saved = await protection.status();
+  let changed = () => {};
+  vi.spyOn(protection, "subscribe").mockImplementation(listener => { changed = listener; return () => {}; });
+  vi.spyOn(protection, "status").mockResolvedValueOnce(saved).mockRejectedValue("storage_unavailable");
+  const value = fakeContextValue({ adapters: fakeAdapters({ protection }), gate: stubGate(true), license: { status: "none" }, scanState: { kind: "idle", last: null } });
+  render(<AppContext.Provider value={value}><ReviewQueue /></AppContext.Provider>);
+  await screen.findByRole("heading", { name: "A file needs your attention" });
+  await act(async () => { changed(); });
+  await screen.findByRole("heading", { name: "A saved file alert needs review" });
+  expect(screen.getByText("Do not open the affected file until it has been checked again. Saved file status could not be read.")).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "A file needs your attention" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Review file detections" }));
+  expect(value.router.navigate).toHaveBeenCalledWith({ name: "home", panel: "files" });
 });
 
 it("rejects a late old file reply after newer incident evidence arrives", async () => {

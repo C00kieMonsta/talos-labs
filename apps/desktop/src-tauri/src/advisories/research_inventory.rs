@@ -64,13 +64,14 @@ impl Reader<'_> {
         !limited && !self.cancel.load(Ordering::SeqCst)
     }
     fn add(&mut self, name: &str) {
+        let name = name.trim();
         if !public_name(name) {
             self.gaps
                 .insert("Some product names could not be included in internet research.".into());
             return;
         }
-        if public_name(name) && self.bounded() {
-            self.names.insert(name.trim().to_owned());
+        if self.bounded() {
+            self.names.insert(name.to_owned());
         }
     }
     fn entries(&mut self, path: &Path) -> Vec<PathBuf> {
@@ -182,15 +183,24 @@ impl Reader<'_> {
             .filter(|p| p.extension().is_some_and(|e| e == "app"))
         {
             let Some(bytes) = self.bytes(&app.join("Contents/Info.plist"), 256 * 1024) else {
+                self.gaps
+                    .insert("Some app metadata could not identify a product.".into());
                 continue;
             };
-            if let Ok(plist::Value::Dictionary(dict)) = plist::from_bytes::<plist::Value>(&bytes)
-                && let Some(name) = dict
-                    .get("CFBundleDisplayName")
-                    .or_else(|| dict.get("CFBundleName"))
-                    .and_then(plist::Value::as_string)
-            {
-                self.add(name);
+            let name = plist::from_bytes::<plist::Value>(&bytes)
+                .ok()
+                .and_then(|value| value.into_dictionary())
+                .and_then(|dict| {
+                    ["CFBundleDisplayName", "CFBundleName"]
+                        .iter()
+                        .find_map(|key| dict.get(key).and_then(plist::Value::as_string))
+                        .map(str::to_owned)
+                });
+            if let Some(name) = name {
+                self.add(&name);
+            } else {
+                self.gaps
+                    .insert("Some app metadata could not identify a product.".into());
             }
         }
     }
@@ -201,12 +211,20 @@ impl Reader<'_> {
             .filter(|p| p.extension().is_some_and(|e| e == "dist-info"))
         {
             let Some(bytes) = self.bytes(&dist.join("METADATA"), 128 * 1024) else {
+                self.gaps
+                    .insert("Some Python package metadata could not identify a product.".into());
                 continue;
             };
-            if let Ok(text) = std::str::from_utf8(&bytes)
-                && let Some(name) = text.lines().find_map(|l| l.strip_prefix("Name: "))
+            match std::str::from_utf8(&bytes)
+                .ok()
+                .and_then(|text| text.lines().find_map(|line| line.strip_prefix("Name: ")))
             {
-                self.add(name);
+                Some(name) => self.add(name),
+                None => {
+                    self.gaps.insert(
+                        "Some Python package metadata could not identify a product.".into(),
+                    );
+                }
             }
         }
     }
@@ -465,6 +483,94 @@ mod tests {
         reader.project(&dir);
         assert!(reader.names.contains("UnanticipatedPackage"));
         assert!(reader.names.contains("@scope/new-library"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn normalizes_safe_names_and_marks_whitespace_only_names_incomplete() {
+        let cancel = AtomicBool::new(false);
+        let mut reader = reader(&cancel);
+
+        reader.add("  Example Product  ");
+        reader.add("   ");
+
+        assert_eq!(reader.names, BTreeSet::from(["Example Product".to_owned()]));
+        assert_eq!(reader.gaps.len(), 1);
+        assert!(reader.gaps.iter().next().unwrap().contains("product names"));
+    }
+
+    #[test]
+    fn malformed_existing_app_and_python_metadata_mark_inventory_incomplete() {
+        for (metadata, label) in [
+            (&[0xff, 0xfe][..], "invalid encoding"),
+            (b"Version: 1.0\n".as_slice(), "missing Name"),
+        ] {
+            let dir = std::env::temp_dir().join(format!("talos-research-{}", files::id()));
+            let dist = dir.join("site-packages/Fixture-1.dist-info");
+            std::fs::create_dir_all(&dist).unwrap();
+            let dir = dir.canonicalize().unwrap();
+            let site = dir.join("site-packages");
+            std::fs::write(dist.join("METADATA"), metadata).unwrap();
+
+            let cancel = AtomicBool::new(false);
+            let mut reader = reader(&cancel);
+            reader.python(&site);
+            assert!(reader.names.is_empty(), "{label}");
+            assert_eq!(reader.gaps.len(), 1, "{label}: {:?}", reader.gaps);
+            assert!(
+                reader
+                    .gaps
+                    .iter()
+                    .next()
+                    .unwrap()
+                    .contains("Python package")
+            );
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+
+        for (plist, label) in [
+            (&b"not a plist"[..], "malformed plist"),
+            (
+                b"<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict/></plist>"
+                    .as_slice(),
+                "missing app name",
+            ),
+        ] {
+            let dir = std::env::temp_dir().join(format!("talos-research-{}", files::id()));
+            let contents = dir.join("Fixture.app/Contents");
+            std::fs::create_dir_all(&contents).unwrap();
+            let dir = dir.canonicalize().unwrap();
+            std::fs::write(contents.join("Info.plist"), plist).unwrap();
+
+            let cancel = AtomicBool::new(false);
+            let mut reader = reader(&cancel);
+            reader.apps(&dir);
+            assert!(reader.names.is_empty(), "{label}");
+            assert_eq!(reader.gaps.len(), 1, "{label}: {:?}", reader.gaps);
+            assert!(reader.gaps.iter().next().unwrap().contains("app metadata"));
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn enumerated_candidates_without_expected_metadata_mark_inventory_incomplete() {
+        let dir = std::env::temp_dir().join(format!("talos-research-{}", files::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let app = dir.join("NoInfo.app/Contents");
+        let site = dir.join("site-packages");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::create_dir_all(site.join("NoMetadata-1.dist-info")).unwrap();
+
+        let cancel = AtomicBool::new(false);
+        let mut reader = reader(&cancel);
+        reader.apps(&dir);
+        reader.python(&site);
+
+        assert!(reader.names.is_empty());
+        assert_eq!(reader.gaps.len(), 2, "{:?}", reader.gaps);
+        assert!(reader.gaps.iter().any(|gap| gap.contains("Python package")));
+        assert!(reader.gaps.iter().any(|gap| gap.contains("app metadata")));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

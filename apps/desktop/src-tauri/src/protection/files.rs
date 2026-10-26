@@ -438,10 +438,21 @@ fn remove_tree_at(
     depth: usize,
     budget: &mut SweepBudget,
 ) -> std::io::Result<()> {
+    remove_tree_at_with(parent, name, depth, budget, &mut |_, _, _| Ok(()))
+}
+
+fn remove_tree_at_with(
+    parent: &File,
+    name: &std::ffi::OsStr,
+    depth: usize,
+    budget: &mut SweepBudget,
+    after_stat: &mut dyn FnMut(&File, &std::ffi::OsStr, usize) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     if depth > MAX_SWEEP_DEPTH {
         return Err(std::io::Error::other("sweep depth limit"));
     }
     let metadata = entry_stat(parent, name)?;
+    after_stat(parent, name, depth)?;
     if depth == 0 && metadata.st_mode & libc::S_IFMT != libc::S_IFDIR {
         return Err(std::io::Error::other("private directory required"));
     }
@@ -449,12 +460,22 @@ fn remove_tree_at(
         libc::S_IFDIR => {
             let directory = open_directory_at(parent, name)?;
             require_private_directory(&directory)?;
+            let opened_metadata = directory.metadata()?;
+            if opened_metadata.dev() != metadata.st_dev as u64
+                || opened_metadata.ino() != metadata.st_ino as u64
+            {
+                return Err(std::io::Error::other("scratch entry changed"));
+            }
             let mut children = entries(&directory)?;
             loop {
                 let child = children.next_name()?.map(|name| name.to_owned());
                 let Some(child) = child else { break };
                 count_sweep_entry(budget)?;
-                remove_tree_at(&directory, &child, depth + 1, budget)?;
+                remove_tree_at_with(&directory, &child, depth + 1, budget, after_stat)?;
+            }
+            let current = entry_stat(parent, name)?;
+            if current.st_dev != metadata.st_dev || current.st_ino != metadata.st_ino {
+                return Err(std::io::Error::other("scratch entry changed"));
             }
             unlink_at(parent, name, libc::AT_REMOVEDIR)
         }
@@ -524,4 +545,63 @@ pub(super) fn remove_scan_tree_at(directory: &File, name: &std::ffi::OsStr) -> s
         bytes: 0,
     };
     remove_tree_at(directory, name, 0, &mut budget)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scratch_cleanup_refuses_a_directory_replaced_after_stat_before_descent() {
+        let base = std::env::temp_dir().join(format!("talos-sweep-swap-{}", id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let base = base.canonicalize().unwrap();
+        let root = base.join("root");
+        let scratch = root.join(format!("scan-{}", id()));
+        let original = scratch.join("child");
+        let displaced = scratch.join("child-original");
+        let replacement = base.join("replacement");
+        std::fs::create_dir_all(&original).unwrap();
+        std::fs::create_dir(&replacement).unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::set_permissions(&scratch, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::set_permissions(&original, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::set_permissions(&replacement, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::write(original.join("original-marker"), b"original fixture").unwrap();
+        std::fs::write(
+            replacement.join("replacement-marker"),
+            b"replacement fixture",
+        )
+        .unwrap();
+
+        let parent = directory(&root).unwrap();
+        let mut budget = SweepBudget {
+            entries: 0,
+            bytes: 0,
+        };
+        let mut swapped = false;
+        let result = remove_tree_at_with(
+            &parent,
+            scratch.file_name().unwrap(),
+            0,
+            &mut budget,
+            &mut |_parent, name, depth| {
+                if depth == 1 && name == std::ffi::OsStr::new("child") && !swapped {
+                    std::fs::rename(&original, &displaced)?;
+                    std::fs::rename(&replacement, &original)?;
+                    swapped = true;
+                }
+                Ok(())
+            },
+        );
+
+        assert!(swapped, "the replacement hook did not run: {result:?}");
+        assert!(
+            result.is_err(),
+            "replacement directory must fail identity validation"
+        );
+        assert!(displaced.join("original-marker").exists());
+        assert!(original.join("replacement-marker").exists());
+        std::fs::remove_dir_all(base).unwrap();
+    }
 }

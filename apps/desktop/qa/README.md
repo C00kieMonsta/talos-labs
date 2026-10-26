@@ -435,3 +435,15 @@ Choose `--iteration=1` through `5`: Downloads coverage, research freshness, loca
 Four further long-tail cycles use `--iteration=6` through `9`: active work versus saved evidence, partial process outcomes, retry recovery with AI disabled, and invalid dates plus failed status reload. Use separate ports for simultaneous engines. Additional fixtures are `file_scan=busy|partial-response|status-failure` and `threat_watch=invalid-time|future-time`. The status-failure move returns verified evidence, loses its notification, and fails its next read. Reload recovers the saved state without another move. Async race, timeout and provider-switch proofs live in the related unit tests, where deferred replies can be controlled exactly.
 
 The next four cycles use `--iteration=10` through `13`: unavailable-status controls, a stalled AI connection check, failed update-approval revocation and historical process evidence. `ai_probe=hang` holds fresh demo readiness checks while cached readiness remains readable. Cycle 11 advances the browser clock beyond the ten-second UI deadline and verifies no chat or connection start. `advisories=approval-failure` starts with one demo grant, rejects the first revocation and permits the next. `file_scan=saved-response` starts with a three-day-old incomplete process report. Cycle 13 verifies its time survives a demo rescan, then requires a fresh preview before replacing it with a confirmed stop result. Browser fixtures exercise presentation only. Exact-identity retention, persistence limits and consent-revision races have native scratch regressions.
+
+## Beginner coverage regression
+
+`workspace-coverage.ts` checks the beginner Review surface at 900 × 600. It uses `advisories=partial` to keep an existing software finding visible with the incomplete-coverage message, then follows “Review software” to the saved detail. It pauses the demo clock, stops a file scan before completion, and follows “Review file check” to the saved stopped report without starting another scan. It also checks that security news stays collapsed, and runs axe, overflow and browser-error assertions on each state. No native scanner or live provider is used.
+
+```sh
+cd apps/desktop
+pnpm exec tsx qa/workspace-coverage.ts --port 1608 --out /tmp/talos-workspace-coverage-chromium
+pnpm exec tsx qa/workspace-coverage.ts --webkit --port 1609 --out /tmp/talos-workspace-coverage-webkit
+```
+
+Screenshots and `results.json` are saved under the output path.
