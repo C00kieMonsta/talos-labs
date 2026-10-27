@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Fragment, createElement, useState } from "react";
 import { createRequire } from "node:module";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AiAvailability, Capabilities, Explanation, FixPlan, LicenseState, Rule, RuleCatalog, RuleId, SystemState } from "@talos/core";
 import { ALL_UNAVAILABLE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, FRESH_INSTALL, HARDENED, MACOS_CATALOG, UNSIGNED_BUILD, evaluate, hasBannedGuidedWord } from "@talos/core";
 import type { GuidedMemory } from "@talos/core";
@@ -1933,6 +1933,26 @@ describe("Settings Privacy", () => {
     expect(screen.getByText(PRIVACY_SETTINGS.cleared).getAttribute("role")).toBe("status");
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(screen.queryByText(PRIVACY_SETTINGS.cleared)).toBeNull(), { timeout: 3000 });
+  });
+
+  it("coalesces a pending clear and reports failure before an explicit retry", async () => {
+    let rejectClear!: (reason: Error) => void;
+    const first = new Promise<void>((_, reject) => { rejectClear = reject; });
+    const clear = vi.fn().mockReturnValueOnce(first).mockResolvedValue(undefined);
+    mount({ adapters: fakeAdapters({ journal: fakeJournalPort({ clear }) }) });
+    const button = screen.getByRole("button", { name: PRIVACY_SETTINGS.clear });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => { rejectClear(new Error("command_failed")); });
+    expect(screen.getByRole("alert").textContent).toBe(PRIVACY_SETTINGS.clearFailed);
+    expect(screen.queryByText(PRIVACY_SETTINGS.cleared)).toBeNull();
+    expect(button.getAttribute("aria-disabled")).toBe("false");
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.getByText(PRIVACY_SETTINGS.cleared)).toBeTruthy());
+    expect(clear).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(PRIVACY_SETTINGS.clearFailed)).toBeNull();
   });
 
   it("the Developer line reads the counts from read() only with Developer mode on, again after a clear", async () => {

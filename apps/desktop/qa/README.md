@@ -16,7 +16,7 @@ Demo mode is a build-time switch. `VITE_TALOS_DEMO=1` must be in the environment
 
 ## Unified workspace, 25 October 2026
 
-The current navigation has Guide, Security and Settings. Guide holds the conversation and a single Review, Watch and AI panel. Operational controls have moved out of Settings. The older screenshot walks below describe their dated layouts. Use the current workspace and interaction checks for this layout:
+The current navigation has Guide, Security and Settings. Guide holds the conversation and a single Review, Watch, History and AI panel. Operational controls have moved out of Settings. The older screenshot walks below describe their dated layouts. Use the current workspace and interaction checks for this layout:
 
 ```sh
 pnpm exec tsx qa/workspace.ts --port 1580 --out /tmp/talos-workspace-chrome
@@ -447,3 +447,13 @@ pnpm exec tsx qa/workspace-coverage.ts --webkit --port 1609 --out /tmp/talos-wor
 ```
 
 Screenshots and `results.json` are saved under the output path.
+
+## Local security history
+
+`security-history.ts` checks the History tab in Chromium and WebKit, in both themes at 900 × 600 and 1100 × 760. It covers keyboard entry, source filtering, refresh, evidence disclosures, related file events, every current-review destination, clearing, overflow and serious or critical axe findings. Each engine captures 36 screenshots. `journal=history` supplies a focused fixture with checkups, monitoring, file detection and response, software checks, updates and research. The week and month journal fixtures retain their existing counts. Unit tests cover read coalescing, bounded timed-out requests across reopening, adapter replacement, clear races and zero scanner or provider calls.
+
+```sh
+cd apps/desktop
+pnpm exec tsx qa/security-history.ts --port 1610 --out /tmp/talos-security-history-chromium
+pnpm exec tsx qa/security-history.ts --webkit --port 1611 --out /tmp/talos-security-history-webkit
+```

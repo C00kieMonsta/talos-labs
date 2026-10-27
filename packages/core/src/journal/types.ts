@@ -61,6 +61,7 @@ export const JOURNAL_KINDS = [
   "watch_signal",
   "watch_control",
   "watch_settings",
+  "security_activity",
   "notification_shown",
   "permission_checked",
   "permission_asked",
@@ -124,6 +125,15 @@ export type PermissionAsk = (typeof PERMISSION_ASKS)[number];
 /** Which banner went out: act now, or the one quiet "something to look at" a day. Lines written before the word existed read as act. */
 export const NOTIFICATION_GRADES = ["act", "look"] as const;
 export type NotificationGrade = (typeof NOTIFICATION_GRADES)[number];
+
+export const SECURITY_ACTIVITIES = ["scan_completed", "detection_recorded", "item_moved_aside", "item_restored", "process_response_recorded", "software_check_completed", "software_update_recorded", "software_research_completed"] as const;
+export type SecurityActivityKind = (typeof SECURITY_ACTIVITIES)[number];
+export const SECURITY_ACTIVITY_SOURCES = ["file_scan", "file_monitor", "software_inventory", "software_update", "advisory_research"] as const;
+export type SecurityActivitySource = (typeof SECURITY_ACTIVITY_SOURCES)[number];
+export const SECURITY_ACTIVITY_OUTCOMES = ["completed", "detected", "succeeded", "failed", "partial", "cancelled"] as const;
+export type SecurityActivityOutcome = (typeof SECURITY_ACTIVITY_OUTCOMES)[number];
+export const SECURITY_ACTIVITY_SCOPES = ["downloads", "applications", "startup", "system"] as const;
+export type SecurityActivityScope = (typeof SECURITY_ACTIVITY_SCOPES)[number];
 
 export const MODEL_TASKS = ["watch", "explain", "prioritise", "ask", "chat", "checkup"] as const;
 export type ModelTask = (typeof MODEL_TASKS)[number];
@@ -388,6 +398,20 @@ export interface WatchSettingsEvent {
   readonly ai: JournalWatchAi;
 }
 
+/** Closed local security activity. Never contains a path, name, hash, or model text. */
+export interface SecurityActivityEvent {
+  readonly kind: "security_activity";
+  readonly activity: SecurityActivityKind;
+  readonly source: SecurityActivitySource;
+  readonly outcome: SecurityActivityOutcome;
+  readonly scope?: SecurityActivityScope;
+  readonly itemsChecked?: number;
+  readonly detections?: number;
+  readonly skipped?: number;
+  readonly subjectId?: string;
+  readonly testFile?: boolean;
+}
+
 export interface NotificationShownEvent {
   readonly kind: "notification_shown";
   readonly signalId: SignalId;
@@ -487,6 +511,7 @@ export type JournalEvent =
   | WatchSignalEvent
   | WatchControlEvent
   | WatchSettingsEvent
+  | SecurityActivityEvent
   | NotificationShownEvent
   | PermissionCheckedEvent
   | PermissionAskedEvent

@@ -287,12 +287,15 @@ type ExportState = "idle" | "pending" | "saved" | "failed";
  * The last row is "Remove Talos from this Mac".
  */
 function PrivacySection({ capabilities, onPermission, fullDiskAccessFlow }: Pick<SettingsProps, "capabilities" | "onPermission" | "fullDiskAccessFlow">) {
-  const { adapters, settings } = useApp();
+  const { adapters, settings, router } = useApp();
   const [exportState, setExportState] = useState<ExportState>("idle");
   const [cleared, setCleared] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [clearFailed, setClearFailed] = useState(false);
   const [counts, setCounts] = useState<{ lines: number; bytes: number } | null>(null);
   const [clears, setClears] = useState(0);
   const exportPending = useRef(false);
+  const clearPending = useRef(false);
   const timer = useRef<number | null>(null);
   const developer = settings.developer.enabled;
 
@@ -334,16 +337,24 @@ function PrivacySection({ capabilities, onPermission, fullDiskAccessFlow }: Pick
   }
 
   async function clearLog() {
+    if (clearPending.current) return;
+    clearPending.current = true;
+    setClearing(true);
+    setCleared(false);
+    setClearFailed(false);
+    if (timer.current !== null) window.clearTimeout(timer.current);
     try {
       await adapters.journal.clear();
+      invalidateScope();
+      setClears((n) => n + 1);
+      setCleared(true);
+      timer.current = window.setTimeout(() => setCleared(false), CLEARED_MS);
     } catch {
-      return;
+      setClearFailed(true);
+    } finally {
+      clearPending.current = false;
+      setClearing(false);
     }
-    invalidateScope();
-    setClears((n) => n + 1);
-    setCleared(true);
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setCleared(false), CLEARED_MS);
   }
 
   return (
@@ -372,6 +383,7 @@ function PrivacySection({ capabilities, onPermission, fullDiskAccessFlow }: Pick
       <PermissionRows capabilities={capabilities} onPermission={onPermission} fullDiskAccessFlow={fullDiskAccessFlow} />
       <AcceptedRows />
       <details className="settings-disclosure"><summary>Activity log</summary>
+      <div className="setting-row"><span className="setting-text"><strong>Security history</strong><small>Review saved checks, changes and response outcomes.</small></span><button type="button" className="toolbar-button" onClick={() => openWorkspace(router, "history")}>View security history</button></div>
       <div className="setting-row">
         <span className="setting-text">
           <strong>{PRIVACY_SETTINGS.export}</strong>
@@ -383,13 +395,14 @@ function PrivacySection({ capabilities, onPermission, fullDiskAccessFlow }: Pick
         </button>
       </div>
       <div className="setting-row settings-privacy-clear">
-        <button type="button" className="guided-link" onClick={() => void clearLog()}>
+        <button type="button" className="guided-link" onClick={() => void clearLog()} aria-disabled={clearing}>
           {PRIVACY_SETTINGS.clear}
         </button>
         <small role="status" className="muted">
-          {cleared ? PRIVACY_SETTINGS.cleared : ""}
+          {clearing ? "Clearing…" : cleared ? PRIVACY_SETTINGS.cleared : ""}
         </small>
       </div>
+      {clearFailed && <p className="muted small" role="alert">{PRIVACY_SETTINGS.clearFailed}</p>}
       {developer && counts !== null && <p className="muted small">{journalDevLine(counts.lines, counts.bytes)}</p>}
       </details>
       <RemoveTalos />

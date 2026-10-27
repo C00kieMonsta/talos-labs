@@ -328,11 +328,27 @@ function cannotSeeOf(entries: readonly JournalEntry[]): ScopeGap[] {
 
 /** Pure: the entries in file order, the last report for the rule rows when the journal has no save, and the clock. */
 export function buildScope(entries: readonly JournalEntry[], report: ScanReport | null, now: Date, catalog: RuleCatalog = MACOS_CATALOG): ScopeDocument {
+  const scopeEntries: JournalEntry[] = [];
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index]!;
+    if (entry.kind === "security_activity") continue;
+    if (entry.kind === "day_started") {
+      let nextMarker = index + 1;
+      while (nextMarker < entries.length && entries[nextMarker]!.kind !== "day_started") nextMarker += 1;
+      const segment = entries.slice(index + 1, nextMarker);
+      const firstScopedIndex = segment.findIndex((row) => row.kind !== "security_activity");
+      if (firstScopedIndex < 0) continue;
+      const excludedBeforeFirstScoped = segment.slice(0, firstScopedIndex).some((row) => row.kind === "security_activity");
+      scopeEntries.push(excludedBeforeFirstScoped ? { ...entry, at: segment[firstScopedIndex]!.at } : entry);
+      continue;
+    }
+    scopeEntries.push(entry);
+  }
   const nowMs = now.getTime();
   const windowStart = nowMs - JOURNAL_LIMITS.watchWindowDays * DAY_MS;
   const fixStart = nowMs - JOURNAL_LIMITS.fixWindowDays * DAY_MS;
   let from: string | null = null;
-  for (const entry of entries) {
+  for (const entry of scopeEntries) {
     if (from === null || entry.at < from) {
       from = entry.at;
     }
@@ -341,16 +357,16 @@ export function buildScope(entries: readonly JournalEntry[], report: ScanReport 
   const windowDays = Math.max(1, Math.min(JOURNAL_LIMITS.watchWindowDays, spanDays));
   return {
     schemaVersion: 1,
-    window: { from, to: now.toISOString(), days: spanDays, lines: entries.length, cleared: entries.some((entry) => entry.kind === "journal_cleared") },
-    sections: sectionsOf(entries, nowMs),
-    rules: rulesOf(entries, report, catalog),
-    probes: probesOf(entries, windowStart, windowDays),
-    fixes: fixesOf(entries, fixStart),
-    watch: watchOf(entries, windowStart),
-    modelCalls: modelCallsOf(entries, windowStart),
-    actions: actionsOf(entries, windowStart),
-    permissions: permissionsOf(entries),
-    cannotSee: cannotSeeOf(entries),
+    window: { from, to: now.toISOString(), days: spanDays, lines: scopeEntries.length, cleared: scopeEntries.some((entry) => entry.kind === "journal_cleared") },
+    sections: sectionsOf(scopeEntries, nowMs),
+    rules: rulesOf(scopeEntries, report, catalog),
+    probes: probesOf(scopeEntries, windowStart, windowDays),
+    fixes: fixesOf(scopeEntries, fixStart),
+    watch: watchOf(scopeEntries, windowStart),
+    modelCalls: modelCallsOf(scopeEntries, windowStart),
+    actions: actionsOf(scopeEntries, windowStart),
+    permissions: permissionsOf(scopeEntries),
+    cannotSee: cannotSeeOf(scopeEntries),
   };
 }
 

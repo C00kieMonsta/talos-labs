@@ -197,6 +197,44 @@ pub(super) fn run_focused(
     full: bool,
     folder: Option<&Path>,
 ) -> Result<ScanReport, String> {
+    let result = run_focused_inner(data, home, scope, cancel, focus, full, folder);
+    if result.is_err() {
+        let activity_scope = match scope {
+            Scope::Downloads => crate::journal::SecurityActivityScope::Downloads,
+            Scope::Applications => crate::journal::SecurityActivityScope::Applications,
+            Scope::Startup => crate::journal::SecurityActivityScope::Startup,
+        };
+        let _ = crate::journal::append(
+            data,
+            crate::journal::JournalEvent::SecurityActivity(crate::journal::SecurityActivity {
+                activity: crate::journal::SecurityActivityKind::ScanCompleted,
+                source: crate::journal::SecurityActivitySource::FileScan,
+                outcome: if cancel.load(Ordering::SeqCst) {
+                    crate::journal::SecurityActivityOutcome::Cancelled
+                } else {
+                    crate::journal::SecurityActivityOutcome::Failed
+                },
+                scope: Some(activity_scope),
+                items_checked: None,
+                detections: None,
+                skipped: None,
+                subject_id: None,
+                test_file: None,
+            }),
+        );
+    }
+    result
+}
+
+fn run_focused_inner(
+    data: &Path,
+    home: &Path,
+    scope: Scope,
+    cancel: &AtomicBool,
+    focus: &[PathBuf],
+    full: bool,
+    folder: Option<&Path>,
+) -> Result<ScanReport, String> {
     let dir = root(data)?;
     let engine = engine::status(&dir);
     if !engine.installed {
@@ -281,6 +319,7 @@ pub(super) fn run_focused(
     });
     // Report only stable originals. A snapshot match remains an incident even when the original changed.
     let mut detections = 0;
+    let mut detected_subjects = Vec::new();
     let mut changed = BTreeSet::new();
     for (index, signature) in &rows {
         let Some(snapshot) = inventory.files.get(*index) else {
@@ -300,7 +339,8 @@ pub(super) fn run_focused(
         };
         detections += 1;
         let original = snapshot.original.to_string_lossy().into_owned();
-        record_match(
+        let test_file = signature.to_ascii_lowercase().contains("eicar");
+        let subject_id = record_match(
             &mut stored,
             Incident {
                 id: files::id(),
@@ -313,7 +353,7 @@ pub(super) fn run_focused(
                 original,
                 sha256: snapshot.sha256.clone(),
                 identity: snapshot.identity.clone(),
-                test_file: signature.to_ascii_lowercase().contains("eicar"),
+                test_file,
                 process_check: None,
                 signature: signature.clone(),
                 detected_at: chrono::Utc::now().to_rfc3339(),
@@ -324,6 +364,7 @@ pub(super) fn run_focused(
                 action_error: changed.contains(index).then(|| "file_changed".into()),
             },
         )?;
+        detected_subjects.push((subject_id, test_file));
     }
     for index in changed {
         rows.remove(&index);
@@ -374,10 +415,52 @@ pub(super) fn run_focused(
     };
     stored.last_scan = Some(report.clone());
     save(&dir, &stored)?;
+    // The scan report and incidents are authoritative first. A journal failure must not alter them.
+    let activity_scope = match scope {
+        Scope::Downloads => crate::journal::SecurityActivityScope::Downloads,
+        Scope::Applications => crate::journal::SecurityActivityScope::Applications,
+        Scope::Startup => crate::journal::SecurityActivityScope::Startup,
+    };
+    let outcome = match report.status.as_str() {
+        "completed" => crate::journal::SecurityActivityOutcome::Completed,
+        "cancelled" => crate::journal::SecurityActivityOutcome::Cancelled,
+        "partial" => crate::journal::SecurityActivityOutcome::Partial,
+        _ => crate::journal::SecurityActivityOutcome::Failed,
+    };
+    let _ = crate::journal::append(
+        data,
+        crate::journal::JournalEvent::SecurityActivity(crate::journal::SecurityActivity {
+            activity: crate::journal::SecurityActivityKind::ScanCompleted,
+            source: crate::journal::SecurityActivitySource::FileScan,
+            outcome,
+            scope: Some(activity_scope),
+            items_checked: Some(u32::try_from(report.files_scanned).unwrap_or(u32::MAX)),
+            detections: Some(u32::try_from(report.detections).unwrap_or(u32::MAX)),
+            skipped: Some(u32::try_from(report.skipped).unwrap_or(u32::MAX)),
+            subject_id: None,
+            test_file: None,
+        }),
+    );
+    for (subject_id, test_file) in detected_subjects {
+        let _ = crate::journal::append(
+            data,
+            crate::journal::JournalEvent::SecurityActivity(crate::journal::SecurityActivity {
+                activity: crate::journal::SecurityActivityKind::DetectionRecorded,
+                source: crate::journal::SecurityActivitySource::FileScan,
+                outcome: crate::journal::SecurityActivityOutcome::Detected,
+                scope: Some(activity_scope),
+                items_checked: None,
+                detections: Some(1),
+                skipped: None,
+                subject_id: crate::journal::SecuritySubjectId::parse(&subject_id),
+                test_file: Some(test_file),
+            }),
+        );
+    }
     Ok(report)
 }
 
-pub(super) fn record_match(stored: &mut Stored, mut incident: Incident) -> Result<(), String> {
+pub(super) fn record_match(stored: &mut Stored, mut incident: Incident) -> Result<String, String> {
     if let Some(existing) = stored.incidents.iter_mut().find(|item| {
         item.original == incident.original
             && item.sha256 == incident.sha256
@@ -390,13 +473,14 @@ pub(super) fn record_match(stored: &mut Stored, mut incident: Incident) -> Resul
             incident.process_check = existing.process_check.clone();
         }
         *existing = incident;
-        return Ok(());
+        return Ok(existing.id.clone());
     }
     if stored.incidents.len() >= MAX_INCIDENTS {
         return Err("incident_limit".into());
     }
+    let id = incident.id.clone();
     stored.incidents.push(incident);
-    Ok(())
+    Ok(id)
 }
 
 #[cfg(test)]

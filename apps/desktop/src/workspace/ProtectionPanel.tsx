@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
-import { ArrowLeft, Bot, Inbox, Radio } from "lucide-react";
+import { ArrowLeft, Bot, History, Inbox, Radio } from "lucide-react";
 import { useApp } from "../app/context";
 import { openWorkspace, type WorkspacePanel } from "../app/router";
 import { useChatLive } from "../chat/ChatLive";
@@ -13,6 +13,7 @@ import { useWatchController } from "../watch/watch-controller";
 import { AiPreferences } from "./AiPreferences";
 import { ReviewQueue } from "./ReviewQueue";
 import { watchIndicator } from "./StatusBadges";
+import { SecurityHistory } from "./SecurityHistory";
 
 export function ProtectionPanel({ overview, checklist, focusedReview }: { overview: ReactNode; checklist: ReactNode; focusedReview?: ReactNode }) {
   const { router, gate } = useApp();
@@ -48,6 +49,7 @@ export function ProtectionPanel({ overview, checklist, focusedReview }: { overvi
         <Tabs.List className="workspace-tabs" aria-label="Security workspace views">
           <Tabs.Trigger value="review" className="workspace-tab" onClick={() => { if (tab === "review" && panel !== "review") { tabNavigation.current = true; openWorkspace(router, "review"); } }}><Inbox size={14} aria-hidden="true" /> Review</Tabs.Trigger>
           <Tabs.Trigger value="watch" className="workspace-tab"><Radio size={14} aria-hidden="true" /> Watch</Tabs.Trigger>
+          <Tabs.Trigger value="history" className="workspace-tab"><History size={14} aria-hidden="true" /> History</Tabs.Trigger>
           <Tabs.Trigger value="ai" className="workspace-tab"><Bot size={14} aria-hidden="true" /> AI</Tabs.Trigger>
         </Tabs.List>
       </header>
@@ -66,6 +68,7 @@ export function ProtectionPanel({ overview, checklist, focusedReview }: { overvi
           {!gate.watchLocked && <FileProtectionSection view="monitor" />}
           <ThreatWatch showIncidents={false} />
         </Tabs.Content>
+        <Tabs.Content value="history" className="workspace-tab-content"><SecurityHistory /></Tabs.Content>
         <Tabs.Content value="ai" className="workspace-tab-content"><AiPreferences failure={chat.state.lastFailure ?? null} onRetry={() => chat.controller.chip("try_again")} /></Tabs.Content>
       </div>
     </Tabs.Root>

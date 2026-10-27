@@ -978,6 +978,132 @@ pub struct WebviewModelCall {
     pub duration_ms: u64,
 }
 
+closed_words! {
+    /// Coarse security work recorded without host-specific content.
+    SecurityActivityKind {
+        ScanCompleted = "scan_completed",
+        DetectionRecorded = "detection_recorded",
+        ItemMovedAside = "item_moved_aside",
+        ItemRestored = "item_restored",
+        ProcessResponseRecorded = "process_response_recorded",
+        SoftwareCheckCompleted = "software_check_completed",
+        SoftwareUpdateRecorded = "software_update_recorded",
+        SoftwareResearchCompleted = "software_research_completed"
+    }
+}
+closed_words! {
+    SecurityActivitySource {
+        FileScan = "file_scan",
+        FileMonitor = "file_monitor",
+        SoftwareInventory = "software_inventory",
+        SoftwareUpdate = "software_update",
+        AdvisoryResearch = "advisory_research"
+    }
+}
+closed_words! {
+    SecurityActivityOutcome {
+        Completed = "completed",
+        Detected = "detected",
+        Succeeded = "succeeded",
+        Failed = "failed",
+        Partial = "partial",
+        Cancelled = "cancelled"
+    }
+}
+closed_words! {
+    SecurityActivityScope {
+        Downloads = "downloads",
+        Applications = "applications",
+        Startup = "startup",
+        System = "system"
+    }
+}
+
+/// A source-bound, opaque subject id. This format is used by the native protection incident store.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct SecuritySubjectId(String);
+
+impl SecuritySubjectId {
+    pub fn parse(text: &str) -> Option<Self> {
+        (text.len() == 32
+            && text
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+        .then(|| Self(text.to_owned()))
+    }
+}
+
+impl<'de> Deserialize<'de> for SecuritySubjectId {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Self::parse(&text).ok_or_else(|| D::Error::custom("not a security subject id"))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SecurityActivity {
+    pub activity: SecurityActivityKind,
+    pub source: SecurityActivitySource,
+    pub outcome: SecurityActivityOutcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<SecurityActivityScope>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items_checked: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detections: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skipped: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject_id: Option<SecuritySubjectId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_file: Option<bool>,
+}
+
+impl SecurityActivity {
+    fn valid(&self) -> bool {
+        let no_subject = self.subject_id.is_none() && self.test_file.is_none();
+        match self.activity {
+            SecurityActivityKind::ScanCompleted => {
+                self.source == SecurityActivitySource::FileScan
+                    && self.outcome != SecurityActivityOutcome::Detected
+                    && no_subject
+            }
+            SecurityActivityKind::DetectionRecorded => {
+                self.source == SecurityActivitySource::FileScan
+                    && self.outcome == SecurityActivityOutcome::Detected
+                    && self.subject_id.is_some()
+                    && self.test_file.is_some()
+                    && self.detections == Some(1)
+            }
+            SecurityActivityKind::ItemMovedAside | SecurityActivityKind::ItemRestored => {
+                self.source == SecurityActivitySource::FileScan
+                    && matches!(
+                        self.outcome,
+                        SecurityActivityOutcome::Succeeded | SecurityActivityOutcome::Partial
+                    )
+                    && self.subject_id.is_some()
+                    && self.test_file.is_none()
+            }
+            SecurityActivityKind::ProcessResponseRecorded => {
+                self.source == SecurityActivitySource::FileMonitor
+                    && self.subject_id.is_some()
+                    && self.test_file.is_none()
+            }
+            SecurityActivityKind::SoftwareCheckCompleted => {
+                self.source == SecurityActivitySource::SoftwareInventory && no_subject
+            }
+            SecurityActivityKind::SoftwareUpdateRecorded => {
+                self.source == SecurityActivitySource::SoftwareUpdate && no_subject
+            }
+            SecurityActivityKind::SoftwareResearchCompleted => {
+                self.source == SecurityActivitySource::AdvisoryResearch && no_subject
+            }
+        }
+    }
+}
+
 impl From<WebviewModelCall> for ModelCall {
     fn from(call: WebviewModelCall) -> Self {
         ModelCall {
@@ -1019,6 +1145,7 @@ pub enum JournalEvent {
     JournalCleared,
     ReportSaved(ReportSaved),
     RuleAction(RuleAction),
+    SecurityActivity(SecurityActivity),
 }
 
 /// The three kinds the webview may append; a separate enum so the command cannot name the rest.
@@ -1143,7 +1270,12 @@ fn serialise(entry: &Entry) -> Result<String, String> {
 
 fn parse_line(raw: &[u8]) -> Option<Entry> {
     let entry: Entry = serde_json::from_slice(raw).ok()?;
-    (entry.v == VERSION).then_some(entry)
+    (entry.v == VERSION
+        && match &entry.event {
+            JournalEvent::SecurityActivity(activity) => activity.valid(),
+            _ => true,
+        })
+    .then_some(entry)
 }
 
 struct Loaded {
@@ -1355,6 +1487,9 @@ fn append_with(
     source: Source,
     clock: Clock,
 ) -> Result<(), String> {
+    if matches!(&event, JournalEvent::SecurityActivity(activity) if !activity.valid()) {
+        return Err(INVALID_INPUT.to_owned());
+    }
     let mut held = lock();
     let state = held.entry(dir.to_path_buf()).or_default();
     state.ensure_counts(dir)?;
@@ -1441,9 +1576,19 @@ pub fn read(dir: &Path, since: Option<&str>) -> Result<JournalPage, String> {
 }
 
 fn clear_at(dir: &Path, now: DateTime<Utc>) -> Result<(), String> {
+    clear_at_with(dir, now, crate::ai::chatgpt_transport::clear)
+}
+
+fn clear_at_with(
+    dir: &Path,
+    now: DateTime<Utc>,
+    clear_transport: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> Result<(), String> {
     let mut held = lock();
     let state = held.entry(dir.to_path_buf()).or_default();
-    state.pending = None;
+    // Clear the other fallible store first. If it fails, leave the journal and
+    // its in-memory counters untouched so the caller can report a failed clear.
+    clear_transport(dir).map_err(|_| COMMAND_FAILED.to_owned())?;
     let at = Stamp::of(now);
     let mut line = serialise(&Entry {
         v: VERSION,
@@ -1453,7 +1598,7 @@ fn clear_at(dir: &Path, now: DateTime<Utc>) -> Result<(), String> {
     line.push('\n');
     report_store::write_private(&path(dir), line.as_bytes())
         .map_err(|_| COMMAND_FAILED.to_owned())?;
-    crate::ai::chatgpt_transport::clear(dir).map_err(|_| COMMAND_FAILED.to_owned())?;
+    state.pending = None;
     state.counts = Some(Counts {
         lines: 1,
         bytes: line.len() as u64,
@@ -1778,6 +1923,131 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
 
+    #[test]
+    fn security_activity_persists_only_closed_fields_and_is_rust_only() {
+        let dir = Scratch::new("security-activity");
+        let event = JournalEvent::SecurityActivity(SecurityActivity {
+            activity: SecurityActivityKind::ScanCompleted,
+            source: SecurityActivitySource::FileScan,
+            outcome: SecurityActivityOutcome::Partial,
+            scope: Some(SecurityActivityScope::Downloads),
+            items_checked: Some(12),
+            detections: Some(1),
+            skipped: Some(2),
+            subject_id: None,
+            test_file: None,
+        });
+        append(dir.path(), event).unwrap();
+        let raw = dir.text();
+        assert!(raw.contains("\"kind\":\"security_activity\""));
+        assert!(raw.contains("\"itemsChecked\":12"));
+        assert!(raw.contains("\"scope\":\"downloads\""));
+        assert!(!raw.contains("/Users/"));
+        assert!(!raw.contains("filename"));
+        assert!(
+            read(dir.path(), None)
+                .unwrap()
+                .entries
+                .iter()
+                .any(|entry| { matches!(entry.event, JournalEvent::SecurityActivity(_)) })
+        );
+
+        let subject_id = "0123456789abcdef0123456789abcdef";
+        append(
+            dir.path(),
+            JournalEvent::SecurityActivity(SecurityActivity {
+                activity: SecurityActivityKind::DetectionRecorded,
+                source: SecurityActivitySource::FileScan,
+                outcome: SecurityActivityOutcome::Detected,
+                scope: Some(SecurityActivityScope::Downloads),
+                items_checked: None,
+                detections: Some(1),
+                skipped: None,
+                subject_id: SecuritySubjectId::parse(subject_id),
+                test_file: Some(true),
+            }),
+        )
+        .unwrap();
+        assert!(dir.text().contains(subject_id));
+        for (activity, source, outcome) in [
+            (
+                SecurityActivityKind::ItemMovedAside,
+                SecurityActivitySource::FileScan,
+                SecurityActivityOutcome::Succeeded,
+            ),
+            (
+                SecurityActivityKind::ProcessResponseRecorded,
+                SecurityActivitySource::FileMonitor,
+                SecurityActivityOutcome::Partial,
+            ),
+            (
+                SecurityActivityKind::ItemRestored,
+                SecurityActivitySource::FileScan,
+                SecurityActivityOutcome::Succeeded,
+            ),
+        ] {
+            append(
+                dir.path(),
+                JournalEvent::SecurityActivity(SecurityActivity {
+                    activity,
+                    source,
+                    outcome,
+                    scope: None,
+                    items_checked: None,
+                    detections: None,
+                    skipped: None,
+                    subject_id: SecuritySubjectId::parse(subject_id),
+                    test_file: None,
+                }),
+            )
+            .unwrap();
+        }
+        let linked: Vec<String> = read(dir.path(), None)
+            .unwrap()
+            .entries
+            .into_iter()
+            .filter_map(|entry| match entry.event {
+                JournalEvent::SecurityActivity(activity) if activity.subject_id.is_some() => {
+                    Some(activity.subject_id.unwrap().0)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(linked, vec![subject_id.to_owned(); 4]);
+        assert!(!dir.text().contains("/Users/"));
+        assert!(
+            append(
+                dir.path(),
+                JournalEvent::SecurityActivity(SecurityActivity {
+                    activity: SecurityActivityKind::DetectionRecorded,
+                    source: SecurityActivitySource::FileScan,
+                    outcome: SecurityActivityOutcome::Detected,
+                    scope: None,
+                    items_checked: None,
+                    detections: Some(1),
+                    skipped: None,
+                    subject_id: None,
+                    test_file: Some(false),
+                }),
+            )
+            .is_err()
+        );
+
+        let webview = serde_json::json!({
+            "kind": "security_activity",
+            "activity": "scan_completed",
+            "source": "file_scan",
+            "outcome": "completed"
+        });
+        assert_eq!(
+            parse_webview(webview).err().as_deref(),
+            Some("invalid_input")
+        );
+        assert!(SecuritySubjectId::parse("a".repeat(32).as_str()).is_some());
+        assert!(SecuritySubjectId::parse("A".repeat(32).as_str()).is_none());
+        assert!(SecuritySubjectId::parse("/Users/alice/file").is_none());
+    }
+
     struct Scratch(PathBuf);
 
     impl Scratch {
@@ -2101,6 +2371,17 @@ mod tests {
                 action: RuleActionWord::Snoozed,
                 days: Some(7),
             }),
+            JournalEvent::SecurityActivity(SecurityActivity {
+                activity: SecurityActivityKind::DetectionRecorded,
+                source: SecurityActivitySource::FileScan,
+                outcome: SecurityActivityOutcome::Detected,
+                scope: Some(SecurityActivityScope::Downloads),
+                items_checked: None,
+                detections: Some(1),
+                skipped: None,
+                subject_id: SecuritySubjectId::parse("0123456789abcdef0123456789abcdef"),
+                test_file: Some(true),
+            }),
         ]
     }
 
@@ -2268,6 +2549,22 @@ mod tests {
             .iter()
             .map(|w| w.as_str())
             .collect::<Vec<_>>());
+        add(&SecurityActivityKind::ALL
+            .iter()
+            .map(|w| w.as_str())
+            .collect::<Vec<_>>());
+        add(&SecurityActivitySource::ALL
+            .iter()
+            .map(|w| w.as_str())
+            .collect::<Vec<_>>());
+        add(&SecurityActivityOutcome::ALL
+            .iter()
+            .map(|w| w.as_str())
+            .collect::<Vec<_>>());
+        add(&SecurityActivityScope::ALL
+            .iter()
+            .map(|w| w.as_str())
+            .collect::<Vec<_>>());
         words
     }
 
@@ -2296,6 +2593,7 @@ mod tests {
             "id" | "ids" => rule_id_ok(text) || words.contains(text),
             "roundId" => round_id_ok(text),
             "date" => day_key_ok(text),
+            "subjectId" => SecuritySubjectId::parse(text).is_some(),
             _ => words.contains(text),
         }
     }
@@ -2947,6 +3245,32 @@ mod tests {
         let fresh = Scratch::new("clear-fresh");
         clear(fresh.path()).unwrap();
         assert_eq!(fresh.kinds(), ["journal_cleared"]);
+    }
+
+    #[test]
+    fn failed_transport_clear_leaves_journal_unchanged_and_readable() {
+        let scratch = Scratch::new("clear-transport-failure");
+        let clock = clock_at("2026-10-18T12:00:00.000Z");
+        for i in 0..3 {
+            append_with(scratch.path(), control(i), Source::Rust, clock).unwrap();
+        }
+        let before = read(scratch.path(), None).unwrap();
+
+        let result = clear_at_with(scratch.path(), clock.now, |_| {
+            Err(std::io::Error::other("injected transport failure"))
+        });
+
+        assert_eq!(result, Err(COMMAND_FAILED.to_owned()));
+        assert_eq!(read(scratch.path(), None).unwrap(), before);
+        assert_eq!(
+            scratch.kinds(),
+            [
+                "day_started",
+                "watch_control",
+                "watch_control",
+                "watch_control"
+            ]
+        );
     }
 
     #[test]

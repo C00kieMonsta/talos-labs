@@ -30,12 +30,13 @@ After that change, the 900 × 600 dark-emulated AI-unavailable fixture passed a 
 
 ## Current workspace, 25 October 2026
 
-Daily protection is managed beside the conversation. The main navigation has Guide, Security and Settings. The side panel has Review, Watch and AI. Legacy software and file-settings links open the matching panel. The chat, its draft and its in-flight answer stay in place while panels change.
+Daily protection is managed beside the conversation. The main navigation has Guide, Security and Settings. The side panel has Review, Watch, History and AI. Legacy software and file-settings links open the matching panel. The chat, its draft and its in-flight answer stay in place while panels change.
 
 | Place | Responsibility |
 |---|---|
 | Review | Check-up summary and optional checklist, file detections, grouped software matches and dated AI research cards. File responses and software update reviews open inside this panel. |
 | Watch | Mac watch, notifications and schedule, Downloads monitoring, and internet threat research. Each switch is visible beside its state. A paused Mac watch offers Resume. |
+| History | Retained local checks, changes and response outcomes. Filter by source, follow records for the same file incident, or open the current review. Refresh reads saved history without starting checks. |
 | AI | The current account, connection recovery, provider choice, disconnect, AI switch and About you. A connected account has one Change action. |
 | Settings | Licence, privacy and permissions, retained start-up items, app information and advanced local-model/developer setup. |
 | Header | Text and icon indicators for AI readiness and Mac watch state. Warning states open the canonical controls. Unknown, off, paused, gated and incomplete coverage stay distinct. |

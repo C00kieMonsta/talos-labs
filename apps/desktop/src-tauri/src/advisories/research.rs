@@ -762,12 +762,49 @@ pub async fn run(app: AppHandle, background: bool) -> Result<(), String> {
     }
     let flag = app.state::<super::Jobs>().0.begin()?;
     let cancel = flag.clone();
+    let cancelled = cancel.clone();
+    let journal_dir = data.clone();
     let handle = app.clone();
     let _ = app.emit("advisories:changed", ());
     let result = tauri::async_runtime::spawn_blocking(move || refresh(&handle, &data, &cancel))
         .await
         .map_err(|_| "worker_failed".to_owned())
         .and_then(|r| r);
+    let report = if result.is_ok() && !cancelled.load(Ordering::SeqCst) {
+        load(&journal_dir).ok().and_then(|stored| stored.report)
+    } else {
+        None
+    };
+    let items_checked = report
+        .as_ref()
+        .map(|value| u32::try_from(value.researched_products.len()).unwrap_or(u32::MAX));
+    let _ = crate::journal::append(
+        &journal_dir,
+        crate::journal::JournalEvent::SecurityActivity(crate::journal::SecurityActivity {
+            activity: crate::journal::SecurityActivityKind::SoftwareResearchCompleted,
+            source: crate::journal::SecurityActivitySource::AdvisoryResearch,
+            outcome: if cancelled.load(Ordering::SeqCst) {
+                crate::journal::SecurityActivityOutcome::Cancelled
+            } else if result.is_ok() {
+                if report
+                    .as_ref()
+                    .is_some_and(|value| !value.inventory.gaps.is_empty())
+                {
+                    crate::journal::SecurityActivityOutcome::Partial
+                } else {
+                    crate::journal::SecurityActivityOutcome::Completed
+                }
+            } else {
+                crate::journal::SecurityActivityOutcome::Failed
+            },
+            scope: Some(crate::journal::SecurityActivityScope::System),
+            items_checked,
+            detections: None,
+            skipped: None,
+            subject_id: None,
+            test_file: None,
+        }),
+    );
     app.state::<super::Jobs>().finish_research(&flag, &result);
     let _ = app.emit("advisories:changed", ());
     result

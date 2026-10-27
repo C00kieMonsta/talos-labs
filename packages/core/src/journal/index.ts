@@ -46,6 +46,11 @@ export type {
   WatchControlEvent,
   JournalWatchAi,
   WatchSettingsEvent,
+  SecurityActivityEvent,
+  SecurityActivityKind,
+  SecurityActivitySource,
+  SecurityActivityOutcome,
+  SecurityActivityScope,
   NotificationShownEvent,
   PermissionCheckedEvent,
   PermissionAskedEvent,
@@ -104,6 +109,10 @@ export {
   AUTOMATION_WORDS,
   PERMISSION_ASKS,
   NOTIFICATION_GRADES,
+  SECURITY_ACTIVITIES,
+  SECURITY_ACTIVITY_SOURCES,
+  SECURITY_ACTIVITY_OUTCOMES,
+  SECURITY_ACTIVITY_SCOPES,
   MODEL_TASKS,
   WEBVIEW_MODEL_TASKS,
   CALL_MOMENTS,
@@ -124,5 +133,7 @@ export {
 } from "./types";
 export { JOURNAL_RULE_ID_PATTERN, JOURNAL_STAMP_PATTERN, ROUND_ID_PATTERN, isJournalStamp, parseJournalEntry, parseJournal } from "./parse";
 export { buildScope, scopeForModel } from "./scope";
+export { buildSecurityTimeline } from "./security-timeline";
+export type { SecurityTimelineItem, SecurityTimelineSource, SecurityTimelineSeverity, SecurityTimelineCoverage, SecurityTimelineOptions } from "./security-timeline";
 export type { JournalLegend } from "./legend";
 export { JOURNAL_LEGEND } from "./legend";

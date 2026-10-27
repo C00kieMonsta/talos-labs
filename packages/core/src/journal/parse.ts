@@ -42,6 +42,10 @@ import {
   JUDGE_WORDS,
   MODEL_TASKS,
   NOTIFICATION_GRADES,
+  SECURITY_ACTIVITIES,
+  SECURITY_ACTIVITY_SOURCES,
+  SECURITY_ACTIVITY_OUTCOMES,
+  SECURITY_ACTIVITY_SCOPES,
   OPEN_HOWS,
   PERMISSION_ASKS,
   REJECT_REASONS,
@@ -333,6 +337,7 @@ const FIELDS: Readonly<Record<JournalKind, readonly string[]>> = {
   watch_signal: ["signalId", "action"],
   watch_control: ["action", "minutes"],
   watch_settings: ["enabled", "everyMinutes", "notify", "licensed", "ai"],
+  security_activity: ["activity", "source", "outcome", "scope", "itemsChecked", "detections", "skipped", "subjectId", "testFile"],
   notification_shown: ["signalId", "fishyKind", "delivered", "grade"],
   permission_checked: ["fullDiskAccess", "automation", "bundled"],
   permission_asked: ["which"],
@@ -524,6 +529,48 @@ const PARSERS: Readonly<Record<JournalKind, KindParser>> = {
       return null;
     }
     return { kind: "watch_settings", enabled, everyMinutes, notify, licensed, ai };
+  },
+  security_activity: (r) => {
+    const activity = word(r.activity, SECURITY_ACTIVITIES);
+    const source = word(r.source, SECURITY_ACTIVITY_SOURCES);
+    const outcome = word(r.outcome, SECURITY_ACTIVITY_OUTCOMES);
+    const scope = optional(r.scope, (v) => word(v, SECURITY_ACTIVITY_SCOPES));
+    const itemsChecked = optional(r.itemsChecked, (v) => boundedCount(v, 4_294_967_295));
+    const detections = optional(r.detections, (v) => boundedCount(v, 4_294_967_295));
+    const skipped = optional(r.skipped, (v) => boundedCount(v, 4_294_967_295));
+    const subjectId = optional(r.subjectId, (v) => typeof v === "string" && /^[0-9a-f]{32}$/.test(v) ? v : null);
+    const testFile = optional(r.testFile, bool);
+    if (activity === null || source === null || outcome === null || scope === null || itemsChecked === null || detections === null || skipped === null || subjectId === null || testFile === null) return null;
+    const noSubject = subjectId.value === undefined && testFile.value === undefined;
+    const hasSubjectNoTestFile = subjectId.value !== undefined && testFile.value === undefined;
+    const validActivity = (() => {
+      switch (activity) {
+        case "scan_completed":
+          return source === "file_scan" && outcome !== "detected" && noSubject;
+        case "detection_recorded":
+          return source === "file_scan" && outcome === "detected" && subjectId.value !== undefined
+            && testFile.value !== undefined && detections.value === 1;
+        case "item_moved_aside":
+        case "item_restored":
+          return source === "file_scan" && (outcome === "succeeded" || outcome === "partial") && hasSubjectNoTestFile;
+        case "process_response_recorded":
+          return source === "file_monitor" && subjectId.value !== undefined && testFile.value === undefined;
+        case "software_check_completed":
+          return source === "software_inventory" && noSubject;
+        case "software_update_recorded":
+          return source === "software_update" && noSubject;
+        case "software_research_completed":
+          return source === "advisory_research" && noSubject;
+      }
+    })();
+    if (!validActivity) return null;
+    return { kind: "security_activity", activity, source, outcome,
+      ...(scope.value === undefined ? {} : { scope: scope.value }),
+      ...(itemsChecked.value === undefined ? {} : { itemsChecked: itemsChecked.value }),
+      ...(detections.value === undefined ? {} : { detections: detections.value }),
+      ...(skipped.value === undefined ? {} : { skipped: skipped.value }),
+      ...(subjectId.value === undefined ? {} : { subjectId: subjectId.value }),
+      ...(testFile.value === undefined ? {} : { testFile: testFile.value }) };
   },
   notification_shown: (r) => {
     const signalId = word(r.signalId, SIGNAL_IDS);

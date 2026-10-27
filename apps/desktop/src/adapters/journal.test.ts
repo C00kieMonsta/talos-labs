@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import type { ReportSavedEvent, ScopeDocument } from "@talos/core";
-import { DEV_MACHINE, MACOS_CATALOG, buildScope, evaluate } from "@talos/core";
+import { DEV_MACHINE, MACOS_CATALOG, buildScope, evaluate, parseJournalEntry } from "@talos/core";
+import { subscribeJournal } from "../journal/record";
 import { DemoJournal, JOURNAL_DEMO_SEEDS, JOURNAL_EXPORT_OUTCOMES, TauriJournal, seedJournal } from "./journal";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -27,6 +28,18 @@ afterEach(() => {
 });
 
 describe("TauriJournal", () => {
+  it("notifies local readers only after a successful clear", async () => {
+    const journal = new TauriJournal();
+    const changed = vi.fn();
+    const stop = subscribeJournal(changed);
+    try {
+      invokeMock.mockRejectedValueOnce("storage_unavailable").mockResolvedValueOnce(undefined);
+      await expect(journal.clear()).rejects.toBe("storage_unavailable");
+      expect(changed).not.toHaveBeenCalled();
+      await journal.clear();
+      expect(changed).toHaveBeenCalledWith({ journal, cleared: true });
+    } finally { stop(); }
+  });
   it("maps the four commands to their argument names: the event, since null, the scope, nothing", async () => {
     invokeMock.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ entries: [], lines: 0, bytes: 0 }).mockResolvedValueOnce({ outcome: "saved", bytes: 48_213 }).mockResolvedValueOnce(undefined);
     const port = new TauriJournal();
@@ -77,8 +90,13 @@ describe("TauriJournal", () => {
 });
 
 describe("DemoJournal", () => {
+  it("uses the native parser contract for the focused security history seed", () => {
+    const entries = seedJournal("history", NOW);
+    expect(entries.some(entry => entry.kind === "security_activity")).toBe(true);
+    for (const entry of entries) expect(parseJournalEntry(entry, MACOS_CATALOG)).toEqual(entry);
+  });
   it("seeds empty, week and month with the figures of the design", () => {
-    expect(JOURNAL_DEMO_SEEDS).toEqual(["empty", "week", "month"]);
+    expect(JOURNAL_DEMO_SEEDS).toEqual(["empty", "week", "month", "history"]);
     expect(seedJournal("empty", NOW)).toEqual([]);
     const week = seedJournal("week", NOW);
     expect(week.filter((e) => e.kind === "watch_cycle")).toHaveLength(168);

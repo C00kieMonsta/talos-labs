@@ -136,6 +136,8 @@ No root in the collectors, and none in the fix engine. The app never draws a fie
 - The raw `SystemState`, the last report file, the API key, the licence key.
 - The journal file, the export file, the full scope document (timestamps and signal ids stay on the Mac).
 
+The History tab projects retained journal entries locally. Native `security_activity` entries add closed source and outcome words, bounded counts, optional opaque incident references and a test-file flag for detections. They contain no file names, paths, hashes or message content. The webview cannot append this event kind. Native and TypeScript validation enforce the same field combinations. These entries are excluded from automatic model scope, including its window metadata. They are included when the owner explicitly exports the log. Clearing the activity log clears the timeline, while separate file incidents and software findings remain available.
+
 `toExplainerContext(report, catalog, profile, accepted, scope?)` is the only function that builds a request. The structure of `ExplainerContext` is the defence: there is nowhere for a free-form machine string to go.
 
 ### On-device AI sidecar (v0.2)

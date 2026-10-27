@@ -450,6 +450,7 @@ export const PRIVACY_SETTINGS = {
   exportFailed: "I couldn't save it there.",
   clear: "Clear the log",
   cleared: "Cleared.",
+  clearFailed: "The activity log could not be cleared. Try again.",
   /** Developer mode only; the two placeholders are substituted at render. */
   devLine: "{lines} lines, {kb} KB",
 } as const;

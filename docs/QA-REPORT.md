@@ -1,5 +1,41 @@
 # QA report
 
+## Unified local security history, 27 October 2026
+
+History is a fourth workspace tab. It reads retained typed journal entries, filters by source and links file events through the same native incident reference. Current-review buttons open the existing file, software, research, watch or settings results without starting another check. Settings links to History from the activity-log disclosure.
+
+Native records cover shared manual and background file scans, including early scan errors, per-incident detections, move and restore outcomes, partial process responses, software inventory, manual and scheduled updates, and manual and scheduled research. Counts from a failed attempt cannot be copied from an older report. Detection entries distinguish security test files. Activity/source/field combinations are validated in Rust and TypeScript. New security records stay outside automatic model scope. Explicit log exports include them.
+
+Further review keeps skipped probes and unknown checks explicit. Batch entries count commands that never ran. Invalid or future dates and omitted log entries produce a visible history gap. Timed-out history reads have a two-request limit per journal port across reopening, with one queued refresh. A late completion cannot restore cleared evidence. A process response cannot be recorded as successful when its final save failed.
+
+Clear completes fallible transport cleanup before replacing the journal. An injected cleanup failure leaves the log and its counters unchanged. Settings coalesces repeated clear taps and shows an error before offering retry. Model scope omits security-only day markers and normalizes mixed-day markers to the first permitted event, so excluded activity cannot change the scope's window metadata.
+
+| Check | Result |
+|---|---|
+| Core | Full suite: 1,168 tests pass. Core and test types pass. |
+| Desktop | Latest full suite: 2,175 tests pass. The later clear-failure regression passes with all 103 Settings/screen tests. App and QA typechecks pass. The production web build passes with the existing bundle-size warning. |
+| Native | An earlier full library run passed 749 tests with 13 ignored. The final full rerun had 748 passed, one intermittent process-access failure and 13 ignored. The isolated rerun passed. Final focused checks pass: 27 journal tests, two process-reporting tests and both disposable-process integration tests. Formatting and strict all-target Clippy pass. |
+| Read recovery | Tests cover coalesced source events, stale reads after clear, timeout and late completion, bounded requests across reopening, adapter replacement, unavailable or unreadable history and retained evidence after a failed refresh. |
+| Browser | Chromium and WebKit each pass light/dark checks at 900 × 600 and 1100 × 760. Each captures 36 screenshots. Keyboard entry, filters, refresh, evidence details, related file activity, all current-review destinations, clearing, overflow and serious/critical axe checks pass. |
+
+The intermittent native case is `protection::process::tests::a_moved_aside_executable_can_still_be_matched_by_its_vnode`. Temporary diagnostics reproduced `task_name_for_pid` returning Mach `KERN_FAILURE` before the path and vnode checks. The failed preview had zero matches and two unreadable processes. Successful diagnostic runs verified the expected path, vnode and audit token. Production code reports the denial as unreadable coverage. Identity checks and retry behavior were not relaxed. Temporary diagnostics were removed. This native test remains an open environmental limitation rather than a green full-suite result.
+
+Final browser evidence is in `/tmp/talos-history-qa-final-chromium/` and `/tmp/talos-history-qa-final-webkit/`. Full-suite logs are `/tmp/talos-history-core-final.log` and `/tmp/talos-history-desktop-final.log`. The focused journal log is `/tmp/talos-history-journal-final.log`. The `journal=history` fixture passes the native parser contract. The established week and month fixtures keep their original counts. Unit tests verify that history entry and refresh make no scanner, watch-check, research or model request. Browser calls use demo adapters. Native response integration tests use disposable executables. No host software update, security setting change or installed-app replacement was performed. Changes remain uncommitted.
+
+## Native verification follow-up, 26 October 2026
+
+The signed review app was opened from `apps/desktop/src-tauri/target-check/release/bundle/macos/Talos Labs.app` on macOS 27.0.1. Its real 1100 × 760 window renders the light workspace, a ready ChatGPT indicator, the watch coverage warning and a direct Set up FileVault action. Security news stays collapsed. This is native window evidence rather than a browser fixture.
+
+`fdesetup status` reports `FileVault is Off.` The app's freshly saved TL-MAC-001 result is `fail`, matching that native reading. The app and helpers pass strict deep signature verification. Saved watch, research and automatic-update preferences remain unchanged. No FileVault or other Mac security setting was changed.
+
+After the owner unlocked the Mac, the native interaction checks passed. Set up FileVault opens the focused guidance without launching Settings. Open FileVault settings then opens the real System Settings FileVault pane. At 900 × 600, the recovery steps and primary button fit within the native window. The focused heading is exposed through Accessibility.
+
+Back to review and Return to current step preserve the active read-only watcher. See if it worked keeps the step unfinished while FileVault is off. Cancel stops that watcher and restores Open FileVault settings. The connected AI panel has one Change control and no duplicate Connect prompt. Watch switches appear beside their status labels. These checks did not toggle any of them.
+
+The window is restored to 1100 × 760, with FileVault setup ready in Review. The final native FileVault reading remains Off and TL-MAC-001 remains fail. Saved watch, research and automatic-update preferences match the baseline. No new product defect was found in this scoped native pass. FileVault enablement was not exercised. It requires the owner's own action.
+
+Evidence is in `/tmp/talos-native-verification-20261026/`. `results.json` records the assertions and final state. Native screenshots include `filevault-guidance-900.png`, `state-ai-native.png`, `state-watch-native.png` and `state-review-native.png`. `settings-handoff.json` and `filevault-settings-native.json` record the real Settings landing. Return, recheck and cancel snapshots record the retained step. The earlier screen-lock interruption is resolved. The scoped control helper still refuses to act while the session is locked. This follow-up changed documentation only.
+
 ## FileVault action and two-hour review, 26 October 2026
 
 Completed review window: 18:29:45 to 20:29:45 UTC on 26 October 2026. Cybersecurity and UI/UX agents remained active through the full two hours. Confirmed fixes and closing checks are recorded below.
@@ -41,7 +77,7 @@ Current evidence logs are `/tmp/talos-twohour-final-tests.log` (core), `/tmp/tal
 
 The review bundle is `apps/desktop/src-tauri/target-check/release/bundle/macos/Talos Labs.app`. It is separate from the existing release and installed copies. The app and both helpers pass `codesign --verify --deep --strict`; all three executables are arm64. The production assets contain none of the demo settings-launch or poll-override markers. Build and artifact evidence is in `/tmp/talos-twohour-review-bundle-final5.log`, `/tmp/talos-twohour-review-signature-final.log`, and `/tmp/talos-twohour-review-manifest-final.json`. This is a local ad-hoc review build. It is not notarized.
 
-The review uses demo providers and scratch native fixtures. It does not enable FileVault, run a host malware scan, contact a live model or install a build. One existing targeted native test incidentally checked the signature of `/bin/ls`; subsequent native verification excludes that test. Native window rendering, real System Settings handoff and verified FileVault enablement remain owner-run checks.
+The two-hour review used demo providers and scratch native fixtures. It did not enable FileVault, run a host malware scan, contact a live model or install a build. One existing targeted native test incidentally checked the signature of `/bin/ls`; subsequent native verification excludes that test. The native follow-up above verifies window rendering and the real System Settings handoff. Actual FileVault enablement remains an owner-run check.
 
 ## Original baseline, 15 October 2026
 

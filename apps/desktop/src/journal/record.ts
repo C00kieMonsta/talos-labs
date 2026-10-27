@@ -12,7 +12,12 @@ export type ReportSource = () => Promise<ScanReport | null>;
 
 let port: JournalPort | null = null;
 let reports: ReportSource | null = null;
-const listeners = new Set<() => void>();
+export interface JournalChange {
+  readonly journal: JournalPort;
+  readonly cleared: boolean;
+}
+
+const listeners = new Set<(change: JournalChange) => void>();
 
 /** Both adapter factories bind here; the report source feeds the scope's rule rows when the journal has no save. */
 export function bindJournalPort(next: JournalPort | null, source: ReportSource | null = null): void {
@@ -29,21 +34,22 @@ export function boundReportSource(): ReportSource | null {
 }
 
 /** Fires after each of the desktop's own appends lands, so the scope cache can drop. */
-export function subscribeJournal(listener: () => void): () => void {
+export function subscribeJournal(listener: (change: JournalChange) => void): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
   };
 }
 
-function appended(): void {
-  for (const listener of listeners) listener();
+/** A clear also invalidates reads that began before the person erased the history. */
+export function notifyJournalChanged(journal: JournalPort, cleared = false): void {
+  for (const listener of listeners) listener({ journal, cleared });
 }
 
 async function record(journal: JournalPort, event: WebviewJournalEvent): Promise<void> {
   try {
     await journal.append(event);
-    appended();
+    notifyJournalChanged(journal);
   } catch {
     // A refused or rate-limited line changes nothing the person sees.
   }

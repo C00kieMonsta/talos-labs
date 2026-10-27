@@ -288,6 +288,16 @@ Avoid competing on a claim of “AI that catches everything.” The defensible c
 - **Endpoint security competes for device resources.** Scans, models, extensions and battery use interact. Measure the combined app, model and scanner, not model runtime in isolation.
 - **The support claim must name its scope.** Document macOS versions, hardware, permissions, network modes, scan limits, model routes and extension availability.
 
+## Unified local security history
+
+Built 2026-10-27 as the first Ambient-inspired milestone. The workspace has a History tab alongside Review, Watch and AI. It projects the existing private journal into dated settings, Mac watch, file, software and research entries. Source filters and a manual refresh operate on saved records. Current-review links open the existing screens without starting checks or provider requests.
+
+Native `security_activity` records extend the journal with closed activity, source, outcome and scope words, bounded counts, an optional opaque incident ID and a test-file flag on detections. They contain no file names, paths, hashes, email, screenshots or model text. File detections and later responses can be followed through the same incident ID. This relationship identifies the same saved file record. It does not establish causation between separate events.
+
+File scan records cover the shared manual and Downloads-monitor path. Research and software update records cover the shared manual and scheduled paths. Entries distinguish recorded operations from verified remediation. Failed, partial and cancelled work cannot become a completed protection claim. File and software incident stores remain authoritative for current evidence and actions.
+
+The timeline reads the bounded local journal. It does not reconstruct earlier file or software activity, provide a complete audit trail, or add telemetry to the Mac. Clearing the activity log clears its retained timeline entries. It does not erase the separate file incidents or software findings. Explicit log export includes the new records. Automatic model scope excludes them, including scope window metadata. Email review, broader app assessment, a general evidence graph and execution prevention remain proposed work.
+
 ## Primary sources
 
 1. Apple, [Endpoint Security](https://developer.apple.com/documentation/endpointsecurity), current documentation accessed 2026-10-25. Describes event monitoring and authorization, and the required entitlement. See also [the Endpoint Security entitlement](https://developer.apple.com/documentation/BundleResources/Entitlements/com.apple.developer.endpoint-security.client).

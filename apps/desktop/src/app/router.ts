@@ -4,7 +4,7 @@ import type { FishyStart } from "../guided/fishy/controller";
 
 export type SeverityFilter = Severity | "all";
 export type CategoryFilter = Category | "all";
-export type WorkspacePanel = "review" | "watch" | "ai" | "files" | "software" | "research";
+export type WorkspacePanel = "review" | "watch" | "history" | "ai" | "files" | "software" | "research";
 
 export type Route =
   /** The one home: the chat column for everyone (DESIGN-SIMPLE section 1). */

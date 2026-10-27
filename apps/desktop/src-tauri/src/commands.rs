@@ -27,6 +27,7 @@ use crate::journal::{
     CheckupStarted, ExportMade, ExportOutcome, ExportWhat, FixApplied, FixBackend, FixId,
     FixPreviewed, FixResult, FixTable, FullDiskWord, ItemStatus, JournalEvent, OkWord, OpenHow,
     PermissionAsk, PermissionAsked, PermissionChecked, RuleId, SectionRechecked, SectionRow,
+    SecurityActivity, SecurityActivityKind, SecurityActivityOutcome, SecurityActivitySource,
 };
 use crate::settings_pane::SettingsPane;
 use crate::state::{SectionKey, SystemState};
@@ -149,6 +150,10 @@ fn note(app: &AppHandle, event: JournalEvent) {
     if let Ok(dir) = app_data_dir(app) {
         let _ = journal::append(&dir, event);
     }
+}
+
+fn security_note(dir: &Path, event: SecurityActivity) {
+    let _ = journal::append(dir, JournalEvent::SecurityActivity(event));
 }
 
 fn millis(elapsed: Duration) -> u64 {
@@ -1481,6 +1486,8 @@ pub async fn advisory_scan(
     } else {
         None
     };
+    let journal_dir = data.clone();
+    let cancelled = cancel.clone();
     let notify = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let before = crate::advisories::load(&data).ok().and_then(|s| s.report);
@@ -1492,6 +1499,47 @@ pub async fn advisory_scan(
     let result = result
         .map_err(|_| "worker_failed".to_owned())
         .and_then(|r| r);
+    let report = if result.is_ok() {
+        crate::advisories::load(&journal_dir)
+            .ok()
+            .and_then(|stored| stored.report)
+    } else {
+        None
+    };
+    let outcome = if cancelled.load(Ordering::SeqCst) {
+        SecurityActivityOutcome::Cancelled
+    } else if result.is_ok() {
+        if report
+            .as_ref()
+            .is_some_and(|r| !r.gaps.is_empty() || r.unevaluated > 0)
+        {
+            SecurityActivityOutcome::Partial
+        } else {
+            SecurityActivityOutcome::Completed
+        }
+    } else {
+        SecurityActivityOutcome::Failed
+    };
+    security_note(
+        &journal_dir,
+        SecurityActivity {
+            activity: SecurityActivityKind::SoftwareCheckCompleted,
+            source: SecurityActivitySource::SoftwareInventory,
+            outcome,
+            scope: None,
+            items_checked: report
+                .as_ref()
+                .map(|r| u32::try_from(r.assets.len()).unwrap_or(u32::MAX)),
+            detections: report
+                .as_ref()
+                .map(|r| u32::try_from(r.findings.len()).unwrap_or(u32::MAX)),
+            skipped: report
+                .as_ref()
+                .map(|r| u32::try_from(r.unevaluated + r.gaps.len()).unwrap_or(u32::MAX)),
+            subject_id: None,
+            test_file: None,
+        },
+    );
     jobs.finish(&flag, &result);
     let _ = app.emit("advisories:changed", ());
     result
@@ -1690,12 +1738,37 @@ pub async fn protection_action(
         .and_then(|p| p.canonicalize().ok())
         .ok_or("home_unavailable")?;
     let cancel = protection_begin_action(&app, &state).await?;
+    let journal_dir = data.clone();
+    let subject = incident.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         crate::protection::act(&data, &home, &incident, restore)
     })
     .await;
     state.finish(&cancel);
-    result.map_err(|_| "worker_failed".to_owned())?
+    let result = result.map_err(|_| "worker_failed".to_owned())??;
+    security_note(
+        &journal_dir,
+        SecurityActivity {
+            activity: if restore {
+                SecurityActivityKind::ItemRestored
+            } else {
+                SecurityActivityKind::ItemMovedAside
+            },
+            source: SecurityActivitySource::FileScan,
+            outcome: if result.state == crate::protection::IncidentState::Partial {
+                SecurityActivityOutcome::Partial
+            } else {
+                SecurityActivityOutcome::Succeeded
+            },
+            scope: None,
+            items_checked: None,
+            detections: None,
+            skipped: None,
+            subject_id: journal::SecuritySubjectId::parse(&subject),
+            test_file: None,
+        },
+    );
+    Ok(result)
 }
 #[tauri::command]
 pub fn protection_reveal(window: Window, app: AppHandle, incident: String) -> Result<(), String> {

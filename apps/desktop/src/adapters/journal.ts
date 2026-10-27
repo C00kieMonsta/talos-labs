@@ -2,8 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import type { JournalEntry, JournalExportAck, JournalPage, JournalPort, RuleCatalog, ScopeDocument, WebviewJournalEvent } from "@talos/core";
 import { MACOS_CATALOG, WEBVIEW_JOURNAL_KINDS, parseJournal } from "@talos/core";
 import { dailyNow } from "../daily/clock";
-import { monthSeed, weekSeed } from "./demo-journal-seed";
+import { monthSeed, securityHistorySeed, weekSeed } from "./demo-journal-seed";
 import { recordDemoCall, wait } from "./demo-shared";
+import { notifyJournalChanged } from "../journal/record";
 
 /**
  * JournalPort over the four journal_* commands (docs/DESIGN-JOURNAL.md sections 4, 6 and 7). Rust
@@ -47,13 +48,14 @@ export class TauriJournal implements JournalPort {
 
   async clear(): Promise<void> {
     await invoke("journal_clear");
+    notifyJournalChanged(this, true);
   }
 }
 
 /* The demo (section 8): in-memory lines seeded by ?journal=, the panel scripted by ?journal_export=. */
 
-export type JournalDemoSeed = "empty" | "week" | "month";
-export const JOURNAL_DEMO_SEEDS: readonly JournalDemoSeed[] = ["empty", "week", "month"];
+export type JournalDemoSeed = "empty" | "week" | "month" | "history";
+export const JOURNAL_DEMO_SEEDS: readonly JournalDemoSeed[] = ["empty", "week", "month", "history"];
 
 /** Three words where the write-up knows two: failed rejects with command_failed. */
 export type JournalExportOutcome = "saved" | "cancelled" | "failed";
@@ -76,6 +78,8 @@ export function seedJournal(seed: JournalDemoSeed, now: Date): JournalEntry[] {
       return weekSeed(now);
     case "month":
       return monthSeed(now);
+    case "history":
+      return securityHistorySeed(now);
   }
 }
 
@@ -126,5 +130,6 @@ export class DemoJournal implements JournalPort {
     recordDemoCall({ kind: "journal_clear" });
     await wait(0);
     this.entries = [{ v: 1, at: this.stamp(), kind: "journal_cleared" }];
+    notifyJournalChanged(this, true);
   }
 }

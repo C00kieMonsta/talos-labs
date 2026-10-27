@@ -184,7 +184,7 @@ impl ProcessPlans {
         };
         // A crash or cancellation keeps an incomplete record. Saving precedes signals.
         persist(data, &plan.incident, &report)?;
-        execute_and_persist(
+        let execution = execute_and_persist(
             &mut report,
             |report| {
                 #[cfg(target_os = "macos")]
@@ -263,7 +263,28 @@ impl ProcessPlans {
                 Ok(())
             },
             |report| persist(data, &plan.incident, report),
-        )?;
+        );
+        let subject_id = crate::journal::SecuritySubjectId::parse(&plan.incident);
+        let outcome = journal_outcome(
+            cancel.load(Ordering::SeqCst),
+            execution.is_ok(),
+            report.complete,
+        );
+        let _ = crate::journal::append(
+            data,
+            crate::journal::JournalEvent::SecurityActivity(crate::journal::SecurityActivity {
+                activity: crate::journal::SecurityActivityKind::ProcessResponseRecorded,
+                source: crate::journal::SecurityActivitySource::FileMonitor,
+                outcome,
+                scope: None,
+                items_checked: Some(u32::try_from(report.matched).unwrap_or(u32::MAX)),
+                detections: None,
+                skipped: Some(u32::try_from(report.unreadable).unwrap_or(u32::MAX)),
+                subject_id,
+                test_file: None,
+            }),
+        );
+        execution?;
         Ok(report)
     }
 }
@@ -279,6 +300,20 @@ fn execute_and_persist<T>(
         (Ok(value), Ok(())) => Ok(value),
         (Err(error), Ok(())) => Err(error),
         (_, Err(error)) => Err(error),
+    }
+}
+
+fn journal_outcome(
+    cancelled: bool,
+    persisted: bool,
+    complete: bool,
+) -> crate::journal::SecurityActivityOutcome {
+    if cancelled {
+        crate::journal::SecurityActivityOutcome::Cancelled
+    } else if persisted && complete {
+        crate::journal::SecurityActivityOutcome::Succeeded
+    } else {
+        crate::journal::SecurityActivityOutcome::Partial
     }
 }
 
@@ -309,6 +344,22 @@ mod reporting_tests {
         assert_eq!(saved.matched, 2);
         assert_eq!(saved.forced, 1);
         assert!(!saved.complete);
+    }
+
+    #[test]
+    fn a_persist_failure_cannot_be_journaled_as_success() {
+        assert_eq!(
+            journal_outcome(false, false, true),
+            crate::journal::SecurityActivityOutcome::Partial
+        );
+        assert_eq!(
+            journal_outcome(false, true, true),
+            crate::journal::SecurityActivityOutcome::Succeeded
+        );
+        assert_eq!(
+            journal_outcome(true, false, true),
+            crate::journal::SecurityActivityOutcome::Cancelled
+        );
     }
 }
 

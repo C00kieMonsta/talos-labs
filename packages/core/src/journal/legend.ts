@@ -33,6 +33,7 @@ export const JOURNAL_LEGEND: JournalLegend = {
     watch_signal: "The person answered a watch item: acknowledged, that was me, not mine or snoozed.",
     watch_control: "The person paused the watch, asked for a check now, asked it to watch closer or asked for a full check.",
     watch_settings: "The watch's settings changed; the line holds the new values.",
+    security_activity: "A local protection or software operation ended, using closed activity, source, outcome, scope and count values plus an optional subject id for incident actions.",
     notification_shown: "The watch decided to notify about a signal; grade says whether it was act now or something to look at, and delivered whether macOS showed it.",
     permission_checked: "The app checked its macOS permissions and the result differed from the last check.",
     permission_asked: "The app asked macOS for a permission.",

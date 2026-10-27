@@ -403,7 +403,31 @@ fn apply(
         home,
         roots: super::load(data)?.roots,
     };
-    apply_with(data, plan, mode, cancel, &backend)
+    let result = apply_with(data, plan, mode, cancel, &backend);
+    let _ = crate::journal::append(
+        data,
+        crate::journal::JournalEvent::SecurityActivity(crate::journal::SecurityActivity {
+            activity: crate::journal::SecurityActivityKind::SoftwareUpdateRecorded,
+            source: crate::journal::SecurityActivitySource::SoftwareUpdate,
+            outcome: if cancel.load(Ordering::SeqCst) {
+                crate::journal::SecurityActivityOutcome::Cancelled
+            } else if result.is_ok() {
+                crate::journal::SecurityActivityOutcome::Succeeded
+            } else {
+                crate::journal::SecurityActivityOutcome::Partial
+            },
+            scope: Some(crate::journal::SecurityActivityScope::System),
+            items_checked: result
+                .as_ref()
+                .ok()
+                .map(|_| u32::try_from(plan.items.len()).unwrap_or(u32::MAX)),
+            detections: None,
+            skipped: None,
+            subject_id: None,
+            test_file: None,
+        }),
+    );
+    result
 }
 
 fn apply_with(

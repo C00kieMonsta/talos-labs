@@ -122,6 +122,20 @@ function checkupSections(unavailable: Readonly<Partial<Record<SectionKey, "needs
   };
 }
 
+/** Security activity samples for the history panel. These add typed events without changing the
+ * check-up, watch-cycle or model-call figures used by the existing journal examples. */
+function securityHistory(T: number): Timed[] {
+  return [
+    { at: T - 90 * MINUTE, event: { kind: "security_activity", activity: "software_research_completed", source: "advisory_research", outcome: "completed", scope: "system", itemsChecked: 18, detections: 2, skipped: 0 } },
+    { at: T - 70 * MINUTE, event: { kind: "security_activity", activity: "software_update_recorded", source: "software_update", outcome: "succeeded", scope: "applications", itemsChecked: 1 } },
+    { at: T - 50 * MINUTE, event: { kind: "security_activity", activity: "software_check_completed", source: "software_inventory", outcome: "completed", scope: "applications", itemsChecked: 24, detections: 1 } },
+    { at: T - 30 * MINUTE, event: { kind: "security_activity", activity: "detection_recorded", source: "file_scan", outcome: "detected", scope: "downloads", detections: 1, subjectId: "a".repeat(32), testFile: true } },
+    { at: T - 25 * MINUTE, event: { kind: "security_activity", activity: "process_response_recorded", source: "file_monitor", outcome: "partial", itemsChecked: 1, skipped: 1, subjectId: "a".repeat(32) } },
+    { at: T - 20 * MINUTE, event: { kind: "security_activity", activity: "item_moved_aside", source: "file_scan", outcome: "succeeded", subjectId: "a".repeat(32) } },
+    { at: T - 10 * MINUTE, event: { kind: "security_activity", activity: "scan_completed", source: "file_scan", outcome: "completed", scope: "downloads", itemsChecked: 16, detections: 1, skipped: 0 } },
+  ];
+}
+
 export interface WeekSeedOptions {
   readonly listeners?: "unsigned_build" | "same";
 }
@@ -236,5 +250,20 @@ export function monthSeed(now: Date): JournalEntry[] {
   push(T - DAY, { kind: "rule_action", ruleId: "TL-MAC-004", action: "reminder", days: 1 });
   push(T - DAY + MINUTE, { kind: "rule_action", ruleId: "TL-MAC-013", action: "accepted" });
   push(T - 2 * HOUR, { kind: "export_made", what: "writeup", outcome: "saved", bytes: 12_000 });
+  return stampSeed(events);
+}
+
+/** A focused sample for the Security history screen. The established week/month seeds retain
+ * their exact counts for scope and export examples. */
+export function securityHistorySeed(now: Date): JournalEntry[] {
+  const T = now.getTime();
+  const events: Timed[] = securityHistory(T);
+  events.push(
+    { at: T - 3 * HOUR, event: { kind: "checkup_started", full: true } },
+    { at: T - 3 * HOUR + 42_000, event: checkupSections({}) },
+    { at: T - 3 * HOUR + 43_000, event: reportSaved("landing", 92, WEEK_STATUSES, [], []) },
+    { at: T - 2 * HOUR, event: cycle({ index: 12, changed: true, listeners: "same" }) },
+    { at: T - 2 * HOUR + 5_000, event: { kind: "watch_investigation", roundId: "a1b2c3d4e5f6", signalId: "sig.firewall", reason: "ai_off", judge: "not_called", modelChosen: [], appChosen: ["probe.firewall"], rating: "keep_an_eye" } },
+  );
   return stampSeed(events);
 }
