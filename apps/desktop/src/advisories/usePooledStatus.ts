@@ -1,32 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-
-export const STATUS_READ_TIMEOUT_MS = 5000;
-export const MAX_STATUS_READS_PER_CHANNEL = 2;
+import { MAX_STATUS_READS_PER_CHANNEL, STATUS_READ_TIMEOUT_MS, notifyStatusReaders, statusReadPool } from "./status-read-pool";
+export { MAX_STATUS_READS_PER_CHANNEL, STATUS_READ_TIMEOUT_MS } from "./status-read-pool";
 
 interface SubscribablePort {
   subscribe(listener: () => void): () => void;
-}
-
-interface ReadPool {
-  readonly pending: Set<Promise<unknown>>;
-  readonly listeners: Set<() => void>;
-  cursor: number;
-}
-
-const pools = new WeakMap<object, Map<string, ReadPool>>();
-
-function poolFor(port: object, channel: string): ReadPool {
-  let channels = pools.get(port);
-  if (channels === undefined) {
-    channels = new Map();
-    pools.set(port, channels);
-  }
-  let pool = channels.get(channel);
-  if (pool === undefined) {
-    pool = { pending: new Set(), listeners: new Set(), cursor: 0 };
-    channels.set(channel, pool);
-  }
-  return pool;
 }
 
 interface SavedState<T> {
@@ -68,7 +45,7 @@ export function usePooledStatus<T>(
     let wakeWaiting: (() => void) | undefined;
     let cancelRequestWait: (() => void) | undefined;
     let waitExpired = false;
-    const pool = poolFor(port, channel);
+    const pool = statusReadPool(port, channel);
     const read = readRef.current;
     const remember = (next: T | null | ((previous: T | null) => T | null)) => {
       ++revision;
@@ -78,14 +55,6 @@ export function usePooledStatus<T>(
       });
     };
     acceptRef.current = remember;
-
-    const notifyAvailable = () => {
-      const listeners = [...pool.listeners];
-      if (listeners.length === 0) return;
-      const start = pool.cursor % listeners.length;
-      pool.cursor = (start + 1) % listeners.length;
-      for (let index = 0; index < listeners.length; index += 1) listeners[(start + index) % listeners.length]!();
-    };
 
     const drain = async () => {
       while (queued && !gone) {
@@ -101,10 +70,10 @@ export function usePooledStatus<T>(
               waitTimer = setTimeout(() => {
                 waitTimer = undefined;
                 wakeWaiting = undefined;
-              if (!gone && queued) {
-                waitExpired = true;
-                setSaved(previous => ({ port, channel, value: previous.port === port && previous.channel === channel ? previous.value : null, error: errorRef.current("status_timeout") }));
-              }
+                if (!gone && queued) {
+                  waitExpired = true;
+                  setSaved(previous => ({ port, channel, value: previous.port === port && previous.channel === channel ? previous.value : null, error: errorRef.current("status_timeout") }));
+                }
                 resolve();
               }, STATUS_READ_TIMEOUT_MS);
             }
@@ -127,7 +96,7 @@ export function usePooledStatus<T>(
         pool.pending.add(request);
         const released = () => {
           pool.pending.delete(request);
-          notifyAvailable();
+          notifyStatusReaders(pool);
         };
         void request.then(released, released);
         const deadline = new Promise<never>((_, reject) => {

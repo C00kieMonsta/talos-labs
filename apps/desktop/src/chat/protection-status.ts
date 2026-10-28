@@ -1,5 +1,6 @@
 import type { ScanReport, WatchState } from "@talos/core";
 import type { AdvisoryPort, AdvisoryStatus, ResearchStatus } from "../advisories/port";
+import { readPooledStatus } from "../advisories/status-read-pool";
 import type { FileProtection, ProtectionPort } from "../protection/port";
 import { unretainedFileWarning } from "../protection/scan-summary";
 import { parseIsoTime } from "../time/iso-time";
@@ -12,21 +13,6 @@ export interface ProtectionStatusSources {
   readonly protection: Pick<ProtectionPort, "status">;
   readonly advisories: Pick<AdvisoryPort, "status" | "researchStatus">;
   readonly now: number;
-}
-
-/** Each local read has its own deadline. One failed source must not hide the others. */
-function read<T>(get: () => Promise<T>): Promise<T | null> {
-  return new Promise(resolve => {
-    let settled = false;
-    const finish = (value: T | null) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(value);
-    };
-    const timer = setTimeout(() => finish(null), 5000);
-    void Promise.resolve().then(get).then(finish, () => finish(null));
-  });
 }
 
 function observedTime(value: string | null, now: number): number | null {
@@ -103,9 +89,9 @@ function research(value: ResearchStatus | null, now: number): string {
 /** Fixed local prose. No paths, model text, raw errors, scans or cloud requests. */
 export async function protectionStatus(source: ProtectionStatusSources): Promise<readonly string[]> {
   const [fileStatus, advisoryStatus, researchStatus] = await Promise.all([
-    source.fullVersion ? read(() => source.protection.status()) : Promise.resolve(null),
-    read(() => source.advisories.status()),
-    read(() => source.advisories.researchStatus()),
+    source.fullVersion ? readPooledStatus(source.protection, "file-protection", () => source.protection.status()) : Promise.resolve(null),
+    readPooledStatus(source.advisories, "software", () => source.advisories.status()),
+    readPooledStatus(source.advisories, "research", () => source.advisories.researchStatus()),
   ]);
   const now = source.now;
   return [

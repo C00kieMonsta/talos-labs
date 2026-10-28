@@ -42,6 +42,12 @@ function sources(overrides: Partial<Parameters<typeof protectionStatus>[0]> = {}
   };
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(yes => { resolve = yes; });
+  return { promise, resolve };
+}
+
 describe("protectionStatus", () => {
   it("counts Watch items directly because the state already omits acknowledged changes", async () => {
     const watch = fakeWatchState({
@@ -92,6 +98,61 @@ describe("protectionStatus", () => {
     expect(lines.join(" ")).toContain("File checks: status unavailable.");
     expect(lines.join(" ")).toContain("0 current published advisory matches");
     expect(lines.join(" ")).toContain("Internet research: off.");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("bounds unresolved reads across repeated status replies and recovers when a raw reply settles", async () => {
+    vi.useFakeTimers();
+    const files = deferred<FileProtection>();
+    const software = deferred<AdvisoryStatus>();
+    const news = deferred<ResearchStatus>();
+    const source = sources({
+      protection: { status: vi.fn(() => files.promise) },
+      advisories: { status: vi.fn(() => software.promise), researchStatus: vi.fn(() => news.promise) },
+    });
+    for (let index = 0; index < 4; index += 1) {
+      const reply = protectionStatus(source);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect((await reply).join(" ")).toContain("File checks: status unavailable.");
+    }
+    expect(source.protection.status).toHaveBeenCalledTimes(2);
+    expect(source.advisories.status).toHaveBeenCalledTimes(2);
+    expect(source.advisories.researchStatus).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+
+    files.resolve(EMPTY_PROTECTION);
+    software.resolve(advisoryStatus([]));
+    news.resolve(research);
+    await vi.advanceTimersByTimeAsync(0);
+    // Expired queued readers must not start after a slot is released.
+    expect(source.protection.status).toHaveBeenCalledTimes(2);
+    expect(source.advisories.status).toHaveBeenCalledTimes(2);
+    expect(source.advisories.researchStatus).toHaveBeenCalledTimes(2);
+    const recovered = (await protectionStatus(source)).join(" ");
+    expect(recovered).toContain("File checks: setup needed;");
+    expect(recovered).toContain("0 current published advisory matches");
+    expect(recovered).toContain("Internet research: off.");
+    expect(source.protection.status).toHaveBeenCalledTimes(3);
+    expect(source.advisories.status).toHaveBeenCalledTimes(3);
+    expect(source.advisories.researchStatus).toHaveBeenCalledTimes(3);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("keeps successful sources readable while another channel has exhausted its slots", async () => {
+    vi.useFakeTimers();
+    const never = () => new Promise<FileProtection>(() => undefined);
+    const source = sources({ protection: { status: vi.fn(never) } });
+    for (let index = 0; index < 3; index += 1) {
+      const reply = protectionStatus(source);
+      await vi.advanceTimersByTimeAsync(5000);
+      const answer = (await reply).join(" ");
+      expect(answer).toContain("File checks: status unavailable.");
+      expect(answer).toContain("0 current published advisory matches");
+      expect(answer).toContain("Internet research: off.");
+    }
+    expect(source.protection.status).toHaveBeenCalledTimes(2);
+    expect(source.advisories.status).toHaveBeenCalledTimes(3);
+    expect(source.advisories.researchStatus).toHaveBeenCalledTimes(3);
     expect(vi.getTimerCount()).toBe(0);
   });
 

@@ -39,6 +39,26 @@ describe("parseWatchMemory", () => {
     expect(parseWatchMemory({ ...before, notifyAskedAt: 7 }).notifyAskedAt).toBeNull();
     expect(parseWatchMemory({ ...before, notifyAskedAt: NOW }).notifyAskedAt).toBe(NOW);
   });
+
+  it("accepts only complete ISO instants with real calendar dates", () => {
+    const validOffset = "2026-03-01T12:00:00+02:00";
+    const validFraction = "2026-03-01T12:00:00.123456789Z";
+    const parsed = parseWatchMemory({
+      version: 1,
+      actionNotNow: {
+        "act.report": "2026-02-31T12:00:00.000Z",
+        "act.block_incoming": validOffset,
+        "act.disconnect_network": validFraction,
+        "act.change_passwords": "March 3, 2026",
+        "act.do_not_power_off": "2026-03-01T24:00:00Z",
+      },
+    });
+    expect(parsed.actionNotNow).toEqual({
+      "act.block_incoming": validOffset,
+      "act.disconnect_network": validFraction,
+    });
+    expect(actionNotNowRecently(parsed, "act.report", "2026-03-15T12:00:00.000Z")).toBe(false);
+  });
 });
 
 describe("actionNotNowRecently", () => {

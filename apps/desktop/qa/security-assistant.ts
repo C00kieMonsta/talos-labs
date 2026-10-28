@@ -123,8 +123,9 @@ async function responseRecovery(page: Page, baseUrl: string): Promise<void> {
 }
 
 async function protectionStatus(page: Page, baseUrl: string): Promise<void> {
-  await home(page, baseUrl, `${BASE}&file_monitor=gap&file_scan=detected&threat_watch=stale&advisories=partial`);
-  await page.locator(".guide-overview").waitFor();
+  await home(page, baseUrl, `${BASE}&technical=high&file_monitor=gap&file_scan=detected&threat_watch=stale&advisories=partial`);
+  await page.locator(".guide-overview").getByText(/^\d+ settings to review$/).waitFor();
+  const callsBefore = await page.evaluate(() => (window as unknown as { __talosDemoCalls?: readonly { kind: string }[] }).__talosDemoCalls?.length ?? 0);
   await page.getByRole("button", { name: "Protection status", exact: true }).click();
   await page.getByRole("heading", { name: "Protection status", exact: true }).waitFor();
   await page.getByText(/Some files could not be checked; coverage is incomplete/).waitFor();
@@ -137,7 +138,9 @@ async function protectionStatus(page: Page, baseUrl: string): Promise<void> {
   await field.fill("am I protected?");
   await field.press("Enter");
   await page.waitForFunction(() => [...document.querySelectorAll("h1,h2,h3,h4")].filter(node => node.textContent === "Protection status").length === 2);
-  await home(page, baseUrl, `${BASE}&file_monitor=off&file_scan=missing&threat_watch=off`);
+  const calls = await page.evaluate(start => ((window as unknown as { __talosDemoCalls?: readonly { kind: string }[] }).__talosDemoCalls ?? []).slice(start), callsBefore);
+  assert.equal(calls.some(call => call.kind === "chat" || /scan/i.test(call.kind) || call.kind.startsWith("ai") || call.kind.startsWith("watch_action")), false, `reading saved status must not start work: ${JSON.stringify(calls)}`);
+  await home(page, baseUrl, `${BASE}&technical=high&file_monitor=off&file_scan=missing&threat_watch=off`);
   await page.getByRole("button", { name: "Protection status", exact: true }).click();
   await page.getByRole("heading", { name: "Protection status", exact: true }).waitFor();
   await page.getByText(/File checks: setup needed/).waitFor();

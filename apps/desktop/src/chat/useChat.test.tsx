@@ -2605,7 +2605,9 @@ describe("the busy slot and the later forms", () => {
 
 /* JOURNAL region (DESIGN-JOURNAL section 5): the "What did you check?" chip, the typed forms, the rows and the scope in the remote context. */
 describe("useChat: the journal chip and the scope in the context", () => {
-  const WEEK = weekSeed(new Date());
+  // Keep both ends at local noon. Real-clock weeks can cross a DST midnight.
+  const SCOPE_NOW = new Date(2026, 9, 28, 12);
+  const WEEK = weekSeed(SCOPE_NOW);
   const GAPS = Object.values(COVERAGE.gaps).map((pair) => pair[0]);
   const bind = (entries: typeof WEEK) => bindJournalPort(fakeJournalPort({ read: vi.fn(async () => ({ entries, lines: entries.length, bytes: entries.length * 200 })) }));
   type App = Extract<ChatMessage, { kind: "app" }>;
@@ -2619,6 +2621,8 @@ describe("useChat: the journal chip and the scope in the context", () => {
   const FORMS = ["What did you check?", "what did you check", "what can't you see?", "How far did you check?", "tell me everything you did"];
 
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(SCOPE_NOW);
     bind(WEEK);
     invalidateScope();
   });

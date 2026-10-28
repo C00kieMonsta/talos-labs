@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
+import { useLayoutEffect, type ReactNode } from "react";
 import { AppContext } from "../app/context";
 import { fakeAdapters, fakeContextValue } from "../app/testing";
 import { stubGate } from "../app/gate.testing";
@@ -219,19 +220,59 @@ it("coalesces changed events during a slow read and displays the newer detection
 });
 
 it("ignores a reply from a replaced protection adapter", async () => {
-  const old = new DemoProtection();
+  const old = new DemoProtection("detected");
   const saved = await old.status();
   let release!: (value: typeof saved) => void;
   const slow = new Promise<typeof saved>(resolve => { release = resolve; });
-  const oldStatus = vi.spyOn(old, "status").mockReturnValue(slow);
-  const fresh = new DemoProtection("detected");
+  const oldStatus = vi.spyOn(old, "status").mockResolvedValueOnce(saved).mockReturnValue(slow);
+  let oldChanged = () => {};
+  const subscribeOld = old.subscribe.bind(old);
+  vi.spyOn(old, "subscribe").mockImplementation(listener => {
+    oldChanged = listener;
+    return subscribeOld(listener);
+  });
+  const fresh = new DemoProtection();
+  const freshSaved = await fresh.status();
+  let releaseFresh!: (value: typeof saved) => void;
+  const freshRead = new Promise<typeof saved>(resolve => { releaseFresh = resolve; });
+  const freshStatus = vi.spyOn(fresh, "status").mockReturnValue(freshRead);
+  const context = (port: ProtectionPort) => fakeContextValue({ adapters: fakeAdapters({ protection: port }), license: { status: "none" }, scanState: { kind: "idle", last: null }, gate: stubGate(true) });
+  let oldDetectionAtSwitch: boolean | null = null;
+  function ObserveSwitch({ port, children }: { port: ProtectionPort; children: ReactNode }) {
+    useLayoutEffect(() => {
+      if (port === fresh) oldDetectionAtSwitch = document.querySelector(".file-incident h3")?.textContent === "Scanner test file detected";
+    }, [port]);
+    return <>{children}</>;
+  }
+  const view = render(<AppContext.Provider value={context(old)}><ObserveSwitch port={old}><FileProtectionSection /></ObserveSwitch></AppContext.Provider>);
+  await waitFor(() => expect(oldStatus).toHaveBeenCalledTimes(1));
+  await screen.findByRole("heading", { name: "Scanner test file detected" });
+  act(() => oldChanged());
+  await waitFor(() => expect(oldStatus).toHaveBeenCalledTimes(2));
+  view.rerender(<AppContext.Provider value={context(fresh)}><ObserveSwitch port={fresh}><FileProtectionSection /></ObserveSwitch></AppContext.Provider>);
+  expect(oldDetectionAtSwitch).toBe(false);
+  await waitFor(() => expect(freshStatus).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole("heading", { name: "Scanner test file detected" })).toBeNull();
+  await act(async () => { releaseFresh(freshSaved); await freshRead; });
+  expect(screen.queryByRole("heading", { name: "Scanner test file detected" })).toBeNull();
+  await act(async () => { release(saved); await slow; });
+  expect(screen.queryByRole("heading", { name: "Scanner test file detected" })).toBeNull();
+});
+
+it("ignores a failed cancel reply from a replaced protection adapter", async () => {
+  const old = new DemoProtection("busy");
+  let rejectCancel!: (reason: unknown) => void;
+  const cancellation = new Promise<void>((_resolve, reject) => { rejectCancel = reject; });
+  vi.spyOn(old, "cancel").mockReturnValue(cancellation);
+  const fresh = new DemoProtection();
   const context = (port: ProtectionPort) => fakeContextValue({ adapters: fakeAdapters({ protection: port }), license: { status: "none" }, scanState: { kind: "idle", last: null }, gate: stubGate(true) });
   const view = render(<AppContext.Provider value={context(old)}><FileProtectionSection /></AppContext.Provider>);
-  await waitFor(() => expect(oldStatus).toHaveBeenCalledTimes(1));
+  fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
   view.rerender(<AppContext.Provider value={context(fresh)}><FileProtectionSection /></AppContext.Provider>);
-  await screen.findByRole("heading", { name: "Scanner test file detected" });
-  await act(async () => { release(saved); await slow; });
-  expect(screen.getByRole("heading", { name: "Scanner test file detected" })).toBeTruthy();
+  await screen.findByText("File checker status: Ready to check selected files.");
+  await act(async () => { rejectCancel("storage_invalid"); await cancellation.catch(() => {}); });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByText("File checker status: Status unavailable.")).toBeNull();
 });
 
 it("keeps a verified move outcome when reloading fails and never repeats it on reload", async () => {

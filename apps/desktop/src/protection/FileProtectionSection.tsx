@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useApp } from "../app/context";
-import type { FileEngine, FileIncident, FileMonitor, FileProtection, FileScan, FileScope } from "./port";
+import type { FileEngine, FileIncident, FileMonitor, FileProtection, FileScan, FileScope, ProtectionPort } from "./port";
 import type { ProcessPreview, ProcessReport } from "./port";
 import { ControlSwitch } from "../workspace/ControlSwitch";
 import { openWorkspace } from "../app/router";
@@ -28,26 +28,52 @@ const ERRORS: Readonly<Record<string, string>> = {
 function errorLine(error: unknown) { const key = typeof error === "string" ? error : error instanceof Error ? error.message : ""; return ERRORS[key] ?? "I couldn't finish that. The result is unverified."; }
 const SCOPES: Readonly<Record<FileScope, string>> = { downloads: "Downloads", applications: "Applications in your home folder", startup: "Your start-up files" };
 
+interface LocalFileUiState {
+  readonly port: ProtectionPort;
+  readonly status: FileProtection | null;
+  readonly error: string | null;
+  readonly statusError: string | null;
+  readonly monitorBusy: boolean;
+  readonly busy: string | null;
+}
+
+function emptyLocalFileUiState(port: ProtectionPort): LocalFileUiState {
+  return { port, status: null, error: null, statusError: null, monitorBusy: false, busy: null };
+}
+
 export function FileProtectionSection({ view = "all" }: { view?: "all" | "files" | "monitor" }) {
   const { adapters, gate, settings, router } = useApp();
   const port = adapters.protection;
   const savedStatus = useProtectionStatus(port);
-  const [status, setStatus] = useState<FileProtection | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [statusError, setStatusError] = useState<string | null>(null);
-  const [monitorBusy, setMonitorBusy] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [local, setLocal] = useState<LocalFileUiState>(() => emptyLocalFileUiState(port));
+  const currentPort = local.port === port;
+  const status = currentPort ? local.status : null;
+  const error = currentPort ? local.error : null;
+  const statusError = currentPort ? local.statusError : null;
+  const monitorBusy = currentPort && local.monitorBusy;
+  const busy = currentPort ? local.busy : null;
+  const updateLocal = (next: Partial<Omit<LocalFileUiState, "port">>) => setLocal(previous => ({ ...(previous.port === port ? previous : emptyLocalFileUiState(port)), ...next }));
+  const setStatus = (next: FileProtection | null | ((previous: FileProtection | null) => FileProtection | null)) => setLocal(previous => {
+    const current = previous.port === port ? previous : emptyLocalFileUiState(port);
+    return { ...current, status: typeof next === "function" ? next(current.status) : next };
+  });
+  const setError = (value: string | null) => updateLocal({ error: value });
+  const setStatusError = (value: string | null) => updateLocal({ statusError: value });
+  const setMonitorBusy = (value: boolean) => updateLocal({ monitorBusy: value });
+  const setBusy = (value: string | null) => updateLocal({ busy: value });
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [scope, setScope] = useState<FileScope>("downloads");
   const mounted = useRef(true);
   const lifetime = useRef(new AbortController());
+  const currentPortRef = useRef(port);
+  currentPortRef.current = port;
   const optionsRef = useRef<HTMLDetailsElement>(null);
   const scopeId = useId();
   const optionsId = useId();
   const refresh = savedStatus.refresh;
   useEffect(() => {
     mounted.current = true; const owner = new AbortController(); lifetime.current = owner;
-    setStatus(null); setStatusError(null); setError(null); setBusy(null); setMonitorBusy(false);
+    updateLocal({ status: null, statusError: null, error: null, busy: null, monitorBusy: false });
     return () => { mounted.current = false; owner.abort(); };
   }, [port]);
   useEffect(() => {
@@ -57,7 +83,7 @@ export function FileProtectionSection({ view = "all" }: { view?: "all" | "files"
   async function run<T,>(kind: string, action: () => Promise<T>, priority = false, observed?: (value: T) => void): Promise<T | undefined> {
     if (busy !== null || (!priority && status?.busy === true)) return;
     const owner = lifetime.current;
-    const current = () => mounted.current && lifetime.current === owner;
+    const current = () => mounted.current && lifetime.current === owner && currentPortRef.current === port;
     setBusy(kind); setError(null);
     try {
       const value = await action();
@@ -76,7 +102,7 @@ export function FileProtectionSection({ view = "all" }: { view?: "all" | "files"
   async function setMonitor(enabled: boolean) {
     if (monitorBusy) return;
     const owner = lifetime.current;
-    const current = () => mounted.current && lifetime.current === owner;
+    const current = () => mounted.current && lifetime.current === owner && currentPortRef.current === port;
     setMonitorBusy(true); setError(null);
     try {
       const monitor = await port.watch(enabled);
@@ -87,6 +113,13 @@ export function FileProtectionSection({ view = "all" }: { view?: "all" | "files"
     }
     catch(reason) { if(current()) { setError(errorLine(reason)); await refresh(); } }
     finally { if(current()) setMonitorBusy(false); }
+  }
+  async function cancelScan() {
+    const owner = lifetime.current;
+    try { await port.cancel(); }
+    catch (reason) {
+      if (mounted.current && lifetime.current === owner && currentPortRef.current === port) setError(errorLine(reason));
+    }
   }
   useEffect(() => {
     if (busy === null && status?.busy !== true) return;
@@ -130,7 +163,7 @@ export function FileProtectionSection({ view = "all" }: { view?: "all" | "files"
       {engine === undefined ? <p role="status">Reading the file checker.</p> : !engine.installed ? <p>Optional file checking needs setup. <button type="button" className="guided-link" aria-expanded={optionsOpen} aria-controls={optionsId} onClick={() => { setOptionsOpen(true); requestAnimationFrame(() => optionsRef.current?.querySelector("summary")?.focus()); }}>Review setup requirements</button></p> : !ready ? <div className="setting-row"><span className="setting-text">The file checker needs up-to-date detection rules.</span><button type="button" className="toolbar-button" disabled={running || unverified} onClick={() => void run("update", () => port.update(), false, (next: FileEngine) => savedStatus.accept(value => value === null ? null : { ...value, engine: next }))}>{busy === "update" ? "Updating…" : "Update detection rules"}</button></div> : null}
       {!gate.watchLocked && <div className="file-incident-actions">
         <button type="button" className="button button-primary" disabled={!ready || running || unverified} onClick={() => void run("scan", () => port.scan(scope), false, (scan: FileScan) => savedStatus.accept(value => value === null ? null : { ...value, lastScan: scan }))}>Check files</button>
-        {running && <button type="button" className="toolbar-button" onClick={() => void port.cancel().catch((reason: unknown) => setError(errorLine(reason)))}>Stop</button>}
+        {running && <button type="button" className="toolbar-button" onClick={() => void cancelScan()}>Stop</button>}
       </div>}
       {!gate.watchLocked && view !== "files" && <label className="toggle setting-row"><span className="setting-text"><strong>Watch Downloads for file changes</strong><small>Check new downloads while the menu bar watch runs.</small></span><input type="checkbox" role="switch" aria-label="Watch Downloads for file changes" checked={status?.monitor.enabled === true} disabled={monitorBusy || (unverified && status?.monitor.enabled !== true) || (status?.monitor.enabled !== true && (running || !ready || !settings.watch.enabled))} onChange={(event) => void setMonitor(event.target.checked)} /></label>}
       {view !== "files" && status?.monitor.enabled === true && <p role="status">{status.monitor.running && ready ? "Downloads monitoring is running." : ready ? "Downloads monitoring is paused. Turn on the menu bar watch to resume." : "Downloads monitoring is paused. Set up the file checker or update its detection rules to resume."}{status.monitor.coverageGap ? " Some files could not be checked." : ""}{status.monitor.lastError !== null ? ` ${errorLine(status.monitor.lastError)}` : ""}</p>}

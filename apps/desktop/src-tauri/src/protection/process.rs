@@ -308,10 +308,10 @@ fn journal_outcome(
     persisted: bool,
     complete: bool,
 ) -> crate::journal::SecurityActivityOutcome {
-    if cancelled {
-        crate::journal::SecurityActivityOutcome::Cancelled
-    } else if persisted && complete {
+    if persisted && complete {
         crate::journal::SecurityActivityOutcome::Succeeded
+    } else if cancelled {
+        crate::journal::SecurityActivityOutcome::Cancelled
     } else {
         crate::journal::SecurityActivityOutcome::Partial
     }
@@ -358,6 +358,18 @@ mod reporting_tests {
         );
         assert_eq!(
             journal_outcome(true, false, true),
+            crate::journal::SecurityActivityOutcome::Cancelled
+        );
+    }
+
+    #[test]
+    fn cancellation_after_a_complete_persisted_response_does_not_relabel_history() {
+        assert_eq!(
+            journal_outcome(true, true, true),
+            crate::journal::SecurityActivityOutcome::Succeeded
+        );
+        assert_eq!(
+            journal_outcome(true, true, false),
             crate::journal::SecurityActivityOutcome::Cancelled
         );
     }

@@ -103,6 +103,8 @@ Every request from the owner, in the order it was made, with its state. Updated 
 
 | 80 | 2026-10-28 | Keep iterating and QA on Talos Labs | Completed the scoped iteration. Core and native Watch validators reject cleared action triggers. File views share bounded reads across reopening and preserve native results through failed refreshes. Protection status retains saved Watch alerts while off or paused and uses the latest Watch state. The selected disabled Guide label keeps readable contrast. Core 1,170, desktop 2,217 and native library 753 tests pass. Types, build, strict Clippy and both browser engines pass. Native exclusions remain explicit in QA. Changes remain uncommitted | docs/QA-REPORT.md, Shared file reads and resolved Watch conditions |
 
+| 81 | 2026-10-28 | Keep iterating and QA on Talos Labs | Completed the scoped iteration. Chat status shares bounded reads with file, software and research views. File controls and late replies belong to their adapter. Invalid saved Watch dates cannot suppress advice. A late cancellation cannot relabel a complete persisted process response. Clock-dependent chat fixtures and the older status browser fixture are corrected. Core 1,171, desktop 2,224 and native library 754 tests pass. Both process integration tests, types, build, formatting, strict Clippy and Chromium/WebKit checks pass. Native exclusions remain explicit in QA. Changes remain uncommitted | docs/QA-REPORT.md, Bounded chat status and adapter ownership |
+
 ## Standing items the owner must do or decide
 
 - Back up `~/.talos/signing.key`. It is the only verified copy of the licence signing key. Still open: vault and offline drive/path. The storage and restore steps are in docs/KEY-BACKUP.md.

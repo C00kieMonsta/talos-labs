@@ -1,5 +1,27 @@
 # QA report
 
+## Bounded chat status and adapter ownership, 28 October 2026
+
+Local Protection status replies now use the same per-adapter and per-channel read pool as the file, software and research views. Repeated replies cannot accumulate native reads after timeouts. Each reply has a five-second deadline that includes waiting for a slot. Expired queued reads are removed. Timed-out IPC keeps its slot until its real reply settles. Ready sources remain readable when another channel is blocked. Waiting chat and view readers share the rotating notification order.
+
+File review state now belongs to its protection adapter. Replacing the adapter hides the previous incidents, errors and busy controls in the first render. A deferred-read regression observes the adapter-switch commit before passive effects. Late action, monitoring and cancellation replies cannot replace the new adapter's state.
+
+Watch memory parsing rejects calendar rollovers, date-only text, missing zones and invalid clock values. A malformed saved Not now time cannot suppress advice. Valid offsets and up to nine fractional digits remain supported. Native process-response History records success when the response was complete and persisted before a late cancellation arrived. Incomplete cancelled work still records cancellation.
+
+| Check | Result |
+|---|---|
+| Core | 1,171 tests pass in 97 files. Core and test types pass. |
+| Desktop | 2,224 tests pass in 168 files. App and QA types pass. Production web build passes with the existing bundle-size warning. |
+| Native | 754 library tests pass, 13 are ignored and three established host-signature tests are filtered. The known vnode test passes in this run. Both disposable-process response integration tests pass. Formatting and strict all-target Clippy pass. |
+| Read recovery | Regressions cover repeated timed-out replies, shared UI/chat capacity, queue deadlines, late raw replies, separate channels and adapters, synchronous failures and competing waiting readers. |
+| Browser | Chromium and WebKit each pass six Protection status layouts and six protection/setup flows. History passes 36 screenshots per engine. Serious/critical axe, overflow and runtime-error checks pass. Representative 900 × 600 screenshots were reviewed. |
+
+The first full desktop run exposed two real-clock fixture failures. Across the UK clock change, a seven-day interval at 23:00 UTC spans seven local calendar dates, while the tests assumed eight. The journal tests now pin local noon. All 150 chat tests pass, and the five affected scope tests also pass under America/New_York. Production calendar-day counting is unchanged. The older Protection status browser case now selects the detailed profile and waits for the baseline check before asking about its saved result. It verifies that button and typed status requests start no scan, model request or Watch action.
+
+Native exclusions remain `collect::macos::apps::tests::the_real_runner_reads_a_system_binary_and_an_unsigned_file`, `watch::signals::tests::codesign_runs_with_the_separator_on_a_real_binary` and `ai::claude_code::tests::verify_refuses_other_signers_and_unsigned_copies`. Ignored live and environment tests remain ignored. Browser actions use demo adapters. Native integration uses disposable executables. The installed app and host security settings were not changed. Changes remain uncommitted.
+
+Final suite and type output is `/tmp/talos-cycle81-tests-final.log` and `/tmp/talos-cycle81-types-final.log`. Build output is `/tmp/talos-cycle81-build.log`. The initial fixture failures remain in `/tmp/talos-cycle81-tests.log`. Focused chat, alternate-zone and process-integration output is `/tmp/talos-cycle81-chat-focused.log`, `/tmp/talos-cycle81-scope-new-york.log` and `/tmp/talos-cycle81-process-integration.log`. Native library, format and Clippy results were captured in terminal output. Browser evidence is in `/tmp/talos-cycle81-status-{chromium,webkit}/`, `/tmp/talos-review81-local-{chrome,webkit}-final/` and `/tmp/talos-review81-history-{chrome,webkit}/`. Repeatable checks are `apps/desktop/qa/security-assistant.ts --iteration=5`, `apps/desktop/qa/local-protection.ts` and `apps/desktop/qa/security-history.ts`.
+
 ## Shared file reads and resolved Watch conditions, 28 October 2026
 
 Cleared Watch signals no longer satisfy a playbook action trigger. Both TypeScript and Rust validators drop advice to turn on the firewall when the only matching signal says the firewall condition cleared. Other valid verdict fields are kept.
