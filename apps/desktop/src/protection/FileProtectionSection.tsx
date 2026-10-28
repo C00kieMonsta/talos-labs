@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useApp } from "../app/context";
-import type { FileIncident, FileProtection, FileScope, ProtectionPort } from "./port";
+import type { FileEngine, FileIncident, FileMonitor, FileProtection, FileScan, FileScope } from "./port";
 import type { ProcessPreview, ProcessReport } from "./port";
 import { ControlSwitch } from "../workspace/ControlSwitch";
 import { openWorkspace } from "../app/router";
-import { unretainedDetectionWarning } from "./scan-summary";
+import { unretainedFileWarning } from "./scan-summary";
+import { useProtectionStatus } from "./useProtectionStatus";
 
 const ERRORS: Readonly<Record<string, string>> = {
   engine_unavailable: "ClamAV is not installed. This version uses a local ClamAV installation.",
@@ -27,26 +28,10 @@ const ERRORS: Readonly<Record<string, string>> = {
 function errorLine(error: unknown) { const key = typeof error === "string" ? error : error instanceof Error ? error.message : ""; return ERRORS[key] ?? "I couldn't finish that. The result is unverified."; }
 const SCOPES: Readonly<Record<FileScope, string>> = { downloads: "Downloads", applications: "Applications in your home folder", startup: "Your start-up files" };
 
-/** Status is read-only. A lost IPC reply must not leave the screen waiting forever. */
-function readStatus(port: ProtectionPort, signal: AbortSignal): Promise<FileProtection> {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = (value: FileProtection | null, error?: unknown) => {
-      if (settled) return;
-      settled = true; clearTimeout(timer); signal.removeEventListener("abort", cancel);
-      if (value !== null) resolve(value); else reject(error);
-    };
-    const cancel = () => finish(null, "cancelled");
-    const timer = setTimeout(() => finish(null, "status_timeout"), 5000);
-    if (signal.aborted) { cancel(); return; }
-    signal.addEventListener("abort", cancel, { once: true });
-    void Promise.resolve().then(() => { if (signal.aborted) throw "cancelled"; return port.status(); }).then(value => finish(value), error => finish(null, error));
-  });
-}
-
 export function FileProtectionSection({ view = "all" }: { view?: "all" | "files" | "monitor" }) {
   const { adapters, gate, settings, router } = useApp();
   const port = adapters.protection;
+  const savedStatus = useProtectionStatus(port);
   const [status, setStatus] = useState<FileProtection | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -56,39 +41,19 @@ export function FileProtectionSection({ view = "all" }: { view?: "all" | "files"
   const [scope, setScope] = useState<FileScope>("downloads");
   const mounted = useRef(true);
   const lifetime = useRef(new AbortController());
-  const pendingRead = useRef<{ owner: AbortController; again: boolean; promise: Promise<boolean> } | null>(null);
   const optionsRef = useRef<HTMLDetailsElement>(null);
   const scopeId = useId();
   const optionsId = useId();
-  const refresh = useCallback((): Promise<boolean> => {
-    const owner = lifetime.current;
-    const current = () => mounted.current && lifetime.current === owner && !owner.signal.aborted;
-    if (!current()) return Promise.resolve(false);
-    const pending = pendingRead.current;
-    if (pending !== null && pending.owner === owner) { pending.again = true; return pending.promise; }
-    const request = { owner, again: false, promise: Promise.resolve(false) };
-    pendingRead.current = request;
-    request.promise = (async () => {
-      let applied = false;
-      do {
-        request.again = false;
-        try {
-          const next = await readStatus(port, owner.signal);
-          if (current() && !request.again) { setStatus(next); setStatusError(null); applied = true; }
-        } catch (reason) {
-          if (current() && !request.again) { setStatusError(errorLine(reason)); applied = false; }
-        }
-      } while (current() && request.again);
-      return current() && applied;
-    })().finally(() => { if (pendingRead.current === request) pendingRead.current = null; });
-    return request.promise;
-  }, [port]);
+  const refresh = savedStatus.refresh;
   useEffect(() => {
     mounted.current = true; const owner = new AbortController(); lifetime.current = owner;
     setStatus(null); setStatusError(null); setError(null); setBusy(null); setMonitorBusy(false);
-    void refresh(); const stop = port.subscribe(() => { void refresh(); });
-    return () => { mounted.current = false; owner.abort(); stop(); };
-  }, [port, refresh]);
+    return () => { mounted.current = false; owner.abort(); };
+  }, [port]);
+  useEffect(() => {
+    if (savedStatus.value !== null) { setStatus(savedStatus.value); setStatusError(null); }
+  }, [savedStatus.value]);
+  useEffect(() => { if (savedStatus.error !== null) setStatusError(savedStatus.error); }, [savedStatus.error]);
   async function run<T,>(kind: string, action: () => Promise<T>, priority = false, observed?: (value: T) => void): Promise<T | undefined> {
     if (busy !== null || (!priority && status?.busy === true)) return;
     const owner = lifetime.current;
@@ -113,7 +78,13 @@ export function FileProtectionSection({ view = "all" }: { view?: "all" | "files"
     const owner = lifetime.current;
     const current = () => mounted.current && lifetime.current === owner;
     setMonitorBusy(true); setError(null);
-    try { await port.watch(enabled); if (current()) await refresh(); }
+    try {
+      const monitor = await port.watch(enabled);
+      if (current()) {
+        savedStatus.accept(value => value === null ? null : { ...value, monitor });
+        await refresh();
+      }
+    }
     catch(reason) { if(current()) { setError(errorLine(reason)); await refresh(); } }
     finally { if(current()) setMonitorBusy(false); }
   }
@@ -126,7 +97,7 @@ export function FileProtectionSection({ view = "all" }: { view?: "all" | "files"
     return () => { gone = true; clearTimeout(timer); };
   }, [busy, status?.busy, refresh]);
   const report = status?.lastScan;
-  const unretained = unretainedDetectionWarning(report);
+  const unretained = unretainedFileWarning(status);
   // Saved alerts and undo stay available without a licence.
   if (gate.watchLocked && ((status === null && error === null && statusError === null) || status?.incidents.length === 0 && unretained === null)) return null;
   const engine = status?.engine;
@@ -138,8 +109,8 @@ export function FileProtectionSection({ view = "all" }: { view?: "all" | "files"
     : "Ready to check selected files";
   const running = busy !== null || status?.busy === true;
   const unverified = status === null || statusError !== null;
-  const rememberIncident = (next: FileIncident) => setStatus(current => current === null ? null : { ...current, incidents: current.incidents.map(item => item.id === next.id ? next : item) });
-  const rememberProcess = (id: string, next: ProcessReport) => setStatus(current => current === null ? null : { ...current, incidents: current.incidents.map(item => item.id === id ? { ...item, processCheck: next } : item) });
+  const rememberIncident = (next: FileIncident) => savedStatus.accept(current => current === null ? null : { ...current, incidents: current.incidents.map(item => item.id === next.id ? next : item) });
+  const rememberProcess = (id: string, next: ProcessReport) => savedStatus.accept(current => current === null ? null : { ...current, incidents: current.incidents.map(item => item.id === id ? { ...item, processCheck: next } : item) });
   if (view === "monitor") return <section className="workspace-card watch-control-card" aria-labelledby="downloads-watch-heading">
     <div className="workspace-card-heading"><h3 id="downloads-watch-heading">Downloads monitoring</h3><span className="workspace-meta">{unverified ? "Status unavailable" : status?.monitor.coverageGap ? "Coverage incomplete" : status?.monitor.lastError ? "Needs attention" : status?.monitor.enabled ? status.monitor.running && ready ? "Watching" : "Paused" : "Off"}</span></div>
     <p className="muted small">Check new files with the local file checker. This is separate from web threat research.</p>
@@ -148,6 +119,7 @@ export function FileProtectionSection({ view = "all" }: { view?: "all" | "files"
     {!ready && !unverified && <p className="muted small">The file checker needs setup or fresh rules before monitoring can start.</p>}
     {status?.monitor.coverageGap && <p role="status">Some files could not be checked. Coverage is incomplete.</p>}
     {unretained !== null && <p role="alert">{unretained}</p>}
+    {unretained !== null && <button type="button" className="guided-link" onClick={() => openWorkspace(router, "history")}>View file check history</button>}
     {(error || statusError || status?.monitor.lastError) && <p role="alert">{error ?? statusError ?? errorLine(status?.monitor.lastError)}</p>}
     {unverified && <button type="button" className="toolbar-button" onClick={() => void refresh()}>Reload file status</button>}
     <button type="button" className="guided-link" onClick={() => openWorkspace(router, "files")}>File checker and monitored folder</button>
@@ -155,9 +127,9 @@ export function FileProtectionSection({ view = "all" }: { view?: "all" | "files"
   return (
     <div id="file-protection" tabIndex={-1} className="file-protection"><h3>Check files</h3><p className="muted small" role="status">File checker status: {checkerStatus}.</p>
       <p>Look for known malware in {SCOPES[scope]}. Files stay on this Mac.</p>
-      {engine === undefined ? <p role="status">Reading the file checker.</p> : !engine.installed ? <p>Optional file checking needs setup. <button type="button" className="guided-link" aria-expanded={optionsOpen} aria-controls={optionsId} onClick={() => { setOptionsOpen(true); requestAnimationFrame(() => optionsRef.current?.querySelector("summary")?.focus()); }}>Review setup requirements</button></p> : !ready ? <div className="setting-row"><span className="setting-text">The file checker needs up-to-date detection rules.</span><button type="button" className="toolbar-button" disabled={running || unverified} onClick={() => void run("update", () => port.update())}>{busy === "update" ? "Updating…" : "Update detection rules"}</button></div> : null}
+      {engine === undefined ? <p role="status">Reading the file checker.</p> : !engine.installed ? <p>Optional file checking needs setup. <button type="button" className="guided-link" aria-expanded={optionsOpen} aria-controls={optionsId} onClick={() => { setOptionsOpen(true); requestAnimationFrame(() => optionsRef.current?.querySelector("summary")?.focus()); }}>Review setup requirements</button></p> : !ready ? <div className="setting-row"><span className="setting-text">The file checker needs up-to-date detection rules.</span><button type="button" className="toolbar-button" disabled={running || unverified} onClick={() => void run("update", () => port.update(), false, (next: FileEngine) => savedStatus.accept(value => value === null ? null : { ...value, engine: next }))}>{busy === "update" ? "Updating…" : "Update detection rules"}</button></div> : null}
       {!gate.watchLocked && <div className="file-incident-actions">
-        <button type="button" className="button button-primary" disabled={!ready || running || unverified} onClick={() => void run("scan", () => port.scan(scope))}>Check files</button>
+        <button type="button" className="button button-primary" disabled={!ready || running || unverified} onClick={() => void run("scan", () => port.scan(scope), false, (scan: FileScan) => savedStatus.accept(value => value === null ? null : { ...value, lastScan: scan }))}>Check files</button>
         {running && <button type="button" className="toolbar-button" onClick={() => void port.cancel().catch((reason: unknown) => setError(errorLine(reason)))}>Stop</button>}
       </div>}
       {!gate.watchLocked && view !== "files" && <label className="toggle setting-row"><span className="setting-text"><strong>Watch Downloads for file changes</strong><small>Check new downloads while the menu bar watch runs.</small></span><input type="checkbox" role="switch" aria-label="Watch Downloads for file changes" checked={status?.monitor.enabled === true} disabled={monitorBusy || (unverified && status?.monitor.enabled !== true) || (status?.monitor.enabled !== true && (running || !ready || !settings.watch.enabled))} onChange={(event) => void setMonitor(event.target.checked)} /></label>}
@@ -165,6 +137,7 @@ export function FileProtectionSection({ view = "all" }: { view?: "all" | "files"
       {view === "files" && <button type="button" className="guided-link" onClick={() => openWorkspace(router, "watch")}>Manage Downloads monitoring</button>}
       {running && <p role="status">{busy === "scan" ? "Checking file contents. You can leave this screen while I work." : busy === "update" ? "Updating detection rules." : "Checking the requested action."}</p>}
       {unretained !== null && <p role="alert">{unretained}</p>}
+      {unretained !== null && <button type="button" className="guided-link" onClick={() => openWorkspace(router, "history")}>View file check history</button>}
       {unretained === null && report != null && (report.status !== "completed" || report.skipped > 0 || report.limited) && <p role="status">Some files could not be checked. Open Last file check for details.</p>}
       {report !== null && report !== undefined && <details className="file-check-report"><summary>Last file check</summary><p role="status">{report.status === "completed" ? "File check finished." : report.status === "cancelled" ? "File check stopped." : "File check is incomplete."} {report.filesScanned} files checked. {report.detections} matches. {report.skipped} skipped.</p>{(report.skipped > 0 || report.limited) && <p className="muted">Unreadable files, links, large files and scan limits leave gaps. A file check cannot establish that the Mac is free of malware.</p>}</details>}
       {error !== null && <p role="alert">{error}</p>}
@@ -173,9 +146,9 @@ export function FileProtectionSection({ view = "all" }: { view?: "all" | "files"
       <details id={optionsId} ref={optionsRef} className="file-check-options" open={optionsOpen} onToggle={(event) => setOptionsOpen(event.currentTarget.open)}><summary>File check options</summary>
         {engine?.installed === true ? <p className="muted">ClamAV {engine.version}. {engine.databaseAt === null ? "No detection rules downloaded." : `${engine.stale ? "Rules need an update" : "Rules dated"}: ${new Date(engine.databaseAt).toLocaleDateString()}.`}</p> : <p>{ERRORS.engine_unavailable} Your other malware-protection software is separate from this optional checker.</p>}
         {!gate.watchLocked && <>
-          {ready && <button type="button" className="toolbar-button" disabled={running || unverified} onClick={() => void run("update", () => port.update())}>Update detection rules</button>}
+          {ready && <button type="button" className="toolbar-button" disabled={running || unverified} onClick={() => void run("update", () => port.update(), false, (engine: FileEngine) => savedStatus.accept(value => value === null ? null : { ...value, engine }))}>Update detection rules</button>}
           <div className="setting-row"><label className="setting-text" htmlFor={scopeId}>Folder to check</label><select id={scopeId} value={scope} disabled={running} onChange={(event) => setScope(event.target.value as FileScope)}>{Object.entries(SCOPES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
-          <div className="setting-row"><span className="setting-text"><strong>Folder to monitor</strong><small>{status?.monitor.folder ?? "All of Downloads"}</small></span><button type="button" className="toolbar-button" disabled={running || unverified || status?.monitor.enabled === true} onClick={() => void run("folder", () => port.watchFolder(false))}>Choose folder inside Downloads</button>{status?.monitor.folder != null && <button type="button" className="toolbar-button" disabled={running || unverified || status.monitor.enabled} onClick={() => void run("folder", () => port.watchFolder(true))}>Use all Downloads</button>}</div>
+          <div className="setting-row"><span className="setting-text"><strong>Folder to monitor</strong><small>{status?.monitor.folder ?? "All of Downloads"}</small></span><button type="button" className="toolbar-button" disabled={running || unverified || status?.monitor.enabled === true} onClick={() => void run("folder", () => port.watchFolder(false), false, (monitor: FileMonitor) => savedStatus.accept(value => value === null ? null : { ...value, monitor }))}>Choose folder inside Downloads</button>{status?.monitor.folder != null && <button type="button" className="toolbar-button" disabled={running || unverified || status.monitor.enabled} onClick={() => void run("folder", () => port.watchFolder(true), false, (monitor: FileMonitor) => savedStatus.accept(value => value === null ? null : { ...value, monitor }))}>Use all Downloads</button>}</div>
         </>}
         <p className="muted">Detection rules are downloaded during setup and updates. File checks then work offline. A file may run before a background check finishes.</p>
         <p className="muted">Moving a file does not stop a running program or isolate this Mac. If an attack is active, disconnect Wi-Fi, Ethernet and other network links until the cause is addressed.</p>
@@ -224,9 +197,22 @@ function ProcessAction({ incident, disabled, onPreview, onStop }: { incident: Fi
   useLayoutEffect(() => {
     const target = focusAfterStop.current;
     if (target === null || preview !== null) return;
+    // A failed stop can still have a report committed by the follow-up status read.
+    // Keep the focus request alive until that read either supplies a report or times out.
+    if (target === "failure" && report == null) return;
     focusAfterStop.current = null;
     if (target === "success" || report?.complete === false) outcomeRef.current?.focus();
     else checkRef.current?.focus();
+  }, [preview, report]);
+  useEffect(() => {
+    if (preview !== null || focusAfterStop.current !== "failure" || report != null) return;
+    const timer = setTimeout(() => {
+      if (preview === null && focusAfterStop.current === "failure" && report == null) {
+        focusAfterStop.current = null;
+        checkRef.current?.focus();
+      }
+    }, 500);
+    return () => clearTimeout(timer);
   }, [preview, report]);
   async function check() { const value = await onPreview(); if (value !== undefined) { setPreview(value); requestAnimationFrame(() => reviewRef.current?.focus()); } }
   function cancelPreview() { setPreview(null); requestAnimationFrame(() => checkRef.current?.focus()); }

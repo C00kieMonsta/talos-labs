@@ -45,8 +45,10 @@ describe("actionNotNowRecently", () => {
   it("honours Not now for 14 days and not a minute more", () => {
     const thirteen = new Date(Date.parse(NOW) - 13 * 86_400_000).toISOString();
     const fourteen = new Date(Date.parse(NOW) - 14 * 86_400_000).toISOString();
+    const future = new Date(Date.parse(NOW) + 60_000).toISOString();
     expect(actionNotNowRecently({ actionNotNow: { "act.report": thirteen } }, "act.report", NOW)).toBe(true);
     expect(actionNotNowRecently({ actionNotNow: { "act.report": fourteen } }, "act.report", NOW)).toBe(false);
+    expect(actionNotNowRecently({ actionNotNow: { "act.report": future } }, "act.report", NOW)).toBe(false);
     expect(actionNotNowRecently({ actionNotNow: {} }, "act.report", NOW)).toBe(false);
     expect(actionNotNowRecently({ actionNotNow: { "act.report": "bad" } }, "act.report", NOW)).toBe(false);
   });

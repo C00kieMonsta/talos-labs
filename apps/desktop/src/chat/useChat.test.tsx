@@ -2778,7 +2778,7 @@ describe("everything set aside", () => {
 describe("useChat: local protection status", () => {
   const answers = (messages: readonly ChatMessage[]) => messages.filter((m): m is Extract<ChatMessage, { kind: "app" }> => m.kind === "app" && m.headline === "Protection status");
 
-  it.each(["report", "provider"] as const)("drops an old status read after a %s change and accepts a fresh request", async change => {
+  it.each(["report", "provider", "protection", "advisories"] as const)("drops an old status read after a %s change and accepts a fresh request", async change => {
     const protection = new DemoProtection();
     const saved = await protection.status();
     let release!: (value: typeof saved) => void;
@@ -2790,14 +2790,37 @@ describe("useChat: local protection status", () => {
     if (change === "provider") {
       h.holder.provider = "claude_plan";
       h.hook.rerender();
-    } else {
+    } else if (change === "report") {
       h.hook.rerender({ ...h.bridge, plan: { ...h.plan, reportId: "new-status-owner" } });
+    } else {
+      Object.assign(h.adapters, change === "protection" ? { protection: new DemoProtection() } : { advisories: new DemoAdvisories() });
+      h.hook.rerender();
     }
     act(() => { expect(h.hook.result.current.controller.send("Protection status")).toBe(true); });
     await waitFor(() => expect(answers(h.hook.result.current.state.messages)).toHaveLength(1));
     await act(async () => { release(saved); await oldRead; });
     expect(answers(h.hook.result.current.state.messages)).toHaveLength(1);
     expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("uses the latest Watch state when another saved-status reader finishes later", async () => {
+    const protection = new DemoProtection();
+    const saved = await protection.status();
+    let release!: (value: typeof saved) => void;
+    const pending = new Promise<typeof saved>(resolve => { release = resolve; });
+    const status = vi.spyOn(protection, "status").mockReturnValueOnce(pending);
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { protection });
+    act(() => { h.hook.result.current.controller.send("Protection status"); });
+    await waitFor(() => expect(status).toHaveBeenCalledOnce());
+    h.holder.watch = fakeWatchState({ enabled: false, items: [ACT_ITEM] });
+    h.hook.rerender();
+    await act(async () => { release(saved); await pending; });
+    await waitFor(() => expect(answers(h.hook.result.current.state.messages)).toHaveLength(1));
+    const body = answers(h.hook.result.current.state.messages)[0]!.body!;
+    expect(body).toContain("Settings watch: off. Saved results: 1 change to review");
+    expect(body).not.toContain("Settings watch: on;");
+    expect(h.explainer.calls).toHaveLength(0);
+    expect(status).toHaveBeenCalledOnce();
   });
 
   it("uses the evaluated result during presentation and keeps the saved result during a rescan", async () => {

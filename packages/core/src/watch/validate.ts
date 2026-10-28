@@ -86,14 +86,15 @@ function readId<T extends string>(value: unknown, known: readonly T[], seen: Set
 }
 
 function triggered(row: PlaybookAction, context: WatchContext): boolean {
-  return context.signals.some((s) => s.change !== "same" && row.triggers.includes(s.signalId));
+  return context.signals.some((s) => s.change !== "same" && s.change !== "cleared" && row.triggers.includes(s.signalId));
 }
 
 /**
  * Rating in the enum, then clamped between the context's floor and ceiling; every id in the
  * matching list of the context; duplicates and over-cap lists rejected; the two Rust-only probes
  * rejected. An action is dropped (the verdict kept) when its row's floor is above the clamped
- * rating or none of its triggers changed. ratingReason is dropped to "" unless it passes
+ * rating or none of its triggers is an active change. Cleared signals no longer trigger advice.
+ * ratingReason is dropped to "" unless it passes
  * safeWindowSentence for the clamped rating, and kept trimmed; probe reasons and action sentences unless safeSentence.
  */
 export function validateWatchVerdict(raw: unknown, context: WatchContext, playbook: readonly PlaybookAction[] = PLAYBOOK): ExplainerResult<WatchVerdict> {

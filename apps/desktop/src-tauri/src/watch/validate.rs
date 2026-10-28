@@ -276,10 +276,9 @@ fn read_id<T: Copy + Ord>(
 }
 
 fn triggered(row: &PlaybookAction, context: &WatchContext) -> bool {
-    context
-        .signals
-        .iter()
-        .any(|s| s.change != Change::Same && row.triggers.contains(&s.signal_id))
+    context.signals.iter().any(|s| {
+        !matches!(s.change, Change::Same | Change::Cleared) && row.triggers.contains(&s.signal_id)
+    })
 }
 
 /// Rating in the enum, then clamped between the context's floor and ceiling; every id in the
@@ -681,6 +680,29 @@ mod tests {
         v["actions"] = json!([{ "actionId": "act.turn_on_firewall", "sentence": "Turn it on." }]);
         let verdict = validate(&v, &context()).unwrap();
         assert!(verdict.actions.is_empty());
+    }
+
+    #[test]
+    fn a_cleared_firewall_signal_cannot_authorize_turning_the_firewall_on() {
+        let mut context = context();
+        context.signals = vec![WatchSignal {
+            signal_id: SignalId::Firewall,
+            value: SignalValue::Bool(true),
+            previous: Some(PreviousValue::Bool(false)),
+            change: Change::Cleared,
+            severity: Severity::High,
+            minutes_since_change: Some(5),
+            freshness: Freshness::Fresh,
+            acknowledged: false,
+            gated: false,
+        }];
+        let mut verdict = raw("act_now");
+        verdict["basedOn"] = json!(["sig.firewall"]);
+        verdict["probes"] = json!([{ "probeId": "probe.firewall", "reason": "Check status." }]);
+        verdict["actions"] =
+            json!([{ "actionId": "act.turn_on_firewall", "sentence": "Turn it on." }]);
+
+        assert!(validate(&verdict, &context).unwrap().actions.is_empty());
     }
 
     /// Contract D's case list: kept on both ratings, kept on keep_an_eye only, dropped on both.

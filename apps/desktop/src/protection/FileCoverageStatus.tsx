@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
 import { useApp } from "../app/context";
 import type { FileMonitor } from "./port";
+import { useProtectionStatus } from "./useProtectionStatus";
 
 function monitorLine(monitor: FileMonitor | null, unavailable: boolean): string {
   if (unavailable) return "Status unavailable.";
@@ -15,28 +15,9 @@ function monitorLine(monitor: FileMonitor | null, unavailable: boolean): string 
 /** A monitoring state, never a malware verdict. Hidden while this paid watch feature is locked. */
 export function FileCoverageStatus() {
   const { adapters, gate, router } = useApp();
-  const [monitor, setMonitor] = useState<FileMonitor | null>(null);
-  const [unavailable, setUnavailable] = useState(false);
-  const sequence = useRef(0);
-  useEffect(() => {
-    if (gate.watchLocked) return;
-    let gone = false;
-    const refresh = () => {
-      const request = ++sequence.current;
-      void adapters.protection.status().then((status) => {
-        if (gone || request !== sequence.current) return;
-        setMonitor(status.monitor);
-        setUnavailable(false);
-      }, () => {
-        if (gone || request !== sequence.current) return;
-        setMonitor(null);
-        setUnavailable(true);
-      });
-    };
-    refresh();
-    const stop = adapters.protection.subscribe(refresh);
-    return () => { gone = true; ++sequence.current; stop(); };
-  }, [adapters.protection, gate.watchLocked]);
+  const { value, error } = useProtectionStatus(adapters.protection, !gate.watchLocked);
+  const monitor: FileMonitor | null = value?.monitor ?? null;
+  const unavailable = error !== null;
   if (gate.watchLocked) return null;
   return <section className="home-file-coverage" aria-label="Downloads monitoring">
     <span className="setting-text"><strong>Downloads monitoring</strong><small>{monitorLine(monitor, unavailable)}</small></span>

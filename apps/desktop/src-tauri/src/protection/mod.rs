@@ -92,6 +92,8 @@ pub struct ScanReport {
 pub struct Stored {
     pub incidents: Vec<Incident>,
     pub last_scan: Option<ScanReport>,
+    #[serde(default)]
+    pub last_unretained_scan: Option<ScanReport>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -101,6 +103,7 @@ pub struct Status {
     pub busy: bool,
     pub incidents: Vec<Incident>,
     pub last_scan: Option<ScanReport>,
+    pub last_unretained_scan: Option<ScanReport>,
 }
 #[derive(Default)]
 pub struct ProtectionStore {
@@ -196,6 +199,7 @@ pub fn load(dir: &Path) -> Result<Stored, String> {
     {
         return Err("storage_invalid".into());
     }
+    migrate_unretained_scan(&mut stored);
     // A process exit during a file action cannot leave a verified outcome in the UI.
     for incident in &mut stored.incidents {
         let restore_pending = incident.state == IncidentState::RestorePending;
@@ -211,6 +215,17 @@ pub fn load(dir: &Path) -> Result<Stored, String> {
         }
     }
     Ok(stored)
+}
+
+fn migrate_unretained_scan(stored: &mut Stored) {
+    if stored.last_unretained_scan.is_none()
+        && stored
+            .last_scan
+            .as_ref()
+            .is_some_and(|report| report.unretained_detections > 0)
+    {
+        stored.last_unretained_scan = stored.last_scan.clone();
+    }
 }
 fn reconcile(dir: &Path, incident: &mut Incident, restore_pending: bool) {
     let Some(data) = dir.parent() else {
@@ -352,6 +367,7 @@ pub fn status(data: &Path, busy: bool) -> Result<Status, String> {
         busy,
         incidents: stored.incidents,
         last_scan: stored.last_scan,
+        last_unretained_scan: stored.last_unretained_scan,
     })
 }
 pub fn scan(

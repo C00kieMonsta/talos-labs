@@ -36,10 +36,13 @@ it("ignores an older successful status reply after a newer clean result", async 
   let changed=()=>{}; vi.spyOn(protection,"subscribe").mockImplementation((listener)=>{changed=listener;return()=>{changed=()=>{};};});
   const actions=watchActions(protection);
   mount(protection);
+  await act(async()=>{await Promise.resolve();});
   await act(async()=>{changed();});
-  expect(status).toHaveBeenCalledTimes(2);
-  await act(async()=>{latest.resolve({...detected,incidents:[]});await latest.promise;});
+  expect(status).toHaveBeenCalledTimes(1);
   await act(async()=>{old.resolve(detected);await old.promise;});
+  await waitFor(()=>expect(status).toHaveBeenCalledTimes(2));
+  await act(async()=>{latest.resolve({...detected,incidents:[]});await latest.promise;});
+  await waitFor(()=>expect(screen.queryByRole("alert")).toBeNull());
   expect(screen.queryByRole("alert")).toBeNull();
   expectNoActions(actions);
 });
@@ -50,11 +53,12 @@ it("does not let an older failed read replace a newer active detection", async (
   let changed=()=>{}; vi.spyOn(protection,"subscribe").mockImplementation((listener)=>{changed=listener;return()=>{changed=()=>{};};});
   const actions=watchActions(protection);
   mount(protection);
+  await act(async()=>{await Promise.resolve();});
   await act(async()=>{changed();});
-  expect(status).toHaveBeenCalledTimes(2);
+  await act(async()=>{old.reject(new Error("storage_invalid"));await old.promise.catch(()=>undefined);});
+  await waitFor(()=>expect(status).toHaveBeenCalledTimes(2));
   await act(async()=>{latest.resolve(detected);await latest.promise;});
   expect(await screen.findByText("1 file detection needs review.")).toBeTruthy();
-  await act(async()=>{old.reject(new Error("storage_invalid"));await old.promise.catch(()=>undefined);});
   expect(screen.getByText("1 file detection needs review.")).toBeTruthy();
   expect(screen.queryByText("I couldn't read the saved file detections.")).toBeNull();
   expectNoActions(actions);
@@ -65,6 +69,7 @@ it("ignores pending replies and unsubscribes after unmount", async () => {
   let changed=()=>{}; vi.spyOn(protection,"subscribe").mockImplementation((listener)=>{changed=listener;return()=>{changed=()=>{};};});
   const actions=watchActions(protection);
   const {unmount}=render(<AppContext.Provider value={fakeContextValue({adapters:fakeAdapters({protection}),license:{status:"none"},gate:stubGate(true),scanState:{kind:"idle",last:null}})}><FileDetectionNotice /></AppContext.Provider>);
+  await act(async()=>{await Promise.resolve();});
   unmount();
   await act(async()=>{changed();pending.resolve(detected);await pending.promise;});
   expect(status).toHaveBeenCalledOnce();expectNoActions(actions);

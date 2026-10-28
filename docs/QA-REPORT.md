@@ -1,5 +1,47 @@
 # QA report
 
+## Shared file reads and resolved Watch conditions, 28 October 2026
+
+Cleared Watch signals no longer satisfy a playbook action trigger. Both TypeScript and Rust validators drop advice to turn on the firewall when the only matching signal says the firewall condition cleared. Other valid verdict fields are kept.
+
+File review, detection notices, coverage status and the file-check panel now share a two-request limit per protection adapter. Each view coalesces refresh events behind one logical read. The limit survives reopening while old IPC replies remain unresolved. Waiting views get bounded recovery, including when another view takes a freed slot. Repeated events cannot let one view crowd out another. Software and research retain their separate channels.
+
+Successful native returns update the known scan, rule, folder, watch, incident or process result before rereading saved status. Accepting that result invalidates older reads. A failed follow-up read cannot restore an older snapshot or replay the action. Partial process outcomes remain visible and receive focus after bounded status recovery.
+
+Protection status preserves nonempty saved Watch counts while Watch is off, paused or waiting. A delayed answer uses the latest Watch state and discards results from replaced adapters. The selected Guide navigation button now keeps dark text on its light background while disabled. WebKit's contrast check caught the former light-on-light rule and passes after the selector fix.
+
+| Check | Result |
+|---|---|
+| Core | 1,170 tests pass in 97 files, including the cleared-trigger regression. Core and test types pass. |
+| Desktop | 2,217 tests pass in 167 files. App and QA typechecks pass. Production web build passes with the existing bundle-size warning. |
+| Native | 753 library tests pass, 13 are ignored and the same three documented host-signature tests are filtered. Formatting and all-target Clippy with warnings denied pass. The known vnode case did not fail in this run. |
+| Read recovery | Focused file/advisory suite: 68 tests pass. Coverage includes the shared cap, reopening, event floods, competing queued views, a lost slot, late replies, action return preservation and status failure. |
+| Browser | Chromium and WebKit each pass six saved-Watch cases and six protection/setup flows across light/dark and three widths. Serious/critical axe, overflow and browser-error checks pass. |
+
+Browser protection flows cover confirmed move/restore, program review, folder selection, monitoring controls and local model setup through demo adapters. The new status case retains saved changes while Watch is off. Unit tests also cover paused and waiting states, replacement adapters and a Watch change during a pending answer. Recovery performs reads, with no action replay. The installed app and host security settings were not changed. Changes remain uncommitted.
+
+Full test output is `/tmp/talos-cycle80-tests.log`. Type and build logs are `/tmp/talos-cycle80-types.log` and `/tmp/talos-cycle80-build.log`. Browser evidence is in `/tmp/talos-file-status-{chromium,webkit}-final/` and `/tmp/talos-cycle80-protection-{chromium,webkit}/`. Repeatable browser checks are `apps/desktop/qa/security-assistant.ts --iteration=18` and `apps/desktop/qa/local-protection.ts`.
+
+## Retained warnings and status recovery, 28 October 2026
+
+An unretained file match now keeps its latest scan summary in `lastUnretainedScan`. Loading older records migrates a positive `lastScan` before another scan can overwrite it. A later clean scan, including a different scope, preserves the warning. A newer positive scan replaces the summary. The report remains bounded and excludes transient fingerprints. Review, Files, Watch and Protection status distinguish the earlier warning from the latest result. A link opens History without starting another scan or offering an action for an absent incident.
+
+Software and research reads now coalesce source events and keep at most two unresolved requests per port and channel across views and reopening. A blocked channel cannot consume the other channel's slots. Saturated views wait before reporting timeout and resume when an old request releases a slot. Port and channel changes hide the previous source's values. Stale effects cannot start requests after unmount.
+
+Saved times use a strict ISO instant parser. Invalid calendar days, missing zones and future observations remain unverified. Native fractions and valid numeric offsets are accepted. Future pause deadlines remain valid. Research keeps its earlier evidence visible with Needs refresh. The settings watch preserves counts while reporting an unavailable check or pause time. Future-dated Not now memory no longer suppresses an action beyond the fourteen-day window.
+
+| Check | Result |
+|---|---|
+| Core | 1,169 tests pass in 97 files. Core and test types pass. The Not now boundary includes a future-time regression. |
+| Desktop | Final full suite: 2,204 tests pass in 166 files. App and QA typechecks pass. Production web build passes with the existing bundle-size warning. |
+| Native | 752 library tests pass, 13 are ignored and the same three documented host-signature tests are filtered. Formatting, all-target Clippy with warnings denied and the migration regression pass. The known intermittent vnode case did not fail in this run. |
+| Read recovery | Tests cover event bursts, deadlines, late replies, separate channels, adapter changes, unmount and the unresolved-request cap across reopening. Research and software component tests pass with the shared reader. |
+| Browser | Chromium and WebKit each pass the retained-warning and invalid/future-time flows in six layouts. History also passes 36 screenshots per engine. Serious/critical axe, overflow and browser-error checks pass. |
+
+Native regression coverage includes immediate legacy status exposure, a clean Startup scan preserving an earlier Downloads warning, replacement by a newer Applications warning and reload persistence. UI tests cover the same historical warning with an absent latest report, status-read failure, the licence gate and the History handoff. Browser fixtures cover the retained warning and History handoff after a clean later check. Timestamp cases retain the other status sources. No host security setting or installed app was changed. Changes remain uncommitted.
+
+Full-suite logs are `/tmp/talos-followup-20261028-core.log` and `/tmp/talos-followup-20261028-desktop.log`. Type and build logs use the same prefix with `types.log` and `build.log`. New browser evidence is in `/tmp/talos-hook-qa/`, from `apps/desktop/qa/security-assistant.ts --iteration=16` and `--iteration=17`. History evidence is in `/tmp/talos-followup-20261028-history-{chromium,webkit}/`.
+
 ## Scan capacity and readiness QA, 28 October 2026
 
 The incident storage limit no longer blocks later file checks or reduces their file limit. At 1,000 retained incidents, existing matches can refresh. A new match that cannot be retained increments `unretainedDetections` and keeps the scan partial and limited. Review, Files, Watch and Protection status show the missing-record warning. No file action is offered without a retained incident. The warning stays visible when a later status read fails and after the licence gate closes.

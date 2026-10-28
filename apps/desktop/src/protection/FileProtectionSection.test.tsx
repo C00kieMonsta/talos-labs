@@ -56,6 +56,15 @@ describe("file protection", () => {
     expect(scan).not.toHaveBeenCalled();
     expect(actOnFile).not.toHaveBeenCalled();
   });
+  it("keeps an earlier warning after a completed check in another scope", async () => {
+    const port = new DemoProtection("historical-capacity");
+    const scan = vi.spyOn(port, "scan");
+    mount(port);
+    expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("Earlier file check: 1 signature match could not be saved"));
+    expect(screen.getByRole("button", { name: "View file check history" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Move file aside" })).toBeNull();
+    expect(scan).not.toHaveBeenCalled();
+  });
   it("opens and focuses setup requirements without starting a scan", async () => {
     const port = new DemoProtection("missing");
     const scan = vi.spyOn(port, "scan");
@@ -247,6 +256,52 @@ it("keeps a verified move outcome when reloading fails and never repeats it on r
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   expect((screen.getByRole("button", { name: "Put it back" }) as HTMLButtonElement).disabled).toBe(false);
   expect(action).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a completed scan report when the saved status reread fails", async () => {
+  const port = new DemoProtection();
+  const initial = await port.status();
+  let unavailable = false;
+  vi.spyOn(port, "status").mockImplementation(async () => { if (unavailable) throw "storage_invalid"; return initial; });
+  const scan = { id: "f".repeat(32), scope: "downloads" as const, startedAt: new Date().toISOString(), finishedAt: new Date().toISOString(), status: "completed" as const, filesSeen: 3, filesScanned: 3, skipped: 0, detections: 0, limited: false, engineVersion: "1.5.4", databaseAt: new Date().toISOString() };
+  const runScan = vi.spyOn(port, "scan").mockImplementation(async () => { unavailable = true; return scan; });
+  mount(port);
+  const check = await screen.findByRole("button", { name: "Check files" });
+  await waitFor(() => expect((check as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(check);
+  await waitFor(() => expect(runScan).toHaveBeenCalledOnce());
+  expect(await screen.findByText(/File check finished\. 3 files checked\. 0 matches\. 0 skipped\./)).toBeTruthy();
+  expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("saved detection records"));
+});
+
+it("keeps a successful rules update visible when the saved status reread fails", async () => {
+  const port = new DemoProtection("stale");
+  const initial = await port.status();
+  let unavailable = false;
+  vi.spyOn(port, "status").mockImplementation(async () => { if (unavailable) throw "storage_invalid"; return initial; });
+  const updated = { ...initial.engine, stale: false, databaseAt: new Date().toISOString() };
+  const update = vi.spyOn(port, "update").mockImplementation(async () => { unavailable = true; return updated; });
+  mount(port);
+  fireEvent.click(await screen.findByRole("button", { name: "Update detection rules" }));
+  await waitFor(() => expect(update).toHaveBeenCalledOnce());
+  await screen.findByRole("alert");
+  fireEvent.click(screen.getByText("File check options"));
+  expect(await screen.findByText(/Rules dated:/)).toBeTruthy();
+});
+
+it("keeps the returned watch state when the saved status reread fails", async () => {
+  const port = new DemoProtection(null, "running");
+  const initial = await port.status();
+  let unavailable = false;
+  vi.spyOn(port, "status").mockImplementation(async () => { if (unavailable) throw "storage_invalid"; return initial; });
+  const watch = vi.spyOn(port, "watch").mockImplementation(async enabled => { unavailable = true; return { ...initial.monitor, enabled, running: enabled }; });
+  mount(port);
+  const toggle = await screen.findByRole("switch", { name: "Watch Downloads for file changes" });
+  await waitFor(() => expect((toggle as HTMLInputElement).checked).toBe(true));
+  fireEvent.click(toggle);
+  await waitFor(() => expect(watch).toHaveBeenCalledWith(false));
+  await screen.findByRole("alert");
+  await waitFor(() => expect((screen.getByRole("switch", { name: "Watch Downloads for file changes" }) as HTMLInputElement).checked).toBe(false));
 });
 
 it("blocks monitor, folder and rule changes while status is unavailable but allows turning off a known watch", async () => {

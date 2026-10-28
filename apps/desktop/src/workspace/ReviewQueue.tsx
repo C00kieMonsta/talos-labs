@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { FileWarning, Inbox, Package } from "lucide-react";
 import { useApp } from "../app/context";
 import { openWorkspace } from "../app/router";
@@ -6,30 +5,13 @@ import { showTechnicalDetails } from "../app/presentation";
 import { groupFindings, PRODUCT_NAMES } from "../advisories/groups";
 import { ResearchIncidents, useResearch } from "../advisories/ThreatWatch";
 import { useAdvisories } from "../advisories/useAdvisories";
-import type { FileProtection, ProtectionPort } from "../protection/port";
-import { unretainedDetectionWarning } from "../protection/scan-summary";
+import type { ProtectionPort } from "../protection/port";
+import { useProtectionStatus } from "../protection/useProtectionStatus";
+import { unretainedFileWarning } from "../protection/scan-summary";
 
 export function useFileEvidence(port: ProtectionPort) {
-  const [value, setValue] = useState<FileProtection | null>(null);
-  const [unavailable, setUnavailable] = useState(false);
-  useEffect(() => {
-    let gone = false; let sequence = 0;
-    const pending = new Set<ReturnType<typeof setTimeout>>();
-    setValue(null); setUnavailable(false);
-    const refresh = () => {
-      const request = ++sequence;
-      const current = () => !gone && request === sequence;
-      let settled = false;
-      const timer = setTimeout(() => { pending.delete(timer); settled = true; if (current()) setUnavailable(true); }, 5000);
-      pending.add(timer);
-      void Promise.resolve().then(() => port.status()).then(next => {
-        if (!settled && current()) { setValue(next); setUnavailable(false); }
-      }, () => { if (!settled && current()) setUnavailable(true); }).finally(() => { clearTimeout(timer); pending.delete(timer); });
-    };
-    refresh(); const stop = port.subscribe(refresh);
-    return () => { gone = true; ++sequence; pending.forEach(clearTimeout); stop(); };
-  }, [port]);
-  return { value, unavailable };
+  const { value, error } = useProtectionStatus(port);
+  return { value, unavailable: error !== null };
 }
 
 export function ReviewQueue() {
@@ -39,8 +21,8 @@ export function ReviewQueue() {
   const software = useAdvisories(adapters.advisories);
   const detections = files.value?.incidents.filter(item => item.state !== "restored" && item.state !== "moved_aside") ?? [];
   const fileReport = files.value?.lastScan;
-  const unretained = unretainedDetectionWarning(fileReport);
-  const fileIncomplete = fileReport != null && (fileReport.status !== "completed" || fileReport.skipped > 0 || fileReport.limited || unretained !== null);
+  const unretained = unretainedFileWarning(files.value);
+  const fileIncomplete = unretained !== null || fileReport != null && (fileReport.status !== "completed" || fileReport.skipped > 0 || fileReport.limited);
   const groups = groupFindings(software.value?.report?.findings ?? []);
   const names = [...new Set(groups.map(group => PRODUCT_NAMES[group.product]))];
   const missingChecks = files.value?.lastScan == null || software.value?.report == null;
@@ -87,6 +69,7 @@ export function ReviewQueue() {
       <p className="muted small">{fileDescription}</p>
       {fileIncomplete && detections.length > 0 && unretained === null && <p role="status" className="workspace-meta">Some files could not be checked. The review explains the next steps.</p>}
       <button type="button" className="toolbar-button" onClick={() => openWorkspace(router, "files")}>{detections.length === 0 ? "Review file check" : "Review file detections"}</button>
+      {unretained !== null && <button type="button" className="guided-link" onClick={() => openWorkspace(router, "history")}>View file check history</button>}
     </article> : null}
     {softwareProblem || softwareIncomplete || groups.length > 0 ? <article className="workspace-card" data-kind="software">
       <div className="workspace-card-heading"><Package size={18} aria-hidden="true" /><h3>{softwareTitle}</h3></div>

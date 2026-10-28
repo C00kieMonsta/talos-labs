@@ -27,6 +27,26 @@ describe("validateWatchVerdict", () => {
     }
   });
 
+  it("drops an action triggered only by a cleared signal", () => {
+    const signal = CONTEXT.signals[0];
+    if (signal === undefined) throw new Error("the validate context must have a signal");
+    const context = {
+      ...CONTEXT,
+      floor: "keep_an_eye" as const,
+      ceiling: "keep_an_eye" as const,
+      signals: [{ ...signal, signalId: "sig.firewall" as const, change: "cleared" as const }],
+    };
+    const result = validateWatchVerdict({
+      rating: "keep_an_eye",
+      ratingReason: "",
+      basedOn: ["sig.firewall"],
+      probes: [],
+      actions: [{ actionId: "act.turn_on_firewall", sentence: "Turn it on." }],
+    }, context);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.value.actions).toEqual([]);
+  });
+
   it("has one case per rejection, one per drop and both clamps", () => {
     const names = VALIDATE_CASES.map((c) => c.name);
     for (const needle of [

@@ -72,7 +72,8 @@ export function actionNotNowRecently(memory: Pick<WatchMemory, "actionNotNow">, 
   const at = Date.parse(now);
   const when = Date.parse(asked);
   if (Number.isNaN(at) || Number.isNaN(when)) return false;
-  return at - when < AI_ASK_AGAIN_MS;
+  const elapsed = at - when;
+  return elapsed >= 0 && elapsed < AI_ASK_AGAIN_MS;
 }
 
 /** True after WATCH_MUTE_COUNT acknowledgements of the same signal. */

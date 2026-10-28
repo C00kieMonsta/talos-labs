@@ -19,7 +19,7 @@ export interface FileScan {
 }
 export interface FileEngine { readonly installed: boolean; readonly version: string | null; readonly databasePresent: boolean; readonly databaseAt: string | null; readonly stale: boolean }
 export interface FileMonitor { readonly enabled: boolean; readonly running: boolean; readonly coverageGap: boolean; readonly lastError: string | null; readonly folder?: string | null }
-export interface FileProtection { readonly monitor: FileMonitor; readonly engine: FileEngine; readonly busy: boolean; readonly incidents: readonly FileIncident[]; readonly lastScan: FileScan | null }
+export interface FileProtection { readonly monitor: FileMonitor; readonly engine: FileEngine; readonly busy: boolean; readonly incidents: readonly FileIncident[]; readonly lastScan: FileScan | null; readonly lastUnretainedScan?: FileScan | null }
 export interface ProtectionPort {
   status(): Promise<FileProtection>;
   watch(enabled: boolean): Promise<FileMonitor>;
@@ -86,8 +86,10 @@ export class DemoProtection implements ProtectionPort {
       const savedAt = new Date(Date.now() - 86_400_000).toISOString();
       this.value = { ...this.value, busy: true, lastScan: { id: "c".repeat(32), scope: "downloads", startedAt: savedAt, finishedAt: savedAt, status: "completed", filesSeen: 3, filesScanned: 3, skipped: 0, detections: 0, limited: false, engineVersion: "1.5.4", databaseAt: savedAt } };
     }
-    if (fixture === "incident-capacity") {
-      this.value = { ...this.value, lastScan: { id: "c".repeat(32), scope: "downloads", startedAt: stamp, finishedAt: stamp, status: "partial", filesSeen: 3, filesScanned: 3, skipped: 0, detections: 1, unretainedDetections: 1, limited: true, engineVersion: "1.5.4", databaseAt: stamp } };
+    if (fixture === "incident-capacity" || fixture === "historical-capacity") {
+      const overflow: FileScan = { id: "c".repeat(32), scope: "downloads", startedAt: stamp, finishedAt: stamp, status: "partial", filesSeen: 3, filesScanned: 3, skipped: 0, detections: 1, unretainedDetections: 1, limited: true, engineVersion: "1.5.4", databaseAt: stamp };
+      this.value = { ...this.value, lastScan: overflow, lastUnretainedScan: overflow };
+      if (fixture === "historical-capacity") this.value = { ...this.value, lastScan: { ...overflow, id: "e".repeat(32), scope: "startup", status: "completed", detections: 0, unretainedDetections: 0, limited: false } };
     }
   }
   async status() { if (this.unreadableReads > 0) { this.unreadableReads--; throw new Error("storage_unavailable"); } return this.value; }

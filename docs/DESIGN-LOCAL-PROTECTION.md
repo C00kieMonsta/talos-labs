@@ -6,6 +6,8 @@ Keep the Home V2 panel beside the chat and the Mineral controls. Detection and f
 
 ## Current implementation and limits
 
+The latest unretained-match summary is also kept as `lastUnretainedScan`. Loading an older positive `lastScan` migrates it before a later scan can replace that result. A clean scan in another location cannot erase the earlier warning. A newer unretained match replaces the summary. The UI labels the earlier check and links to History. It does not count repeated observations as distinct files.
+
 The 1,000-incident storage limit does not stop later file checks. Existing matches can refresh at capacity. New matches that cannot be retained count toward the scan result and its `unretainedDetections` field. That result stays partial and limited. Review, Files, Watch and Protection status show the missing-record warning. File actions still require a retained incident. Monitoring can notify about an unretained match. A bounded in-memory cache suppresses repeats across full and focused scans. Its opaque path/content/signature fingerprints are neither saved nor sent through status responses. Cache eviction or a monitor restart can allow another notification.
 
 | Area | Implemented | Limit or next step |
@@ -127,7 +129,7 @@ Failed file actions keep their confirmation open for review or retry. Successful
 
 The long-tail review preserves restore intent during restart reconciliation. A completed restore becomes Restored only when original identity/content and the absence of the held copy verify it. A restore that never renamed stays MovedAside; mismatched evidence stays Partial. A saved incomplete stop report receives focus after a failed stop, with remaining and unverified results visible.
 
-Settings reloads native status after either an action success or failure. Reads are coalesced, timed out after five seconds and scoped to the current adapter lifetime. A lost notification triggers a follow-up read when another refresh arrives. Successful move/restore return values remain visible if the following read fails. The confirmation closes, action controls wait for fresh status, and Reload file status does not replay the action.
+File protection views share a limit of two unresolved status reads per adapter, including across reopening. Refresh events coalesce per view, and each read or pool wait has a five-second deadline. Waiting views recover when a slot opens. Native scan, rule update, folder, monitoring, move and process results remain visible if the following read fails. Accepting a native result invalidates older reads. Action controls wait for fresh status, and Reload file status does not replay the action.
 
 The next review aligns incident-store reads and serialized writes at a 64 MiB resource limit. Serialization stops before replacement if it exceeds the limit. The previous readable store remains intact. This fixes a writer/reader size mismatch. It does not add scan checkpoints, unlimited retention or a power-loss journal.
 

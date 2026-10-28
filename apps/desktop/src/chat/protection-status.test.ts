@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WatchState } from "@talos/core";
-import { fakeWatchState } from "../app/testing";
+import { fakeReport, fakeWatchState } from "../app/testing";
 import type { AdvisoryStatus, ResearchStatus, SoftwareFinding } from "../advisories/port";
 import { DemoProtection, EMPTY_PROTECTION } from "../protection/port";
 import type { FileIncident, FileProtection } from "../protection/port";
@@ -138,6 +138,59 @@ describe("protectionStatus", () => {
     expect(scan).not.toHaveBeenCalled();
   });
 
+  it("keeps earlier unretained matches visible after a clean check in another scope", async () => {
+    const protection = new DemoProtection("historical-capacity");
+    const answer = (await protectionStatus(sources({ protection }))).join(" ");
+    expect(answer).toContain("Last saved startup check: completed, 3 files checked, 0 skipped.");
+    expect(answer).toContain("Earlier file check: 1 signature match could not be saved");
+    expect(answer).toContain("Review Downloads with another security tool");
+  });
+
+  it.each(["invalid-time", "2026-02-30T10:00:00Z", "2026-10-26T10:00:00Z", "2026-10-25"])("keeps saved evidence but marks its time unverified: %s", async checkedAt => {
+    const software = advisoryStatus([{ current: true } as SoftwareFinding]);
+    const savedResearch: ResearchStatus = {
+      ...research,
+      report: {
+        checkedAt, provider: "chatgpt", inventory: { products: [], gaps: [] },
+        researchedProducts: [], localProducts: [], followedProducts: [],
+        assessment: { summary: "private model text", coverage: "", incidents: [] },
+      },
+    };
+    const savedScan = (await new DemoProtection("busy").status()).lastScan!;
+    const lines = await protectionStatus(sources({
+      report: { ...fakeReport([]), scannedAt: checkedAt },
+      watch: fakeWatchState({ lastCheckAt: checkedAt, items: [{ signalId: "sig.persistence_new" }] as unknown as WatchState["items"] }),
+      protection: { status: async () => ({ ...EMPTY_PROTECTION, lastScan: { ...savedScan, finishedAt: checkedAt } }) },
+      advisories: {
+        status: async () => ({ ...software, report: { ...software.report!, checkedAt } }),
+        researchStatus: async () => savedResearch,
+      },
+    }));
+    const answer = lines.join(" ");
+    expect(lines[0]).toContain("Last check: time unavailable. Freshness is unverified.");
+    expect(lines[1]).toContain("Settings watch: last check time unavailable; 1 change to review");
+    expect(answer).toContain("Last saved downloads check: completed, 3 files checked");
+    expect(answer).toContain("1 saved published advisory match");
+    expect(answer).toContain("Last saved report: time unavailable. Needs refresh.");
+    expect(answer).not.toContain("Settings watch: on;");
+    expect(answer).not.toContain("private model text");
+  });
+
+  it("does not call watch on when a saved pause time is invalid", async () => {
+    const answer = (await protectionStatus(sources({ watch: fakeWatchState({ pausedUntil: "2026-02-30T10:00:00Z" }) }))).join(" ");
+    expect(answer).toContain("Settings watch: pause status unavailable;");
+    expect(answer).not.toContain("Settings watch: on;");
+  });
+
+  it("accepts native fractions and offset dates while allowing a future pause deadline", async () => {
+    const lines = await protectionStatus(sources({
+      report: { ...fakeReport([]), scannedAt: "2026-10-25T12:30:00.123456789+01:00" },
+      watch: fakeWatchState({ pausedUntil: "2026-10-25T14:00:00+01:00" }),
+    }));
+    expect(lines[0]).toContain("Last check: 2026-10-25 11:30 UTC.");
+    expect(lines[1]).toBe("Settings watch: paused until 2026-10-25 13:00 UTC.");
+  });
+
   it("keeps successful status readers when another reader throws", async () => {
     const lines = await protectionStatus(sources({
       protection: { status: async () => { throw new Error("private path /Users/alice/secret"); } },
@@ -165,6 +218,23 @@ describe("protectionStatus", () => {
     }));
     expect(waiting.join(" ")).toContain("Settings watch: waiting for the first check.");
     expect(waiting.join(" ")).not.toContain("Settings watch: on;");
+  });
+
+  it.each([
+    { enabled: true, watchEnabled: false, pausedUntil: null, firstRun: false, lastCheckAt: "2026-10-25T10:00:00Z", label: "off." },
+    { enabled: false, watchEnabled: true, pausedUntil: null, firstRun: false, lastCheckAt: "2026-10-25T10:00:00Z", label: "off." },
+    { enabled: true, watchEnabled: true, pausedUntil: "2026-10-25T13:00:00Z", firstRun: false, lastCheckAt: "2026-10-25T10:00:00Z", label: "paused until 2026-10-25 13:00 UTC." },
+    { enabled: true, watchEnabled: true, pausedUntil: null, firstRun: true, lastCheckAt: null, label: "waiting for the first check." },
+  ])("preserves saved Watch alerts when its state is $label", async ({ watchEnabled, label, ...state }) => {
+    const watch = fakeWatchState({
+      ...state,
+      items: [{ signalId: "sig.persistence_new" }, { signalId: "sig.listener_new" }] as unknown as WatchState["items"],
+      unavailable: [{ probeId: "probe.listeners", reason: "permission_denied" }],
+    });
+    const line = (await protectionStatus(sources({ watch, watchEnabled })))[1]!;
+    expect(line).toContain(`Settings watch: ${label}`);
+    expect(line).toContain("Saved results: 2 changes to review, 1 probe unavailable.");
+    expect(line).not.toContain("Settings watch: on;");
   });
 
   it("does not call Watch on when its native licence state conflicts with the web gate", async () => {

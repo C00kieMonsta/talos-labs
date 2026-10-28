@@ -48,6 +48,7 @@ impl Fixture {
             &Stored {
                 incidents: vec![incident],
                 last_scan: None,
+                last_unretained_scan: None,
             },
         )
         .unwrap();
@@ -284,6 +285,7 @@ fn large_valid_incident_store_remains_readable_after_save() {
             })
             .collect(),
         last_scan: None,
+        last_unretained_scan: None,
     };
     let dir = root(&f.data).unwrap();
     save(&dir, &stored).unwrap();
@@ -307,6 +309,7 @@ fn oversized_store_write_preserves_the_previous_readable_incidents() {
             &Stored {
                 incidents: vec![oversized],
                 last_scan: None,
+                last_unretained_scan: None,
             }
         )
         .unwrap_err(),
@@ -642,6 +645,7 @@ fn full_incident_store_refuses_new_rows_but_refreshes_existing_matches() {
     let mut stored = Stored {
         incidents,
         last_scan: None,
+        last_unretained_scan: None,
     };
 
     let mut existing = first.clone();
@@ -684,6 +688,84 @@ fn scan_report_exposes_unretained_count_but_not_transient_fingerprints() {
     let decoded: ScanReport = serde_json::from_value(legacy).unwrap();
     assert_eq!(decoded.unretained_detections, 0);
     assert!(decoded.unretained_fingerprints.is_empty());
+}
+
+#[test]
+fn latest_unretained_scan_survives_clean_scans_and_migrates_legacy_reports() {
+    let f = Fixture::new();
+    let dir = root(&f.data).unwrap();
+    let report = |id: &str, scope, unretained_detections| ScanReport {
+        id: id.into(),
+        scope,
+        started_at: "2026-10-28T00:00:00Z".into(),
+        finished_at: "2026-10-28T00:00:01Z".into(),
+        status: if unretained_detections > 0 {
+            "partial".into()
+        } else {
+            "completed".into()
+        },
+        files_seen: 1,
+        files_scanned: 1,
+        skipped: 0,
+        detections: unretained_detections,
+        unretained_detections,
+        limited: unretained_detections > 0,
+        engine_version: "test".into(),
+        database_at: "2026-10-28T00:00:00Z".into(),
+        unretained_fingerprints: Vec::new(),
+    };
+    let old_warning = report("a".repeat(32).as_str(), Scope::Downloads, 1);
+    save(
+        &dir,
+        &Stored {
+            incidents: Vec::new(),
+            last_scan: Some(old_warning.clone()),
+            last_unretained_scan: None,
+        },
+    )
+    .unwrap();
+
+    let path = dir.join("incidents.json");
+    let mut legacy: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    legacy.as_object_mut().unwrap().remove("lastUnretainedScan");
+    std::fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+
+    let mut stored = load(&dir).unwrap();
+    let migrated = stored.last_unretained_scan.as_ref().unwrap();
+    assert_eq!(migrated.id, old_warning.id);
+    assert_eq!(migrated.scope, Scope::Downloads);
+    assert_eq!(migrated.unretained_detections, 1);
+    let wire_status = serde_json::to_value(status(&f.data, false).unwrap()).unwrap();
+    assert_eq!(wire_status["lastUnretainedScan"]["id"], old_warning.id);
+
+    scan::remember_unretained_scan(&mut stored, report(&"b".repeat(32), Scope::Startup, 0));
+    assert_eq!(stored.last_scan.as_ref().unwrap().scope, Scope::Startup);
+    assert_eq!(
+        stored.last_unretained_scan.as_ref().unwrap().id,
+        old_warning.id
+    );
+
+    let new_warning = report(&"c".repeat(32), Scope::Applications, 2);
+    scan::remember_unretained_scan(&mut stored, new_warning.clone());
+    assert_eq!(
+        stored.last_unretained_scan.as_ref().unwrap().id,
+        new_warning.id
+    );
+    save(&dir, &stored).unwrap();
+    let saved = load(&dir).unwrap();
+    assert_eq!(
+        saved.last_unretained_scan.as_ref().unwrap().scope,
+        Scope::Applications
+    );
+    assert_eq!(
+        saved
+            .last_unretained_scan
+            .as_ref()
+            .unwrap()
+            .unretained_detections,
+        2
+    );
 }
 
 #[test]

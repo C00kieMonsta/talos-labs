@@ -212,10 +212,10 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
   stateRef.current = state;
   const live = useRef({ bridge, settings, storedExplainer, scan, ai, gate, router, guidedMemory, watch, fishy, connect, adapters, software });
   live.current = { bridge, settings, storedExplainer, scan, ai, gate, router, guidedMemory, watch, fishy, connect, adapters, software };
-  const localAnswerOwner = useRef({ reportId: bridge.plan?.reportId ?? null, provider: settings.explainer.provider, licensed: gate.licensed });
+  const localAnswerOwner = useRef({ reportId: bridge.plan?.reportId ?? null, provider: settings.explainer.provider, licensed: gate.licensed, protection: adapters.protection, advisories: adapters.advisories });
   const owner = localAnswerOwner.current;
-  if (owner.reportId !== (bridge.plan?.reportId ?? null) || owner.provider !== settings.explainer.provider || owner.licensed !== gate.licensed) {
-    localAnswerOwner.current = { reportId: bridge.plan?.reportId ?? null, provider: settings.explainer.provider, licensed: gate.licensed };
+  if (owner.reportId !== (bridge.plan?.reportId ?? null) || owner.provider !== settings.explainer.provider || owner.licensed !== gate.licensed || owner.protection !== adapters.protection || owner.advisories !== adapters.advisories) {
+    localAnswerOwner.current = { reportId: bridge.plan?.reportId ?? null, provider: settings.explainer.provider, licensed: gate.licensed, protection: adapters.protection, advisories: adapters.advisories };
   }
   // The chat lives across routes (ChatLive.tsx); what lands a card or moves the walk waits for the home.
   const onHome = router.route.name === "home";
@@ -385,12 +385,12 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
           : lastReport(scan);
         return protectionStatus({
           report,
-          watch: live.current.watch.state,
-          watchEnabled: live.current.settings.watch.enabled,
+          get watch() { return live.current.watch.state; },
+          get watchEnabled() { return live.current.settings.watch.enabled; },
           fullVersion: !live.current.gate.watchLocked,
           protection: live.current.adapters.protection,
           advisories: live.current.adapters.advisories,
-          now: Date.now(),
+          get now() { return Date.now(); },
         });
       },
       softwareReview: () => {

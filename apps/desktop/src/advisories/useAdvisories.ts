@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback } from "react";
 import type { AdvisoryPort, AdvisoryStatus } from "./port";
+import { useSavedStatus } from "./useSavedStatus";
 
 const ERRORS: Readonly<Record<string, string>> = {
   update_failed: "The advisory download failed. The previous data and findings are kept.",
@@ -22,20 +23,6 @@ export function advisoryError(reason: unknown) {
   return ERRORS[key] ?? "The software security check could not finish. Its result is unverified.";
 }
 export function useAdvisories(port: AdvisoryPort) {
-  const [value, setValue] = useState<AdvisoryStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const sequence = useRef(0);
-  const refresh = useCallback(async () => {
-    const request = ++sequence.current;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const deadline = new Promise<never>((_, reject) => { timer = setTimeout(() => reject("status_timeout"), 5000); });
-      const next = await Promise.race([port.status(), deadline]);
-      if (request === sequence.current) { setValue(next); setError(null); }
-    }
-    catch (reason) { if (request === sequence.current) setError(advisoryError(reason)); }
-    finally { clearTimeout(timer); }
-  }, [port]);
-  useEffect(() => { void refresh(); const stop = port.subscribe(() => { void refresh(); }); return () => { ++sequence.current; stop(); }; }, [port, refresh]);
-  return { value, error, refresh };
+  const readStatus = useCallback(() => port.status(), [port]);
+  return useSavedStatus<AdvisoryStatus>(port, "software", readStatus, advisoryError);
 }

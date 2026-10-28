@@ -288,10 +288,10 @@ it("keeps a relevant incident visible with stale cached research", async () => {
   expect(status.textContent).toContain("Needs refresh. Last report:");
   expect(status.textContent).toContain("may concern a detected or followed product");
 });
-it("keeps invalid saved report times visible as needing review without rendering a date", async () => {
+it.each(["not-a-timestamp", "2026-02-31T12:00:00Z"])("keeps invalid saved report time %s visible as needing review without rendering a date", async checkedAt => {
   const port = new DemoAdvisories(); await port.research(); const value = await port.researchStatus();
   if (!value.report) throw new Error("fixture missing");
-  vi.spyOn(port, "researchStatus").mockResolvedValue({ ...value, stale: false, settings: { ...value.settings, enabled: true }, report: { ...value.report, checkedAt: "not-a-timestamp", localProducts: [["ExamplePackage"]] } });
+  vi.spyOn(port, "researchStatus").mockResolvedValue({ ...value, stale: false, settings: { ...value.settings, enabled: true }, report: { ...value.report, checkedAt, localProducts: [["ExamplePackage"]] } });
   mount(port, true);
   const status = await screen.findByRole("alert");
   expect(status.textContent).toContain("Needs refresh. Last report time unavailable.");

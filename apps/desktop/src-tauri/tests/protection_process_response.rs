@@ -72,6 +72,7 @@ impl Fixture {
             &Stored {
                 incidents: vec![incident.clone()],
                 last_scan: None,
+                last_unretained_scan: None,
             },
         )
         .unwrap();

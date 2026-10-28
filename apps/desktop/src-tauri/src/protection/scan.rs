@@ -435,7 +435,7 @@ fn run_focused_inner(
         database_at: engine.database_at.unwrap_or_default(),
         unretained_fingerprints,
     };
-    stored.last_scan = Some(report.clone());
+    remember_unretained_scan(&mut stored, report.clone());
     save(&dir, &stored)?;
     // The scan report and incidents are authoritative first. A journal failure must not alter them.
     let activity_scope = match scope {
@@ -503,6 +503,13 @@ pub(super) fn record_match(stored: &mut Stored, mut incident: Incident) -> Optio
     let id = incident.id.clone();
     stored.incidents.push(incident);
     Some(id)
+}
+
+pub(super) fn remember_unretained_scan(stored: &mut Stored, report: ScanReport) {
+    if report.unretained_detections > 0 {
+        stored.last_unretained_scan = Some(report.clone());
+    }
+    stored.last_scan = Some(report);
 }
 
 #[cfg(test)]

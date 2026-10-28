@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { DemoProtection, type FileProtection } from "../protection/port";
 import { ReviewQueue, useFileEvidence } from "./ReviewQueue";
@@ -94,6 +94,21 @@ it("retains the last unretained-match warning when a later status read fails", a
   expect(screen.queryByText("No saved file or software alerts to review.")).toBeNull();
 });
 
+it.each([false, true])("keeps an earlier unretained match in Review when latest report is absent=%s", async absent => {
+  const protection = new DemoProtection("historical-capacity");
+  const saved = await protection.status();
+  vi.spyOn(protection, "status").mockResolvedValue({ ...saved, lastScan: absent ? null : saved.lastScan });
+  const scan = vi.spyOn(protection, "scan");
+  const value = fakeContextValue({ adapters: fakeAdapters({ protection }), gate: stubGate(true), license: { status: "none" }, scanState: { kind: "evaluating", state: DEV_MACHINE, previous: null } });
+  render(<AppContext.Provider value={value}><ReviewQueue /></AppContext.Provider>);
+  await screen.findByRole("heading", { name: "File matches could not be saved" });
+  expect(screen.getByText(/Earlier file check: 1 signature match could not be saved/)).toBeTruthy();
+  expect(screen.queryByText("No saved file or software alerts to review.")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "View file check history" }));
+  expect(value.router.navigate).toHaveBeenCalledWith({ name: "home", panel: "history" });
+  expect(scan).not.toHaveBeenCalled();
+});
+
 it("shows local actions without mounting security news in the default view", async () => {
   const advisories = new DemoAdvisories("node", "current");
   const researchStatus = vi.spyOn(advisories, "researchStatus");
@@ -170,11 +185,11 @@ it("rejects a late old file reply after newer incident evidence arrives", async 
   vi.spyOn(port, "subscribe").mockImplementation(listener => { changed = listener; return () => {}; });
   vi.spyOn(port, "status").mockImplementationOnce(() => new Promise(resolve => { release = resolve; })).mockResolvedValue(newer);
   const { result } = renderHook(() => useFileEvidence(port));
-  await act(async () => {});
+  await waitFor(() => expect(port.status).toHaveBeenCalledTimes(1));
   await act(async () => { changed(); });
-  expect(result.current.value).toEqual(newer);
   await act(async () => { release(older); });
-  expect(result.current.value?.incidents).toHaveLength(0);
+  await waitFor(() => expect(port.status).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(result.current.value).toEqual(newer));
 });
 
 it("marks a missed read unavailable, ignores its late success and recovers on a new status event", async () => {

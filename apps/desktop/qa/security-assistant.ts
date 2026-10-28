@@ -181,6 +181,50 @@ async function unretainedDetection(page: Page, baseUrl: string): Promise<void> {
   await scope.getByText(warning, { exact: true }).waitFor();
 }
 
+async function historicalUnretainedDetection(page: Page, baseUrl: string): Promise<void> {
+  await home(page, baseUrl, `${BASE}&technical=high&file_scan=historical-capacity&journal=history`);
+  await page.locator(".guide-overview").waitFor();
+  await panel(page, "Review");
+  await fileView(page);
+  await page.getByRole("alert").getByText(/Earlier file check: 1 signature match could not be saved because the file alert history is full/).waitFor();
+  await page.getByRole("button", { name: "View file check history", exact: true }).click();
+  await page.getByRole("tab", { name: "History", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Security history", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Guide", exact: true }).click();
+  await panel(page, "Review");
+  await fileView(page);
+  await page.getByRole("button", { name: "View file check history", exact: true }).waitFor();
+}
+
+async function unavailableResearchTimesInProtectionStatus(page: Page, baseUrl: string): Promise<void> {
+  for (const fixture of ["invalid-time", "future-time"]) {
+    await home(page, baseUrl, `${BASE}&technical=high&threat_watch=${fixture}`);
+    await page.locator(".guide-overview").waitFor();
+    await page.getByRole("button", { name: "Protection status", exact: true }).click();
+    await page.getByRole("heading", { name: "Protection status", exact: true }).waitFor();
+    const scope = page.locator('.chat-app[data-label="scope"]');
+    await scope.getByText(/Internet research: on\. Last saved report: time unavailable\. Needs refresh\./).waitFor();
+    await scope.getByText(/Mac settings:/).waitFor();
+    await scope.getByText(/File checks:/).waitFor();
+    await scope.getByText(/Software checks:/).waitFor();
+    await scope.getByText(/No scan or AI request was started/).waitFor();
+    assert.equal(await scope.locator("time").count(), 0, `${fixture} should not render an invalid research date`);
+  }
+}
+
+async function savedWatchResultsWhileOff(page: Page, baseUrl: string): Promise<void> {
+  await home(page, baseUrl, `${BASE}&watch=act&coverage=off&technical=high`);
+  await page.locator(".guide-overview").waitFor();
+  await page.getByRole("button", { name: "Protection status", exact: true }).click();
+  await page.getByRole("heading", { name: "Protection status", exact: true }).waitFor();
+  const scope = page.locator('.chat-app[data-label="scope"]');
+  await scope.getByText(/Settings watch: off\. Saved results: [1-9]\d* changes to review, \d+ probes unavailable\./).waitFor();
+  await scope.getByText(/No scan or AI request was started/).waitFor();
+  assert.equal(await scope.getByText(/Settings watch: on|checking|paused/).count(), 0, "saved results must not imply that Watch is enabled");
+  const calls = await page.evaluate(() => (window as unknown as { __talosDemoCalls?: readonly { kind: string }[] }).__talosDemoCalls ?? []);
+  assert.equal(calls.some(call => call.kind === "chat" || /scan/i.test(call.kind) || call.kind.startsWith("ai") || call.kind.startsWith("watch_action")), false, `reading status must not start an action or model request: ${JSON.stringify(calls)}`);
+}
+
 async function accessible(page: Page): Promise<void> {
   await page.addScriptTag({ path: require.resolve("axe-core/axe.min.js") });
   const violations = await page.evaluate(async () => {
@@ -355,7 +399,7 @@ async function historicalResponse(page: Page, baseUrl: string): Promise<void> {
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2), { port: 1548, out: "/tmp/talos-five-iterations" });
   const iteration = Number(process.argv.find(value => value.startsWith("--iteration="))?.split("=")[1] ?? "1");
-  assert([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].includes(iteration), "Supported iterations: 1 through 15");
+  assert([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].includes(iteration), "Supported iterations: 1 through 18");
   await mkdir(args.out, { recursive: true });
   const server = await ensureServer(args.port);
   const engine = process.argv.includes("--webkit") ? "webkit" : "chrome";
@@ -382,10 +426,13 @@ async function main(): Promise<void> {
       else if (iteration === 12) await revokeApproval(page, server.baseUrl);
       else if (iteration === 13) await historicalResponse(page, server.baseUrl);
       else if (iteration === 14) await staleProtectionStatus(page, server.baseUrl);
-      else await unretainedDetection(page, server.baseUrl);
+      else if (iteration === 15) await unretainedDetection(page, server.baseUrl);
+      else if (iteration === 16) await historicalUnretainedDetection(page, server.baseUrl);
+      else if (iteration === 17) await unavailableResearchTimesInProtectionStatus(page, server.baseUrl);
+      else await savedWatchResultsWhileOff(page, server.baseUrl);
       await accessible(page);
       await page.screenshot({ path: join(args.out, `iteration-${iteration}-${engine}-${scheme}-${width}.png`), fullPage: true });
-      results.push({ iteration, engine, scheme, width, states: ({ 1: 4, 2: 6, 3: 2, 4: 3, 5: 2, 6: 1, 7: 2, 8: 2, 9: 3, 10: 2, 11: 2, 12: 3, 13: 3, 14: 1, 15: 1 } as Record<number, number>)[iteration], seriousAxe: 0 });
+      results.push({ iteration, engine, scheme, width, states: ({ 1: 4, 2: 6, 3: 2, 4: 3, 5: 2, 6: 1, 7: 2, 8: 2, 9: 3, 10: 2, 11: 2, 12: 3, 13: 3, 14: 1, 15: 1, 16: 1, 17: 2, 18: 1 } as Record<number, number>)[iteration], seriousAxe: 0 });
     }
     assert.deepEqual(errors, []);
     await writeFile(join(args.out, `iteration-${iteration}-${engine}.json`), `${JSON.stringify(results, null, 2)}\n`);

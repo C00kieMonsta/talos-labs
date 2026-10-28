@@ -5,6 +5,8 @@ import { ControlSwitch } from "../workspace/ControlSwitch";
 import { openWorkspace } from "../app/router";
 import { showTechnicalDetails } from "../app/presentation";
 import { useResearchConnection } from "./useResearchConnection";
+import { useSavedStatus } from "./useSavedStatus";
+import { parseIsoTime } from "../time/iso-time";
 import { ChevronDown, Globe, ShieldAlert } from "lucide-react";
 
 const ERRORS: Readonly<Record<string, string>> = {
@@ -29,29 +31,14 @@ function errorText(error: unknown) {
   return ERRORS[key] ?? "Threat research could not finish. Check the connection and try again. The previous report is kept.";
 }
 export function useResearch(port: AdvisoryPort) {
-  const [value, setValue] = useState<ResearchStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const sequence = useRef(0);
-  const refresh = useCallback(async () => {
-    const id = ++sequence.current;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const deadline = new Promise<never>((_, reject) => { timer = setTimeout(() => reject("status_timeout"), 5000); });
-      const next = await Promise.race([port.researchStatus(), deadline]);
-      if (id === sequence.current) { setValue(next); setError(null); }
-    }
-    catch (reason) { if (id === sequence.current) setError(errorText(reason)); }
-    finally { clearTimeout(timer); }
-  }, [port]);
-  useEffect(() => { void refresh(); const stop = port.subscribe(() => { void refresh(); }); return () => { ++sequence.current; stop(); }; }, [port, refresh]);
-  return { value, error, refresh };
+  const readStatus = useCallback(() => port.researchStatus(), [port]);
+  return useSavedStatus<ResearchStatus>(port, "research", readStatus, errorText);
 }
 const CATEGORY = { vulnerability: "Vulnerability", active_exploitation: "Active exploitation", supply_chain: "Supply-chain incident", certificate: "Certificate or trust incident", vendor_breach: "Vendor or cloud breach" };
 const PROVIDER = { chatgpt: "ChatGPT", claude_plan: "Claude plan" };
 function parseResearchTime(value: string | null): Date | null {
-  if (value === null || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)) return null;
-  const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? date : null;
+  const timestamp = parseIsoTime(value);
+  return timestamp === null ? null : new Date(timestamp);
 }
 function normalizeFollowed(value: string): string[] {
   return [...new Set(value.split("\n").map((name) => name.trim()).filter(Boolean))];
