@@ -66,6 +66,34 @@ it.each([false, true])("keeps the first check focused while preserving saved fil
   else expect(screen.queryByRole("heading", { name: "What needs your attention" })).toBeNull();
 });
 
+it("keeps unretained signature matches visible even without a saved incident during the first check", async () => {
+  const protection = new DemoProtection("incident-capacity");
+  const scan = vi.spyOn(protection, "scan");
+  const value = fakeContextValue({ adapters: fakeAdapters({ protection }), gate: stubGate(true), license: { status: "none" }, scanState: { kind: "evaluating", state: DEV_MACHINE, previous: null } });
+  render(<AppContext.Provider value={value}><ReviewQueue /></AppContext.Provider>);
+  await screen.findByRole("heading", { name: "File matches could not be saved" });
+  expect(screen.getByText(/1 signature match could not be saved because the file alert history is full/)).toBeTruthy();
+  expect(screen.queryByText("No saved file or software alerts to review.")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Review file check" }));
+  expect(value.router.navigate).toHaveBeenCalledWith({ name: "home", panel: "files" });
+  expect(scan).not.toHaveBeenCalled();
+});
+
+it("retains the last unretained-match warning when a later status read fails", async () => {
+  const protection = new DemoProtection("incident-capacity");
+  let changed = () => {};
+  vi.spyOn(protection, "subscribe").mockImplementation(listener => { changed = listener; return () => {}; });
+  const status = vi.spyOn(protection, "status");
+  const value = fakeContextValue({ adapters: fakeAdapters({ protection }), gate: stubGate(true), license: { status: "none" }, scanState: { kind: "idle", last: null } });
+  render(<AppContext.Provider value={value}><ReviewQueue /></AppContext.Provider>);
+  await screen.findByRole("heading", { name: "File matches could not be saved" });
+  status.mockRejectedValue("storage_unavailable");
+  act(() => changed());
+  await screen.findByRole("heading", { name: "A saved file check needs review" });
+  expect(screen.getByText(/1 signature match could not be saved.*This earlier result may be out of date/)).toBeTruthy();
+  expect(screen.queryByText("No saved file or software alerts to review.")).toBeNull();
+});
+
 it("shows local actions without mounting security news in the default view", async () => {
   const advisories = new DemoAdvisories("node", "current");
   const researchStatus = vi.spyOn(advisories, "researchStatus");

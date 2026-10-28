@@ -113,6 +113,19 @@ describe("security timeline", () => {
     expect(row?.summary).toBe("Talos recorded a completed check. 1 item checked. 0 detections. Scope: Downloads.");
   });
 
+  it("raises check severity when the recorded result includes detections", () => {
+    const rows = buildSecurityTimeline([
+      entry({ kind: "security_activity", activity: "scan_completed", source: "file_scan", outcome: "completed", detections: 1 }),
+      entry({ kind: "security_activity", activity: "software_check_completed", source: "software_inventory", outcome: "completed", detections: 2 }),
+    ], { now });
+
+    expect(rows.map(({ severity }) => severity)).toEqual(["warning", "warning"]);
+    expect(rows.map(({ summary }) => summary)).toEqual([
+      "Talos recorded a completed check. 2 detections.",
+      "Talos recorded a completed check. 1 detection.",
+    ]);
+  });
+
   it("keeps local security activity out of model scope", () => {
     const localOnly = entry({ kind: "security_activity", activity: "detection_recorded", source: "file_scan", outcome: "detected", detections: 1, subjectId: "0123456789abcdef0123456789abcdef", testFile: false });
     expect(buildScope([localOnly], null, now)).toEqual(buildScope([], null, now));

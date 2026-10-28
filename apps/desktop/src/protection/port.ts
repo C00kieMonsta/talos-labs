@@ -14,6 +14,8 @@ export interface FileScan {
   readonly id: string; readonly scope: FileScope; readonly startedAt: string; readonly finishedAt: string;
   readonly status: "completed" | "partial" | "cancelled" | "failed"; readonly filesSeen: number; readonly filesScanned: number;
   readonly skipped: number; readonly detections: number; readonly limited: boolean; readonly engineVersion: string; readonly databaseAt: string;
+  /** Absent on reports saved before incident-cap reporting was introduced. */
+  readonly unretainedDetections?: number;
 }
 export interface FileEngine { readonly installed: boolean; readonly version: string | null; readonly databasePresent: boolean; readonly databaseAt: string | null; readonly stale: boolean }
 export interface FileMonitor { readonly enabled: boolean; readonly running: boolean; readonly coverageGap: boolean; readonly lastError: string | null; readonly folder?: string | null }
@@ -83,6 +85,9 @@ export class DemoProtection implements ProtectionPort {
     if (fixture === "busy") {
       const savedAt = new Date(Date.now() - 86_400_000).toISOString();
       this.value = { ...this.value, busy: true, lastScan: { id: "c".repeat(32), scope: "downloads", startedAt: savedAt, finishedAt: savedAt, status: "completed", filesSeen: 3, filesScanned: 3, skipped: 0, detections: 0, limited: false, engineVersion: "1.5.4", databaseAt: savedAt } };
+    }
+    if (fixture === "incident-capacity") {
+      this.value = { ...this.value, lastScan: { id: "c".repeat(32), scope: "downloads", startedAt: stamp, finishedAt: stamp, status: "partial", filesSeen: 3, filesScanned: 3, skipped: 0, detections: 1, unretainedDetections: 1, limited: true, engineVersion: "1.5.4", databaseAt: stamp } };
     }
   }
   async status() { if (this.unreadableReads > 0) { this.unreadableReads--; throw new Error("storage_unavailable"); } return this.value; }

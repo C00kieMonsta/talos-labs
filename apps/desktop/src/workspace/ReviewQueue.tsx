@@ -7,6 +7,7 @@ import { groupFindings, PRODUCT_NAMES } from "../advisories/groups";
 import { ResearchIncidents, useResearch } from "../advisories/ThreatWatch";
 import { useAdvisories } from "../advisories/useAdvisories";
 import type { FileProtection, ProtectionPort } from "../protection/port";
+import { unretainedDetectionWarning } from "../protection/scan-summary";
 
 export function useFileEvidence(port: ProtectionPort) {
   const [value, setValue] = useState<FileProtection | null>(null);
@@ -38,7 +39,8 @@ export function ReviewQueue() {
   const software = useAdvisories(adapters.advisories);
   const detections = files.value?.incidents.filter(item => item.state !== "restored" && item.state !== "moved_aside") ?? [];
   const fileReport = files.value?.lastScan;
-  const fileIncomplete = fileReport != null && (fileReport.status !== "completed" || fileReport.skipped > 0 || fileReport.limited);
+  const unretained = unretainedDetectionWarning(fileReport);
+  const fileIncomplete = fileReport != null && (fileReport.status !== "completed" || fileReport.skipped > 0 || fileReport.limited || unretained !== null);
   const groups = groupFindings(software.value?.report?.findings ?? []);
   const names = [...new Set(groups.map(group => PRODUCT_NAMES[group.product]))];
   const missingChecks = files.value?.lastScan == null || software.value?.report == null;
@@ -61,15 +63,29 @@ export function ReviewQueue() {
           : softwareIncomplete && groups.length === 0 ? "The software check is incomplete. Open the review for the next steps."
           : softwareUrgent ? "An installed version matches a reported malicious release. Review it before using it."
             : "Talos found a known security issue. Review the update options with guidance.";
+  const hasFileAlert = detections.length > 0 || unretained !== null;
+  const fileTitle = files.unavailable ? unretained !== null ? "A saved file check needs review"
+    : hasFileAlert ? "A saved file alert needs review" : "File status needs review"
+    : unretained !== null ? "File matches could not be saved"
+      : detections.length === 0 ? "Some files could not be checked"
+        : detailed ? `${detections.length} file ${detections.length === 1 ? "detection" : "detections"}`
+          : detections.length === 1 ? "A file needs your attention" : `${detections.length} files need your attention`;
+  const fileDescription = files.unavailable ? unretained !== null
+    ? `${unretained} Saved file status could not be read. This earlier result may be out of date.`
+    : hasFileAlert ? "Do not open the affected file until it has been checked again. Saved file status could not be read."
+      : "Saved file status could not be read. Earlier results may be out of date."
+    : unretained ?? (detections.length === 0 ? "The last file check is incomplete. Open the review for the next steps."
+      : detections.every(item => item.testFile) ? "A test file was detected. Talos can guide you through the saved result."
+        : "Review the file with Talos before opening it. You can choose what to do next.");
   const checkingMac = scan.scan.kind === "collecting" || scan.scan.kind === "evaluating" || scan.scan.kind === "presenting";
   // During the first check, keep the guide focused while still showing saved alerts.
   if (!detailed && checkingMac && !files.unavailable && !fileIncomplete && !softwareProblem && !softwareIncomplete && detections.length === 0 && groups.length === 0) return null;
   return <div className="review-queue">
     <div className="workspace-section-heading"><h3>{detailed ? "On this Mac" : "What needs your attention"}</h3>{detailed && <span className="workspace-meta">Local evidence</span>}</div>
     {files.unavailable || fileIncomplete || detections.length > 0 ? <article className="workspace-card" data-kind="file">
-      <div className="workspace-card-heading"><FileWarning size={18} aria-hidden="true" /><h3>{files.unavailable ? detections.length > 0 ? "A saved file alert needs review" : "File status needs review" : detections.length === 0 ? "Some files could not be checked" : detailed ? `${detections.length} file ${detections.length === 1 ? "detection" : "detections"}` : detections.length === 1 ? "A file needs your attention" : `${detections.length} files need your attention`}</h3></div>
-      <p className="muted small">{files.unavailable ? detections.length > 0 ? "Do not open the affected file until it has been checked again. Saved file status could not be read." : "Saved file status could not be read. Earlier results may be out of date." : detections.length === 0 ? "The last file check is incomplete. Open the review for the next steps." : detections.every(item => item.testFile) ? "A test file was detected. Talos can guide you through the saved result." : "Review the file with Talos before opening it. You can choose what to do next."}</p>
-      {fileIncomplete && detections.length > 0 && <p role="status" className="workspace-meta">Some files could not be checked. The review explains the next steps.</p>}
+      <div className="workspace-card-heading"><FileWarning size={18} aria-hidden="true" /><h3>{fileTitle}</h3></div>
+      <p className="muted small">{fileDescription}</p>
+      {fileIncomplete && detections.length > 0 && unretained === null && <p role="status" className="workspace-meta">Some files could not be checked. The review explains the next steps.</p>}
       <button type="button" className="toolbar-button" onClick={() => openWorkspace(router, "files")}>{detections.length === 0 ? "Review file check" : "Review file detections"}</button>
     </article> : null}
     {softwareProblem || softwareIncomplete || groups.length > 0 ? <article className="workspace-card" data-kind="software">

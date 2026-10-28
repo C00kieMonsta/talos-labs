@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WatchState } from "@talos/core";
 import { fakeWatchState } from "../app/testing";
 import type { AdvisoryStatus, ResearchStatus, SoftwareFinding } from "../advisories/port";
-import { EMPTY_PROTECTION } from "../protection/port";
+import { DemoProtection, EMPTY_PROTECTION } from "../protection/port";
 import type { FileIncident, FileProtection } from "../protection/port";
 import { protectionStatus } from "./protection-status";
 
@@ -95,6 +95,24 @@ describe("protectionStatus", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it.each([
+    [true, true, false, "ready", "on"],
+    [true, true, true, "update needed", "paused"],
+    [true, false, true, "setup needed", "paused"],
+    [false, true, false, "setup needed", "paused"],
+  ] as const)("matches native scanner readiness for installed=%s, rules=%s, stale=%s", async (installed, databasePresent, stale, readiness, monitoring) => {
+    const lines = await protectionStatus(sources({
+      protection: { status: async () => ({
+        ...EMPTY_PROTECTION,
+        engine: { ...EMPTY_PROTECTION.engine, installed, databasePresent, stale },
+        monitor: { enabled: true, running: true, coverageGap: false, lastError: null },
+      }) },
+    }));
+    expect(lines.join(" ")).toContain(`File checks: ${readiness};`);
+    expect(lines.join(" ")).toContain(`Downloads monitoring: ${monitoring}.`);
+    if (stale) expect(lines.join(" ")).toContain("Signatures need an update.");
+  });
+
   it("labels a previous scan as saved while any file protection task is running", async () => {
     const lastScan = {
       scope: "downloads",
@@ -109,6 +127,15 @@ describe("protectionStatus", () => {
     }));
     expect(lines.join(" ")).toContain("A file protection task is running.");
     expect(lines.join(" ")).toContain("Last saved downloads check: completed, 17 files checked, 2 skipped.");
+  });
+
+  it("reports signature matches that could not be saved separately from saved incidents", async () => {
+    const protection = new DemoProtection("incident-capacity");
+    const scan = vi.spyOn(protection, "scan");
+    const answer = (await protectionStatus(sources({ protection }))).join(" ");
+    expect(answer).toContain("Last saved downloads check: partial, 3 files checked, 0 skipped, scan limit reached.");
+    expect(answer).toContain("1 signature match could not be saved because the file alert history is full.");
+    expect(scan).not.toHaveBeenCalled();
   });
 
   it("keeps successful status readers when another reader throws", async () => {

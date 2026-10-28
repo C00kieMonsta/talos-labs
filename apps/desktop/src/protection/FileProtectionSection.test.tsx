@@ -46,6 +46,16 @@ describe("file protection", () => {
     await screen.findByText(/Rules need an update/);
     expect((screen.getByRole("button", { name: "Check files" }) as HTMLButtonElement).disabled).toBe(true);
   });
+  it.each([true, false])("shows matches that could not be saved even with no incident and licence=%s", async licensed => {
+    const port = new DemoProtection("incident-capacity");
+    const scan = vi.spyOn(port, "scan");
+    const actOnFile = vi.spyOn(port, "act");
+    mount(port, licensed);
+    expect(await screen.findByRole("alert")).toHaveProperty("textContent", "1 signature match could not be saved because the file alert history is full. Review Downloads with another security tool before opening files there.");
+    expect(screen.queryByRole("button", { name: "Move file aside" })).toBeNull();
+    expect(scan).not.toHaveBeenCalled();
+    expect(actOnFile).not.toHaveBeenCalled();
+  });
   it("opens and focuses setup requirements without starting a scan", async () => {
     const port = new DemoProtection("missing");
     const scan = vi.spyOn(port, "scan");
@@ -248,7 +258,7 @@ it("blocks monitor, folder and rule changes while status is unavailable but allo
   vi.spyOn(port, "status").mockImplementation(async () => { reads += 1; if (reads === 2) throw "storage_invalid"; return saved; });
   const watch = vi.spyOn(port, "watch");
   mount(port);
-  await screen.findByText(/Downloads monitoring is running/);
+  await screen.findByText(/Downloads monitoring is paused\. Set up the file checker or update its detection rules to resume\./);
   act(() => changed());
   await screen.findByRole("alert");
   expect((screen.getByRole("button", { name: "Update detection rules" }) as HTMLButtonElement).disabled).toBe(true);

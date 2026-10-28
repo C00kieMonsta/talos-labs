@@ -1,4 +1,5 @@
 use super::*;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
@@ -271,11 +272,8 @@ fn run_focused_inner(
     } else {
         scope.under(home)
     };
-    if stored.incidents.len() >= MAX_INCIDENTS {
-        return Err("incident_limit".into());
-    }
     let mut inventory = Inventory {
-        capacity: MAX_FILES.min(MAX_INCIDENTS - stored.incidents.len()),
+        capacity: MAX_FILES,
         files: Vec::new(),
         seen: 0,
         skipped: 0,
@@ -319,7 +317,9 @@ fn run_focused_inner(
     });
     // Report only stable originals. A snapshot match remains an incident even when the original changed.
     let mut detections = 0;
+    let mut unretained_detections = 0;
     let mut detected_subjects = Vec::new();
+    let mut unretained_fingerprints = Vec::new();
     let mut changed = BTreeSet::new();
     for (index, signature) in &rows {
         let Some(snapshot) = inventory.files.get(*index) else {
@@ -363,8 +363,25 @@ fn run_focused_inner(
                 state: IncidentState::Detected,
                 action_error: changed.contains(index).then(|| "file_changed".into()),
             },
-        )?;
-        detected_subjects.push((subject_id, test_file));
+        );
+        if let Some(subject_id) = subject_id {
+            detected_subjects.push((subject_id, test_file));
+        } else {
+            unretained_detections += 1;
+            let mut digest = Sha256::new();
+            digest.update(snapshot.original.to_string_lossy().as_bytes());
+            digest.update([0]);
+            digest.update(snapshot.sha256.as_bytes());
+            digest.update([0]);
+            digest.update(signature.as_bytes());
+            unretained_fingerprints.push(
+                digest
+                    .finalize()
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect(),
+            );
+        }
     }
     for index in changed {
         rows.remove(&index);
@@ -389,6 +406,7 @@ fn run_focused_inner(
     {
         "failed"
     } else if inventory.limited
+        || !unretained_fingerprints.is_empty()
         || inventory.skipped > 0
         || unscanned > 0
         || reply
@@ -399,6 +417,8 @@ fn run_focused_inner(
     } else {
         "completed"
     };
+    unretained_fingerprints.sort();
+    unretained_fingerprints.dedup();
     let report = ScanReport {
         id: files::id(),
         scope,
@@ -409,9 +429,11 @@ fn run_focused_inner(
         files_scanned: rows.len(),
         skipped: inventory.skipped + unscanned,
         detections,
-        limited: inventory.limited,
+        unretained_detections,
+        limited: inventory.limited || !unretained_fingerprints.is_empty(),
         engine_version: engine.version.unwrap_or_default(),
         database_at: engine.database_at.unwrap_or_default(),
+        unretained_fingerprints,
     };
     stored.last_scan = Some(report.clone());
     save(&dir, &stored)?;
@@ -460,7 +482,7 @@ fn run_focused_inner(
     Ok(report)
 }
 
-pub(super) fn record_match(stored: &mut Stored, mut incident: Incident) -> Result<String, String> {
+pub(super) fn record_match(stored: &mut Stored, mut incident: Incident) -> Option<String> {
     if let Some(existing) = stored.incidents.iter_mut().find(|item| {
         item.original == incident.original
             && item.sha256 == incident.sha256
@@ -473,14 +495,14 @@ pub(super) fn record_match(stored: &mut Stored, mut incident: Incident) -> Resul
             incident.process_check = existing.process_check.clone();
         }
         *existing = incident;
-        return Ok(existing.id.clone());
+        return Some(existing.id.clone());
     }
     if stored.incidents.len() >= MAX_INCIDENTS {
-        return Err("incident_limit".into());
+        return None;
     }
     let id = incident.id.clone();
     stored.incidents.push(incident);
-    Ok(id)
+    Some(id)
 }
 
 #[cfg(test)]

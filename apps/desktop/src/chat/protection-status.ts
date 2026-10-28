@@ -1,6 +1,7 @@
 import type { ScanReport, WatchState } from "@talos/core";
 import type { AdvisoryPort, AdvisoryStatus, ResearchStatus } from "../advisories/port";
 import type { FileProtection, ProtectionPort } from "../protection/port";
+import { unretainedDetectionWarning } from "../protection/scan-summary";
 
 export interface ProtectionStatusSources {
   readonly report: ScanReport | null;
@@ -50,16 +51,19 @@ function watch(source: ProtectionStatusSources): string {
 
 function files(value: FileProtection | null): readonly string[] {
   if (value === null) return ["File checks: status unavailable.", "Downloads monitoring: status unavailable."];
-  const engineReady = value.engine.installed && value.engine.databasePresent;
+  const engineAvailable = value.engine.installed && value.engine.databasePresent;
+  const engineReady = engineAvailable && !value.engine.stale;
+  const readiness = engineReady ? "ready" : engineAvailable ? "update needed" : "setup needed";
   const active = value.incidents.filter(item => item.state !== "moved_aside" && item.state !== "restored");
   const detections = active.filter(item => !item.testFile).length;
   const testFiles = active.length - detections;
   const scan = value.lastScan;
+  const unretained = unretainedDetectionWarning(scan);
   const matchLabel = `${detections} non-test signature match${detections === 1 ? "" : "es"} to review${testFiles === 0 ? "" : `, ${testFiles} scanner test file${testFiles === 1 ? "" : "s"}`}`;
-  const fileLine = `File checks: ${engineReady ? "ready" : "setup needed"}; ${matchLabel}.${value.busy ? " A file protection task is running." : ""}${value.engine.stale ? " Signatures need an update." : ""} ${scan === null ? "No file scan result yet." : `Last saved ${scan.scope} check: ${scan.status}, ${scan.filesScanned} files checked, ${scan.skipped} skipped${scan.limited ? ", scan limit reached" : ""}. ${date(scan.finishedAt)}.`}`;
+  const fileLine = `File checks: ${readiness}; ${matchLabel}.${value.busy ? " A file protection task is running." : ""}${value.engine.stale ? " Signatures need an update." : ""} ${scan === null ? "No file scan result yet." : `Last saved ${scan.scope} check: ${scan.status}, ${scan.filesScanned} files checked, ${scan.skipped} skipped${scan.limited ? ", scan limit reached" : ""}. ${date(scan.finishedAt)}.`}`;
   const monitor = value.monitor;
   const state = !monitor.enabled ? "off" : !engineReady || !monitor.running ? "paused" : "on";
-  return [fileLine, `Downloads monitoring: ${state}.${monitor.coverageGap ? " Some files could not be checked; coverage is incomplete." : ""}${monitor.lastError !== null ? " The latest check had an error." : ""}`];
+  return [fileLine, ...(unretained === null ? [] : [unretained]), `Downloads monitoring: ${state}.${monitor.coverageGap ? " Some files could not be checked; coverage is incomplete." : ""}${monitor.lastError !== null ? " The latest check had an error." : ""}`];
 }
 
 function software(value: AdvisoryStatus | null): string {

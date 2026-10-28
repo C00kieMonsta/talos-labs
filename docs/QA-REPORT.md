@@ -1,5 +1,26 @@
 # QA report
 
+## Scan capacity and readiness QA, 28 October 2026
+
+The incident storage limit no longer blocks later file checks or reduces their file limit. At 1,000 retained incidents, existing matches can refresh. A new match that cannot be retained increments `unretainedDetections` and keeps the scan partial and limited. Review, Files, Watch and Protection status show the missing-record warning. No file action is offered without a retained incident. The warning stays visible when a later status read fails and after the licence gate closes.
+
+Monitoring can notify about these unretained matches. Notification deduplication uses a bounded in-memory cache of opaque path/content/signature fingerprints. Repeated full scans, overlapping match sets and focused scans are covered. Fingerprints are excluded from serialization. Older saved reports default the new count to zero. Cache eviction or a monitor restart can permit another notification.
+
+Protection status and Watch now call stale file rules update-needed and paused. The enabled monitoring preference is preserved. History gives scan and software-check results with positive detection counts warning severity. Failed events remain danger, and explicit scanner test-file detections remain notice. The Privacy copy assertion now includes the earlier clear-log error message.
+
+| Check | Result |
+|---|---|
+| Core | 1,169 tests pass in 97 files. Core and test types pass. |
+| Desktop | Final full suite: 2,185 tests pass in 164 files. App and QA typechecks pass. Production web build passes with the existing bundle-size warning. |
+| Native | Exact final tree: 751 library tests pass, 13 are ignored and the three documented host-signature tests are filtered. Three focused regressions, formatting and all-target Clippy with warnings denied pass. |
+| Browser | Chromium and WebKit each pass six stale-rule cases and six unretained-match cases. These cover three widths and both OS schemes. The later History rerun captures 36 screenshots per engine. Serious/critical axe, overflow and browser-error checks pass. |
+
+An earlier native full run passed 750 tests and failed the known intermittent `protection::process::tests::a_moved_aside_executable_can_still_be_matched_by_its_vnode` case. Its single isolated rerun passed. The later full run above includes the final cache changes and passes. The earlier failure remains evidence of the task-port access limitation documented in the 27 October review. Process identity checks were not relaxed.
+
+Browser fixtures verify that stale rules block scanning while offering rule update, and that unsaved matches have a visible warning without move or restore actions. Unit tests verify the current-review handoff, no scan on entry, licence-independent warning visibility and retained warning after read failure. Native tests cover capacity enforcement, refreshing existing incidents, report compatibility, private fingerprint serialization and bounded notification deduplication. QA uses demo adapters and scratch native fixtures. The installed app and host settings were not changed.
+
+Final desktop, type and build logs are `/tmp/talos-iteration-20261028-desktop-verified.log`, `/tmp/talos-iteration-20261028-types-verified.log` and `/tmp/talos-iteration-20261028-build-verified.log`. Browser evidence is under `/tmp/talos-stale-status-{chromium,webkit}/`, `/tmp/talos-unretained-{chromium,webkit}/` and `/tmp/talos-history-iter-20261028-{chromium,webkit}/`. Repeatable checks are `apps/desktop/qa/security-assistant.ts --iteration=14`, `--iteration=15` and `apps/desktop/qa/security-history.ts`. Changes remain uncommitted.
+
 ## Unified local security history, 27 October 2026
 
 History is a fourth workspace tab. It reads retained typed journal entries, filters by source and links file events through the same native incident reference. Current-review buttons open the existing file, software, research, watch or settings results without starting another check. Settings links to History from the activity-log disclosure.

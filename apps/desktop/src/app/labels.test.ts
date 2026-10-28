@@ -142,6 +142,7 @@ describe("fixed app copy", () => {
       exportFailed: "I couldn't save it there.",
       clear: "Clear the log",
       cleared: "Cleared.",
+      clearFailed: "The activity log could not be cleared. Try again.",
       devLine: "{lines} lines, {kb} KB",
     });
     expect(tableStrings).toContain(PRIVACY_SETTINGS.holds);

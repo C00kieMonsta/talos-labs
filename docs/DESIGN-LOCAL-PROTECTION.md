@@ -1,10 +1,12 @@
 # Malware detection containment and local AI
 
-Status: native integration extended on 2026-10-23 and reviewed on 2026-10-25. File checks, persistent detections, confirmed file move and restore, same-account program response, opt-in Downloads folder monitoring and two experimental embedded models are implemented. Verified host isolation and execution blocking remain future work.
+Status: native integration extended on 2026-10-23 and reviewed on 2026-10-28. File checks, persistent detections, confirmed file move and restore, same-account program response, opt-in Downloads folder monitoring and two experimental embedded models are implemented. Verified host isolation and execution blocking remain future work.
 
 Keep the Home V2 panel beside the chat and the Mineral controls. Detection and file actions run in native code and work independently of AI. The six Settings sections remain. Local model setup sits inside Your AI. File checks sit inside Watch. Unresolved file detections have a separate Home alert and do not alter the posture grade.
 
 ## Current implementation and limits
+
+The 1,000-incident storage limit does not stop later file checks. Existing matches can refresh at capacity. New matches that cannot be retained count toward the scan result and its `unretainedDetections` field. That result stays partial and limited. Review, Files, Watch and Protection status show the missing-record warning. File actions still require a retained incident. Monitoring can notify about an unretained match. A bounded in-memory cache suppresses repeats across full and focused scans. Its opaque path/content/signature fingerprints are neither saved nor sent through status responses. Cache eviction or a monitor restart can allow another notification.
 
 | Area | Implemented | Limit or next step |
 |---|---|---|

@@ -145,6 +145,42 @@ async function protectionStatus(page: Page, baseUrl: string): Promise<void> {
   await page.getByText(/Internet research: off\. No successful report yet/).waitFor();
 }
 
+async function staleProtectionStatus(page: Page, baseUrl: string): Promise<void> {
+  await home(page, baseUrl, `${BASE}&technical=high&file_monitor=running&file_scan=stale`);
+  await page.locator(".guide-overview").waitFor();
+  await page.getByRole("button", { name: "Protection status", exact: true }).click();
+  await page.getByRole("heading", { name: "Protection status", exact: true }).waitFor();
+  const scope = page.locator('.chat-app[data-label="scope"]');
+  await scope.getByText(/File checks: update needed/).waitFor();
+  await scope.getByText(/Signatures need an update/).waitFor();
+  await scope.getByText(/Downloads monitoring: paused/).waitFor();
+  await scope.getByText(/No scan or AI request was started/).waitFor();
+  await panel(page, "Review");
+  await fileView(page);
+  assert.equal(await page.getByRole("button", { name: "Check files", exact: true }).isDisabled(), true, "stale signatures must not permit a scan");
+  assert.equal(await page.getByRole("button", { name: "Update detection rules", exact: true }).isDisabled(), false, "stale signatures should offer an update");
+  await panel(page, "Watch");
+  const monitor = page.locator('[aria-labelledby="downloads-watch-heading"]');
+  await monitor.getByText("Paused", { exact: true }).waitFor();
+  assert.equal(await monitor.getByRole("switch", { name: "Watch Downloads for file changes", exact: true }).isChecked(), true, "stale rules should preserve the enabled monitor preference");
+}
+
+async function unretainedDetection(page: Page, baseUrl: string): Promise<void> {
+  await home(page, baseUrl, `${BASE}&technical=high&file_scan=incident-capacity`);
+  await page.locator(".guide-overview").waitFor();
+  await panel(page, "Review");
+  await fileView(page);
+  const warning = "1 signature match could not be saved because the file alert history is full. Review Downloads with another security tool before opening files there.";
+  await page.getByRole("alert").getByText(warning, { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Move file aside", exact: true }).count(), 0, "an unretained detection must not offer a file action");
+  assert.equal(await page.getByRole("button", { name: "Put it back", exact: true }).count(), 0, "an unretained detection must not offer a restore action");
+  await home(page, baseUrl, `${BASE}&technical=high&file_scan=incident-capacity`);
+  await page.locator(".guide-overview").waitFor();
+  await page.getByRole("button", { name: "Protection status", exact: true }).click();
+  const scope = page.locator('.chat-app[data-label="scope"]');
+  await scope.getByText(warning, { exact: true }).waitFor();
+}
+
 async function accessible(page: Page): Promise<void> {
   await page.addScriptTag({ path: require.resolve("axe-core/axe.min.js") });
   const violations = await page.evaluate(async () => {
@@ -319,7 +355,7 @@ async function historicalResponse(page: Page, baseUrl: string): Promise<void> {
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2), { port: 1548, out: "/tmp/talos-five-iterations" });
   const iteration = Number(process.argv.find(value => value.startsWith("--iteration="))?.split("=")[1] ?? "1");
-  assert([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].includes(iteration), "Supported iterations: 1 through 13");
+  assert([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].includes(iteration), "Supported iterations: 1 through 15");
   await mkdir(args.out, { recursive: true });
   const server = await ensureServer(args.port);
   const engine = process.argv.includes("--webkit") ? "webkit" : "chrome";
@@ -344,10 +380,12 @@ async function main(): Promise<void> {
       else if (iteration === 10) await uncertainControls(page, server.baseUrl);
       else if (iteration === 11) await stalledReadiness(page, server.baseUrl, join(args.out, `iteration-11-${engine}-${scheme}-${width}-timeout.png`));
       else if (iteration === 12) await revokeApproval(page, server.baseUrl);
-      else await historicalResponse(page, server.baseUrl);
+      else if (iteration === 13) await historicalResponse(page, server.baseUrl);
+      else if (iteration === 14) await staleProtectionStatus(page, server.baseUrl);
+      else await unretainedDetection(page, server.baseUrl);
       await accessible(page);
       await page.screenshot({ path: join(args.out, `iteration-${iteration}-${engine}-${scheme}-${width}.png`), fullPage: true });
-      results.push({ iteration, engine, scheme, width, states: ({ 1: 4, 2: 6, 3: 2, 4: 3, 5: 2, 6: 1, 7: 2, 8: 2, 9: 3, 10: 2, 11: 2, 12: 3, 13: 3 } as Record<number, number>)[iteration], seriousAxe: 0 });
+      results.push({ iteration, engine, scheme, width, states: ({ 1: 4, 2: 6, 3: 2, 4: 3, 5: 2, 6: 1, 7: 2, 8: 2, 9: 3, 10: 2, 11: 2, 12: 3, 13: 3, 14: 1, 15: 1 } as Record<number, number>)[iteration], seriousAxe: 0 });
     }
     assert.deepEqual(errors, []);
     await writeFile(join(args.out, `iteration-${iteration}-${engine}.json`), `${JSON.stringify(results, null, 2)}\n`);

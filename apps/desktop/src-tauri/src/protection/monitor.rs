@@ -6,6 +6,33 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
+
+const MAX_UNRETAINED_NOTIFICATION_FINGERPRINTS: usize = super::MAX_FILES * 4;
+
+fn remember_unretained_fingerprints(
+    fingerprints: &[String],
+    seen: &mut std::collections::HashSet<String>,
+    order: &mut std::collections::VecDeque<String>,
+) -> bool {
+    let mut fresh = false;
+    for fingerprint in fingerprints {
+        if seen.remove(fingerprint) {
+            if let Some(index) = order.iter().position(|item| item == fingerprint) {
+                order.remove(index);
+            }
+        } else {
+            fresh = true;
+        }
+        seen.insert(fingerprint.clone());
+        order.push_back(fingerprint.clone());
+        if order.len() > MAX_UNRETAINED_NOTIFICATION_FINGERPRINTS
+            && let Some(expired) = order.pop_front()
+        {
+            seen.remove(&expired);
+        }
+    }
+    fresh
+}
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MonitorStatus {
@@ -301,6 +328,8 @@ fn run(
                 .collect::<std::collections::HashSet<_>>()
         })
         .unwrap_or_default();
+    let mut seen_unretained_fingerprints = std::collections::HashSet::new();
+    let mut unretained_fingerprint_order = std::collections::VecDeque::new();
     let mut watcher = None;
     let mut watched_folder = None;
     let mut pending = true;
@@ -477,17 +506,24 @@ fn run(
                         }
                         fresh
                     });
+                let fresh_unretained = remember_unretained_fingerprints(
+                    &report.unretained_fingerprints,
+                    &mut seen_unretained_fingerprints,
+                    &mut unretained_fingerprint_order,
+                );
                 if report.detections > 0
-                    && fresh
+                    && (fresh || fresh_unretained)
                     && app
                         .state::<crate::watch::WatchStore>()
                         .settings(&app)
                         .notify
                 {
-                    let _ = crate::tray::send_notification(
-                        &app,
-                        "A file check found a match. Open Talos to review the detection.",
-                    );
+                    let message = if report.unretained_detections > 0 {
+                        "A file check found a match that could not be saved. Open Talos to review the scan warning."
+                    } else {
+                        "A file check found a match. Open Talos to review the detection."
+                    };
+                    let _ = crate::tray::send_notification(&app, message);
                 }
             }
             Err(code) => {
@@ -519,6 +555,47 @@ fn scan_leaves_gap(completed: bool, generation_changed: bool, queued_paths: bool
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unretained_match_notifications_deduplicate_new_fingerprints_with_a_bound() {
+        let mut seen = std::collections::HashSet::new();
+        let mut order = std::collections::VecDeque::new();
+        let full_scan = (0..MAX_UNRETAINED_NOTIFICATION_FINGERPRINTS)
+            .map(|index| format!("fingerprint-{index}"))
+            .collect::<Vec<_>>();
+        assert!(remember_unretained_fingerprints(
+            &full_scan, &mut seen, &mut order,
+        ));
+        assert!(!remember_unretained_fingerprints(
+            &full_scan, &mut seen, &mut order,
+        ));
+
+        let mut overlapping = full_scan[..super::super::MAX_FILES / 2].to_vec();
+        overlapping.extend((0..super::super::MAX_FILES / 2).map(|index| format!("new-{index}")));
+        assert!(remember_unretained_fingerprints(
+            &overlapping,
+            &mut seen,
+            &mut order,
+        ));
+        assert!(!remember_unretained_fingerprints(
+            &overlapping,
+            &mut seen,
+            &mut order,
+        ));
+        assert_eq!(order.len(), MAX_UNRETAINED_NOTIFICATION_FINGERPRINTS);
+
+        let subset = overlapping[..super::super::MAX_FILES / 2].to_vec();
+        assert!(!remember_unretained_fingerprints(
+            &subset, &mut seen, &mut order,
+        ));
+        let other_subset = overlapping[super::super::MAX_FILES / 2..].to_vec();
+        assert!(!remember_unretained_fingerprints(
+            &other_subset,
+            &mut seen,
+            &mut order,
+        ));
+    }
+
     #[test]
     fn an_existing_coverage_gap_forces_full_reconciliation_with_queued_files() {
         let root =

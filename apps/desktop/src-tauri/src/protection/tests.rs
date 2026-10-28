@@ -619,11 +619,73 @@ fn a_fresh_copy_after_a_move_is_a_separate_detection() {
     act(&f.data, &f.home, &first.id, false).unwrap();
     let mut stored = load(&root(&f.data).unwrap()).unwrap();
     let replacement = f.incident();
-    scan::record_match(&mut stored, replacement.clone()).unwrap();
+    scan::record_match(&mut stored, replacement.clone());
     assert_eq!(stored.incidents.len(), 2);
     assert_eq!(stored.incidents[0].state, IncidentState::MovedAside);
     assert_eq!(stored.incidents[1].id, replacement.id);
 }
+
+#[test]
+fn full_incident_store_refuses_new_rows_but_refreshes_existing_matches() {
+    let f = Fixture::new();
+    let mut first = f.incident();
+    first.sha256 = "0".repeat(64);
+    let mut incidents = Vec::with_capacity(MAX_INCIDENTS);
+    incidents.push(first.clone());
+    for index in 1..MAX_INCIDENTS {
+        let mut incident = first.clone();
+        incident.id = files::id();
+        incident.original = format!("{}/fixture-{index}", f.home.display());
+        incident.sha256 = format!("{index:064x}");
+        incidents.push(incident);
+    }
+    let mut stored = Stored {
+        incidents,
+        last_scan: None,
+    };
+
+    let mut existing = first.clone();
+    existing.id = files::id();
+    assert_eq!(scan::record_match(&mut stored, existing), Some(first.id));
+
+    let mut new = f.incident();
+    new.sha256 = "f".repeat(64);
+    assert_eq!(scan::record_match(&mut stored, new), None);
+    assert_eq!(stored.incidents.len(), MAX_INCIDENTS);
+}
+
+#[test]
+fn scan_report_exposes_unretained_count_but_not_transient_fingerprints() {
+    let report = ScanReport {
+        id: files::id(),
+        scope: Scope::Downloads,
+        started_at: "2026-10-28T00:00:00Z".into(),
+        finished_at: "2026-10-28T00:00:01Z".into(),
+        status: "partial".into(),
+        files_seen: 1,
+        files_scanned: 1,
+        skipped: 0,
+        detections: 1,
+        unretained_detections: 1,
+        limited: true,
+        engine_version: "test".into(),
+        database_at: "2026-10-28T00:00:00Z".into(),
+        unretained_fingerprints: vec!["private fingerprint".into()],
+    };
+    let wire = serde_json::to_value(&report).unwrap();
+    assert_eq!(wire["unretainedDetections"], 1);
+    assert!(wire.get("unretainedFingerprints").is_none());
+
+    let mut legacy = wire;
+    legacy
+        .as_object_mut()
+        .unwrap()
+        .remove("unretainedDetections");
+    let decoded: ScanReport = serde_json::from_value(legacy).unwrap();
+    assert_eq!(decoded.unretained_detections, 0);
+    assert!(decoded.unretained_fingerprints.is_empty());
+}
+
 #[test]
 fn a_rescan_refreshes_identity_for_a_replaced_detected_file() {
     let f = Fixture::new();
@@ -643,7 +705,7 @@ fn a_rescan_refreshes_identity_for_a_replaced_detected_file() {
     std::fs::remove_file(&first.original).unwrap();
     let replacement = f.incident();
     let mut stored = load(&root(&f.data).unwrap()).unwrap();
-    scan::record_match(&mut stored, replacement.clone()).unwrap();
+    scan::record_match(&mut stored, replacement.clone());
     assert_eq!(stored.incidents.len(), 1);
     assert_eq!(stored.incidents[0].id, first.id);
     assert_eq!(stored.incidents[0].identity, replacement.identity);
@@ -677,7 +739,7 @@ fn same_identity_rescan_preserves_timestamped_process_check_history() {
     observed.id = files::id();
     observed.process_check = None;
 
-    scan::record_match(&mut stored, observed).unwrap();
+    scan::record_match(&mut stored, observed);
     assert_eq!(stored.incidents.len(), 1);
     let process_check = stored.incidents[0].process_check.as_ref().unwrap();
     assert_eq!(process_check.checked_at, "2026-10-24T09:00:00Z");

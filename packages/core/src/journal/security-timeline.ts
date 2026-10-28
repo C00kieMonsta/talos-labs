@@ -73,7 +73,8 @@ function activityCard(event: SecurityActivityEvent): Omit<SecurityTimelineItem, 
   const scope = source === "files" && event.scope !== undefined && event.scope !== "system" ? `Scope: ${fileScopes[event.scope]}.` : null;
   return {
     source,
-    severity: failed ? "danger" : isDetection ? (event.testFile === true ? "notice" : "warning") : partial ? "notice" : "info",
+    severity: failed ? "danger" : isDetection ? (event.testFile === true ? "notice" : "warning")
+      : (event.detections ?? 0) > 0 ? "warning" : partial ? "notice" : "info",
     coverage: partial ? "partial" : !failed && isCheck && event.outcome === "completed" ? "complete" : "unknown",
     title,
     summary: [status, ...counts, ...(scope === null ? [] : [scope])].join(" "),

@@ -79,9 +79,13 @@ pub struct ScanReport {
     pub files_scanned: usize,
     pub skipped: usize,
     pub detections: usize,
+    #[serde(default)]
+    pub unretained_detections: usize,
     pub limited: bool,
     pub engine_version: String,
     pub database_at: String,
+    #[serde(skip)]
+    pub(crate) unretained_fingerprints: Vec<String>,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
