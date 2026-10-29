@@ -34,7 +34,7 @@ export const DEV_MACHINE: SystemState = {
       data: {
         execPolicyEnabled: true,
         systemProtectionEnabled: true,
-        apps: { status: "ok", data: { bundleCount: 41, checkedCount: 41, flagged: [] } },
+        apps: { status: "ok", data: { bundleCount: 41, inventoryComplete: true, checkedCount: 41, quarantineCheckedCount: 41, flagged: [] } },
         inserts: { status: "ok", data: { dyldInsertSet: false, loginHookSet: false, launchdConfPresent: false } },
       },
     },

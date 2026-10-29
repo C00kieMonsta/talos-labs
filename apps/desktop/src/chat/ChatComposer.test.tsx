@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { CHAT_LIMITS } from "@talos/core";
 import { CHAT, EXPLAIN } from "../guided/copy";
 import { CHAT_NEAR_LIMIT, ChatComposer } from "./ChatComposer";
 import type { ChatComposerProps } from "./ChatComposer";
 import type { ChatComposer as ComposerState } from "./state";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 function mount(overrides: Partial<ChatComposerProps> = {}) {
   const props: ChatComposerProps = {
@@ -30,6 +30,44 @@ function mount(overrides: Partial<ChatComposerProps> = {}) {
 const field = () => screen.getByLabelText(CHAT.message) as HTMLTextAreaElement;
 
 describe("ChatComposer", () => {
+  it("coalesces wrapping-width changes outside ResizeObserver delivery and cancels retired work", () => {
+    const callbacks: Array<() => void> = [];
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: () => void) { callbacks.push(callback); }
+      observe() {}
+      disconnect() {}
+    });
+    const request = vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => { frames.push(callback); return frames.length; });
+    const cancel = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    mount();
+    const textarea = field();
+    let width = 200;
+    Object.defineProperty(textarea, "clientWidth", { configurable: true, get: () => width });
+    Object.defineProperty(textarea, "scrollHeight", { configurable: true, value: 72 });
+    const initialHeight = textarea.style.height;
+
+    callbacks[0]!();
+    width = 300;
+    callbacks[0]!();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(textarea.style.height).toBe(initialHeight);
+    act(() => frames[0]!(0));
+    expect(textarea.style.height).toBe("72px");
+    callbacks[0]!();
+    expect(request).toHaveBeenCalledTimes(1);
+
+    width = 400;
+    callbacks[0]!();
+    expect(request).toHaveBeenCalledTimes(2);
+    cleanup();
+    expect(cancel).toHaveBeenCalledWith(2);
+    callbacks[0]!();
+    act(() => frames[1]!(0));
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(textarea.style.height).toBe("72px");
+  });
+
   it("restores an unsent draft on remount and reports edits and successful clearing", () => {
     const changed = vi.fn();
     mount({ initialText: "Keep this question", onTextChange: changed, onSend: () => false });

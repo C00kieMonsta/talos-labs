@@ -116,3 +116,6 @@ export * from "./ports/daily-port";
 // The journal (docs/DESIGN-JOURNAL.md): the typed lines, the parser, the scope document, the legend and the port.
 export * from "./journal/index";
 export * from "./ports/journal-port";
+
+// User-selected message text. Local indicators only, with no reads, network or model calls.
+export * from "./email-review/index";

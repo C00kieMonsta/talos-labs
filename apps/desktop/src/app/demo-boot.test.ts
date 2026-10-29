@@ -101,6 +101,11 @@ describe("parseDemoQuery", () => {
     expect(parseDemoQuery("?fixture=unsigned-build").options.fixture).toBe("unsigned-build");
   });
 
+  it("accepts only the closed app-check QA variants", () => {
+    for (const mode of ["partial", "unsigned", "unavailable", "listing-limited"] as const) expect(parseDemoQuery(`?app_check=${mode}`).options.appCheck).toBe(mode);
+    expect(parseDemoQuery("?app_check=pass&other=1").options.appCheck).toBeUndefined();
+  });
+
   it("turns developer mode on for a Developer provider and ignores unknown values", () => {
     const flags = parseDemoQuery("?fixture=nope&explainer=nope&delay=-3&provider=claude&reset=yes");
     expect(flags.options).toEqual({ fixture: "dev-machine", explainerFailure: null, provider: "claude" });

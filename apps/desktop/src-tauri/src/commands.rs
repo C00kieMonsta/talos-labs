@@ -840,6 +840,19 @@ pub fn watch_open_main(
     Ok(())
 }
 
+/// Consumes the latest pending task from the tray. It carries only a closed navigation enum.
+#[tauri::command]
+pub fn tray_task_take(
+    window: Window,
+    app: AppHandle,
+) -> Result<Option<crate::tray::TrayTask>, String> {
+    main_only(&window)?;
+    let state = app
+        .try_state::<crate::tray::TrayState>()
+        .ok_or_else(|| "unavailable".to_owned())?;
+    Ok(state.take_pending_task())
+}
+
 /// Off a worker thread: turning the watch off deletes watch.json and must never hold the main thread.
 #[tauri::command]
 pub async fn watch_set_enabled(

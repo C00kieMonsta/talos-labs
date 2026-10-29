@@ -1,5 +1,5 @@
 import type { Dispatch } from "react";
-import type { Allowed, ChatCall, ChatCardKind, ChatEventInput, ChatInput, ChatIntent, ChatOutcome, ChatResult, ExplainerContext, ExplainerPort, GuidedStep, IntentKind, InvestigateAck, RemindWhen, RuleId, ScanReport, SignalId, Tally, WatchState, WriteUpStrings } from "@talos/core";
+import type { Allowed, ChatCall, ChatCardKind, ChatEventInput, ChatInput, ChatIntent, ChatOutcome, ChatResult, ExplainerContext, ExplainerPort, GuidedStep, IntentKind, InvestigateAck, RemindWhen, RuleId, ScanReport, SignalId, Tally, WatchState, WriteUpStrings, SecurityMemoryQuery } from "@talos/core";
 import { CHAT_LIMITS, askWhyQuestion, buildRecipe, buildWriteUp, cardsFromRelated, clampChatHistory, clampChatQuestion, convertedShowStep, hiddenCount, historyFor, lockedFor, setAsideCount, stillAllowed, toAllowedInput, whatIfFor } from "@talos/core";
 import { GRADE_LABELS, formatTime } from "../app/labels";
 import { HOME } from "../app/router";
@@ -17,7 +17,7 @@ import { hasWords, machineText } from "./guard";
 import type { ChatHandlers } from "./handlers";
 import { readScope } from "../journal/scope";
 import { scopeLines } from "./scope-lines";
-import type { CardFailure, CardSeed, ChatAction, ChatMessage, ChatState, ChipId, RecipeCardState, RoundRefusal, WayOut } from "./state";
+import type { AppAnswer, CardFailure, CardSeed, ChatAction, ChatMessage, ChatState, ChipId, RecipeCardState, RoundRefusal, WayOut } from "./state";
 import { openingLines } from "./reduce";
 import { nextWalkStep, walkChecklist } from "./walk";
 import { closingTitle, laterRowIds, orderRows, plainFixIds, primaryLabel, resultRows, settledOf, stillOpen } from "../checkup/rows";
@@ -42,6 +42,8 @@ export interface ControllerDeps {
   noAiRefusal?(): { readonly text: string; readonly wayOut: WayOut } | null;
   softwareReview?(): string | null;
   protectionStatus?(): Promise<readonly string[]>;
+  securityRecall(query: SecurityMemoryQuery): Promise<AppAnswer>;
+  memoryVersion?(): number;
   /** Identity of the transcript and entitlement that own a local status read. */
   localAnswerKey?(): unknown;
   watchOn(): boolean;
@@ -679,6 +681,23 @@ export function createChatController(deps: ControllerDeps): ChatController {
   };
 
   let statusPending: { readonly key: unknown } | null = null;
+  let recallPending: { readonly key: unknown } | null = null;
+  const recallSecurity = (query: SecurityMemoryQuery, text: string) => {
+    const key = deps.localAnswerKey?.();
+    if (recallPending !== null && recallPending.key === key) return;
+    const request = { key, id: `memory-${getState().seq}` };
+    recallPending = request;
+    dispatch({ type: "chip_pressed", at: at(), text: text.length > 240 ? `${text.slice(0, 240)}…` : text, memoryRequestId: request.id, memoryVersion: deps.memoryVersion?.() ?? 0 });
+    dispatch({ type: "security_memory_loading", reading: true });
+    const current = () => recallPending === request && deps.localAnswerKey?.() === key;
+    void Promise.resolve().then(() => current() ? deps.securityRecall(query) : null)
+      .then(answer => { if (answer !== null && current()) dispatch({ type: "app_answered", at: at(), answer: { ...answer, ...(answer.memory == null ? {} : { memory: { ...answer.memory, requestId: request.id } }) } }); })
+      .catch(() => { if (current()) dispatch({ type: "app_answered", at: at(), answer: {
+        headline: "Security memory is unavailable", body: "Saved activity could not be read. Open History to try again. This does not establish that nothing happened.", label: "memory",
+        memory: { requestId: request.id, version: deps.memoryVersion?.() ?? 0, query: {}, items: [], total: 0, gaps: ["The local activity read did not complete."] },
+      } }); })
+      .finally(() => { if (recallPending === request) { recallPending = null; dispatch({ type: "security_memory_loading", reading: false }); } });
+  };
   const protectionStatus = () => {
     const key = deps.localAnswerKey?.();
     if (statusPending !== null && statusPending.key === key) return;
@@ -691,8 +710,11 @@ export function createChatController(deps: ControllerDeps): ChatController {
       .finally(() => { if (statusPending === request) statusPending = null; });
   };
 
-  const agentTurn = (match: GrammarMatch) => {
+  const agentTurn = (match: Exclude<GrammarMatch, { kind: "security_recall" }>) => {
     switch (match.kind) {
+      case "email_review":
+        deps.navigate({ name: "home", panel: "email" });
+        return;
       case "protection_status":
         protectionStatus();
         return;
@@ -944,6 +966,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
     const match = grammarMatch(trimmed, grammarContext());
     if (match !== null && (plan !== null || PLANLESS_KINDS.includes(match.kind))) {
       if (match.kind === "protection_status" && statusPending !== null && statusPending.key === deps.localAnswerKey?.()) return false;
+      if (match.kind === "security_recall" && recallPending !== null && recallPending.key === deps.localAnswerKey?.()) return false;
+      if (match.kind === "security_recall") { recallSecurity(match.query, trimmed); return true; }
       dispatch({ type: "chip_pressed", at: at(), text: trimmed });
       agentTurn(match);
       return true;

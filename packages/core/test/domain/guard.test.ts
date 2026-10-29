@@ -91,10 +91,20 @@ describe("assertSystemState", () => {
     bad((s) => delete s["sections"]["platformIntegrity"]["data"]["apps"], "$.sections.platformIntegrity.data.apps: missing");
     bad((s) => (s["sections"]["platformIntegrity"]["data"]["apps"]["data"]["flagged"] = [{ path: "/Applications/X.app", name: "X.app", signature: "signed", quarantined: false }]), "$.sections.platformIntegrity.data.apps.data.flagged[0].signature");
     bad((s) => (s["sections"]["platformIntegrity"]["data"]["apps"]["data"]["checkedCount"] = "41"), "$.sections.platformIntegrity.data.apps.data.checkedCount");
+    bad((s) => (s["sections"]["platformIntegrity"]["data"]["apps"]["data"]["inventoryComplete"] = "true"), "$.sections.platformIntegrity.data.apps.data.inventoryComplete");
+    bad((s) => (s["sections"]["platformIntegrity"]["data"]["apps"]["data"]["quarantineCheckedCount"] = "41"), "$.sections.platformIntegrity.data.apps.data.quarantineCheckedCount");
+    bad((s) => (s["sections"]["platformIntegrity"]["data"]["apps"]["data"]["quarantineCheckedCount"] = 42), "$.sections.platformIntegrity.data.apps.data.quarantineCheckedCount");
+    bad((s) => (s["sections"]["platformIntegrity"]["data"]["apps"]["data"]["checkedCount"] = 42), "$.sections.platformIntegrity.data.apps.data.checkedCount");
     bad((s) => (s["sections"]["platformIntegrity"]["data"]["inserts"] = { status: "unavailable", reason: "nope", detail: null }), "$.sections.platformIntegrity.data.inserts.reason");
     bad((s) => (s["sections"]["platformIntegrity"]["data"]["inserts"]["data"]["dyldInsertSet"] = "no"), "$.sections.platformIntegrity.data.inserts.data.dyldInsertSet");
     bad((s) => (s["sections"]["updates"]["data"]["pendingCount"] = "1"), "$.sections.updates.data.pendingCount");
     bad((s) => delete s["collectedAt"], "$.collectedAt");
+  });
+
+  it("accepts legacy app scan data without a quarantine coverage count", () => {
+    const state: Loose = clone(DEV_MACHINE);
+    delete state["sections"]["platformIntegrity"]["data"]["apps"]["data"]["quarantineCheckedCount"];
+    expect(() => assertSystemState(state)).not.toThrow();
   });
 
   it("rejects non-objects", () => {

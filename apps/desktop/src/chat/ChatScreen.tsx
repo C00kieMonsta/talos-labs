@@ -170,6 +170,7 @@ export function ChatScreen({ chat, onScrollToRow, resultAction }: ChatScreenProp
           {CHAT.askTalos}
         </div>
         <ChatTranscript messages={state.messages} handlers={handlers} extras={chat.extras} logRef={logRef} headlineRef={headlineRef} restored={chat.restored || state === mountedState} modelLines={modelLines} resultAction={resultAction} />
+        {state.memoryReading && <p className="msg-meta chat-memory-reading">Reading saved security activity…</p>}
         <ChatFoot
           chips={chat.chips.filter((chip) => chip.id !== "do_it_for_me").slice(0, 2)}
           onChip={handlers.chip}

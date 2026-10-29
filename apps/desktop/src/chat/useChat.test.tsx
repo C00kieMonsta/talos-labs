@@ -4,7 +4,7 @@ import { StrictMode, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { ReactNode } from "react";
 import { act, cleanup, render, renderHook, waitFor } from "@testing-library/react";
-import type { AiAvailability, ChatResult, DailyPort, ExplainerPort, ExplainerResult, GuidedMemory, WatchActivityEvent, WatchPort, WatchState } from "@talos/core";
+import type { AiAvailability, ChatResult, DailyPort, ExplainerPort, ExplainerResult, GuidedMemory, JournalPage, JournalPort, WatchActivityEvent, WatchPort, WatchState } from "@talos/core";
 import type { ChatBridge } from "../guided/state";
 import { BATCH_MACHINE, DEV_MACHINE, EMPTY_GUIDED_MEMORY, REMINDER_HOUR, WATCH_AGENT_PORTS_READY, askWhyQuestion, calmRow, convertedShowStep, localDayKey, reminderDate, validateChat } from "@talos/core";
 import { AppContext } from "../app/context";
@@ -14,7 +14,7 @@ import type { AppContextValue } from "../app/context";
 import { fakeAdapters, fakeContextValue, fakeDailyPort, fakeJournalPort, fakeWatchController, fakeWatchPort, fakeWatchState } from "../app/testing";
 import { AI_OPEN_APPLE_SETTINGS, formatTime } from "../app/labels";
 import { weekSeed } from "../adapters/demo-journal-seed";
-import { bindJournalPort } from "../journal/record";
+import { bindJournalPort, notifyJournalChanged } from "../journal/record";
 import { invalidateScope, readScope } from "../journal/scope";
 import { scopeForModel } from "@talos/core";
 import { dailyNow } from "../daily/clock";
@@ -74,6 +74,7 @@ interface HarnessMount {
 }
 
 interface HarnessOptions {
+  readonly journal?: JournalPort;
   readonly advisories?: AdvisoryPort;
   readonly protection?: ProtectionPort;
   /** Mount through createRoot under React.StrictMode, which double-invokes effects as the dev build does. */
@@ -103,7 +104,7 @@ function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemor
   const explainer = scriptedExplainer(script);
   const port: ExplainerPort = { ...explainer.port, ...options.port };
   const holder: Holder = { scan: { kind: "ready", report: options.batch === true ? BATCH_REPORT : REPORT, state: options.batch === true ? BATCH_MACHINE : DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: options.brief ?? EMPTY_BRIEF }, brief: vi.fn(async () => undefined), withPersonRequest: vi.fn((run: () => Promise<unknown>) => run()), availability: "available", watch: options.watch ?? fakeWatchState(), draft: options.draft ?? null, consume: vi.fn(), licensed, provider: options.provider ?? "chatgpt", route: HOME };
-  const adapters = fakeAdapters({ createExplainer: vi.fn(async () => port), ...(options.daily === undefined ? {} : { daily: options.daily }), ...(options.advisories === undefined ? {} : { advisories: options.advisories }), ...(options.protection === undefined ? {} : { protection: options.protection }), ...(options.watchPort === undefined ? {} : { watch: fakeWatchPort(options.watchPort) }) });
+  const adapters = fakeAdapters({ createExplainer: vi.fn(async () => port), ...(options.journal === undefined ? {} : { journal: options.journal }), ...(options.daily === undefined ? {} : { daily: options.daily }), ...(options.advisories === undefined ? {} : { advisories: options.advisories }), ...(options.protection === undefined ? {} : { protection: options.protection }), ...(options.watchPort === undefined ? {} : { watch: fakeWatchPort(options.watchPort) }) });
   const watch = fakeWatchController();
   const wrapper = ({ children }: { children: ReactNode }) => {
     const settings: AppSettings = { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: holder.provider }, watch: { ...DEFAULT_SETTINGS.watch, enabled: true } };
@@ -2776,6 +2777,120 @@ describe("everything set aside", () => {
     const bodies = h.hook.result.current.state.messages.filter((m) => m.kind === "app").map((m) => (m.kind === "app" ? m.body : null));
     expect(bodies).toContain(CHAT.lines.resultAside.replace("{n}", "10"));
     expect(bodies).not.toContain(CHAT.listEmpty);
+  });
+});
+
+describe("useChat: local security memory", () => {
+  const memories = (messages: readonly ChatMessage[]) => messages.filter((message): message is Extract<ChatMessage, { kind: "app" }> => message.kind === "app" && message.label === "memory");
+  const saved = (): JournalPage => ({ entries: [{ v: 1, at: new Date(Date.now() - 1000).toISOString(), kind: "security_activity", activity: "scan_completed", source: "file_scan", outcome: "partial", scope: "downloads", itemsChecked: 3, skipped: 1 }], lines: 1, bytes: 200 });
+
+  it("recalls saved evidence before a plan or model is available without starting work", async () => {
+    const journal = fakeJournalPort({ read: vi.fn(async () => saved()) });
+    const h = harness({}, false, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { journal });
+    h.holder.scan = { kind: "idle", last: null };
+    h.holder.availability = "model_not_ready";
+    h.hook.rerender({ ...h.bridge, plan: null });
+    act(() => { expect(h.hook.result.current.controller.send("What changed today?")).toBe(true); });
+    await waitFor(() => expect(memories(h.hook.result.current.state.messages)).toHaveLength(1));
+    const answer = memories(h.hook.result.current.state.messages)[0]!;
+    expect(answer.memory?.items[0]).toMatchObject({ source: "files", coverage: "partial" });
+    expect(answer.sourceLine).toContain("No scan, action or AI request");
+    expect(h.explainer.calls).toHaveLength(0);
+    expect(h.bridge.run).not.toHaveBeenCalled();
+    expect(h.bridge.rescan).not.toHaveBeenCalled();
+    expect(journal.read).toHaveBeenCalledOnce();
+  });
+
+  it("coalesces pending questions and discards replies retired by a clear", async () => {
+    let release!: (page: JournalPage) => void;
+    const pending = new Promise<JournalPage>(resolve => { release = resolve; });
+    const journal = fakeJournalPort({ read: vi.fn().mockReturnValueOnce(pending).mockResolvedValue({ entries: [], lines: 0, bytes: 0 }) });
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { journal });
+    act(() => {
+      expect(h.hook.result.current.controller.send("What changed today?")).toBe(true);
+      expect(h.hook.result.current.controller.send("What changed today?")).toBe(false);
+    });
+    await waitFor(() => expect(journal.read).toHaveBeenCalledOnce());
+    expect(h.hook.result.current.state.memoryReading).toBe(true);
+    act(() => notifyJournalChanged(journal, true));
+    expect(h.hook.result.current.state.memoryReading).toBe(false);
+    act(() => { expect(h.hook.result.current.controller.send("What changed today?")).toBe(true); });
+    await waitFor(() => expect(memories(h.hook.result.current.state.messages)).toHaveLength(1));
+    expect(memories(h.hook.result.current.state.messages)[0]!.memory?.items).toEqual([]);
+    await act(async () => { release(saved()); await pending; });
+    expect(memories(h.hook.result.current.state.messages)).toHaveLength(1);
+    expect(memories(h.hook.result.current.state.messages)[0]!.memory?.items).toEqual([]);
+  });
+
+  it("removes displayed and cached recall when the activity log is cleared", async () => {
+    const journal = fakeJournalPort({ read: vi.fn(async () => saved()) });
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { journal });
+    act(() => { h.hook.result.current.controller.send("What changed today?"); });
+    await waitFor(() => expect(memories(h.hook.result.current.state.messages)).toHaveLength(1));
+    h.bridge.transcript.write(h.plan.reportId, h.hook.result.current.state);
+    act(() => notifyJournalChanged(journal, true));
+    expect(memories(h.hook.result.current.state.messages)).toHaveLength(0);
+    expect(memories(h.bridge.transcript.read(h.plan.reportId)?.messages ?? [])).toHaveLength(0);
+  });
+
+  it("hides evidence from a replaced journal and ignores its late reply", async () => {
+    let release!: (page: JournalPage) => void;
+    const pending = new Promise<JournalPage>(resolve => { release = resolve; });
+    const journal = fakeJournalPort({ read: vi.fn().mockResolvedValueOnce(saved()).mockReturnValue(pending) });
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { journal });
+    act(() => { h.hook.result.current.controller.send("What changed today?"); });
+    await waitFor(() => expect(memories(h.hook.result.current.state.messages)).toHaveLength(1));
+    h.bridge.transcript.write(h.plan.reportId, h.hook.result.current.state);
+    act(() => { h.hook.result.current.controller.send("Show recent file activity"); });
+    await waitFor(() => expect(journal.read).toHaveBeenCalledTimes(2));
+    Object.assign(h.adapters, { journal: fakeJournalPort() });
+    h.hook.rerender();
+    expect(memories(h.hook.result.current.state.messages)).toHaveLength(0);
+    expect(memories(h.bridge.transcript.read(h.plan.reportId)?.messages ?? [])).toHaveLength(0);
+    await act(async () => { release(saved()); await pending; });
+    expect(memories(h.hook.result.current.state.messages)).toHaveLength(0);
+  });
+
+  it("keeps both the recall query and its evidence outside a later cloud history", async () => {
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { journal: fakeJournalPort({ read: async () => saved() }) });
+    act(() => { h.hook.result.current.controller.send("search security history for privateproject"); });
+    await waitFor(() => expect(memories(h.hook.result.current.state.messages)).toHaveLength(1));
+    act(() => { h.hook.result.current.controller.send("What should I fix first today?"); });
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(1));
+    expect(h.explainer.calls[0]!.input.history).toEqual([]);
+    expect(JSON.stringify(h.explainer.calls[0]!.input)).not.toContain("privateproject");
+  });
+
+  it("keeps repeated completed recall within three exchanges", async () => {
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { journal: fakeJournalPort({ read: async () => saved() }) });
+    for (let index = 0; index < 8; index += 1) {
+      act(() => { expect(h.hook.result.current.controller.send("What changed today?")).toBe(true); });
+      await waitFor(() => expect(h.hook.result.current.state.memoryReading).toBe(false));
+    }
+    expect(memories(h.hook.result.current.state.messages)).toHaveLength(3);
+    expect(h.hook.result.current.state.messages.filter(message => message.kind === "person" && message.memoryRequestId !== undefined)).toHaveLength(3);
+    expect(h.explainer.calls).toHaveLength(0);
+  });
+
+  it("does not send earlier local recall after switching to a remote provider", async () => {
+    const h = harness({}, true, EMPTY_GUIDED_MEMORY, EMPTY_GUIDED_MEMORY, { provider: "apple", journal: fakeJournalPort({ read: async () => saved() }) });
+    act(() => { h.hook.result.current.controller.send("search security history for privateproject"); });
+    await waitFor(() => expect(memories(h.hook.result.current.state.messages)).toHaveLength(1));
+    h.holder.provider = "chatgpt";
+    h.hook.rerender();
+    act(() => { h.hook.result.current.controller.send("What should I fix first today?"); });
+    await waitFor(() => expect(h.explainer.calls).toHaveLength(1));
+    expect(h.explainer.calls[0]!.input.history).toEqual([]);
+    expect(JSON.stringify(h.explainer.calls[0]!.input)).not.toContain("privateproject");
+  });
+
+  it("opens a local email review without a plan or model call", () => {
+    const h = harness();
+    h.hook.rerender({ ...h.bridge, plan: null });
+    act(() => { expect(h.hook.result.current.controller.send("Check an email")).toBe(true); });
+    expect(h.hook.result.current.state.messages.at(-1)).toMatchObject({ kind: "person", source: "chip", text: "Check an email" });
+    expect(h.explainer.calls).toHaveLength(0);
+    expect(h.hook.result.current.state.calls).toBe(0);
   });
 });
 

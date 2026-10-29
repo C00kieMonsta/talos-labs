@@ -3,6 +3,7 @@ import type { Route } from "../app/router";
 import type { GuidedRowIcon } from "../guided/GuidedList";
 import type { DoneRow } from "../guided/state";
 import type { ExplainerProvider } from "../settings";
+import type { SecurityMemoryQuery, SecurityTimelineItem } from "@talos/core";
 
 /** The chat's transcript state (docs/DESIGN-CHAT-UI.md section 4). Pure data; the reducer lives in reduce.ts. */
 
@@ -14,7 +15,17 @@ export type ChipId = "do_it_for_me" | "what_is_urgent" | "what_first" | "whats_n
 
 /** walk, remind, what_if, round and closer are DESIGN-AGENT part B's app answers (2c, 2f, 2h, 2b, 2e); recover is the fishy flow's line; scope is the journal's "What did you check?" answer. */
 /** phase is the ready or diagnosing turn before the result (DESIGN-HOME-V2 section 3), grouped under the last app turn. */
-export type ChatLabel = "opening" | "answer" | "list" | "end" | "watch" | "result" | "walk" | "remind" | "what_if" | "round" | "closer" | "recover" | "scope" | "phase";
+export type ChatLabel = "opening" | "answer" | "list" | "end" | "watch" | "result" | "walk" | "remind" | "what_if" | "round" | "closer" | "recover" | "scope" | "phase" | "memory";
+
+/** Authored local evidence. This data never enters automatic model context. */
+export interface ChatMemory {
+  readonly requestId?: string;
+  readonly version: number;
+  readonly query: SecurityMemoryQuery;
+  readonly items: readonly SecurityTimelineItem[];
+  readonly total: number;
+  readonly gaps: readonly string[];
+}
 
 /** The "What did you check?" answer (DESIGN-JOURNAL section 5): authored lines, the gap sentences and the export hint; never model text. */
 export interface ScopeLines {
@@ -144,8 +155,9 @@ export type ChatMessage =
       readonly round: ChatRound | null;
       /** The scope lines of a "What did you check?" answer; null on every other message. */
       readonly scope?: ScopeLines | null;
+      readonly memory?: ChatMemory | null;
     }
-  | { readonly id: string; readonly kind: "person"; readonly at: number; readonly text: string; readonly source: "typed" | "chip"; readonly stopped: boolean; readonly resend: boolean; /** The turn was stopped by leaving the screen, not by Stop. */ readonly detour?: true }
+  | { readonly id: string; readonly kind: "person"; readonly at: number; readonly text: string; readonly source: "typed" | "chip"; readonly stopped: boolean; readonly resend: boolean; readonly memoryRequestId?: string; readonly memoryVersion?: number; /** The turn was stopped by leaving the screen, not by Stop. */ readonly detour?: true }
   | {
       readonly id: string;
       readonly kind: "model";
@@ -209,6 +221,7 @@ export type ChatComposer =
   | { readonly kind: "did_not_answer"; readonly provider: ExplainerProvider };
 
 export interface ChatState {
+  readonly memoryReading?: boolean;
   readonly lastFailure?: ExplainerFailure | null;
   readonly composerDraft?: string;
   readonly messages: readonly ChatMessage[];
@@ -255,6 +268,7 @@ export interface AppAnswer {
   readonly checklist?: WalkChecklist | null;
   readonly round?: ChatRound | null;
   readonly scope?: ScopeLines | null;
+  readonly memory?: ChatMemory | null;
 }
 
 /** The events of docs/DESIGN-CHAT-UI.md section 4, every payload. `at` is Date.now() so the reducer stays pure. */
@@ -274,9 +288,11 @@ export type ChatAction =
   | { readonly type: "turn_queued"; readonly at: number; readonly text: string; readonly turnId: string }
   /** The queued turn goes out: waiting, and the call counted here. */
   | { readonly type: "turn_resumed"; readonly at: number; readonly turnId: string }
-  | { readonly type: "chip_pressed"; readonly at: number; readonly chipId?: ChipId; readonly text: string }
+  | { readonly type: "chip_pressed"; readonly at: number; readonly chipId?: ChipId; readonly text: string; readonly memoryRequestId?: string; readonly memoryVersion?: number }
   | { readonly type: "card_copied"; readonly at: number; readonly cardId: string }
   | { readonly type: "app_answered"; readonly at: number; readonly answer: AppAnswer }
+  | { readonly type: "security_memory_retired"; readonly version: number }
+  | { readonly type: "security_memory_loading"; readonly reading: boolean }
   | { readonly type: "model_partial"; readonly at: number; readonly turnId: string; readonly text: string }
   | { readonly type: "model_still_waiting"; readonly turnId: string }
   | { readonly type: "model_ready"; readonly at: number; readonly turnId: string; readonly result: ChatResult; readonly cards: readonly CardSeed[]; readonly related: readonly CardSeed[]; readonly lockedMeta: string | null }

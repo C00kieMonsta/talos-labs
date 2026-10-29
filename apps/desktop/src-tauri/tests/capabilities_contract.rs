@@ -225,6 +225,19 @@ fn the_four_journal_commands_are_listed_and_allowed_on_main_only() {
     }
 }
 
+/// Tray navigation and fixed email guidance openers are restricted to the main window.
+#[test]
+fn tray_task_and_email_guidance_commands_are_main_only() {
+    let listed = commands_txt();
+    let (_, main) = permissions("capabilities/default.json");
+    let (_, watch) = permissions("capabilities/watch.json");
+    for name in ["tray_task_take", "email_review_open_guidance"] {
+        assert!(listed.iter().any(|l| l == name), "{name} in commands.txt");
+        assert!(main.contains(&kebab(name)), "{name} allowed on main");
+        assert!(!watch.contains(&kebab(name)), "{name} not allowed on watch");
+    }
+}
+
 #[test]
 fn neither_capability_mentions_core_default_the_tray_menus_or_event_emits() {
     for file in ["capabilities/default.json", "capabilities/watch.json"] {

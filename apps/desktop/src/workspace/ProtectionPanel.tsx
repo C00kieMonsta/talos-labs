@@ -14,20 +14,24 @@ import { AiPreferences } from "./AiPreferences";
 import { ReviewQueue } from "./ReviewQueue";
 import { watchIndicator } from "./StatusBadges";
 import { SecurityHistory } from "./SecurityHistory";
+import { EmailReview } from "./EmailReview";
+import { openEmailGuidance } from "./email-review/guidance";
 
 export function ProtectionPanel({ overview, checklist, focusedReview }: { overview: ReactNode; checklist: ReactNode; focusedReview?: ReactNode }) {
   const { router, gate } = useApp();
   const { chat } = useChatLive();
   const watch = useWatchController();
   const panel = router.route.name === "home" ? router.route.panel ?? "review" : "review";
-  const tab = panel === "files" || panel === "software" || panel === "research" ? "review" : panel;
+  const tab = panel === "files" || panel === "software" || panel === "research" || panel === "email" ? "review" : panel;
   const body = useRef<HTMLDivElement>(null);
   const previous = useRef<WorkspacePanel | null>(null);
+  const previousRoute = useRef(router.route);
   const tabNavigation = useRef(false);
   useEffect(() => {
-    if (previous.current === panel) return;
+    if (previous.current === panel && previousRoute.current === router.route) return;
     const initial = previous.current === null;
     previous.current = panel;
+    previousRoute.current = router.route;
     const preserveFocus = tabNavigation.current || initial && router.route.name === "home" && router.route.panel === undefined;
     tabNavigation.current = false;
     const frame = requestAnimationFrame(() => {
@@ -37,11 +41,20 @@ export function ProtectionPanel({ overview, checklist, focusedReview }: { overvi
         // A new view may already focus its specific guidance or recovery target.
         const focused = document.activeElement;
         const contentFocused = focused instanceof HTMLElement && focused !== current && current.contains(focused);
-        if (!preserveFocus && !contentFocused) current.focus({ preventScroll: true });
+        if (!preserveFocus && !contentFocused) {
+          const activeContent = current.querySelector<HTMLElement>('.workspace-tab-content[data-state="active"]');
+          const heading = activeContent?.querySelector<HTMLElement>("h1, h2, h3, h4, h5, h6");
+          if (heading) {
+            if (!heading.hasAttribute("tabindex")) heading.tabIndex = -1;
+            heading.focus({ preventScroll: true });
+          } else {
+            current.focus({ preventScroll: true });
+          }
+        }
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [panel]);
+  }, [panel, router.route]);
   const monitoring = watchIndicator(watch.state, !gate.watchLocked);
   return <aside className="pane-panel workspace-panel" aria-label="Security workspace">
     <Tabs.Root value={tab} onValueChange={value => { tabNavigation.current = true; openWorkspace(router, value as WorkspacePanel); }} className="workspace-panel">
@@ -56,6 +69,7 @@ export function ProtectionPanel({ overview, checklist, focusedReview }: { overvi
       <div className="workspace-body" ref={body} tabIndex={-1}>
         <Tabs.Content value="review" className="workspace-tab-content">
           {panel === "files" ? <><Back label="Back to review" /><FileProtectionSection view="files" /></>
+            : panel === "email" ? <><Back label="Back to review" /><EmailReview onOpenFiles={() => openWorkspace(router, "files")} onOpenGuidance={openEmailGuidance} /></>
             : panel === "software" ? <><Back label="Back to review" /><SoftwareSecurity includeResearch={false} /></>
             : panel === "research" ? <><Back label="Back to review" /><ResearchReview /></>
             : focusedReview ?? <>{overview}<ReviewQueue />{checklist}</>}

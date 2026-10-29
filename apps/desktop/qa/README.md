@@ -450,12 +450,69 @@ pnpm exec tsx qa/workspace-coverage.ts --webkit --port 1609 --out /tmp/talos-wor
 
 Screenshots and `results.json` are saved under the output path.
 
+## Saved app signature review
+
+`app-check-summary.ts` checks the saved TL-MAC-035 result in Review and its details route. The demo-only `app_check=partial|unsigned|unavailable|listing-limited` flag builds partial read coverage, an unsigned/unmarked bundle, an unavailable app collector, or an incomplete directory inventory. With no flag, the complete pass stays under the collapsed “More checks” section. The browser check verifies the summary hides app names and paths, shows the saved observation time, keeps inventory counts as lower bounds where needed, and opens details without starting a new check. It does not use a native scanner or provider.
+
+```sh
+cd apps/desktop
+pnpm exec tsx qa/app-check-summary.ts --port 1610 --out /tmp/talos-app-check-chrome
+pnpm exec tsx qa/app-check-summary.ts --webkit --port 1611 --out /tmp/talos-app-check-webkit
+```
+
 ## Local security history
 
-`security-history.ts` checks the History tab in Chromium and WebKit, in both themes at 900 × 600 and 1100 × 760. It covers keyboard entry, source filtering, refresh, evidence disclosures, related file events, every current-review destination, clearing, overflow and serious or critical axe findings. Each engine captures 36 screenshots. `journal=history` supplies a focused fixture with checkups, monitoring, file detection and response, software checks, updates and research. The week and month journal fixtures retain their existing counts. Unit tests cover read coalescing, bounded timed-out requests across reopening, adapter replacement, clear races and zero scanner or provider calls.
+`security-history.ts` checks the History tab in Chromium and WebKit, in both themes at 900 × 600 and 1100 × 760. It covers keyboard entry, source filtering, refresh, evidence disclosures, related file events, every current-review destination, clearing, overflow and serious or critical axe findings. Each engine captures 40 screenshots. `journal=history` supplies a focused fixture with checkups, monitoring, file detection and response, software checks, updates and research. The week and month journal fixtures retain their existing counts. Unit tests cover read coalescing, bounded timed-out requests across reopening, adapter replacement, clear races and zero scanner or provider calls.
 
 ```sh
 cd apps/desktop
 pnpm exec tsx qa/security-history.ts --port 1610 --out /tmp/talos-security-history-chromium
 pnpm exec tsx qa/security-history.ts --webkit --port 1611 --out /tmp/talos-security-history-webkit
+```
+
+## Local email review
+
+The Review panel's “Check an email” flow analyzes only text the user pastes. It does not connect a mailbox, open links or attachments, save the message, or send it to an AI model. Review output reports observable indicators and coverage limits. It does not certify a message as safe or malicious.
+
+Run the six viewport and colour-scheme cases in both browser engines:
+
+```sh
+pnpm exec tsx qa/email-review.ts --port 1586 --out /tmp/talos-email-review-chrome
+pnpm exec tsx qa/email-review.ts --webkit --port 1587 --out /tmp/talos-email-review-webkit
+```
+
+The walk checks adversarial paste, edit invalidation, explicit over-limit handling, clearing, non-clickable destinations, external requests, model and scan calls, serious axe violations, and horizontal overflow. A declared encoded MIME message must report skipped URL and phrase checks. Pasted authentication headers stay independently unverified. Leaving and reopening the panel must drop its input and result.
+
+## Quick Tasks navigation
+
+`quick-tasks.ts` checks the Tasks command menu in Chromium and WebKit. It covers the native modal dialog, keyboard containment, Escape focus restoration for button and shortcut openers, no-match behavior, named destination focus, repeated History and app-signature navigation, and the guard for another open modal. Both themes run at 900 × 600, 1100 × 760 and 1512 × 900. A 320 × 720 case checks the compact dialog. Every case checks layout overflow, serious axe findings, browser runtime errors, external requests and demo calls that could start scans, actions or provider work.
+
+```sh
+cd apps/desktop
+pnpm exec tsx qa/quick-tasks.ts --port 1620 --out /tmp/talos-quick-tasks-chromium
+pnpm exec tsx qa/quick-tasks.ts --webkit --port 1621 --out /tmp/talos-quick-tasks-webkit
+```
+
+## Cited recall and a long assistant session
+
+`security-memory.ts` checks local recall without a ready model, dated citations, a second citation while History is open, repeated citation navigation after filter edits, search, source filters, clearing and truthful empty recall. It runs six layout and theme combinations. `--soak-minutes=N` repeats them for N real minutes. Each cycle reloads its fixture.
+
+`assistant-session.ts` keeps one page mounted. It repeats local questions, Tasks navigation, pasted-message review and History filtering without reloading. It checks that three completed recall exchanges remain, expired question echoes leave with their answers, email input does not survive navigation, and the default History page renders at most 50 events. It finishes by clearing the log and checking retirement. It records DOM counts and sampled Chromium heap usage after garbage collection. WebKit has DOM measurements only. Heap samples are observations, not proof that the app has no leaks.
+
+Both harnesses pin fixture dates at local noon. Soak duration uses the real monotonic clock. Exact date-rollover behavior is covered separately by the core and History tests. Use a frozen demo build for a long run so source edits and Vite reloads do not restart the session.
+
+`history-capacity.ts` uses the closed `journal=capacity` demo seed with 2,000 typed lines. It checks bounded History pages, a late saved-evidence citation, filters and related-event paging in both browser engines, at three desktop sizes and both themes. Its timing samples describe this fixture only. The harness also checks that reading History starts no scan, action, or provider work.
+
+```sh
+cd apps/desktop
+pnpm exec tsx qa/history-capacity.ts --port 1648 --out /tmp/talos-history-capacity-chromium
+pnpm exec tsx qa/history-capacity.ts --webkit --port 1649 --out /tmp/talos-history-capacity-webkit
+```
+
+```sh
+cd apps/desktop
+pnpm exec tsx qa/security-memory.ts --port 1644 --out /tmp/talos-security-memory-chromium
+pnpm exec tsx qa/security-memory.ts --webkit --port 1644 --out /tmp/talos-security-memory-webkit
+pnpm exec tsx qa/assistant-session.ts --port 1644 --soak-minutes=60 --out /tmp/talos-assistant-session-chromium
+pnpm exec tsx qa/assistant-session.ts --webkit --port 1644 --soak-minutes=60 --out /tmp/talos-assistant-session-webkit
 ```

@@ -55,6 +55,28 @@ function isEvidence(value: unknown): value is Evidence {
   }
 }
 
+function appCoverageComplete(evidence: readonly Evidence[]): boolean {
+  const number = (key: string): number | null => {
+    const item = evidence.find((entry) => entry.key === key);
+    return item?.value.kind === "number" && Number.isSafeInteger(item.value.value) && item.value.value >= 0 && item.value.value <= 1_000_000
+      ? item.value.value
+      : null;
+  };
+  const inventory = evidence.find((entry) => entry.key === "inventoryComplete");
+  const quarantineEvidence = evidence.find((entry) => entry.key === "quarantineCheckedCount");
+  const bundles = number("bundleCount");
+  const signatures = number("checkedCount");
+  const quarantine = number("quarantineCheckedCount");
+  return inventory?.value.kind === "bool"
+    && inventory.value.value
+    && bundles !== null
+    && signatures !== null
+    && signatures === bundles
+    && (bundles === 0
+      ? quarantineEvidence === undefined || quarantine === 0
+      : quarantine !== null && quarantine === bundles);
+}
+
 /** Keeps only what the engine produced for this rule. null when the entry does not fit. */
 function restoreResult(rule: Rule, raw: Record<string, unknown>): RuleResult | null {
   const status = raw["status"];
@@ -65,7 +87,11 @@ function restoreResult(rule: Rule, raw: Record<string, unknown>): RuleResult | n
   if (unknownReason !== null && !isOneOf(unknownReason, UNKNOWN_REASONS)) return null;
   if (!Array.isArray(evidence) || !evidence.every(isEvidence)) return null;
   if (typeof points !== "number" || !Number.isFinite(points) || points < 0) return null;
-  return { ruleId: rule.id, status, evidence: sanitiseEvidence(rule, evidence), unknownReason, points };
+  const safeEvidence = sanitiseEvidence(rule, evidence);
+  if (rule.id === "TL-MAC-035" && status === "pass" && !appCoverageComplete(safeEvidence)) {
+    return { ruleId: rule.id, status: "unknown", evidence: safeEvidence, unknownReason: "indeterminate", points: 0 };
+  }
+  return { ruleId: rule.id, status, evidence: safeEvidence, unknownReason, points };
 }
 
 /** Only the status and reason survive; collected data never rides along into the report. */

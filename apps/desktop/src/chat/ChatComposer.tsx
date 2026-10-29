@@ -85,14 +85,24 @@ export function ChatComposer(props: ChatComposerProps) {
     const el = field.current;
     if (el === null || typeof ResizeObserver === "undefined") return;
     let width = el.clientWidth;
+    let frame: number | null = null;
     const observer = new ResizeObserver(() => {
       // A height change is our own. Reflow only when the draft has a different wrapping width.
-      if (el.clientWidth === width) return;
+      if (field.current !== el || el.clientWidth === width) return;
       width = el.clientWidth;
-      resize();
+      if (frame !== null) return;
+      // Changing an observed height inside this callback causes a ResizeObserver
+      // loop error in WebKit. Coalesce width changes outside its delivery phase.
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        if (field.current === el) resize();
+      });
     });
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
   }, [disabled, resize]);
   useEffect(() => {
     if (disabled) {

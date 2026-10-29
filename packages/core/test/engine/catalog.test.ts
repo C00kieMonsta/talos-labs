@@ -26,7 +26,7 @@ describe("macOS catalog invariants", () => {
   });
 
   it("pins the catalog version and benchmark edition", () => {
-    expect(MACOS_CATALOG.version).toBe("0.3.2");
+    expect(MACOS_CATALOG.version).toBe("0.3.3");
     expect(MACOS_CATALOG.cisEdition).toBe("CIS Apple macOS 26 Tahoe Benchmark v1.0.0");
   });
 

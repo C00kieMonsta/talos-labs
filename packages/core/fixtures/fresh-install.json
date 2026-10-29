@@ -128,7 +128,9 @@
           "data": {
             "bundleCount": 0,
             "checkedCount": 0,
-            "flagged": []
+            "flagged": [],
+            "inventoryComplete": true,
+            "quarantineCheckedCount": 0
           },
           "status": "ok"
         },

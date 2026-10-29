@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use super::{check_cancel, check_exit, defaults, home, is_not_found, run};
 use crate::collect::{Fail, to_section};
 use crate::exec::{self, Bin, ExecError, Output};
+use crate::protection::files;
 use crate::state::{AppsCheck, FlaggedBundle, LibraryInserts, Section, SignatureWord};
 use crate::watch::signals::{
     CODESIGN_TIMEOUT, CodesignOutcome, classify_codesign, in_forbidden_folder, is_local_mount,
@@ -22,17 +23,49 @@ use crate::watch::signals::{
 pub const CHECKUP_BUNDLE_CAP: usize = 60;
 /// The check-up's wall budget for `codesign`; bundles past it stay unchecked.
 pub const CHECKUP_CODESIGN_BUDGET: Duration = Duration::from_secs(15);
+/// Maximum raw directory entries inspected in either Applications folder.
+pub const MAX_BUNDLE_DIRECTORY_ENTRIES: usize = 4096;
+/// Cooperative listing deadline checked between directory entries and candidate metadata reads.
+pub const BUNDLE_LISTING_BUDGET: Duration = Duration::from_secs(2);
 const SYSTEM_APPLICATIONS: &str = "/Applications";
 const USER_APPLICATIONS: &str = "Applications";
 const QUARANTINE_ATTR: &[u8] = b"com.apple.quarantine";
+const MAX_XATTR_NAMES_SIZE: usize = 1024 * 1024;
 const LAUNCHD_CONF: &str = "/etc/launchd.conf";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BundleEntry {
     pub path: PathBuf,
-    /// The `.app` name, the member key of the apps digest.
+    /// The `.app` display name. Watch derives a root-scoped member key from it.
     pub name: String,
     pub mtime: i64,
+}
+
+/// Stable internal member key for Watch. The root namespace prevents same-named bundles in the two
+/// eligible Applications folders from collapsing to one member. JSON escaping keeps separators
+/// and newlines inside the name from colliding with the set digest's newline format.
+pub fn bundle_member_key(bundle: &BundleEntry, home: &Path) -> Option<String> {
+    let parent = bundle.path.parent()?;
+    let root = if parent == Path::new(SYSTEM_APPLICATIONS) {
+        "system"
+    } else if parent == normalise(home).join(USER_APPLICATIONS) {
+        "user"
+    } else {
+        return None;
+    };
+    let name = serde_json::to_string(&bundle.name).ok()?;
+    Some(format!("applications-v2:{root}:{name}"))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct BundleListing {
+    entries: Vec<BundleEntry>,
+    /// Number of validated bundle directories observed. A lower bound when incomplete.
+    observed_count: u64,
+    /// Every raw entry in both roots was visited within the listing bounds.
+    enumeration_complete: bool,
+    /// Every direct `.app` entry was safely inspectable as a candidate.
+    inventory_complete: bool,
 }
 
 /// A bundle is a codesign candidate only when it is absolute, is a directory (not a symlink)
@@ -42,6 +75,10 @@ pub struct BundleEntry {
 /// comes first so a link into `/Volumes` or `/Network` is refused before anything walks its
 /// target.
 pub fn bundle_candidate(path: &Path, home: &Path) -> Option<PathBuf> {
+    bundle_candidate_under(path, home, Path::new(SYSTEM_APPLICATIONS))
+}
+
+fn bundle_candidate_under(path: &Path, home: &Path, system_applications: &Path) -> Option<PathBuf> {
     if !path.is_absolute() {
         return None;
     }
@@ -59,7 +96,7 @@ pub fn bundle_candidate(path: &Path, home: &Path) -> Option<PathBuf> {
     }
     let parent = normalise(path.parent()?);
     let allowed = [
-        PathBuf::from(SYSTEM_APPLICATIONS),
+        normalise(system_applications),
         normalise(home).join(USER_APPLICATIONS),
     ];
     if !allowed.contains(&parent) {
@@ -74,21 +111,6 @@ pub fn bundle_candidate(path: &Path, home: &Path) -> Option<PathBuf> {
     Some(canonical)
 }
 
-fn entries_of(dir: &Path, label: &str) -> Result<Vec<PathBuf>, Fail> {
-    match std::fs::read_dir(dir) {
-        Ok(entries) => collect_entry_paths(entries.map(|entry| entry.map(|entry| entry.path())))
-            .map_err(|err| Fail::io(&err, &format!("read_dir: {label}"))),
-        Err(err) if is_not_found(&err) => Ok(Vec::new()),
-        Err(err) => Err(Fail::io(&err, &format!("read_dir: {label}"))),
-    }
-}
-
-fn collect_entry_paths(
-    entries: impl IntoIterator<Item = std::io::Result<PathBuf>>,
-) -> std::io::Result<Vec<PathBuf>> {
-    entries.into_iter().collect()
-}
-
 /// True when the folder itself is a symlink, so a user Applications folder linked into
 /// `~/Documents`, iCloud Drive or a mounted volume is never listed from the background.
 fn folder_is_link(dir: &Path) -> bool {
@@ -97,21 +119,112 @@ fn folder_is_link(dir: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Every bundle directly under the two folders, sorted by name; a missing folder is empty.
-/// Each folder is `lstat`ed first and skipped when it is a link, before any listing.
+fn open_bundle_directory(dir: &Path) -> std::io::Result<std::fs::File> {
+    files::directory(dir)
+}
+
+fn next_bundle_path(entries: &mut files::Entries, root: &Path) -> std::io::Result<Option<PathBuf>> {
+    entries
+        .next_name()
+        .map(|name| name.map(|name| root.join(name)))
+}
+
+/// Eligible local bundles directly under both Applications folders, sorted by name. A full raw
+/// enumeration is required for watch baselines and reveal allowlists. `.app` entries that are
+/// symlinks or otherwise ineligible are skipped; check-up coverage reports those separately.
 pub fn list_bundles(home: &Path) -> Result<Vec<BundleEntry>, Fail> {
+    let listing = scan_bundles(
+        home,
+        Path::new(SYSTEM_APPLICATIONS),
+        &home.join(USER_APPLICATIONS),
+        MAX_BUNDLE_DIRECTORY_ENTRIES,
+        Instant::now() + BUNDLE_LISTING_BUDGET,
+    );
+    enumerated_bundle_entries(listing)
+}
+
+/// Returns validated eligible bundles only when every raw entry in both roots was visited.
+fn enumerated_bundle_entries(listing: BundleListing) -> Result<Vec<BundleEntry>, Fail> {
+    if listing.enumeration_complete {
+        Ok(listing.entries)
+    } else {
+        Err(Fail::collector("apps: incomplete Applications enumeration"))
+    }
+}
+
+fn is_app_bundle_entry(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    path.file_name()
+        .is_some_and(|name| name.as_bytes().ends_with(b".app"))
+}
+
+/// Root names are read from pinned directory descriptors. Candidate metadata and signature
+/// checks still use the returned pathnames and validate them separately.
+fn scan_bundles(
+    home: &Path,
+    system_applications: &Path,
+    user_applications: &Path,
+    per_dir_cap: usize,
+    deadline: Instant,
+) -> BundleListing {
     use std::os::unix::fs::MetadataExt;
-    let mut out = Vec::new();
-    let folders = [
-        (PathBuf::from(SYSTEM_APPLICATIONS), "Applications"),
-        (home.join(USER_APPLICATIONS), "user Applications"),
-    ];
-    for (dir, label) in folders {
+    let mut entries_found = Vec::new();
+    let mut enumeration_complete = true;
+    let mut inventory_complete = true;
+    let folders = [system_applications, user_applications];
+    for dir in folders {
+        let dir = dir.to_path_buf();
         if folder_is_link(&dir) {
+            enumeration_complete = false;
+            inventory_complete = false;
             continue;
         }
-        for path in entries_of(&dir, label)? {
-            let Some(canonical) = bundle_candidate(&path, home) else {
+        let opened = match open_bundle_directory(&dir) {
+            Ok(directory) => directory,
+            Err(err) if is_not_found(&err) => continue,
+            Err(_) => {
+                enumeration_complete = false;
+                inventory_complete = false;
+                continue;
+            }
+        };
+        let mut directory = match files::entries(&opened) {
+            Ok(entries) => entries,
+            Err(_) => {
+                enumeration_complete = false;
+                inventory_complete = false;
+                continue;
+            }
+        };
+        let mut visited = 0usize;
+        loop {
+            if Instant::now() >= deadline {
+                enumeration_complete = false;
+                inventory_complete = false;
+                break;
+            }
+            if visited >= per_dir_cap {
+                if !matches!(next_bundle_path(&mut directory, &dir), Ok(None)) {
+                    enumeration_complete = false;
+                    inventory_complete = false;
+                }
+                break;
+            }
+            let path = match next_bundle_path(&mut directory, &dir) {
+                Ok(None) => break,
+                Err(_) => {
+                    enumeration_complete = false;
+                    inventory_complete = false;
+                    break;
+                }
+                Ok(Some(path)) => path,
+            };
+            visited += 1;
+            if !is_app_bundle_entry(&path) {
+                continue;
+            }
+            let Some(canonical) = bundle_candidate_under(&path, home, system_applications) else {
+                inventory_complete = false;
                 continue;
             };
             let name = canonical
@@ -120,16 +233,24 @@ pub fn list_bundles(home: &Path) -> Result<Vec<BundleEntry>, Fail> {
                 .unwrap_or_default();
             let mtime = std::fs::metadata(&canonical)
                 .map(|m| m.mtime())
-                .unwrap_or(0);
-            out.push(BundleEntry {
+                .unwrap_or_else(|_| {
+                    inventory_complete = false;
+                    0
+                });
+            entries_found.push(BundleEntry {
                 path: canonical,
                 name,
                 mtime,
             });
         }
     }
-    out.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.path.cmp(&b.path)));
-    Ok(out)
+    entries_found.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.path.cmp(&b.path)));
+    BundleListing {
+        observed_count: entries_found.len() as u64,
+        entries: entries_found,
+        enumeration_complete,
+        inventory_complete,
+    }
 }
 
 /// Whether the bundle folder carries `com.apple.quarantine`, from the attribute names alone;
@@ -146,13 +267,11 @@ pub fn quarantined(path: &Path) -> Option<bool> {
             libc::XATTR_NOFOLLOW,
         )
     };
-    if size < 0 {
-        return None;
-    }
-    if size == 0 {
+    let len = xattr_names_len(size)?;
+    if len == 0 {
         return Some(false);
     }
-    let mut names = vec![0u8; size as usize];
+    let mut names = vec![0u8; len];
     // SAFETY: the buffer is exactly the size the first call reported; the kernel writes at most that many bytes.
     let got = unsafe {
         libc::listxattr(
@@ -167,6 +286,11 @@ pub fn quarantined(path: &Path) -> Option<bool> {
     }
     names.truncate(got as usize);
     Some(names.split(|b| *b == 0).any(|name| name == QUARANTINE_ATTR))
+}
+
+fn xattr_names_len(size: libc::ssize_t) -> Option<usize> {
+    let size = usize::try_from(size).ok()?;
+    (size <= MAX_XATTR_NAMES_SIZE).then_some(size)
 }
 
 /// What a `codesign -dvv` listing says about a bundle that verified.
@@ -283,9 +407,13 @@ fn check_signature(
     }
     *budget -= 1;
     let verify = run(path, CodesignArgs::Verify);
-    if matches!(verify, Err(ExecError::Cancelled)) {
-        *budget = 0;
-        return None;
+    match verify {
+        Err(ExecError::Cancelled) => {
+            *budget = 0;
+            return None;
+        }
+        Err(_) => return None,
+        Ok(_) => {}
     }
     let outcome = classify_codesign(&verify);
     if outcome != CodesignOutcome::Valid {
@@ -317,18 +445,25 @@ pub fn check_bundles(
 ) -> Vec<AppCheck> {
     paths
         .iter()
-        .map(|path| AppCheck {
-            quarantined: quarantined(path),
-            signature: if bundle_candidate(path, home).as_deref() == Some(path.as_path()) {
-                check_signature(path, budget, deadline, run)
-            } else {
-                None
-            },
+        .map(|path| {
+            let is_candidate = bundle_candidate(path, home).as_deref() == Some(path.as_path());
+            AppCheck {
+                quarantined: if is_candidate {
+                    quarantined(path)
+                } else {
+                    None
+                },
+                signature: if is_candidate {
+                    check_signature(path, budget, deadline, run)
+                } else {
+                    None
+                },
+            }
         })
         .collect()
 }
 
-/// A bundle Gatekeeper never saw that is `adhoc` or `unsigned`.
+/// A bundle observed as `adhoc` or `unsigned` without the quarantine attribute.
 pub fn flagged(check: &AppCheck) -> bool {
     matches!(
         check.signature,
@@ -336,21 +471,16 @@ pub fn flagged(check: &AppCheck) -> bool {
     ) && check.quarantined == Some(false)
 }
 
-fn apps_inner(cancel: &AtomicBool) -> Result<AppsCheck, Fail> {
-    check_cancel(cancel)?;
-    let home = home()?;
-    let bundles = list_bundles(&home)?;
-    let bundle_count = bundles.len() as u64;
-    let looked: Vec<&BundleEntry> = bundles.iter().take(CHECKUP_BUNDLE_CAP).collect();
-    let paths: Vec<PathBuf> = looked.iter().map(|b| b.path.clone()).collect();
-    let mut budget = CHECKUP_BUNDLE_CAP * 2;
-    let deadline = Some(Instant::now() + CHECKUP_CODESIGN_BUDGET);
-    let run = codesign_runner(cancel);
-    let checks = check_bundles(&paths, &home, &mut budget, deadline, &run);
-    let checked_count = checks.iter().filter(|c| c.signature.is_some()).count() as u64;
-    let flagged_bundles = looked
+fn quarantine_checked_count(checks: &[AppCheck]) -> u64 {
+    checks
         .iter()
-        .zip(&checks)
+        .filter(|check| check.quarantined.is_some())
+        .count() as u64
+}
+
+fn apps_check_from_listing(listing: &BundleListing, checks: &[AppCheck]) -> AppsCheck {
+    let checked_entries = listing.entries.iter().zip(checks);
+    let flagged = checked_entries
         .filter(|(_, check)| flagged(check))
         .filter_map(|(bundle, check)| {
             Some(FlaggedBundle {
@@ -361,15 +491,45 @@ fn apps_inner(cancel: &AtomicBool) -> Result<AppsCheck, Fail> {
             })
         })
         .collect();
-    Ok(AppsCheck {
-        bundle_count,
-        checked_count,
-        flagged: flagged_bundles,
-    })
+    AppsCheck {
+        bundle_count: listing.observed_count,
+        checked_count: checks
+            .iter()
+            .filter(|check| check.signature.is_some())
+            .count() as u64,
+        quarantine_checked_count: quarantine_checked_count(checks),
+        inventory_complete: listing.inventory_complete && listing.enumeration_complete,
+        flagged,
+    }
 }
 
-/// The check-up's app scan: at most `CHECKUP_BUNDLE_CAP` bundles, 120 runs and 15 s of
-/// `codesign`; the section is ok even when unchecked bundles remain.
+fn apps_inner(cancel: &AtomicBool) -> Result<AppsCheck, Fail> {
+    check_cancel(cancel)?;
+    let home = home()?;
+    let listing = scan_bundles(
+        &home,
+        Path::new(SYSTEM_APPLICATIONS),
+        &home.join(USER_APPLICATIONS),
+        MAX_BUNDLE_DIRECTORY_ENTRIES,
+        Instant::now() + BUNDLE_LISTING_BUDGET,
+    );
+    check_cancel(cancel)?;
+    let paths: Vec<PathBuf> = listing
+        .entries
+        .iter()
+        .take(CHECKUP_BUNDLE_CAP)
+        .map(|bundle| bundle.path.clone())
+        .collect();
+    let mut budget = CHECKUP_BUNDLE_CAP * 2;
+    let deadline = Some(Instant::now() + CHECKUP_CODESIGN_BUDGET);
+    let run = codesign_runner(cancel);
+    let checks = check_bundles(&paths, &home, &mut budget, deadline, &run);
+    Ok(apps_check_from_listing(&listing, &checks))
+}
+
+/// The check-up's app scan: a cooperative 2 s listing of at most 4096 raw entries per folder,
+/// then at most `CHECKUP_BUNDLE_CAP` bundles and 15 s of `codesign`. Incomplete inventory and
+/// unchecked bundles remain explicit in the returned coverage fields.
 pub fn collect_apps(cancel: &AtomicBool) -> Section<AppsCheck> {
     to_section(apps_inner(cancel))
 }
@@ -405,7 +565,16 @@ pub fn collect_inserts(cancel: &AtomicBool) -> Section<LibraryInserts> {
 pub fn fresh_bundles() -> Vec<String> {
     home()
         .ok()
-        .and_then(|home| list_bundles(&home).ok())
+        .and_then(|home| {
+            let listing = scan_bundles(
+                &home,
+                Path::new(SYSTEM_APPLICATIONS),
+                &home.join(USER_APPLICATIONS),
+                MAX_BUNDLE_DIRECTORY_ENTRIES,
+                Instant::now() + BUNDLE_LISTING_BUDGET,
+            );
+            enumerated_bundle_entries(listing).ok()
+        })
         .map(|bundles| {
             bundles
                 .into_iter()
@@ -438,6 +607,16 @@ mod tests {
         dir.canonicalize().unwrap()
     }
 
+    fn scan_temporary(home: &Path, system_apps: &Path, cap: usize) -> BundleListing {
+        scan_bundles(
+            home,
+            system_apps,
+            &home.join(USER_APPLICATIONS),
+            cap,
+            Instant::now() + Duration::from_secs(5),
+        )
+    }
+
     fn out(code: i32, stderr: &str) -> Result<Output, ExecError> {
         Ok(Output {
             stdout: String::new(),
@@ -445,6 +624,44 @@ mod tests {
             exit_code: Some(code),
             truncated: false,
         })
+    }
+
+    #[test]
+    fn watch_bundle_keys_scope_roots_and_json_escape_names() {
+        let home = Path::new("/Users/demo");
+        let system = BundleEntry {
+            path: PathBuf::from("/Applications/Same.app"),
+            name: "Same.app\nother".into(),
+            mtime: 0,
+        };
+        let user = BundleEntry {
+            path: PathBuf::from("/Users/demo/Applications/Same.app"),
+            name: "Same.app\nother".into(),
+            mtime: 0,
+        };
+        let system_key = bundle_member_key(&system, home).unwrap();
+        let user_key = bundle_member_key(&user, home).unwrap();
+        assert_ne!(system_key, user_key);
+        assert_eq!(system_key, "applications-v2:system:\"Same.app\\nother\"");
+        assert_eq!(user_key, "applications-v2:user:\"Same.app\\nother\"");
+        assert!(!system_key.contains("/Applications"));
+        assert!(
+            bundle_member_key(
+                &BundleEntry {
+                    path: PathBuf::from("/Users/demo/Downloads/Same.app"),
+                    name: "Same.app".into(),
+                    mtime: 0,
+                },
+                home
+            )
+            .is_none()
+        );
+    }
+
+    fn collect_entry_paths(
+        entries: impl IntoIterator<Item = std::io::Result<PathBuf>>,
+    ) -> std::io::Result<Vec<PathBuf>> {
+        entries.into_iter().collect()
     }
 
     #[test]
@@ -549,12 +766,148 @@ mod tests {
     }
 
     #[test]
+    fn quarantine_coverage_counts_only_successful_attribute_listings() {
+        let checks = [
+            AppCheck {
+                quarantined: Some(false),
+                signature: None,
+            },
+            AppCheck {
+                quarantined: Some(true),
+                signature: None,
+            },
+            AppCheck {
+                quarantined: None,
+                signature: Some(SignatureWord::Unsigned),
+            },
+        ];
+        assert_eq!(quarantine_checked_count(&checks), 2);
+    }
+
+    #[test]
+    fn bounded_bundle_listing_keeps_an_observed_prefix_and_marks_the_inventory_incomplete() {
+        let home = tmp("listing-cap");
+        let system_apps = home.join("SystemApplications");
+        let user_apps = home.join(USER_APPLICATIONS);
+        for name in ["One.app", "Two.app", "Three.app"] {
+            std::fs::create_dir_all(user_apps.join(name)).unwrap();
+        }
+        let listing = scan_bundles(
+            &home,
+            &system_apps,
+            &user_apps,
+            2,
+            Instant::now() + Duration::from_secs(5),
+        );
+        assert!(!listing.enumeration_complete);
+        assert_eq!(listing.observed_count, 2);
+        assert_eq!(listing.entries.len(), 2);
+        assert!(enumerated_bundle_entries(listing).is_err());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn opened_bundle_root_keeps_listing_the_original_directory_after_path_swap() {
+        use std::os::unix::fs::symlink;
+
+        let home = tmp("listing-root-swap");
+        let root = home.join("Applications");
+        let saved = home.join("Applications.saved");
+        let target = home.join("Documents/OtherApplications");
+        std::fs::create_dir_all(root.join("Original.app")).unwrap();
+        std::fs::create_dir_all(target.join("Replacement.app")).unwrap();
+
+        // Open and validate the directory, then replace its pathname before enumeration.
+        let opened = open_bundle_directory(&root).unwrap();
+        std::fs::rename(&root, &saved).unwrap();
+        symlink(&target, &root).unwrap();
+
+        let mut entries = files::entries(&opened).unwrap();
+        assert_eq!(
+            next_bundle_path(&mut entries, &root).unwrap(),
+            Some(root.join("Original.app")),
+            "the iterator reads names from the opened directory descriptor"
+        );
+        assert_eq!(
+            next_bundle_path(&mut entries, &root).unwrap(),
+            None,
+            "the replacement directory is not enumerated"
+        );
+
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn expired_listing_budget_produces_an_empty_incomplete_prefix() {
+        let home = tmp("listing-deadline");
+        let system_apps = home.join("SystemApplications");
+        let user_apps = home.join(USER_APPLICATIONS);
+        std::fs::create_dir_all(user_apps.join("Known.app")).unwrap();
+        let listing = scan_bundles(
+            &home,
+            &system_apps,
+            &user_apps,
+            MAX_BUNDLE_DIRECTORY_ENTRIES,
+            Instant::now() - Duration::from_millis(1),
+        );
+        assert!(!listing.enumeration_complete);
+        assert_eq!(listing.observed_count, 0);
+        assert!(listing.entries.is_empty());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn an_incomplete_inventory_keeps_a_known_unsigned_unmarked_finding() {
+        let listing = BundleListing {
+            entries: vec![
+                BundleEntry {
+                    path: PathBuf::from("/private/tmp/One.app"),
+                    name: "One.app".into(),
+                    mtime: 1,
+                },
+                BundleEntry {
+                    path: PathBuf::from("/private/tmp/Two.app"),
+                    name: "Two.app".into(),
+                    mtime: 2,
+                },
+            ],
+            observed_count: 2,
+            enumeration_complete: true,
+            inventory_complete: false,
+        };
+        let checks = [
+            AppCheck {
+                quarantined: Some(false),
+                signature: Some(SignatureWord::Unsigned),
+            },
+            AppCheck {
+                quarantined: Some(true),
+                signature: Some(SignatureWord::DeveloperId),
+            },
+        ];
+        let report = apps_check_from_listing(&listing, &checks);
+        assert_eq!(
+            report.bundle_count, 2,
+            "observed count is the known lower bound"
+        );
+        assert_eq!(report.checked_count, 2);
+        assert_eq!(report.quarantine_checked_count, 2);
+        assert!(!report.inventory_complete);
+        assert_eq!(report.flagged.len(), 1);
+        assert_eq!(report.flagged[0].name, "One.app");
+    }
+
+    #[test]
     fn the_binder_refuses_symlinks_files_downloads_and_nested_bundles() {
         let home = tmp("binder");
         let apps = home.join("Applications");
+        let system_apps = home.join("System/Applications");
         std::fs::create_dir_all(&apps).unwrap();
+        std::fs::create_dir_all(&system_apps).unwrap();
         let good = apps.join("Good.app");
         std::fs::create_dir_all(good.join("Contents/MacOS")).unwrap();
+        let system_good = system_apps.join("System.app");
+        std::fs::create_dir_all(&system_good).unwrap();
         let nested = good.join("Contents/Helpers/Nested.app");
         std::fs::create_dir_all(&nested).unwrap();
         let link = apps.join("Link.app");
@@ -571,7 +924,14 @@ mod tests {
         let dangling = apps.join("Dangling.app");
         symlink(Path::new("/Volumes/talos-no-such-share/Far.app"), &dangling).unwrap();
 
-        assert_eq!(bundle_candidate(&good, &home), Some(good.clone()));
+        assert_eq!(
+            bundle_candidate_under(&good, &home, &system_apps),
+            Some(good.clone())
+        );
+        assert_eq!(
+            bundle_candidate_under(&system_good, &home, &system_apps),
+            Some(system_good.clone())
+        );
         assert_eq!(bundle_candidate(&link, &home), None, "symlink");
         assert_eq!(
             bundle_candidate(&dangling, &home),
@@ -592,23 +952,16 @@ mod tests {
             None,
             "relative"
         );
-        assert_eq!(
-            bundle_candidate(Path::new("/Applications/Nonexistent-Talos.app"), &home),
-            None
+        let listing = scan_temporary(&home, &system_apps, MAX_BUNDLE_DIRECTORY_ENTRIES);
+        assert!(
+            !listing.inventory_complete,
+            "uninspectable .app entries leave a coverage gap"
         );
-        assert_eq!(
-            bundle_candidate(Path::new("/Applications/Safari.app"), &home),
-            None,
-            "Safari's symlink into the cryptex is refused"
-        );
-
-        let listed = list_bundles(&home).unwrap();
-        let names: Vec<&str> = listed
-            .iter()
-            .filter(|b| b.path.starts_with(&home))
-            .map(|b| b.name.as_str())
-            .collect();
-        assert_eq!(names, ["Good.app"]);
+        assert!(listing.enumeration_complete);
+        assert_eq!(enumerated_bundle_entries(listing.clone()).unwrap().len(), 2);
+        let listed = listing.entries;
+        let names: Vec<&str> = listed.iter().map(|b| b.name.as_str()).collect();
+        assert_eq!(names, ["Good.app", "System.app"]);
         let good_entry = listed.iter().find(|b| b.name == "Good.app").unwrap();
         assert!(good_entry.mtime > 0);
         let mut sorted = listed.iter().map(|b| b.name.clone()).collect::<Vec<_>>();
@@ -619,13 +972,18 @@ mod tests {
             "sorted by name"
         );
         let no_user_apps = tmp("binder-empty");
-        let only_system = list_bundles(&no_user_apps).unwrap();
-        assert!(
-            only_system
-                .iter()
-                .all(|b| b.path.starts_with("/Applications")),
-            "a missing ~/Applications is empty"
+        let only_system_root = no_user_apps.join("SystemApplications");
+        let only_system_app = only_system_root.join("Only.app");
+        std::fs::create_dir_all(&only_system_app).unwrap();
+        let only_system = scan_temporary(
+            &no_user_apps,
+            &only_system_root,
+            MAX_BUNDLE_DIRECTORY_ENTRIES,
         );
+        assert!(only_system.enumeration_complete);
+        assert!(only_system.inventory_complete);
+        assert_eq!(only_system.entries.len(), 1);
+        assert_eq!(only_system.entries[0].path, only_system_app);
 
         // ~/Applications as a link into ~/Documents: the folder is lstat'ed and skipped, so
         // the unreadable target (mode 000 would turn a read_dir into an error) is never listed.
@@ -635,13 +993,19 @@ mod tests {
         std::fs::create_dir_all(target.join("Linked.app/Contents/MacOS")).unwrap();
         symlink(&target, linked_home.join("Applications")).unwrap();
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o000)).unwrap();
-        let through_link = list_bundles(&linked_home)
-            .expect("a linked ~/Applications is skipped, not listed through the link");
+        let linked_system = linked_home.join("SystemApplications");
+        let through_link =
+            scan_temporary(&linked_home, &linked_system, MAX_BUNDLE_DIRECTORY_ENTRIES);
         assert!(
             through_link
+                .entries
                 .iter()
                 .all(|b| !b.path.starts_with(&linked_home)),
             "nothing under the link target is listed"
+        );
+        assert!(
+            !through_link.enumeration_complete,
+            "a linked Applications root is incomplete"
         );
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).unwrap();
 
@@ -772,6 +1136,63 @@ mod tests {
     }
 
     #[test]
+    fn failed_signature_tool_invocations_are_unchecked_but_explicit_invalid_results_are_checked() {
+        let home = tmp("verify-errors");
+        let bundle = home.join("Applications/One.app");
+        std::fs::create_dir_all(&bundle).unwrap();
+
+        for timeout in [true, false] {
+            let run = move |_: &Path, _: CodesignArgs| {
+                Err(if timeout {
+                    ExecError::Timeout(Bin::Codesign)
+                } else {
+                    ExecError::ToolMissing(Bin::Codesign)
+                })
+            };
+            let mut budget = 2;
+            let checks = check_bundles(
+                std::slice::from_ref(&bundle),
+                &home,
+                &mut budget,
+                None,
+                &run,
+            );
+            assert_eq!(
+                checks[0].signature, None,
+                "failed invocation is unavailable evidence"
+            );
+            assert_eq!(checks[0].quarantined, Some(false));
+        }
+
+        let invalid = |_: &Path, _: CodesignArgs| out(1, "signature rejected\n");
+        let mut budget = 2;
+        let checks = check_bundles(
+            std::slice::from_ref(&bundle),
+            &home,
+            &mut budget,
+            None,
+            &invalid,
+        );
+        assert_eq!(checks[0].signature, Some(SignatureWord::Invalid));
+        assert_eq!(checks[0].quarantined, Some(false));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn xattr_list_size_is_bounded_before_allocation() {
+        assert_eq!(xattr_names_len(-1), None);
+        assert_eq!(xattr_names_len(0), Some(0));
+        assert_eq!(
+            xattr_names_len(MAX_XATTR_NAMES_SIZE as libc::ssize_t),
+            Some(MAX_XATTR_NAMES_SIZE)
+        );
+        assert_eq!(
+            xattr_names_len((MAX_XATTR_NAMES_SIZE + 1) as libc::ssize_t),
+            None
+        );
+    }
+
+    #[test]
     fn a_bundle_swapped_for_a_symlink_after_the_listing_is_left_unchecked() {
         let home = tmp("swap");
         let apps = home.join("Applications");
@@ -779,12 +1200,15 @@ mod tests {
         let kept = apps.join("Kept.app");
         std::fs::create_dir_all(&real).unwrap();
         std::fs::create_dir_all(&kept).unwrap();
-        let paths: Vec<PathBuf> = list_bundles(&home)
-            .unwrap()
-            .into_iter()
-            .map(|b| b.path)
-            .filter(|p| p.starts_with(&home))
-            .collect();
+        let paths: Vec<PathBuf> = scan_temporary(
+            &home,
+            &home.join("SystemApplications"),
+            MAX_BUNDLE_DIRECTORY_ENTRIES,
+        )
+        .entries
+        .into_iter()
+        .map(|b| b.path)
+        .collect();
         assert_eq!(paths, vec![kept.clone(), real.clone()]);
         // Between the listing and the check, Real.app becomes a link to a folder under ~/Documents.
         let target = home.join("Documents/Target.app");
@@ -806,6 +1230,10 @@ mod tests {
         assert_eq!(
             checks[1].signature, None,
             "the swapped path runs no codesign"
+        );
+        assert_eq!(
+            checks[1].quarantined, None,
+            "the swapped path adds no coverage"
         );
         assert_eq!(seen.borrow().as_slice(), std::slice::from_ref(&kept));
         assert_eq!(budget, 9, "the swapped path spends nothing");

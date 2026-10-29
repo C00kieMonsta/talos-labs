@@ -49,7 +49,32 @@ describe("security timeline", () => {
     ], { now });
     expect(rows.map((row) => row.title)).toEqual(["Software check incomplete", "Checkup completed"]);
     expect(rows[0]).toMatchObject({ source: "software", severity: "notice", coverage: "partial", summary: "Talos recorded an incomplete operation. 6 items checked. 2 items skipped." });
-    expect(rows.at(0)?.id).toMatch(/^journal:security_activity:/);
+    expect(rows.at(0)?.id).toMatch(/^journal:v2:/);
+  });
+
+  it("keeps canonical IDs stable across prefix rotation and distinct for changed same-time payloads", () => {
+    const completed = entry({ kind: "security_activity", activity: "scan_completed", source: "file_scan", outcome: "completed", scope: "downloads" });
+    const failed = entry({ kind: "security_activity", activity: "scan_completed", source: "file_scan", outcome: "failed", scope: "downloads" });
+    const prefix = entry({ kind: "checkup_finished", durationMs: 10, cancelled: false, sections: [{ key: "firewall", ok: true }] }, "2026-10-27T10:00:00.000Z");
+    const original = buildSecurityTimeline([prefix, completed], { now });
+    const rotated = buildSecurityTimeline([completed], { now });
+    const sameTimeDifferentPayloads = buildSecurityTimeline([completed, failed], { now });
+    expect(original.find(row => row.title === "File scan completed")?.id).toBe(rotated[0]?.id);
+    const completeRow = sameTimeDifferentPayloads.find(row => row.title === "File scan completed");
+    const failedRow = sameTimeDifferentPayloads.find(row => row.title === "File scan failed");
+    expect(completeRow?.id).not.toBe(failedRow?.id);
+    expect(completeRow?.id).toMatch(/^journal:v2:/);
+  });
+
+  it("uses only its fixed projection in the citation ID and suffixes identical projections", () => {
+    const row = entry({ kind: "security_activity", activity: "scan_completed", source: "file_scan", outcome: "completed", privatePath: "/Users/private/secret" });
+    const rows = buildSecurityTimeline([row, row], { now });
+    expect(rows[0]?.id).not.toBe(rows[1]?.id);
+    expect(rows.every(({ id }) => !id.includes("private") && !id.includes("secret"))).toBe(true);
+    const baseIds = rows.map(({ id }) => id.replace(/:\d+$/u, ""));
+    const suffixes = rows.map(({ id }) => id.slice(id.lastIndexOf(":") + 1)).sort();
+    expect(new Set(baseIds).size).toBe(1);
+    expect(suffixes).toEqual(["0", "1"]);
   });
 
   it("links only explicit shared identifiers, never nearby events", () => {

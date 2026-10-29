@@ -37,7 +37,7 @@ export const WATCH_HEADLINES: Readonly<Record<FishyKind, string>> = {
   admin: "A new admin account was added",
   dns: "The way your Mac finds websites changed",
   backup: "Your backups were switched off",
-  app: "A new app skipped the usual safety checks",
+  app: "A new app needs a signature review",
   shell: "A hidden file that runs at start-up changed",
   exposure: "Your Mac is sharing more than before",
 };

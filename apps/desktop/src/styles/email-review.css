@@ -1,0 +1,87 @@
+.email-review {
+  display: grid;
+  gap: 22px;
+  width: min(100%, 820px);
+  margin: 0 auto;
+  padding: clamp(20px, 4vw, 40px);
+  color: var(--fg);
+}
+
+.email-review-heading { max-width: 68ch; }
+.email-review-heading h2 { margin: 0; font: var(--text-title2); letter-spacing: -0.02em; }
+.email-review-heading > p:last-child { margin: 8px 0 0; color: var(--fg-secondary); font: var(--text-body); }
+
+.email-review-form {
+  display: grid;
+  gap: 9px;
+}
+
+.email-review-form > label { font: var(--text-caption); font-weight: 600; }
+.email-review-form textarea {
+  display: block;
+  width: 100%;
+  min-height: 180px;
+  max-height: 45vh;
+  padding: 12px;
+  resize: vertical;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  font: var(--text-body);
+  line-height: 1.5;
+}
+.email-review-form textarea::placeholder { color: var(--fg-secondary); }
+.email-review-form textarea:focus-visible,
+.email-review button:focus-visible,
+.email-review a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.email-review-input-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  color: var(--fg-secondary);
+  font: var(--text-caption);
+}
+.email-review-input-meta p { margin: 0; }
+.email-review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 4px; }
+.email-review button:disabled { cursor: not-allowed; opacity: 0.55; }
+.email-review-error { margin: 0; color: var(--sev-critical-fg); font: var(--text-caption); }
+
+.email-review-result {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+.email-review-result-heading h3 { margin: 0; font: var(--text-title3); }
+.email-review-result-heading p { margin: 5px 0 0; font: var(--text-body); }
+.email-review-coverage { margin: 0; color: var(--fg-secondary); font: var(--text-caption); }
+.email-review-indicators,
+.email-review-gaps ul,
+.email-review-next-steps ul { display: grid; gap: 12px; margin: 0; padding-left: 22px; }
+.email-review-indicators li,
+.email-review-gaps li,
+.email-review-next-steps li { padding-left: 2px; font: var(--text-body); overflow-wrap: anywhere; }
+.email-review-indicators h4,
+.email-review-gaps h4,
+.email-review-next-steps h4 { margin: 0 0 4px; font: var(--text-caption); font-weight: 650; }
+.email-review-indicators p { margin: 3px 0 0; font: var(--text-caption); }
+.email-review-evidence { color: var(--fg-secondary); overflow-wrap: anywhere; }
+.email-review-evidence bdi { white-space: pre-wrap; }
+.email-review-gaps,
+.email-review-next-steps { display: grid; gap: 8px; min-width: 0; }
+.email-review-guidance { padding-top: 14px; border-top: 1px solid var(--border); color: var(--fg-secondary); font: var(--text-caption); }
+.email-review-guidance p { margin: 0 0 7px; }
+.email-review-guidance a { color: var(--accent); text-underline-offset: 3px; }
+.email-review-guidance .email-review-source { min-height: 32px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+@media (max-width: 560px) {
+  .email-review { gap: 18px; padding: 18px 14px; }
+  .email-review-result { padding: 14px; }
+  .email-review-form textarea { min-height: 150px; }
+}

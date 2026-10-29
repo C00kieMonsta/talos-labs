@@ -417,9 +417,7 @@
     "passphrase": false,
     "recheck": [],
     "pane": null,
-    "watch": [
-      "platformIntegrity"
-    ],
+    "watch": [],
     "batchable": false
   },
   {

@@ -19,7 +19,7 @@
     "maxModelCallRows": 12,
     "maxModelListIds": 8
   },
-  "catalogue": "0.3.2",
+  "catalogue": "0.3.3",
   "samples": {
     "app_opened": {
       "v": 1,
@@ -1266,7 +1266,7 @@
     "exportedAt": "2026-10-18T14:40:12.345Z",
     "app": {
       "version": "0.1.0",
-      "catalogue": "0.3.2"
+      "catalogue": "0.3.3"
     },
     "legend": {
       "about": "This file is the Talos Labs app's own record of what it checked and did on this Mac: one entry per event, in ids, closed words, counts and timestamps, oldest first, with the scope document derived from those entries and the last check-up's rule rows.",

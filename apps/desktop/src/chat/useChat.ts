@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { ActivityEvent, AiAvailability, Allowed, ExplainerFailure, ExplainerPort, ModelScope, RuleId, SectionKey, WatchState } from "@talos/core";
 import { MACOS_CATALOG, SECTION_KEYS, askWhyQuestion, buildAllowed, hiddenRuleIds, scopeForModel, setAsideCount, toExplainerContext } from "@talos/core";
-import { subscribeJournal } from "../journal/record";
+import { journalMemoryVersion, subscribeJournal } from "../journal/record";
 import { readScope } from "../journal/scope";
 import type { Adapters } from "../adapters";
 import { useApp } from "../app/context";
@@ -11,8 +11,9 @@ import { aiStatus } from "./ai-status";
 import { watchActive } from "../app/gate";
 import { AI_OPEN_APPLE_SETTINGS, PROVIDER_NAMES } from "../app/labels";
 import { motionOff } from "../app/motion";
-import { HOME } from "../app/router";
+import { HOME, openAssistantRoute } from "../app/router";
 import { useDaily } from "../daily/useDaily";
+import { dailyNow } from "../daily/clock";
 import { useConnect } from "../scan/ai-connect";
 import type { ConnectOffered } from "../scan/ai-connect";
 import { limitReprobeMs } from "../scan/useAiAvailability";
@@ -33,6 +34,8 @@ import type { Chip } from "./chips";
 import { chipsFor } from "./chips";
 import { createChatController } from "./controller";
 import { protectionStatus } from "./protection-status";
+import { securityRecall } from "./security-recall";
+import { retireSecurityMemory } from "./memory-state";
 import type { ChatController } from "./controller";
 import { ChatDraftContext, consumeWatchCard, useWatchCardSeq } from "./draft";
 import type { ActivityExtras } from "./handlers";
@@ -212,10 +215,11 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
   stateRef.current = state;
   const live = useRef({ bridge, settings, storedExplainer, scan, ai, gate, router, guidedMemory, watch, fishy, connect, adapters, software });
   live.current = { bridge, settings, storedExplainer, scan, ai, gate, router, guidedMemory, watch, fishy, connect, adapters, software };
-  const localAnswerOwner = useRef({ reportId: bridge.plan?.reportId ?? null, provider: settings.explainer.provider, licensed: gate.licensed, protection: adapters.protection, advisories: adapters.advisories });
+  const memoryVersion = journalMemoryVersion(adapters.journal);
+  const localAnswerOwner = useRef({ reportId: bridge.plan?.reportId ?? null, provider: settings.explainer.provider, licensed: gate.licensed, protection: adapters.protection, advisories: adapters.advisories, journal: adapters.journal, memoryVersion });
   const owner = localAnswerOwner.current;
-  if (owner.reportId !== (bridge.plan?.reportId ?? null) || owner.provider !== settings.explainer.provider || owner.licensed !== gate.licensed || owner.protection !== adapters.protection || owner.advisories !== adapters.advisories) {
-    localAnswerOwner.current = { reportId: bridge.plan?.reportId ?? null, provider: settings.explainer.provider, licensed: gate.licensed, protection: adapters.protection, advisories: adapters.advisories };
+  if (owner.reportId !== (bridge.plan?.reportId ?? null) || owner.provider !== settings.explainer.provider || owner.licensed !== gate.licensed || owner.protection !== adapters.protection || owner.advisories !== adapters.advisories || owner.journal !== adapters.journal || owner.memoryVersion !== memoryVersion) {
+    localAnswerOwner.current = { reportId: bridge.plan?.reportId ?? null, provider: settings.explainer.provider, licensed: gate.licensed, protection: adapters.protection, advisories: adapters.advisories, journal: adapters.journal, memoryVersion };
   }
   // The chat lives across routes (ChatLive.tsx); what lands a card or moves the walk waits for the home.
   const onHome = router.route.name === "home";
@@ -252,6 +256,16 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
     loadScope();
     return subscribeJournal(loadScope);
   }, [loadScope]);
+  useEffect(() => {
+    const retire = () => {
+      const version = journalMemoryVersion(adapters.journal);
+      localAnswerOwner.current = { ...localAnswerOwner.current, memoryVersion: version };
+      live.current.bridge.transcript.retireSecurityMemory(version);
+      dispatch({ type: "security_memory_retired", version });
+    };
+    retire();
+    return subscribeJournal(change => { if (change.journal === adapters.journal && change.cleared) retire(); });
+  }, [adapters.journal]);
 
   // The switch, the licence and the published state all agree before the chat reaches the watch port (section 11 point 11).
   const watchActiveNow = useCallback((): boolean => {
@@ -378,6 +392,8 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
       allowed,
       licensed: () => live.current.gate.licensed,
       localAnswerKey: () => localAnswerOwner.current,
+      securityRecall: query => securityRecall(live.current.adapters.journal, query, dailyNow),
+      memoryVersion: () => journalMemoryVersion(live.current.adapters.journal),
       protectionStatus: () => {
         const scan = live.current.scan.scan;
         const report = scan.kind === "presenting" ? scan.report
@@ -421,7 +437,7 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
       watchState: () => live.current.watch.state,
       provider: () => (["apple", "local"].includes(live.current.settings.explainer.provider) ? "on_device" : "remote"),
       until: () => live.current.ai.until,
-      navigate: (route) => live.current.router.navigate(route),
+      navigate: (route) => openAssistantRoute(live.current.router, route),
       openConnect: () => live.current.connect.open(HOME),
       openFishy: () => live.current.fishy.open(HOME, "noticed"),
       openBuyPage: () => void live.current.adapters.fixes.openBuyPage(),
@@ -888,5 +904,5 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
   useEffect(() => {
     if (needsProbe) void probeAvailability().catch(() => undefined);
   }, [needsProbe, probeAvailability]);
-  return { state, editDraft, chips, controller, busy: state.stream.kind !== "idle", extras, forced, promoted, scrolledTo, reducedMotion, restored: restored !== null && state === restored, nearLimit, pacer, noAi };
+  return { state: retireSecurityMemory(state, memoryVersion), editDraft, chips, controller, busy: state.stream.kind !== "idle", extras, forced, promoted, scrolledTo, reducedMotion, restored: restored !== null && state === restored, nearLimit, pacer, noAi };
 }

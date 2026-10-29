@@ -21,6 +21,45 @@ it("keeps focus on guidance placed inside the new panel before its deferred focu
   expect(document.activeElement).toBe(guidance);
 });
 
+it("moves navigation focus to the destination heading when a workspace route changes", () => {
+  let frame: FrameRequestCallback = () => {};
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => { frame = callback; return 1; });
+  const base = fakeContextValue({ adapters: fakeAdapters(), gate: stubGate(true), license: { status: "none" }, scanState: { kind: "idle", last: null } });
+  const value = { ...base, router: { ...base.router, route: { name: "home" as const, panel: "review" as const } } };
+  const view = render(<AppContext.Provider value={value}><ProtectionPanel overview={null} checklist={null} /></AppContext.Provider>);
+
+  const next = { ...value, router: { ...value.router, route: { name: "home" as const, panel: "email" as const } } };
+  view.rerender(<AppContext.Provider value={next}><ProtectionPanel overview={null} checklist={null} /></AppContext.Provider>);
+  const heading = screen.getByRole("heading", { name: "Check a message for phishing clues" });
+  act(() => frame(0));
+  expect(document.activeElement).toBe(heading);
+  expect(heading.getAttribute("tabindex")).toBe("-1");
+});
+
+it("handles a repeated same-panel task route without stealing a focused citation target", () => {
+  let frame: FrameRequestCallback = () => {};
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => { frame = callback; return 1; });
+  const base = fakeContextValue({ adapters: fakeAdapters(), gate: stubGate(true), license: { status: "none" }, scanState: { kind: "idle", last: null } });
+  const value = { ...base, router: { ...base.router, route: { name: "home" as const, panel: "history" as const } } };
+  const view = render(<AppContext.Provider value={value}><ProtectionPanel overview={null} checklist={null} /></AppContext.Provider>);
+  const heading = screen.getByRole("heading", { name: "Security history" });
+
+  const repeated = { ...value, router: { ...value.router, route: { name: "home" as const, panel: "history" as const } } };
+  view.rerender(<AppContext.Provider value={repeated}><ProtectionPanel overview={null} checklist={null} /></AppContext.Provider>);
+  const citationTarget = document.createElement("button");
+  citationTarget.textContent = "Cited event";
+  heading.after(citationTarget);
+  citationTarget.focus();
+  act(() => frame(0));
+  expect(document.activeElement).toBe(citationTarget);
+
+  citationTarget.remove();
+  const anotherTask = { ...repeated, router: { ...repeated.router, route: { name: "home" as const, panel: "history" as const, history: { query: { text: "FileVault" } } } } };
+  view.rerender(<AppContext.Provider value={anotherTask}><ProtectionPanel overview={null} checklist={null} /></AppContext.Provider>);
+  act(() => frame(0));
+  expect(document.activeElement).toBe(heading);
+});
+
 it("offers a direct resume action for a paused watch and starts it only on request", () => {
   const base = fakeContextValue({ adapters: fakeAdapters(), gate: stubGate(true), license: { status: "none" }, scanState: { kind: "idle", last: null } });
   const value = { ...base, router: { ...base.router, route: { name: "home" as const, panel: "watch" as const } } };

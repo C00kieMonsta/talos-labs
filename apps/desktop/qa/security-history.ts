@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import type { Browser, Locator, Page } from "playwright-core";
 import { webkit } from "playwright-core";
-import { ensureServer, launchChrome, parseArgs } from "./harness";
+import { ensureServer, launchChrome, parseArgs, setDemoTheme } from "./harness";
 
 const require = createRequire(import.meta.url);
 const AXE_PATH = require.resolve("axe-core/axe.min.js");
@@ -25,6 +25,7 @@ async function open(page: Page, url: string, size: { width: number; height: numb
   await page.setViewportSize(size);
   await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
   await page.goto(url, { waitUntil: "domcontentloaded" });
+  await setDemoTheme(page, scheme);
   await page.getByRole("heading", { name: "Your security workspace", exact: true }).waitFor();
   await page.getByRole("tab", { name: "History", exact: true }).waitFor();
 }
@@ -131,10 +132,24 @@ async function runCase(page: Page, baseUrl: string, size: typeof SIZES[number], 
   screenshots.push(filteredShot);
   await checkLayout(page, `history Files filter ${prefix}`);
 
-  const related = page.getByRole("button", { name: "Related activity (3)", exact: true }).first();
+  const when = page.getByRole("combobox", { name: "History time window", exact: true });
+  await when.selectOption("week");
+  assert(await eventCount(list) > 0, `${prefix} past-week filter hid all seeded recent events`);
+  await page.getByRole("searchbox", { name: "Search security history", exact: true }).fill("test file");
+  assert.equal(await list.getByRole("heading", { name: "Test file detected", exact: true }).count(), 1, `${prefix} text search did not locate the file detection`);
+  assert.equal(await list.locator(".history-event").count(), 1, `${prefix} composed source/time/text filters returned unrelated events`);
+  await page.getByRole("searchbox", { name: "Search security history", exact: true }).press("Escape");
+  assert.equal(await page.getByRole("searchbox", { name: "Search security history", exact: true }).inputValue(), "", `${prefix} Escape did not clear the search`);
+  assert.equal(await when.inputValue(), "week", `${prefix} clearing search reset the time window`);
+  const searchShot = `security-history-search-${prefix}.png`;
+  await page.screenshot({ path: join(out, searchShot), animations: "disabled" });
+  screenshots.push(searchShot);
+  await checkLayout(page, `history search ${prefix}`);
+
+  const related = page.getByRole("button", { name: "Related activity", exact: true }).first();
   await related.waitFor();
   await related.click();
-  assert.equal(await source.inputValue(), "all", `${prefix} related activity did not return to All activity`);
+  assert.equal(await source.inputValue(), "files", `${prefix} related activity changed the source filter`);
   assert.equal(await eventCount(list), 3, `${prefix} related file activity should show the detection, process response and move`);
   const relatedShot = `security-history-related-${prefix}.png`;
   await page.screenshot({ path: join(out, relatedShot), animations: "disabled" });

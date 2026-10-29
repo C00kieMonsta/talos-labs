@@ -6,6 +6,8 @@ import { GuidedList, RowIcon } from "../guided/GuidedList";
 import { ACTIVITY, CHAT } from "../guided/copy";
 import type { ChatMessage, WalkChecklist } from "./state";
 import { openWalkRow, visibleWalkRows } from "./walk";
+import type { Route } from "../app/router";
+import { ChatMemory } from "./ChatMemory";
 
 type App = Extract<ChatMessage, { kind: "app" }>;
 
@@ -57,7 +59,7 @@ function WalkList({ checklist, onPromoteStep }: { checklist: WalkChecklist; onPr
  * A round message (DESIGN-AGENT 2b) draws the lead, its probe rows from `activity` with the judge's reason on a grey line when `modelLines` is true, then the state line.
  * The since rows and the daily line ride on the opening for the panel's eyebrow and are not drawn here.
  */
-export function ChatApp({ message, headlineRef, onPromoteStep, activity = [], modelLines = false, resultAction, hideGuideHint = false }: { message: App; headlineRef?: (el: HTMLHeadingElement | null) => void; onPromoteStep?: (stepId: string) => void; activity?: readonly ActivityEvent[]; modelLines?: boolean; resultAction?: ResultAction; hideGuideHint?: boolean }) {
+export function ChatApp({ message, headlineRef, onPromoteStep, onNavigate, activity = [], modelLines = false, resultAction, hideGuideHint = false }: { message: App; headlineRef?: (el: HTMLHeadingElement | null) => void; onPromoteStep?: (stepId: string) => void; onNavigate?: (route: Route) => void; activity?: readonly ActivityEvent[]; modelLines?: boolean; resultAction?: ResultAction; hideGuideHint?: boolean }) {
   const { headline, body, rows, groups, lead, checklist, round } = message;
   // The wait line stands until the first row; the lead once a row is on screen or the round was rated.
   const roundLead = round === null ? null : round.waiting && activity.length === 0 && round.state === null ? ACTIVITY.investigate.wait : ACTIVITY.investigate.lead;
@@ -75,6 +77,7 @@ export function ChatApp({ message, headlineRef, onPromoteStep, activity = [], mo
           {text}
         </p>
       ))}
+      {message.memory != null && <ChatMemory value={message.memory} onNavigate={onNavigate} />}
       {resultAction && <div className="chat-result-action"><button type="button" className="button button-primary" disabled={resultAction.disabled} onClick={resultAction.onClick}>{resultAction.label}</button><p className="muted small">{resultAction.description}</p></div>}
       {roundLead !== null && <p className="chat-app-body chat-round-lead">{roundLead}</p>}
       {round !== null && activity.length > 0 && <ActivityList rows={activity} listClass="chat-activity" modelLines={modelLines} />}

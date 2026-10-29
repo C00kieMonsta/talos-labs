@@ -17,6 +17,7 @@ import type { LaunchLicence } from "./launch-licence";
 const providerFlags = vi.hoisted(() => ({ provider: "claude" as "claude" | "chatgpt", developer: true, onboarded: true }));
 // The recovery test makes the finding screen throw; every other test gets the real one.
 const throwFlags = vi.hoisted(() => ({ finding: false }));
+const trayTaskState = vi.hoisted(() => ({ listener: null as ((task: "search_security_history" | "check_email") => void) | null }));
 
 const report = evaluate(DEV_MACHINE, MACOS_CATALOG, { now: "2026-10-15T10:00:00.000Z", os: "macos" });
 const ACT_ITEM: WatchItem = {
@@ -59,6 +60,14 @@ const adapters = fakeAdapters({
 });
 
 vi.mock("../adapters", () => ({ createAdapters: () => adapters }));
+vi.mock("../adapters/tauri-tray-task", () => ({
+  TauriTrayTaskAdapter: class {
+    onTask(listener: (task: "search_security_history" | "check_email") => void) {
+      trayTaskState.listener = listener;
+      return () => { trayTaskState.listener = null; };
+    }
+  },
+}));
 // The finding screen stands in for any expert screen that throws while rendering, behind a flag.
 vi.mock("../screens/FindingDetail", async (importOriginal) => {
   const original = await importOriginal<typeof import("../screens/FindingDetail")>();
@@ -104,6 +113,7 @@ afterEach(() => {
   providerFlags.developer = true;
   providerFlags.onboarded = true;
   throwFlags.finding = false;
+  trayTaskState.listener = null;
   delete window.__talosDemoPace;
 });
 
@@ -825,6 +835,22 @@ describe("App", () => {
     expect(screen.getByRole("heading", { level: 2, name: WATCH_SETTINGS.title })).toBeTruthy();
     expect(document.getElementById("watch-heading")).toBeTruthy();
     expect(screen.getByRole("switch", { name: WATCH_SETTINGS.enabled }).closest(".workspace-panel")).toBeTruthy();
+  });
+
+  it("routes tray tasks to saved history and email review without starting a check-up", async () => {
+    watchState = fakeWatchState({ hiddenLaunch: true });
+    await boot();
+    await waitFor(() => expect(trayTaskState.listener).not.toBeNull());
+    await act(async () => undefined);
+    expect(adapters.systemState.collect).not.toHaveBeenCalled();
+
+    act(() => trayTaskState.listener?.("search_security_history"));
+    await waitFor(() => expect(screen.getByRole("searchbox", { name: "Search security history" })).toBeTruthy());
+    expect(adapters.systemState.collect).not.toHaveBeenCalled();
+
+    act(() => trayTaskState.listener?.("check_email"));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Check a message for phishing clues" })).toBeTruthy());
+    expect(adapters.systemState.collect).not.toHaveBeenCalled();
   });
 });
 

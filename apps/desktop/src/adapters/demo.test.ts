@@ -58,6 +58,28 @@ describe("createDemoAdapters: systemState", () => {
     expect(seen).toEqual(expectedProgress(() => "unavailable"));
   });
 
+  it.each([
+    ["partial", "unknown"],
+    ["unsigned", "fail"],
+    ["unavailable", "unknown"],
+    ["listing-limited", "unknown"],
+  ] as const)("provides the demo-only app review variant %s as a %s TL-MAC-035 result", async (appCheck, expectedStatus) => {
+    const state = await createDemoAdapters({ fixture: "dev-machine", collectDelayMs: 0, appCheck }).systemState.collect({ onProgress: () => undefined });
+    const result = evaluate(state, MACOS_CATALOG, { now: "2026-10-28T12:01:00.000Z", os: "macos" }).results.find((item) => item.ruleId === "TL-MAC-035");
+    expect(result?.status).toBe(expectedStatus);
+    if (appCheck === "partial") {
+      expect(result?.evidence).toContainEqual(expect.objectContaining({ key: "checkedCount", value: { kind: "number", value: 8, unit: "count" } }));
+    }
+    if (appCheck === "listing-limited") {
+      expect(result?.evidence).toContainEqual(expect.objectContaining({ key: "bundleCount", value: { kind: "number", value: 12, unit: "count" } }));
+      expect(result?.evidence).toContainEqual(expect.objectContaining({ key: "checkedCount", value: { kind: "number", value: 12, unit: "count" } }));
+      expect(result?.evidence).toContainEqual(expect.objectContaining({ key: "inventoryComplete", value: { kind: "bool", value: false } }));
+    }
+    if (appCheck === "unsigned") {
+      expect(result?.evidence).toContainEqual(expect.objectContaining({ key: "bundlePath", value: { kind: "path", value: "/Applications/Review Demo App.app" } }));
+    }
+  });
+
   it("poll_unavailable_after affects only watched-section rechecks and stays unknown", async () => {
     const ordinary = createDemoAdapters({ fixture: "dev-machine", collectDelayMs: 0 });
     await ordinary.systemState.collect({ onProgress: () => undefined });

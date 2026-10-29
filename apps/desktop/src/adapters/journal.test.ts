@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import type { ReportSavedEvent, ScopeDocument } from "@talos/core";
-import { DEV_MACHINE, MACOS_CATALOG, buildScope, evaluate, parseJournalEntry } from "@talos/core";
+import { DEV_MACHINE, JOURNAL_LIMITS, MACOS_CATALOG, buildScope, evaluate, parseJournalEntry } from "@talos/core";
 import { subscribeJournal } from "../journal/record";
 import { DemoJournal, JOURNAL_DEMO_SEEDS, JOURNAL_EXPORT_OUTCOMES, TauriJournal, seedJournal } from "./journal";
 
@@ -96,7 +96,7 @@ describe("DemoJournal", () => {
     for (const entry of entries) expect(parseJournalEntry(entry, MACOS_CATALOG)).toEqual(entry);
   });
   it("seeds empty, week and month with the figures of the design", () => {
-    expect(JOURNAL_DEMO_SEEDS).toEqual(["empty", "week", "month", "history"]);
+    expect(JOURNAL_DEMO_SEEDS).toEqual(["empty", "week", "month", "history", "capacity"]);
     expect(seedJournal("empty", NOW)).toEqual([]);
     const week = seedJournal("week", NOW);
     expect(week.filter((e) => e.kind === "watch_cycle")).toHaveLength(168);
@@ -110,6 +110,31 @@ describe("DemoJournal", () => {
     expect(month.filter((e) => e.kind === "batch_applied")).toHaveLength(30);
     // Every seeded line is stamped and dated relative to the clock passed in.
     for (const entry of [...week, ...month]) expect(Date.parse(entry.at)).toBeLessThanOrEqual(NOW.getTime());
+  });
+
+  it("provides exactly 2,000 typed capacity-fixture lines with one searchable late subject", () => {
+    const capacity = seedJournal("capacity", NOW);
+    expect(capacity).toHaveLength(JOURNAL_LIMITS.maxLines);
+    expect(capacity.filter(entry => entry.kind === "security_activity" && entry.subjectId === "cafe0123456789abcdef0123456789ab")).toHaveLength(56);
+    for (const entry of capacity) expect(parseJournalEntry(entry, MACOS_CATALOG)).toEqual(entry);
+    expect(seedJournal("week", NOW).filter(entry => entry.kind === "watch_cycle")).toHaveLength(168);
+    expect(seedJournal("month", NOW).filter(entry => entry.kind === "watch_cycle")).toHaveLength(720);
+  });
+
+  it("trims demo appends and exports to the native line limit, keeping the newest lines", async () => {
+    const journal = new DemoJournal({ seed: "capacity", now: () => NOW });
+    const before = await journal.read();
+    await journal.append(SAVED);
+    const afterAppend = await journal.read();
+    expect(afterAppend.lines).toBe(JOURNAL_LIMITS.maxLines);
+    expect(afterAppend.entries).toHaveLength(JOURNAL_LIMITS.maxLines);
+    expect(afterAppend.entries[0]).toEqual(before.entries[1]);
+    expect(afterAppend.entries.at(-1)).toEqual({ v: 1, at: NOW.toISOString(), ...SAVED });
+    await journal.export(SCOPE);
+    const afterExport = await journal.read();
+    expect(afterExport.lines).toBe(JOURNAL_LIMITS.maxLines);
+    expect(afterExport.entries).toHaveLength(JOURNAL_LIMITS.maxLines);
+    expect(afterExport.entries.at(-1)?.kind).toBe("export_made");
   });
 
   it("read answers the seeded lines with counts, append records the kind word only, clear leaves one journal_cleared line", async () => {

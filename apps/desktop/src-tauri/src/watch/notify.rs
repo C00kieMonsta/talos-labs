@@ -27,7 +27,7 @@ pub const HEADLINE_REMOTE: &str = "Remote access to your Mac was turned on";
 pub const HEADLINE_ADMIN: &str = "A new admin account was added";
 pub const HEADLINE_DNS: &str = "The way your Mac finds websites changed";
 pub const HEADLINE_BACKUP: &str = "Your backups were switched off";
-pub const HEADLINE_APP: &str = "A new app skipped the usual safety checks";
+pub const HEADLINE_APP: &str = "A new app needs a signature review";
 pub const HEADLINE_SHELL: &str = "A hidden file that runs at start-up changed";
 pub const HEADLINE_EXPOSURE: &str = "Your Mac is sharing more than before";
 

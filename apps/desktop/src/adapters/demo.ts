@@ -77,6 +77,8 @@ export const DEMO_FIXTURE_NAMES: readonly DemoFixture[] = ["dev-machine", "harde
 
 export interface DemoOptions {
   readonly fixture: DemoFixture;
+  /** Demo-only saved TL-MAC-035 result variants for app-review QA. */
+  readonly appCheck?: "partial" | "unsigned" | "unavailable" | "listing-limited";
   /** When set, every in-app explainer call fails with this reason. */
   readonly explainerFailure?: ExplainerFailure | null;
   /** Pause per section while collecting, so the Scanning screen is visible. */
@@ -146,6 +148,54 @@ export const DEMO_EXPLAIN_DELAY_MS = 300;
 export const DEFAULT_FIX_DELAY_MS = 400;
 /** How long the loginItems row waits when automation=not_determined, so the prompting copy can be seen. */
 export const DEMO_PROMPT_HOLD_MS = 9000;
+
+function withAppCheck(state: SystemState, mode: DemoOptions["appCheck"]): SystemState {
+  if (mode === undefined || state.sections.platformIntegrity.status !== "ok") return state;
+  const platform = state.sections.platformIntegrity.data;
+  if (mode === "unavailable") {
+    return {
+      ...state,
+      sections: {
+        ...state.sections,
+        platformIntegrity: { ...state.sections.platformIntegrity, data: { ...platform, apps: { status: "unavailable", reason: "collector_error", detail: null } } },
+      },
+    };
+  }
+  if (mode === "listing-limited") {
+    return {
+      ...state,
+      sections: {
+        ...state.sections,
+        platformIntegrity: {
+          ...state.sections.platformIntegrity,
+          data: {
+            ...platform,
+            apps: {
+              status: "ok",
+              data: { bundleCount: 12, checkedCount: 12, quarantineCheckedCount: 12, inventoryComplete: false, flagged: [] },
+            },
+          },
+        },
+      },
+    };
+  }
+  const data = mode === "partial"
+    ? { bundleCount: 12, checkedCount: 8, quarantineCheckedCount: 6, inventoryComplete: true, flagged: [] }
+    : {
+      bundleCount: 12,
+      checkedCount: 12,
+      quarantineCheckedCount: 12,
+      inventoryComplete: true,
+      flagged: [{ name: "Review Demo App", path: "/Applications/Review Demo App.app", signature: "unsigned" as const, quarantined: false }],
+    };
+  return {
+    ...state,
+    sections: {
+      ...state.sections,
+      platformIntegrity: { ...state.sections.platformIntegrity, data: { ...platform, apps: { status: "ok", data } } },
+    },
+  };
+}
 
 /** The key for typed entry. */
 export const DEMO_LICENSE_KEY = "TL1.DEMO";
@@ -333,7 +383,7 @@ export async function demoRestart(): Promise<void> {
 }
 
 export function createDemoAdapters(options: DemoOptions): Adapters {
-  const state = DEMO_FIXTURES[options.fixture];
+  const state = withAppCheck(DEMO_FIXTURES[options.fixture], options.appCheck);
   const query = typeof window === "undefined" ? null : new URLSearchParams(window.location.search);
   const delay = options.collectDelayMs ?? DEFAULT_COLLECT_DELAY_MS;
   const failure = options.explainerFailure ?? null;

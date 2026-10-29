@@ -5,6 +5,7 @@ import { EMPTY_GUIDED_MEMORY, acceptRules, nextAction, unacceptRule } from "@tal
 import { AppContext, useApp } from "./app/context";
 import type { AppContextValue } from "./app/context";
 import { adapters, buildContext, catalog, loadSettings, runEngine, saveSettings } from "./app/container";
+import { TauriTrayTaskAdapter } from "./adapters/tauri-tray-task";
 import type { LaunchLicence } from "./app/launch-licence";
 import { buildGate } from "./app/gate";
 import { ICONS } from "./app/icons";
@@ -187,6 +188,8 @@ export default function App({ launchLicence }: AppProps) {
   const [watchMemory, setWatchMemory] = useState<WatchMemory>(() => loadWatchMemory());
   if (continueNote === undefined) continueNote = readContinue();
   const router = useRouter();
+  const routerRef = useRef(router);
+  routerRef.current = router;
   const inactive = useWindowInactive();
   const reducedMotion = typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -435,6 +438,11 @@ export default function App({ launchLicence }: AppProps) {
     }
   };
   useEffect(() => adapters.watch.onOpen((event) => onWatchOpen.current(event)), []);
+  // Tray tasks are pulled only after the listener is installed. Native keeps one latest task
+  // until this consumer takes it, so a cold hidden-window open cannot lose its destination.
+  useEffect(() => new TauriTrayTaskAdapter().onTask((task) => {
+    openWorkspace(routerRef.current, task === "search_security_history" ? "history" : "email");
+  }), []);
   // With the watch on, closing the window hides it, so a reopen is a show, not a relaunch: the launch scan
   // runs here. Not for noticed or settings_watch, which land the person on another screen.
   const onMainShown = useRef<(screen: WatchOpenScreen) => void>(() => undefined);

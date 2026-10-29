@@ -36,7 +36,11 @@ pub const TRAY_ID: &str = "watch";
 pub const OPEN_EVENT: &str = "watch:open";
 /// Emitted when a hidden main window is shown, with `OpenPayload` (`home` for a plain open).
 pub const SHOWN_EVENT: &str = "main:shown";
+/// Wake signal for the main window to consume the pending tray task.
+pub const TASK_EVENT: &str = "tray:task";
 const OPEN_ID: &str = "talos-tray-open";
+const HISTORY_ID: &str = "talos-tray-history";
+const EMAIL_ID: &str = "talos-tray-email";
 const CHECK_ID: &str = "talos-tray-check";
 const PAUSE_ID: &str = "talos-tray-pause";
 const OFF_ID: &str = "talos-tray-off";
@@ -127,6 +131,32 @@ pub struct TrayState {
     /// Set by `hide_main` (a close with the watch on, a `--watch` launch), cleared by `show_main`.
     /// Kept here rather than read from `is_visible()`, which also says no for a minimised window.
     pub main_hidden: AtomicBool,
+    /// Latest one-shot request from the tray. The main window pulls and clears it when ready.
+    pending_task: Mutex<Option<TrayTask>>,
+}
+
+/// Closed set of workspace destinations that can be requested from the tray.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrayTask {
+    SearchSecurityHistory,
+    CheckEmail,
+}
+
+impl TrayState {
+    fn queue_task(&self, task: TrayTask) {
+        *self
+            .pending_task
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(task);
+    }
+
+    pub fn take_pending_task(&self) -> Option<TrayTask> {
+        self.pending_task
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
 }
 
 /// What a watch-off must do about the main window so no invisible process is left behind.
@@ -161,6 +191,8 @@ pub struct LogicalRect {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
     Open,
+    SearchHistory,
+    CheckEmail,
     CheckNow,
     Pause,
     TurnOff,
@@ -179,6 +211,8 @@ pub struct OpenPayload {
 pub fn menu_action(id: &str) -> Option<TrayAction> {
     match id {
         OPEN_ID => Some(TrayAction::Open),
+        HISTORY_ID => Some(TrayAction::SearchHistory),
+        EMAIL_ID => Some(TrayAction::CheckEmail),
         CHECK_ID => Some(TrayAction::CheckNow),
         PAUSE_ID => Some(TrayAction::Pause),
         OFF_ID => Some(TrayAction::TurnOff),
@@ -278,6 +312,14 @@ pub fn ignore_blur(clicked_at: Option<Instant>, now: Instant) -> bool {
 
 fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let open = MenuItem::with_id(app, OPEN_ID, "Open Talos Labs", true, None::<&str>)?;
+    let history = MenuItem::with_id(
+        app,
+        HISTORY_ID,
+        "Search security history",
+        true,
+        None::<&str>,
+    )?;
+    let email = MenuItem::with_id(app, EMAIL_ID, "Check an email", true, None::<&str>)?;
     let check = MenuItem::with_id(app, CHECK_ID, "Check now", true, None::<&str>)?;
     let pause = MenuItem::with_id(app, PAUSE_ID, "Pause for an hour", true, None::<&str>)?;
     let off = MenuItem::with_id(app, OFF_ID, "Turn the watch off", true, None::<&str>)?;
@@ -286,6 +328,9 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         app,
         &[
             &open,
+            &history,
+            &email,
+            &PredefinedMenuItem::separator(app)?,
             &check,
             &pause,
             &off,
@@ -325,6 +370,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
 fn run_action(app: &AppHandle, id: &str) {
     match menu_action(id) {
         Some(TrayAction::Open) => open_main(app, OpenHow::TrayMenu, OpenScreen::Home, None),
+        Some(TrayAction::SearchHistory) => open_task(app, TrayTask::SearchSecurityHistory),
+        Some(TrayAction::CheckEmail) => open_task(app, TrayTask::CheckEmail),
         Some(TrayAction::CheckNow) => crate::watch::request_check_now(app),
         Some(TrayAction::Pause) => crate::watch::pause(app, 60),
         Some(TrayAction::TurnOff) => {
@@ -439,13 +486,23 @@ pub fn send_notification(app: &AppHandle, body: &str) -> Result<(), String> {
 /// Regular activation, show and focus main, then emit `watch:open { screen, question? }`.
 /// `how` names the caller for the journal: the tray menu, the notification or the watch window.
 pub fn open_main(app: &AppHandle, how: OpenHow, screen: OpenScreen, question: Option<String>) {
-    show_main(app, how, Some(screen), question);
+    show_main(app, how, Some(screen), question, true);
 }
 
 /// The same with no `watch:open`: the Dock reopen and the second-instance callback, which say
 /// which through `how` since the window cannot tell them apart.
 pub fn open_main_plain(app: &AppHandle, how: OpenHow) {
-    show_main(app, how, None, None);
+    show_main(app, how, None, None, true);
+}
+
+fn open_task(app: &AppHandle, task: TrayTask) {
+    let Some(state) = app.try_state::<TrayState>() else {
+        return;
+    };
+    state.queue_task(task);
+    // These are navigation-only tasks. Do not request the normal-open check-up.
+    show_main(app, OpenHow::TrayMenu, None, None, false);
+    let _ = app.emit(TASK_EVENT, ());
 }
 
 /// The `app_opened` line: what opened the window, the screen asked for, and whether the launch
@@ -467,7 +524,13 @@ pub fn note_opened(dir: Option<&Path>, how: OpenHow, screen: Option<OpenScreen>,
 /// when it runs. A window that was hidden also gets `main:shown { screen }`, which is what
 /// runs the launch check-up: with the watch on, closing the window hides it, so the webview
 /// never remounts and "Check my Mac when I open Talos Labs" would otherwise never fire again.
-fn show_main(app: &AppHandle, how: OpenHow, screen: Option<OpenScreen>, question: Option<String>) {
+fn show_main(
+    app: &AppHandle,
+    how: OpenHow,
+    screen: Option<OpenScreen>,
+    question: Option<String>,
+    check_on_open: bool,
+) {
     note_opened(
         crate::commands::app_data_dir(app).ok().as_deref(),
         how,
@@ -485,13 +548,13 @@ fn show_main(app: &AppHandle, how: OpenHow, screen: Option<OpenScreen>, question
         let _ = main.show();
         let _ = main.set_focus();
     }
-    if app.try_state::<crate::watch::WatchStore>().is_some() {
+    if check_on_open && app.try_state::<crate::watch::WatchStore>().is_some() {
         crate::watch::on_main_open(app);
     }
     if let Some(screen) = screen {
         let _ = app.emit(OPEN_EVENT, OpenPayload { screen, question });
     }
-    if was_hidden {
+    if was_hidden && check_on_open {
         let _ = app.emit(
             SHOWN_EVENT,
             OpenPayload {
@@ -1266,14 +1329,36 @@ mod tests {
     }
 
     #[test]
-    fn menu_ids_map_to_the_four_tray_actions_and_quit_is_left_to_the_app_menu() {
+    fn menu_ids_map_to_the_tray_actions_and_quit_is_left_to_the_app_menu() {
         assert_eq!(menu_action(OPEN_ID), Some(TrayAction::Open));
+        assert_eq!(menu_action(HISTORY_ID), Some(TrayAction::SearchHistory));
+        assert_eq!(menu_action(EMAIL_ID), Some(TrayAction::CheckEmail));
         assert_eq!(menu_action(CHECK_ID), Some(TrayAction::CheckNow));
         assert_eq!(menu_action(PAUSE_ID), Some(TrayAction::Pause));
         assert_eq!(menu_action(OFF_ID), Some(TrayAction::TurnOff));
         assert_eq!(menu_action(QUIT_ID), None);
         assert_eq!(menu_action("quit"), None);
         assert_eq!(menu_action(crate::menu::SETTINGS_ID), None);
+    }
+
+    #[test]
+    fn pending_tray_tasks_are_closed_latest_wins_and_consumed_once() {
+        let state = TrayState::default();
+        assert_eq!(state.take_pending_task(), None);
+        state.queue_task(TrayTask::SearchSecurityHistory);
+        assert_eq!(
+            state.take_pending_task(),
+            Some(TrayTask::SearchSecurityHistory)
+        );
+        assert_eq!(state.take_pending_task(), None);
+        state.queue_task(TrayTask::SearchSecurityHistory);
+        state.queue_task(TrayTask::CheckEmail);
+        assert_eq!(state.take_pending_task(), Some(TrayTask::CheckEmail));
+        assert_eq!(state.take_pending_task(), None);
+        assert_eq!(
+            serde_json::to_value(TrayTask::CheckEmail).unwrap(),
+            serde_json::json!("check_email")
+        );
     }
 
     #[test]

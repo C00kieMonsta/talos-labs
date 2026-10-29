@@ -34,7 +34,7 @@ export const FRESH_INSTALL: SystemState = {
       data: {
         execPolicyEnabled: true,
         systemProtectionEnabled: true,
-        apps: { status: "ok", data: { bundleCount: 0, checkedCount: 0, flagged: [] } },
+        apps: { status: "ok", data: { bundleCount: 0, inventoryComplete: true, checkedCount: 0, quarantineCheckedCount: 0, flagged: [] } },
         inserts: { status: "ok", data: { dyldInsertSet: false, loginHookSet: false, launchdConfPresent: false } },
       },
     },

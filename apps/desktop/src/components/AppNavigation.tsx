@@ -1,5 +1,6 @@
 import { useApp } from "../app/context";
 import type { Route } from "../app/router";
+import { QuickTasks } from "./QuickTasks";
 
 export function navigationArea(route: Route): "home" | "overview" | "software" | "settings" {
   if (route.name === "connect") return navigationArea(route.returnTo);
@@ -17,7 +18,8 @@ export function AppNavigation({ disabled = false }: { disabled?: boolean }) {
   const { router, settings, scan } = useApp();
   if (!settings.onboarded) return null;
   const current = navigationArea(router.route);
+  const locked = disabled || ["collecting", "evaluating", "presenting"].includes(scan.scan.kind);
   return <nav className="app-navigation" aria-label="Main navigation">{DESTINATIONS.map(({ name, label }) =>
-    <button key={name} type="button" disabled={disabled || ["collecting", "evaluating", "presenting"].includes(scan.scan.kind)} aria-label={label} title={label} aria-current={current === name ? "page" : undefined} onClick={() => { if (current !== name || router.canGoBack) { if (name === "home") router.root({ name }); else router.navigate({ name }); } }}>{label}</button>
-  )}</nav>;
+    <button key={name} type="button" disabled={locked} aria-label={label} title={label} aria-current={current === name ? "page" : undefined} onClick={() => { if (current !== name || router.canGoBack) { if (name === "home") router.root({ name }); else router.navigate({ name }); } }}>{label}</button>
+  )}<QuickTasks disabled={locked} /></nav>;
 }

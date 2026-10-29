@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { HOME, openWorkspace, useRouter } from "./router";
+import { HOME, openAssistantRoute, openWorkspace, useRouter } from "./router";
 import type { Route } from "./router";
 
 afterEach(cleanup);
@@ -25,6 +25,20 @@ describe("useRouter", () => {
     expect(renderHook(() => useRouter()).result.current.route).toEqual(HOME);
     expect(HOME).toEqual({ name: "home" });
     expect(renderHook(() => useRouter(HOME)).result.current.route).toEqual({ name: "home" });
+  });
+
+  it("opens a second saved citation in the current History panel without adding a Back entry", () => {
+    const { result } = renderHook(() => useRouter());
+    const first: Route = { name: "home", panel: "history", history: { query: { source: "files" }, eventId: "saved-one" } };
+    const second: Route = { name: "home", panel: "history", history: { query: { window: "today" }, eventId: "saved-two" } };
+    act(() => openAssistantRoute(result.current, first));
+    act(() => openAssistantRoute(result.current, second));
+    expect(result.current.route).toEqual(second);
+    expect(result.current.canGoBack).toBe(false);
+    act(() => openAssistantRoute(result.current, { name: "home", panel: "email" }));
+    expect(result.current.canGoBack).toBe(false);
+    act(() => openAssistantRoute(result.current, { name: "settings" }));
+    expect(result.current.previous).toEqual({ name: "home", panel: "email" });
   });
 
   it("navigate pushes, back pops, and back on the first route is a no-op", () => {

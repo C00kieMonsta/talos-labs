@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
 import type { Evidence, Explanation, Finding, Rule, RuleId, RuleStatus, SettingsPane } from "@talos/core";
-import { isAccepted } from "@talos/core";
+import { headlineFor, isAccepted } from "@talos/core";
 import { AiCard, useAiCardFlow } from "../components/AiCard";
 import type { AiCardState } from "../components/AiCard";
 import { EvidenceTable } from "../components/EvidenceTable";
@@ -14,6 +14,7 @@ import { PermissionCard } from "../components/PermissionCard";
 import { SeverityBadge } from "../components/SeverityBadge";
 import { Icon } from "../components/Icon";
 import { useApp } from "../app/context";
+import { openWorkspace } from "../app/router";
 import { ICONS } from "../app/icons";
 import {
   CATEGORY_LABELS,
@@ -30,6 +31,7 @@ import { ACCEPT } from "../guided/copy";
 import { explainCache, lastReport } from "../scan/machine";
 import { WATCH_EVERY_MS } from "../scan/useFix";
 import type { WatchSpec } from "../scan/useFix";
+import { appCheckObservedAt, deriveAppCheckSummary } from "../workspace/AppCheckSummary";
 
 const STATUS_LABELS: Readonly<Record<RuleStatus, string>> = {
   fail: "Needs fixing",
@@ -65,7 +67,7 @@ const RECHECK_RESULT: Readonly<Record<RuleStatus, string>> = {
   not_applicable: "Does not apply to this Mac.",
 };
 
-/** A finding from the report, or a passing rule rebuilt from the catalog. */
+/** A saved finding/result, or an unknown rule when no observation was saved. */
 interface DetailView {
   readonly ruleId: RuleId;
   /** The check as a positive statement, e.g. "Your disk is encrypted". */
@@ -89,7 +91,7 @@ function fromRule(rule: Rule, status: RuleStatus, evidence: readonly Evidence[])
   return {
     ruleId: rule.id,
     title: rule.title,
-    headline: rule.title,
+    headline: status === "pass" || status === "not_applicable" ? rule.title : headlineFor(rule, status),
     severity: rule.severity,
     category: rule.category,
     cis: rule.cis,
@@ -105,14 +107,28 @@ function fromRule(rule: Rule, status: RuleStatus, evidence: readonly Evidence[])
 }
 
 export function FindingDetail({ ruleId }: { ruleId: RuleId }) {
-  const { scan, catalog, gate, settings, adapters, capabilities, guidedMemory, acceptRule, unacceptRule } = useApp();
+  const { scan, catalog, gate, settings, adapters, capabilities, guidedMemory, acceptRule, unacceptRule, router } = useApp();
   const report = lastReport(scan.scan);
   const finding = report?.findings.find((f) => f.ruleId === ruleId);
   const result = report?.results.find((r) => r.ruleId === ruleId);
   const rule = catalog.rules.find((r) => r.id === ruleId);
+  const missingResult = finding === undefined && result === undefined;
 
-  const view: DetailView | null =
-    finding !== undefined ? finding : rule !== undefined ? fromRule(rule, result?.status ?? "pass", result?.evidence ?? []) : null;
+  let view: DetailView | null =
+    finding !== undefined ? finding : rule !== undefined ? {
+      ...fromRule(rule, result?.status ?? "unknown", result?.evidence ?? []),
+      unknownReason: result?.unknownReason ?? null,
+      ...(missingResult ? { headline: "No saved result for this check", unknownReason: "indeterminate" as const } : {}),
+    } : null;
+  const appSummary = ruleId === "TL-MAC-035" ? deriveAppCheckSummary(report) : null;
+  const appCoverageUncertain = result?.status === "pass" && appSummary?.kind === "active" && appSummary.status === "unknown";
+  // Stored results retain their evidence. The current app rule describes what that
+  // evidence can establish, including older reports without inventory or quarantine coverage.
+  const appObservation = result ?? finding;
+  if (ruleId === "TL-MAC-035" && rule !== undefined && appObservation !== undefined) {
+    const status = appCoverageUncertain ? "unknown" : appObservation.status;
+    view = { ...fromRule(rule, status, appObservation.evidence), unknownReason: status === "unknown" ? appObservation.unknownReason ?? "indeterminate" : null, points: appObservation.points };
+  }
 
   // "Left alone" only while the check fails: a rule in the map that passed since the last landing shows nothing.
   const accepted = view !== null && view.status === "fail" && isAccepted(guidedMemory, ruleId);
@@ -145,7 +161,7 @@ export function FindingDetail({ ruleId }: { ruleId: RuleId }) {
   const unsignedBuild = report !== null && hiddenBySocketTable(report, view);
   // A fix is only shown for a confirmed problem; an unknown check has nothing confirmed to fix yet.
   const fixable = !unsignedBuild && (view.status === "fail" || view.status === "review");
-  const actionable = fixable || (!unsignedBuild && view.status === "unknown");
+  const actionable = !missingResult && !appCoverageUncertain && (fixable || (!unsignedBuild && view.status === "unknown"));
   const inApp = gate.has("all_fixes");
   const apply = view.fix.apply;
   // Never on a critical item: its route is always free (DESIGN-TIERS F2).
@@ -158,7 +174,9 @@ export function FindingDetail({ ruleId }: { ruleId: RuleId }) {
   const openPane = (pane: SettingsPane) => void adapters.openSettingsPane(pane);
   const lastRecheck = scan.scan.kind === "ready" ? scan.scan.lastRecheck : null;
   const checkedAgain = lastRecheck !== null && view.requires.includes(lastRecheck.key) ? lastRecheck : null;
-  const lead = EXPLANATION_LEAD[view.status];
+  const lead = ruleId === "TL-MAC-035" && view.status === "unknown" && !missingResult
+    ? "This saved check has incomplete coverage. The text below says what it looks for."
+    : EXPLANATION_LEAD[view.status];
   const fixing = scan.scan.kind === "ready" && scan.scan.fixing?.kind === "single" && scan.scan.fixing.plan.ruleId === view.ruleId ? scan.scan.fixing : null;
   const watching = scan.scan.kind === "ready" || scan.scan.kind === "rechecking" ? scan.scan.watching : null;
   const busy = scan.scan.kind === "ready" && scan.scan.fixing !== null && fixing === null;
@@ -187,7 +205,10 @@ export function FindingDetail({ ruleId }: { ruleId: RuleId }) {
         {view.status === "unknown" && view.unknownReason !== null && (
           <p className="muted">{unsignedBuild ? SOCKET_TABLE_LABEL : UNKNOWN_REASON_LABELS[view.unknownReason]}</p>
         )}
+        {ruleId === "TL-MAC-035" && report !== null && !missingResult && <p className="muted small">{appCheckObservedAt(report.collectedAt)}. This is a saved app check.</p>}
       </header>
+
+      {missingResult && <section className="card" aria-labelledby="missing-result-heading"><h2 id="missing-result-heading">Run a Mac check first</h2><p>Check: {view.title}.</p><p>Talos has no saved observation for this check. Open the Mac check to collect a result.</p><button type="button" className="toolbar-button" onClick={() => openWorkspace(router, "review")}>Open Mac check</button></section>}
 
       {(permissionPane === "full_disk_access" || permissionPane === "automation") && view.status === "unknown" && (
         <PermissionCard kind={permissionPane} affected={[]} capabilities={capabilities} />
@@ -206,7 +227,7 @@ export function FindingDetail({ ruleId }: { ruleId: RuleId }) {
 
       {fixable && !accepted && (
         <FixCard
-          finding={finding ?? { ...view, status: view.status === "review" ? "review" : "fail" }}
+          finding={ruleId === "TL-MAC-035" ? { ...view, status: view.status === "review" ? "review" : "fail" } : finding ?? { ...view, status: view.status === "review" ? "review" : "fail" }}
           fixing={fixing}
           watching={watching}
           busy={busy || !live}
@@ -229,6 +250,8 @@ export function FindingDetail({ ruleId }: { ruleId: RuleId }) {
 
       <section className="card" aria-labelledby="evidence-heading">
         <h2 id="evidence-heading">What was found</h2>
+        {appSummary?.kind === "active" && appSummary.counts.inventoryComplete === false && <p className="muted small">The app inventory was incomplete. The listed app count is a lower bound, so this result does not cover every app.</p>}
+        {appSummary?.kind === "active" && appSummary.counts.inventoryComplete === null && <p className="muted small">This saved result does not establish that the app inventory was complete. Run a full Mac check to collect current coverage.</p>}
         <EvidenceTable evidence={view.evidence} />
       </section>
 
@@ -240,7 +263,9 @@ export function FindingDetail({ ruleId }: { ruleId: RuleId }) {
 
       {settings.explainer.aiEnabled && actionable && (live || rechecking) && <FindingAiCard ruleId={view.ruleId} />}
 
-      {(actionable || checkedAgain !== null) && (
+      {ruleId === "TL-MAC-035" && !missingResult && <section className="card" aria-labelledby="app-refresh-heading"><h2 id="app-refresh-heading">Refresh the app check</h2><p>Run a full Mac check to read app signatures and download marks again.</p><button type="button" className="toolbar-button" onClick={() => openWorkspace(router, "review")}>Open Mac check</button></section>}
+
+      {ruleId !== "TL-MAC-035" && (actionable || checkedAgain !== null) && (
         <RecheckCard
           status={view.status}
           actionable={actionable}

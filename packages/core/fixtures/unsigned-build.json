@@ -161,7 +161,9 @@
           "data": {
             "bundleCount": 41,
             "checkedCount": 41,
-            "flagged": []
+            "flagged": [],
+            "inventoryComplete": true,
+            "quarantineCheckedCount": 41
           },
           "status": "ok"
         },

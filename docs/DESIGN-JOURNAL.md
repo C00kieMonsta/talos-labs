@@ -231,7 +231,7 @@ Every sentence reads under 1.6 syllables a word scored whole (`watchOff` is 1.33
 {
   "schemaVersion": 1,
   "exportedAt": "2026-10-18T14:40:12.345Z",
-  "app": { "version": "0.1.0", "catalogue": "0.3.2" },
+  "app": { "version": "0.1.0", "catalogue": "0.3.3" },
   "legend": { "about": "...", "neverHolds": "...", "kinds": { "watch_cycle": "...", ... }, "gaps": { "sockets": "...", ... } },
   "scope": { ...the validated scope document... },
   "lastReport": { "scannedAt": "...", "os": "macos", "osVersion": "27.0", "score": 72, "rules": [{ "ruleId": "TL-MAC-001", "status": "fail", "severity": "critical" }] } | null,

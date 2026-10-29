@@ -8,6 +8,8 @@ import { useAdvisories } from "../advisories/useAdvisories";
 import type { ProtectionPort } from "../protection/port";
 import { useProtectionStatus } from "../protection/useProtectionStatus";
 import { unretainedFileWarning } from "../protection/scan-summary";
+import { lastReport } from "../scan/machine";
+import { AppCheckSummary } from "./AppCheckSummary";
 
 export function useFileEvidence(port: ProtectionPort) {
   const { value, error } = useProtectionStatus(port);
@@ -19,6 +21,8 @@ export function ReviewQueue() {
   const detailed = showTechnicalDetails(settings);
   const files = useFileEvidence(adapters.protection);
   const software = useAdvisories(adapters.advisories);
+  const appReport = lastReport(scan.scan);
+  const appSummaryVisible = scan.scan.kind === "idle" || scan.scan.kind === "failed" || scan.scan.kind === "ready" || scan.scan.kind === "rechecking";
   const detections = files.value?.incidents.filter(item => item.state !== "restored" && item.state !== "moved_aside") ?? [];
   const fileReport = files.value?.lastScan;
   const unretained = unretainedFileWarning(files.value);
@@ -78,9 +82,11 @@ export function ReviewQueue() {
       {groups.some(group => group.findings.some(finding => !finding.current)) && <p className="workspace-meta">Some results are from an earlier check. Open the review to check them again.</p>}
       <button type="button" className="toolbar-button" onClick={() => openWorkspace(router, "software")}>Review software</button>
     </article> : null}
+    {appSummaryVisible && <AppCheckSummary report={appReport} placement="active" />}
     {files.value !== null && software.value !== null && !files.unavailable && !fileIncomplete && !software.error && !software.value.lastError && !softwareIncomplete && detections.length === 0 && groups.length === 0 && <div className="workspace-empty"><Inbox size={20} aria-hidden="true" /><p>{missingChecks ? "Some checks have no saved result." : "No saved file or software alerts to review."}</p><small>{missingChecks ? "Choose a file or software check when you’re ready." : "This reflects the saved checks and their scope."}</small>{missingChecks && !detailed && <ReviewLinks />}</div>}
     {(files.value === null && !files.unavailable || software.value === null && !software.error) && <p role="status" className="workspace-meta">Reading saved file and software evidence…</p>}
-    {detailed ? <><ReviewLinks /><ResearchQueue /></> : <details className="workspace-more-checks"><summary>More checks and security news</summary><p className="muted small">Run optional checks or read security news. News alone does not mean your Mac is affected.</p><ReviewLinks /><button type="button" className="guided-link" onClick={() => openWorkspace(router, "research")}>Security news</button></details>}
+    <div className="workspace-card"><h3>Unsure about a message?</h3><p className="muted small">Review pasted email text for phishing indicators on this Mac.</p><button type="button" className="toolbar-button" onClick={() => openWorkspace(router, "email")}>Check an email</button></div>
+    {detailed ? <><ReviewLinks />{appSummaryVisible && <AppCheckSummary report={appReport} placement="complete" />}<ResearchQueue /></> : <details className="workspace-more-checks"><summary>More checks and security news</summary><p className="muted small">Run optional checks or read security news. News alone does not mean your Mac is affected.</p>{appSummaryVisible && <AppCheckSummary report={appReport} placement="complete" />}<ReviewLinks /><button type="button" className="guided-link" onClick={() => openWorkspace(router, "research")}>Security news</button></details>}
   </div>;
 }
 

@@ -18,6 +18,7 @@ export const DEMO_GUIDED_MEMORY_KEY = "talos.guided";
 /** Mirrors watch/memory.ts; the key is fixed by DESIGN-WATCH.md section 7. */
 export const DEMO_WATCH_MEMORY_KEY = "talos.watch";
 const TECHNICAL: readonly ExplainerProfile["technical"][] = ["low", "medium", "high"];
+const APP_CHECKS = ["partial", "unsigned", "unavailable", "listing-limited"] as const;
 
 /** Demo mode reads its options from the page URL. See apps/desktop/qa/README.md. */
 
@@ -297,6 +298,7 @@ export function parseWatchDemoQuery(params: URLSearchParams): WatchDemoFlags {
 export function parseDemoQuery(search: string): DemoFlags {
   const params = new URLSearchParams(search);
   const fixture: DemoFixture = pickOne(params.get("fixture"), DEMO_FIXTURE_NAMES) ?? "dev-machine";
+  const appCheck = pickOne(params.get("app_check"), APP_CHECKS);
   const explainerFailure = pickOne(params.get("explainer"), EXPLAINER_FAILURES);
   const delay = count(params, "delay");
   const provider = pickOne(params.get("provider"), PROVIDERS);
@@ -332,6 +334,7 @@ export function parseDemoQuery(search: string): DemoFlags {
     options: {
       fixture,
       explainerFailure,
+      ...(appCheck !== null ? { appCheck } : {}),
       ...(delay !== null ? { collectDelayMs: delay } : {}),
       ...(fix !== null ? { fix } : {}),
       ...(batch !== null ? { batch } : {}),

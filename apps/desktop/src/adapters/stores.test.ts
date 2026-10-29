@@ -141,6 +141,61 @@ describe("restoreReport", () => {
     ]);
   });
 
+  const appCheckResult = (status: RuleResult["status"], evidence: RuleResult["evidence"], points = 0): RuleResult => ({
+    ruleId: "TL-MAC-035",
+    status,
+    evidence,
+    unknownReason: null,
+    points,
+  });
+  const appCount = (key: string, value: number) => ({ key, label: key, value: { kind: "number" as const, value, unit: "count" as const } });
+  const appInventory = (complete: boolean) => ({ key: "inventoryComplete", label: "App inventory was complete", value: { kind: "bool" as const, value: complete } });
+  const appText = (key: string, value: string) => ({ key, label: key, value: { kind: "text" as const, value } });
+  const restoreWithAppResult = (result: RuleResult) => restoreReport(MACOS_CATALOG, {
+    ...TEST_REPORT,
+    results: [...TEST_REPORT.results, result],
+  });
+
+  it.each([
+    ["legacy result without coverage fields", []],
+    ["missing quarantine coverage", [appCount("bundleCount", 4), appCount("checkedCount", 4), appInventory(true)]],
+    ["partial quarantine reads", [appCount("bundleCount", 4), appCount("checkedCount", 4), appCount("quarantineCheckedCount", 2), appInventory(true)]],
+    ["impossible counts", [appCount("bundleCount", 4), appCount("checkedCount", 5), appCount("quarantineCheckedCount", 5), appInventory(true)]],
+    ["an empty inventory with an extra quarantine count", [appCount("bundleCount", 0), appCount("checkedCount", 0), appCount("quarantineCheckedCount", 1), appInventory(true)]],
+    ["an empty inventory with a negative quarantine count", [appCount("bundleCount", 0), appCount("checkedCount", 0), appCount("quarantineCheckedCount", -1), appInventory(true)]],
+    ["an empty inventory with a malformed quarantine count", [appCount("bundleCount", 0), appCount("checkedCount", 0), appText("quarantineCheckedCount", "unknown"), appInventory(true)]],
+    ["counts above the UI limit", [appCount("bundleCount", 1_000_001), appCount("checkedCount", 1_000_001), appCount("quarantineCheckedCount", 1_000_001), appInventory(true)]],
+  ])("downgrades a legacy app-check pass with %s to unknown without changing its score value", (_label, evidence) => {
+    const base = restoreReport(MACOS_CATALOG, TEST_REPORT)!;
+    const restored = restoreWithAppResult(appCheckResult("pass", evidence));
+    expect(restored?.results.find((result) => result.ruleId === "TL-MAC-035")).toMatchObject({ status: "unknown", unknownReason: "indeterminate", points: 0 });
+    expect(restored?.findings.find((finding) => finding.ruleId === "TL-MAC-035")).toMatchObject({ status: "unknown" });
+    expect(restored?.score.value).toBe(base.score.value);
+    expect(restored?.score.deducted).toBe(base.score.deducted);
+    expect(restored?.score.complete).toBe(false);
+  });
+
+  it("keeps a pass with complete app inventory, signature and quarantine coverage", () => {
+    const restored = restoreWithAppResult(appCheckResult("pass", [
+      appCount("bundleCount", 4), appCount("checkedCount", 4), appCount("quarantineCheckedCount", 4), appInventory(true),
+    ]));
+    expect(restored?.results.find((result) => result.ruleId === "TL-MAC-035")?.status).toBe("pass");
+    expect(restored?.findings.some((finding) => finding.ruleId === "TL-MAC-035")).toBe(false);
+  });
+
+  it.each([
+    ["an empty inventory without a quarantine count", [appCount("bundleCount", 0), appCount("checkedCount", 0), appInventory(true)]],
+    ["an empty inventory with a zero quarantine count", [appCount("bundleCount", 0), appCount("checkedCount", 0), appCount("quarantineCheckedCount", 0), appInventory(true)]],
+  ])("allows a pass with %s", (_label, evidence) => {
+    expect(restoreWithAppResult(appCheckResult("pass", evidence))?.results.find((result) => result.ruleId === "TL-MAC-035")?.status).toBe("pass");
+  });
+
+  it("preserves a known failed app finding when coverage is incomplete", () => {
+    const restored = restoreWithAppResult(appCheckResult("fail", [appCount("bundleCount", 4)], 4));
+    expect(restored?.results.find((result) => result.ruleId === "TL-MAC-035")).toMatchObject({ status: "fail", points: 4 });
+    expect(restored?.findings.find((finding) => finding.ruleId === "TL-MAC-035")).toMatchObject({ status: "fail" });
+  });
+
   it("drops evidence keys the rule does not declare", () => {
     const restored = restoreReport(MACOS_CATALOG, TEST_REPORT);
     // TL-MAC-002 declares "enabled"; TL-MAC-001 does not.

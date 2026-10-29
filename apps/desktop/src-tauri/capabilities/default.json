@@ -55,6 +55,7 @@
     "allow-chatgpt-http",
     "allow-chatgpt-http-cancel",
     "allow-watch-status",
+    "allow-tray-task-take",
     "allow-watch-check-now",
     "allow-watch-pause",
     "allow-watch-open-main",
@@ -113,6 +114,7 @@
     "allow-advisory-scan",
     "allow-advisory-update",
     "allow-advisory-cancel",
-    "allow-advisory-open-source"
+    "allow-advisory-open-source",
+    "allow-email-review-open-guidance"
   ]
 }

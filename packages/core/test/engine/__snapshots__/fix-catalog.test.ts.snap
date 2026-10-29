@@ -421,9 +421,7 @@ exports[`packages/core/fixtures/fix-catalog.json > matches the snapshot 1`] = `
     "passphrase": false,
     "recheck": [],
     "ruleId": "TL-MAC-035",
-    "watch": [
-      "platformIntegrity",
-    ],
+    "watch": [],
   },
   {
     "batchable": false,

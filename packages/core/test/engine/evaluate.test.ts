@@ -124,7 +124,7 @@ describe("evaluate on dev-machine", () => {
   it("fills the report header from the inputs", () => {
     expect(report.schemaVersion).toBe(1);
     expect(report.coreVersion).toBe(CORE_VERSION);
-    expect(report.catalogVersion).toBe("0.3.2");
+    expect(report.catalogVersion).toBe("0.3.3");
     expect(report.cisEdition).toBe("CIS Apple macOS 26 Tahoe Benchmark v1.0.0");
     expect(report.collectedAt).toBe(DEV_MACHINE.collectedAt);
     expect(report.scannedAt).toBe(ctxFor(DEV_MACHINE).now);
@@ -191,7 +191,7 @@ describe("evaluate on the other fixtures", () => {
     expect(headline("032")).toBe("Couldn't check whether AirDrop is off or for contacts only");
     expect(headline("033")).toBe("Couldn't check whether Remote Apple Events is off");
     expect(headline("034")).toBe("Couldn't check whether Internet Sharing is off");
-    expect(headline("035")).toBe("Couldn't check whether every app came through the usual safety checks");
+    expect(headline("035")).toBe("Couldn't check whether app signature and download mark checks are complete");
     expect(headline("036")).toBe("Couldn't check whether nothing is loaded into every app you open");
     expect(unknownHeadline("")).toBe("Couldn't check whether ");
   });

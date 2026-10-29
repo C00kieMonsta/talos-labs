@@ -18,6 +18,18 @@ export interface JournalChange {
 }
 
 const listeners = new Set<(change: JournalChange) => void>();
+const memoryVersions = new WeakMap<JournalPort, number>();
+let nextMemoryVersion = 0;
+
+/** An opaque local identity. Clearing or replacing the source retires recalled evidence. */
+export function journalMemoryVersion(journal: JournalPort): number {
+  let version = memoryVersions.get(journal);
+  if (version === undefined) {
+    version = ++nextMemoryVersion;
+    memoryVersions.set(journal, version);
+  }
+  return version;
+}
 
 /** Both adapter factories bind here; the report source feeds the scope's rule rows when the journal has no save. */
 export function bindJournalPort(next: JournalPort | null, source: ReportSource | null = null): void {
@@ -43,6 +55,7 @@ export function subscribeJournal(listener: (change: JournalChange) => void): () 
 
 /** A clear also invalidates reads that began before the person erased the history. */
 export function notifyJournalChanged(journal: JournalPort, cleared = false): void {
+  if (cleared) memoryVersions.set(journal, ++nextMemoryVersion);
   for (const listener of listeners) listener({ journal, cleared });
 }
 

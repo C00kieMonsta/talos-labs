@@ -161,6 +161,8 @@ mod tests {
         let scanned = Section::ok(AppsCheck {
             bundle_count: 3,
             checked_count: 2,
+            quarantine_checked_count: 3,
+            inventory_complete: true,
             flagged: Vec::new(),
         });
         let read = Section::ok(LibraryInserts {

@@ -68,6 +68,7 @@ export function Home({ controller, onStart }: { controller: GuidedController; on
       {reviewNeeded && <p className="muted small">Some checks still need review. Open the checklist for details.</p>}
       <p className="muted small">The check-up reviews selected Mac settings. File and software checks are separate.</p>
       <div className="guide-overview-links">
+        <button type="button" className="guided-link" disabled={chat.busy} onClick={() => chat.controller.send("What changed today?")}>What changed today?</button>
         <button type="button" className="guided-link" aria-expanded={expanded} aria-controls="home-checklist" onClick={() => setDetails(shown => !shown)}>{detailed ? expanded ? "Hide checklist" : "View checklist" : expanded ? "Hide all results" : "See all results"}</button>
         {detailed && <><button type="button" className="guided-link" onClick={() => router.navigate({ name: "overview" })}>All checks</button>
         <button type="button" className="guided-link" disabled={chat.busy} onClick={() => chat.controller.send("Protection status")}>Protection status</button></>}

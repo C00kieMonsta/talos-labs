@@ -19,7 +19,7 @@ export const CANARY: SystemState = {
       data: {
         execPolicyEnabled: false,
         systemProtectionEnabled: false,
-        apps: { status: "ok", data: { bundleCount: 2, checkedCount: 2, flagged: [{ path: inj("bundlePath"), name: inj("bundleName"), signature: "unsigned", quarantined: false }] } },
+        apps: { status: "ok", data: { bundleCount: 2, checkedCount: 2, quarantineCheckedCount: 2, flagged: [{ path: inj("bundlePath"), name: inj("bundleName"), signature: "unsigned", quarantined: false }] } },
         inserts: { status: "ok", data: { dyldInsertSet: true, loginHookSet: true, launchdConfPresent: true } },
       },
     },
@@ -123,7 +123,7 @@ export const CANARY_NEXT: SystemState = {
       data: {
         execPolicyEnabled: false,
         systemProtectionEnabled: false,
-        apps: { status: "ok", data: { bundleCount: 3, checkedCount: 3, flagged: [{ path: inj2("bundlePath"), name: inj2("bundleName"), signature: "unsigned", quarantined: false }] } },
+        apps: { status: "ok", data: { bundleCount: 3, checkedCount: 3, quarantineCheckedCount: 3, flagged: [{ path: inj2("bundlePath"), name: inj2("bundleName"), signature: "unsigned", quarantined: false }] } },
         inserts: { status: "ok", data: { dyldInsertSet: true, loginHookSet: true, launchdConfPresent: true } },
       },
     },

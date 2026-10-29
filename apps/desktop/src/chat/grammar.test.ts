@@ -11,6 +11,19 @@ const CONTEXT: GrammarContext = { undone: ["TL-MAC-002", "TL-MAC-001", "TL-MAC-0
 const ids = (ids: readonly string[]) => ids as readonly RuleId[];
 
 describe("grammarMatch", () => {
+  it("routes bounded local memory questions and email review without a check-up plan", () => {
+    expect(grammarMatch("What changed today?", CONTEXT)).toEqual({ kind: "security_recall", query: { window: "today" } });
+    expect(grammarMatch("what happened on my Mac yesterday", CONTEXT)).toEqual({ kind: "security_recall", query: { window: "yesterday" } });
+    expect(grammarMatch("Show recent file activity", CONTEXT)).toEqual({ kind: "security_recall", query: { source: "files", window: "week" } });
+    expect(grammarMatch("What changed this week?", CONTEXT)).toEqual({ kind: "security_recall", query: { window: "this_week" } });
+    expect(grammarMatch("Show file activity this week", CONTEXT)).toEqual({ kind: "security_recall", query: { source: "files", window: "this_week" } });
+    expect(grammarMatch("search security history for FileVault", CONTEXT)).toEqual({ kind: "security_recall", query: { text: "FileVault", window: "all" } });
+    expect(grammarMatch("Check an email", CONTEXT)).toEqual({ kind: "email_review" });
+    expect(PLANLESS_KINDS).toContain("security_recall");
+    expect(PLANLESS_KINDS).toContain("email_review");
+    expect(grammarMatch("what changed in my bank account today?", CONTEXT)).toBeNull();
+    expect(grammarMatch("check an email and then delete it", CONTEXT)).toBeNull();
+  });
   it("answers exact protection questions locally without a plan", () => {
     for (const text of ["Protection status", "am I protected?", "What is protecting my Mac?"]) {
       expect(grammarMatch(text, CONTEXT)).toEqual({ kind: "protection_status" });

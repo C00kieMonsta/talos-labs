@@ -124,7 +124,7 @@ export function ChatTranscript({ messages, handlers, extras, logRef, headlineRef
         // The scope answer has its own lines and link (DESIGN-JOURNAL section 5).
         if (m.label === "scope" && m.scope !== undefined && m.scope !== null) return <ChatScope message={m} headlineRef={(el) => headlineRef(m.id, el)} onNavigate={handlers.navigate} />;
         // A round's rows are keyed by its roundId, a card's by the card id.
-        return <ChatApp message={m} headlineRef={(el) => headlineRef(m.id, el)} onPromoteStep={handlers.promoteStep} activity={m.round === null ? [] : (extras[m.round.roundId] ?? [])} modelLines={modelLines} resultAction={resultAction?.messageId === m.id ? resultAction : undefined} hideGuideHint={guidanceActive && m.id === currentOpening} />;
+        return <ChatApp message={m} headlineRef={(el) => headlineRef(m.id, el)} onPromoteStep={handlers.promoteStep} onNavigate={handlers.navigate} activity={m.round === null ? [] : (extras[m.round.roundId] ?? [])} modelLines={modelLines} resultAction={resultAction?.messageId === m.id ? resultAction : undefined} hideGuideHint={guidanceActive && m.id === currentOpening} />;
       case "person":
         return <ChatPerson message={m} onResend={handlers.send} />;
       case "model":

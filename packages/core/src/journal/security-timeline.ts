@@ -16,6 +16,23 @@ export interface SecurityTimelineItem {
   readonly evidenceRefs: readonly string[];
 }
 
+const ID_PREFIX = "journal:v2:";
+
+function stableId(at: string, card: Omit<SecurityTimelineItem, "id" | "at">): string {
+  // Native rows have no immutable identifier. The fixed authored projection is bounded and
+  // uniquely identifies different displayed evidence without hashing or raw journal fields.
+  const projection = JSON.stringify([
+    at,
+    card.source,
+    card.severity,
+    card.coverage,
+    card.title,
+    card.summary,
+    [...card.evidenceRefs].sort(),
+  ]);
+  return `${ID_PREFIX}${encodeURIComponent(projection)}`;
+}
+
 export interface SecurityTimelineOptions {
   readonly now?: Date;
   readonly limit?: number;
@@ -147,20 +164,29 @@ function project(entry: JournalEntry): Omit<SecurityTimelineItem, "id" | "at"> |
   return null;
 }
 
-/** Build a local, deterministic timeline from typed journal lines. Related refs come only from shared identifiers. */
+/**
+ * Build a local, deterministic timeline from typed journal lines. Related refs come only from
+ * shared identifiers. Identical projections receive occurrence suffixes in journal order. Since
+ * native rows have no immutable IDs, removing an earlier identical duplicate can renumber only
+ * that indistinguishable duplicate group. Changed projections never inherit the same base ID.
+ */
 export function buildSecurityTimeline(entries: readonly JournalEntry[], options: SecurityTimelineOptions = {}): readonly SecurityTimelineItem[] {
   const nowMs = (options.now ?? new Date()).getTime();
   if (!Number.isFinite(nowMs)) return [];
   const limit = options.limit === undefined ? 500 : Math.max(0, Math.min(2000, Math.trunc(options.limit)));
   if (limit === 0) return [];
   const candidates: Candidate[] = [];
+  const occurrences = new Map<string, number>();
   entries.forEach((entry, order) => {
     if (!isJournalStamp(entry.at)) return;
     const atMs = Date.parse(entry.at);
     if (!Number.isFinite(atMs) || atMs > nowMs) return;
     const card = project(entry);
     if (card === null) return;
-    candidates.push({ ...card, id: `journal:${entry.kind}:${entry.at}:${order}`, at: entry.at, order });
+    const baseId = stableId(entry.at, card);
+    const occurrence = occurrences.get(baseId) ?? 0;
+    occurrences.set(baseId, occurrence + 1);
+    candidates.push({ ...card, id: `${baseId}:${occurrence}`, at: entry.at, order });
   });
   candidates.sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.order - a.order);
   return candidates.slice(0, limit).map(({ order: _order, ...item }) => item);

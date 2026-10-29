@@ -1290,20 +1290,24 @@ mod live {
         ])
     }
 
-    /// Row 25: the bundle names of the two Applications folders. Rows 26 and 27 are derived by
-    /// the cycle from the members absent from the baseline.
+    /// Row 25: the root-scoped bundle identities from both eligible Applications folders. Rows 26
+    /// and 27 are derived by the cycle from the members absent from the baseline.
     fn apps_probe(_cancel: &AtomicBool) -> Result<Vec<Observation>, Fail> {
         let home = macos::home()?;
         let members: Vec<Member> = apps::list_bundles(&home)?
             .into_iter()
-            .map(|b| Member {
-                key: b.name.clone(),
-                detail: MemberDetail::App {
-                    path: b.path.to_string_lossy().into_owned(),
-                    name: b.name,
-                },
+            .map(|b| {
+                let key = apps::bundle_member_key(&b, &home)
+                    .ok_or_else(|| Fail::collector("apps: invalid eligible bundle identity"))?;
+                Ok(Member {
+                    key,
+                    detail: MemberDetail::App {
+                        path: b.path.to_string_lossy().into_owned(),
+                        name: b.name,
+                    },
+                })
             })
-            .collect();
+            .collect::<Result<_, Fail>>()?;
         Ok(vec![obs(SignalId::AppSet, Observed::Set(members))])
     }
 

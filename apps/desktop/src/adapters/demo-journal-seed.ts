@@ -267,3 +267,16 @@ export function securityHistorySeed(now: Date): JournalEntry[] {
   );
   return stampSeed(events);
 }
+
+/** A closed stress fixture with the native line cap and a related group near its oldest page. */
+export function capacitySeed(now: Date): JournalEntry[] {
+  const T = now.getTime();
+  return Array.from({ length: 2_000 }, (_, index) => {
+    const at = T - (2_000 - index) * 1_000;
+    // Leave room for a normal demo boot to append its startup records without trimming the group.
+    if (index >= 100 && index < 156) {
+      return { v: 1, at: iso(at), kind: "security_activity", activity: "detection_recorded", source: "file_scan", outcome: "detected", scope: "downloads", detections: 1, subjectId: "cafe0123456789abcdef0123456789ab", testFile: true } as JournalEntry;
+    }
+    return { v: 1, at: iso(at), kind: "checkup_finished", durationMs: 1, cancelled: false, sections: [] } as JournalEntry;
+  });
+}

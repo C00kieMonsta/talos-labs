@@ -44,7 +44,7 @@ describe("packages/core/fixtures/watch-cases.json", () => {
     expect(WATCH_CASES.badDirection["sig.shell_startup_changed"]).toBe("any");
     expect(WATCH_CASES.badDirection["sig.app_set"]).toBeNull();
     expect(Object.keys(WATCH_CASES.headlines)).toEqual([...FISHY_KINDS]);
-    expect(WATCH_HEADLINES.app).toBe("A new app skipped the usual safety checks");
+    expect(WATCH_HEADLINES.app).toBe("A new app needs a signature review");
     expect(WATCH_HEADLINES.shell).toBe("A hidden file that runs at start-up changed");
     expect(WATCH_HEADLINES.exposure).toBe("Your Mac is sharing more than before");
     expect(WATCH_CASES.headlines).toBe(WATCH_HEADLINES);

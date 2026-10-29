@@ -1,14 +1,14 @@
 import { useCallback, useState } from "react";
-import type { Category, RuleId, Severity } from "@talos/core";
+import type { Category, RuleId, Severity, SecurityMemoryQuery } from "@talos/core";
 import type { FishyStart } from "../guided/fishy/controller";
 
 export type SeverityFilter = Severity | "all";
 export type CategoryFilter = Category | "all";
-export type WorkspacePanel = "review" | "watch" | "history" | "ai" | "files" | "software" | "research";
+export type WorkspacePanel = "review" | "watch" | "history" | "ai" | "files" | "software" | "research" | "email";
 
 export type Route =
   /** The one home: the chat column for everyone (DESIGN-SIMPLE section 1). */
-  | { name: "home"; panel?: WorkspacePanel }
+  | { name: "home"; panel?: WorkspacePanel; history?: { readonly query: SecurityMemoryQuery; readonly eventId?: string } }
   | { name: "overview" }
   | { name: "software" }
   /** The filters ride on the route so Back from a finding restores them. A fresh visit starts unfiltered. */
@@ -52,8 +52,13 @@ export function routeKey(route: Route): string {
 
 /** Every operational entry point opens the same panel beside the conversation. */
 export function openWorkspace(router: Router, panel: WorkspacePanel): void {
-  const next: Route = { name: "home", panel };
-  if (router.route.name === "home") router.replace(next); else router.navigate(next);
+  openAssistantRoute(router, { name: "home", panel });
+}
+
+/** Chat can change a citation inside the same panel without stacking or discarding its parameters. */
+export function openAssistantRoute(router: Router, route: Route): void {
+  if (router.route.name === "home" && route.name === "home") router.replace(route);
+  else router.navigate(route);
 }
 
 export const HOME: Route = { name: "home" };

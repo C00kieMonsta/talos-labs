@@ -332,7 +332,7 @@ fn derive(
             .filter(|c| c.quarantined == Some(false))
             .count() as u64;
         let unsigned = checks.iter().filter(|c| app_flagged(c)).count() as u64;
-        // Flagged bundles first, so the app item's Details row is the bundle that skipped the checks.
+        // Unsigned and unmarked bundles first, so the Details row matches the review count.
         let mut rows: Vec<(&(&str, &str), &AppCheck)> = fresh.iter().zip(&checks).collect();
         rows.sort_by_key(|(_, check)| !app_flagged(check));
         for ((path, name), check) in rows {
@@ -448,12 +448,12 @@ pub fn apply_build_hold(
     }
 }
 
-/// Signals whose reading was widened after a baseline could have been stored, with the version
-/// of the definition the probe reads today. `sig.remote_access_on` gained the Remote Apple
-/// Events row and `sig.legacy_startup_count` five folders in threats v2; a stored baseline from
-/// before that is re-seeded silently on the first cycle that observes the signal, so an upgrade
-/// never reads as a change on the Mac (DESIGN-WATCH section 11, note 53).
-pub const SIGNAL_DEFINITIONS: [(SignalId, u8); 2] = [
+/// Signals whose observation or member identity changed after a baseline could have been stored.
+/// Older entries are re-seeded silently on the first cycle that observes the signal, so an
+/// upgrade never reads as a change on the Mac (DESIGN-WATCH section 11, note 53). AppSet v2
+/// changes its member key from bundle name to an encoded Applications-root namespace plus name.
+pub const SIGNAL_DEFINITIONS: [(SignalId, u8); 3] = [
+    (SignalId::AppSet, 2),
     (SignalId::RemoteAccessOn, 2),
     (SignalId::LegacyStartupCount, 2),
 ];
@@ -5208,23 +5208,49 @@ mod tests {
         }
     }
 
-    fn app(name: &str) -> Member {
+    fn app_at(root: &str, name: &str) -> Member {
+        let path = if root == "system" {
+            format!("/Applications/{name}")
+        } else {
+            format!("/Users/demo/Applications/{name}")
+        };
+        #[cfg(target_os = "macos")]
+        let key = {
+            let bundle = crate::collect::macos::apps::BundleEntry {
+                path: PathBuf::from(&path),
+                name: name.to_owned(),
+                mtime: 0,
+            };
+            crate::collect::macos::apps::bundle_member_key(&bundle, Path::new("/Users/demo"))
+                .unwrap()
+        };
+        #[cfg(not(target_os = "macos"))]
+        let key = name.to_owned();
         Member {
-            key: name.to_owned(),
+            key,
             detail: MemberDetail::App {
-                path: format!("/Applications/{name}"),
+                path,
                 name: name.to_owned(),
             },
         }
     }
 
+    fn app(name: &str) -> Member {
+        app_at("system", name)
+    }
+
+    fn user_app(name: &str) -> Member {
+        app_at("user", name)
+    }
+
     fn apps_outcome(names: &[&str]) -> ProbeOutcome {
+        apps_outcome_members(names.iter().map(|name| app(name)).collect())
+    }
+
+    fn apps_outcome_members(members: Vec<Member>) -> ProbeOutcome {
         ok(
             ProbeId::Apps,
-            vec![o(
-                SignalId::AppSet,
-                Observed::Set(names.iter().map(|n| app(n)).collect()),
-            )],
+            vec![o(SignalId::AppSet, Observed::Set(members))],
         )
     }
 
@@ -5642,7 +5668,7 @@ mod tests {
         assert_eq!(
             rows[0].signature,
             Some(crate::state::SignatureWord::Unsigned),
-            "the first row is the bundle that skipped the checks"
+            "the first row is unsigned and unmarked"
         );
         assert_eq!(rows[1].label.as_deref(), Some("Pages.app"));
         assert_eq!(
@@ -5859,6 +5885,167 @@ mod tests {
             let signal = context.signals.iter().find(|s| s.signal_id == id).unwrap();
             assert_eq!(signal.freshness, Freshness::Unavailable, "{id:?}");
         }
+    }
+
+    #[test]
+    fn same_named_bundle_added_in_user_applications_is_new_and_gets_signature_checks() {
+        let settings = WatchSettingsFile::default();
+        let mut baseline = Baseline::new();
+        let mut first = sweep(vec![], true);
+        first.push(apps_outcome(&["Same.app"]));
+        cycle(&mut baseline, &first, &settings, T0, &all_valid);
+
+        let mut second = sweep(vec![], true);
+        second.push(apps_outcome_members(vec![
+            app("Same.app"),
+            user_app("Same.app"),
+        ]));
+        let checked_paths = RefCell::new(Vec::new());
+        let unsigned_unmarked = |paths: &[PathBuf]| {
+            checked_paths.borrow_mut().extend(paths.iter().cloned());
+            paths
+                .iter()
+                .map(|_| AppCheck {
+                    quarantined: Some(false),
+                    signature: Some(crate::state::SignatureWord::Unsigned),
+                })
+                .collect()
+        };
+        let mut input = input(&second, &settings, T1, &all_valid);
+        input.app_codesign = &unsigned_unmarked;
+        let (context, compared) = prepare(&mut baseline, &input);
+
+        assert_eq!(change_of(&context, SignalId::AppSet), Change::Changed);
+        assert_eq!(
+            change_of(&context, SignalId::AppNewUnsigned),
+            Change::Changed
+        );
+        assert_eq!(
+            checked_paths.into_inner(),
+            vec![PathBuf::from("/Users/demo/Applications/Same.app")]
+        );
+        assert!(compared.details.iter().any(|detail| {
+            detail.signal_id == SignalId::AppSet
+                && detail.program_path.as_deref() == Some("/Users/demo/Applications/Same.app")
+                && detail.signature == Some(crate::state::SignatureWord::Unsigned)
+        }));
+    }
+
+    #[test]
+    fn app_rename_and_applications_root_switch_change_the_app_set() {
+        let settings = WatchSettingsFile::default();
+        let mut baseline = Baseline::new();
+        let mut first = sweep(vec![], true);
+        first.push(apps_outcome(&["Same.app"]));
+        cycle(&mut baseline, &first, &settings, T0, &all_valid);
+
+        let mut moved = sweep(vec![], true);
+        moved.push(apps_outcome_members(vec![user_app("Same.app")]));
+        let (context, _) = prepare(&mut baseline, &input(&moved, &settings, T1, &all_valid));
+        assert_eq!(change_of(&context, SignalId::AppSet), Change::Changed);
+
+        let mut renamed = sweep(vec![], true);
+        renamed.push(apps_outcome_members(vec![user_app("Renamed.app")]));
+        let (context, _) = prepare(&mut baseline, &input(&renamed, &settings, T2, &all_valid));
+        assert_eq!(change_of(&context, SignalId::AppSet), Change::Changed);
+    }
+
+    #[test]
+    fn unchanged_bundle_name_keeps_the_app_set_stable_across_self_update() {
+        let settings = WatchSettingsFile::default();
+        let mut baseline = Baseline::new();
+        let mut first = sweep(vec![], true);
+        first.push(apps_outcome(&["Same.app"]));
+        cycle(&mut baseline, &first, &settings, T0, &all_valid);
+
+        let mut updated = sweep(vec![], true);
+        updated.push(apps_outcome_members(vec![app("Same.app")]));
+        let checked_paths = RefCell::new(Vec::new());
+        let check = |paths: &[PathBuf]| {
+            checked_paths.borrow_mut().extend(paths.iter().cloned());
+            no_apps(paths)
+        };
+        let mut input = input(&updated, &settings, T1, &all_valid);
+        input.app_codesign = &check;
+        let (context, _) = prepare(&mut baseline, &input);
+        assert_eq!(change_of(&context, SignalId::AppSet), Change::Same);
+        assert!(checked_paths.into_inner().is_empty());
+    }
+
+    #[test]
+    fn app_set_key_migration_reseeds_only_app_set_and_preserves_other_guards() {
+        use crate::watch::baseline::Entry;
+
+        let settings = WatchSettingsFile::default();
+        let mut baseline = Baseline::new();
+        let legacy = Member {
+            key: "Same.app".into(),
+            detail: MemberDetail::App {
+                path: "/Applications/Same.app".into(),
+                name: "Same.app".into(),
+            },
+        };
+        let (kind, value, members) = stored_of(&baseline, &Observed::Set(vec![legacy]));
+        baseline.baselines.insert(
+            SignalId::AppSet,
+            Entry {
+                kind,
+                value,
+                members,
+                seen_at: T0.into(),
+                observed: None,
+                freshness: Freshness::Fresh,
+                held_for_build: None,
+                definition: None,
+            },
+        );
+        let other = Entry {
+            kind: ReadingKind::Bool,
+            value: StoredValue::Bool(false),
+            members: vec![],
+            seen_at: T0.into(),
+            observed: None,
+            freshness: Freshness::Fresh,
+            held_for_build: None,
+            definition: Some(2),
+        };
+        baseline
+            .baselines
+            .insert(SignalId::RemoteAccessOn, other.clone());
+        baseline.gates.insert(SignalId::RemoteAccessOn, T0.into());
+
+        let mut outcomes = sweep(vec![], true);
+        outcomes.push(apps_outcome_members(vec![
+            app("Same.app"),
+            user_app("Same.app"),
+        ]));
+        let (context, compared) =
+            prepare(&mut baseline, &input(&outcomes, &settings, T1, &all_valid));
+
+        assert_eq!(change_of(&context, SignalId::AppSet), Change::Same);
+        assert_eq!(baseline.baselines[&SignalId::AppSet].definition, Some(2));
+        assert_eq!(
+            baseline.baselines[&SignalId::RemoteAccessOn].value,
+            other.value
+        );
+        assert_eq!(
+            baseline.baselines[&SignalId::RemoteAccessOn].definition,
+            other.definition
+        );
+        assert!(baseline.gates.contains_key(&SignalId::RemoteAccessOn));
+        assert!(
+            compared
+                .details
+                .iter()
+                .all(|detail| detail.signal_id != SignalId::AppSet)
+        );
+        assert!(
+            baseline
+                .recent
+                .iter()
+                .all(|event| event.signal_id != SignalId::AppSet),
+            "the migration records no app-set change"
+        );
     }
 
     #[test]

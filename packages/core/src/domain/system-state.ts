@@ -78,17 +78,21 @@ export interface FlaggedBundle {
   /** Display-only. The `.app` name. */
   readonly name: string;
   readonly signature: SignatureWord;
-  /** true when the bundle folder carries the com.apple.quarantine attribute name; the value is never read. */
+  /** true when the bundle folder carries the com.apple.quarantine attribute name; this does not prove Gatekeeper history. */
   readonly quarantined: boolean;
 }
 
 /** The check-up's app bundle scan: `listxattr` names and two `codesign` runs per bundle, capped. */
 export interface AppsCheck {
-  /** Every bundle directly under the two folders. */
+  /** Validated bundles observed under the two folders. A lower bound when inventory is incomplete. */
   readonly bundleCount: number;
+  /** Whether both application folders were fully listed. Missing in older state. */
+  readonly inventoryComplete?: boolean;
   /** How many got a signature reading before the cap or the budget ran out. */
   readonly checkedCount: number;
-  /** adhoc or unsigned bundles with no quarantine flag; Gatekeeper never saw them. */
+  /** Bundles whose quarantine attribute names were read. Missing in older saved reports. */
+  readonly quarantineCheckedCount?: number;
+  /** Ad hoc or unsigned bundles reported without a quarantine mark. This is not launch or Gatekeeper history. */
   readonly flagged: readonly FlaggedBundle[];
 }
 

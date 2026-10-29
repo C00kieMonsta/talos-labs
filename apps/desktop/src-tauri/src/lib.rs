@@ -17,6 +17,7 @@ pub mod capabilities;
 pub mod collect;
 pub mod commands;
 pub mod daily;
+pub mod email_review;
 pub mod exec;
 pub mod fix;
 pub mod journal;
@@ -138,6 +139,7 @@ pub fn run() {
             commands::cancel_section,
             commands::check_capabilities,
             commands::open_settings_pane,
+            email_review::email_review_open_guidance,
             commands::fix_preview,
             commands::fix_apply,
             commands::fix_preview_batch,
@@ -184,6 +186,7 @@ pub fn run() {
             commands::watch_check_now,
             commands::watch_pause,
             commands::watch_open_main,
+            commands::tray_task_take,
             commands::watch_set_enabled,
             commands::watch_set_interval,
             commands::watch_set_notify,

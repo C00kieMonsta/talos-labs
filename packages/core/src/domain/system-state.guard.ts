@@ -166,6 +166,25 @@ const browserExtension = shape({
   broadHostAccess: bool,
 });
 
+const appsCheck: Check = (value, path) => {
+  const obj = record(value, path);
+  num(obj["bundleCount"], `${path}.bundleCount`);
+  num(obj["checkedCount"], `${path}.checkedCount`);
+  const bundleCount = obj["bundleCount"] as number;
+  const checkedCount = obj["checkedCount"] as number;
+  if ("inventoryComplete" in obj) bool(obj["inventoryComplete"], `${path}.inventoryComplete`);
+  if (!Number.isSafeInteger(bundleCount) || bundleCount < 0) fail(`${path}.bundleCount`, "expected a non-negative integer");
+  if (!Number.isSafeInteger(checkedCount) || checkedCount < 0 || checkedCount > bundleCount) fail(`${path}.checkedCount`, "expected a count no greater than bundleCount");
+  if ("quarantineCheckedCount" in obj) {
+    num(obj["quarantineCheckedCount"], `${path}.quarantineCheckedCount`);
+    const quarantineCheckedCount = obj["quarantineCheckedCount"] as number;
+    if (!Number.isSafeInteger(quarantineCheckedCount) || quarantineCheckedCount < 0 || quarantineCheckedCount > bundleCount) {
+      fail(`${path}.quarantineCheckedCount`, "expected a count no greater than bundleCount");
+    }
+  }
+  list(shape({ path: str, name: str, signature: oneOf(SIGNATURE_WORDS, "SignatureWord"), quarantined: bool }))(obj["flagged"], `${path}.flagged`);
+};
+
 const SECTION_CHECKS: Readonly<Record<(typeof SECTION_KEYS)[number], Check>> = {
   diskEncryption: section(shape({ systemVolumeEncrypted: bool, method: oneOf(DISK_METHODS, "DiskEncryptionMethod") })),
   firewall: section(shape({ enabled: bool, stealthMode: nullable(bool), blockAllIncoming: nullable(bool) })),
@@ -173,13 +192,7 @@ const SECTION_CHECKS: Readonly<Record<(typeof SECTION_KEYS)[number], Check>> = {
     shape({
       execPolicyEnabled: nullable(bool),
       systemProtectionEnabled: nullable(bool),
-      apps: section(
-        shape({
-          bundleCount: num,
-          checkedCount: num,
-          flagged: list(shape({ path: str, name: str, signature: oneOf(SIGNATURE_WORDS, "SignatureWord"), quarantined: bool })),
-        }),
-      ),
+      apps: section(appsCheck),
       inserts: section(shape({ dyldInsertSet: bool, loginHookSet: bool, launchdConfPresent: bool })),
     }),
   ),

@@ -1,8 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { JournalEntry, JournalExportAck, JournalPage, JournalPort, RuleCatalog, ScopeDocument, WebviewJournalEvent } from "@talos/core";
-import { MACOS_CATALOG, WEBVIEW_JOURNAL_KINDS, parseJournal } from "@talos/core";
+import { JOURNAL_LIMITS, MACOS_CATALOG, WEBVIEW_JOURNAL_KINDS, parseJournal } from "@talos/core";
 import { dailyNow } from "../daily/clock";
-import { monthSeed, securityHistorySeed, weekSeed } from "./demo-journal-seed";
+import { capacitySeed, monthSeed, securityHistorySeed, weekSeed } from "./demo-journal-seed";
 import { recordDemoCall, wait } from "./demo-shared";
 import { notifyJournalChanged } from "../journal/record";
 
@@ -54,8 +54,8 @@ export class TauriJournal implements JournalPort {
 
 /* The demo (section 8): in-memory lines seeded by ?journal=, the panel scripted by ?journal_export=. */
 
-export type JournalDemoSeed = "empty" | "week" | "month" | "history";
-export const JOURNAL_DEMO_SEEDS: readonly JournalDemoSeed[] = ["empty", "week", "month", "history"];
+export type JournalDemoSeed = "empty" | "week" | "month" | "history" | "capacity";
+export const JOURNAL_DEMO_SEEDS: readonly JournalDemoSeed[] = ["empty", "week", "month", "history", "capacity"];
 
 /** Three words where the write-up knows two: failed rejects with command_failed. */
 export type JournalExportOutcome = "saved" | "cancelled" | "failed";
@@ -80,6 +80,8 @@ export function seedJournal(seed: JournalDemoSeed, now: Date): JournalEntry[] {
       return monthSeed(now);
     case "history":
       return securityHistorySeed(now);
+    case "capacity":
+      return capacitySeed(now);
   }
 }
 
@@ -103,11 +105,17 @@ export class DemoJournal implements JournalPort {
     return this.clock().toISOString();
   }
 
+  private appendLine(entry: JournalEntry): void {
+    this.entries.push(entry);
+    const overflow = this.entries.length - JOURNAL_LIMITS.maxLines;
+    if (overflow > 0) this.entries.splice(0, overflow);
+  }
+
   /** Records the kind word only, never the line's body. */
   async append(event: WebviewJournalEvent): Promise<void> {
     recordDemoCall({ kind: "journal_append", arg: event.kind });
     await wait(0);
-    this.entries.push({ v: 1, at: this.stamp(), ...event } as JournalEntry);
+    this.appendLine({ v: 1, at: this.stamp(), ...event } as JournalEntry);
   }
 
   async read(): Promise<JournalPage> {
@@ -121,7 +129,7 @@ export class DemoJournal implements JournalPort {
     const outcome = this.outcome;
     const bytes = outcome === "saved" ? JSON.stringify({ schemaVersion: 1, scope, entries: this.entries }).length : 0;
     recordDemoCall({ kind: "journal_export", arg: bytes });
-    this.entries.push({ v: 1, at: this.stamp(), kind: "export_made", what: "log", outcome, bytes });
+    this.appendLine({ v: 1, at: this.stamp(), kind: "export_made", what: "log", outcome, bytes });
     if (outcome === "failed") throw new Error("command_failed");
     return { outcome, bytes };
   }

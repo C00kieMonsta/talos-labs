@@ -205,7 +205,7 @@ pub enum SignatureWord {
     Invalid,
 }
 
-/// An app bundle that is `adhoc` or `unsigned` and carries no quarantine flag (TL-MAC-035).
+/// An app bundle observed as `adhoc` or `unsigned` without a quarantine flag (TL-MAC-035).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FlaggedBundle {
@@ -222,6 +222,14 @@ pub struct AppsCheck {
     pub bundle_count: u64,
     /// How many got a signature reading within the check-up's cap and budget.
     pub checked_count: u64,
+    /// How many inspected bundles had a successful quarantine-attribute listing.
+    /// Missing in older persisted states, where coverage is unknown.
+    #[serde(default)]
+    pub quarantine_checked_count: u64,
+    /// Whether both Applications folders and every raw entry were inspected within the listing budget.
+    /// Missing in older persisted states, where inventory completeness is unknown.
+    #[serde(default)]
+    pub inventory_complete: bool,
     pub flagged: Vec<FlaggedBundle>,
 }
 
@@ -762,6 +770,8 @@ mod tests {
             apps: Section::ok(AppsCheck {
                 bundle_count: 2,
                 checked_count: 1,
+                quarantine_checked_count: 1,
+                inventory_complete: true,
                 flagged: vec![FlaggedBundle {
                     path: "/Applications/X.app".into(),
                     name: "X.app".into(),
@@ -777,7 +787,7 @@ mod tests {
             serde_json::json!({
                 "execPolicyEnabled": true,
                 "systemProtectionEnabled": true,
-                "apps": { "status": "ok", "data": { "bundleCount": 2, "checkedCount": 1, "flagged": [
+                "apps": { "status": "ok", "data": { "bundleCount": 2, "checkedCount": 1, "quarantineCheckedCount": 1, "inventoryComplete": true, "flagged": [
                     { "path": "/Applications/X.app", "name": "X.app", "signature": "unsigned", "quarantined": false }
                 ] } },
                 "inserts": { "status": "unavailable", "reason": "timeout", "detail": "bin: launchctl" }
@@ -785,6 +795,14 @@ mod tests {
         );
         let back: PlatformIntegrity = serde_json::from_value(json).unwrap();
         assert_eq!(back, integrity);
+        let legacy_apps: AppsCheck = serde_json::from_value(serde_json::json!({
+            "bundleCount": 1,
+            "checkedCount": 1,
+            "flagged": []
+        }))
+        .unwrap();
+        assert_eq!(legacy_apps.quarantine_checked_count, 0);
+        assert!(!legacy_apps.inventory_complete);
         let remote = RemoteAccess {
             ssh: ServiceState {
                 service_loaded: Some(false),

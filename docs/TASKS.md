@@ -105,6 +105,8 @@ Every request from the owner, in the order it was made, with its state. Updated 
 
 | 81 | 2026-10-28 | Keep iterating and QA on Talos Labs | Completed the scoped iteration. Chat status shares bounded reads with file, software and research views. File controls and late replies belong to their adapter. Invalid saved Watch dates cannot suppress advice. A late cancellation cannot relabel a complete persisted process response. Clock-dependent chat fixtures and the older status browser fixture are corrected. Core 1,171, desktop 2,224 and native library 754 tests pass. Both process integration tests, types, build, formatting, strict Clippy and Chromium/WebKit checks pass. Native exclusions remain explicit in QA. Changes remain uncommitted | docs/QA-REPORT.md, Bounded chat status and adapter ownership |
 
+| 82 | 2026-10-28 | Research OS assistants, plan the Talos refactor and iterate with QA for three hours | Completed the three-hour window from 23:30:09 UTC to 02:30:09 UTC. Added searchable local security evidence, cited recall, Tasks and tray shortcuts, transient email review and stricter app coverage. Core 1,229, desktop 2,328 and native library 768 tests pass. Types, strict Clippy, formatting, native bundle and signature checks pass. Chromium and WebKit each pass 124 flows over a full hour on the final source, including clearing and retirement. Research, source limits and follow-up releases are documented. QA previews are stopped. Changes remain uncommitted | docs/OS-ASSISTANT-REFACTOR.md |
+
 ## Standing items the owner must do or decide
 
 - Back up `~/.talos/signing.key`. It is the only verified copy of the licence signing key. Still open: vault and offline drive/path. The storage and restore steps are in docs/KEY-BACKUP.md.

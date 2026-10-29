@@ -1,4 +1,4 @@
-import type { RemindWhen, RuleId } from "@talos/core";
+import type { RemindWhen, RuleId, SecurityMemoryQuery } from "@talos/core";
 import { matchRules, namesNothing } from "./accept-grammar";
 
 /**
@@ -19,6 +19,8 @@ export type GrammarMatch =
   /** The journal's coverage question (DESIGN-JOURNAL section 5): the "What did you check?" chip at zero calls. */
   | { readonly kind: "what_checked" }
   | { readonly kind: "protection_status" }
+  | { readonly kind: "security_recall"; readonly query: SecurityMemoryQuery }
+  | { readonly kind: "email_review" }
   /** CHECKUP region (DESIGN-SIMPLE section 3): "do it for me" and "fix everything" tick every row of the idle result card; never a run. */
   | { readonly kind: "do_it_for_me" }
   /* CHAT LINES region (DESIGN-HOME-V2 section 3): the three fixed-answer chips' typed forms, zero calls, no plan needed. */
@@ -27,7 +29,7 @@ export type GrammarMatch =
   | { readonly kind: "what_reading" };
 
 /** Fixed local answers work before a check-up plan exists. */
-export const PLANLESS_KINDS: readonly GrammarMatch["kind"][] = ["what_read", "leaves_mac", "what_reading", "protection_status"];
+export const PLANLESS_KINDS: readonly GrammarMatch["kind"][] = ["what_read", "leaves_mac", "what_reading", "protection_status", "security_recall", "email_review"];
 
 export interface GrammarContext {
   /** The plan's undone and later ids: what a reminder may name. */
@@ -72,6 +74,15 @@ function whenOf(word: string): RemindWhen {
   return word.toLowerCase() === "tomorrow" ? "tomorrow" : "sunday";
 }
 
+function recallWindow(phrase: string | undefined): NonNullable<SecurityMemoryQuery["window"]> {
+  switch (phrase?.toLowerCase()) {
+    case "today": return "today";
+    case "yesterday": return "yesterday";
+    case "this week": return "this_week";
+    default: return "week";
+  }
+}
+
 /** The candidate the phrase names; with no phrase, or one of stop words, the newest card's rule when it is a candidate. */
 function resolve(phrase: string | undefined, candidates: readonly RuleId[], fallback: RuleId | null): RuleId | null {
   if (phrase === undefined || namesNothing(phrase)) return fallback !== null && candidates.includes(fallback) ? fallback : null;
@@ -82,6 +93,13 @@ function resolve(phrase: string | undefined, candidates: readonly RuleId[], fall
 export function grammarMatch(text: string, context: GrammarContext): GrammarMatch | null {
   // A curly apostrophe from the Mac's smart quotes reads as the plain one.
   const trimmed = text.trim().replace(/[\u2018\u2019]/g, "'");
+  if (/^(?:(?:check|review|assess)(?: an?| this| my)? (?:email|message)|is this (?:email )?phishing)[.!?]*$/i.test(trimmed)) return { kind: "email_review" };
+  const recall = /^(?:what (?:changed|happened)(?: on my mac)?|show (?:my )?(?:recent )?(?:security )?(?:history|activity|changes))(?: (today|yesterday|this week|recently))?[.!?]*$/i.exec(trimmed);
+  if (recall !== null) return { kind: "security_recall", query: { window: recallWindow(recall[1]) } };
+  const sourceRecall = /^show (?:my )?(?:recent )?(file|software|watch|settings|research) (?:activity|history|changes)(?: (today|yesterday|this week))?[.!?]*$/i.exec(trimmed);
+  if (sourceRecall !== null) return { kind: "security_recall", query: { source: sourceRecall[1]!.toLowerCase() === "file" ? "files" : sourceRecall[1]!.toLowerCase() as "software" | "watch" | "settings" | "research", window: recallWindow(sourceRecall[2]) } };
+  const search = /^(?:search|find)(?: my)? (?:security )?(?:history|activity) (?:for|about) (.+?)[.!?]*$/i.exec(trimmed);
+  if (search !== null) return { kind: "security_recall", query: { text: search[1]!, window: "all" } };
   if (/^(?:protection status|am i protected|what is protecting my mac)[.!?]*$/i.test(trimmed)) return { kind: "protection_status" };
   if (/^(?:(?:help me |please )?(?:review|check)(?: all)? (?:the )?(?:things|issues|everything)(?: to fix)?|guide me(?: through (?:all |the )?(?:fixes|issues|everything))?)[.!?]*$/i.test(trimmed)) return { kind: "review_all" };
   if (WHAT_CHECKED.some((p) => p.test(trimmed))) return { kind: "what_checked" };

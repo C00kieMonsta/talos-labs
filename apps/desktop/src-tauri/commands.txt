@@ -43,6 +43,7 @@ chatgpt_http
 chatgpt_http_cancel
 chatgpt_info
 watch_status
+tray_task_take
 watch_check_now
 watch_pause
 watch_open_main
@@ -102,3 +103,4 @@ advisory_scan
 advisory_update
 advisory_cancel
 advisory_open_source
+email_review_open_guidance

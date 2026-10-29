@@ -1,4 +1,5 @@
 import { aiStatus } from "./ai-status";
+import { boundSecurityMemory, retireSecurityMemory } from "./memory-state";
 import { CHAT_LIMITS } from "@talos/core";
 import type { AiAvailability, DailyReading, ExplainerFailure, GuidedStep, ReportDiff, RuleId } from "@talos/core";
 import type { ChatCard as CatalogueCard } from "@talos/core";
@@ -160,6 +161,7 @@ function appMessage(id: string, at: number, answer: AppAnswer, since: ReportDiff
     checklist: answer.checklist ?? null,
     round: answer.round ?? null,
     scope: answer.scope ?? null,
+    memory: answer.memory ?? null,
   };
 }
 
@@ -482,11 +484,29 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
     }
     case "chip_pressed": {
       const [id, s1] = alloc(state);
-      return push(s1, { id, kind: "person", at: action.at, text: action.text, source: "chip", stopped: false, resend: false });
+      const next = push(s1, { id, kind: "person", at: action.at, text: action.text, source: "chip", stopped: false, resend: false,
+        ...(action.memoryRequestId === undefined ? {} : { memoryRequestId: action.memoryRequestId, memoryVersion: action.memoryVersion }),
+      });
+      return action.memoryRequestId === undefined ? next : boundSecurityMemory(next);
+    }
+    case "security_memory_retired": {
+      const next = retireSecurityMemory(state, action.version);
+      return next.memoryReading ? { ...next, memoryReading: false } : next;
+    }
+    case "security_memory_loading": {
+      if ((state.memoryReading === true) === action.reading) return state;
+      const next = { ...state, memoryReading: action.reading };
+      return action.reading ? announce(next, "Reading saved security activity.") : next;
     }
     case "app_answered": {
       const { answer } = action;
       const [id, s1] = alloc(state);
+      if (answer.label === "memory" && answer.memory?.requestId !== undefined) {
+        const question = s1.messages.findIndex(message => message.kind === "person" && message.memoryRequestId === answer.memory!.requestId);
+        const message = appMessage(id, action.at, answer);
+        const messages = question < 0 ? [...s1.messages, message] : [...s1.messages.slice(0, question + 1), message, ...s1.messages.slice(question + 1)];
+        return announce(boundSecurityMemory({ ...s1, messages }), answer.headline ?? answer.body ?? "");
+      }
       // A rows-only answer draws its body after the rows (the list's locked count), as a second app message in the same exchange.
       let next = push(s1, appMessage(id, action.at, answer.rowsOnly === true ? { ...answer, body: null } : answer));
       if (answer.rowsOnly === true) {
@@ -504,7 +524,7 @@ function reduceAction(state: ChatState, action: ChatAction): ChatState {
       }
       if (answer.walking === true) next = { ...next, walking: true };
       // The empty-journal scope answer has neither, so its one line is read out.
-      return announce(next, answer.headline ?? answer.body ?? answer.scope?.lines[0] ?? "");
+      return announce(boundSecurityMemory(next), answer.headline ?? answer.body ?? answer.scope?.lines[0] ?? "");
     }
     case "model_partial": {
       if (state.stream.kind === "idle" || state.stream.kind === "queued" || state.stream.turnId !== action.turnId) return state;

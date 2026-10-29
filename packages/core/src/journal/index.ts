@@ -135,5 +135,7 @@ export { JOURNAL_RULE_ID_PATTERN, JOURNAL_STAMP_PATTERN, ROUND_ID_PATTERN, isJou
 export { buildScope, scopeForModel } from "./scope";
 export { buildSecurityTimeline } from "./security-timeline";
 export type { SecurityTimelineItem, SecurityTimelineSource, SecurityTimelineSeverity, SecurityTimelineCoverage, SecurityTimelineOptions } from "./security-timeline";
+export { createSecurityMemoryIndex, querySecurityMemory } from "./security-memory";
+export type { SecurityMemoryQuery, SecurityMemoryWindow, SecurityMemorySource, SecurityMemoryPageOptions, SecurityMemoryOptions, SecurityMemoryIndexOptions, SecurityMemoryIndex, SecurityMemoryError, SecurityMemoryResult } from "./security-memory";
 export type { JournalLegend } from "./legend";
 export { JOURNAL_LEGEND } from "./legend";

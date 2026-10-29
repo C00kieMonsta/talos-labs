@@ -219,6 +219,8 @@ it("keeps Stop research available when a run starts while edits are unsaved", as
 it("researches new product categories and labels detected names as unverified exposure", async () => {
   const port = new DemoAdvisories(); await port.configureResearch({ enabled: true, provider: "chatgpt", followed: [] });
   const research = vi.spyOn(port, "research"); mount(port, false, true);
+  await screen.findByText("ChatGPT connected");
+  await waitFor(() => expect((screen.getByRole("button", { name: "Research now" }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(await screen.findByRole("button", { name: "Research now" }));
   const researchDetails = await screen.findByText("Research details (1 report)");
   expect(screen.getByText("These reports have not been confirmed to affect your Mac.")).toBeTruthy();

@@ -14,6 +14,44 @@ export interface CliArgs {
   readonly out: string;
 }
 
+/** Applies the app's documented internal palette override; OS preference alone leaves the product light. */
+export async function setDemoTheme(page: Page, theme: "light" | "dark"): Promise<void> {
+  await page.evaluate(value => {
+    const style = document.createElement("style");
+    style.id = "qa-theme-switch-no-transition";
+    style.textContent = "*, *::before, *::after { transition: none !important; }";
+    document.head.append(style);
+    if (value === "dark") document.documentElement.setAttribute("data-theme", "dark");
+    else document.documentElement.removeAttribute("data-theme");
+    void getComputedStyle(document.body).color;
+  }, theme);
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+  await page.evaluate(() => document.getElementById("qa-theme-switch-no-transition")?.remove());
+  const expectedForeground = theme === "dark" ? "rgb(246, 237, 230)" : "rgb(44, 33, 28)";
+  await page.waitForFunction((foreground) => {
+    const body = document.body;
+    const pane = document.querySelector(".pane-chat");
+    return getComputedStyle(document.documentElement).colorScheme === (foreground === "rgb(246, 237, 230)" ? "dark" : "light")
+      && getComputedStyle(body).color === foreground
+      && pane !== null
+      && getComputedStyle(pane).color === foreground;
+  }, expectedForeground, { timeout: 2_000 });
+  const actual = await page.evaluate(() => ({
+    theme: document.documentElement.getAttribute("data-theme"),
+    colorScheme: getComputedStyle(document.documentElement).colorScheme,
+    canvas: getComputedStyle(document.documentElement).getPropertyValue("--bg-canvas").trim(),
+    foreground: getComputedStyle(document.documentElement).getPropertyValue("--fg").trim(),
+    bodyForeground: getComputedStyle(document.body).color,
+    chatForeground: document.querySelector(".pane-chat") === null ? null : getComputedStyle(document.querySelector(".pane-chat")!).color,
+  }));
+  const expected = theme === "dark"
+    ? { theme: "dark", colorScheme: "dark", canvas: "#241b18", foreground: "#f6ede6", bodyForeground: expectedForeground, chatForeground: expectedForeground }
+    : { theme: null, colorScheme: "light", canvas: "#f5efe8", foreground: "#2c211c", bodyForeground: expectedForeground, chatForeground: expectedForeground };
+  if (actual.theme !== expected.theme || actual.colorScheme !== expected.colorScheme || actual.canvas !== expected.canvas || actual.foreground !== expected.foreground || actual.bodyForeground !== expected.bodyForeground || actual.chatForeground !== expected.chatForeground) {
+    throw new Error(`The ${theme} demo palette did not apply: ${JSON.stringify(actual)}`);
+  }
+}
+
 export function parseArgs(argv: readonly string[], defaults: CliArgs): CliArgs {
   let port = defaults.port;
   let out = defaults.out;

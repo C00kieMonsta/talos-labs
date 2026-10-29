@@ -31,7 +31,7 @@ export const HARDENED: SystemState = {
       data: {
         execPolicyEnabled: true,
         systemProtectionEnabled: true,
-        apps: { status: "ok", data: { bundleCount: 12, checkedCount: 12, flagged: [] } },
+        apps: { status: "ok", data: { bundleCount: 12, inventoryComplete: true, checkedCount: 12, quarantineCheckedCount: 12, flagged: [] } },
         inserts: { status: "ok", data: { dyldInsertSet: false, loginHookSet: false, launchdConfPresent: false } },
       },
     },

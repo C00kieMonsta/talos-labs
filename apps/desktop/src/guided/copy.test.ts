@@ -224,10 +224,10 @@ describe("watch copy", () => {
 /* DESKTOP region: the three new fishy kinds and the "What I watch" screen (docs/DESIGN-THREATS-V2.md sections 4 and 9). */
 describe("threats v2 copy", () => {
   it("the three headlines, why lines, the gate body, the signature words and the three expert rows are the spec's", () => {
-    expect(FISHY.noticed.headline.app).toBe("A new app skipped the usual safety checks");
+    expect(FISHY.noticed.headline.app).toBe("A new app needs a signature review");
     expect(FISHY.noticed.headline.shell).toBe("A hidden file that runs at start-up changed");
     expect(FISHY.noticed.headline.exposure).toBe("Your Mac is sharing more than before");
-    expect(WATCH.why.app).toBe("Apps that skip the checks are how bad software gets in.");
+    expect(WATCH.why.app).toBe("Check new apps with a source you trust before you open them.");
     expect(WATCH.why.shell).toBe("Bad software hides there so it runs again and again.");
     expect(WATCH.why.exposure).toBe("Each thing shared is one more way in.");
     expect(FISHY.gate.body.exposure).toBe("A sharing setting was switched on at {time}.");
