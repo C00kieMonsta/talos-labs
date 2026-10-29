@@ -456,6 +456,8 @@ closed_words! {
         Ask = "ask",
         Chat = "chat",
         Checkup = "checkup",
+        EmailReview = "email_review",
+        SecurityBriefing = "security_briefing",
     }
 }
 
@@ -466,6 +468,8 @@ closed_words! {
         Ask = "ask",
         Chat = "chat",
         Checkup = "checkup",
+        EmailReview = "email_review",
+        SecurityBriefing = "security_briefing",
     }
 }
 
@@ -477,6 +481,8 @@ impl From<WebviewTask> for ModelTask {
             WebviewTask::Ask => ModelTask::Ask,
             WebviewTask::Chat => ModelTask::Chat,
             WebviewTask::Checkup => ModelTask::Checkup,
+            WebviewTask::EmailReview => ModelTask::EmailReview,
+            WebviewTask::SecurityBriefing => ModelTask::SecurityBriefing,
         }
     }
 }
@@ -3475,6 +3481,14 @@ mod tests {
         assert!(parse_webview(sixty_four).is_ok());
         let checkup = serde_json::json!({ "kind": "model_call", "task": "checkup", "moment": "daily", "provider": "apple", "startedBy": "app", "outcome": "timeout", "durationMs": 9 });
         assert!(parse_webview(checkup).is_ok());
+        let email_review = serde_json::json!({ "kind": "model_call", "task": "email_review", "provider": "claude", "startedBy": "person", "outcome": "ok", "durationMs": 9 });
+        assert!(parse_webview(email_review).is_ok());
+        let email_review_moment = serde_json::json!({ "kind": "model_call", "task": "email_review", "moment": "plan", "provider": "claude", "startedBy": "person", "outcome": "ok", "durationMs": 9 });
+        assert!(parse_webview(email_review_moment).is_err());
+        let security_briefing = serde_json::json!({ "kind": "model_call", "task": "security_briefing", "provider": "apple", "startedBy": "app", "outcome": "ok", "durationMs": 12 });
+        assert!(parse_webview(security_briefing).is_ok());
+        let security_briefing_moment = serde_json::json!({ "kind": "model_call", "task": "security_briefing", "moment": "plan", "provider": "apple", "startedBy": "app", "outcome": "ok", "durationMs": 12 });
+        assert!(parse_webview(security_briefing_moment).is_err());
         // Nothing of the payload reaches the file through the error path.
         let scratch = Scratch::new("canary-file");
         let fine = WebviewEvent::RuleAction(RuleAction {

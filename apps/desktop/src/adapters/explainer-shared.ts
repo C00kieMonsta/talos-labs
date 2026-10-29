@@ -5,7 +5,7 @@ import type { AbortSignalLike, ChatCall, ChatResult, Checkup, CheckupInput, Expl
  * Helpers shared by the HTTP explainer adapters. The turn builders live in core
  * (packages/core/src/explainer/remote.ts) so the canary test covers their bytes.
  */
-export { askTurns, chatTurns, checkupTurns, explainTurns, prioritiseTurns } from "@talos/core";
+export { askTurns, chatTurns, checkupTurns, emailReviewTurns, explainTurns, prioritiseTurns } from "@talos/core";
 
 /** The checkup validator bound to one call's moment and step ids; a stored brief is re-validated with the same shape. */
 export function checkupValidator(input: CheckupInput): (raw: unknown, report: ScanReport) => ExplainerResult<Checkup> {

@@ -7,6 +7,53 @@
   color: var(--fg);
 }
 
+.gmail-connection-card,
+.gmail-result-card {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+
+.gmail-message-list,
+.gmail-batch-results {
+  margin-block: 1.25rem;
+}
+
+.gmail-message-list ul,
+.gmail-batch-results > ul {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.gmail-message-choice {
+  display: grid;
+  width: 100%;
+  gap: 0.2rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gmail-message-choice:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.gmail-message-choice span,
+.gmail-result-card > p {
+  color: var(--fg-secondary);
+}
+
+.gmail-result-card ul {
+  margin-block: 0.5rem;
+}
+
 .email-review-heading { max-width: 68ch; }
 .email-review-heading h2 { margin: 0; font: var(--text-title2); letter-spacing: -0.02em; }
 .email-review-heading > p:last-child { margin: 8px 0 0; color: var(--fg-secondary); font: var(--text-body); }

@@ -66,6 +66,17 @@ describe("scan reducer", () => {
     expect(reduce(busy, { type: "last_loaded", report: REPORT_A })).toBe(busy);
   });
 
+  it("keeps the last completed report visible while a replacement check runs", () => {
+    const initial = reduce(initialScanState, { type: "last_loaded", report: REPORT_A });
+    const collecting = reduce(initial, { type: "scan_started", startedAt: STARTED });
+    expect(lastReport(collecting)).toBe(REPORT_A);
+    const evaluating = reduce(collecting, { type: "collected", state: DEV_MACHINE });
+    expect(lastReport(evaluating)).toBe(REPORT_A);
+    const presenting = reduce(evaluating, { type: "evaluated", report: REPORT_B });
+    expect(lastReport(presenting)).toBe(REPORT_A);
+    expect(reduce(presenting, { type: "presentation_cancelled" })).toEqual({ kind: "idle", last: REPORT_A });
+  });
+
   it("idle -> collecting on scan_started with every section pending", () => {
     const state = collecting();
     expect(state.kind).toBe("collecting");
@@ -75,11 +86,10 @@ describe("scan reducer", () => {
     expect(Object.values(state.sections).every((s) => s === "pending")).toBe(true);
   });
 
-  it("collecting: section_progress marks ok and unavailable; started is a no-op", () => {
+  it("collecting: section_progress tracks started, ok and unavailable areas", () => {
     let state = collecting();
-    const before = state;
     state = reduce(state, { type: "section_progress", key: "firewall", status: "started" });
-    expect(state).toBe(before);
+    expect(state.kind === "collecting" && state.sections.firewall).toBe("started");
     state = reduce(state, { type: "section_progress", key: "firewall", status: "ok" });
     state = reduce(state, { type: "section_progress", key: "browsers", status: "unavailable" });
     expect(state.kind).toBe("collecting");

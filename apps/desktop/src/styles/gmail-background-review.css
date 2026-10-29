@@ -1,0 +1,88 @@
+.gmail-background-review {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+  background: var(--bg-elevated);
+  color: var(--fg, #302b27);
+}
+
+.gmail-background-review h3,
+.gmail-background-review p {
+  margin: 0;
+}
+
+.gmail-background-review h3 {
+  font: var(--text-title3);
+}
+
+.gmail-background-review__toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  font-weight: 600;
+}
+
+.gmail-background-review__toggle input {
+  margin-top: 0.2rem;
+}
+
+.gmail-background-review__description,
+.gmail-background-review__coverage {
+  color: var(--fg-secondary);
+  font: var(--text-body);
+  line-height: 1.45;
+}
+
+.gmail-background-review__privacy {
+  color: var(--fg-secondary);
+  font: var(--text-meta);
+  line-height: 1.45;
+}
+
+.gmail-background-review__privacy summary {
+  width: fit-content;
+  color: var(--fg);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.gmail-background-review__privacy p {
+  margin-top: 0.45rem;
+}
+
+.gmail-background-review__status {
+  font: var(--text-body);
+  line-height: 1.4;
+}
+
+.gmail-background-review__results {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.gmail-background-review__refresh {
+  justify-self: start;
+}
+
+.gmail-background-review__notices,
+.gmail-background-review__notices ul {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.gmail-background-review__notices > li {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.gmail-background-review__notices :is(strong, span) { min-width: 0; overflow-wrap: anywhere; }
+.gmail-background-review__open { justify-self: start; margin-block: 0.15rem; }
+
+.gmail-background-review__notices span {
+  color: var(--fg-secondary);
+  font: var(--text-meta);
+}

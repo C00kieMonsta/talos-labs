@@ -133,6 +133,8 @@ describe("withJournalExplainer", () => {
       }),
       prioritise: vi.fn(async () => ({ ok: false as const, reason: "timeout" as const })),
       ask: vi.fn(async () => ({ ok: false as const, reason: "cancelled" as const })),
+      reviewEmail: vi.fn(async (_input, _options) => ({ ok: true as const, value: { status: "needs_review", summary: "Review this request.", evidence: [{ id: "e1", field: "body", excerpt: "Open the attached file" }] } as never })),
+      briefSecurity: vi.fn(async (_input, _options) => ({ ok: true as const, value: { summary: "Some checks need review.", sources: ["settings"] } as never })),
       chat: vi.fn(async () => ({ ok: true as const, value: { reply: `${INJECT} reply`, intents: [], relatedRuleIds: [] } as never })),
       checkup: vi.fn(async () => ({ ok: true as const, value: { summary: INJECT, stepLines: [] } })),
       warm: vi.fn(async () => undefined),
@@ -171,6 +173,48 @@ describe("withJournalExplainer", () => {
     expect(text).not.toContain("question");
     expect(text).not.toContain("reply");
     expect(text).not.toContain("summary");
+  });
+
+  it("attributes automatic asks to the app and keeps their content out of the journal", async () => {
+    const journal = fakeJournalPort();
+    const wrapped = withJournalExplainer(port(), journal);
+    await wrapped.ask({ context: CONTEXT, history: [], question: `${INJECT} background briefing` }, { startedBy: "app" });
+    await flush();
+    expect(events(journal)).toHaveLength(1);
+    expect(events(journal)[0]).toMatchObject({ task: "ask", startedBy: "app", outcome: "cancelled" });
+    expect(JSON.stringify(events(journal))).not.toContain(INJECT);
+  });
+
+  it("records email review as a metadata-only task and never stores the selected message or AI response", async () => {
+    const journal = fakeJournalPort();
+    const wrapped = withJournalExplainer(port(), journal);
+    const privateMessage = "private subject, sender@example.test, and body CANARY-EMAIL-CONTENT";
+    const result = await wrapped.reviewEmail?.({ subject: privateMessage, sender: privateMessage, dateReceived: privateMessage, body: privateMessage }, { startedBy: "person" });
+    expect(result).toMatchObject({ ok: true });
+    await flush();
+    expect(events(journal)).toHaveLength(1);
+    expect(events(journal)[0]).toMatchObject({ kind: "model_call", task: "email_review", provider: "chatgpt", startedBy: "person", outcome: "ok" });
+    expect(JSON.stringify(events(journal))).not.toContain("CANARY-EMAIL-CONTENT");
+    expect(JSON.stringify(events(journal))).not.toContain("Review this request");
+    expect(JSON.stringify(events(journal))).not.toContain("Open the attached file");
+    expect(parseJournalEntry({ v: 1, at: "2026-10-18T09:00:00.000Z", ...events(journal)[0] }, MACOS_CATALOG)).toMatchObject({ kind: "model_call", task: "email_review" });
+  });
+
+  it("records security briefing as metadata only and never stores aggregate input or summary", async () => {
+    const journal = fakeJournalPort();
+    const wrapped = withJournalExplainer(port(), journal);
+    const input = { observations: [
+      { source: "settings", state: "attention", counts: { needsReview: 1, unknownChecks: 0 } },
+      { source: "files", state: "current", counts: { pendingAlerts: 0, unretainedMatches: 0 } },
+      { source: "software", state: "current", counts: { advisoryMatches: 0 } },
+      { source: "watch", state: "off", counts: { observedChanges: null, unavailableProbes: null } },
+    ] } as never;
+    await wrapped.briefSecurity?.(input, { startedBy: "app" });
+    await flush();
+    expect(events(journal)).toHaveLength(1);
+    expect(events(journal)[0]).toMatchObject({ kind: "model_call", task: "security_briefing", provider: "chatgpt", startedBy: "app", outcome: "ok" });
+    expect(JSON.stringify(events(journal))).not.toContain("observations");
+    expect(JSON.stringify(events(journal))).not.toContain("Some checks need review");
   });
 
   it("keeps the other members bound to the real port, leaves a port with no provider alone, and writes unknown when a call throws", async () => {

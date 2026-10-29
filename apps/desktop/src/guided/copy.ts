@@ -20,7 +20,7 @@ export const FIRST_RUN = {
   button: "Check my Mac",
   meta: "About a minute. You can stop at any time.",
   reads: "Disk encryption, firewall, updates, screen lock, network services and browser add-on permissions.",
-  neverReads: "Your documents, photos, messages, passwords, browsing history or anything you type into macOS password dialogs.",
+  neverReads: "This settings check does not read your documents, photos, mail, passwords, browsing history or password dialogs.",
 } as const;
 export const STOPPED = { title: "I stopped before the end.", button: "Start again" } as const;
 export const FAILED = {
@@ -210,7 +210,7 @@ export const PERMISSION = {
 /** The Connect screen (DESIGN-AI section 4). */
 export const CONNECT = {
   title: "Which AI do you use?",
-  body: "It explains what I find from a short summary, never your files, passwords or your Mac's name.",
+  body: "Your AI gets a short summary of each Mac check. You choose if it can read mail text for an email review.",
   /** The status line while the offered providers are not known yet. */
   loading: "One moment.",
   rows: { chatgpt: "ChatGPT", claude_plan: "Claude", apple: "On this Mac" },

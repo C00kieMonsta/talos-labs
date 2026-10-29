@@ -19,7 +19,7 @@ use talos_desktop_lib::ai::schemas;
 /// `stepLines` as empty (docs/DESIGN-AI-PRESENCE.md, moment 2).
 const ON_DEVICE_OMITS: &[(&str, &[&str])] = &[("checkup", &["stepLines"])];
 
-const ALL_TASKS: [Task; 7] = [
+const ALL_TASKS: [Task; 9] = [
     Task::Explain,
     Task::Prioritise,
     Task::Ask,
@@ -27,12 +27,20 @@ const ALL_TASKS: [Task; 7] = [
     Task::Chat,
     Task::Checkup,
     Task::Research,
+    Task::EmailReview,
+    Task::SecurityBriefing,
 ];
 
 /// A new task fails to compile here until someone decides whether the helper answers it.
 fn helper_answers(task: Task) -> bool {
     match task {
-        Task::Explain | Task::Prioritise | Task::Ask | Task::Watch | Task::Checkup => true,
+        Task::Explain
+        | Task::Prioritise
+        | Task::Ask
+        | Task::Watch
+        | Task::Checkup
+        | Task::EmailReview
+        | Task::SecurityBriefing => true,
         // protocol.rs: Claude Code only; the helper has no chat case.
         Task::Chat | Task::Research => false,
     }

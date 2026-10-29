@@ -191,6 +191,7 @@ mod tests {
     fn the_webview_only_reaches_the_api_key() {
         assert_eq!(WEBVIEW_SECRET_NAMES, &["anthropic_api_key"]);
         for name in [
+            "gmail_refresh_token",
             "chatgpt_refresh_token",
             "chatgpt_access_token",
             "chatgpt_client_id",

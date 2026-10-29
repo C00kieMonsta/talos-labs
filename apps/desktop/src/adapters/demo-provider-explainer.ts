@@ -16,10 +16,14 @@ import type {
   PrioritiseInput,
   Prioritisation,
   RuleCatalog,
+  SecurityBriefingAI,
+  SecurityBriefingInput,
+  EmailAiReview,
+  EmailAiReviewInput,
 } from "@talos/core";
 import type { ConnectProvider } from "../scan/ai-connect";
 import type { DemoAiConnect } from "./demo-ai-connect";
-import { validateChat } from "@talos/core";
+import { validateChat, validateSecurityBriefing, validateEmailAiReview } from "@talos/core";
 import { CannedAnswers, DEMO_WORD_CHUNK_MS, chatStreamExtras, demoCheckup, knownRulesFor, streamFields, type DemoBriefOptions, type DemoChatOptions } from "./demo-explainer";
 import { recordDemoCall, wait } from "./demo-shared";
 import { chatPartialOptions } from "./explainer-shared";
@@ -122,6 +126,31 @@ export class DemoProviderExplainer implements ExplainerPort {
     const blocked = await this.gate();
     if (blocked !== null) return { ok: false, reason: blocked };
     return demoCheckup(this.canned, this.options.brief ?? {}, input, options, false);
+  }
+
+  async briefSecurity(input: SecurityBriefingInput, options?: ExplainOptions<SecurityBriefingAI>): Promise<ExplainerResult<SecurityBriefingAI>> {
+    recordDemoCall({ kind: "securityBriefing" });
+    const blocked = await this.gate();
+    if (blocked !== null) return { ok: false, reason: blocked };
+    try { await wait(this.chunkMs() * 12, options?.signal); }
+    catch { recordDemoCall({ kind: "aiCancel" }); return { ok: false, reason: "cancelled" }; }
+    const result = validateSecurityBriefing({
+      summary: "Some checks need review. Coverage varies across these local observations.",
+      sources: input.observations.filter(row => row.state !== "current" && row.state !== "off").map(row => row.source),
+    }, input);
+    if (result.ok) options?.onPartial?.(result.value);
+    return result;
+  }
+
+  async reviewEmail(input: EmailAiReviewInput, options?: ExplainOptions<EmailAiReview>): Promise<ExplainerResult<EmailAiReview>> {
+    recordDemoCall({ kind: "emailReview" });
+    const blocked = await this.gate();
+    if (blocked !== null) return { ok: false, reason: blocked };
+    try { await wait(this.chunkMs() * 12, options?.signal); }
+    catch { recordDemoCall({ kind: "aiCancel" }); return { ok: false, reason: "cancelled" }; }
+    const result = validateEmailAiReview({ status: "insufficient_evidence", summary: "The demo does not assess this selected message.", evidence: [] }, input);
+    if (result.ok) options?.onPartial?.(result.value);
+    return result;
   }
 
   private chunkMs(): number {

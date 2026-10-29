@@ -20,6 +20,10 @@ pub const CHAT: &str = r#"{"type":"object","additionalProperties":false,"require
 /// CHECKUP_JSON_SCHEMA in packages/core/src/explainer/schemas.ts: a 300-character summary and at most ten 160-character step lines.
 pub const CHECKUP: &str = r#"{"type":"object","additionalProperties":false,"required":["summary","stepLines"],"properties":{"summary":{"type":"string","maxLength":300},"stepLines":{"type":"array","maxItems":10,"items":{"type":"object","additionalProperties":false,"required":["ruleId","line"],"properties":{"ruleId":{"type":"string","minLength":1,"maxLength":32},"line":{"type":"string","maxLength":160}}}}}}"#;
 
+pub const EMAIL_REVIEW: &str = r#"{"type":"object","additionalProperties":false,"required":["status","summary","evidence"],"properties":{"status":{"type":"string","enum":["needs_review","no_specific_concern","insufficient_evidence"]},"summary":{"type":"string","maxLength":240},"evidence":{"type":"array","maxItems":3,"items":{"type":"object","additionalProperties":false,"required":["field","quote"],"properties":{"field":{"type":"string","enum":["subject","sender","dateReceived","body"]},"quote":{"type":"string","minLength":1,"maxLength":180}}}}}}"#;
+
+pub const SECURITY_BRIEFING: &str = r#"{"type":"object","additionalProperties":false,"required":["summary","sources"],"properties":{"summary":{"type":"string","maxLength":320},"sources":{"type":"array","maxItems":4,"items":{"type":"string","enum":["settings","files","software","watch"]}}}}"#;
+
 /// The schema text for a task, as one line of JSON.
 pub fn for_task(task: Task) -> &'static str {
     match task {
@@ -29,6 +33,8 @@ pub fn for_task(task: Task) -> &'static str {
         Task::Watch => WATCH,
         Task::Chat => CHAT,
         Task::Checkup => CHECKUP,
+        Task::EmailReview => EMAIL_REVIEW,
+        Task::SecurityBriefing => SECURITY_BRIEFING,
         Task::Research => include_str!("../advisories/research-schema.json"),
     }
 }
@@ -46,6 +52,8 @@ mod tests {
             Task::Watch,
             Task::Chat,
             Task::Checkup,
+            Task::EmailReview,
+            Task::SecurityBriefing,
             Task::Research,
         ] {
             let schema: serde_json::Value = serde_json::from_str(for_task(task)).unwrap();

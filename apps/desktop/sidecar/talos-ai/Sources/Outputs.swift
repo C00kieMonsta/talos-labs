@@ -56,6 +56,33 @@ struct CheckupOnDeviceOutput {
   var summary: String
 }
 
+@Generable
+struct EmailReviewEvidenceOut {
+  @Guide(.anyOf(["subject", "sender", "dateReceived", "body"]))
+  var field: String
+  @Guide(description: "An exact short quote copied from the named message field. Never invent or rewrite a quote.")
+  var quote: String
+}
+
+@Generable
+struct EmailReviewOnDeviceOutput {
+  @Guide(.anyOf(["needs_review", "no_specific_concern", "insufficient_evidence"]))
+  var status: String
+  @Guide(description: "One short, uncertain explanation. Never call a message safe, malicious or confirmed phishing.")
+  var summary: String
+  @Guide(.maximumCount(3))
+  var evidence: [EmailReviewEvidenceOut]
+}
+
+@Generable
+struct SecurityBriefingOnDeviceOutput {
+  @Guide(description: "One or two short plain sentences based only on the provided aggregate observations. No numbers, links, markdown, instructions, identity claims or reassurance.")
+  var summary: String
+  @Guide(description: "At most four source ids copied exactly from the input: settings, files, software, watch.")
+  @Guide(.maximumCount(4))
+  var sources: [String]
+}
+
 // The watch verdict: a rating, the ids it rests on, and ids to re-read or suggest. No partials.
 @Generable
 struct WatchVerdictOut {

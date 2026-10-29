@@ -3,6 +3,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildChatInstructions } from "../src/explainer/remote";
 import { ANSWER_JSON_SCHEMA, CHAT_JSON_SCHEMA, CHECKUP_JSON_SCHEMA, EXPLANATION_JSON_SCHEMA, PRIORITISATION_JSON_SCHEMA, WATCH_JSON_SCHEMA } from "../src/explainer/schemas";
+import { EMAIL_AI_REVIEW_SCHEMA } from "../src/email-review/ai";
+import { SECURITY_BRIEFING_AI_SCHEMA } from "../src/security-briefing/ai";
 import { buildOnDeviceWatchInstructions, buildWatchJudgeInstructions } from "../src/explainer/watch-prompt";
 import { FIXTURES } from "../src/fixtures/index";
 import { fixCatalogJson } from "../src/rules/fix-catalog";
@@ -35,7 +37,7 @@ for (const [name, state] of Object.entries(FIXTURES)) {
 }
 // Source key order, not sorted: the Rust parity test compares parsed values and the file reads like schemas.ts.
 const schemasFile = join(outDir, "explainer-schemas.json");
-writeFileSync(schemasFile, `${JSON.stringify({ explain: EXPLANATION_JSON_SCHEMA, prioritise: PRIORITISATION_JSON_SCHEMA, ask: ANSWER_JSON_SCHEMA, watch: WATCH_JSON_SCHEMA, chat: CHAT_JSON_SCHEMA, checkup: CHECKUP_JSON_SCHEMA }, null, 2)}\n`);
+writeFileSync(schemasFile, `${JSON.stringify({ explain: EXPLANATION_JSON_SCHEMA, prioritise: PRIORITISATION_JSON_SCHEMA, ask: ANSWER_JSON_SCHEMA, watch: WATCH_JSON_SCHEMA, chat: CHAT_JSON_SCHEMA, checkup: CHECKUP_JSON_SCHEMA, email_review: EMAIL_AI_REVIEW_SCHEMA, security_briefing: SECURITY_BRIEFING_AI_SCHEMA }, null, 2)}\n`);
 console.log(`wrote ${schemasFile}`);
 const catalogFile = join(outDir, "fix-catalog.json");
 writeFileSync(catalogFile, fixCatalogJson(MACOS_CATALOG));

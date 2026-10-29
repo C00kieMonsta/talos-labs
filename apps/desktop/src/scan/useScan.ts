@@ -36,6 +36,18 @@ export const RECHECK_TIMEOUT_NOTICE = "That section took too long to read again.
 /** Shown when a cancelled rescan returns to the report it interrupted. */
 export const SCAN_CANCELLED_NOTICE = "You cancelled the check-up. Your earlier results are still here.";
 export const SAVE_FAILED_NOTICE = "The report could not be saved for next time.";
+export const BACKGROUND_STOPPING_NOTICE = "The previous AI request is still stopping. Wait a moment, then try again.";
+export const BACKGROUND_STOPPING_MS = 3_000;
+
+/** A cancelled background provider did not release its shared AI slot in time. */
+export class BackgroundStoppingError extends Error {
+  readonly code = "background_stopping";
+
+  constructor() {
+    super(BACKGROUND_STOPPING_NOTICE);
+    this.name = "BackgroundStoppingError";
+  }
+}
 
 export interface ScanDeps {
   readonly adapters: Pick<Adapters, "systemState" | "reports" | "fixes">;
@@ -109,8 +121,10 @@ export interface ScanController extends FixActions {
   brief(moment: BriefMoment, input: CheckupInput, key: string): Promise<void>;
   /** The person's request wins: a running brief is aborted and awaited, then `run` starts; no brief starts meanwhile. */
   withPersonRequest<T>(run: () => Promise<T>): Promise<T>;
+  /** A passive annotation gets one slot and yields to check-up briefs and person requests. */
+  withBackgroundRequest<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T | null>;
   /** AI off, a provider change, Disconnect, Reset: the slots go and a running brief is stopped. */
-  clearBriefs(): void;
+  clearBriefs(): Promise<void>;
 }
 
 /** What the fix and watch actions share with the scan hook. */
@@ -190,6 +204,38 @@ export function useScan(deps: ScanDeps): ScanController {
   const personBusyRef = useRef(0);
   const personChainRef = useRef<Promise<void>>(Promise.resolve());
   const probeRef = useRef<Promise<AiAvailability> | null>(null);
+  const backgroundRunRef = useRef<{ controller: AbortController; promise: Promise<void>; provider: BriefProvider } | null>(null);
+
+  const abortBackgroundRequest = useCallback(() => {
+    const running = backgroundRunRef.current;
+    running?.controller.abort();
+  }, []);
+
+  const stopBackgroundRequest = useCallback(async () => {
+    const running = backgroundRunRef.current;
+    if (running === null) return;
+    running.controller.abort();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<"deadline">((resolve) => {
+      timer = setTimeout(() => resolve("deadline"), BACKGROUND_STOPPING_MS);
+    });
+    const settled = await Promise.race([running.promise.then(() => "settled" as const), deadline]);
+    if (timer !== undefined) clearTimeout(timer);
+    if (settled === "deadline") throw new BackgroundStoppingError();
+  }, []);
+
+  const stopBriefRequest = useCallback(async () => {
+    const running = briefRunRef.current;
+    if (running === null) return;
+    running.controller.abort();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<"deadline">((resolve) => {
+      timer = setTimeout(() => resolve("deadline"), BACKGROUND_STOPPING_MS);
+    });
+    const settled = await Promise.race([running.promise.then(() => "settled" as const), deadline]);
+    if (timer !== undefined) clearTimeout(timer);
+    if (settled === "deadline") throw new BackgroundStoppingError();
+  }, []);
 
   const dismissNotice = useCallback(() => setNotice(null), []);
   const dismissFailure = useCallback(() => dispatch({ type: "failure_dismissed" }), [dispatch]);
@@ -230,6 +276,10 @@ export function useScan(deps: ScanDeps): ScanController {
     explainAbortRef.current?.abort();
     dispatch({ type: "scan_started", startedAt: new Date().toISOString() });
     try {
+      // Local collection must not wait for a provider that ignores its abort signal.
+      // The provider keeps the AI slot until it settles, so no overlapping model call starts.
+      abortBackgroundRequest();
+      if (controller.signal.aborted) throw new Error("cancelled");
       const state = await deps.adapters.systemState.collect({
         signal: controller.signal,
         onProgress: (progress) => dispatch({ type: "section_progress", key: progress.key, status: progress.status }),
@@ -247,7 +297,7 @@ export function useScan(deps: ScanDeps): ScanController {
     } finally {
       abortRef.current = null;
     }
-  }, [deps, dispatch]);
+  }, [deps, dispatch, abortBackgroundRequest]);
 
   const cancel = useCallback(() => {
     const current = scanRef.current;
@@ -320,6 +370,7 @@ export function useScan(deps: ScanDeps): ScanController {
       personBusyRef.current += 1;
       let release: () => void = () => undefined;
       try {
+        await stopBackgroundRequest();
         // Claude's plan has a queue in Rust; every other provider takes one person request at a time here.
         if (deps.provider() !== "claude_plan") {
           const prev = personChainRef.current;
@@ -329,19 +380,38 @@ export function useScan(deps: ScanDeps): ScanController {
           personChainRef.current = prev.then(() => gate);
           await prev;
         }
-        const running = briefRunRef.current;
-        if (running !== null) {
-          running.controller.abort();
-          await running.promise;
-        }
+        await stopBriefRequest();
         return await run();
       } finally {
         release();
         personBusyRef.current -= 1;
       }
     },
-    [deps],
+    [deps, stopBackgroundRequest, stopBriefRequest],
   );
+
+  const withBackgroundRequest = useCallback(async <T,>(run: (signal: AbortSignal) => Promise<T>): Promise<T | null> => {
+    const current = scanRef.current;
+    const provider = deps.provider();
+    if (current.kind !== "ready" || provider === null || deps.ai.availability !== "available"
+      || personBusyRef.current > 0 || current.explain.kind === "running" || briefRunRef.current !== null
+      || backgroundRunRef.current !== null || current.brief.plan?.kind === "writing"
+      || current.brief.end?.kind === "writing" || current.brief.daily?.kind === "writing") return null;
+    const controller = new AbortController();
+    const work = Promise.resolve().then(() => run(controller.signal));
+    const settled = work.then(() => undefined, () => undefined);
+    backgroundRunRef.current = { controller, promise: settled, provider };
+    try {
+      const result = await work;
+      const after = scanRef.current;
+      if (controller.signal.aborted || deps.provider() !== provider || after.kind !== "ready" || after.report !== current.report) return null;
+      return result;
+    } catch {
+      return null;
+    } finally {
+      if (backgroundRunRef.current?.promise === settled) backgroundRunRef.current = null;
+    }
+  }, [deps]);
 
   // The next waiting explanation is started by runExplain after a settle; the function is set once explain() exists.
   const drainRef = useRef<(target: RuleId, rest: readonly ExplainTarget[]) => void>(() => undefined);
@@ -517,7 +587,7 @@ export function useScan(deps: ScanDeps): ScanController {
     if (current.kind !== "ready" || current.report !== report) return true;
     const slot = current.brief[moment];
     if (slot !== null && slot.key === key) return true;
-    if (personBusyRef.current > 0 || current.explain.kind === "running") return true;
+    if (personBusyRef.current > 0 || current.explain.kind === "running" || backgroundRunRef.current !== null) return true;
     return !briefCallAllowed(current.brief, moment);
   };
 
@@ -583,11 +653,12 @@ export function useScan(deps: ScanDeps): ScanController {
     [deps, dispatch, saveStored],
   );
 
-  const clearBriefs = useCallback(() => {
+  const clearBriefs = useCallback(async () => {
     briefRunRef.current?.controller.abort();
+    abortBackgroundRequest();
     storedRef.current = null;
     dispatch({ type: "brief_cleared" });
-  }, [dispatch]);
+  }, [dispatch, abortBackgroundRequest]);
 
   const fixActions = useFixActions({ deps, dispatch, scanRef, cacheRef, generation, setNotice, saveLast });
 
@@ -610,6 +681,7 @@ export function useScan(deps: ScanDeps): ScanController {
     loadBriefs,
     brief,
     withPersonRequest,
+    withBackgroundRequest,
     clearBriefs,
     ...fixActions,
   };

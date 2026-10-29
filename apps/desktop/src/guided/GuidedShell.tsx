@@ -65,7 +65,7 @@ export function GuidedShell({ title, actions = [], inactive, hero, back, home = 
           </button>
         )}
         {title !== undefined && <h1 className="guided-strip-title">{title}</h1>}
-        <StatusBadges /><AppNavigation disabled={actions.length > 0} />
+        <StatusBadges /><AppNavigation />
         {actions.length > 0 && (
           <div className="guided-strip-actions">
             {actions.map((action) => <button key={action.label} type="button" className="button icon-button strip-action" title={action.label} onClick={action.onClick} disabled={action.disabled} aria-disabled={action.disabled}><Icon icon={action.icon} /><span>{action.label}</span></button>)}

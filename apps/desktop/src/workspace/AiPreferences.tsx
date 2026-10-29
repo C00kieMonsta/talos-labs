@@ -5,10 +5,10 @@ import { AiConnectionStatus } from "../chat/AiConnectionStatus";
 import { chatProcessOff } from "../chat/useChat";
 import { canChangeAi, useConnect } from "../scan/ai-connect";
 import { AboutYouDisclosure } from "../screens/Settings";
-import { YourAiSection } from "../screens/YourAiSection";
+import { Switch, YourAiSection } from "../screens/YourAiSection";
 
 export function AiPreferences({ failure, onRetry }: { failure: ExplainerFailure | null; onRetry(): void }) {
-  const { ai, adapters, settings, scan } = useApp();
+  const { ai, adapters, settings, scan, updateSettings } = useApp();
   const connect = useConnect();
   useEffect(() => { if (settings.explainer.aiEnabled) connect.ensureOffered(); }, [settings.explainer.aiEnabled, connect.ensureOffered]);
   const needsRecovery = settings.explainer.aiEnabled && (ai.availability !== "available" || failure !== null);
@@ -28,14 +28,16 @@ export function AiPreferences({ failure, onRetry }: { failure: ExplainerFailure 
     const latest = current.current;
     if (cleared && mounted.current && latest.adapters === ownerAdapters && sameOwner(latest.explainer)) {
       chatProcessOff(adapters, owner);
-      scan.clearBriefs();
-      void adapters.briefs.clear().catch(() => undefined);
+      await scan.clearBriefs();
+      const afterStop = current.current;
+      if (mounted.current && afterStop.adapters === ownerAdapters && sameOwner(afterStop.explainer)) await adapters.briefs.clear().catch(() => undefined);
     }
     return cleared;
   }
   return <div className="workspace-ai-controls">
     <YourAiSection compact canChange={canChangeAi(connect)} recoveryInChildren={needsRecovery} aiAvailability={ai.availability} onAiAction={() => undefined} onChangeAi={() => connect.open({ name: "home", panel: "ai" })} onDisconnect={disconnect}>
       {needsRecovery && <AiConnectionStatus management failure={failure} onRetry={onRetry} />}
+      <Switch label="Automatic AI perspectives" description="Prepare a short briefing from saved check results when your AI is ready. Your questions take priority." checked={settings.assistant.automaticBriefings} onChange={automaticBriefings => updateSettings({ assistant: { ...settings.assistant, automaticBriefings } })} />
       <AboutYouDisclosure />
     </YourAiSection>
   </div>;

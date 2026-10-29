@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { MACOS_CATALOG, buildChatInstructions, buildCheckupInstructions, buildExplainerSystemPrompt, chatTurns, checkupTurns, claudePromptFor, explainTurns } from "@talos/core";
-import type { Checkup, ChatResult, Explanation } from "@talos/core";
+import { MACOS_CATALOG, buildChatInstructions, buildCheckupInstructions, buildEmailReviewInstructions, buildExplainerSystemPrompt, chatTurns, checkupTurns, claudePromptFor, emailReviewTurns, explainTurns } from "@talos/core";
+import type { Checkup, ChatResult, Explanation, SecurityBriefingInput } from "@talos/core";
 import type { StreamEvent } from "./apple-explainer";
 import { ClaudePlanExplainerAdapter, LIMIT_TTL_MS, mapClaudePlanError } from "./claude-plan-explainer";
 import { TEST_CHAT_CALL, TEST_CHECKUP_INPUT, TEST_CONTEXT, TEST_REPORT, VALID_ANSWER, VALID_CHAT, VALID_CHECKUP, VALID_EXPLANATION, VALID_PRIORITISATION } from "./test-fixtures";
@@ -15,7 +15,7 @@ interface Generated {
 }
 
 /** A fake ai:stream bus: the test emits events for the id the adapter sent to claude_generate or claude_chat_turn. */
-function bus(script: (id: string, emit: (e: Omit<StreamEvent, "id">) => void) => void | Promise<void>, status: unknown = { state: "available", until: null }, clock: () => string = () => NOW) {
+function bus(script: (id: string, emit: (e: Omit<StreamEvent, "id">) => void) => void | Promise<void>, status: unknown = { state: "available", until: null }, clock: () => string = () => NOW, reportSource: () => Promise<typeof TEST_REPORT | null> = async () => TEST_REPORT) {
   let handler: ((e: StreamEvent) => void) | null = null;
   const requests: Generated[] = [];
   const commands: string[] = [];
@@ -37,7 +37,7 @@ function bus(script: (id: string, emit: (e: Omit<StreamEvent, "id">) => void) =>
       handler = null;
     };
   });
-  const adapter = new ClaudePlanExplainerAdapter({ reportSource: async () => TEST_REPORT, invoke, listen, now: clock });
+  const adapter = new ClaudePlanExplainerAdapter({ reportSource, invoke, listen, now: clock });
   return { adapter, invoke, listen, requests, commands, emit: (e: StreamEvent) => handler?.(e) };
 }
 
@@ -52,6 +52,38 @@ const ACCEPTED_CONTEXT = { ...TEST_CONTEXT, findings: TEST_CONTEXT.findings.map(
 const PRIORITISATION_WITHOUT_001 = { order: ["TL-MAC-002", "TL-MAC-023"], reasons: [{ ruleId: "TL-MAC-002", reason: "The firewall is quick." }], startWith: ["TL-MAC-002"] } as const;
 
 describe("ClaudePlanExplainerAdapter", () => {
+  it("runs security briefing as a separate aggregate-only task with validated final output", async () => {
+    const input: SecurityBriefingInput = { observations: [
+      { source: "settings", state: "attention", counts: { needsReview: 1, unknownChecks: 0 } },
+      { source: "files", state: "current", counts: { pendingAlerts: 0, unretainedMatches: 0 } },
+      { source: "software", state: "current", counts: { advisoryMatches: 0 } },
+      { source: "watch", state: "off", counts: { observedChanges: null, unavailableProbes: null } },
+    ] };
+    const reportSource = vi.fn(async () => null);
+    const b = bus((_id, emit) => {
+      emit({ kind: "partial", json: { summary: "The computer is safe", sources: ["settings"] } });
+      emit({ kind: "done", json: { summary: "Some checks need review.", sources: ["settings"] } });
+    }, undefined, undefined, reportSource);
+    const partials: unknown[] = [];
+    expect(await b.adapter.briefSecurity(input, { onPartial: value => partials.push(value) })).toEqual({ ok: true, value: { summary: "Some checks need review.", sources: ["settings"] } });
+    expect(reportSource).not.toHaveBeenCalled();
+    expect(partials).toEqual([{ summary: "Some checks need review.", sources: ["settings"] }]);
+    expect(b.requests[0]?.task).toBe("security_briefing");
+    expect(JSON.parse(b.requests[0]?.prompt ?? "{}")).toEqual({ turns: [{ role: "user", content: JSON.stringify({ task: "security_briefing", observations: input.observations }) }] });
+  });
+
+  it("runs email review as a separate report-free native task and only publishes validated output", async () => {
+    const selected = { subject: "Urgent", sender: "desk@example.test", dateReceived: "today", body: "Restore access at https://example.test" };
+    const reportSource = vi.fn(async () => null);
+    const raw = { status: "needs_review", summary: "It creates urgency and directs the reader to a link.", evidence: [{ field: "body", quote: "Restore access" }] };
+    const b = bus((_id, emit) => emit({ kind: "done", json: raw }), undefined, undefined, reportSource);
+    expect(await b.adapter.reviewEmail(selected)).toEqual({ ok: true, value: { status: raw.status, summary: raw.summary, evidence: [{ id: "e1", field: "body", excerpt: "Restore access" }] } });
+    expect(reportSource).not.toHaveBeenCalled();
+    expect(b.requests[0]?.task).toBe("email_review");
+    expect(b.requests[0]?.instructions).toBe(buildEmailReviewInstructions());
+    expect(b.requests[0]?.prompt).toBe(claudePromptFor(emailReviewTurns(selected)!));
+  });
+
   it("sends the frozen instructions and the core envelope on claude_generate, never a flag or a program", async () => {
     const b = bus((_id, emit) => emit({ kind: "done", json: VALID_EXPLANATION }));
     expect(await b.adapter.explain(explainInput)).toEqual({ ok: true, value: VALID_EXPLANATION });

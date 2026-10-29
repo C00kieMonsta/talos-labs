@@ -98,6 +98,7 @@ it("rejects malformed quarantine coverage even when the inventory is empty", () 
   for (const quarantine of [number("quarantineCheckedCount", 1), number("quarantineCheckedCount", -1), { key: "quarantineCheckedCount", label: "bad", value: { kind: "text" as const, value: "unknown" } }]) {
     expect(deriveAppCheckSummary(report(appResult("pass", [...emptyInventory, quarantine]))).kind).toBe("active");
   }
+  expect(deriveAppCheckSummary(report(appResult("pass", [...emptyInventory, number("quarantineCheckedCount", 0), { key: "quarantineCheckedCount", label: "bad", value: { kind: "text" as const, value: "unknown" } }]))).kind).toBe("active");
   expect(deriveAppCheckSummary(report(appResult("pass", [number("bundleCount", 1_000_001), number("checkedCount", 1_000_001), number("quarantineCheckedCount", 1_000_001), boolean("inventoryComplete", true)]))).kind).toBe("active");
 });
 

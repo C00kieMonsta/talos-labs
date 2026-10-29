@@ -115,6 +115,14 @@
     "allow-advisory-update",
     "allow-advisory-cancel",
     "allow-advisory-open-source",
-    "allow-email-review-open-guidance"
+    "allow-email-review-open-guidance",
+    "allow-gmail-connection-status",
+    "allow-gmail-connect",
+    "allow-gmail-cancel-connect",
+    "allow-gmail-cancel-review",
+    "allow-gmail-disconnect",
+    "allow-gmail-list-recent",
+    "allow-gmail-read-message",
+    "allow-gmail-scan-recent"
   ]
 }

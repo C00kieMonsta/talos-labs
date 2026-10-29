@@ -30,6 +30,7 @@ describe("settings defaults", () => {
       onboarded: false,
       developer: { enabled: false, showPlanExpanded: true },
       watch: { enabled: true, everyMinutes: 60, notify: true },
+      assistant: { automaticBriefings: true, automaticEmailReview: false },
     });
     expect(WATCH_INTERVALS).toEqual([15, 60, 240]);
   });
@@ -55,20 +56,36 @@ describe("settings round trip", () => {
       onboarded: true,
       developer: { enabled: true, showPlanExpanded: false },
       watch: { enabled: false, everyMinutes: 15, notify: false },
+      assistant: { automaticBriefings: false, automaticEmailReview: false },
     };
     saveSettings(next);
     expect(loadSettings()).toEqual(next);
   });
 
-  it("stores only the five top-level keys as JSON", () => {
+  it("stores only the supported top-level keys as JSON", () => {
     saveSettings(DEFAULT_SETTINGS);
     const raw = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) ?? "null") as Record<string, unknown>;
-    expect(Object.keys(raw).sort()).toEqual(["developer", "explainer", "onboarded", "profile", "watch"]);
+    expect(Object.keys(raw).sort()).toEqual(["assistant", "developer", "explainer", "onboarded", "profile", "watch"]);
     expect(JSON.stringify(raw)).not.toContain("apiKey");
   });
 });
 
 describe("tolerant parsing", () => {
+  it("keeps the automatic briefing opt-out across saves and repairs malformed values", () => {
+    expect(parseSettings({ assistant: { automaticBriefings: false } }).assistant.automaticBriefings).toBe(false);
+    expect(parseSettings({ assistant: { automaticBriefings: "false" } }).assistant.automaticBriefings).toBe(true);
+    expect(parseSettings({ assistant: null }).assistant.automaticBriefings).toBe(true);
+    saveSettings({ ...DEFAULT_SETTINGS, assistant: { automaticBriefings: false, automaticEmailReview: false } });
+    expect(loadSettings().assistant.automaticBriefings).toBe(false);
+  });
+  it("keeps automatic inbox review off by default and persists only its enabled preference", () => {
+    expect(parseSettings({ assistant: { automaticEmailReview: true } }).assistant).toEqual({ automaticBriefings: true, automaticEmailReview: true });
+    expect(parseSettings({ assistant: { automaticEmailReview: "true" } }).assistant.automaticEmailReview).toBe(false);
+    saveSettings({ ...DEFAULT_SETTINGS, assistant: { ...DEFAULT_SETTINGS.assistant, automaticEmailReview: true } });
+    const raw = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) ?? "null") as { assistant: Record<string, unknown> };
+    expect(raw.assistant).toEqual({ automaticBriefings: true, automaticEmailReview: true });
+    expect(JSON.stringify(raw)).not.toMatch(/subject|sender|message|email body/i);
+  });
   it("falls back to defaults on malformed JSON", () => {
     localStorage.setItem(SETTINGS_STORAGE_KEY, "{not json");
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
@@ -128,6 +145,7 @@ describe("tolerant parsing", () => {
       onboarded: true,
       developer: { enabled: true, showPlanExpanded: true },
       watch: { enabled: true, everyMinutes: 60, notify: true },
+      assistant: { automaticBriefings: true, automaticEmailReview: false },
     });
   });
 

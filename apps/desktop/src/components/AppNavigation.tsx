@@ -18,8 +18,12 @@ export function AppNavigation({ disabled = false }: { disabled?: boolean }) {
   const { router, settings, scan } = useApp();
   if (!settings.onboarded) return null;
   const current = navigationArea(router.route);
-  const locked = disabled || ["collecting", "evaluating", "presenting"].includes(scan.scan.kind);
+  const running = scan.scan.kind === "collecting" || scan.scan.kind === "evaluating" || scan.scan.kind === "presenting";
+  const completed = scan.scan.kind === "collecting" ? Object.values(scan.scan.sections).filter(status => status === "ok" || status === "unavailable").length : null;
+  const stage = completed !== null ? `Check running · ${completed} of 17 areas complete`
+    : scan.scan.kind === "evaluating" ? "Reviewing settings"
+      : scan.scan.kind === "presenting" ? "Preparing results" : null;
   return <nav className="app-navigation" aria-label="Main navigation">{DESTINATIONS.map(({ name, label }) =>
-    <button key={name} type="button" disabled={locked} aria-label={label} title={label} aria-current={current === name ? "page" : undefined} onClick={() => { if (current !== name || router.canGoBack) { if (name === "home") router.root({ name }); else router.navigate({ name }); } }}>{label}</button>
-  )}<QuickTasks disabled={locked} /></nav>;
+    <button key={name} type="button" disabled={disabled} aria-label={label} title={label} aria-current={current === name ? "page" : undefined} onClick={() => { if (current !== name || router.canGoBack) { if (name === "home") router.root({ name }); else router.navigate({ name }); } }}>{label}</button>
+  )}{running && router.route.name !== "home" && <><span className="startup-navigation-status" role="status">{stage}</span><button type="button" className="startup-navigation-stop" disabled={disabled} onClick={scan.cancel}>Stop check</button></>}<QuickTasks disabled={disabled} /></nav>;
 }

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { RuleId } from "@talos/core";
+import { SECTION_KEYS, type RuleId } from "@talos/core";
 import { useApp } from "../../app/context";
 import { SCAN_ERROR_LABELS } from "../../app/labels";
 import { ChatScreen } from "../../chat/ChatScreen";
 import { useChatLive } from "../../chat/ChatLive";
 import { CheckUpPanel } from "../../checkup/CheckUpPanel";
 import type { CheckUpPanelHandle } from "../../checkup/CheckUpPanel";
+import { lastReport } from "../../scan/machine";
 import { panelViewOf } from "../../checkup/derive";
 import { usePanelExtra } from "../../checkup/usePanelExtra";
 import { CHAT } from "../copy";
@@ -53,12 +54,23 @@ export function Home({ controller, onStart }: { controller: GuidedController; on
     : view.kind === "working" ? "Applying selected setting changes"
     : view.kind === "done" ? view.walk === null ? "Selected changes checked" : "Reviewing remaining settings"
     : view.open === 0 ? "Check-up review finished" : `${view.open} ${view.open === 1 ? "setting" : "settings"} still to review`;
+  const scanProgress = scan.scan.kind === "collecting" ? (() => {
+    const statuses = Object.values(scan.scan.sections);
+    const completed = statuses.filter(status => status === "ok" || status === "unavailable").length;
+    const active = statuses.filter(status => status === "started").length;
+    return {
+      value: completed,
+      text: `Checking your Mac settings. ${completed} of ${SECTION_KEYS.length} areas complete${active > 0 ? `, ${active} in progress.` : "."}`,
+    };
+  })() : scan.scan.kind === "evaluating" ? { value: null, text: "Reviewing the collected settings." }
+    : scan.scan.kind === "presenting" ? { value: scan.scan.revealed, text: `Preparing your results. ${scan.scan.revealed} of ${SECTION_KEYS.length} areas ready.` }
+      : null;
   const heading = ready ? view.variant === "first_run" ? "Start with a Mac check" : view.band.title : diagnosing ? "Checking your Mac" : "Let’s take care of your Mac";
   const description = ready ? view.variant === "failed" && view.error !== null ? SCAN_ERROR_LABELS[view.error] : view.variant === "stopped" ? "Run another check when you’re ready." : "I’ll check your settings and guide you through the next step." : diagnosing ? "Your results will appear here." : chat.state.walking ? "We’ll work through one item at a time." : count !== null && count > 0 ? "I’ll guide you through what needs attention." : "Ask about your results or review the full check.";
   const focusedReview = activePanelStep && focusStep ? (
     <div className="workspace-focused-guidance">
       <button type="button" className="workspace-detail-back" onClick={() => { setFocusStep(false); setDetails(false); }}>Back to review</button>
-      <div id="home-checklist"><CheckUpPanel chat={chat} controller={controller} onStart={onStart} panelRef={panel} focusActiveStep /></div>
+      <div id="home-checklist"><CheckUpPanel chat={chat} controller={controller} onStart={onStart} panelRef={panel} focusActiveStep announceProgress={false} /></div>
     </div>
   ) : undefined;
   const overview = (
@@ -77,7 +89,7 @@ export function Home({ controller, onStart }: { controller: GuidedController; on
   );
   const checklist = (
     <div id="home-checklist" className="home-checklist" hidden={!expanded}>
-      <CheckUpPanel chat={chat} controller={controller} onStart={onStart} panelRef={panel} />
+      <CheckUpPanel chat={chat} controller={controller} onStart={onStart} panelRef={panel} announceProgress={false} />
     </div>
   );
   return <div className="home-split home-guidance" data-expanded={expanded}>
@@ -87,6 +99,12 @@ export function Home({ controller, onStart }: { controller: GuidedController; on
         {ready && <button type="button" className="button button-primary" onClick={phase.kind === "first_run" ? onStart : controller.start}>{view.variant === "first_run" ? "Check my Mac" : view.button}</button>}
         {count !== null && count > 0 && !chat.state.walking && !activePanelStep && <button type="button" className={resultAction ? "toolbar-button" : "button button-primary"} disabled={chat.busy} onClick={() => chat.controller.send("Guide me")}>Guide me</button>}
       </div>
+      {scanProgress !== null && <div className="startup-check-progress" role="status" aria-live="polite">
+        <p>{scanProgress.text}</p>
+        {chat.pacer.rows.loginItems === "prompting" && <p>{CHAT.progressPrompting}</p>}
+        {scanProgress.value !== null && <progress aria-label="Check-up areas complete" max={SECTION_KEYS.length} value={scanProgress.value} />}
+        <p className="muted small">{lastReport(scan.scan) !== null ? "Earlier results remain available while this check runs." : "You can open other screens while the check runs."}</p>
+      </div>}
       <ChatScreen chat={chat} onScrollToRow={scrollToRow} resultAction={resultAction} />
     </section>
     <ProtectionPanel focusedReview={focusedReview} overview={overview} checklist={checklist} />

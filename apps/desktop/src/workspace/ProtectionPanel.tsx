@@ -14,13 +14,19 @@ import { AiPreferences } from "./AiPreferences";
 import { ReviewQueue } from "./ReviewQueue";
 import { watchIndicator } from "./StatusBadges";
 import { SecurityHistory } from "./SecurityHistory";
-import { EmailReview } from "./EmailReview";
+import { GmailReview } from "./GmailReview";
+import { EmailAiReview } from "./EmailAiReview";
+import { GmailBackgroundReviewControl } from "../email/GmailBackgroundReviewControl";
+import { useGmailAssistant } from "../email/GmailAssistantProvider";
+import { GmailInboxNotice } from "./GmailInboxNotice";
+import { SecurityBriefing } from "./AssistantBriefing";
 import { openEmailGuidance } from "./email-review/guidance";
 
 export function ProtectionPanel({ overview, checklist, focusedReview }: { overview: ReactNode; checklist: ReactNode; focusedReview?: ReactNode }) {
   const { router, gate } = useApp();
   const { chat } = useChatLive();
   const watch = useWatchController();
+  const gmail = useGmailAssistant();
   const panel = router.route.name === "home" ? router.route.panel ?? "review" : "review";
   const tab = panel === "files" || panel === "software" || panel === "research" || panel === "email" ? "review" : panel;
   const body = useRef<HTMLDivElement>(null);
@@ -69,10 +75,10 @@ export function ProtectionPanel({ overview, checklist, focusedReview }: { overvi
       <div className="workspace-body" ref={body} tabIndex={-1}>
         <Tabs.Content value="review" className="workspace-tab-content">
           {panel === "files" ? <><Back label="Back to review" /><FileProtectionSection view="files" /></>
-            : panel === "email" ? <><Back label="Back to review" /><EmailReview onOpenFiles={() => openWorkspace(router, "files")} onOpenGuidance={openEmailGuidance} /></>
+            : panel === "email" ? <><Back label="Back to review" /><GmailReview coordinator={gmail.coordinator} onConnectionStatus={gmail.observeConnection} onDisconnected={gmail.clearForDisconnect} onOpenGuidance={openEmailGuidance} renderAiReview={messages => <EmailAiReview messages={messages} />} backgroundControl={actions => <GmailBackgroundReviewControl {...actions} />} /></>
             : panel === "software" ? <><Back label="Back to review" /><SoftwareSecurity includeResearch={false} /></>
             : panel === "research" ? <><Back label="Back to review" /><ResearchReview /></>
-            : focusedReview ?? <>{overview}<ReviewQueue />{checklist}</>}
+            : focusedReview ?? <><GmailInboxNotice /><SecurityBriefing personBusy={chat.busy} />{overview}<ReviewQueue />{checklist}</>}
         </Tabs.Content>
         <Tabs.Content value="watch" className="workspace-tab-content">
           <div className="workspace-card watch-control-card"><div className="workspace-card-heading"><Radio size={18} aria-hidden="true" /><h3>Mac watch</h3><span className="workspace-meta">{monitoring.label}</span></div>

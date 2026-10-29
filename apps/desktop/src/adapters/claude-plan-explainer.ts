@@ -4,12 +4,17 @@ import {
   PROVIDER_STATES,
   buildChatInstructions,
   buildCheckupInstructions,
+  buildEmailReviewInstructions,
+  buildSecurityBriefingInstructions,
   buildExplainerSystemPrompt,
   claudePromptFor,
   explainerEligibleRuleIds,
   validateAnswer,
   validateExplanation,
   validatePrioritisation,
+  validateEmailAiReview,
+  securityBriefingTurns,
+  validateSecurityBriefing,
 } from "@talos/core";
 import type {
   AiAvailability,
@@ -20,6 +25,10 @@ import type {
   ExplainOptions,
   ExplainerFailure,
   ExplainerPort,
+  EmailAiReview,
+  EmailAiReviewInput,
+  SecurityBriefingAI,
+  SecurityBriefingInput,
   ChatCall,
   ChatResult,
   Checkup,
@@ -35,7 +44,7 @@ import type {
 } from "@talos/core";
 import type { InvokeFn, ListenFn, StreamEvent } from "./apple-explainer";
 import { defaultListen, nextId, snapshotHasCommandText } from "./apple-explainer";
-import { acceptedIds, askTurns, chatPartialRejected, chatTurns, chatValidator, checkupTurns, checkupValidator, explainTurns, failure, prioritiseTurns, type ReportSource } from "./explainer-shared";
+import { acceptedIds, askTurns, chatPartialRejected, chatTurns, chatValidator, checkupTurns, checkupValidator, emailReviewTurns, explainTurns, failure, prioritiseTurns, type ReportSource } from "./explainer-shared";
 
 export interface ClaudePlanExplainerOptions {
   readonly reportSource: ReportSource;
@@ -198,6 +207,18 @@ export class ClaudePlanExplainerAdapter implements ExplainerPort {
     return this.generate("checkup", checkupTurns(input), checkupValidator(input), options, this.checkupInstructions);
   }
 
+  reviewEmail(input: EmailAiReviewInput, options?: ExplainOptions<EmailAiReview>): Promise<ExplainerResult<EmailAiReview>> {
+    const turns = emailReviewTurns(input);
+    if (turns === null) return Promise.resolve(failure("too_long"));
+    return this.generate("email_review", turns, () => failure("rejected_output"), options, buildEmailReviewInstructions(), "claude_generate", raw => validateEmailAiReview(raw, input));
+  }
+
+  briefSecurity(input: SecurityBriefingInput, options?: ExplainOptions<SecurityBriefingAI>): Promise<ExplainerResult<SecurityBriefingAI>> {
+    const turns = securityBriefingTurns(input);
+    if (turns === null) return Promise.resolve(failure("rejected_output"));
+    return this.generate("security_briefing", turns, () => failure("rejected_output"), options, buildSecurityBriefingInstructions(), "claude_generate", raw => validateSecurityBriefing(raw, input));
+  }
+
   /** Starts the chat session when none is alive, so the first turn pays no spawn. Rust refuses cheaply otherwise. */
   async warmChat(): Promise<void> {
     try {
@@ -252,10 +273,11 @@ export class ClaudePlanExplainerAdapter implements ExplainerPort {
     options: ExplainOptions<T> | undefined,
     instructions: string = this.instructions,
     command: "claude_generate" | "claude_chat_turn" = "claude_generate",
+    validateWithoutReport?: (raw: unknown) => ExplainerResult<T>,
   ): Promise<ExplainerResult<T>> {
     if (options?.signal?.aborted) return failure("cancelled");
-    const report = await this.reportSource();
-    if (report === null) return failure("unknown");
+    const report = validateWithoutReport === undefined ? await this.reportSource() : null;
+    if (validateWithoutReport === undefined && report === null) return failure("unknown");
     const id = nextId();
     const signal = options?.signal;
     const prompt = claudePromptFor(turns);
@@ -277,13 +299,15 @@ export class ClaudePlanExplainerAdapter implements ExplainerPort {
       const onEvent = (event: StreamEvent) => {
         if (settled || event.id !== id) return;
         if (event.kind === "partial") {
-          if (snapshotHasCommandText(event.json) || (task === "chat" && chatPartialRejected(event.json))) return cancel("rejected_output");
-          if (isRecord(event.json)) options?.onPartial?.(event.json as Partial<T>);
+          if ((task !== "email_review" && task !== "security_briefing" && snapshotHasCommandText(event.json)) || (task === "chat" && chatPartialRejected(event.json))) return cancel("rejected_output");
+          if (task !== "email_review" && task !== "security_briefing" && isRecord(event.json)) options?.onPartial?.(event.json as Partial<T>);
           return;
         }
         if (event.kind === "done") {
-          if (snapshotHasCommandText(event.json)) return finish(failure("rejected_output"));
-          return finish(validate(event.json, report));
+          if (task !== "email_review" && task !== "security_briefing" && snapshotHasCommandText(event.json)) return finish(failure("rejected_output"));
+          const result = validateWithoutReport?.(event.json) ?? (report === null ? failure<T>("unknown") : validate(event.json, report));
+          if ((task === "email_review" || task === "security_briefing") && result.ok) options?.onPartial?.(result.value);
+          return finish(result);
         }
         this.remember(event.code, event.until);
         finish(failure(mapClaudePlanError(event.code)));

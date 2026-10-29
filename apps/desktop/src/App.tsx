@@ -49,6 +49,7 @@ import { aiUsable as computeAiUsable, effectiveExplainer } from "./settings";
 import type { AppSettings, ExplainerSettings, WatchSettings } from "./settings";
 import { Brand } from "./components/Brand";
 import { AppNavigation } from "./components/AppNavigation";
+import { GmailAssistantProvider } from "./email/GmailAssistantProvider";
 import { StatusBadges } from "./workspace/StatusBadges";
 import { SoftwareSecurity } from "./advisories/SoftwareSecurity";
 import { Icon } from "./components/Icon";
@@ -459,10 +460,11 @@ export default function App({ launchLicence }: AppProps) {
     const last = lastExplainer.current;
     lastExplainer.current = explainerSettings;
     if (last.aiEnabled && (!explainerSettings.aiEnabled || last.provider !== explainerSettings.provider)) {
-      chatProcessOff(adapters, last);
-      // AI presence region: the readings go with the connection (DESIGN-AI-PRESENCE section 3).
-      clearBriefs();
-      void adapters.briefs.clear().catch(() => undefined);
+      // Stop passive annotations before ending or replacing their provider process.
+      void clearBriefs().then(() => {
+        chatProcessOff(adapters, last);
+        void adapters.briefs.clear().catch(() => undefined);
+      });
     }
   }, [explainerSettings, clearBriefs]);
   // AI presence region: the day's paragraph, queued behind the plan brief (DESIGN-DAILY section 4).
@@ -492,6 +494,7 @@ export default function App({ launchLicence }: AppProps) {
   const stack = (body: ReactNode) => (
     <AiConnectContext.Provider value={connect}>
     <AppContext.Provider value={value}>
+    <GmailAssistantProvider>
     <WatchControllerContext.Provider value={watch}>
     <FishyContext.Provider value={fishy}>
     <ChatDraftContext.Provider value={draftSlot}>
@@ -504,6 +507,7 @@ export default function App({ launchLicence }: AppProps) {
     </ChatDraftContext.Provider>
     </FishyContext.Provider>
     </WatchControllerContext.Provider>
+    </GmailAssistantProvider>
     </AppContext.Provider>
     </AiConnectContext.Provider>
   );
@@ -567,7 +571,7 @@ export default function App({ launchLicence }: AppProps) {
             onRescan={() => void scan.start()}
             onSettings={() => router.navigate({ name: "settings" })}
           >
-            <Screen launchKey={launchKey} guided={guided} onResetMemory={() => { saveMemory(EMPTY_GUIDED_MEMORY); void adapters.daily.clear().catch(() => undefined); scan.clearBriefs(); void adapters.briefs.clear().catch(() => undefined); void adapters.journal.clear().then(invalidateScope).catch(() => undefined); }} />
+            <Screen launchKey={launchKey} guided={guided} onResetMemory={() => { saveMemory(EMPTY_GUIDED_MEMORY); void adapters.daily.clear().catch(() => undefined); void scan.clearBriefs().then(() => adapters.briefs.clear()).catch(() => undefined); void adapters.journal.clear().then(invalidateScope).catch(() => undefined); }} />
           </ScreenErrorBoundary>
         </div>
       </div>
@@ -770,9 +774,9 @@ function SettingsRoute({ guided, onResetMemory }: { guided: GuidedController; on
       onDisconnect={async () => {
         const cleared = await connect.disconnect();
         if (cleared) {
+          // Let a passive annotation observe cancellation before removing its saved slot/provider.
+          await scan.clearBriefs();
           chatProcessOff(ports, settings.explainer);
-          // AI presence region: the readings go with the connection.
-          scan.clearBriefs();
           void ports.briefs.clear().catch(() => undefined);
         }
         return cleared;

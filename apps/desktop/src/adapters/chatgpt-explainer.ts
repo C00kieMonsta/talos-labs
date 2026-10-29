@@ -4,6 +4,8 @@ import {
   PROVIDER_STATES,
   buildChatInstructions,
   buildCheckupInstructions,
+  buildEmailReviewInstructions,
+  buildSecurityBriefingInstructions,
   buildExplainerSystemPrompt,
   completeJsonPrefix,
   explainerEligibleRuleIds,
@@ -11,6 +13,10 @@ import {
   parseResponsesEvent,
   responsesRequestBody,
   splitSseEvents,
+  emailReviewTurns,
+  securityBriefingTurns,
+  validateSecurityBriefing,
+  validateEmailAiReview,
   validateAnswer,
   validateExplanation,
   validatePrioritisation,
@@ -24,6 +30,10 @@ import type {
   ExplainOptions,
   ExplainerFailure,
   ExplainerPort,
+  EmailAiReview,
+  EmailAiReviewInput,
+  SecurityBriefingAI,
+  SecurityBriefingInput,
   ChatCall,
   ChatResult,
   Checkup,
@@ -298,6 +308,18 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     return this.request("checkup", checkupTurns(input), checkupValidator(input), options, this.checkupInstructions);
   }
 
+  reviewEmail(input: EmailAiReviewInput, options?: ExplainOptions<EmailAiReview>): Promise<ExplainerResult<EmailAiReview>> {
+    const turns = emailReviewTurns(input);
+    if (turns === null) return Promise.resolve(failure("too_long"));
+    return this.request("email_review", turns, () => failure("rejected_output"), options, buildEmailReviewInstructions(), raw => validateEmailAiReview(raw, input));
+  }
+
+  briefSecurity(input: SecurityBriefingInput, options?: ExplainOptions<SecurityBriefingAI>): Promise<ExplainerResult<SecurityBriefingAI>> {
+    const turns = securityBriefingTurns(input);
+    if (turns === null) return Promise.resolve(failure("rejected_output"));
+    return this.request("security_briefing", turns, () => failure("rejected_output"), options, buildSecurityBriefingInstructions(), raw => validateSecurityBriefing(raw, input));
+  }
+
   private async token(forceRefresh: boolean, task: RemoteTask, signal: AbortSignal): Promise<TokenResult> {
     let raw: unknown;
     try {
@@ -332,12 +354,14 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     validate: Validator<T>,
     options: ExplainOptions<T> | undefined,
     instructions: string = this.instructions,
+    validateWithoutReport?: (raw: unknown) => ExplainerResult<T>,
   ): Promise<ExplainerResult<T>> {
     const signal = options?.signal;
     if (signal?.aborted) return failure("cancelled");
-    const report = await this.reportSource();
+    const report = validateWithoutReport === undefined ? await this.reportSource() : null;
     if (signal?.aborted) return failure("cancelled");
-    if (report === null) return failure("unknown");
+    if (validateWithoutReport === undefined && report === null) return failure("unknown");
+    const validateOutput = report === null ? validateWithoutReport! : (raw: unknown) => validate(raw, report);
 
     const controller = new AbortController();
     const clock = { timedOut: false };
@@ -401,7 +425,7 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
           return failure(code === "timeout" ? "timeout" : "network");
         }
         if (response.ok) {
-          const result = await this.stream(task, model, response, controller, clock, validate, report, options);
+          const result = await this.stream(task, model, response, controller, clock, validateOutput, options);
           if (result !== RETRY_STREAM) return result;
           if (await retryTransient()) continue;
           if (signal?.aborted) return failure("cancelled");
@@ -488,8 +512,7 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     response: Response,
     controller: AbortController,
     clock: { readonly timedOut: boolean },
-    validate: Validator<T>,
-    report: ScanReport,
+    validate: (raw: unknown) => ExplainerResult<T>,
     options: ExplainOptions<T> | undefined,
   ): Promise<ExplainerResult<T> | typeof RETRY_STREAM> {
     const reader = response.body?.getReader();
@@ -506,6 +529,7 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     let pendingPartial: unknown = null;
 
     const forward = (force: boolean) => {
+      if (task === "email_review" || task === "security_briefing") return;
       if (pendingPartial === null) return;
       const at = Date.parse(this.now());
       if (!force && at - lastPartialAt < CHATGPT_PARTIAL_EVERY_MS) return;
@@ -543,7 +567,7 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
           text += event.delta;
           const snapshot = completeJsonPrefix(text);
           if (!isRecord(snapshot)) continue;
-          if (snapshotHasCommandText(snapshot) || (task === "chat" && chatPartialRejected(snapshot))) {
+          if ((task !== "email_review" && task !== "security_briefing" && snapshotHasCommandText(snapshot)) || (task === "chat" && chatPartialRejected(snapshot))) {
             controller.abort();
             return failure("rejected_output");
           }
@@ -572,8 +596,10 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     forward(true);
     const parsed = parseJson(completed);
     if (!parsed.ok) return failure("rejected_output");
-    if (snapshotHasCommandText(parsed.value)) return failure("rejected_output");
-    return validate(parsed.value, report);
+    if (task !== "email_review" && task !== "security_briefing" && snapshotHasCommandText(parsed.value)) return failure("rejected_output");
+    const result = validate(parsed.value);
+    if ((task === "email_review" || task === "security_briefing") && result.ok) options?.onPartial?.(result.value);
+    return result;
   }
 
   /** A stream that ended on an error: a cut-off reply is the model's fault, a used-up allowance is a limit, the rest is the provider. */

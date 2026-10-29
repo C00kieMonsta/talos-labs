@@ -470,18 +470,43 @@ pnpm exec tsx qa/security-history.ts --port 1610 --out /tmp/talos-security-histo
 pnpm exec tsx qa/security-history.ts --webkit --port 1611 --out /tmp/talos-security-history-webkit
 ```
 
-## Local email review
+## Gmail and email AI review
 
-The Review panel's “Check an email” flow analyzes only text the user pastes. It does not connect a mailbox, open links or attachments, save the message, or send it to an AI model. Review output reports observable indicators and coverage limits. It does not certify a message as safe or malicious.
-
-Run the six viewport and colour-scheme cases in both browser engines:
+The Review panel's email workflow uses a read-only Gmail account integration. Browser QA uses only synthetic mailbox adapters. It does not sign in, read a real account, fetch message links or images, inspect attachments, or call a live model. The standalone pasted-text assessor remains covered by unit tests.
 
 ```sh
-pnpm exec tsx qa/email-review.ts --port 1586 --out /tmp/talos-email-review-chrome
-pnpm exec tsx qa/email-review.ts --webkit --port 1587 --out /tmp/talos-email-review-webkit
+pnpm exec tsx qa/email-review.ts --port 1686 --out /tmp/talos-gmail-review-chromium
+pnpm exec tsx qa/email-review.ts --webkit --port 1687 --out /tmp/talos-gmail-review-webkit
+pnpm exec tsx qa/gmail-background-review.ts --port 1688 --out /tmp/talos-gmail-background-chromium
+pnpm exec tsx qa/gmail-background-review.ts --webkit --port 1689 --out /tmp/talos-gmail-background-webkit
+pnpm exec tsx qa/gmail-background-review.ts --port 1688 --soak-minutes=75 --out /tmp/talos-gmail-background-session
+pnpm exec tsx qa/email-ai-consent.ts --port 1690 --out /tmp/talos-email-ai-chromium
+pnpm exec tsx qa/email-ai-consent.ts --webkit --port 1691 --out /tmp/talos-email-ai-webkit
 ```
 
-The walk checks adversarial paste, edit invalidation, explicit over-limit handling, clearing, non-clickable destinations, external requests, model and scan calls, serious axe violations, and horizontal overflow. A declared encoded MIME message must report skipped URL and phrase checks. Pasted authentication headers stay independently unverified. Leaving and reopening the panel must drop its input and result.
+`email-review.ts` covers the picker, selected local assessment, recent-message batch, clearing and HTML content with hostile resource URLs. It runs at 320, 390, 700 and 1100 px in both themes. No embedded resource may be requested. Message destinations remain inactive.
+
+`gmail-background-review.ts` checks default-off behavior, explicit opt-in, bounded local notices, the Guide's counts-only summary, direct message review, persistence of the enabled preference and clearing on opt-out. Reviewed bodies must stay out of browser storage. It performs no model call.
+
+The optional `--soak-minutes=N` keeps automatic review enabled on one page for up to ninety real minutes. It changes routes every five minutes and verifies each scheduled fifteen-minute refresh. A final result that is due at the deadline has up to sixty more seconds to appear. It records actual updates and scan-call counts in `periodic-checks.json`. Serve a frozen build for this run so source edits cannot reload the page.
+
+`email-ai-consent.ts` uses the scripted demo AI adapter. It checks the exact excerpt preview, no call before remote consent, Stop and late-result retirement, retry, and consent invalidation after a provider change. These fixtures establish UI and data-flow behavior, not detection efficacy or provider accuracy.
+
+## Startup and assistant layout
+
+`assistant-layout.ts` covers the Guide, briefing, Gmail, AI settings and main Settings. It tests light and dark at 390, 860, 1100 and 1440 px. Startup cases navigate while collection is delayed, then stop from another screen. Checks include document and panel overflow, bounds and overlaps of every visible header control, axe findings, runtime errors and external requests.
+
+```sh
+pnpm exec tsx qa/assistant-layout.ts --port 1696 --out /tmp/talos-assistant-layout-chromium
+pnpm exec tsx qa/assistant-layout.ts --webkit --port 1697 --out /tmp/talos-assistant-layout-webkit
+```
+
+`security-briefing.ts` uses a scripted available provider. It checks the automatic AI perspective, source-chip navigation, cached return, narrow layout, accessibility, opt-out and the authored review action. Opening Gmail must perform no message read or email AI task.
+
+```sh
+pnpm exec tsx qa/security-briefing.ts --port 1698 --out /tmp/talos-security-briefing-chromium
+pnpm exec tsx qa/security-briefing.ts --webkit --port 1699 --out /tmp/talos-security-briefing-webkit
+```
 
 ## Quick Tasks navigation
 
@@ -497,7 +522,7 @@ pnpm exec tsx qa/quick-tasks.ts --webkit --port 1621 --out /tmp/talos-quick-task
 
 `security-memory.ts` checks local recall without a ready model, dated citations, a second citation while History is open, repeated citation navigation after filter edits, search, source filters, clearing and truthful empty recall. It runs six layout and theme combinations. `--soak-minutes=N` repeats them for N real minutes. Each cycle reloads its fixture.
 
-`assistant-session.ts` keeps one page mounted. It repeats local questions, Tasks navigation, pasted-message review and History filtering without reloading. It checks that three completed recall exchanges remain, expired question echoes leave with their answers, email input does not survive navigation, and the default History page renders at most 50 events. It finishes by clearing the log and checking retirement. It records DOM counts and sampled Chromium heap usage after garbage collection. WebKit has DOM measurements only. Heap samples are observations, not proof that the app has no leaks.
+`assistant-session.ts` keeps one page mounted. It repeats local questions, Tasks navigation, Gmail selection and local message review, and History filtering without reloading. It checks that three completed recall exchanges remain, expired question echoes leave with their answers, selected email text does not survive navigation, and the default History page renders at most 50 events. It finishes by clearing the log and checking retirement. New runs also record post-clear DOM and heap samples. It records DOM counts and sampled Chromium heap usage after garbage collection. WebKit has DOM measurements only. Heap samples are observations, not proof that the app has no leaks.
 
 Both harnesses pin fixture dates at local noon. Soak duration uses the real monotonic clock. Exact date-rollover behavior is covered separately by the core and History tests. Use a frozen demo build for a long run so source edits and Vite reloads do not restart the session.
 

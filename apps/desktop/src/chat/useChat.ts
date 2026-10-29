@@ -20,6 +20,7 @@ import { limitReprobeMs } from "../scan/useAiAvailability";
 import { lastReport } from "../scan/machine";
 import { useBrief } from "../scan/useBrief";
 import type { BriefView } from "../scan/useBrief";
+import { BackgroundStoppingError } from "../scan/useScan";
 import type { ScanController } from "../scan/useScan";
 import { useFishyController } from "../guided/fishy/controller";
 import { ACTIVITY, CHAT, CHECKUP, FISHY, RESULT, SHOW, WATCH } from "../guided/copy";
@@ -96,7 +97,8 @@ function personFirst(port: ExplainerPort, scan: Pick<ScanController, "withPerson
     get(target, key) {
       if (key === "chat")
         return (call: Parameters<ExplainerPort["chat"]>[0], options?: Parameters<ExplainerPort["chat"]>[1]) =>
-          scan.withPersonRequest(async () => (options?.signal?.aborted === true ? { ok: false, reason: "cancelled" } : target.chat(call, options)));
+          scan.withPersonRequest(async () => (options?.signal?.aborted === true ? { ok: false, reason: "cancelled" } : target.chat(call, options)))
+            .catch((error: unknown) => error instanceof BackgroundStoppingError ? { ok: false, reason: "busy" as const } : Promise.reject(error));
       const value: unknown = Reflect.get(target, key, target);
       return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
     },

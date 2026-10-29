@@ -1,4 +1,4 @@
-import { validateChat, validateChatAnswer, validateCheckup } from "@talos/core";
+import { validateChat, validateChatAnswer, validateCheckup, validateSecurityBriefing, validateEmailAiReview } from "@talos/core";
 import type {
   AiAvailability,
   Answer,
@@ -22,6 +22,10 @@ import type {
   Rule,
   RuleCatalog,
   RuleId,
+  SecurityBriefingAI,
+  SecurityBriefingInput,
+  EmailAiReview,
+  EmailAiReviewInput,
   Severity,
 } from "@talos/core";
 import { chatPartialOptions, chatPartialRejected } from "./explainer-shared";
@@ -463,6 +467,24 @@ export class DemoExplainer implements ExplainerPort {
     if (this.failure !== null) return { ok: false, reason: this.failure };
     return demoCheckup(this.canned, this.briefOptions, input, options, false);
   }
+
+  briefSecurity(input: SecurityBriefingInput, options?: ExplainOptions<SecurityBriefingAI>): Promise<ExplainerResult<SecurityBriefingAI>> {
+    recordDemoCall({ kind: "securityBriefing" });
+    return this.settle(() => demoSecurityBriefing(input)).then(result => {
+      const safe = result.ok ? validateSecurityBriefing(result.value, input) : result;
+      if (safe.ok) options?.onPartial?.(safe.value);
+      return safe;
+    });
+  }
+
+  reviewEmail(input: EmailAiReviewInput, options?: ExplainOptions<EmailAiReview>): Promise<ExplainerResult<EmailAiReview>> {
+    recordDemoCall({ kind: "emailReview" });
+    return this.settle(() => demoEmailReview(), options).then(result => {
+      const safe = result.ok ? validateEmailAiReview(result.value, input) : result;
+      if (safe.ok) options?.onPartial?.(safe.value);
+      return safe;
+    });
+  }
 }
 
 /** What streamFields does besides pacing: the first-partial hold, a failure after N partials, a guard on each partial. */
@@ -607,4 +629,34 @@ export class DemoAppleExplainer implements ExplainerPort {
     if ((await this.availability()) !== "available") return { ok: false, reason: "unavailable" };
     return demoCheckup(this.canned, this.options.brief ?? {}, input, options, true);
   }
+
+  async briefSecurity(input: SecurityBriefingInput, options?: ExplainOptions<SecurityBriefingAI>): Promise<ExplainerResult<SecurityBriefingAI>> {
+    recordDemoCall({ kind: "securityBriefing" });
+    if (this.options.failure !== undefined && this.options.failure !== null) return { ok: false, reason: this.options.failure };
+    if ((await this.availability()) !== "available") return { ok: false, reason: "unavailable" };
+    const result = await streamFields(demoSecurityBriefing(input), ["summary", "sources"], this.options.chunkMs ?? DEMO_WORD_CHUNK_MS);
+    const safe = result.ok ? validateSecurityBriefing(result.value, input) : result;
+    if (safe.ok) options?.onPartial?.(safe.value);
+    return safe;
+  }
+
+  async reviewEmail(input: EmailAiReviewInput, options?: ExplainOptions<EmailAiReview>): Promise<ExplainerResult<EmailAiReview>> {
+    recordDemoCall({ kind: "emailReview" });
+    if (this.options.failure !== undefined && this.options.failure !== null) return { ok: false, reason: this.options.failure };
+    if ((await this.availability()) !== "available") return { ok: false, reason: "unavailable" };
+    const result = validateEmailAiReview(demoEmailReview(), input);
+    if (result.ok) options?.onPartial?.(result.value);
+    return result;
+  }
+}
+
+function demoSecurityBriefing(input: SecurityBriefingInput): SecurityBriefingAI {
+  return {
+    summary: "Some checks need review. Coverage varies across these local observations.",
+    sources: input.observations.filter(row => row.state !== "current" && row.state !== "off").map(row => row.source),
+  };
+}
+
+function demoEmailReview() {
+  return { status: "insufficient_evidence", summary: "The demo does not assess this selected message.", evidence: [] } as const;
 }

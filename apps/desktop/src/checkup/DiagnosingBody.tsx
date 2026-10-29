@@ -80,13 +80,13 @@ export function diagnosingStatus(pacer: PacerView): string {
 }
 
 /** The diagnosing panel (DESIGN-HOME-V2 section 2): the band over the pacer, the 17 area rows in the reveal order, the lock line. The pacer is the chat hook's, so one reveal timer runs. */
-export function Diagnosing({ pacer, handlers, bandRef, titleRef }: { pacer: PacerView; handlers: Pick<ChatHandlers, "explainState">; bandRef?: (el: HTMLDivElement | null) => void; titleRef?: RefObject<HTMLHeadingElement | null> }) {
+export function Diagnosing({ pacer, handlers, bandRef, titleRef, announce = true }: { pacer: PacerView; handlers: Pick<ChatHandlers, "explainState">; bandRef?: (el: HTMLDivElement | null) => void; titleRef?: RefObject<HTMLHeadingElement | null>; announce?: boolean }) {
   const { scan } = useApp();
   const still = motionOff();
   const report = scan.scan.kind === "presenting" ? scan.scan.report : null;
   const found = useMemo(() => foundByArea(report), [report]);
   const status = diagnosingStatus(pacer);
-  useEffect(() => handlers.explainState(status), [status, handlers]);
+  useEffect(() => { if (announce) handlers.explainState(status); }, [status, handlers, announce]);
   // One spinner: the area being read (the first active row); the rows the pacer's clock has reached but not revealed keep the hollow dot.
   const spinning = SECTION_KEYS.findIndex((key) => areaState(pacer.rows[key]) === "active");
   return (

@@ -135,11 +135,11 @@ export type SecurityActivityOutcome = (typeof SECURITY_ACTIVITY_OUTCOMES)[number
 export const SECURITY_ACTIVITY_SCOPES = ["downloads", "applications", "startup", "system"] as const;
 export type SecurityActivityScope = (typeof SECURITY_ACTIVITY_SCOPES)[number];
 
-export const MODEL_TASKS = ["watch", "explain", "prioritise", "ask", "chat", "checkup"] as const;
+export const MODEL_TASKS = ["watch", "explain", "prioritise", "ask", "chat", "checkup", "email_review", "security_briefing"] as const;
 export type ModelTask = (typeof MODEL_TASKS)[number];
 
 /** Every task but `watch`, which only Rust's loop may write. */
-export const WEBVIEW_MODEL_TASKS = ["explain", "prioritise", "ask", "chat", "checkup"] as const;
+export const WEBVIEW_MODEL_TASKS = ["explain", "prioritise", "ask", "chat", "checkup", "email_review", "security_briefing"] as const;
 export type WebviewModelTask = (typeof WEBVIEW_MODEL_TASKS)[number];
 
 export const CALL_MOMENTS = ["plan", "end", "daily"] as const;

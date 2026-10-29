@@ -47,6 +47,8 @@ export interface EmailAssessment {
     urlLimitReached: boolean;
     urlChecks: "checked" | "skipped_encoded_mime";
     encodedBodyPresent: boolean;
+    /** Trusted mailbox adapters may report that only part of the decoded body was available. */
+    bodyEncodingIncomplete: boolean;
     authenticationHeadersPresent: boolean;
     authenticationHeaders: "unverified_if_present";
     visibleTargetComparison: "markdown_url_labels_only";
@@ -56,6 +58,10 @@ export interface EmailAssessment {
   gaps: EmailReviewGap[];
   nextSteps: string[];
 }
+
+export type AssessEmailOptions =
+  | { readonly source?: "pasted" }
+  | { readonly source: "decoded_gmail"; readonly bodyEncodingIncomplete?: boolean };
 
 export interface EmailInputMeasurement {
   /** Exact size within the limit. Otherwise the smallest known lower bound. */
@@ -105,7 +111,7 @@ const MARKDOWN_LINK_PATTERN = /\[([^\]\n]{1,300})\]\(\s*<?([^\s)>]{1,2048})>?\s*
 const NON_WEB_LINK_SCHEMES = new Set(["data", "file", "ftp", "javascript", "mailto", "smb", "ssh", "tel"]);
 const AUTH_HEADER_PATTERN = /^\s*(?:authentication-results|received-spf|dkim-signature|arc-authentication-results)\s*:/imu;
 // MIME headers can be folded, and raw mail can use either CRLF or LF.
-const ENCODED_BODY_PATTERN = /(?:^|\r?\n)[ \t]*content-transfer-encoding[ \t]*:[ \t]*(?:\r?\n[ \t]+)?(?:base64|quoted-printable)\b/imu;
+const ENCODED_BODY_PATTERN = /(?:^|\r?\n)(?:[ \t]*content-transfer-encoding[ \t]*:[ \t]*(?:\r?\n[ \t]+)?(?:base64|quoted-printable)\b|[ \t]*talos-mail-body-not-decoded[ \t]*:[ \t]*true[ \t]*(?:\r?\n|$))/imu;
 
 const CONTROL_OR_BIDI_PATTERN = /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
 
@@ -294,6 +300,8 @@ function extractCandidates(text: string): { candidates: UrlCandidate[]; unsuppor
   };
 }
 
+export * from "./ai";
+
 interface ParsedWebUrl {
   protocol: "http:" | "https:";
   hostname: string;
@@ -389,14 +397,19 @@ function requestedActionIndicator(
  * Check user-pasted message text for a bounded set of local phishing indicators.
  * This does not verify sender identity, URLs, authentication, attachments, or safety.
  */
-export function assessEmail(text: string): EmailAssessment {
+export function assessEmail(text: string, options: AssessEmailOptions = {}): EmailAssessment {
   const measurement = measureEmailInput(text);
   if (measurement.exceeded) throw new EmailReviewInputTooLargeError(measurement.bytes, measurement.exact);
   const inputBytes = measurement.bytes;
 
-  const encodedBodyPresent = ENCODED_BODY_PATTERN.test(text);
-  // This reviewer does not parse MIME parts. If encoded content is declared
-  // anywhere, skip all URL and prose checks rather than guessing boundaries.
+  const decodedGmail = options.source === "decoded_gmail";
+  // Raw pasted mail has no trusted decoder boundary, so MIME declarations make
+  // the whole input ambiguous. For Gmail, the native adapter already decoded
+  // the body. MIME-looking lines are then untrusted message text, not metadata.
+  const encodedBodyPresent = !decodedGmail && ENCODED_BODY_PATTERN.test(text);
+  const bodyEncodingIncomplete = decodedGmail && options.bodyEncodingIncomplete === true;
+  // Pasted input does not have a trusted decoder boundary. If it declares an
+  // encoded body, skip URL and prose checks rather than guessing MIME parts.
   const { candidates, unsupported, htmlLinksPresent } = encodedBodyPresent
     ? { candidates: [], unsupported: [], htmlLinksPresent: false }
     : extractCandidates(text);
@@ -534,7 +547,7 @@ export function assessEmail(text: string): EmailAssessment {
   const gaps: EmailReviewGap[] = [];
   if (text.trim().length === 0) gaps.push("empty_input");
   if (urlLimitReached) gaps.push("url_limit_reached");
-  if (encodedBodyPresent) gaps.push("encoded_body_not_decoded");
+  if (encodedBodyPresent || bodyEncodingIncomplete) gaps.push("encoded_body_not_decoded");
   if (authenticationHeadersPresent) gaps.push("authentication_headers_not_verified");
   if (htmlLinksPresent) gaps.push("html_link_targets_not_compared");
 
@@ -553,6 +566,7 @@ export function assessEmail(text: string): EmailAssessment {
       urlLimitReached,
       urlChecks: encodedBodyPresent ? "skipped_encoded_mime" : "checked",
       encodedBodyPresent,
+      bodyEncodingIncomplete,
       authenticationHeadersPresent,
       authenticationHeaders: "unverified_if_present",
       visibleTargetComparison: "markdown_url_labels_only",

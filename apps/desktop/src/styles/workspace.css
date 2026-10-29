@@ -421,16 +421,27 @@
 }
 .control-switch[data-state="checked"] .control-switch-thumb { transform: translateX(15px); }
 
-.workspace-ai-controls { display: flex; min-width: 0; flex-direction: column; gap: 12px; }
-.workspace-ai-controls > .workspace-card { display: flex; min-width: 0; flex-direction: column; gap: 8px; }
-.workspace-ai-controls > .workspace-card > h3 { margin: 0; font: 600 14px/1.3 var(--font); }
-.workspace-ai-controls > .workspace-card > p { margin: 0; }
-.workspace-ai-controls .ai-connection-status { display: grid; grid-template-columns: 8px minmax(0, 1fr); align-items: start; gap: 8px; width: 100%; margin: 2px 0; padding: 9px 0 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; font: var(--text-meta); }
+.workspace-ai-controls { display: flex; min-width: 0; flex-direction: column; gap: 16px; }
+.workspace-ai-controls .settings-section { margin: 0; }
+.workspace-ai-controls .section-title { margin-bottom: 10px; }
+.workspace-ai-controls .settings-group { overflow: hidden; border-radius: var(--radius-md); }
+.workspace-ai-controls .settings-group > * { padding: 16px; }
+.workspace-ai-controls .setting-row { min-height: 64px; gap: 12px; }
+.workspace-ai-controls .your-ai-row { justify-content: flex-start; }
+.workspace-ai-controls .your-ai-actions:empty { display: none; }
+.workspace-ai-controls .your-ai-actions { gap: 8px; }
+.workspace-ai-controls .your-ai-note { text-align: left; }
+.workspace-ai-controls .settings-group > p { line-height: 1.6; }
+.workspace-ai-controls .ai-connection-status { display: grid; grid-template-columns: 8px minmax(0, 1fr); align-items: start; gap: 12px; width: 100%; margin: 0; padding: 16px; border: 0; border-top: 1px solid var(--border); border-radius: 0; font: var(--text-meta); }
 .workspace-ai-controls .ai-connection-status > div { min-width: 0; }
+.workspace-ai-controls .ai-status-dot { margin-top: 5px; }
 .workspace-ai-controls .ai-connection-status > .toolbar-button,
 .workspace-ai-controls .ai-connection-status > .guided-link { grid-column: 2; justify-self: start; }
-.workspace-ai-controls .ai-connection-status .ai-local-recovery { grid-column: 1 / -1; padding-top: 7px; border-top: 1px solid var(--border); }
-.workspace-ai-controls .ai-connection-status .ai-local-recovery p { margin: 0 0 5px; }
+.workspace-ai-controls .ai-connection-status .ai-local-recovery { grid-column: 2; display: grid; justify-items: start; gap: 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+.workspace-ai-controls .ai-connection-status .ai-local-recovery p { margin: 0; }
+.workspace-ai-controls .settings-group > .settings-disclosure { padding: 16px; }
+.workspace-ai-controls .settings-disclosure > summary { min-height: 34px; }
+.workspace-ai-controls .settings-disclosure > .profile-form { padding-top: 2px; }
 
 .workspace-panel .watch-control-card .settings-section { margin: 0; }
 .workspace-panel .watch-control-card .settings-section > .section-title { display: none; }
@@ -442,8 +453,25 @@
 .workspace-panel .watch-control-card .settings-group .setting-text { min-width: 0; }
 .workspace-panel .watch-control-card .settings-disclosure > :not(summary) { margin-top: 10px; }
 
+.assistant-inbox-notice { display: grid; min-width: 0; gap: 10px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated); }
+.assistant-inbox-notice > div { display: flex; align-items: center; gap: 8px; }
+.assistant-inbox-notice > div > svg { color: var(--accent); }
+.assistant-inbox-notice h3 { margin: 0; font: 600 14px/1.4 var(--font); }
+.assistant-inbox-notice p { margin: 0; color: var(--fg-secondary); font: var(--text-body); }
+.assistant-inbox-notice small, .assistant-inbox-notice time { color: var(--fg-secondary); font: var(--text-caption); line-height: 1.5; }
+.assistant-inbox-notice .toolbar-button { display: inline-flex; justify-self: start; align-items: center; gap: 8px; }
+.workspace-panel .email-review { width: 100%; margin: 0; padding: 4px 0 8px; gap: 18px; }
+.workspace-panel .gmail-message-list, .workspace-panel .gmail-batch-results { margin-block: 0; }
+.workspace-panel .gmail-result-card, .workspace-panel .gmail-message-choice { overflow-wrap: anywhere; }
+.workspace-panel .gmail-result-card > h4 { margin: 0 0 7px; font: 600 13px/1.4 var(--font); }
+.workspace-panel .gmail-result-card > p { margin: 0 0 8px; font: var(--text-meta); }
+
 .title-strip .workspace-status-bar { margin-left: auto; }
-.title-strip .app-navigation { margin-left: 8px; }
+.title-strip .app-navigation { min-width: 0; margin-left: 8px; }
+.title-strip .app-navigation button { flex-shrink: 0; white-space: nowrap; }
+.title-strip .startup-navigation-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.title-strip > .toolbar-back { flex-shrink: 0; }
+.title-strip:has(.startup-navigation-stop, .guided-strip-actions) > .workspace-status-bar { display: none; }
 
 .home-guidance .chat-result-action {
   display: flex;
@@ -514,7 +542,22 @@
   .home-guidance .guide-intro { padding: 20px 22px 12px; }
 }
 
+@media (max-width: 1000px) {
+  .shell { --toolbar-height: 94px; }
+  .title-strip { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 44px 40px; align-content: center; align-items: center; gap: 0 12px; padding: 0 12px; }
+  .title-strip > .brand { grid-column: 1; grid-row: 1; margin-left: 74px; }
+  .title-strip > .workspace-status-bar { display: none; }
+  .title-strip > .toolbar-back { grid-column: 2; grid-row: 1; min-width: 0; max-width: 100%; }
+  .title-strip > .toolbar-back span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .title-strip .app-navigation { grid-column: 1 / -1; grid-row: 2; display: flex; width: 100%; min-width: 0; justify-content: space-between; gap: 3px; margin: 0; }
+  .title-strip .app-navigation button { padding: 7px 9px; font-size: 12px; }
+  .title-strip > .guided-strip-title { grid-column: 2; grid-row: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .title-strip > .guided-strip-actions { grid-column: 2; grid-row: 1; margin-left: 0; }
+  .title-strip:has(> .guided-strip-actions) > .guided-strip-title { display: none; }
+}
+
 @media (max-width: 760px) {
+  .title-strip .startup-navigation-status { display: none; }
   .guided-content:has(.home-guidance) { height: auto; overflow: visible; }
   .guided-home:has(.home-guidance) { height: auto; }
   .home-guidance,

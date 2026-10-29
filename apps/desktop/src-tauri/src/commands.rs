@@ -1352,8 +1352,10 @@ pub async fn remove_talos_data(
         crate::removal::set_removed(false);
         return Err("busy".to_owned());
     }
+    crate::email_review::stop_mail_for_removal();
     let handle = app.clone();
     let settled = tauri::async_runtime::spawn_blocking(move || {
+        crate::email_review::wait_for_mail_removal();
         crate::watch::stop_for_removal(&handle);
         let files = handle
             .state::<crate::protection::ProtectionStore>()

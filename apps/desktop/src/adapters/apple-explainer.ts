@@ -7,6 +7,8 @@ import {
   buildOnDeviceChatInstructions,
   buildOnDeviceCheckupInstructions,
   buildOnDeviceExplainInstructions,
+  buildEmailReviewInstructions,
+  buildSecurityBriefingInstructions,
   buildOnDeviceInstructions,
   buildOnDevicePrompt,
   clampChatHistory,
@@ -14,6 +16,11 @@ import {
   validateAnswer,
   validateExplanation,
   validatePrioritisation,
+  emailReviewTurns,
+  securityBriefingTurns,
+  validateEmailAiReview,
+  validateSecurityBriefing,
+  validEmailAiReviewInput,
   withHiddenSentence,
 } from "@talos/core";
 import type {
@@ -24,6 +31,10 @@ import type {
   ExplainOptions,
   ExplainerFailure,
   ExplainerPort,
+  EmailAiReview,
+  EmailAiReviewInput,
+  SecurityBriefingAI,
+  SecurityBriefingInput,
   ChatCall,
   ChatResult,
   Checkup,
@@ -68,6 +79,10 @@ const AVAILABILITY: readonly AiAvailability[] = [
   "model_not_ready",
   "helper_unavailable",
 ];
+
+/** Covers a full on-device generation even if native setup or the stream never settles. */
+export const EMAIL_REVIEW_TIMEOUT_MS = 120_000;
+export const SECURITY_BRIEFING_TIMEOUT_MS = 30_000;
 
 /** Helper error codes to the failure the UI shows; context_window is handled by the retry before this. */
 export const AI_ERROR_MAP: Readonly<Record<string, ExplainerFailure>> = {
@@ -202,6 +217,105 @@ export class AppleExplainerAdapter implements ExplainerPort {
     const { moment, stepRuleIds, fixedRuleIds, nextRuleId, previous } = input;
     const extra: OnDeviceExtra = { checkup: { moment, stepRuleIds, fixedRuleIds, nextRuleId, previous, ...(input.day === undefined ? {} : { day: input.day }) } };
     return this.generate("checkup", input, extra, checkupValidator(input), options);
+  }
+
+  /** One explicitly selected message, without reading the current Mac report or chat history. */
+  reviewEmail(input: EmailAiReviewInput, options?: ExplainOptions<EmailAiReview>): Promise<ExplainerResult<EmailAiReview>> {
+    const turns = emailReviewTurns(input);
+    if (turns === null || !validEmailAiReviewInput(input)) return Promise.resolve(failure("too_long"));
+    const prompt = turns[0]?.content;
+    if (prompt === undefined) return Promise.resolve(failure("rejected_output"));
+    const id = nextId();
+    const signal = options?.signal;
+    return new Promise<ExplainerResult<EmailAiReview>>((resolve) => {
+      let settled = false;
+      let unlisten: (() => void) | null = null;
+      const timer = setTimeout(() => {
+        void Promise.resolve().then(() => this.invoke(this.id === "local" ? "local_cancel" : "ai_cancel", { id })).catch(() => undefined);
+        finish(failure("timeout"));
+      }, EMAIL_REVIEW_TIMEOUT_MS);
+      const finish = (result: ExplainerResult<EmailAiReview>) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        try { unlisten?.(); } catch { /* A settled result must not depend on listener teardown. */ }
+        resolve(result);
+      };
+      const cancel = () => {
+        void Promise.resolve().then(() => this.invoke(this.id === "local" ? "local_cancel" : "ai_cancel", { id })).catch(() => undefined);
+        finish(failure("cancelled"));
+      };
+      const onAbort = () => cancel();
+      const onEvent = (event: StreamEvent) => {
+        if (settled || event.id !== id || event.kind === "partial") return;
+        if (event.kind === "error") return finish(failure(mapAiError(event.code)));
+        const result = validateEmailAiReview(event.json, input);
+        if (result.ok) options?.onPartial?.(result.value);
+        finish(result);
+      };
+      signal?.addEventListener("abort", onAbort);
+      if (signal?.aborted) onAbort();
+      void Promise.resolve().then(() => this.listen("ai:stream", onEvent)).then((stop) => {
+        unlisten = stop;
+        if (settled) return stop();
+        const request = {
+          id,
+          task: "email_review",
+          instructions: this.id === "local" ? localInstructions("email_review") : buildEmailReviewInstructions(),
+          prompt: this.id === "local" ? localPrompt(prompt) : prompt,
+        };
+        return this.invoke(this.id === "local" ? "local_generate" : "ai_generate", { request }).catch((error: unknown) => {
+          finish(failure(typeof error === "string" ? mapAiError(error) : "unknown"));
+        });
+      }).catch(() => finish(failure("unavailable")));
+    });
+  }
+
+  /** Aggregate local coverage only. This task never reads a report, journal or chat history. */
+  briefSecurity(input: SecurityBriefingInput, options?: ExplainOptions<SecurityBriefingAI>): Promise<ExplainerResult<SecurityBriefingAI>> {
+    const turns = securityBriefingTurns(input);
+    const prompt = turns?.[0]?.content;
+    if (prompt === undefined) return Promise.resolve(failure("rejected_output"));
+    const id = nextId();
+    const signal = options?.signal;
+    return new Promise<ExplainerResult<SecurityBriefingAI>>((resolve) => {
+      let settled = false;
+      let unlisten: (() => void) | null = null;
+      const cancelNative = () => { void Promise.resolve().then(() => this.invoke(this.id === "local" ? "local_cancel" : "ai_cancel", { id })).catch(() => undefined); };
+      const timer = setTimeout(() => { cancelNative(); finish(failure("timeout")); }, SECURITY_BRIEFING_TIMEOUT_MS);
+      const finish = (result: ExplainerResult<SecurityBriefingAI>) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        try { unlisten?.(); } catch { /* A settled result must not depend on listener teardown. */ }
+        resolve(result);
+      };
+      const onAbort = () => { cancelNative(); finish(failure("cancelled")); };
+      const onEvent = (event: StreamEvent) => {
+        if (settled || event.id !== id || event.kind === "partial") return;
+        if (event.kind === "error") return finish(failure(mapAiError(event.code)));
+        const result = validateSecurityBriefing(event.json, input);
+        if (result.ok) options?.onPartial?.(result.value);
+        finish(result);
+      };
+      signal?.addEventListener("abort", onAbort);
+      if (signal?.aborted) onAbort();
+      void Promise.resolve().then(() => this.listen("ai:stream", onEvent)).then((stop) => {
+        unlisten = stop;
+        if (settled) return stop();
+        const request = {
+          id,
+          task: "security_briefing",
+          instructions: this.id === "local" ? localInstructions("security_briefing") : buildSecurityBriefingInstructions(),
+          prompt: this.id === "local" ? localPrompt(prompt) : prompt,
+        };
+        return this.invoke(this.id === "local" ? "local_generate" : "ai_generate", { request }).catch((error: unknown) => {
+          finish(failure(typeof error === "string" ? mapAiError(error) : "unknown"));
+        });
+      }).catch(() => finish(failure("unavailable")));
+    });
   }
 
   private async generate<T>(

@@ -78,3 +78,18 @@ it("keeps cleanup closed when disconnect rejects", async () => {
   expect(context.scan.clearBriefs).not.toHaveBeenCalled();
   expect(adapters.briefs.clear).not.toHaveBeenCalled();
 });
+
+it("keeps a new provider's saved briefing when the previous background call takes time to stop", async () => {
+  const adapters = fakeAdapters();
+  const initial = contextFor({ provider: "chatgpt", storedProvider: "chatgpt", licensed: true, adapters });
+  let finishStopping!: () => void;
+  initial.scan.clearBriefs = vi.fn(() => new Promise<void>(resolve => { finishStopping = resolve; }));
+  const h = draw(initial, async () => true);
+  fireEvent.click(await waitFor(() => h.getByRole("button", { name: "Disconnect" })));
+  await waitFor(() => expect(initial.scan.clearBriefs).toHaveBeenCalledOnce());
+
+  const changed = contextFor({ provider: "claude_plan", storedProvider: "claude_plan", licensed: true, adapters });
+  h.rerender(h.tree(changed));
+  await act(async () => { finishStopping(); });
+  expect(adapters.briefs.clear).not.toHaveBeenCalled();
+});

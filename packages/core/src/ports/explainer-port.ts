@@ -5,6 +5,8 @@ import type { Allowed } from "../chat/allowed";
 import type { ChatInput, ChatResult } from "../chat/input";
 import type { DayInput } from "../daily/types";
 import type { ModelScope } from "../journal/types";
+import type { EmailAiReview, EmailAiReviewInput } from "../email-review/ai";
+import type { SecurityBriefingAI, SecurityBriefingInput } from "../security-briefing/ai";
 
 /** chatgpt and claude_plan are the person's own subscriptions; claude is the Developer-mode API key. */
 export type ExplainerId = "apple" | "chatgpt" | "claude_plan" | "claude" | "ollama" | "local" | "none";
@@ -238,6 +240,8 @@ export type ExplainerResult<T> =
 
 export interface ExplainOptions<T> {
   readonly signal?: AbortSignalLike;
+  /** Local audit attribution only. Adapters never serialize this option to a provider. */
+  readonly startedBy?: "app" | "person";
   /** Called with the whole value so far, never a delta. Non-streaming providers call it once. */
   readonly onPartial?: (partial: Partial<T>) => void;
 }
@@ -255,6 +259,10 @@ export interface ExplainerPort {
   chat(call: ChatCall, options?: ExplainOptions<ChatResult>): Promise<ExplainerResult<ChatResult>>;
   /** The plan, end and daily readings; onPartial carries the snapshot so far and the UI ignores it. */
   checkup(input: CheckupInput, options?: ExplainOptions<Checkup>): Promise<ExplainerResult<Checkup>>;
+  /** Optional, explicitly selected-message task. It receives no check-up, journal or chat context. */
+  reviewEmail?(input: EmailAiReviewInput, options?: ExplainOptions<EmailAiReview>): Promise<ExplainerResult<EmailAiReview>>;
+  /** A privacy-bounded annotation over authored local source states and aggregate counts. */
+  briefSecurity?(input: SecurityBriefingInput, options?: ExplainOptions<SecurityBriefingAI>): Promise<ExplainerResult<SecurityBriefingAI>>;
   /** Starts the resident chat process when the provider keeps one (Claude): at mount and when the provider is chosen. Never throws. */
   warm?(): Promise<void>;
   /** A new chat: the resident process and its transcript go, and the next one starts. Never throws. */

@@ -57,13 +57,16 @@ function isEvidence(value: unknown): value is Evidence {
 
 function appCoverageComplete(evidence: readonly Evidence[]): boolean {
   const number = (key: string): number | null => {
-    const item = evidence.find((entry) => entry.key === key);
+    const matches = evidence.filter((entry) => entry.key === key);
+    if (matches.length !== 1) return null;
+    const item = matches[0];
     return item?.value.kind === "number" && Number.isSafeInteger(item.value.value) && item.value.value >= 0 && item.value.value <= 1_000_000
       ? item.value.value
       : null;
   };
-  const inventory = evidence.find((entry) => entry.key === "inventoryComplete");
-  const quarantineEvidence = evidence.find((entry) => entry.key === "quarantineCheckedCount");
+  const inventoryEntries = evidence.filter((entry) => entry.key === "inventoryComplete");
+  const inventory = inventoryEntries.length === 1 ? inventoryEntries[0] : undefined;
+  const quarantineEntries = evidence.filter((entry) => entry.key === "quarantineCheckedCount");
   const bundles = number("bundleCount");
   const signatures = number("checkedCount");
   const quarantine = number("quarantineCheckedCount");
@@ -73,7 +76,7 @@ function appCoverageComplete(evidence: readonly Evidence[]): boolean {
     && signatures !== null
     && signatures === bundles
     && (bundles === 0
-      ? quarantineEvidence === undefined || quarantine === 0
+      ? quarantineEntries.length === 0 || quarantineEntries.length === 1 && quarantine === 0
       : quarantine !== null && quarantine === bundles);
 }
 

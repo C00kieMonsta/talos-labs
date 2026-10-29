@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { AskInput, CheckupInput, Turn } from "../../src/ports/explainer-port";
+import type { EmailAiReviewInput } from "../../src/email-review/ai";
+import type { SecurityBriefingInput } from "../../src/security-briefing/ai";
 import { buildDayDocument } from "../../src/daily/document";
 import { calmRow, TODAY as DAILY_TODAY } from "../../src/daily/cases";
 import { dayInputFor } from "../../src/daily/reading";
@@ -22,6 +24,10 @@ import {
   askTurns,
   chatTurns,
   checkupTurns,
+  emailReviewTurns,
+  buildEmailReviewInstructions,
+  securityBriefingTurns,
+  buildSecurityBriefingInstructions,
   claudePromptFor,
   explainTurns,
   plainNamesBlock,
@@ -114,6 +120,13 @@ const CHAT = chatInputFor("Why does the disk matter?");
 
 /** The plan moment on the canary report: the step ids from the real plan, a first launch. */
 const CHECKUP: CheckupInput = { moment: "plan", context, stepRuleIds: CHAT.plan.stepRuleIds, fixedRuleIds: [], nextRuleId: null, previous: null };
+const EMAIL_REVIEW: EmailAiReviewInput = { subject: "Notice", sender: "help@example.test", dateReceived: "today", body: "Please review this message." };
+const SECURITY_BRIEFING: SecurityBriefingInput = { observations: [
+  { source: "settings", state: "attention", counts: { needsReview: 1, unknownChecks: 0 } },
+  { source: "files", state: "current", counts: { pendingAlerts: 0, unretainedMatches: 0 } },
+  { source: "software", state: "partial", counts: { advisoryMatches: null } },
+  { source: "watch", state: "off", counts: { observedChanges: null, unavailableProbes: null } },
+] };
 
 const TURNS: Readonly<Record<RemoteTask, readonly RemoteTurn[]>> = {
   explain: explainTurns({ context, ruleId: "TL-MAC-001" }),
@@ -122,11 +135,13 @@ const TURNS: Readonly<Record<RemoteTask, readonly RemoteTurn[]>> = {
   watch: watchTurns(watchContext),
   chat: chatTurns(CHAT),
   checkup: checkupTurns(CHECKUP),
+  email_review: emailReviewTurns(EMAIL_REVIEW)!,
+  security_briefing: securityBriefingTurns(SECURITY_BRIEFING)!,
 };
 
 /** The instructions each task travels with on ChatGPT. */
 function instructionsFor(task: RemoteTask): string {
-  return task === "watch" ? watchInstructions : task === "chat" ? chatInstructions : task === "checkup" ? checkupInstructions : instructions;
+  return task === "email_review" ? buildEmailReviewInstructions() : task === "security_briefing" ? buildSecurityBriefingInstructions() : task === "watch" ? watchInstructions : task === "chat" ? chatInstructions : task === "checkup" ? checkupInstructions : instructions;
 }
 
 /** One row per remote adapter: the exact bytes that leave the Mac for each task. The watch body is the Rust caller's. */
@@ -372,7 +387,7 @@ describe("the scope in the context", () => {
     expect(nulled.context).toEqual(plain.context);
   });
 
-  const STRIPPED: Readonly<Record<Exclude<RemoteTask, "watch" | "chat">, readonly RemoteTurn[]>> = {
+  const STRIPPED: Readonly<Record<Exclude<RemoteTask, "watch" | "chat" | "email_review" | "security_briefing">, readonly RemoteTurn[]>> = {
     explain: explainTurns({ context: scoped, ruleId: "TL-MAC-001" }),
     prioritise: prioritiseTurns({ context: scoped }),
     ask: askTurns({ ...ASK, context: scoped }),

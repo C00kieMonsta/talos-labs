@@ -314,6 +314,8 @@ mod tests {
         assert_eq!(webview_task(Task::Ask), Ok(()));
         assert_eq!(webview_task(Task::Chat), Ok(()));
         assert_eq!(webview_task(Task::Checkup), Ok(()));
+        assert_eq!(webview_task(Task::EmailReview), Ok(()));
+        assert_eq!(webview_task(Task::SecurityBriefing), Ok(()));
         assert_eq!(webview_task(Task::Watch), Err("invalid_input".to_string()));
         assert_eq!(
             webview_task(Task::Research),

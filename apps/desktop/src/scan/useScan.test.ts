@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { AiAvailability, Checkup, CheckupInput, CollectOptions, CollectSectionOptions, ExplainOptions, ExplainerPort, ExplainerResult, Explanation, Prioritisation, ScanReport, SystemState } from "@talos/core";
 import { DEV_MACHINE, HARDENED, MACOS_CATALOG, SECTION_KEYS, evaluate } from "@talos/core";
-import { RECHECK_TIMEOUT_NOTICE, SCAN_BUDGET_MS, SCAN_CANCELLED_NOTICE, classifyScanError, useScan } from "./useScan";
+import { BACKGROUND_STOPPING_MS, BackgroundStoppingError, RECHECK_TIMEOUT_NOTICE, SCAN_BUDGET_MS, SCAN_CANCELLED_NOTICE, classifyScanError, useScan } from "./useScan";
 import type { ScanDeps } from "./useScan";
 import { fakeAdapters, fakeBriefDeps, fakeBriefStore, fakeSystemState, noExplainer } from "../app/testing";
 import type { StoredBrief } from "../adapters/brief-store";
@@ -77,8 +77,7 @@ describe("useScan", () => {
     act(() => {
       void result.current.start();
     });
-    await waitFor(() => expect(result.current.scan.kind).toBe("collecting"));
-    expect(result.current.scan.kind === "collecting" && result.current.scan.sections.firewall).toBe("ok");
+    await waitFor(() => expect(result.current.scan.kind === "collecting" && result.current.scan.sections.firewall).toBe("ok"));
     await act(async () => {
       release();
     });
@@ -723,7 +722,7 @@ describe("useScan: the brief", () => {
       await Promise.resolve();
     });
     await waitFor(() => expect(port.calls).toHaveLength(1));
-    act(() => h.hook.result.current.clearBriefs());
+    await act(async () => { await h.hook.result.current.clearBriefs(); });
     expect(port.calls[0]!.signal?.aborted).toBe(true);
     const spent = { ...EMPTY_BRIEF, calls: { plan: 1, end: 0, daily: 0 } };
     expect(h.brief()).toEqual(spent);
@@ -735,6 +734,157 @@ describe("useScan: the brief", () => {
     // The plan slot is spent for this landing: a second ask makes no call.
     await act(async () => h.hook.result.current.brief("plan", h.input("plan"), PLAN_KEY));
     expect(port.calls).toHaveLength(1);
+  });
+
+  it("holds background annotations to one slot and makes person work wait for an ignored abort", async () => {
+    const h = harness({ availability: "available" });
+    await h.land();
+    let finish: ((value: string) => void) | undefined;
+    let signal: AbortSignal | undefined;
+    let backgroundValue: string | null | undefined;
+    let personRan = false;
+    await act(async () => {
+      const background = h.hook.result.current.withBackgroundRequest((requestSignal) => {
+        signal = requestSignal;
+        return new Promise<string>((resolve) => { finish = resolve; });
+      });
+      await Promise.resolve();
+      expect(await h.hook.result.current.withBackgroundRequest(async () => "second")).toBeNull();
+      const person = h.hook.result.current.withPersonRequest(async () => { personRan = true; return "answer"; });
+      await Promise.resolve();
+      expect(signal?.aborted).toBe(true);
+      expect(personRan).toBe(false);
+      finish?.("late annotation");
+      backgroundValue = await background;
+      await expect(person).resolves.toBe("answer");
+    });
+    expect(backgroundValue).toBeNull();
+    expect(personRan).toBe(true);
+  });
+
+  it("rejects a person request after the bounded background handoff without opening an overlapping slot", async () => {
+    vi.useFakeTimers();
+    try {
+      const h = harness({ availability: "available" });
+      await h.land();
+      let finish: ((value: string) => void) | undefined;
+      let signal: AbortSignal | undefined;
+      let ran = false;
+      let background: Promise<string | null> = Promise.resolve(null);
+      let person: Promise<string> | undefined;
+      await act(async () => {
+        background = h.hook.result.current.withBackgroundRequest((requestSignal) => {
+          signal = requestSignal;
+          return new Promise<string>((resolve) => { finish = resolve; });
+        });
+        await Promise.resolve();
+        person = h.hook.result.current.withPersonRequest(async () => { ran = true; return "answer"; });
+        await Promise.resolve();
+        expect(signal?.aborted).toBe(true);
+        const rejection = expect(person).rejects.toBeInstanceOf(BackgroundStoppingError);
+        await vi.advanceTimersByTimeAsync(BACKGROUND_STOPPING_MS);
+        await rejection;
+      });
+      expect(ran).toBe(false);
+      expect(await h.hook.result.current.withBackgroundRequest(async () => "overlap")).toBeNull();
+      await act(async () => {
+        finish?.("late");
+        await background;
+      });
+      await act(async () => {
+        await expect(h.hook.result.current.withPersonRequest(async () => "answer")).resolves.toBe("answer");
+      });
+      expect(ran).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("bounds the handoff from a stalled check-up brief too", async () => {
+    vi.useFakeTimers();
+    try {
+      const port = held();
+      const h = harness({ availability: "available", checkup: port.checkup });
+      await h.land();
+      let brief: Promise<void> = Promise.resolve();
+      await act(async () => {
+        brief = h.hook.result.current.brief("plan", h.input("plan"), PLAN_KEY);
+        for (let i = 0; i < 8 && port.calls.length === 0; i += 1) await Promise.resolve();
+      });
+      expect(port.calls).toHaveLength(1);
+      let personRan = false;
+      let person: Promise<string> | undefined;
+      await act(async () => {
+        person = h.hook.result.current.withPersonRequest(async () => { personRan = true; return "answer"; });
+        for (let i = 0; i < 8 && port.calls[0]?.signal?.aborted !== true; i += 1) await Promise.resolve();
+        expect(port.calls[0]?.signal?.aborted).toBe(true);
+        const rejection = expect(person).rejects.toBeInstanceOf(BackgroundStoppingError);
+        await vi.advanceTimersByTimeAsync(BACKGROUND_STOPPING_MS);
+        await rejection;
+      });
+      expect(personRan).toBe(false);
+      await act(async () => {
+        port.calls[0]!.resolve({ ok: false, reason: "cancelled" });
+        await brief;
+      });
+      await act(async () => {
+        await expect(h.hook.result.current.withPersonRequest(async () => "answer")).resolves.toBe("answer");
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts a local check and clears brief state without waiting for a background provider that ignores abort", async () => {
+    vi.useFakeTimers();
+    try {
+      const h = harness({ availability: "available" });
+      await h.land();
+      let finish: ((value: string) => void) | undefined;
+      let signal: AbortSignal | undefined;
+      let background: Promise<string | null> = Promise.resolve(null);
+      await act(async () => {
+        background = h.hook.result.current.withBackgroundRequest((requestSignal) => {
+          signal = requestSignal;
+          return new Promise<string>((resolve) => { finish = resolve; });
+        });
+        await Promise.resolve();
+        await h.hook.result.current.clearBriefs();
+      });
+      expect(signal?.aborted).toBe(true);
+      await act(async () => { await h.hook.result.current.start(); });
+      expect(h.hook.result.current.scan.kind).toBe("presenting");
+      await act(async () => {
+        finish?.("late");
+        await background;
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels a passive annotation and starts collecting without waiting for a stalled provider", async () => {
+    const h = harness({ availability: "available" });
+    await h.land();
+    const collectCalls = vi.mocked(h.d.adapters.systemState.collect).mock.calls.length;
+    let finish: (() => void) | undefined;
+    let signal: AbortSignal | undefined;
+    let background: Promise<string | null> = Promise.resolve(null);
+    await act(async () => {
+      background = h.hook.result.current.withBackgroundRequest((requestSignal) => {
+        signal = requestSignal;
+        return new Promise<string>((resolve) => { finish = () => resolve("late"); });
+      });
+      await Promise.resolve();
+      const starting = h.hook.result.current.start();
+      await Promise.resolve();
+      expect(signal?.aborted).toBe(true);
+      expect(h.d.adapters.systemState.collect).toHaveBeenCalledTimes(collectCalls + 1);
+      finish?.();
+      await Promise.all([background, starting]);
+    });
+    expect(h.hook.result.current.scan.kind).toBe("presenting");
+    expect(await background).toBeNull();
   });
 });
 

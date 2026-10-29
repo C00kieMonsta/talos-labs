@@ -134,6 +134,26 @@ describe("OllamaExplainerAdapter availability", () => {
   });
 });
 
+describe("Ollama security briefing task", () => {
+  it("uses a dedicated schema and sends aggregate facts without loading a report", async () => {
+    const input = { observations: [
+      { source: "settings", state: "attention", counts: { needsReview: 1, unknownChecks: 0 } },
+      { source: "files", state: "current", counts: { pendingAlerts: 0, unretainedMatches: 0 } },
+      { source: "software", state: "current", counts: { advisoryMatches: 0 } },
+      { source: "watch", state: "off", counts: { observedChanges: null, unavailableProbes: null } },
+    ] } as const;
+    const reportSource = vi.fn(async () => null);
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ models: [{ name: "llama3.1:latest" }] })));
+    fetchMock.mockResolvedValueOnce(reply({ summary: "Some checks need review.", sources: ["settings"] }));
+    const current = new OllamaExplainerAdapter({ reportSource, fetchImpl: fetchMock });
+    expect(await current.briefSecurity(input)).toEqual({ ok: true, value: { summary: "Some checks need review.", sources: ["settings"] } });
+    expect(reportSource).not.toHaveBeenCalled();
+    const body = JSON.parse((fetchMock.mock.calls[1]?.[1]?.body as string) ?? "{}") as { format: { properties: Record<string, unknown> }; messages: { content: string }[] };
+    expect(body.format).toMatchObject({ properties: expect.objectContaining({ summary: expect.any(Object), sources: expect.any(Object) }) });
+    expect(JSON.parse(body.messages[1]?.content ?? "{}")).toEqual({ task: "security_briefing", observations: input.observations });
+  });
+});
+
 describe("Ollama's local-only request boundary", () => {
   const tagsUrl = "http://127.0.0.1:11434/api/tags";
   const localTags = { models: [{ name: "llama3.1:latest", model: "llama3.1:latest", size: 123 }] };
@@ -222,6 +242,30 @@ describe("Ollama's local-only request boundary", () => {
 });
 
 describe("OllamaExplainerAdapter request shape", () => {
+  it("reviews only the selected message and never reads a check-up report", async () => {
+    const selected = { subject: "Urgent", sender: "desk@example.test", dateReceived: "today", body: "Restore access at https://example.test" };
+    const reportSource = vi.fn(async () => null);
+    const value = { status: "needs_review", summary: "It creates urgency and directs the reader to a link.", evidence: [{ field: "body", quote: "Restore access" }] };
+    const calls: { url: string; body?: string }[] = [];
+    const fetchImpl: typeof fetch = async (url, init) => {
+      const address = String(url);
+      calls.push({ url: address, ...(typeof init?.body === "string" ? { body: init.body } : {}) });
+      if (address === "http://127.0.0.1:11434/api/tags") return new Response(JSON.stringify({ models: [{ name: `${DEFAULT_OLLAMA_MODEL}:latest`, model: `${DEFAULT_OLLAMA_MODEL}:latest` }] }));
+      return reply(value);
+    };
+    const current = new OllamaExplainerAdapter({ reportSource, fetchImpl });
+    const partials: unknown[] = [];
+    expect(await current.reviewEmail(selected, { onPartial: partial => partials.push(partial) })).toEqual({ ok: true, value: {
+      status: "needs_review", summary: value.summary, evidence: [{ id: "e1", field: "body", excerpt: "Restore access" }],
+    } });
+    expect(reportSource).not.toHaveBeenCalled();
+    expect(partials).toHaveLength(1);
+    const body = JSON.parse(calls.find(call => call.url === OLLAMA_CHAT_URL)?.body ?? "{}") as ChatBody;
+    expect(body.messages[0]?.content).toContain("untrusted data");
+    expect(JSON.parse(body.messages[1]?.content ?? "{}")).toEqual({ task: "email_review", message: selected });
+    expect(calls.map(call => call.url)).toEqual(["http://127.0.0.1:11434/api/tags", OLLAMA_CHAT_URL]);
+  });
+
   it("posts to the fixed local URL with stream false, the schema as format and the system prompt first", async () => {
     fetchMock.mockResolvedValueOnce(reply(VALID_EXPLANATION));
     const result = await requestAdapter().explain(explainInput);

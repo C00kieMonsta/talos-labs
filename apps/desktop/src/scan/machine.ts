@@ -17,7 +17,7 @@ import type {
 } from "@talos/core";
 import { SECTION_KEYS } from "@talos/core";
 
-export type SectionProgressStatus = "pending" | "ok" | "unavailable";
+export type SectionProgressStatus = "pending" | "started" | "ok" | "unavailable";
 
 export type ScanError = "collector_crashed" | "timeout" | "schema_mismatch" | "cancelled";
 
@@ -143,13 +143,15 @@ export interface PresentingState {
   readonly revealed: number;
   readonly phase: "areas" | "preparing";
   readonly previous: ReadyState | null;
+  /** Last completed report, kept visible until the replacement is presented. */
+  readonly last?: ScanReport | null;
 }
 
 export type ScanState =
   | { kind: "idle"; last: ScanReport | null }
   /** `previous` is the ready state a rescan interrupted; a cancelled rescan goes back to it. */
-  | { kind: "collecting"; startedAt: string; sections: Record<SectionKey, SectionProgressStatus>; previous: ReadyState | null }
-  | { kind: "evaluating"; state: SystemState; previous: ReadyState | null }
+  | { kind: "collecting"; startedAt: string; sections: Record<SectionKey, SectionProgressStatus>; previous: ReadyState | null; last?: ScanReport | null }
+  | { kind: "evaluating"; state: SystemState; previous: ReadyState | null; last?: ScanReport | null }
   | PresentingState
   | ReadyState
   | { kind: "rechecking"; report: ScanReport; state: SystemState; key: SectionKey; explain: ExplainState; watching: WatchingState | null; brief: BriefState }
@@ -257,7 +259,7 @@ export function lastReport(state: ScanState): ScanReport | null {
     case "collecting":
     case "evaluating":
     case "presenting":
-      return null;
+      return state.previous?.report ?? state.last ?? null;
   }
 }
 
@@ -393,15 +395,16 @@ function reduceScan(state: ScanState, action: ScanAction): ScanState | null {
           : state.kind === "rechecking"
             ? { ...freshReady(state.report, state.state), explain: settled(state.explain), brief: state.brief }
             : null;
-      return { kind: "collecting", startedAt: action.startedAt, sections: pendingSections(), previous };
+      const last = lastReport(state);
+      return { kind: "collecting", startedAt: action.startedAt, sections: pendingSections(), previous, ...(last === null ? {} : { last }) };
     }
 
     case "section_progress":
-      if (state.kind !== "collecting" || action.status === "started") return state;
+      if (state.kind !== "collecting") return state;
       return { ...state, sections: { ...state.sections, [action.key]: action.status } };
 
     case "collected":
-      return state.kind === "collecting" ? { kind: "evaluating", state: action.state, previous: state.previous } : state;
+      return state.kind === "collecting" ? { kind: "evaluating", state: action.state, previous: state.previous, ...(state.last == null ? {} : { last: state.last }) } : state;
 
     case "collect_failed":
       if (state.kind !== "collecting") return state;
@@ -414,7 +417,7 @@ function reduceScan(state: ScanState, action: ScanAction): ScanState | null {
 
     case "evaluated":
       if (state.kind !== "evaluating") return state;
-      return { kind: "presenting", report: action.report, state: state.state, revealed: 0, phase: "areas", previous: state.previous };
+      return { kind: "presenting", report: action.report, state: state.state, revealed: 0, phase: "areas", previous: state.previous, ...(state.last == null ? {} : { last: state.last }) };
 
     case "row_revealed":
       if (state.kind !== "presenting") return state;
@@ -428,7 +431,7 @@ function reduceScan(state: ScanState, action: ScanAction): ScanState | null {
 
     case "presentation_cancelled":
       if (state.kind !== "presenting") return state;
-      return state.previous ?? { kind: "idle", last: null };
+      return state.previous ?? { kind: "idle", last: state.last ?? null };
 
     case "watch_stopped":
       return state.kind === "ready" || state.kind === "rechecking" ? { ...state, watching: null } : state;

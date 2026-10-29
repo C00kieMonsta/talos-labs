@@ -52,6 +52,30 @@ fn requests_serialise_as_the_helper_expects() {
         encode(&generate).unwrap(),
         "{\"op\":\"generate\",\"id\":\"g7\",\"task\":\"explain\",\"instructions\":\"i\",\"prompt\":\"p\",\"maxTokens\":600}\n"
     );
+    let email = Request::Generate {
+        id: "e1".into(),
+        task: Task::EmailReview,
+        instructions: "fixed".into(),
+        prompt: "selected excerpt".into(),
+        max_tokens: 600,
+    };
+    assert!(
+        encode(&email)
+            .unwrap()
+            .contains("\"task\":\"email_review\"")
+    );
+    let briefing = Request::Generate {
+        id: "b1".into(),
+        task: Task::SecurityBriefing,
+        instructions: "fixed".into(),
+        prompt: "aggregate observations".into(),
+        max_tokens: 300,
+    };
+    assert!(
+        encode(&briefing)
+            .unwrap()
+            .contains("\"task\":\"security_briefing\"")
+    );
     assert_eq!(
         encode(&Request::Availability { id: "a1".into() }).unwrap(),
         "{\"op\":\"availability\",\"id\":\"a1\"}\n"

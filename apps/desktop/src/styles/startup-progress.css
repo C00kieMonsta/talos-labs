@@ -1,0 +1,43 @@
+.startup-check-progress {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.25rem 0 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--bg-elevated);
+  color: var(--fg);
+}
+
+.startup-check-progress p {
+  margin: 0;
+}
+
+.startup-check-progress progress {
+  display: block;
+  width: 100%;
+  height: 0.35rem;
+  accent-color: var(--accent);
+}
+
+.startup-check-progress > p:first-child { color: var(--fg); }
+
+.startup-navigation-status {
+  color: var(--shell-fg-muted);
+  white-space: nowrap;
+  font: var(--text-caption);
+}
+
+.guided-strip .app-navigation .startup-navigation-stop {
+  color: var(--shell-fg-muted);
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .guided-strip { gap: 8px; padding-right: 10px; }
+  .guided-strip .workspace-status-bar { display: none; }
+  .guided-strip .app-navigation { gap: 0; margin-left: auto; flex: 0 0 auto; }
+  .guided-strip .app-navigation button { padding: 6px 7px; font-size: 12px; }
+  .guided-strip .app-navigation .quick-tasks-trigger { gap: 3px; }
+  .guided-strip .app-navigation .startup-navigation-status { display: none; }
+}

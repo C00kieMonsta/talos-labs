@@ -3,6 +3,14 @@ import {
   ANSWER_JSON_SCHEMA,
   CHAT_JSON_SCHEMA,
   CHECKUP_JSON_SCHEMA,
+  EMAIL_AI_REVIEW_SCHEMA,
+  SECURITY_BRIEFING_AI_SCHEMA,
+  buildEmailReviewInstructions,
+  buildSecurityBriefingInstructions,
+  emailReviewTurns,
+  securityBriefingTurns,
+  validateEmailAiReview,
+  validateSecurityBriefing,
   EXPLANATION_JSON_SCHEMA,
   MACOS_CATALOG,
   PRIORITISATION_JSON_SCHEMA,
@@ -20,6 +28,10 @@ import {
   type ExplainInput,
   type ExplainOptions,
   type ExplainerPort,
+  type EmailAiReview,
+  type EmailAiReviewInput,
+  type SecurityBriefingAI,
+  type SecurityBriefingInput,
   type ChatCall,
   type ChatResult,
   type Checkup,
@@ -53,6 +65,8 @@ export const CLAUDE_MODEL_PATTERN = /^claude-[a-z0-9-]+$/;
 
 const REQUEST_TIMEOUT_MS = 60_000;
 const MAX_TOKENS = 16_000;
+const EMAIL_REVIEW_MAX_TOKENS = 700;
+const SECURITY_BRIEFING_MAX_TOKENS = 300;
 
 export interface ClaudeExplainerOptions {
   readonly secrets: SecretStorePort;
@@ -106,6 +120,18 @@ export class ClaudeExplainerAdapter implements ExplainerPort {
     return this.request(checkupTurns(input), CHECKUP_JSON_SCHEMA, "low", checkupValidator(input), options, buildCheckupInstructions(MACOS_CATALOG));
   }
 
+  reviewEmail(input: EmailAiReviewInput, options?: ExplainOptions<EmailAiReview>): Promise<ExplainerResult<EmailAiReview>> {
+    const turns = emailReviewTurns(input);
+    if (turns === null) return Promise.resolve(failure("too_long"));
+    return this.request(turns, EMAIL_AI_REVIEW_SCHEMA, "low", () => failure("rejected_output"), options, buildEmailReviewInstructions(), raw => validateEmailAiReview(raw, input), EMAIL_REVIEW_MAX_TOKENS);
+  }
+
+  briefSecurity(input: SecurityBriefingInput, options?: ExplainOptions<SecurityBriefingAI>): Promise<ExplainerResult<SecurityBriefingAI>> {
+    const turns = securityBriefingTurns(input);
+    if (turns === null) return Promise.resolve(failure("rejected_output"));
+    return this.request(turns, SECURITY_BRIEFING_AI_SCHEMA, "low", () => failure("rejected_output"), options, buildSecurityBriefingInstructions(), raw => validateSecurityBriefing(raw, input), SECURITY_BRIEFING_MAX_TOKENS);
+  }
+
   private async request<T>(
     turns: readonly ChatTurn[],
     schema: Record<string, unknown>,
@@ -113,13 +139,15 @@ export class ClaudeExplainerAdapter implements ExplainerPort {
     validate: Validator<T>,
     options: ExplainOptions<T> | undefined,
     system: string = this.systemPrompt,
+    validateWithoutReport?: (raw: unknown) => ExplainerResult<T>,
+    maxTokens = MAX_TOKENS,
   ): Promise<ExplainerResult<T>> {
     const signal = options?.signal;
     const apiKey = await this.secrets.get("anthropic_api_key");
     if (apiKey === null || apiKey.length === 0) return failure("no_api_key");
 
-    const report = await this.reportSource();
-    if (report === null) return failure("unknown");
+    const report = validateWithoutReport === undefined ? await this.reportSource() : null;
+    if (validateWithoutReport === undefined && report === null) return failure("unknown");
 
     const client = new Anthropic({
       apiKey,
@@ -133,7 +161,7 @@ export class ClaudeExplainerAdapter implements ExplainerPort {
       response = await client.messages.create(
         {
           model: this.model,
-          max_tokens: MAX_TOKENS,
+          max_tokens: maxTokens,
           system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
           messages: turns.map((t): Anthropic.MessageParam => ({ role: t.role, content: t.content })),
           output_config: { effort, format: { type: "json_schema", schema } },
@@ -152,7 +180,7 @@ export class ClaudeExplainerAdapter implements ExplainerPort {
     const parsed = parseJson(text.text);
     if (!parsed.ok) return failure("rejected_output");
 
-    const result = validate(parsed.value, report);
+    const result = validateWithoutReport?.(parsed.value) ?? (report === null ? failure<T>("unknown") : validate(parsed.value, report));
     // A non-streaming provider shows its whole answer as one partial.
     if (result.ok) options?.onPartial?.(result.value);
     return result;

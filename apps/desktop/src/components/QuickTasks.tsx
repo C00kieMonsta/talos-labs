@@ -14,7 +14,7 @@ interface Task {
 
 const TASKS: readonly Task[] = [
   { title: "Search security history", description: "Find saved checks, changes and response outcomes.", keywords: "history memory activity evidence", route: { name: "home", panel: "history" } },
-  { title: "Check an email", description: "Review pasted text for phishing clues on this Mac.", keywords: "email phishing message links", route: { name: "home", panel: "email" } },
+  { title: "Check an email", description: "Choose a Gmail message or review recent inbox mail.", keywords: "email gmail inbox phishing message links", route: { name: "home", panel: "email" } },
   { title: "Review file checks", description: "Open saved matches or choose a supported folder.", keywords: "file malware attachment downloads", route: { name: "home", panel: "files" } },
   { title: "Review software checks", description: "Review advisory matches and update guidance.", keywords: "software vulnerability update advisory", route: { name: "home", panel: "software" } },
   { title: "Review app signatures", description: "Open saved signature and download-mark evidence.", keywords: "installed apps applications signature quarantine", route: { name: "finding", ruleId: "TL-MAC-035" } },

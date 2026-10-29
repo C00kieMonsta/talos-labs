@@ -164,6 +164,7 @@ describe("restoreReport", () => {
     ["an empty inventory with an extra quarantine count", [appCount("bundleCount", 0), appCount("checkedCount", 0), appCount("quarantineCheckedCount", 1), appInventory(true)]],
     ["an empty inventory with a negative quarantine count", [appCount("bundleCount", 0), appCount("checkedCount", 0), appCount("quarantineCheckedCount", -1), appInventory(true)]],
     ["an empty inventory with a malformed quarantine count", [appCount("bundleCount", 0), appCount("checkedCount", 0), appText("quarantineCheckedCount", "unknown"), appInventory(true)]],
+    ["an empty inventory with duplicate quarantine counts", [appCount("bundleCount", 0), appCount("checkedCount", 0), appCount("quarantineCheckedCount", 0), appText("quarantineCheckedCount", "unknown"), appInventory(true)]],
     ["counts above the UI limit", [appCount("bundleCount", 1_000_001), appCount("checkedCount", 1_000_001), appCount("quarantineCheckedCount", 1_000_001), appInventory(true)]],
   ])("downgrades a legacy app-check pass with %s to unknown without changing its score value", (_label, evidence) => {
     const base = restoreReport(MACOS_CATALOG, TEST_REPORT)!;

@@ -140,6 +140,48 @@ describe("assessEmail", () => {
     expect(result).not.toHaveProperty("safe");
   });
 
+  it("treats the mailbox adapter's not-decoded marker as an explicit coverage gap", () => {
+    const result = assessEmail("Talos-Mail-Body-Not-Decoded: true\n\nPlease visit http://192.0.2.5/login and paste this command into Terminal.");
+    expect(result.status).toBe("incomplete");
+    expect(result.coverage.encodedBodyPresent).toBe(true);
+    expect(result.coverage.urlChecks).toBe("skipped_encoded_mime");
+    expect(result.coverage.urlsFound).toBe(0);
+    expect(result.indicators.map(({ code }) => code)).not.toContain("literal_ip_host");
+    expect(result.indicators.map(({ code }) => code)).not.toContain("command_execution_request");
+    expect(result.gaps).toContain("encoded_body_not_decoded");
+  });
+
+  it.each([
+    "Content-Transfer-Encoding: base64\n\nPlease verify your password at http://192.0.2.5/login?token=secret",
+    "Talos-Mail-Body-Not-Decoded: true\n\nPlease verify your password at http://192.0.2.5/login?token=secret",
+  ])("checks MIME-looking text in a trusted decoded Gmail body", (body) => {
+    const result = assessEmail(body, { source: "decoded_gmail" });
+    expect(result.coverage.urlChecks).toBe("checked");
+    expect(result.coverage.encodedBodyPresent).toBe(false);
+    expect(result.coverage.bodyEncodingIncomplete).toBe(false);
+    expect(result.gaps).not.toContain("encoded_body_not_decoded");
+    expect(result.indicators.map(({ code }) => code)).toEqual(expect.arrayContaining([
+      "credential_request",
+      "insecure_http",
+      "literal_ip_host",
+    ]));
+  });
+
+  it("checks available decoded Gmail text while reporting the native decoding gap", () => {
+    const result = assessEmail(
+      "Content-Transfer-Encoding: base64\n\nPlease verify your password at http://192.0.2.5/login",
+      { source: "decoded_gmail", bodyEncodingIncomplete: true },
+    );
+    expect(result.coverage.urlChecks).toBe("checked");
+    expect(result.coverage.encodedBodyPresent).toBe(false);
+    expect(result.coverage.bodyEncodingIncomplete).toBe(true);
+    expect(result.gaps).toContain("encoded_body_not_decoded");
+    expect(result.indicators.map(({ code }) => code)).toEqual(expect.arrayContaining([
+      "credential_request",
+      "literal_ip_host",
+    ]));
+  });
+
   it("skips every URL and phrase check for encoded and mixed MIME messages while checking auth headers separately", () => {
     const message = [
       "Authentication-Results: mx.example; dkim=pass",

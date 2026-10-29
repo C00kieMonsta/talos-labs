@@ -149,8 +149,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isTask(value: string | symbol): value is WebviewModelTask {
-  return typeof value === "string" && (WEBVIEW_MODEL_TASKS as readonly string[]).includes(value);
+function taskOf(value: string | symbol): WebviewModelTask | null {
+  if (value === "reviewEmail") return "email_review";
+  if (value === "briefSecurity") return "security_briefing";
+  return typeof value === "string" && (WEBVIEW_MODEL_TASKS as readonly string[]).includes(value)
+    ? value as WebviewModelTask
+    : null;
 }
 
 function momentOf(task: WebviewModelTask, input: unknown): CallMoment | undefined {
@@ -171,7 +175,7 @@ function outcomeOf(result: unknown): CallOutcome {
 const WRAPPED = new WeakMap<ExplainerPort, { readonly journal: JournalPort; readonly wrapped: ExplainerPort }>();
 
 /**
- * The explainer with one model_call line per settled call on the five task methods: the task,
+ * The explainer with one model_call line per settled call on its task methods: the task,
  * the provider, who started it, the outcome word and the duration. Never the question, the reply
  * or a partial. A port with no provider is returned as it is.
  */
@@ -191,8 +195,8 @@ function wrapExplainer<T extends ExplainerPort>(port: T, journal: JournalPort): 
       const value: unknown = Reflect.get(target, property, target);
       if (typeof value !== "function") return value;
       const method = value as (...args: unknown[]) => unknown;
-      if (!isTask(property)) return method.bind(target);
-      const task = property;
+      const task = taskOf(property);
+      if (task === null) return method.bind(target);
       return async (input: unknown, options?: unknown): Promise<unknown> => {
         const started = Date.now();
         let outcome: CallOutcome = "unknown";
@@ -207,7 +211,7 @@ function wrapExplainer<T extends ExplainerPort>(port: T, journal: JournalPort): 
             task,
             ...(moment === undefined ? {} : { moment }),
             provider,
-            startedBy: task === "checkup" ? "app" : "person",
+            startedBy: task === "checkup" || (typeof options === "object" && options !== null && "startedBy" in options && options.startedBy === "app") ? "app" : "person",
             outcome,
             durationMs: Math.max(0, Math.round(Date.now() - started)),
           });

@@ -400,7 +400,7 @@ export const AI_ACTIONS = {
 export const YOUR_AI = {
   title: "Your AI",
   switch: "Explain things with my AI",
-  sentence: "Your AI gets a short summary of the results and how you use your Mac. Never file names, passwords or your Mac's name.",
+  sentence: "Mac checks omit file names, passwords and your Mac's name. Email review asks before sharing excerpts.",
   change: "Change",
   disconnect: "Disconnect",
   disconnectFailed: "The sign-in couldn't be cleared. Try again.",
@@ -427,7 +427,7 @@ export const PERMISSION_STATUS_LABELS: Readonly<Record<PermissionStatus, string>
 
 export const PRIVACY_SENTENCE = "Apple Intelligence writes explanations on this Mac. Optional threat research shares product names.";
 export const PRIVACY_SENTENCE_REMOTE =
-  "File contents stay on this Mac. AI gets summaries, questions and, for opted-in research, product names.";
+  "AI gets Mac check summaries and your questions. Email excerpts and product names need a separate choice.";
 
 /** The About sentence: the v0.2 line for On this Mac, the two-part statement for every other provider. */
 export function privacySentence(provider: ExplainerProvider): string {
@@ -468,10 +468,11 @@ export const PRIVACY_READS = [
   "The names and permissions of browser extensions",
   "File contents in folders you choose for a file check",
   "App and package names, plus lockfiles in project folders you choose",
+  "Recent Gmail text for reviews you request or turn on after connecting",
 ] as const;
 
 export const PRIVACY_NEVER_READS = [
-  "Your mail or messaging accounts",
+  "Mail accounts you have not connected, and your messaging accounts",
   "Passwords from your Keychain or password manager",
   "Your computer's name or your browsing history",
   "What you type into macOS's own password dialog",

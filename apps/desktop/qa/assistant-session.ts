@@ -7,7 +7,6 @@ import { ensureServer, launchChrome, parseArgs } from "./harness";
 
 const require = createRequire(import.meta.url);
 const BASE = "reset=1&onboarded=1&licensed=1&provider=apple&ai=model_not_ready&fixture=dev-machine&journal=history&today=2026-10-28&delay=0&pace=0";
-const PASTE = "Session privacy fixture 821793: urgent, verify your password at http://192.0.2.4/reset?token=private";
 
 async function task(page: Page, search: string, title: string) {
   await page.keyboard.press("Control+k");
@@ -28,16 +27,24 @@ async function cycle(page: Page, index: number) {
   assert.equal(await page.locator('.chat-app[data-label="memory"]').count(), Math.min(3, index + 1), "completed recall stays bounded across one mounted session");
   assert.equal(await page.locator(".chat-person").count(), Math.min(3, index + 1), "expired recall question echoes leave with their answers");
 
-  await task(page, "phishing", "Check an email");
-  const input = page.getByRole("textbox", { name: "Message text", exact: true });
-  assert.equal(await input.inputValue(), "", "email paste must not survive an earlier visit");
-  await input.fill(PASTE);
-  await page.getByRole("button", { name: "Review message", exact: true }).click();
-  const result = page.getByRole("region", { name: "Review result", exact: true });
-  await result.getByText("This message has indicators worth checking.", { exact: true }).waitFor();
+  await task(page, "email", "Check an email");
+  await page.getByRole("heading", { name: "Review recent inbox messages", exact: true }).waitFor();
+  assert.equal(await page.getByRole("region", { name: "Recent inbox messages", exact: true }).count(), 0, "opening email review does not read message bodies");
+  await page.getByRole("button", { name: "Choose a recent message", exact: true }).click();
+  await page.getByRole("region", { name: "Recent inbox messages", exact: true }).waitFor();
+  const firstMessage = page.getByRole("button", { name: /Your account will be suspended today/ });
+  await firstMessage.click();
+  const result = page.getByRole("region", { name: "Selected message review", exact: true });
+  await result.getByText("Indicators to check", { exact: true }).waitFor();
   assert.equal(await result.getByRole("link").count(), 0);
-  assert.equal((await result.innerText()).includes("token=private"), false);
-  assert.equal(await page.evaluate(() => JSON.stringify({ local: localStorage, session: sessionStorage }).includes("821793")), false, "paste must not enter browser storage");
+  const aiReview = page.locator(".email-ai-review");
+  assert.equal(await aiReview.count(), 1, "AI review is a separate selected action");
+  await aiReview.getByText(/AI review runs on this Mac/).waitFor();
+  assert.equal(await aiReview.getByRole("checkbox").count(), 0, "on-device email review does not request cloud-sharing consent");
+  assert.equal(await page.evaluate(() => JSON.stringify({ local: localStorage, session: sessionStorage }).includes("Verify your password at http://192.0.2.44/login")), false, "mail body must not enter browser storage");
+  await page.getByRole("button", { name: "Clear results", exact: true }).click();
+  assert.equal(await page.getByRole("region", { name: "Recent inbox messages", exact: true }).count(), 0, "clear removes message metadata from view");
+  assert.equal(await page.getByRole("region", { name: "Selected message review", exact: true }).count(), 0, "clear removes selected body and assessment");
 
   await task(page, "history", "Search security history");
   const search = page.getByRole("searchbox", { name: "Search security history", exact: true });
@@ -48,7 +55,7 @@ async function cycle(page: Page, index: number) {
   assert(await page.locator(".history-event").count() <= 50, "default History render must stay bounded");
   await search.press("Escape");
   assert.equal(await search.inputValue(), "");
-  assert.equal(await page.getByRole("textbox", { name: "Message text", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("heading", { name: "Review recent inbox messages", exact: true }).count(), 0);
   const nodes = await page.locator("*").count();
   assert(nodes < 2000, `one session grew to ${nodes} DOM elements`);
   return nodes;
@@ -116,7 +123,9 @@ async function main() {
         state.__talosDemoCalls = [];
         return kinds;
       });
-      assert.deepEqual(calls.filter(kind => /scan|chat|ai|model|watch_action/i.test(kind)), [], "navigation, recall and paste review must start no new work");
+      assert.deepEqual(calls.filter(kind => ["gmailScanRecent", "chat", "checkup", "securityBriefing", "emailReview", "aiConnectStart", "aiConnectCancel", "aiDisconnect", "aiCancel", "model"].includes(kind) || kind.startsWith("watch_action")), [], "navigation, recall, and local email review must not start a scan or model task");
+      assert.equal(calls.filter(kind => kind === "gmailListRecent").length, 1, "recent message headers are fetched only after the explicit list action");
+      assert.equal(calls.filter(kind => kind === "gmailReadMessage").length, 1, "a message body is fetched only after the explicit selection");
       assert.deepEqual(errors, []);
       assert.deepEqual(external, []);
       completed += 1;
@@ -134,9 +143,20 @@ async function main() {
     await page.getByText("No security history yet.", { exact: true }).waitFor();
     assert.equal(await page.locator('.chat-app[data-label="memory"]').count(), 0);
     assert.equal(await page.locator(".chat-person").count(), 0);
-    await task(page, "phishing", "Check an email");
-    assert.equal(await page.getByRole("textbox", { name: "Message text", exact: true }).inputValue(), "");
-    await writeFile(join(args.out, "results.json"), JSON.stringify({ started, ended: new Date().toISOString(), engine: useWebkit ? "webkit" : "chromium", completed, elapsedSeconds: (performance.now() - startMs) / 1000, measurements, errors, external, finalClear: true }, null, 2) + "\n");
+    await task(page, "email", "Check an email");
+    await page.getByRole("heading", { name: "Review recent inbox messages", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Choose a recent message", exact: true }).click();
+    const postClearEmail = page.getByRole("region", { name: "Recent inbox messages", exact: true });
+    await postClearEmail.waitFor();
+    await page.getByRole("button", { name: /Your account will be suspended today/ }).click();
+    await page.getByRole("region", { name: "Selected message review", exact: true }).getByText("Indicators to check", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Clear results", exact: true }).click();
+    assert.equal(await page.getByRole("region", { name: "Selected message review", exact: true }).count(), 0, "email review state can be cleared after history reset");
+    const postClearHeapBytes = await heap(cdp);
+    const postClearNodes = await page.locator("*").count();
+    const retainedDemoCalls = await page.evaluate(() => ((window as unknown as { __talosDemoCalls?: { kind: string }[] }).__talosDemoCalls ?? []).map(call => call.kind));
+    assert.deepEqual(retainedDemoCalls.filter(kind => ["gmailScanRecent", "emailReview", "chat", "checkup", "securityBriefing"].includes(kind)), [], "post-clear telemetry retains no scan or model work");
+    await writeFile(join(args.out, "results.json"), JSON.stringify({ started, ended: new Date().toISOString(), engine: useWebkit ? "webkit" : "chromium", completed, elapsedSeconds: (performance.now() - startMs) / 1000, measurements, errors, external, finalClear: true, postClearHeapBytes, postClearNodes, retainedDemoCallCount: retainedDemoCalls.length, retainedDemoCallKinds: retainedDemoCalls }, null, 2) + "\n");
   } catch (error) {
     await page.screenshot({ path: join(args.out, "failure.png"), fullPage: true }).catch(() => undefined);
     await writeFile(join(args.out, "failure.json"), JSON.stringify({ started, completed, error: String(error), errors, external }, null, 2) + "\n");

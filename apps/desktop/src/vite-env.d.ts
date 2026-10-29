@@ -52,6 +52,12 @@ interface TalosDemoCall {
     | "dailyRecordFix"
     /* AI presence region: the checkup call (the arg is the moment) and the brief file. */
     | "checkup"
+    | "securityBriefing"
+    | "emailReview"
+    | "gmailListRecent"
+    | "gmailReadMessage"
+    | "gmailScanRecent"
+    | "gmailCancelReview"
     | "briefSave"
     | "briefClear"
     /* JOURNAL region: the appended kind word, the export's byte count and the clear; never a line's body or a path. */

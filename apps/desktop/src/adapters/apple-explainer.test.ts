@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEV_MACHINE, MACOS_CATALOG, buildOnDeviceChatInstructions, buildOnDeviceCheckupInstructions, buildOnDeviceExplainInstructions, buildOnDeviceInstructions, buildOnDevicePrompt, evaluate, toExplainerContext } from "@talos/core";
-import type { ChatResult, CheckupInput, Explanation } from "@talos/core";
+import type { ChatResult, CheckupInput, Explanation, SecurityBriefingInput } from "@talos/core";
 import { DEFAULT_SETTINGS } from "../settings";
-import { AppleExplainerAdapter, mapAiError, snapshotHasCommandText } from "./apple-explainer";
+import { AppleExplainerAdapter, EMAIL_REVIEW_TIMEOUT_MS, SECURITY_BRIEFING_TIMEOUT_MS, mapAiError, snapshotHasCommandText } from "./apple-explainer";
 import type { StreamEvent } from "./apple-explainer";
 import { TEST_CHAT_CALL } from "./test-fixtures";
 
@@ -11,7 +11,7 @@ const context = toExplainerContext(report, MACOS_CATALOG, DEFAULT_SETTINGS.profi
 const EXPLANATION: Explanation = { ruleId: "TL-MAC-001", whyItMattersForYou: "Your disk holds your photos.", whatCouldHappen: "A thief reads it.", urgency: "today" };
 
 /** A fake ai:stream bus: the test emits events for the id the adapter sent to ai_generate. */
-function bus(script: (id: string, emit: (e: Omit<StreamEvent, "id">) => void) => void | Promise<void>, provider: "apple" | "local" = "apple") {
+function bus(script: (id: string, emit: (e: Omit<StreamEvent, "id">) => void) => void | Promise<void>, provider: "apple" | "local" = "apple", reportSource: () => Promise<typeof report | null> = async () => report) {
   let handler: ((e: StreamEvent) => void) | null = null;
   let generated: string[] = [];
   const invoke = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
@@ -32,7 +32,7 @@ function bus(script: (id: string, emit: (e: Omit<StreamEvent, "id">) => void) =>
       handler = null;
     };
   });
-  const adapter = new AppleExplainerAdapter({ provider, reportSource: async () => report, invoke, listen });
+  const adapter = new AppleExplainerAdapter({ provider, reportSource, invoke, listen });
   return { adapter, invoke, listen, get ids() { return generated; }, emit: (e: StreamEvent) => handler?.(e) };
 }
 
@@ -108,6 +108,127 @@ describe("AppleExplainerAdapter checkup", () => {
       throw "busy";
     });
     expect(await busy.adapter.checkup(input)).toEqual({ ok: false, reason: "busy" });
+  });
+});
+
+describe("AppleExplainerAdapter selected email review", () => {
+  const selected = { subject: "Urgent", sender: "desk@example.test", dateReceived: "today", body: "Restore access at https://example.test" };
+  const answer = { status: "needs_review", summary: "It creates urgency and directs the reader to a link.", evidence: [{ field: "body", quote: "Restore access" }] };
+
+  it.each(["apple", "local"] as const)("uses only the selected message on %s without reading the check-up report", async provider => {
+    const reportSource = vi.fn(async () => null);
+    const b = bus((_id, emit) => emit({ kind: "done", json: answer }), provider, reportSource);
+    const partials: unknown[] = [];
+    expect(await b.adapter.reviewEmail(selected, { onPartial: value => partials.push(value) })).toEqual({ ok: true, value: {
+      status: "needs_review", summary: answer.summary,
+      evidence: [{ id: "e1", field: "body", excerpt: "Restore access" }],
+    } });
+    expect(reportSource).not.toHaveBeenCalled();
+    expect(partials).toEqual([{ status: "needs_review", summary: answer.summary, evidence: [{ id: "e1", field: "body", excerpt: "Restore access" }] }]);
+    const request = (b.invoke.mock.calls.find(call => call[0] === (provider === "local" ? "local_generate" : "ai_generate"))?.[1] as { request: Record<string, unknown> }).request;
+    expect(request.task).toBe("email_review");
+    expect(request.instructions).toContain("untrusted data");
+    const prompt = JSON.parse(request.prompt as string) as Record<string, unknown>;
+    expect(Object.keys(prompt)).toEqual(["task", "message"]);
+    expect(prompt.message).toEqual(selected);
+  });
+
+  it("times out when event-listener setup never settles", async () => {
+    vi.useFakeTimers();
+    const invoke = vi.fn(async () => undefined);
+    const adapter = new AppleExplainerAdapter({ reportSource: async () => null, invoke, listen: () => new Promise(() => undefined) });
+    const pending = adapter.reviewEmail(selected);
+    await vi.advanceTimersByTimeAsync(EMAIL_REVIEW_TIMEOUT_MS);
+    await expect(pending).resolves.toEqual({ ok: false, reason: "timeout" });
+    expect(invoke).toHaveBeenCalledWith("ai_cancel", expect.objectContaining({ id: expect.any(String) }));
+    vi.useRealTimers();
+  });
+
+  it("cancels while event-listener setup is still pending", async () => {
+    const invoke = vi.fn(async () => undefined);
+    const listen = vi.fn(() => new Promise<() => void>(() => undefined));
+    const adapter = new AppleExplainerAdapter({ reportSource: async () => null, invoke, listen });
+    const controller = new AbortController();
+    const pending = adapter.reviewEmail(selected, { signal: controller.signal });
+    controller.abort();
+    await expect(pending).resolves.toEqual({ ok: false, reason: "cancelled" });
+    await Promise.resolve();
+    expect(invoke).toHaveBeenCalledWith("ai_cancel", expect.objectContaining({ id: expect.any(String) }));
+  });
+
+  it("times out a hanging native invoke, removes the listener, and ignores a late event", async () => {
+    vi.useFakeTimers();
+    const stream: { handler: ((event: StreamEvent) => void) | null } = { handler: null };
+    const stop = vi.fn(() => { stream.handler = null; });
+    const invoke = vi.fn(async (cmd: string) => {
+      if (cmd === "ai_availability") return "available";
+      if (cmd === "ai_generate") return new Promise(() => undefined);
+      return undefined;
+    });
+    const listen = vi.fn(async (_event: "ai:stream", next: (event: StreamEvent) => void) => { stream.handler = next; return stop; });
+    const adapter = new AppleExplainerAdapter({ reportSource: async () => null, invoke, listen });
+    const pending = adapter.reviewEmail(selected);
+    await vi.advanceTimersByTimeAsync(EMAIL_REVIEW_TIMEOUT_MS);
+    await expect(pending).resolves.toEqual({ ok: false, reason: "timeout" });
+    expect(stop).toHaveBeenCalledOnce();
+    stream.handler?.({ id: "late", kind: "done", json: answer });
+    expect(invoke).toHaveBeenCalledWith("ai_cancel", expect.objectContaining({ id: expect.any(String) }));
+    vi.useRealTimers();
+  });
+
+  it("times out when native generation resolves without a terminal stream event", async () => {
+    vi.useFakeTimers();
+    const b = bus(() => undefined);
+    const pending = b.adapter.reviewEmail(selected);
+    await vi.advanceTimersByTimeAsync(EMAIL_REVIEW_TIMEOUT_MS);
+    await expect(pending).resolves.toEqual({ ok: false, reason: "timeout" });
+    expect(b.invoke).toHaveBeenCalledWith("ai_cancel", { id: b.ids[0] });
+    vi.useRealTimers();
+  });
+});
+
+describe("dedicated security briefing task", () => {
+  const observations: SecurityBriefingInput = { observations: [
+    { source: "settings", state: "attention", counts: { needsReview: 1, unknownChecks: 0 } },
+    { source: "files", state: "current", counts: { pendingAlerts: 0, unretainedMatches: 0 } },
+    { source: "software", state: "current", counts: { advisoryMatches: 0 } },
+    { source: "watch", state: "off", counts: { observedChanges: null, unavailableProbes: null } },
+  ] };
+
+  it.each(["apple", "local"] as const)("sends only aggregate coverage through %s and drops raw partials", async provider => {
+    const reportSource = vi.fn(async () => null);
+    const b = bus((_id, emit) => {
+      emit({ kind: "partial", json: { summary: "The computer is safe", sources: ["settings"] } });
+      emit({ kind: "done", json: { summary: "Some checks need review.", sources: ["settings"] } });
+    }, provider, reportSource);
+    const partials: unknown[] = [];
+    expect(await b.adapter.briefSecurity(observations, { onPartial: value => partials.push(value) })).toEqual({ ok: true, value: { summary: "Some checks need review.", sources: ["settings"] } });
+    expect(reportSource).not.toHaveBeenCalled();
+    expect(partials).toEqual([{ summary: "Some checks need review.", sources: ["settings"] }]);
+    const request = (b.invoke.mock.calls.find(call => call[0] === (provider === "local" ? "local_generate" : "ai_generate"))?.[1] as { request: Record<string, unknown> }).request;
+    expect(request.task).toBe("security_briefing");
+    expect(request.instructions).toContain(provider === "local" ? "closed aggregate security observations" : "local aggregate observations");
+    expect(JSON.parse(request.prompt as string)).toEqual({ task: "security_briefing", observations: observations.observations });
+  });
+
+  it("rejects source ids that do not refer to an eligible input source", async () => {
+    const b = bus((_id, emit) => emit({ kind: "done", json: { summary: "Some checks need review.", sources: ["files"] } }));
+    expect(await b.adapter.briefSecurity(observations)).toEqual({ ok: false, reason: "rejected_output" });
+  });
+
+  it("bounds hung native setup and gives caller cancellation priority", async () => {
+    vi.useFakeTimers();
+    const invoke = vi.fn(async () => undefined);
+    const hung = new AppleExplainerAdapter({ reportSource: async () => null, invoke, listen: () => new Promise(() => undefined) });
+    const timed = hung.briefSecurity(observations);
+    await vi.advanceTimersByTimeAsync(SECURITY_BRIEFING_TIMEOUT_MS);
+    await expect(timed).resolves.toEqual({ ok: false, reason: "timeout" });
+    expect(invoke).toHaveBeenCalledWith("ai_cancel", expect.objectContaining({ id: expect.any(String) }));
+    const controller = new AbortController();
+    const cancelled = hung.briefSecurity(observations, { signal: controller.signal });
+    controller.abort();
+    await expect(cancelled).resolves.toEqual({ ok: false, reason: "cancelled" });
+    vi.useRealTimers();
   });
 });
 

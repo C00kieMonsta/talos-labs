@@ -43,6 +43,7 @@ export interface AppSettings {
   onboarded: boolean;
   developer: DeveloperSettings;
   watch: WatchSettings;
+  assistant: { automaticBriefings: boolean; automaticEmailReview: boolean };
 }
 
 export const SETTINGS_STORAGE_KEY = "talos.settings";
@@ -67,6 +68,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   onboarded: false,
   developer: { enabled: false, showPlanExpanded: true },
   watch: { enabled: true, everyMinutes: 60, notify: true },
+  assistant: { automaticBriefings: true, automaticEmailReview: false },
 };
 
 export const PROVIDERS = ["apple", "chatgpt", "claude_plan", "claude", "ollama", "local"] as const satisfies readonly ExplainerProvider[];
@@ -128,6 +130,7 @@ export function parseSettings(raw: unknown): AppSettings {
   // A v0.3 value may still hold a guided block; the home is the chat for everyone, so it is ignored (DESIGN-SIMPLE section 1).
   // v0.3 stored no watch block; the watch defaults on.
   const watch = isRecord(root["watch"]) ? root["watch"] : {};
+  const assistant = isRecord(root["assistant"]) ? root["assistant"] : {};
   const d = DEFAULT_SETTINGS;
   // v0.1 stored a top-level developerMode boolean.
   const developerEnabled = pickBoolean(developer["enabled"], pickBoolean(root["developerMode"], d.developer.enabled));
@@ -161,6 +164,10 @@ export function parseSettings(raw: unknown): AppSettings {
       enabled: pickBoolean(watch["enabled"], d.watch.enabled),
       everyMinutes: pickNumber(watch["everyMinutes"], WATCH_INTERVALS, d.watch.everyMinutes),
       notify: pickBoolean(watch["notify"], d.watch.notify),
+    },
+    assistant: {
+      automaticBriefings: pickBoolean(assistant["automaticBriefings"], d.assistant.automaticBriefings),
+      automaticEmailReview: pickBoolean(assistant["automaticEmailReview"], d.assistant.automaticEmailReview),
     },
   };
 }

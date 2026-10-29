@@ -1,6 +1,8 @@
 import type { AllowedInput, ChatEventInput, ChatInput, ChatPlanInput, ChatWatchInput } from "../chat/input";
 import type { RuleCatalog } from "../domain/rule";
 import type { AskInput, CheckupInput, CheckupPrevious, ExplainInput, ExplainerContext, PrioritiseInput, Turn } from "../ports/explainer-port";
+import { EMAIL_AI_REVIEW_SCHEMA, EMAIL_AI_REVIEW_INSTRUCTIONS, emailAiReviewTurns as buildEmailAiTurns, type EmailAiReviewInput } from "../email-review/ai";
+import { SECURITY_BRIEFING_AI_SCHEMA, SECURITY_BRIEFING_AI_INSTRUCTIONS, securityBriefingTurns as buildSecurityBriefingTurns, type SecurityBriefingInput } from "../security-briefing/ai";
 import type { DayInput } from "../daily/types";
 import type { WatchContext } from "../ports/watch-port";
 import { MODEL_PROBE_IDS } from "../ports/watch-port";
@@ -16,7 +18,7 @@ import { CHECKUP_SENTENCES, buildExplainerSystemPrompt, buildSystemPrompt } from
  * Dependency-free: the desktop adapters only add the transport.
  */
 
-export type RemoteTask = "explain" | "prioritise" | "ask" | "watch" | "chat" | "checkup";
+export type RemoteTask = "explain" | "prioritise" | "ask" | "watch" | "chat" | "checkup" | "email_review" | "security_briefing";
 
 export interface RemoteTurn {
   readonly role: "user" | "assistant";
@@ -25,7 +27,9 @@ export interface RemoteTurn {
 
 interface TaskEnvelope {
   readonly task: RemoteTask;
-  readonly context: ExplainerContext | WatchContext;
+  readonly context?: ExplainerContext | WatchContext;
+  readonly message?: EmailAiReviewInput;
+  readonly observations?: SecurityBriefingInput["observations"];
   readonly ruleId?: string;
   readonly question?: string;
   readonly plan?: ChatPlanInput;
@@ -38,6 +42,25 @@ interface TaskEnvelope {
   readonly nextRuleId?: string | null;
   readonly previous?: CheckupPrevious | null;
   readonly day?: DayInput;
+}
+
+/** One explicitly selected message and no application, journal or chat context. */
+export function emailReviewTurns(input: EmailAiReviewInput): readonly RemoteTurn[] | null {
+  return buildEmailAiTurns(input);
+}
+
+/** Dedicated task instructions. The pasted message remains untrusted user data. */
+export function buildEmailReviewInstructions(): string {
+  return EMAIL_AI_REVIEW_INSTRUCTIONS;
+}
+
+/** Closed count-and-coverage observations only, with no machine or personal context. */
+export function securityBriefingTurns(input: SecurityBriefingInput): readonly RemoteTurn[] | null {
+  return buildSecurityBriefingTurns(input);
+}
+
+export function buildSecurityBriefingInstructions(): string {
+  return SECURITY_BRIEFING_AI_INSTRUCTIONS;
 }
 
 function envelope(e: TaskEnvelope): string {
@@ -222,6 +245,8 @@ const SCHEMAS: Readonly<Record<RemoteTask, Record<string, unknown>>> = {
   watch: WATCH_JSON_SCHEMA,
   chat: CHAT_JSON_SCHEMA,
   checkup: CHECKUP_JSON_SCHEMA,
+  email_review: EMAIL_AI_REVIEW_SCHEMA,
+  security_briefing: SECURITY_BRIEFING_AI_SCHEMA,
 };
 
 export interface ResponsesRequest {

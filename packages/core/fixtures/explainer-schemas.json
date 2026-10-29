@@ -440,5 +440,83 @@
         }
       }
     }
+  },
+  "email_review": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "status",
+      "summary",
+      "evidence"
+    ],
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "needs_review",
+          "no_specific_concern",
+          "insufficient_evidence"
+        ]
+      },
+      "summary": {
+        "type": "string",
+        "maxLength": 240
+      },
+      "evidence": {
+        "type": "array",
+        "maxItems": 3,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "quote"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "subject",
+                "sender",
+                "dateReceived",
+                "body"
+              ]
+            },
+            "quote": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 180
+            }
+          }
+        }
+      }
+    }
+  },
+  "security_briefing": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "summary",
+      "sources"
+    ],
+    "properties": {
+      "summary": {
+        "type": "string",
+        "maxLength": 320
+      },
+      "sources": {
+        "type": "array",
+        "maxItems": 4,
+        "items": {
+          "type": "string",
+          "enum": [
+            "settings",
+            "files",
+            "software",
+            "watch"
+          ]
+        }
+      }
+    }
   }
 }

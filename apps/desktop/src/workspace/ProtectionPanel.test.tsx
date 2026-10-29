@@ -30,7 +30,7 @@ it("moves navigation focus to the destination heading when a workspace route cha
 
   const next = { ...value, router: { ...value.router, route: { name: "home" as const, panel: "email" as const } } };
   view.rerender(<AppContext.Provider value={next}><ProtectionPanel overview={null} checklist={null} /></AppContext.Provider>);
-  const heading = screen.getByRole("heading", { name: "Check a message for phishing clues" });
+  const heading = screen.getByRole("heading", { name: "Review recent inbox messages" });
   act(() => frame(0));
   expect(document.activeElement).toBe(heading);
   expect(heading.getAttribute("tabindex")).toBe("-1");

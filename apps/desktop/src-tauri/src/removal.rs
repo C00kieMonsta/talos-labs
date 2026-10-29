@@ -103,6 +103,7 @@ impl Bases {
 pub fn keychain_names() -> Vec<&'static str> {
     let mut names: Vec<&'static str> = secret::WEBVIEW_SECRET_NAMES.to_vec();
     names.extend(chatgpt_oauth::KEYCHAIN_NAMES);
+    names.push(crate::email_review::SECRET_REFRESH);
     names
 }
 
@@ -504,7 +505,7 @@ mod tests {
     }
 
     #[test]
-    fn the_keychain_list_is_the_api_key_the_chatgpt_sign_in_and_the_five_old_items() {
+    fn the_keychain_list_includes_gmail_refresh_token() {
         assert_eq!(
             keychain_names(),
             [
@@ -515,6 +516,7 @@ mod tests {
                 "chatgpt_client_id",
                 "chatgpt_scope",
                 "chatgpt_token_expires_at",
+                "gmail_refresh_token",
             ]
         );
     }

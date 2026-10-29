@@ -104,3 +104,11 @@ advisory_update
 advisory_cancel
 advisory_open_source
 email_review_open_guidance
+gmail_connection_status
+gmail_connect
+gmail_cancel_connect
+gmail_cancel_review
+gmail_disconnect
+gmail_list_recent
+gmail_read_message
+gmail_scan_recent

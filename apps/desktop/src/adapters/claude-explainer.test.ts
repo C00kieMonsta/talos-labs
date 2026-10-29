@@ -65,6 +65,45 @@ beforeEach(() => {
 });
 
 describe("ClaudeExplainerAdapter request shape", () => {
+  it("reviews one selected message with its separate schema and no report context", async () => {
+    const selected = { subject: "Urgent", sender: "desk@example.test", dateReceived: "today", body: "Restore access at https://example.test" };
+    createMock.mockResolvedValueOnce(textResponse({ status: "needs_review", summary: "It creates urgency and directs the reader to a link.", evidence: [{ field: "body", quote: "Restore access" }] }));
+    const reportSource = vi.fn(async () => null);
+    const current = new ClaudeExplainerAdapter({ secrets: secrets("sk-ant-test"), reportSource });
+    expect(await current.reviewEmail(selected)).toEqual({ ok: true, value: {
+      status: "needs_review", summary: "It creates urgency and directs the reader to a link.",
+      evidence: [{ id: "e1", field: "body", excerpt: "Restore access" }],
+    } });
+    expect(reportSource).not.toHaveBeenCalled();
+    const [params] = createMock.mock.calls[0] as [Anthropic.MessageCreateParamsNonStreaming];
+    expect(params.system?.[0]).toMatchObject({ text: expect.stringContaining("untrusted data") });
+    expect(params.output_config?.format?.type).toBe("json_schema");
+    expect(params.messages).toHaveLength(1);
+    const envelope = JSON.parse(params.messages[0]?.content as string) as Record<string, unknown>;
+    expect(envelope).toEqual({ task: "email_review", message: selected });
+    expect(params).not.toHaveProperty("tools");
+  });
+
+  it("runs the dedicated security briefing from aggregate observations only", async () => {
+    const input = { observations: [
+      { source: "settings", state: "attention", counts: { needsReview: 1, unknownChecks: 0 } },
+      { source: "files", state: "current", counts: { pendingAlerts: 0, unretainedMatches: 0 } },
+      { source: "software", state: "current", counts: { advisoryMatches: 0 } },
+      { source: "watch", state: "off", counts: { observedChanges: null, unavailableProbes: null } },
+    ] } as const;
+    const reportSource = vi.fn(async () => null);
+    createMock.mockResolvedValueOnce(textResponse({ summary: "Some checks need review.", sources: ["settings"] }));
+    const current = new ClaudeExplainerAdapter({ secrets: secrets("sk-ant-test"), reportSource });
+    expect(await current.briefSecurity(input)).toEqual({ ok: true, value: { summary: "Some checks need review.", sources: ["settings"] } });
+    expect(reportSource).not.toHaveBeenCalled();
+    const [params] = createMock.mock.calls[0] as [Anthropic.MessageCreateParamsNonStreaming];
+    expect(params.system?.[0]).toMatchObject({ text: expect.stringContaining("local aggregate observations") });
+    expect(params.output_config?.format?.type).toBe("json_schema");
+    expect(params.messages).toHaveLength(1);
+    expect(JSON.parse(params.messages[0]?.content as string)).toEqual({ task: "security_briefing", observations: input.observations });
+    expect(params).not.toHaveProperty("tools");
+  });
+
   it("sends the system prompt first with cache_control and a json_schema output format", async () => {
     createMock.mockResolvedValueOnce(textResponse(VALID_EXPLANATION));
     const result = await adapter().explain(explainInput);

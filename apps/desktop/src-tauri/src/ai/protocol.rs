@@ -20,6 +20,12 @@ pub enum Task {
     Checkup,
     /// Native-only internet research. Never sent to an on-device helper.
     Research,
+    /// One explicitly selected email. No tools or retained history are available.
+    #[serde(rename = "email_review")]
+    EmailReview,
+    /// Aggregate local coverage observations only. No report or history is sent.
+    #[serde(rename = "security_briefing")]
+    SecurityBriefing,
 }
 
 /// A request written to the helper's stdin.

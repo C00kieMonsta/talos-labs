@@ -303,7 +303,8 @@ export function fakeScanController(scan: ScanState): ScanController {
     loadBriefs: vi.fn(async () => undefined),
     brief: vi.fn(async () => undefined),
     withPersonRequest: vi.fn((run) => run()),
-    clearBriefs: vi.fn(),
+    withBackgroundRequest: vi.fn(async () => null),
+    clearBriefs: vi.fn(async () => undefined),
   };
 }
 

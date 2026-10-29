@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEV_MACHINE, MACOS_CATALOG, buildChatInstructions, buildCheckupInstructions, buildExplainerSystemPrompt, chatTurns, checkupTurns, evaluate, explainTurns, responsesRequestBody, toExplainerContext } from "@talos/core";
-import type { Checkup, ChatResult, Explanation, SystemState } from "@talos/core";
+import type { Checkup, ChatResult, Explanation, SystemState, SecurityBriefingInput } from "@talos/core";
 import { DEFAULT_SETTINGS } from "../settings";
 import { CHATGPT_MAX_RESPONSE_BYTES, CHATGPT_MODELS_URL, CHATGPT_PARTIAL_EVERY_MS, CHATGPT_REQUEST_TIMEOUT_MS, CHATGPT_RESPONSES_URL, ChatGptExplainerAdapter, LIMIT_TTL_MS } from "./chatgpt-explainer";
 import { TEST_CHAT_CALL, TEST_CHECKUP_INPUT, TEST_CONTEXT, TEST_REPORT, VALID_ANSWER, VALID_CHAT, VALID_CHECKUP, VALID_EXPLANATION, VALID_PRIORITISATION } from "./test-fixtures";
@@ -109,6 +109,49 @@ const ACCEPTED_CONTEXT = { ...TEST_CONTEXT, findings: TEST_CONTEXT.findings.map(
 const PRIORITISATION_WITHOUT_001 = { order: ["TL-MAC-002", "TL-MAC-023"], reasons: [{ ruleId: "TL-MAC-002", reason: "The firewall is quick." }], startWith: ["TL-MAC-002"] } as const;
 
 describe("ChatGPT request recovery", () => {
+  it("runs the dedicated aggregate security task, with no report context or raw partials", async () => {
+    const observations: SecurityBriefingInput = { observations: [
+      { source: "settings", state: "attention", counts: { needsReview: 1, unknownChecks: 0 } },
+      { source: "files", state: "current", counts: { pendingAlerts: 0, unretainedMatches: 0 } },
+      { source: "software", state: "current", counts: { advisoryMatches: 0 } },
+      { source: "watch", state: "off", counts: { observedChanges: null, unavailableProbes: null } },
+    ] };
+    const h = harness();
+    const reportSource = vi.fn(async () => null);
+    h.fetchMock.mockResolvedValueOnce(sse([
+      delta(JSON.stringify({ summary: "The computer is safe", sources: ["settings"] })),
+      completed({ summary: "Some checks need review.", sources: ["settings"] }),
+    ]));
+    const adapter = new ChatGptExplainerAdapter({ reportSource, invoke: h.invoke, fetchImpl: h.fetchMock, now: () => NOW });
+    const partials: unknown[] = [];
+    expect(await adapter.briefSecurity(observations, { onPartial: value => partials.push(value) })).toEqual({ ok: true, value: { summary: "Some checks need review.", sources: ["settings"] } });
+    expect(reportSource).not.toHaveBeenCalled();
+    expect(partials).toEqual([{ summary: "Some checks need review.", sources: ["settings"] }]);
+    const body = JSON.parse(h.sentBodies()[0]!) as { instructions: string; input: { content: string }[]; text: { format: { name: string } } };
+    expect(body.text.format.name).toBe("security_briefing");
+    expect(JSON.parse(body.input[0]!.content)).toEqual({ task: "security_briefing", observations: observations.observations });
+    expect(body.instructions).toContain("no personal profile");
+  });
+
+  it("reviews the selected message as a separate task, without reading a report or forwarding raw partials", async () => {
+    const selected = { subject: "Urgent", sender: "desk@example.test", dateReceived: "today", body: "Restore access at https://example.test" };
+    const reportSource = vi.fn(async () => null);
+    const h = harness();
+    const adapter = new ChatGptExplainerAdapter({ reportSource, invoke: h.invoke, fetchImpl: h.fetchMock, now: () => NOW });
+    const value = { status: "needs_review", summary: "It creates urgency and directs the reader to a link.", evidence: [{ field: "body", quote: "Restore access" }] };
+    h.fetchMock.mockResolvedValueOnce(sse(streamed(value)));
+    const partials: unknown[] = [];
+    expect(await adapter.reviewEmail(selected, { onPartial: partial => partials.push(partial) })).toEqual({ ok: true, value: {
+      status: "needs_review", summary: value.summary, evidence: [{ id: "e1", field: "body", excerpt: "Restore access" }],
+    } });
+    expect(reportSource).not.toHaveBeenCalled();
+    expect(partials).toHaveLength(1);
+    const body = JSON.parse(h.sentBodies()[0]!) as { instructions: string; input: { content: string }[]; text: { format: { name: string; schema: unknown } } };
+    expect(body.instructions).toContain("untrusted data");
+    expect(body.text.format.name).toBe("email_review");
+    expect(JSON.parse(body.input[0]!.content)).toEqual({ task: "email_review", message: selected });
+  });
+
   it("does not request an account token when cancellation arrives during report loading", async () => {
     let finishReport!: (report: typeof TEST_REPORT | null) => void;
     const report = new Promise<typeof TEST_REPORT | null>((resolve) => { finishReport = resolve; });

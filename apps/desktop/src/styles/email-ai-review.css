@@ -1,0 +1,29 @@
+.email-ai-review { display: grid; min-width: 0; gap: 14px; padding: 18px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated); }
+.email-ai-review-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.email-ai-review-heading > svg { color: var(--accent); }
+.email-ai-review-heading h3 { margin: 0; font: 600 15px/1.35 var(--font); }
+.email-ai-review-heading > span { margin-left: auto; color: var(--fg-secondary); font: var(--text-caption); }
+.email-ai-review > p, .email-ai-review li > p { margin: 0; font: var(--text-body); line-height: 1.5; }
+.email-ai-review .email-ai-scope { color: var(--fg-secondary); font: var(--text-caption); line-height: 1.6; }
+.email-ai-scope > svg { display: inline; vertical-align: -2px; margin-right: 5px; }
+.email-ai-excerpts { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-canvas); }
+.email-ai-excerpts summary { font: 600 12px/1.4 var(--font); cursor: pointer; }
+.email-ai-excerpts article { min-width: 0; padding-top: 14px; }
+.email-ai-excerpts article + article { margin-top: 14px; border-top: 1px solid var(--border); }
+.email-ai-excerpts h4 { margin: 0 0 8px; font: 600 12px/1.4 var(--font); }
+.email-ai-excerpts dl { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 5px 10px; margin: 0; font: var(--text-caption); }
+.email-ai-excerpts dt { color: var(--fg-secondary); }
+.email-ai-excerpts dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.email-ai-excerpts pre { max-height: 220px; overflow: auto; margin: 12px 0 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-elevated); color: var(--fg); font: var(--text-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.email-ai-consent { display: flex; align-items: flex-start; gap: 10px; font: var(--text-meta); line-height: 1.5; cursor: pointer; }
+.email-ai-consent input { flex: 0 0 auto; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); }
+.email-ai-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.email-ai-results { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.email-ai-results > li { display: grid; min-width: 0; gap: 8px; padding-top: 16px; border-top: 1px solid var(--border); }
+.email-ai-results h4 { margin: 0; font: 600 13px/1.45 var(--font); overflow-wrap: anywhere; }
+.email-ai-result-status { color: var(--fg-secondary); font: var(--text-meta); }
+.email-ai-result-status[data-status="needs_review"] { color: var(--sev-high-fg); }
+.email-ai-evidence { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.email-ai-evidence > li > span { color: var(--fg-secondary); font: var(--text-caption); text-transform: capitalize; }
+.email-ai-evidence blockquote { margin: 5px 0 0; padding: 8px 12px; border-left: 2px solid var(--border-strong); background: var(--bg-canvas); font: var(--text-meta); white-space: pre-wrap; overflow-wrap: anywhere; }
+.email-ai-review :is(button, input, summary):focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }

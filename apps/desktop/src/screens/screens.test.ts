@@ -1981,7 +1981,7 @@ describe("Settings Privacy", () => {
       expect(text).not.toMatch(banned);
       expect(text).not.toMatch(never);
     }
-    expect(PRIVACY_READS.length).toBe(6);
+    expect(PRIVACY_READS.length).toBe(7);
     expect(PRIVACY_NEVER_READS.length).toBe(4);
   });
 });

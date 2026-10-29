@@ -2977,3 +2977,94 @@ A supplementary snapshot also completed seventy minutes: 144 flows per engine ov
 The final source run started at 01:20:53 UTC in Chromium and 01:20:52 UTC in WebKit. It ended at 02:20:58 and 02:21:09 UTC. Results are `/tmp/talos-os-frozen-session-{chromium,webkit}/results.json`. The final sampled Chromium heap after garbage collection was 12.71 MB. WebKit reports DOM measurements only. The production source manifest remained unchanged throughout the run. These measurements support the tested session behavior, not a general memory or hardware-performance guarantee.
 
 Browser fixtures establish tested interaction and data-flow behavior. They do not measure detection efficacy, mailbox coverage, real native menu clicks or execution prevention. All edits remain uncommitted.
+
+## Startup, Gmail and proactive assistance, 29 October 2026
+
+The owner requested four hours of iteration on blocked startup, uneven spacing, account-connected email review and proactive assistance. The work window ran from 08:36:33 UTC to 12:36:33 UTC. The owner confirmed Gmail in a browser. [The updated research and plan](OS-ASSISTANT-REFACTOR.md#four-hour-follow-up-29-october-2026) records the design decisions and primary sources.
+
+### Changes under review
+
+| Area | Implemented behavior |
+|---|---|
+| Startup | Home shows measured collector progress. Navigation and Tasks remain available. Other screens expose the running check and Stop. A new check preserves the previous report. Duplicate chat progress announcements are suppressed. |
+| Layout | AI settings use consistent padding, row gaps and recovery indentation. Compact headers use two rows through 1,000 px. Header QA checks the bounds and overlaps of each visible control, including Back and status badges. |
+| Gmail | A native Desktop OAuth flow uses the system browser, PKCE, state and a bounded loopback callback. The picker reads metadata only. Selected and recent-message reviews read at most ten inbox messages. No message is sent, moved, deleted or marked read. |
+| Local email review | Supported MIME text is decoded with bounded bytes and depth. HTML remains detached. Link targets stay inactive. Unsupported decoding, omitted alternatives, truncated text, attachment gaps and sender-authentication limits remain explicit. Decoded text cannot impersonate MIME metadata to suppress checks. |
+| Automatic inbox review | The default is off. Once enabled, local checks run at launch and fifteen-minute intervals while Talos runs. Notices retain bounded headers and detector labels in memory. The Guide gets counts, time and coverage only. A notice opens its selected-message review. |
+| Email AI | A separate task previews exactly four fields and at most 12 KiB of serialized input per message. Remote sharing requires a separate choice for the current excerpts and provider. A manual batch runs at most five messages in sequence. Exact evidence quotes are validated. No tools are available. |
+| Security briefing | Authored suggestions combine current source coverage and counts. Optional AI receives four closed source states and source-specific nullable counts. It receives no report, profile, names, paths, products, timestamps, history or email. |
+| Async ownership | One shared background AI slot gives person requests priority. Stalled aborts produce a bounded retryable handoff failure. Provider, evidence and clear revisions retire old work. Gmail Stop, opt-out, disconnect and controller shutdown retire queued or pending reads. |
+
+### Issues found and corrected
+
+The first broad UI run found tests that still expected Settings and task navigation to be disabled during a check. The new behavior keeps those routes available. Those assertions now verify accessible progress and navigation. The same run exposed duplicate progress announcements from the hidden checklist and new Home status. Home now owns startup progress announcements while chat remains available for questions.
+
+Visual review found that a header could clip Back around 860 px despite having no document overflow. The two-row compact breakpoint now extends through 1,000 px. The layout harness checks the bounds and pairwise overlaps of all visible header controls.
+
+The native capability audit found newly registered Gmail commands missing from the main window's permission list. All eight commands now have matching registration and main-window capability entries. The watch window has none. Native guards also require the main window.
+
+MIME review found that the selected HTML representation could inherit truncation from an unused plain-text alternative. Coverage now follows the chosen representation. Charset and API-wrapper tests cover strict UTF-8, Windows-1252, ISO-8859-1 and single base64url decoding. Local HTML truncation now reaches both selected-message and batch warnings. Artificial encoding markers are no longer inserted into reviewed mail text.
+
+A delayed Gmail connection-status read could leave its setup state waiting without recovery. The view now stops waiting after ten seconds and offers an explicit retry. The shared coordinator coalesces retries behind the same pending native read. It does not create repeated credential prompts. A held-status regression verifies timeout, retry and eventual connection.
+
+The mailbox coordinator could leave an old queued scan eligible after opt-out. Cancellation now advances the queue generation and rejects that queued work. A held-read regression verifies that no old queued scan starts after cancellation. A separate controller regression checks stop, late completion and restart without overlapping native scans.
+
+Native review found synchronous Gmail status and disconnect commands reaching Keychain. Those operations now run on blocking workers. Cancellation revisions advance before dispatch, and cancellation lock waits stay off the command thread. Removal uses an off-thread commit barrier. An injected held-operation test defines the commit-before-cancel boundary and verifies that a completed commit reports connected rather than reporting cancellation while keeping a credential.
+
+A confirmed Gmail API 401 could leave the native connection marked as connected after the UI requested sign-in. Active-account cleanup now removes the stale credential and advances the account revision. Permission, quota and temporary provider failures preserve it. Injected cleanup tests cover stale generations and removal without accessing Keychain.
+
+### Completed checks
+
+| Check | Result |
+|---|---|
+| Core tests | 1,271 pass in 102 files. |
+| Desktop tests | 2,461 pass in 189 files. The earlier broad run had 2,459 tests before the final connection-retry and demo-instrumentation checks. |
+| Native library and contracts | 806 library tests and all non-ignored integration contracts pass. The all-target run totals 852 passing tests across 25 test binaries, including examples with no tests. Fifteen tests remain ignored. All 34 focused Gmail native tests pass again after the final sanitation change. |
+| Types and static checks | Core, desktop and QA typechecks pass. Rust formatting and strict all-target Clippy pass. The Gmail refresh-token name is refused by all webview secret operations. |
+| Adversarial email probe | 2,000 seeded inputs produced 4,000 assessments across pasted and trusted decoded modes. URL budgets, unique indicators, evidence length, control sanitation and query-canary redaction hold. MIME-looking lines cannot disable decoded-mode checks. The largest input was 32,750 bytes. |
+| Final assistant layout | Chromium and WebKit each pass 67 screen checks with no axe findings, runtime errors or external requests. Header bounds, startup navigation, Stop and AI recovery spacing are included. |
+| Gmail browser review | Eight viewport and theme cases pass per engine. The picker, selected-message assessment, batch, clear and inert HTML resources are covered. |
+| Email AI browser review | Both engines pass exact preview, no task before consent, Stop, discarded late output, retry and provider-change consent reset. |
+| Security briefing browser review | Both engines pass automatic perspective, closed source-chip navigation, cached return, 390 px layout, axe, opt-out and the authored review action. No email, mailbox or general-chat request is triggered. |
+
+The adversarial probe is `/tmp/talos-four-hour-email-property.mts`; its result is `/tmp/talos-four-hour-email-property.json`. Synthetic Node timing ranged up to 9.52 ms in this run. These fixture timings are not an efficacy, throughput or hardware-performance guarantee.
+
+The final browser artifact is `/tmp/talos-os-final-frozen-dist`, built at 10:49:00 UTC. The email, consent and initial instrumented Gmail suites used the preceding `/tmp/talos-os-final-qa-dist` build at 10:45:35 UTC. A later asset check found that the earlier metadata described newer source than its generated JavaScript. The earlier bundle lacks the empty-source fallback; the final bundle includes it. Those earlier results are supplementary. Layout, briefing and the later instrumented session checks use the final artifact. The email, consent and automatic-review suites were rerun successfully on that same final artifact. Their results use `/tmp/talos-os-final-exact-{email-review,email-ai-consent,gmail-background-review}-{chromium,webkit}/`. Its `build-metadata.json` records the dirty source snapshot and selected product hashes. The native source manifest is `/tmp/talos-four-hour-final-release-source.json`. Native-only threading and sanitation changes do not change that frozen browser artifact.
+
+### Packaged app
+
+The final release app built from the frozen production source and passed `codesign --verify --deep --strict`. The bundle is 21.94 MiB and uses the local ad-hoc signature. It is not notarized. The three packaged executables are arm64 and link only system dynamic libraries. Production JavaScript contains no demo recorder, licence fixture or hostile-message fixture markers. The bundle was not launched or installed.
+
+The app is `apps/desktop/src-tauri/target/release/bundle/macos/Talos Labs.app`. Its binary hashes, source manifest hash and checks are recorded in `/tmp/talos-four-hour-final-app-verification.json`. Build and signature logs are `/tmp/talos-four-hour-final-app-build.log` and `/tmp/talos-four-hour-final-app-signature.log`. Dependency inspection is `/tmp/talos-four-hour-final-app-dependencies.log`.
+
+The final source manifest covers 602 production source and configuration files, with aggregate SHA-256 `31b062dd1b6906c38b1e5e3c511d227a0c06f24583dfaabbfa96d2c71143f87d`. It remained unchanged during the final build and verification. The 12:32 UTC handoff check confirms the same 602 file hashes and all three packaged binary hashes, recorded in `/tmp/talos-four-hour-handoff-verification.json`. Changes remain uncommitted on HEAD `e285581e0b1db21f1d6ed68bcbfbcc1bfebcb79d`.
+
+Final core and desktop logs are `/tmp/talos-four-hour-final-source-js-tests.log`. Native broad results are `/tmp/talos-four-hour-release-native-tests.log`; final Gmail tests, format and lint results use `/tmp/talos-four-hour-final-source-{gmail-native,fmt,clippy}.log`. Types are `/tmp/talos-four-hour-frozen-types.log`. A later QA-only typecheck also passes, recorded in `/tmp/talos-four-hour-final-qa-types.log`. The non-ignored native run includes read-only checks of a system binary and scratch files. It performs no host scan or account connection. The ignored live tests were not run, apart from the separately reported helper availability probe.
+
+Latest UI results are `/tmp/talos-os-final-layout-{chromium,webkit}/` and `/tmp/talos-os-final-briefing-{chromium,webkit}/`. Visual inspection confirms consistent AI recovery padding, reachable compact navigation and wrapped source chips.
+
+### Final-source session checks
+
+The final artifact completed 63 interaction cycles in each engine. Chromium ran from 10:51:07.958 UTC to 11:21:25.804 UTC, over 1,817.83 seconds. WebKit ran from 10:51:08.040 UTC to 11:21:35.303 UTC, over 1,827.25 seconds. Both passed final history clearing, recalled-evidence retirement and clearing selected mail. Browser errors and external requests remained empty. DOM size reached 323 nodes at cycle three and stayed there. Results are `/tmp/talos-os-final-session-{chromium,webkit}/results.json`.
+
+The Chromium forced-GC heap sample rose from 10,251,032 bytes at cycle one to 12,428,336 at cycle 61. Growth from cycle 51 to 61 was 32,872 bytes. These completed runs did not record post-clear heap. An initial harness attempt rejected legitimate Gmail operations because a broad `/ai/` test also matched “gmail.” Exact task-kind checks replaced it. Earlier failure captures remain in the result directories; the completed reruns pass.
+
+A separate accelerated Chromium diagnostic disabled axe and screenshots during measurement. It completed 150 interaction cycles in 41.5 seconds. Forced-GC samples rose during warm-up, then stayed near 9.60 MB at cycles 130, 140 and 150. The DOM held at 322 nodes from cycle three through 150. Final clearing reduced the DOM to 195 nodes and the sampled heap to 9.34 MB. The demo call buffer was cleared each cycle and ended empty. There were no runtime errors or external requests. The temporary script and results are under `/tmp/talos-memory-diagnostic-1606-150/`. This supports a plateau in that accelerated workload. It does not prove leak-free behavior or cover long-duration timers or live providers.
+
+The first instrumented thirty-minute Gmail run observed its fifteen-minute update, then failed the strict second-update assertion at the end boundary. It is a partial run, not a thirty-minute pass. The harness now waits up to sixty seconds for a final due result and verifies its scan-call count. A sixty-minute run on the same frozen artifact began at about 11:23 UTC. It exited at 12:34:28 UTC with `expected at least 4 automatic 15-minute checks, saw 2`. Its saved checkpoints were elapsed 900,596 milliseconds, showing 11:38 AM, and 4,180,154 milliseconds, showing 12:32 PM. No completed result was written. Terminal output is `/tmp/talos-session-78830-poll.log`; checkpoints are `/tmp/talos-os-final-gmail-periodic-60m-chromium/periodic-checks.json`.
+
+System timing records show a sleep at 12:17:43 UTC and wake at 12:28:20 UTC during that run. This confirms an interruption, but does not explain every missing checkpoint. The evidence is `/tmp/talos-four-hour-power-timing.json`. The run does not establish a continuous sixty-minute pass. An uninterrupted endurance rerun remains necessary before claiming reliable long-session inbox timing.
+
+An earlier Gmail monitor used the supplementary 10:20:30 UTC snapshot at `/tmp/talos-gmail-background-75m-dist`. It recorded four scheduled updates at elapsed 934,381, 1,835,062, 2,735,742 and 3,692,585 milliseconds. Each reported three messages checked. The intended seventy-five-minute run exited without a completed `results.json`; its terminal output was not retained. The exact end duration and exit cause cannot be established from those artifacts. The four checkpoints remain in `/tmp/talos-gmail-background-75m/periodic-checks.json`. This is partial timing evidence, not a completed-run pass.
+
+The earlier assistant snapshot at `/tmp/talos-assistant-session-frozen-0957-dist` completed in both engines. Chromium ran from 09:56:08.150 UTC to 11:59:22.300 UTC, over 7,394.07 seconds, and completed 219 cycles. WebKit ran from 09:56:08.006 UTC to 11:59:22.397 UTC, over 7,394.31 seconds, and completed 218 cycles. Both passed final clearing with no browser errors or external requests. DOM size held at 323 nodes from cycle three. Chromium's sampled forced-GC heap rose from 10,246,424 bytes at cycle one to 13,314,576 at cycle 211. WebKit supplied no heap samples. These are supplementary results from the older 09:55:49 UTC build, not the final product source. Results are `/tmp/talos-assistant-session-frozen-{chromium,webkit}/results.json`.
+
+QA-owned preview servers and browser processes were stopped at 12:35 UTC. Frozen builds, screenshots, result files and terminal logs remain in `/tmp`. No account connection or production app launch was performed.
+
+### Integration limits
+
+No Google client ID is configured in this checkout. Gmail sign-in remains unavailable in the production build until the public ID of a registered Google Desktop OAuth client is supplied at build time. [The setup instructions](DEVELOPMENT.md#gmail-account-integration) cover registration, the restricted read-only scope and reconnect behavior. Fixture QA does not establish real sign-in, refresh, revocation or account retrieval.
+
+All browser email and AI checks use synthetic adapters. They make no live account or model calls. Native tests use scratch data and injected credential cleanup. The on-device helper was built and its availability check returned `ModelNotReady`; no inference was requested. The packaged app is not launched against the owner's saved settings during this QA.
+
+These checks cover tested interaction, contracts and data flow. They do not measure phishing or malware detection efficacy, model accuracy, full-inbox coverage, sender authenticity, attachment safety or execution prevention. A result without indicators is not a safety verdict. All changes remain uncommitted.

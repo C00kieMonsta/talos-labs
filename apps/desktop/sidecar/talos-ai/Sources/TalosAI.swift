@@ -105,6 +105,10 @@ enum Generator {
         json = try await stream(id, session, prompt, options, WatchVerdictOut.self, partials: false, runner)
       case .checkup:
         json = try await stream(id, session, prompt, options, CheckupOnDeviceOutput.self, partials: false, runner)
+      case .email_review:
+        json = try await stream(id, session, prompt, options, EmailReviewOnDeviceOutput.self, partials: false, runner)
+      case .security_briefing:
+        json = try await stream(id, session, prompt, options, SecurityBriefingOnDeviceOutput.self, partials: false, runner)
       }
       return .done(id, json)
     } catch is CancellationError {

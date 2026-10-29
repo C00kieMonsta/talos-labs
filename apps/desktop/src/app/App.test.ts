@@ -219,16 +219,17 @@ describe("App", () => {
     await waitFor(() => expect(document.querySelector(".panel[data-view='result']")).toBeTruthy(), { timeout: 5000 });
   });
 
-  it("the diagnosing panel speaks through the one status element while collecting, with Stop in the strip and no gear", async () => {
+  it("announces measured collection once and keeps Stop and navigation available", async () => {
     vi.mocked(adapters.systemState.collect).mockImplementationOnce(() => new Promise(() => undefined));
     await boot();
     await waitFor(() => expect(adapters.systemState.collect).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(document.querySelector(".panel[data-view='diagnosing']")).toBeTruthy());
     // The chat's diagnosing turn is not read out; the panel's progress line is the one status while the check runs (the trailing space is the status toggle).
-    await waitFor(() => expect(document.querySelector("[role='status']")?.textContent?.trim()).toBe("Checking your Mac. 0 of 17 areas."));
-    expect(document.querySelectorAll("[role='status']").length).toBe(1);
+    await waitFor(() => expect(document.querySelector(".startup-check-progress > p:first-child")?.textContent?.trim()).toBe("Checking your Mac settings. 0 of 17 areas complete."));
+    expect(document.querySelectorAll(".startup-check-progress[role='status']")).toHaveLength(1);
+    expect(document.querySelector(".chat-status")?.textContent).not.toMatch(/Checking your Mac\. \d+ of/);
     expect(document.querySelector(".guided-strip-actions button[title='Stop']")).toBeTruthy();
-    expect(settingsNav()?.disabled).toBe(true);
+    expect(settingsNav()?.disabled).toBe(false);
     expect(document.querySelector(".panel .button-primary")).toBeNull();
   });
 
@@ -335,13 +336,17 @@ describe("App", () => {
     }
   });
 
-  it("disables navigation while the launch check-up collects and offers Stop", async () => {
+  it("keeps navigation and Stop available while the launch check-up collects", async () => {
     vi.mocked(adapters.systemState.collect).mockImplementationOnce(() => new Promise(() => undefined));
     await boot();
     await waitFor(() => expect(adapters.systemState.collect).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(document.querySelector(".guided-strip-actions button[title='Stop']")).toBeTruthy());
-    expect(settingsNav()?.disabled).toBe(true);
+    expect(settingsNav()?.disabled).toBe(false);
     expect(document.querySelector("aside.sidebar")).toBeNull();
+    fireEvent.click(settingsNav()!);
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy());
+    expect(screen.getByRole("button", { name: "Stop check" })).toBeTruthy();
+    expect(adapters.systemState.collect).toHaveBeenCalledTimes(1);
   });
 
   it("names the home in Back from a finding opened off a chat card, and returns focus to the chat's heading", async () => {
@@ -849,7 +854,7 @@ describe("App", () => {
     expect(adapters.systemState.collect).not.toHaveBeenCalled();
 
     act(() => trayTaskState.listener?.("check_email"));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Check a message for phishing clues" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Review recent inbox messages" })).toBeTruthy());
     expect(adapters.systemState.collect).not.toHaveBeenCalled();
   });
 });

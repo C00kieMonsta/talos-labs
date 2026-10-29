@@ -2,13 +2,20 @@ import {
   ANSWER_JSON_SCHEMA,
   CHAT_JSON_SCHEMA,
   CHECKUP_JSON_SCHEMA,
+  EMAIL_AI_REVIEW_SCHEMA,
+  SECURITY_BRIEFING_AI_SCHEMA,
   EXPLANATION_JSON_SCHEMA,
   MACOS_CATALOG,
   PRIORITISATION_JSON_SCHEMA,
   buildChatInstructions,
   buildCheckupInstructions,
+  buildEmailReviewInstructions,
+  buildSecurityBriefingInstructions,
   buildExplainerSystemPrompt,
   validateAnswer,
+  validateEmailAiReview,
+  securityBriefingTurns,
+  validateSecurityBriefing,
   validateExplanation,
   explainerEligibleRuleIds,
 
@@ -19,6 +26,10 @@ import {
   type ExplainInput,
   type ExplainOptions,
   type ExplainerPort,
+  type EmailAiReview,
+  type EmailAiReviewInput,
+  type SecurityBriefingAI,
+  type SecurityBriefingInput,
   type ChatCall,
   type ChatResult,
   type Checkup,
@@ -35,6 +46,7 @@ import {
   chatTurns,
   chatValidator,
   checkupTurns,
+  emailReviewTurns,
   checkupValidator,
   explainTurns,
   failure,
@@ -106,16 +118,29 @@ export class OllamaExplainerAdapter implements ExplainerPort {
     return this.request(checkupTurns(input), CHECKUP_JSON_SCHEMA, checkupValidator(input), options, buildCheckupInstructions(MACOS_CATALOG));
   }
 
+  reviewEmail(input: EmailAiReviewInput, options?: ExplainOptions<EmailAiReview>): Promise<ExplainerResult<EmailAiReview>> {
+    const turns = emailReviewTurns(input);
+    if (turns === null) return Promise.resolve(failure("too_long"));
+    return this.request(turns, EMAIL_AI_REVIEW_SCHEMA, () => failure("rejected_output"), options, buildEmailReviewInstructions(), raw => validateEmailAiReview(raw, input));
+  }
+
+  briefSecurity(input: SecurityBriefingInput, options?: ExplainOptions<SecurityBriefingAI>): Promise<ExplainerResult<SecurityBriefingAI>> {
+    const turns = securityBriefingTurns(input);
+    if (turns === null) return Promise.resolve(failure("rejected_output"));
+    return this.request(turns, SECURITY_BRIEFING_AI_SCHEMA, () => failure("rejected_output"), options, buildSecurityBriefingInstructions(), raw => validateSecurityBriefing(raw, input));
+  }
+
   private async request<T>(
     turns: readonly ChatTurn[],
     schema: Record<string, unknown>,
     validate: Validator<T>,
     options: ExplainOptions<T> | undefined,
     system: string = this.systemPrompt,
+    validateWithoutReport?: (raw: unknown) => ExplainerResult<T>,
   ): Promise<ExplainerResult<T>> {
     const signal = options?.signal;
-    const report = await this.reportSource();
-    if (report === null) return failure("unknown");
+    const report = validateWithoutReport === undefined ? await this.reportSource() : null;
+    if (validateWithoutReport === undefined && report === null) return failure("unknown");
 
     const controller = new AbortController();
     let timedOut = false;
@@ -162,7 +187,7 @@ export class OllamaExplainerAdapter implements ExplainerPort {
 
     const parsed = parseJson(text);
     if (!parsed.ok) return failure("rejected_output");
-    const result = validate(parsed.value, report);
+    const result = validateWithoutReport?.(parsed.value) ?? (report === null ? failure<T>("unknown") : validate(parsed.value, report));
     // A non-streaming provider shows its whole answer as one partial.
     if (result.ok) options?.onPartial?.(result.value);
     return result;

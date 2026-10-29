@@ -4,10 +4,12 @@ import { describe, expect, it } from "vitest";
 import { strictSchema } from "../../src/explainer/remote";
 import { INTENT_KINDS, REMIND_WHENS } from "../../src/chat/intents";
 import { ANSWER_JSON_SCHEMA, CHAT_JSON_SCHEMA, CHECKUP_JSON_SCHEMA, EXPLANATION_JSON_SCHEMA, PRIORITISATION_JSON_SCHEMA, WATCH_JSON_SCHEMA } from "../../src/explainer/schemas";
+import { EMAIL_AI_REVIEW_SCHEMA } from "../../src/email-review/ai";
+import { SECURITY_BRIEFING_AI_SCHEMA } from "../../src/security-briefing/ai";
 import { ACTION_IDS, MODEL_PROBE_IDS, SIGNAL_IDS } from "../../src/ports/watch-port";
 
 const FILE = join(__dirname, "..", "..", "fixtures", "explainer-schemas.json");
-const SCHEMAS = { explain: EXPLANATION_JSON_SCHEMA, prioritise: PRIORITISATION_JSON_SCHEMA, ask: ANSWER_JSON_SCHEMA, watch: WATCH_JSON_SCHEMA, chat: CHAT_JSON_SCHEMA, checkup: CHECKUP_JSON_SCHEMA };
+const SCHEMAS = { explain: EXPLANATION_JSON_SCHEMA, prioritise: PRIORITISATION_JSON_SCHEMA, ask: ANSWER_JSON_SCHEMA, watch: WATCH_JSON_SCHEMA, chat: CHAT_JSON_SCHEMA, checkup: CHECKUP_JSON_SCHEMA, email_review: EMAIL_AI_REVIEW_SCHEMA, security_briefing: SECURITY_BRIEFING_AI_SCHEMA };
 const DROPPED = ["minLength", "maxLength", "minItems", "maxItems", "minimum", "maximum", "pattern", "format"];
 
 function keysDeep(value: unknown, out: string[] = []): string[] {
@@ -22,11 +24,11 @@ function keysDeep(value: unknown, out: string[] = []): string[] {
 }
 
 describe("packages/core/fixtures/explainer-schemas.json", () => {
-  it("equals the six raw schemas Claude Code receives, checkup last (run pnpm fixtures:emit otherwise)", () => {
+  it("equals the raw schemas Claude Code receives (run pnpm fixtures:emit otherwise)", () => {
     const text = readFileSync(FILE, "utf8");
     expect(text).toBe(`${JSON.stringify(SCHEMAS, null, 2)}\n`);
     expect(JSON.parse(text)).toEqual(SCHEMAS);
-    expect(Object.keys(JSON.parse(text) as object)).toEqual(["explain", "prioritise", "ask", "watch", "chat", "checkup"]);
+    expect(Object.keys(JSON.parse(text) as object)).toEqual(["explain", "prioritise", "ask", "watch", "chat", "checkup", "email_review", "security_briefing"]);
   });
 
   it("the checkup schema is the contract: two required keys, a 300-character summary, ten 160-character lines at most; strict mode drops the caps only", () => {

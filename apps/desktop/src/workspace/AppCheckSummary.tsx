@@ -19,7 +19,9 @@ export type AppCheckSummaryState =
   | { readonly kind: "not_applicable"; readonly observedAt: string };
 
 function countEvidence(result: RuleResult, key: string): number | null {
-  const entry = result.evidence.find((item) => item.key === key);
+  const matches = result.evidence.filter((item) => item.key === key);
+  if (matches.length !== 1) return null;
+  const entry = matches[0];
   if (entry?.value.kind !== "number") return null;
   const value = entry.value.value;
   return Number.isSafeInteger(value) && value >= 0 && value <= MAX_REASONABLE_COUNT ? value : null;
@@ -41,10 +43,10 @@ export function appCheckObservedAt(value: string, now = Date.now()): string {
 function countsFrom(result: RuleResult): AppCheckCounts {
   const bundles = countEvidence(result, "bundleCount");
   const signatures = countEvidence(result, "checkedCount");
-  const downloadMarkEvidence = result.evidence.find((item) => item.key === "quarantineCheckedCount");
+  const downloadMarkEvidence = result.evidence.filter((item) => item.key === "quarantineCheckedCount");
   const downloadMarks = countEvidence(result, "quarantineCheckedCount");
   const coherent = bundles !== null && signatures !== null && signatures <= bundles
-    && (downloadMarkEvidence === undefined || downloadMarks !== null && downloadMarks <= bundles);
+    && (downloadMarkEvidence.length === 0 || downloadMarks !== null && downloadMarks <= bundles);
   const inventory = result.evidence.find((item) => item.key === "inventoryComplete");
   const inventoryComplete = inventory?.value.kind === "bool" ? inventory.value.value : null;
   return coherent ? { bundles, signatures, downloadMarks, inventoryComplete } : { bundles: null, signatures: null, downloadMarks: null, inventoryComplete };

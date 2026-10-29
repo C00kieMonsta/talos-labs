@@ -188,7 +188,7 @@ describe("watch copy", () => {
   it("the connect disclaimer is the spec's sentence, and no exported string says Not verified or Written by", () => {
     expect(CONNECT.disclaimer).toBe("No key to paste: it runs on the AI you pick, and I don't check what it writes.");
     // Section 4's cut list: one sentence, "your Mac's name", the disclaimer beside it carries the rest.
-    expect(CONNECT.body).toBe("It explains what I find from a short summary, never your files, passwords or your Mac's name.");
+    expect(CONNECT.body).toBe("Your AI gets a short summary of each Mac check. You choose if it can read mail text for an email review.");
     const all = strings(Object.fromEntries(Object.entries(copy).filter(([, v]) => typeof v !== "function")));
     for (const text of all) {
       expect(text, text).not.toContain("Not verified");

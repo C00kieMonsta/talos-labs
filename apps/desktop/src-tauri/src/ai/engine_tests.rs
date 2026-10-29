@@ -92,6 +92,11 @@ fn validation_rejects_bad_ids_and_long_text() {
     assert_eq!(validate(&req), Err("prompt_too_long".into()));
     req.prompt.clear();
     assert_eq!(validate(&req), Ok(()));
+    req.task = Task::EmailReview;
+    req.prompt = "y".repeat(MAX_EMAIL_REVIEW_PROMPT_CHARS);
+    assert_eq!(validate(&req), Ok(()));
+    req.prompt.push('y');
+    assert_eq!(validate(&req), Err("prompt_too_long".into()));
 }
 
 #[test]
@@ -106,6 +111,25 @@ fn chat_and_research_never_reach_the_helper() {
     }
     // The slot is free and no helper was spawned for it: the next request runs as usual.
     assert_eq!(engine.availability(false), Availability::Available);
+}
+
+#[test]
+fn email_review_uses_the_existing_helper_transport() {
+    let _f = fake("ok");
+    let engine = Engine::new(quick());
+    let (result, events) = collect(&engine, request("email1", Task::EmailReview));
+    assert_eq!(result, Ok(()));
+    assert!(events.iter().any(|event| event.kind == StreamKind::Done));
+}
+
+#[test]
+fn security_briefing_uses_the_existing_helper_transport() {
+    let _f = fake("ok");
+    let engine = Engine::new(quick());
+    let (result, events) = collect(&engine, request("brief1", Task::SecurityBriefing));
+    assert_eq!(result, Ok(()));
+    assert!(events.iter().any(|event| event.kind == StreamKind::Done));
+    assert!(!events.iter().any(|event| event.kind == StreamKind::Partial));
 }
 
 #[test]

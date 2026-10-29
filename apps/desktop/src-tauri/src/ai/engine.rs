@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 pub const MAX_INSTRUCTIONS_CHARS: usize = 3000;
 pub const MAX_PROMPT_CHARS: usize = 8000;
+pub const MAX_EMAIL_REVIEW_PROMPT_CHARS: usize = 16_384;
 pub const MAX_TOKENS: u32 = 600;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,7 +163,12 @@ pub fn validate(request: &GenerateRequest) -> Result<(), String> {
     if request.instructions.chars().count() > MAX_INSTRUCTIONS_CHARS {
         return Err("instructions_too_long".into());
     }
-    if request.prompt.chars().count() > MAX_PROMPT_CHARS {
+    let prompt_limit = if request.task == Task::EmailReview {
+        MAX_EMAIL_REVIEW_PROMPT_CHARS
+    } else {
+        MAX_PROMPT_CHARS
+    };
+    if request.prompt.chars().count() > prompt_limit {
         return Err("prompt_too_long".into());
     }
     Ok(())
@@ -346,9 +352,11 @@ impl Engine {
             return Ok(());
         }
         let started = Instant::now();
-        let mut first_deadline =
-            (!matches!(request.task, Task::Prioritise | Task::Watch | Task::Checkup))
-                .then(|| started + self.timeouts.first_partial);
+        let mut first_deadline = (!matches!(
+            request.task,
+            Task::Prioritise | Task::Watch | Task::Checkup | Task::SecurityBriefing
+        ))
+        .then(|| started + self.timeouts.first_partial);
         let whole_deadline = started + self.timeouts.whole;
         loop {
             if self
@@ -377,7 +385,9 @@ impl Engine {
                 Ok(Event::Availability { .. }) => continue,
                 Ok(Event::Partial { json, .. }) => {
                     first_deadline = None;
-                    emit(StreamPayload::partial(id, json));
+                    if request.task != Task::SecurityBriefing {
+                        emit(StreamPayload::partial(id, json));
+                    }
                 }
                 Ok(Event::Done { json, .. }) => {
                     emit(StreamPayload::done(id, json));
