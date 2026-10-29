@@ -1,6 +1,8 @@
 /* Personal security workspace. Mineral surfaces and typography stay in tokens.css. */
 
 .home-guidance {
+  --guide-gutter: clamp(20px, 3vw, 40px);
+  --workspace-gutter: 20px;
   display: grid;
   height: 100%;
   min-height: 0;
@@ -21,8 +23,10 @@
 }
 
 .home-guidance .guide-intro {
+  width: 100%;
+  min-width: 0;
   flex: 0 0 auto;
-  padding: 28px clamp(20px, 3vw, 40px) 14px;
+  padding: 28px var(--guide-gutter) 14px;
 }
 
 .home-guidance .guide-intro h1 {
@@ -40,15 +44,23 @@
   text-transform: uppercase;
 }
 
-.home-guidance .guided-chat {
+.home-guidance .pane-chat > .guided-chat {
+  width: 100%;
   min-height: 0;
   flex: 1 1 auto;
 }
 
+.home-guidance .chat,
+.home-guidance .chat-foot { padding-inline: var(--guide-gutter); }
+
+.home-guidance .chat-inner { max-width: none; }
+
+.home-guidance .startup-check-progress { margin-inline: var(--guide-gutter); }
+
 .home-guidance .chat-head { display: none; }
 
 .home-guidance .ai-connection-status {
-  margin: 8px clamp(20px, 3vw, 40px) 0;
+  margin: 8px var(--guide-gutter) 0;
 }
 
 .home-guidance .pane-panel {
@@ -75,7 +87,7 @@
 
 .workspace-header {
   flex: 0 0 auto;
-  padding: 20px 20px 14px;
+  padding: 20px var(--workspace-gutter) 14px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -131,7 +143,7 @@
   gap: 12px;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 14px 16px 20px;
+  padding: 14px var(--workspace-gutter) 20px;
   scrollbar-gutter: stable;
 }
 
@@ -539,7 +551,7 @@
   .home-guidance { grid-template-columns: minmax(0, 1fr) minmax(360px, 390px); }
   .home-guidance[data-expanded="true"] { grid-template-columns: minmax(0, 1fr) minmax(360px, 390px); }
   .home-guidance .pane-panel { display: flex; padding: 0; }
-  .home-guidance .guide-intro { padding: 20px 22px 12px; }
+  .home-guidance .guide-intro { padding: 20px var(--guide-gutter) 12px; }
 }
 
 @media (max-width: 1000px) {

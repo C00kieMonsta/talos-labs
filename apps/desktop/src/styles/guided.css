@@ -1374,5 +1374,3 @@
   .home-guidance .pane-panel { display: none; }
   .home-guidance[data-expanded="true"] .pane-panel { display: flex; position: absolute; inset: var(--toolbar-height) 0 0; background: var(--bg-canvas); z-index: 3; }
 }
-.home-guidance .pane-chat > .guided-chat { width: 100%; max-width: 900px; align-self: center; }
-.home-guidance .guide-intro { width: 100%; max-width: 900px; margin: 0 auto; }
