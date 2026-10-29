@@ -52,6 +52,11 @@ pub fn start_hidden(watch_only: bool, watch_active: bool) -> bool {
     watch_only && watch_active
 }
 
+/// Shared by the app and native QA so the embedded macOS Info.plist is defined once.
+pub fn app_context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let watch_only = watch_only(std::env::args());
@@ -82,7 +87,6 @@ pub fn run() {
         .on_menu_event(menu::on_event)
         .on_window_event(tray::on_window_event)
         .setup(move |app| {
-            tray::build(app.handle())?;
             tray::observe_wake(app.handle());
             tray::round_watch_window(app.handle());
             let settings = app.state::<watch::WatchStore>().settings(app.handle());
@@ -234,7 +238,7 @@ pub fn run() {
             commands::protection_process_stop,
             commands::protection_reveal,
         ])
-        .build(tauri::generate_context!());
+        .build(app_context());
     let app = match built {
         Ok(app) => app,
         Err(err) => {
@@ -243,6 +247,8 @@ pub fn run() {
         }
     };
     app.run(|app, event| match event {
+        // Apply the latest tray state after launch and other native callbacks have returned.
+        RunEvent::MainEventsCleared => tray::flush_state(app),
         // The last window closing asks to exit with no code; the tray keeps the process.
         RunEvent::ExitRequested {
             code: None, api, ..

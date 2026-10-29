@@ -132,10 +132,9 @@ impl TrayIcon {
 
     pub fn set_tooltip<S: AsRef<str>>(&mut self, tooltip: Option<S>) -> crate::Result<()> {
         let tooltip = tooltip.map(|s| s.as_ref().to_string());
-        if let (Some(ns_status_item), Some(tray_target)) = (&self.ns_status_item, &self.tray_target)
-        {
+        // Talos patch: a tooltip does not change geometry. Do not resize the tracking view.
+        if let Some(ns_status_item) = &self.ns_status_item {
             Self::set_tooltip_inner(ns_status_item, tooltip.as_deref(), self.mtm)?;
-            tray_target.update_dimensions();
         }
         self.attrs.tooltip = tooltip;
         Ok(())
@@ -290,11 +289,12 @@ fn set_icon_for_ns_status_item_button(
         let nsimage = NSImage::initWithData(NSImage::alloc(), &nsdata).unwrap();
         let new_size = NSSize::new(icon_width, icon_height);
 
-        button.setImage(Some(&nsimage));
+        // Talos patch: configure before attachment to avoid intermediate status-item layouts.
         nsimage.setSize(new_size);
+        nsimage.setTemplate(icon_is_template);
+        button.setImage(Some(&nsimage));
         // The image is to the right of the title
         button.setImagePosition(NSCellImagePosition::ImageLeft);
-        nsimage.setTemplate(icon_is_template);
     } else {
         button.setImage(None);
     }
@@ -465,7 +465,10 @@ impl TrayTarget {
         let mtm = MainThreadMarker::from(self);
         let button = self.ivars().status_item.button(mtm).unwrap();
         // Talos patch: bounds, not frame (see TrayIcon::create).
-        self.setFrame(button.bounds());
+        let bounds = button.bounds();
+        if self.frame() != bounds {
+            self.setFrame(bounds);
+        }
     }
 }
 

@@ -125,8 +125,12 @@ pub struct TrayState {
     pub last_click: Mutex<Option<Instant>>,
     pub window_open: AtomicBool,
     pub shown_rating: Mutex<Option<Rating>>,
+    /// The tooltip last applied successfully. Identical publishes must not touch AppKit.
+    shown_tooltip: Mutex<Option<String>>,
     /// The height last applied to the watch window, so `set_size` runs only on a change.
     pub shown_height: Mutex<Option<f64>>,
+    /// Coalesced until `MainEventsCleared`, outside launch and native scene callbacks.
+    pending_state: Mutex<Option<WatchState>>,
     pub tap_hooked: AtomicBool,
     /// Set by `hide_main` (a close with the watch on, a `--watch` launch), cleared by `show_main`.
     /// Kept here rather than read from `is_visible()`, which also says no for a minimised window.
@@ -144,6 +148,22 @@ pub enum TrayTask {
 }
 
 impl TrayState {
+    /// Returns true only when the event loop needs waking for a new pending update.
+    fn queue_state(&self, state: WatchState) -> bool {
+        self.pending_state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .replace(state)
+            .is_none()
+    }
+
+    fn take_pending_state(&self) -> Option<WatchState> {
+        self.pending_state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
     fn queue_task(&self, task: TrayTask) {
         *self
             .pending_task
@@ -342,16 +362,16 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 
 /// Creates the tray item with its icon and menu; a second call while it exists does nothing,
 /// and an inactive watch (switched off or unlicensed) gets no item.
-pub fn build(app: &AppHandle) -> tauri::Result<()> {
-    if !crate::watch::is_active(app) || app.tray_by_id(TRAY_ID).is_some() {
+fn build(app: &AppHandle, state: &WatchState) -> tauri::Result<()> {
+    if !(state.enabled && state.licensed) || app.tray_by_id(TRAY_ID).is_some() {
         return Ok(());
     }
     let menu = tray_menu(app)?;
-    let state = crate::watch::current_state(app);
+    let tooltip = tooltip(state, Utc::now());
     TrayIconBuilder::with_id(TRAY_ID)
-        .icon(icon_for(Rating::Calm))
+        .icon(icon_for(state.rating))
         .icon_as_template(true)
-        .tooltip(tooltip(&state, Utc::now()))
+        .tooltip(&tooltip)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event: MenuEvent| run_action(app, event.id().as_ref()))
@@ -361,7 +381,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         *tray_state
             .shown_rating
             .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(Rating::Calm);
+            .unwrap_or_else(PoisonError::into_inner) = Some(state.rating);
+        *tray_state
+            .shown_tooltip
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(tooltip);
     }
     hook_notification_tap(app);
     Ok(())
@@ -401,34 +425,40 @@ fn hook_notification_tap(app: &AppHandle) {
     });
 }
 
-/// Swaps the icon and tooltip for the rating; removes the item when the watch is inactive
-/// (switched off or unlicensed) and rebuilds it when both flags come back.
+/// Queue the latest state without waiting for AppKit. The main loop applies it once per turn.
+/// `run_on_main_thread` runs inline on the main thread, so use it only to wake the loop here.
 pub fn set_state(app: &AppHandle, state: &WatchState) {
+    if let Some(tray_state) = app.try_state::<TrayState>()
+        && tray_state.queue_state(state.clone())
+    {
+        let _ = app.run_on_main_thread(|| {});
+    }
+}
+
+/// Apply outside launch and native scene callbacks. macOS can deadlock in a status-item scene
+/// commit; coalescing avoids redundant commits and keeps workers from waiting on that thread.
+pub fn flush_state(app: &AppHandle) {
+    let Some(tray_state) = app.try_state::<TrayState>() else {
+        return;
+    };
+    let Some(state) = tray_state.take_pending_state() else {
+        return;
+    };
     if !(state.enabled && state.licensed) {
-        // The status item is torn down on the main thread; the cycle calls this from a worker.
-        let handle = app.clone();
-        let _ = app.run_on_main_thread(move || drop(handle.remove_tray_by_id(TRAY_ID)));
-        if let Some(tray_state) = app.try_state::<TrayState>() {
-            *tray_state
-                .shown_rating
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) = None;
-        }
+        drop(app.remove_tray_by_id(TRAY_ID));
+        *tray_state
+            .shown_rating
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+        *tray_state
+            .shown_tooltip
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
         return;
     }
-    if app.tray_by_id(TRAY_ID).is_none() {
-        // tray-icon creates the item only on the main thread; the cycle and the Settings command
-        // reach here from workers, so the rebuild is queued there and the state applied after it.
-        let handle = app.clone();
-        let state = state.clone();
-        let _ = app.run_on_main_thread(move || {
-            if build(&handle).is_ok() {
-                apply_state(&handle, &state);
-            }
-        });
-        return;
+    if build(app, &state).is_ok() {
+        apply_state(app, &state);
     }
-    apply_state(app, state);
 }
 
 /// The icon, tooltip and window height for a state, on an item that exists.
@@ -436,19 +466,36 @@ fn apply_state(app: &AppHandle, state: &WatchState) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };
-    let unchanged = app.try_state::<TrayState>().is_some_and(|tray_state| {
-        let mut shown = tray_state
+    let Some(tray_state) = app.try_state::<TrayState>() else {
+        return;
+    };
+    let shown_rating = *tray_state
+        .shown_rating
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if shown_rating != Some(state.rating)
+        && tray
+            .set_icon_with_as_template(Some(icon_for(state.rating)), true)
+            .is_ok()
+    {
+        *tray_state
             .shown_rating
             .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let same = *shown == Some(state.rating);
-        *shown = Some(state.rating);
-        same
-    });
-    if !unchanged {
-        let _ = tray.set_icon_with_as_template(Some(icon_for(state.rating)), true);
+            .unwrap_or_else(PoisonError::into_inner) = Some(state.rating);
     }
-    let _ = tray.set_tooltip(Some(tooltip(state, Utc::now())));
+    let tooltip = tooltip(state, Utc::now());
+    let unchanged = tray_state
+        .shown_tooltip
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        == Some(&tooltip);
+    if !unchanged && tray.set_tooltip(Some(&tooltip)).is_ok() {
+        *tray_state
+            .shown_tooltip
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(tooltip);
+    }
     size_watch_window(app, state);
 }
 
@@ -1445,7 +1492,47 @@ mod tests {
         assert!(!state.main_hidden.load(Ordering::SeqCst));
         assert_eq!(*state.last_click.lock().unwrap(), None);
         assert_eq!(*state.shown_rating.lock().unwrap(), None);
+        assert_eq!(*state.shown_tooltip.lock().unwrap(), None);
         assert_eq!(*state.shown_height.lock().unwrap(), None);
+        assert_eq!(state.take_pending_state(), None);
+    }
+
+    #[test]
+    fn tray_updates_coalesce_and_wake_again_after_the_main_loop_drains_them() {
+        let tray = TrayState::default();
+        assert!(tray.queue_state(state(Rating::Calm, 0, None)));
+        assert!(!tray.queue_state(state(Rating::KeepAnEye, 1, CHECKED)));
+        let latest = state(Rating::ActNow, 3, CHECKED);
+        assert!(!tray.queue_state(latest.clone()));
+        assert_eq!(tray.take_pending_state(), Some(latest));
+        assert_eq!(tray.take_pending_state(), None);
+        assert!(tray.queue_state(state(Rating::Calm, 0, CHECKED)));
+    }
+
+    #[test]
+    fn turning_the_watch_off_replaces_a_pending_create_and_can_be_reenabled() {
+        let tray = TrayState::default();
+        let on = WatchState {
+            enabled: true,
+            licensed: true,
+            ..WatchState::default()
+        };
+        for off in [
+            WatchState {
+                enabled: false,
+                ..on.clone()
+            },
+            WatchState {
+                licensed: false,
+                ..on.clone()
+            },
+        ] {
+            assert!(tray.queue_state(on.clone()));
+            assert!(!tray.queue_state(off.clone()));
+            assert_eq!(tray.take_pending_state(), Some(off));
+            assert!(tray.queue_state(on.clone()));
+            assert_eq!(tray.take_pending_state(), Some(on.clone()));
+        }
     }
 
     #[test]
