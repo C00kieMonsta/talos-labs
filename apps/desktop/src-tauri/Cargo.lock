@@ -4021,6 +4021,7 @@ dependencies = [
  "tokio",
  "trash",
  "ureq",
+ "url",
  "wait-timeout",
  "zeroize",
 ]

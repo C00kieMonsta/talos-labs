@@ -61,6 +61,7 @@ import { Findings } from "./screens/Findings";
 import { FindingDetail } from "./screens/FindingDetail";
 import { Settings } from "./screens/Settings";
 import StorageWorkspace from "./storage/StorageWorkspace";
+import PasswordReview from "./passwords/PasswordReview";
 import type { ProviderInfo } from "./screens/Settings";
 
 /** True inside the Tauri webview; the browser demo and jsdom have no window API. */
@@ -640,6 +641,8 @@ function RouteToolbar({ route }: { route: Route }) {
   const { scan } = useApp();
   const report = lastReport(scan.scan);
   switch (route.name) {
+    case "passwords":
+      return null;
     case "storage":
       return null;
     case "home":
@@ -800,6 +803,8 @@ function SettingsRoute({ guided, onResetMemory }: { guided: GuidedController; on
 
 function screenFor(route: Route, guided: GuidedController, onResetMemory: () => void) {
   switch (route.name) {
+    case "passwords":
+      return <PasswordReview />;
     case "storage":
       return null;
     case "home":

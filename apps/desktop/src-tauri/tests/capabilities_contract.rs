@@ -259,6 +259,26 @@ fn storage_commands_are_available_only_to_the_main_window() {
 }
 
 #[test]
+fn password_review_commands_are_available_only_to_the_main_window() {
+    let listed = commands_txt();
+    let (_, main) = permissions("capabilities/default.json");
+    let (_, watch) = permissions("capabilities/watch.json");
+    for name in [
+        "password_review_status",
+        "password_review_import",
+        "password_review_choose",
+        "password_review_export",
+        "password_review_open_account",
+        "password_review_open_help",
+        "password_review_clear",
+    ] {
+        assert!(listed.iter().any(|item| item == name), "{name} registered");
+        assert!(main.contains(&kebab(name)), "{name} allowed on main");
+        assert!(!watch.contains(&kebab(name)), "{name} blocked on watch");
+    }
+}
+
+#[test]
 fn neither_capability_mentions_core_default_the_tray_menus_or_event_emits() {
     for file in ["capabilities/default.json", "capabilities/watch.json"] {
         let text = read(file);

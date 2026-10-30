@@ -11,6 +11,7 @@ export type Route =
   | { name: "home"; panel?: WorkspacePanel; history?: { readonly query: SecurityMemoryQuery; readonly eventId?: string } }
   | { name: "overview" }
   | { name: "storage" }
+  | { name: "passwords" }
   | { name: "software" }
   /** The filters ride on the route so Back from a finding restores them. A fresh visit starts unfiltered. */
   | { name: "findings"; severity?: SeverityFilter; category?: CategoryFilter }

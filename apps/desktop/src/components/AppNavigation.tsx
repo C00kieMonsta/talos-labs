@@ -2,16 +2,17 @@ import { useApp } from "../app/context";
 import type { Route } from "../app/router";
 import { QuickTasks } from "./QuickTasks";
 
-export function navigationArea(route: Route): "home" | "overview" | "storage" | "software" | "settings" {
+export function navigationArea(route: Route): "home" | "overview" | "storage" | "passwords" | "software" | "settings" {
   if (route.name === "connect") return navigationArea(route.returnTo);
   if (route.name === "storage") return "storage";
+  if (route.name === "passwords") return "passwords";
   if (route.name === "software" || (route.name === "settings" && route.section === "software-security")) return "software";
   if (route.name === "settings") return "settings";
   if (["overview", "findings", "finding"].includes(route.name)) return "overview";
   return "home";
 }
 const DESTINATIONS = [
-  { name: "home", label: "Guide" }, { name: "overview", label: "Security" }, { name: "storage", label: "Storage" }, { name: "settings", label: "Settings" },
+  { name: "home", label: "Guide" }, { name: "overview", label: "Security" }, { name: "storage", label: "Storage" }, { name: "passwords", label: "Passwords" }, { name: "settings", label: "Settings" },
 ] as const;
 
 /** Persistent destinations. Secondary screens keep their own Back action. */

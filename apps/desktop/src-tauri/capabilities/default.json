@@ -130,6 +130,13 @@
     "allow-storage-open-settings",
     "allow-storage-pick-folder",
     "allow-storage-trash",
-    "allow-storage-reveal"
+    "allow-storage-reveal",
+    "allow-password-review-status",
+    "allow-password-review-import",
+    "allow-password-review-choose",
+    "allow-password-review-export",
+    "allow-password-review-open-account",
+    "allow-password-review-open-help",
+    "allow-password-review-clear"
   ]
 }

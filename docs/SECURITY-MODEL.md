@@ -12,6 +12,18 @@ Updates replace the cache and recomputed report atomically after all sources suc
 
 Cancellation and removal use a separate native job gate. Removal refuses until those jobs settle. Notifications use the existing watch notification switch and include no paths, versions or program names.
 
+## Password review boundary
+
+Password Review (`src-tauri/src/password_review/`) is separate from collectors, the rule engine, the explainer, the activity journal and saved reports. It imports only an Apple Passwords or Chrome CSV selected in a native file picker. It does not inspect the live Keychain, browser password database or `chrome://password-manager/passwords`. The parser is bounded and rejects malformed input atomically.
+
+Imported password values stay in Rust-owned buffers wrapped for zeroization until Clear, source replacement, or process exit. This is best effort cleanup of Talos-owned memory. The operating system, runtime and hardware can make copies Talos cannot find or erase. Raw credentials and derived hashes do not enter the webview, logs, AI context, reports, settings, journal or network. The webview gets opaque ids and bounded metadata for displaying the review. Native actions resolve those ids against the current in-memory session and reject stale ids or revisions.
+
+The native review groups conservatively by URL scope and exact username. It compares credential values in memory to identify same-value variants and reused values. It does not persist a password hash. A small local heuristic may flag weak patterns, but does not certify password strength. Breach exposure is not checked. No network request runs during import or review.
+
+Preparing a merged CSV is a separate native action. It refuses unresolved account conflicts. The person chooses each conflicting variant and approves the plaintext export separately. The user-selected export file is an intentional disk-storage exception. It is user-visible plaintext and is not proof of import into a password manager. Talos retains no export copy after the operation. Talos does not update a password manager in place, automate login, or claim a website change succeeded.
+
+Opening a website uses only a validated HTTPS URL already bound to a current native account id. The webview cannot supply a URL. Opening the site records no successful authentication or password change. Site interaction, MFA, recovery and confirmation remain under the person's control. For scope and workflow, see [DESIGN-PASSWORDS.md](DESIGN-PASSWORDS.md).
+
 ## Software update boundary
 
 `advisories/updates.rs` accepts a product for review and a native, single-use plan ID for installation. Plans expire after five minutes. It supports Node.js and PHP formulae from Homebrew core under `/opt/homebrew` or `/usr/local`. Pins, malicious release findings, project runtimes and version-manager installations have no install action. Talos never removes old nvm versions or changes project selections.
@@ -376,7 +388,7 @@ Software advisories and optional internet threat research have their separate ne
 - Run a shell. The osascript admin fallback and its `admin-osascript` feature were removed. The 025 login-item delete runs `osascript` at user level with one System Events statement on stdin and no shell.
 - Change the Mac from the menu bar watch without the same confirmation as the main window. Its three in-app rows stop a user agent, move aside its flagged launch plist, or restore a stored plist. Other steps open a System Settings pane or reveal a file. The watch re-reads settings on a timer and compares them with its own baseline; it never runs a fix on its own, never reads file contents beyond the exceptions declared under "Files the collectors open" (the `codesign` hash of a new launch item's program and, since DESIGN-THREATS-V2, of a new app bundle directly under `/Applications` or `~/Applications`, plus the launchd plists under the existing exception), and notifies on a transition into "act now", once per item, and at most once in 24 hours on a transition into "something to look at" with an item, with a fixed body in both cases; never on calm.
 - Send a URL, a command or a schema from the webview to Rust.
-- Read mail accounts that the person has not connected, messaging accounts, browser history or saved passwords. Selected file checks and connected Gmail review are separate opt-in readers. Talos reads its own credential items from Keychain.
+- Read mail accounts that the person has not connected, messaging accounts, browser history, or saved passwords directly from Keychain and browser vaults. Password Review is a separate explicit import of a CSV selected by the person. Selected file checks and connected Gmail review are separate opt-in readers. Talos reads its own credential items from Keychain.
 - Send collected paths, private machine names or raw security history to a settings explanation model. Optional email AI review shares only the previewed message fields after the person's choice.
 - Phone home.
 

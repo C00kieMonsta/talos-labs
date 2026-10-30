@@ -328,6 +328,7 @@ export const MODEL_MARK_NAMES: Readonly<Record<ExplainerProvider, string>> = {
 
 /** The strip's Back names where it leads: the label beside the chevron, "Back to {label}" on the aria-label. */
 export const BACK_LABELS: Readonly<Record<RouteName, string>> = {
+  passwords: "Passwords",
   storage: "Storage",
   software: "Software",
   home: "Home",
@@ -470,11 +471,12 @@ export const PRIVACY_READS = [
   "File contents in folders you choose for a file check",
   "App and package names, plus lockfiles in project folders you choose",
   "Recent Gmail text for reviews you request or turn on after connecting",
+  "Password export files you choose for a local password review",
 ] as const;
 
 export const PRIVACY_NEVER_READS = [
   "Mail accounts you have not connected, and your messaging accounts",
-  "Passwords from your Keychain or password manager",
+  "Your Keychain or password manager directly",
   "Your computer's name or your browsing history",
   "What you type into macOS's own password dialog",
 ] as const;

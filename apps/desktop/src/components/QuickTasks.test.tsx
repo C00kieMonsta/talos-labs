@@ -46,6 +46,16 @@ it("opens by shortcut, filters fixed tasks and navigates without starting work",
   expect(value.adapters.createExplainer).not.toHaveBeenCalled();
 });
 
+it("opens local password review without starting scans or AI", () => {
+  const { value } = draw();
+  fireEvent.click(screen.getByRole("button", { name: "Tasks" }));
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search tasks" }), { target: { value: "reconcile passwords" } });
+  fireEvent.click(screen.getByRole("button", { name: /Review passwords/ }));
+  expect(value.router.navigate).toHaveBeenCalledWith({ name: "passwords" });
+  expect(value.scan.start).not.toHaveBeenCalled();
+  expect(value.adapters.createExplainer).not.toHaveBeenCalled();
+});
+
 it("focuses the destination heading after an explicit task selects the already-open non-home screen", () => {
   let frame: FrameRequestCallback = () => {};
   vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => { frame = callback; return 1; });
@@ -85,7 +95,7 @@ it("keeps no-match input inert, clears it on reopening and restores trigger focu
   expect(value.router.replace).not.toHaveBeenCalled();
   fireEvent.click(trigger);
   expect((screen.getByRole("searchbox", { name: "Search tasks" }) as HTMLInputElement).value).toBe("");
-  expect(screen.getAllByRole("listitem")).toHaveLength(10);
+  expect(screen.getAllByRole("listitem")).toHaveLength(11);
 });
 
 it("returns a cancelled keyboard invocation to the previous input", async () => {

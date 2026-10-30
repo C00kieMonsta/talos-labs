@@ -18,7 +18,7 @@ it("keeps destinations and task navigation enabled while a check is collecting",
   });
   render(<AppContext.Provider value={context}><AppNavigation /></AppContext.Provider>);
 
-  for (const name of ["Guide", "Security", "Storage", "Settings", "Tasks"]) {
+  for (const name of ["Guide", "Security", "Storage", "Passwords", "Settings", "Tasks"]) {
     expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(false);
   }
   expect(screen.getByRole("button", { name: "Stop check" })).toBeTruthy();
@@ -33,6 +33,14 @@ it("opens the storage workspace from main navigation", () => {
   render(<AppContext.Provider value={context}><AppNavigation /></AppContext.Provider>);
   fireEvent.click(screen.getByRole("button", { name: "Storage" }));
   expect(context.router.navigate).toHaveBeenCalledWith({ name: "storage" });
+});
+
+it("opens password review without starting a scan", () => {
+  const context = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: stubGate(true), scanState: { kind: "idle", last: null } });
+  render(<AppContext.Provider value={context}><AppNavigation /></AppContext.Provider>);
+  fireEvent.click(screen.getByRole("button", { name: "Passwords" }));
+  expect(context.router.navigate).toHaveBeenCalledWith({ name: "passwords" });
+  expect(context.scan.start).not.toHaveBeenCalled();
 });
 
 it("honors an explicit route-level disabled prop", () => {

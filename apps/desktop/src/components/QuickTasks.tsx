@@ -13,6 +13,7 @@ interface Task {
 }
 
 const TASKS: readonly Task[] = [
+  { title: "Review passwords", description: "Compare Apple and Chrome exports and prepare a merged password file.", keywords: "passwords password apple chrome vault credentials duplicate conflict reused weak reconcile", route: { name: "passwords" } },
   { title: "Free up storage", description: "Review caches, developer files, agent history and large downloads.", keywords: "storage disk clean cleanup trash space large files caches docker snapshots memory", route: { name: "storage" } },
   { title: "Search security history", description: "Find saved checks, changes and response outcomes.", keywords: "history memory activity evidence", route: { name: "home", panel: "history" } },
   { title: "Check an email", description: "Choose a Gmail message or review recent inbox mail.", keywords: "email gmail inbox phishing message links", route: { name: "home", panel: "email" } },

@@ -119,3 +119,10 @@ storage_open_settings
 storage_pick_folder
 storage_trash
 storage_reveal
+password_review_status
+password_review_import
+password_review_choose
+password_review_export
+password_review_open_account
+password_review_open_help
+password_review_clear

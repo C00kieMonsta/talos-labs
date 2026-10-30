@@ -23,6 +23,7 @@ pub mod fix;
 pub mod journal;
 pub mod license_store;
 pub mod menu;
+pub mod password_review;
 pub mod protection;
 pub mod removal;
 pub mod report_store;
@@ -73,6 +74,7 @@ pub fn run() {
         ))
         .manage(commands::AppState::default())
         .manage(storage::AppState::default())
+        .manage(password_review::PasswordReviewState::default())
         .manage(protection::ProtectionStore::default())
         .manage(protection::process::ProcessPlans::default())
         .manage(advisories::Jobs::default())
@@ -125,6 +127,13 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            password_review::password_review_status,
+            password_review::password_review_import,
+            password_review::password_review_choose,
+            password_review::password_review_export,
+            password_review::password_review_open_account,
+            password_review::password_review_open_help,
+            password_review::password_review_clear,
             storage::storage_scan,
             storage::storage_capacity,
             storage::storage_insights,

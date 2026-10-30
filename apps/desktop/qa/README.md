@@ -545,3 +545,14 @@ pnpm exec tsx qa/assistant-session.ts --webkit --port 1644 --soak-minutes=60 --o
 ## Storage, 30 October 2026
 
 Storage is a main navigation destination beside Guide, Security and Settings. Run `pnpm exec tsx qa/storage.ts --port 1630 --out /tmp/talos-storage` for the integrated browser checks. The harness covers light and dark themes at 900 × 600, 1100 × 760 and 1512 × 900. It checks review gating, protected data, search, selection across navigation, system insights, overflow and accessibility. The native backend and source protection tests are described in [STORAGE.md](../../../docs/STORAGE.md).
+
+## Password review
+
+`passwords.ts` checks the demo review screen in light and dark themes at 900 × 600, 1100 × 760 and 1512 × 900. It checks conflict selection and export gating, navigation retention, clear behavior, overflow, serious or critical axe findings, runtime errors and external requests. Demo mode uses synthetic accounts. This browser walk does not open the native file picker, import real password exports, or write a file.
+
+```sh
+cd apps/desktop
+pnpm exec tsx qa/passwords.ts --port 1640 --out /tmp/talos-password-review
+```
+
+Native parser, merge, export and 500-account coverage is in the Rust `password_review` module tests. These checks do not verify Apple Passwords or Chrome transfer behavior on a real Mac. See [Password review and reconciliation](../../../docs/DESIGN-PASSWORDS.md) for scope and limitations.
