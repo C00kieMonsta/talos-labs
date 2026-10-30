@@ -29,6 +29,7 @@ pub mod report_store;
 pub mod secret;
 pub mod settings_pane;
 pub mod state;
+mod storage;
 pub mod tray;
 pub mod watch;
 
@@ -71,6 +72,7 @@ pub fn run() {
             Some(vec![WATCH_FLAG]),
         ))
         .manage(commands::AppState::default())
+        .manage(storage::AppState::default())
         .manage(protection::ProtectionStore::default())
         .manage(protection::process::ProcessPlans::default())
         .manage(advisories::Jobs::default())
@@ -123,6 +125,13 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            storage::storage_scan,
+            storage::storage_capacity,
+            storage::storage_insights,
+            storage::storage_open_settings,
+            storage::storage_pick_folder,
+            storage::storage_trash,
+            storage::storage_reveal,
             advisories::updates::software_update_preview,
             advisories::updates::software_update_apply,
             advisories::updates::software_updates_settings,

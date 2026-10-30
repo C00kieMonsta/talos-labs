@@ -113,18 +113,18 @@ async function runCase(page: Page, baseUrl: string, scheme: Scheme, size: typeof
   await dialog.waitFor();
   await page.getByRole("searchbox", { name: "Search tasks" }).fill("email");
   await page.getByRole("dialog").getByRole("button", { name: /Check an email/ }).click();
-  const emailHeading = page.getByRole("heading", { name: "Check a message for phishing clues", exact: true });
+  const emailHeading = page.getByRole("heading", { name: "Review recent inbox messages", exact: true });
   await emailHeading.waitFor();
-  await page.waitForFunction(() => document.activeElement instanceof HTMLElement && document.activeElement.id === "email-review-title");
+  await page.waitForFunction(() => document.activeElement instanceof HTMLElement && document.activeElement.id === "gmail-review-title");
   await assertNoWork(page, baseline, `Quick Tasks Email selection ${prefix}`);
 
-  const emailInput = page.getByRole("textbox", { name: "Message text" });
-  await emailInput.focus();
+  const emailControl = page.getByRole("button", { name: "Back to review", exact: true });
+  await emailControl.focus();
   await page.keyboard.press("Control+k");
   await page.getByRole("dialog", { name: "What would you like to do?" }).waitFor();
   await page.keyboard.press("Escape");
   await page.getByRole("dialog", { name: "What would you like to do?" }).waitFor({ state: "detached" });
-  await page.waitForFunction(() => document.activeElement?.matches("#email-review-text"));
+  await page.waitForFunction(() => document.activeElement?.matches(".workspace-detail-back"));
 
   // An unrelated native modal owns the shortcut while it is open.
   await page.evaluate(() => {

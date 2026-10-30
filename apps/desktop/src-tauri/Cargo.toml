@@ -26,6 +26,9 @@ cc = "1"
 
 [dependencies]
 notify = "8.2"
+# Local storage inspection and reversible cleanup.
+trash = "5.2"
+sysinfo = "0.37"
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
@@ -58,6 +61,9 @@ tauri-plugin-notification = "2.7"
 hmac = "0.12"
 # The write-up save panel (docs/DESIGN-AGENT.md section 4): a Rust-only dependency, no webview permission.
 rfd = { version = "0.17", default-features = false }
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints.clippy]
 unwrap_used = "deny"

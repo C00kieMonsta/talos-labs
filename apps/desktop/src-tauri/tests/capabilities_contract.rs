@@ -239,6 +239,26 @@ fn tray_task_and_email_guidance_commands_are_main_only() {
 }
 
 #[test]
+fn storage_commands_are_available_only_to_the_main_window() {
+    let listed = commands_txt();
+    let (_, main) = permissions("capabilities/default.json");
+    let (_, watch) = permissions("capabilities/watch.json");
+    for name in [
+        "storage_scan",
+        "storage_capacity",
+        "storage_insights",
+        "storage_open_settings",
+        "storage_pick_folder",
+        "storage_trash",
+        "storage_reveal",
+    ] {
+        assert!(listed.iter().any(|item| item == name), "{name} registered");
+        assert!(main.contains(&kebab(name)), "{name} allowed on main");
+        assert!(!watch.contains(&kebab(name)), "{name} blocked on watch");
+    }
+}
+
+#[test]
 fn neither_capability_mentions_core_default_the_tray_menus_or_event_emits() {
     for file in ["capabilities/default.json", "capabilities/watch.json"] {
         let text = read(file);

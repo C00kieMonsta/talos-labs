@@ -541,3 +541,7 @@ pnpm exec tsx qa/security-memory.ts --webkit --port 1644 --out /tmp/talos-securi
 pnpm exec tsx qa/assistant-session.ts --port 1644 --soak-minutes=60 --out /tmp/talos-assistant-session-chromium
 pnpm exec tsx qa/assistant-session.ts --webkit --port 1644 --soak-minutes=60 --out /tmp/talos-assistant-session-webkit
 ```
+
+## Storage, 30 October 2026
+
+Storage is a main navigation destination beside Guide, Security and Settings. Run `pnpm exec tsx qa/storage.ts --port 1630 --out /tmp/talos-storage` for the integrated browser checks. The harness covers light and dark themes at 900 × 600, 1100 × 760 and 1512 × 900. It checks review gating, protected data, search, selection across navigation, system insights, overflow and accessibility. The native backend and source protection tests are described in [STORAGE.md](../../../docs/STORAGE.md).

@@ -112,3 +112,10 @@ gmail_disconnect
 gmail_list_recent
 gmail_read_message
 gmail_scan_recent
+storage_scan
+storage_capacity
+storage_insights
+storage_open_settings
+storage_pick_folder
+storage_trash
+storage_reveal

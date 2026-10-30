@@ -60,6 +60,7 @@ import { Overview } from "./screens/Overview";
 import { Findings } from "./screens/Findings";
 import { FindingDetail } from "./screens/FindingDetail";
 import { Settings } from "./screens/Settings";
+import StorageWorkspace from "./storage/StorageWorkspace";
 import type { ProviderInfo } from "./screens/Settings";
 
 /** True inside the Tauri webview; the browser demo and jsdom have no window API. */
@@ -189,6 +190,8 @@ export default function App({ launchLicence }: AppProps) {
   const [watchMemory, setWatchMemory] = useState<WatchMemory>(() => loadWatchMemory());
   if (continueNote === undefined) continueNote = readContinue();
   const router = useRouter();
+  const storageVisited = useRef(false);
+  if (router.route.name === "storage") storageVisited.current = true;
   const routerRef = useRef(router);
   routerRef.current = router;
   const inactive = useWindowInactive();
@@ -502,6 +505,10 @@ export default function App({ launchLicence }: AppProps) {
     <ChatLiveProvider guided={guided}>
       <GradientDefs />
       {body}
+      <div key="storage" className={inactive ? "shell shell-storage window-inactive" : "shell shell-storage"} hidden={router.route.name !== "storage"}>
+        {router.route.name === "storage" && <ExpertTitlebar gear={gear} />}
+        {storageVisited.current && <StorageWorkspace active={router.route.name === "storage"} />}
+      </div>
     </ChatLiveProvider>
     </ScreenErrorBoundary>
     </ChatDraftContext.Provider>
@@ -511,6 +518,9 @@ export default function App({ launchLicence }: AppProps) {
     </AppContext.Provider>
     </AiConnectContext.Provider>
   );
+
+  // Keep storage state mounted across navigation so reviewed findings and receipts survive.
+  if (router.route.name === "storage") return stack(null);
 
   // The one home (DESIGN-SIMPLE section 1): the guided shell, bare of sidebar, with Cancel while the check runs and the gear otherwise.
   if (router.route.name === "home") {
@@ -630,6 +640,8 @@ function RouteToolbar({ route }: { route: Route }) {
   const { scan } = useApp();
   const report = lastReport(scan.scan);
   switch (route.name) {
+    case "storage":
+      return null;
     case "home":
       return null;
     case "overview":
@@ -788,6 +800,8 @@ function SettingsRoute({ guided, onResetMemory }: { guided: GuidedController; on
 
 function screenFor(route: Route, guided: GuidedController, onResetMemory: () => void) {
   switch (route.name) {
+    case "storage":
+      return null;
     case "home":
       return null;
     case "overview":

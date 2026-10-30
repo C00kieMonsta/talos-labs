@@ -85,7 +85,7 @@ it("keeps no-match input inert, clears it on reopening and restores trigger focu
   expect(value.router.replace).not.toHaveBeenCalled();
   fireEvent.click(trigger);
   expect((screen.getByRole("searchbox", { name: "Search tasks" }) as HTMLInputElement).value).toBe("");
-  expect(screen.getAllByRole("listitem")).toHaveLength(9);
+  expect(screen.getAllByRole("listitem")).toHaveLength(10);
 });
 
 it("returns a cancelled keyboard invocation to the previous input", async () => {

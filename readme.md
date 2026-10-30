@@ -26,6 +26,12 @@ The expanded checklist shows a grade, the urgent finding and a list of fixes. Fi
 
 The main window speaks only when it is opened. A step you put off with "Do this later" stays away for 7 days. A failing check you know about and do not want to change gets "Leave it alone, I know the risk": the check stays in the report with its points, the score card says how many things you chose to leave, the step never comes back and nothing nags. It clears itself when the check passes, and "Ask me again" on the finding's detail undoes it before then. See [docs/DESIGN-ACCEPT.md](docs/DESIGN-ACCEPT.md). The flow is specified in [docs/DESIGN-SIMPLE.md](docs/DESIGN-SIMPLE.md) and [docs/DESIGN-HOME-V2.md](docs/DESIGN-HOME-V2.md).
 
+## Storage cleanup
+
+Open Storage to review agent history, application and browser caches, developer build output, large downloads and manually selected folders. Quick and deep scans show coverage and partial-result warnings. Search, filter, sort and select eligible findings, then review a Trash move. Protected source folders, repositories, worktrees and sensitive application data remain read-only. Cleanup receipts keep original paths in memory, and disk capacity refreshes without another scan.
+
+System insights show snapshots, memory use, missing launch-service executables, deleted open files and Docker storage. They offer native settings shortcuts without stopping processes or deleting system data. Storage scans and receipts stay local and are not sent to AI. See [the feature parity and safety notes](docs/STORAGE.md).
+
 ## Local assistant workflows
 
 Ask “What changed today?”, “Show file activity this week” or “Search security history for FileVault” without connecting an AI. The answer shows up to six dated saved events and links each citation to History. “This week” starts on Monday. “Recently” uses the past seven calendar days. Saved events describe earlier observations and do not establish current protection. Three completed recall exchanges stay in memory. Clearing the activity log retires their questions, answers and pending reads. Local recall questions and evidence are excluded from later model context.

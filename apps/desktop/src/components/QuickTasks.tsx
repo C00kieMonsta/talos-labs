@@ -13,6 +13,7 @@ interface Task {
 }
 
 const TASKS: readonly Task[] = [
+  { title: "Free up storage", description: "Review caches, developer files, agent history and large downloads.", keywords: "storage disk clean cleanup trash space large files caches docker snapshots memory", route: { name: "storage" } },
   { title: "Search security history", description: "Find saved checks, changes and response outcomes.", keywords: "history memory activity evidence", route: { name: "home", panel: "history" } },
   { title: "Check an email", description: "Choose a Gmail message or review recent inbox mail.", keywords: "email gmail inbox phishing message links", route: { name: "home", panel: "email" } },
   { title: "Review file checks", description: "Open saved matches or choose a supported folder.", keywords: "file malware attachment downloads", route: { name: "home", panel: "files" } },
@@ -24,7 +25,7 @@ const TASKS: readonly Task[] = [
   { title: "Open settings", description: "Manage privacy, the activity log and app preferences.", keywords: "preferences privacy log clear license", route: { name: "settings" } },
 ];
 
-/** A fixed navigation catalog. Opening a task starts no scan, model request or response action. */
+/** Fixed destinations. Storage starts its local inventory on first visit; cleanup needs review. */
 export function QuickTasks({ disabled = false }: { disabled?: boolean }) {
   const { router } = useApp();
   const routerRef = useRef(router);

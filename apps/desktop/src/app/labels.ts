@@ -328,6 +328,7 @@ export const MODEL_MARK_NAMES: Readonly<Record<ExplainerProvider, string>> = {
 
 /** The strip's Back names where it leads: the label beside the chevron, "Back to {label}" on the aria-label. */
 export const BACK_LABELS: Readonly<Record<RouteName, string>> = {
+  storage: "Storage",
   software: "Software",
   home: "Home",
   overview: "Full check-up",

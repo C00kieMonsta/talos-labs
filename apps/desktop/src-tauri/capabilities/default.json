@@ -123,6 +123,13 @@
     "allow-gmail-disconnect",
     "allow-gmail-list-recent",
     "allow-gmail-read-message",
-    "allow-gmail-scan-recent"
+    "allow-gmail-scan-recent",
+    "allow-storage-scan",
+    "allow-storage-capacity",
+    "allow-storage-insights",
+    "allow-storage-open-settings",
+    "allow-storage-pick-folder",
+    "allow-storage-trash",
+    "allow-storage-reveal"
   ]
 }
