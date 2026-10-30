@@ -1,3 +1,4 @@
+import { PASSWORD_AI_SCHEMA } from "../src/password-review/ai";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,7 +38,7 @@ for (const [name, state] of Object.entries(FIXTURES)) {
 }
 // Source key order, not sorted: the Rust parity test compares parsed values and the file reads like schemas.ts.
 const schemasFile = join(outDir, "explainer-schemas.json");
-writeFileSync(schemasFile, `${JSON.stringify({ explain: EXPLANATION_JSON_SCHEMA, prioritise: PRIORITISATION_JSON_SCHEMA, ask: ANSWER_JSON_SCHEMA, watch: WATCH_JSON_SCHEMA, chat: CHAT_JSON_SCHEMA, checkup: CHECKUP_JSON_SCHEMA, email_review: EMAIL_AI_REVIEW_SCHEMA, security_briefing: SECURITY_BRIEFING_AI_SCHEMA }, null, 2)}\n`);
+writeFileSync(schemasFile, `${JSON.stringify({ explain: EXPLANATION_JSON_SCHEMA, prioritise: PRIORITISATION_JSON_SCHEMA, ask: ANSWER_JSON_SCHEMA, watch: WATCH_JSON_SCHEMA, chat: CHAT_JSON_SCHEMA, checkup: CHECKUP_JSON_SCHEMA, email_review: EMAIL_AI_REVIEW_SCHEMA, security_briefing: SECURITY_BRIEFING_AI_SCHEMA, password_review: PASSWORD_AI_SCHEMA }, null, 2)}\n`);
 console.log(`wrote ${schemasFile}`);
 const catalogFile = join(outDir, "fix-catalog.json");
 writeFileSync(catalogFile, fixCatalogJson(MACOS_CATALOG));

@@ -1,3 +1,4 @@
+import { PASSWORD_AI_INSTRUCTIONS, passwordReviewTurns, validatePasswordAiPlan, type PasswordAiInput, type PasswordAiPlan } from "@talos/core";
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import {
   MACOS_CATALOG,
@@ -207,6 +208,12 @@ export class ClaudePlanExplainerAdapter implements ExplainerPort {
     return this.generate("checkup", checkupTurns(input), checkupValidator(input), options, this.checkupInstructions);
   }
 
+  reviewPasswords(input: PasswordAiInput, options?: ExplainOptions<PasswordAiPlan>): Promise<ExplainerResult<PasswordAiPlan>> {
+    const turns = passwordReviewTurns(input);
+    if (turns === null) return Promise.resolve(failure("rejected_output"));
+    return this.generate("password_review", turns, () => failure("rejected_output"), options, PASSWORD_AI_INSTRUCTIONS, "claude_generate", raw => validatePasswordAiPlan(raw, input));
+  }
+
   reviewEmail(input: EmailAiReviewInput, options?: ExplainOptions<EmailAiReview>): Promise<ExplainerResult<EmailAiReview>> {
     const turns = emailReviewTurns(input);
     if (turns === null) return Promise.resolve(failure("too_long"));
@@ -299,14 +306,14 @@ export class ClaudePlanExplainerAdapter implements ExplainerPort {
       const onEvent = (event: StreamEvent) => {
         if (settled || event.id !== id) return;
         if (event.kind === "partial") {
-          if ((task !== "email_review" && task !== "security_briefing" && snapshotHasCommandText(event.json)) || (task === "chat" && chatPartialRejected(event.json))) return cancel("rejected_output");
-          if (task !== "email_review" && task !== "security_briefing" && isRecord(event.json)) options?.onPartial?.(event.json as Partial<T>);
+          if ((task !== "email_review" && task !== "security_briefing" && task !== "password_review" && snapshotHasCommandText(event.json)) || (task === "chat" && chatPartialRejected(event.json))) return cancel("rejected_output");
+          if (task !== "email_review" && task !== "security_briefing" && task !== "password_review" && isRecord(event.json)) options?.onPartial?.(event.json as Partial<T>);
           return;
         }
         if (event.kind === "done") {
-          if (task !== "email_review" && task !== "security_briefing" && snapshotHasCommandText(event.json)) return finish(failure("rejected_output"));
+          if (task !== "email_review" && task !== "security_briefing" && task !== "password_review" && snapshotHasCommandText(event.json)) return finish(failure("rejected_output"));
           const result = validateWithoutReport?.(event.json) ?? (report === null ? failure<T>("unknown") : validate(event.json, report));
-          if ((task === "email_review" || task === "security_briefing") && result.ok) options?.onPartial?.(result.value);
+          if ((task === "email_review" || (task === "security_briefing" || task === "password_review")) && result.ok) options?.onPartial?.(result.value);
           return finish(result);
         }
         this.remember(event.code, event.until);

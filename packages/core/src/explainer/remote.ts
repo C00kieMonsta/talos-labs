@@ -1,3 +1,4 @@
+import { PASSWORD_AI_SCHEMA } from "../password-review/ai";
 import type { AllowedInput, ChatEventInput, ChatInput, ChatPlanInput, ChatWatchInput } from "../chat/input";
 import type { RuleCatalog } from "../domain/rule";
 import type { AskInput, CheckupInput, CheckupPrevious, ExplainInput, ExplainerContext, PrioritiseInput, Turn } from "../ports/explainer-port";
@@ -18,7 +19,7 @@ import { CHECKUP_SENTENCES, buildExplainerSystemPrompt, buildSystemPrompt } from
  * Dependency-free: the desktop adapters only add the transport.
  */
 
-export type RemoteTask = "explain" | "prioritise" | "ask" | "watch" | "chat" | "checkup" | "email_review" | "security_briefing";
+export type RemoteTask = "explain" | "prioritise" | "ask" | "watch" | "chat" | "checkup" | "email_review" | "security_briefing" | "password_review";
 
 export interface RemoteTurn {
   readonly role: "user" | "assistant";
@@ -247,6 +248,7 @@ const SCHEMAS: Readonly<Record<RemoteTask, Record<string, unknown>>> = {
   checkup: CHECKUP_JSON_SCHEMA,
   email_review: EMAIL_AI_REVIEW_SCHEMA,
   security_briefing: SECURITY_BRIEFING_AI_SCHEMA,
+  password_review: PASSWORD_AI_SCHEMA,
 };
 
 export interface ResponsesRequest {

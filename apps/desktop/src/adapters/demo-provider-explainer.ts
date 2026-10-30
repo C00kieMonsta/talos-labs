@@ -1,3 +1,4 @@
+import { localPasswordPlan, type PasswordAiInput, type PasswordAiPlan } from "@talos/core";
 import type {
   AiAvailability,
   AiAvailabilityDetail,
@@ -140,6 +141,13 @@ export class DemoProviderExplainer implements ExplainerPort {
     }, input);
     if (result.ok) options?.onPartial?.(result.value);
     return result;
+  }
+
+  async reviewPasswords(input: PasswordAiInput, options?: ExplainOptions<PasswordAiPlan>): Promise<ExplainerResult<PasswordAiPlan>> {
+    const blocked = await this.gate();
+    if (blocked !== null) return { ok: false, reason: blocked };
+    if (options?.signal?.aborted) return { ok: false, reason: "cancelled" };
+    return { ok: true, value: localPasswordPlan(input) };
   }
 
   async reviewEmail(input: EmailAiReviewInput, options?: ExplainOptions<EmailAiReview>): Promise<ExplainerResult<EmailAiReview>> {

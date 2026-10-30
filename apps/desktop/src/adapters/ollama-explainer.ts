@@ -1,3 +1,4 @@
+import { PASSWORD_AI_SCHEMA, PASSWORD_AI_INSTRUCTIONS, passwordReviewTurns, validatePasswordAiPlan, type PasswordAiInput, type PasswordAiPlan } from "@talos/core";
 import {
   ANSWER_JSON_SCHEMA,
   CHAT_JSON_SCHEMA,
@@ -116,6 +117,12 @@ export class OllamaExplainerAdapter implements ExplainerPort {
   /** The checkup under its schema; the checkup block and the plain names replace the explainer prompt for this task. */
   checkup(input: CheckupInput, options?: ExplainOptions<Checkup>): Promise<ExplainerResult<Checkup>> {
     return this.request(checkupTurns(input), CHECKUP_JSON_SCHEMA, checkupValidator(input), options, buildCheckupInstructions(MACOS_CATALOG));
+  }
+
+  reviewPasswords(input: PasswordAiInput, options?: ExplainOptions<PasswordAiPlan>): Promise<ExplainerResult<PasswordAiPlan>> {
+    const turns = passwordReviewTurns(input);
+    if (turns === null) return Promise.resolve(failure("rejected_output"));
+    return this.request(turns, PASSWORD_AI_SCHEMA, () => failure("rejected_output"), options, PASSWORD_AI_INSTRUCTIONS, raw => validatePasswordAiPlan(raw, input));
   }
 
   reviewEmail(input: EmailAiReviewInput, options?: ExplainOptions<EmailAiReview>): Promise<ExplainerResult<EmailAiReview>> {

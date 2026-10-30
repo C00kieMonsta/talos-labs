@@ -12,31 +12,46 @@ import {
   passwordReviewStatus,
 } from "./bridge";
 import type { PasswordAccount, PasswordExportTarget, PasswordHelpTopic, PasswordReviewReport, PasswordSource } from "./types";
+import { PasswordAssistant } from "./PasswordAssistant";
 import "./password-review.css";
 
-type Filter = "all" | "conflicts" | "weak" | "reused" | "unselected" | "missing";
-type Operation = "import-apple" | "import-chrome" | "clear" | "export" | "account" | `choose:${string}` | `help:${PasswordHelpTopic}`;
+type Filter = "all" | "conflicts" | "weak" | "reused" | "exposed" | "exposure_unknown" | "unselected" | "missing";
+type Operation = "assistant" | "import-apple" | "import-chrome" | "clear" | "export" | "account" | `choose:${string}` | `help:${PasswordHelpTopic}`;
 
 const SOURCE_LABEL: Record<PasswordSource, string> = { apple: "Apple Passwords", chrome: "Chrome" };
-function issues(account: PasswordAccount): { conflict: boolean; weak: boolean; reused: boolean; selected: PasswordAccount["variants"][number] | null } {
+function issues(account: PasswordAccount): { conflict: boolean; weak: boolean; reused: boolean; exposed: boolean; exposureUnknown: boolean; selected: PasswordAccount["variants"][number] | null } {
   const conflict = account.variants.length > 1;
   const selected = account.variants.find(variant => variant.id === account.selectedVariantId) ?? null;
   return {
     conflict,
     weak: account.variants.some(variant => variant.weak),
     reused: account.variants.some(variant => variant.reuseCount > 0),
+    exposed: account.variants.some(variant => variant.exposure?.status === "exposed"),
+    exposureUnknown: account.variants.some(variant => !variant.exposure || ["not_checked", "unavailable"].includes(variant.exposure.status)),
     selected,
   };
 }
 
 function accountUrgency(account: PasswordAccount): number {
   const state = issues(account);
-  return (state.conflict && !state.selected ? -10 : 0) + (state.conflict ? 0 : 4) + (state.weak ? 0 : 2) + (state.reused ? 0 : 1);
+  return (state.exposed ? -20 : 0) + (state.conflict && !state.selected ? -10 : 0) + (state.conflict ? 0 : 4) + (state.weak ? 0 : 2) + (state.reused ? 0 : 1);
 }
 
 function messageFrom(error: unknown): string {
   const code = (error instanceof Error ? error.message : typeof error === "string" ? error : "").trim();
   const copy: Record<string, string> = {
+    breach_consent_required: "Choose whether to check partial password hashes against Pwned Passwords.",
+    breach_unavailable: "The breach service could not be reached. Unchecked passwords remain unknown.",
+    breach_busy: "A breach check is already running.",
+    cancelled: "The review was stopped.",
+    pending_changes: "Finish or clear the current change session before changing source choices.",
+    already_confirmed: "This change was already confirmed. Import fresh credentials before changing it again.",
+    replacement_required: "Generate a replacement first.",
+    credentials_need_refresh: "A confirmed change used a password Talos does not hold. Import a fresh export before merging.",
+    browser_unavailable: "The Chrome companion could not be reached. Pair it again.",
+    pair_browser_first: "Pair the Chrome companion before approving a fill.",
+    companion_not_bundled: "Build the current Talos app to include the Chrome companion folder.",
+    clipboard_unavailable: "Talos could not write to the clipboard.",
     invalid_csv: "Choose an Apple Passwords or Chrome password export CSV.",
     csv_limit: "This CSV is too large. Export fewer entries and try again.",
     too_many_rows: "This export has too many rows for one review.",
@@ -117,7 +132,7 @@ export default function PasswordReview({ active = true }: { active?: boolean }) 
   }, [active]);
 
   const update = async (kind: Operation, action: () => Promise<PasswordReviewReport>) => {
-    if (busy) return;
+    if (busy) return null;
     const owner = ++requestId.current;
     setOperation(kind);
     setError(null);
@@ -127,9 +142,12 @@ export default function PasswordReview({ active = true }: { active?: boolean }) 
       if (requestId.current === owner) {
         setReport(next);
         setAcknowledgedPlaintext(false);
+        return next;
       }
+      return null;
     } catch (reason) {
       if (requestId.current === owner) setError(messageFrom(reason));
+      return null;
     } finally {
       if (requestId.current === owner) setOperation(null);
     }
@@ -205,6 +223,8 @@ export default function PasswordReview({ active = true }: { active?: boolean }) 
       if (filter === "conflicts" && !state.conflict) return false;
       if (filter === "weak" && !state.weak) return false;
       if (filter === "reused" && !state.reused) return false;
+      if (filter === "exposed" && !state.exposed) return false;
+      if (filter === "exposure_unknown" && !state.exposureUnknown) return false;
       if (filter === "unselected" && state.selected) return false;
       if (filter === "missing" && account.variants.some(variant => variant.sources.includes(target))) return false;
       if (needle && !`${account.title} ${account.url} ${account.username}`.toLowerCase().includes(needle)) return false;
@@ -229,6 +249,8 @@ export default function PasswordReview({ active = true }: { active?: boolean }) 
         <button type="button" className="password-button password-secondary" disabled={(busy && !operation?.startsWith("import-")) || loading || !report?.sources.length} onClick={event => { clearOpener.current = event.currentTarget; setClearConfirm(true); }}><Trash2 size={15} aria-hidden="true"/> Clear review</button>
       </div>
     </header>
+
+    {report && report.accounts.length > 0 && <PasswordAssistant report={report} target={target} busy={busy} onRun={action => update("assistant", action)} />}
 
     {!passwordReviewAvailable && !passwordReviewPreview && <section className="password-notice" role="status"><CircleHelp size={18} aria-hidden="true"/><p>Open Password Review in the Talos Mac app to import a real password export.</p></section>}
     {error && <div className="password-notice error" role="alert"><AlertTriangle size={18} aria-hidden="true"/><p>{error}</p><button type="button" className="password-link-button" onClick={() => { setError(null); setLoading(true); const owner = ++requestId.current; void passwordReviewStatus().then(next => { if (requestId.current === owner) setReport(next); }).catch(reason => { if (requestId.current === owner) setError(messageFrom(reason)); }).finally(() => { if (requestId.current === owner) setLoading(false); }); }}>Try again</button></div>}
@@ -267,7 +289,7 @@ export default function PasswordReview({ active = true }: { active?: boolean }) 
         <div><span>Duplicate entries</span><strong>{report.summary.duplicates}</strong></div>
       </section>
 
-      <section className="password-privacy-note"><ShieldAlert size={17} aria-hidden="true"/><div><strong>Passwords have not been checked against breach data.</strong><span> Weakness and reuse counts include every imported version, even versions left out of the export. A weak-password result uses a conservative rule and can miss unsafe choices.</span></div></section>
+      <section className="password-privacy-note"><ShieldAlert size={17} aria-hidden="true"/><div><strong>{report.accounts.some(account => account.variants.some(variant => variant.exposure && variant.exposure.status !== "not_checked")) ? `${report.summary.exposed ?? 0} accounts contain exposed password values. Full exposure results for ${report.summary.breachChecked ?? 0} of ${report.accounts.length} accounts.` : "Passwords have not been checked against breach data."}</strong><span> No corpus match does not prove safety. Unavailable results remain unknown. Weakness and reuse counts include every imported version. A weak-password result uses a conservative rule and can miss unsafe choices.</span></div></section>
       {(report.summary.unsupported ?? 0) > 0 && <section className="password-notice error" role="status"><AlertTriangle size={18} aria-hidden="true"/><p><strong>Export paused.</strong> {report.summary.unsupported} {report.summary.unsupported === 1 ? "entry has" : "entries have"} extra fields that this export cannot preserve. Talos will not omit them silently. Review those entries in the original manager.</p></section>}
 
       <section className="password-reconcile" aria-labelledby="password-reconcile-title">
@@ -286,15 +308,15 @@ export default function PasswordReview({ active = true }: { active?: boolean }) 
       </section>
 
       <section className="password-accounts" aria-labelledby="password-accounts-title">
-        <div className="password-section-heading"><div><h2 id="password-accounts-title" tabIndex={-1}>Work through accounts</h2><p>Start with conflicts, weak passwords, and reuse. Opening a site does not mark a change as complete.</p></div><span className="password-list-count">{orderedAccounts.length} of {report.accounts.length}</span></div>
-        <div className="password-list-toolbar"><label className="password-search"><Search size={15} aria-hidden="true"/><span className="visually-hidden">Search accounts</span><input type="search" value={query} maxLength={100} onChange={event => setQuery(event.target.value.slice(0, 100))} placeholder="Search site or username"/></label><label className="password-filter"><span className="visually-hidden">Filter accounts</span><select value={filter} onChange={event => setFilter(event.target.value as Filter)}><option value="all">All accounts</option><option value="conflicts">Conflicting passwords</option><option value="weak">Weak password</option><option value="reused">Reused password</option><option value="unselected">No export selection</option><option value="missing">Missing from source of truth</option></select></label></div>
+        <div className="password-section-heading"><div><h2 id="password-accounts-title" tabIndex={-1}>Work through accounts</h2><p>Start with exposed values, conflicts, weak passwords and reuse. Opening a site does not mark a change as complete.</p></div><span className="password-list-count">{orderedAccounts.length} of {report.accounts.length}</span></div>
+        <div className="password-list-toolbar"><label className="password-search"><Search size={15} aria-hidden="true"/><span className="visually-hidden">Search accounts</span><input type="search" value={query} maxLength={100} onChange={event => setQuery(event.target.value.slice(0, 100))} placeholder="Search site or username"/></label><label className="password-filter"><span className="visually-hidden">Filter accounts</span><select value={filter} onChange={event => setFilter(event.target.value as Filter)}><option value="all">All accounts</option><option value="conflicts">Conflicting passwords</option><option value="weak">Weak password</option><option value="reused">Reused password</option><option value="exposed">Exposed password</option><option value="exposure_unknown">Exposure not fully checked</option><option value="unselected">No export selection</option><option value="missing">Missing from source of truth</option></select></label></div>
         {report.summary.accounts === 0 ? <div className="password-empty"><KeyRound size={23} aria-hidden="true"/><h3>No login entries to compare</h3><p>The imported file did not contain supported website logins.</p></div> : orderedAccounts.length === 0 ? <p className="password-empty-filter">No accounts match these filters.</p> : <ol className="password-account-list">{orderedAccounts.map(account => {
           const state = issues(account);
           return <li key={account.id} className="password-account-row">
             <div className="password-account-main"><div className="password-account-title"><h3>{account.title || account.url}</h3><span className="password-account-host">{account.url}</span></div><p className="password-username">{account.username || "Username not saved"}</p>
-              <div className="password-tags">{state.conflict && <span className="password-tag conflict">Conflict</span>}{state.weak && <span className="password-tag weak">Weak</span>}{state.reused && <span className="password-tag reused">Reused</span>}{!state.selected && <span className="password-tag unselected">Needs selection</span>}{state.selected && <span className="password-tag selected"><Check size={12} aria-hidden="true"/> Included in merged export</span>}</div>
+              <div className="password-tags">{state.exposed && <span className="password-tag conflict">Exposed password</span>}{state.conflict && <span className="password-tag conflict">Conflict</span>}{state.weak && <span className="password-tag weak">Weak</span>}{state.reused && <span className="password-tag reused">Reused</span>}{!state.selected && <span className="password-tag unselected">Needs selection</span>}{state.selected && <span className="password-tag selected"><Check size={12} aria-hidden="true"/> Included in merged export</span>}</div>
               <div className="password-variants" role="group" aria-label={`Saved versions for ${account.title || account.url}`}>
-                {account.variants.map(variant => <label className={account.selectedVariantId === variant.id ? "selected" : ""} key={variant.id}><input type="radio" name={`variant-${account.id}`} value={variant.id} checked={account.selectedVariantId === variant.id} disabled={!state.conflict || busy} onChange={() => void changeSelection(account, variant.id)}/><span>{variant.sources.map(source => SOURCE_LABEL[source]).join(" + ")}{variant.weak ? " · weak" : ""}{variant.reuseCount ? ` · reused on ${variant.reuseCount} other ${variant.reuseCount === 1 ? "account" : "accounts"}` : ""}{variant.unsupportedFields?.length ? ` · ${variant.unsupportedFields.length} extra field${variant.unsupportedFields.length === 1 ? "" : "s"}` : ""}</span>{account.selectedVariantId === variant.id && <small>Use for merged export</small>}</label>)}
+                {account.variants.map(variant => <label className={account.selectedVariantId === variant.id ? "selected" : ""} key={variant.id}><input type="radio" name={`variant-${account.id}`} value={variant.id} checked={account.selectedVariantId === variant.id} disabled={!state.conflict || busy} onChange={() => void changeSelection(account, variant.id)}/><span>{variant.sources.map(source => SOURCE_LABEL[source]).join(" + ")}{variant.weak ? " · weak" : ""}{variant.reuseCount ? ` · reused on ${variant.reuseCount} other ${variant.reuseCount === 1 ? "account" : "accounts"}` : ""}{variant.exposure?.status === "exposed" ? " · exposed in Pwned Passwords" : variant.exposure?.status === "not_found" ? " · no corpus match" : variant.exposure?.status === "unavailable" ? " · exposure check unavailable" : ""}{variant.unsupportedFields?.length ? ` · ${variant.unsupportedFields.length} extra field${variant.unsupportedFields.length === 1 ? "" : "s"}` : ""}</span>{account.selectedVariantId === variant.id && <small>Use for merged export</small>}</label>)}
               </div>
             </div>
             <button type="button" className="password-button password-secondary password-open-site" disabled={busy || !passwordReviewAvailable} onClick={() => update("account", () => openPasswordAccount(report.revision, account.id).then(() => report))}>Open account</button>

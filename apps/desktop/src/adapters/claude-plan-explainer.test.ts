@@ -1,3 +1,4 @@
+import { localPasswordPlan, passwordReviewTurns } from "@talos/core";
 import { describe, expect, it, vi } from "vitest";
 import { MACOS_CATALOG, buildChatInstructions, buildCheckupInstructions, buildEmailReviewInstructions, buildExplainerSystemPrompt, chatTurns, checkupTurns, claudePromptFor, emailReviewTurns, explainTurns } from "@talos/core";
 import type { Checkup, ChatResult, Explanation, SecurityBriefingInput } from "@talos/core";
@@ -420,4 +421,14 @@ describe("ClaudePlanExplainerAdapter checkup", () => {
     expect(await b.adapter.checkup(TEST_CHECKUP_INPUT)).toEqual({ ok: false, reason: "limit_reached" });
     expect(await b.adapter.availabilityDetail()).toEqual({ state: "limit_reached", until: "2026-10-16T13:00:00.000Z" });
   });
+});
+
+
+it("reviews password metadata through Claude without a report or machine context", async () => {
+  const input = { totalAccounts: 1, sites: [{ id: "s1", host: "example.test", accounts: 1, weak: 1, reused: 0, exposed: 0, checked: 0, conflicts: 0 }] };
+  const plan = localPasswordPlan(input);
+  const b = bus((_id, emit) => emit({ kind: "done", json: plan }), undefined, undefined, async () => null);
+  expect(await b.adapter.reviewPasswords(input)).toEqual({ ok: true, value: plan });
+  expect(b.requests[0]?.task).toBe("password_review");
+  expect(b.requests[0]?.prompt).toBe(claudePromptFor(passwordReviewTurns(input)!));
 });

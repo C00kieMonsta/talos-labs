@@ -1,3 +1,4 @@
+import type { PasswordAiInput, PasswordAiPlan } from "../password-review/ai";
 import type { Category, RuleId, RuleStatus, Severity } from "../domain/finding";
 import type { Os } from "../domain/system-state";
 import type { AbortSignalLike } from "./system-state-port";
@@ -260,6 +261,7 @@ export interface ExplainerPort {
   /** The plan, end and daily readings; onPartial carries the snapshot so far and the UI ignores it. */
   checkup(input: CheckupInput, options?: ExplainOptions<Checkup>): Promise<ExplainerResult<Checkup>>;
   /** Optional, explicitly selected-message task. It receives no check-up, journal or chat context. */
+  reviewPasswords?(input: PasswordAiInput, options?: ExplainOptions<PasswordAiPlan>): Promise<ExplainerResult<PasswordAiPlan>>;
   reviewEmail?(input: EmailAiReviewInput, options?: ExplainOptions<EmailAiReview>): Promise<ExplainerResult<EmailAiReview>>;
   /** A privacy-bounded annotation over authored local source states and aggregate counts. */
   briefSecurity?(input: SecurityBriefingInput, options?: ExplainOptions<SecurityBriefingAI>): Promise<ExplainerResult<SecurityBriefingAI>>;

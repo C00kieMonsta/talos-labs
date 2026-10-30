@@ -3,6 +3,11 @@
 //! Credential values live in a short-lived native session only. The serialized report contains
 //! identifiers, site labels, and risk counts, never password values or password-derived hashes.
 
+pub mod assist;
+pub mod breach;
+pub mod browser;
+mod routes;
+
 use rand::RngCore;
 use serde::Serialize;
 use std::{
@@ -105,6 +110,7 @@ pub struct PasswordReviewVariant {
     weak: bool,
     reuse_count: usize,
     unsupported_fields: Vec<String>,
+    exposure: breach::Exposure,
 }
 
 #[derive(Clone, Serialize)]
@@ -117,6 +123,9 @@ pub struct PasswordReviewAccount {
     variants: Vec<PasswordReviewVariant>,
     selected_variant_id: Option<String>,
     priority: u8,
+    workflow: assist::WorkflowStatus,
+    has_replacement: bool,
+    fill_origins: Vec<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -129,6 +138,9 @@ pub struct PasswordReviewSummary {
     weak: usize,
     reused: usize,
     unsupported: usize,
+    exposed: usize,
+    breach_checked: usize,
+    self_confirmed: usize,
 }
 
 #[derive(Clone, Serialize)]
@@ -173,6 +185,10 @@ struct Registry {
     imports: BTreeMap<Source, Import>,
     groups: Vec<Group>,
     report: Option<PasswordReviewReport>,
+    exposures: BTreeMap<String, breach::Exposure>,
+    work: BTreeMap<String, assist::WorkItem>,
+    breach_job: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    browser: Option<browser::BridgeHandle>,
 }
 
 #[derive(Default)]
@@ -438,10 +454,25 @@ fn make_report(registry: &Registry) -> PasswordReviewReport {
                     weak: variant.weak,
                     reuse_count: variant.reuse_count,
                     unsupported_fields: variant.unsupported_fields.clone(),
+                    exposure: registry
+                        .exposures
+                        .get(&variant.id)
+                        .cloned()
+                        .unwrap_or_default(),
                 })
                 .collect(),
             selected_variant_id: group.selected_variant_id.clone(),
             priority: group.priority,
+            fill_origins: routes::fill_origins(&group.url),
+            workflow: registry
+                .work
+                .get(&group.id)
+                .map(|item| item.status)
+                .unwrap_or_default(),
+            has_replacement: registry
+                .work
+                .get(&group.id)
+                .is_some_and(|item| item.replacement.is_some()),
         })
         .collect();
     let entries: usize = registry
@@ -499,11 +530,46 @@ fn make_report(registry: &Registry) -> PasswordReviewReport {
             weak,
             reused,
             unsupported,
+            exposed: accounts
+                .iter()
+                .filter(|a| {
+                    a.variants
+                        .iter()
+                        .any(|v| v.exposure.status == breach::ExposureStatus::Exposed)
+                })
+                .count(),
+            breach_checked: accounts
+                .iter()
+                .filter(|a| {
+                    a.variants.iter().all(|v| {
+                        matches!(
+                            v.exposure.status,
+                            breach::ExposureStatus::Exposed | breach::ExposureStatus::NotFound
+                        )
+                    })
+                })
+                .count(),
+            self_confirmed: accounts
+                .iter()
+                .filter(|a| a.workflow == assist::WorkflowStatus::SelfConfirmed)
+                .count(),
         },
     }
 }
 
+fn reset_assistance(registry: &mut Registry) {
+    if let Some(cancel) = registry.breach_job.take() {
+        cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    if let Some(bridge) = registry.browser.take() {
+        bridge.close();
+    }
+    registry.exposures.clear();
+    registry.work.clear();
+}
+
 fn refresh(registry: &mut Registry) {
+    reset_assistance(registry);
     registry.groups = build_groups(&registry.imports);
     registry.revision = registry.revision.saturating_add(1);
     registry.report = Some(make_report(registry));
@@ -801,6 +867,12 @@ pub fn password_review_choose(
     if registry.revision != revision {
         return Err("stale_review".to_owned());
     }
+    if registry.work.get(&account_id).is_some_and(|work| {
+        work.replacement.is_some() || work.status == assist::WorkflowStatus::SelfConfirmed
+    }) {
+        return Err("pending_changes".into());
+    }
+    assist::invalidate_browser(&mut registry);
     let group = registry
         .groups
         .iter_mut()
@@ -905,18 +977,27 @@ fn export_bytes(
             .first()
             .ok_or_else(|| "review_unavailable".to_owned())?;
         let notes = merged_notes(variant);
+        let work = registry.work.get(&group.id);
+        let export_password =
+            if work.is_some_and(|w| w.status == assist::WorkflowStatus::SelfConfirmed) {
+                work.and_then(|w| w.replacement.as_ref())
+                    .map(|v| v.as_str())
+                    .ok_or("credentials_need_refresh")?
+            } else {
+                record.password.as_str()
+            };
         let fields = match target {
             Source::Apple => vec![
                 group.title.as_str(),
                 record.url.as_str(),
                 group.username.as_str(),
-                record.password.as_str(),
+                export_password,
                 notes.as_str(),
             ],
             Source::Chrome => vec![
                 record.url.as_str(),
                 group.username.as_str(),
-                record.password.as_str(),
+                export_password,
                 notes.as_str(),
             ],
         };
@@ -1142,6 +1223,7 @@ pub fn password_review_clear(
 ) -> Result<PasswordReviewReport, String> {
     ensure_main(&window)?;
     let mut registry = lock(&state);
+    reset_assistance(&mut registry);
     registry.imports.clear();
     registry.groups.clear();
     registry.revision = registry.revision.saturating_add(1);

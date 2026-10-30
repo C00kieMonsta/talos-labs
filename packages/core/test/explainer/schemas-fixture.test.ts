@@ -1,3 +1,4 @@
+import { PASSWORD_AI_SCHEMA } from "../../src/password-review/ai";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -9,7 +10,7 @@ import { SECURITY_BRIEFING_AI_SCHEMA } from "../../src/security-briefing/ai";
 import { ACTION_IDS, MODEL_PROBE_IDS, SIGNAL_IDS } from "../../src/ports/watch-port";
 
 const FILE = join(__dirname, "..", "..", "fixtures", "explainer-schemas.json");
-const SCHEMAS = { explain: EXPLANATION_JSON_SCHEMA, prioritise: PRIORITISATION_JSON_SCHEMA, ask: ANSWER_JSON_SCHEMA, watch: WATCH_JSON_SCHEMA, chat: CHAT_JSON_SCHEMA, checkup: CHECKUP_JSON_SCHEMA, email_review: EMAIL_AI_REVIEW_SCHEMA, security_briefing: SECURITY_BRIEFING_AI_SCHEMA };
+const SCHEMAS = { explain: EXPLANATION_JSON_SCHEMA, prioritise: PRIORITISATION_JSON_SCHEMA, ask: ANSWER_JSON_SCHEMA, watch: WATCH_JSON_SCHEMA, chat: CHAT_JSON_SCHEMA, checkup: CHECKUP_JSON_SCHEMA, email_review: EMAIL_AI_REVIEW_SCHEMA, security_briefing: SECURITY_BRIEFING_AI_SCHEMA, password_review: PASSWORD_AI_SCHEMA };
 const DROPPED = ["minLength", "maxLength", "minItems", "maxItems", "minimum", "maximum", "pattern", "format"];
 
 function keysDeep(value: unknown, out: string[] = []): string[] {
@@ -28,7 +29,7 @@ describe("packages/core/fixtures/explainer-schemas.json", () => {
     const text = readFileSync(FILE, "utf8");
     expect(text).toBe(`${JSON.stringify(SCHEMAS, null, 2)}\n`);
     expect(JSON.parse(text)).toEqual(SCHEMAS);
-    expect(Object.keys(JSON.parse(text) as object)).toEqual(["explain", "prioritise", "ask", "watch", "chat", "checkup", "email_review", "security_briefing"]);
+    expect(Object.keys(JSON.parse(text) as object)).toEqual(["explain", "prioritise", "ask", "watch", "chat", "checkup", "email_review", "security_briefing", "password_review"]);
   });
 
   it("the checkup schema is the contract: two required keys, a 300-character summary, ten 160-character lines at most; strict mode drops the caps only", () => {

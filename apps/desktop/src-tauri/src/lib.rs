@@ -127,6 +127,17 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            password_review::assist::password_review_prefer_source,
+            password_review::assist::password_review_generate,
+            password_review::assist::password_review_copy_replacement,
+            password_review::assist::password_review_progress,
+            password_review::assist::password_review_open_change,
+            password_review::breach::password_review_check_breaches,
+            password_review::breach::password_review_cancel_breaches,
+            password_review::browser::password_review_browser_status,
+            password_review::browser::password_review_browser_pair,
+            password_review::browser::password_review_browser_prepare,
+            password_review::browser::password_review_browser_folder,
             password_review::password_review_status,
             password_review::password_review_import,
             password_review::password_review_choose,

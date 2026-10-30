@@ -122,3 +122,5 @@ export * from "./ports/journal-port";
 // User-selected message text. Local indicators only, with no reads, network or model calls.
 export * from "./email-review/index";
 export * from "./security-briefing/index";
+
+export * from "./password-review/ai";

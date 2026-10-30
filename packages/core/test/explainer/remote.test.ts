@@ -1,3 +1,4 @@
+import { PASSWORD_AI_INSTRUCTIONS, passwordReviewTurns } from "../../src/password-review/ai";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -137,11 +138,12 @@ const TURNS: Readonly<Record<RemoteTask, readonly RemoteTurn[]>> = {
   checkup: checkupTurns(CHECKUP),
   email_review: emailReviewTurns(EMAIL_REVIEW)!,
   security_briefing: securityBriefingTurns(SECURITY_BRIEFING)!,
+  password_review: passwordReviewTurns({ totalAccounts: 1, sites: [{ id: "s1", host: "example.test", accounts: 1, weak: 1, reused: 0, exposed: 0, conflicts: 0, checked: 0 }] })!,
 };
 
 /** The instructions each task travels with on ChatGPT. */
 function instructionsFor(task: RemoteTask): string {
-  return task === "email_review" ? buildEmailReviewInstructions() : task === "security_briefing" ? buildSecurityBriefingInstructions() : task === "watch" ? watchInstructions : task === "chat" ? chatInstructions : task === "checkup" ? checkupInstructions : instructions;
+  return task === "password_review" ? PASSWORD_AI_INSTRUCTIONS : task === "email_review" ? buildEmailReviewInstructions() : task === "security_briefing" ? buildSecurityBriefingInstructions() : task === "watch" ? watchInstructions : task === "chat" ? chatInstructions : task === "checkup" ? checkupInstructions : instructions;
 }
 
 /** One row per remote adapter: the exact bytes that leave the Mac for each task. The watch body is the Rust caller's. */
@@ -387,7 +389,7 @@ describe("the scope in the context", () => {
     expect(nulled.context).toEqual(plain.context);
   });
 
-  const STRIPPED: Readonly<Record<Exclude<RemoteTask, "watch" | "chat" | "email_review" | "security_briefing">, readonly RemoteTurn[]>> = {
+  const STRIPPED: Readonly<Record<Exclude<RemoteTask, "watch" | "chat" | "email_review" | "security_briefing" | "password_review">, readonly RemoteTurn[]>> = {
     explain: explainTurns({ context: scoped, ruleId: "TL-MAC-001" }),
     prioritise: prioritiseTurns({ context: scoped }),
     ask: askTurns({ ...ASK, context: scoped }),

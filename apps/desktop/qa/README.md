@@ -556,3 +556,27 @@ pnpm exec tsx qa/passwords.ts --port 1640 --out /tmp/talos-password-review
 ```
 
 Native parser, merge, export and 500-account coverage is in the Rust `password_review` module tests. These checks do not verify Apple Passwords or Chrome transfer behavior on a real Mac. See [Password review and reconciliation](../../../docs/DESIGN-PASSWORDS.md) for scope and limitations.
+
+
+## Password assistant and Chrome companion
+
+`password-assistant.ts` uses 500 synthetic accounts across 100 services. It checks ChatGPT and Claude plan demo routes in both themes at two window sizes. It covers consent, optional exposure screening, bulk source choice, model coverage, replacement preparation, explicit completion, accessibility and layout. The demo has no password values or external requests.
+
+`password-companion.ts` loads the actual extension in isolated Chromium and connects it to the real native bridge with synthetic credentials. It checks login and change filling, default no-submit behavior, separately approved submission, consumed approval, wrong origins, challenges and disconnect. Its temporary manifest adds access to the fixture origin. The shipped manifest uses activeTab for websites. The script never opens a personal browser profile.
+
+```sh
+cd apps/desktop
+pnpm exec tsx qa/password-assistant.ts
+cargo build --manifest-path src-tauri/Cargo.toml --example talos-password-tools
+pnpm exec tsx qa/password-companion.ts
+```
+
+The following explicit live checks send synthetic site/count facts through the existing provider connection. They do not send passwords or change accounts. ChatGPT passed 500 accounts across 500 services with 24 valid priorities in 58.65 seconds on 30 October 2026. Claude returned `needs_sign_in`; its live route needs reconnecting and a rerun. These are inventory review timings, not timings for 500 real website changes.
+
+```sh
+pnpm exec tsx qa/password-ai-live.ts --run
+pnpm exec tsx qa/password-ai-live.ts --run --claude
+cargo test --manifest-path src-tauri/Cargo.toml live_public_password_range_is_parsed_by_the_production_client -- --ignored
+```
+
+The opt-in native network check uses the public Pwned Passwords example. Imported secrets remain in native memory. The paired companion receives the current and replacement passwords only for the approved exact origins. See [the design and boundaries](../../../docs/DESIGN-PASSWORDS.md).

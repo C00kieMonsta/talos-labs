@@ -137,6 +137,17 @@
     "allow-password-review-export",
     "allow-password-review-open-account",
     "allow-password-review-open-help",
-    "allow-password-review-clear"
+    "allow-password-review-clear",
+    "allow-password-review-prefer-source",
+    "allow-password-review-generate",
+    "allow-password-review-copy-replacement",
+    "allow-password-review-progress",
+    "allow-password-review-open-change",
+    "allow-password-review-check-breaches",
+    "allow-password-review-cancel-breaches",
+    "allow-password-review-browser-status",
+    "allow-password-review-browser-pair",
+    "allow-password-review-browser-prepare",
+    "allow-password-review-browser-folder"
   ]
 }

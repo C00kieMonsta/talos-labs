@@ -24,6 +24,8 @@ pub const EMAIL_REVIEW: &str = r#"{"type":"object","additionalProperties":false,
 
 pub const SECURITY_BRIEFING: &str = r#"{"type":"object","additionalProperties":false,"required":["summary","sources"],"properties":{"summary":{"type":"string","maxLength":320},"sources":{"type":"array","maxItems":4,"items":{"type":"string","enum":["settings","files","software","watch"]}}}}"#;
 
+pub const PASSWORD_REVIEW: &str = include_str!("../password_review/ai-schema.json");
+
 /// The schema text for a task, as one line of JSON.
 pub fn for_task(task: Task) -> &'static str {
     match task {
@@ -35,6 +37,7 @@ pub fn for_task(task: Task) -> &'static str {
         Task::Checkup => CHECKUP,
         Task::EmailReview => EMAIL_REVIEW,
         Task::SecurityBriefing => SECURITY_BRIEFING,
+        Task::PasswordReview => PASSWORD_REVIEW,
         Task::Research => include_str!("../advisories/research-schema.json"),
     }
 }
@@ -54,6 +57,7 @@ mod tests {
             Task::Checkup,
             Task::EmailReview,
             Task::SecurityBriefing,
+            Task::PasswordReview,
             Task::Research,
         ] {
             let schema: serde_json::Value = serde_json::from_str(for_task(task)).unwrap();

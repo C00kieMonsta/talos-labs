@@ -1,0 +1,6 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Talos Password Companion</title><link rel="stylesheet" href="popup.css"></head>
+<body><h1>Talos Password Companion</h1><p>Approve an account in Talos, then fill its form here.</p>
+<form id="pair"><label for="code">Pairing code from Talos</label><input id="code" type="password" autocomplete="off" spellcheck="false"><button>Pair with Talos</button></form>
+<section id="connected" hidden><p id="origin"></p><button id="login">Fill login</button><button id="change">Fill password change</button><label class="approval"><input id="approve-submit" type="checkbox"> I approve submitting this password change on the prepared account.</label><button id="submit" disabled>Fill and submit password change</button><button id="disconnect" class="secondary">Disconnect</button></section>
+<p id="message" role="status">Passwords stay between Talos and the approved website. Submission requires the separate approval above.</p><script type="module" src="popup.js"></script></body></html>

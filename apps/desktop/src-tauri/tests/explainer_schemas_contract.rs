@@ -42,6 +42,7 @@ fn rust_schemas_match_the_core_fixture() {
         (Task::Chat, "chat"),
         (Task::Checkup, "checkup"),
         (Task::SecurityBriefing, "security_briefing"),
+        (Task::PasswordReview, "password_review"),
     ] {
         let rust: serde_json::Value = serde_json::from_str(schemas::for_task(task)).unwrap();
         assert_eq!(rust, fixture[key], "{key}");

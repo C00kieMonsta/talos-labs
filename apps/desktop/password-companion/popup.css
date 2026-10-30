@@ -1,0 +1,8 @@
+:root { font: 13px/1.5 -apple-system, BlinkMacSystemFont, sans-serif; color: #2c211c; background: #f5efe8; }
+body { width: 330px; margin: 0; padding: 20px; box-sizing: border-box; }
+h1 { font-size: 18px; margin: 0 0 8px; } p { overflow-wrap: anywhere; } label { display: block; margin: 10px 0 4px; }
+input { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #ae998c; border-radius: 6px; }
+button { display: block; width: 100%; padding: 10px; margin-top: 9px; border: 1px solid #87402d; border-radius: 6px; background: #87402d; color: white; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; } button.secondary { color: #87402d; background: transparent; } :focus-visible { outline: 2px solid #87402d; outline-offset: 3px; }
+
+.approval { display: flex; gap: 8px; align-items: flex-start; margin-top: 16px; } .approval input { width: auto; flex: 0 0 auto; margin-top: 3px; }

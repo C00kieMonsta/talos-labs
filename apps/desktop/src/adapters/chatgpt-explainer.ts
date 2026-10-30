@@ -1,3 +1,4 @@
+import { PASSWORD_AI_INSTRUCTIONS, passwordReviewTurns, validatePasswordAiPlan, type PasswordAiInput, type PasswordAiPlan } from "@talos/core";
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import {
   MACOS_CATALOG,
@@ -308,6 +309,12 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     return this.request("checkup", checkupTurns(input), checkupValidator(input), options, this.checkupInstructions);
   }
 
+  reviewPasswords(input: PasswordAiInput, options?: ExplainOptions<PasswordAiPlan>): Promise<ExplainerResult<PasswordAiPlan>> {
+    const turns = passwordReviewTurns(input);
+    if (turns === null) return Promise.resolve(failure("rejected_output"));
+    return this.request("password_review", turns, () => failure("rejected_output"), options, PASSWORD_AI_INSTRUCTIONS, raw => validatePasswordAiPlan(raw, input));
+  }
+
   reviewEmail(input: EmailAiReviewInput, options?: ExplainOptions<EmailAiReview>): Promise<ExplainerResult<EmailAiReview>> {
     const turns = emailReviewTurns(input);
     if (turns === null) return Promise.resolve(failure("too_long"));
@@ -529,7 +536,7 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     let pendingPartial: unknown = null;
 
     const forward = (force: boolean) => {
-      if (task === "email_review" || task === "security_briefing") return;
+      if (task === "email_review" || (task === "security_briefing" || task === "password_review")) return;
       if (pendingPartial === null) return;
       const at = Date.parse(this.now());
       if (!force && at - lastPartialAt < CHATGPT_PARTIAL_EVERY_MS) return;
@@ -567,7 +574,7 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
           text += event.delta;
           const snapshot = completeJsonPrefix(text);
           if (!isRecord(snapshot)) continue;
-          if ((task !== "email_review" && task !== "security_briefing" && snapshotHasCommandText(snapshot)) || (task === "chat" && chatPartialRejected(snapshot))) {
+          if ((task !== "email_review" && task !== "security_briefing" && task !== "password_review" && snapshotHasCommandText(snapshot)) || (task === "chat" && chatPartialRejected(snapshot))) {
             controller.abort();
             return failure("rejected_output");
           }
@@ -596,9 +603,9 @@ export class ChatGptExplainerAdapter implements ExplainerPort {
     forward(true);
     const parsed = parseJson(completed);
     if (!parsed.ok) return failure("rejected_output");
-    if (task !== "email_review" && task !== "security_briefing" && snapshotHasCommandText(parsed.value)) return failure("rejected_output");
+    if (task !== "email_review" && task !== "security_briefing" && task !== "password_review" && snapshotHasCommandText(parsed.value)) return failure("rejected_output");
     const result = validate(parsed.value);
-    if ((task === "email_review" || task === "security_briefing") && result.ok) options?.onPartial?.(result.value);
+    if ((task === "email_review" || (task === "security_briefing" || task === "password_review")) && result.ok) options?.onPartial?.(result.value);
     return result;
   }
 

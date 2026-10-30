@@ -1,3 +1,4 @@
+import { localPasswordPlan, passwordReviewTurns } from "@talos/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEV_MACHINE, MACOS_CATALOG, buildChatInstructions, buildCheckupInstructions, buildExplainerSystemPrompt, chatTurns, checkupTurns, evaluate, explainTurns, responsesRequestBody, toExplainerContext } from "@talos/core";
 import type { Checkup, ChatResult, Explanation, SystemState, SecurityBriefingInput } from "@talos/core";
@@ -902,4 +903,16 @@ describe("ChatGptExplainerAdapter and the rules the person chose to leave", () =
     h.fetchMock.mockResolvedValueOnce(sse(streamed(PRIORITISATION_WITHOUT_001)));
     expect(await h.adapter.prioritise({ context: ACCEPTED_CONTEXT })).toEqual({ ok: true, value: PRIORITISATION_WITHOUT_001 });
   });
+});
+
+
+it("reviews password metadata using the dedicated OpenAI schema", async () => {
+  const input = { totalAccounts: 1, sites: [{ id: "s1", host: "example.test", accounts: 1, weak: 1, reused: 0, exposed: 0, checked: 0, conflicts: 0 }] };
+  const h = harness(); const plan = localPasswordPlan(input);
+  h.fetchMock.mockResolvedValueOnce(sse(streamed(plan)));
+  expect(await h.adapter.reviewPasswords(input)).toEqual({ ok: true, value: plan });
+  const body = JSON.parse(h.sentBodies()[0]!);
+  expect(body.text.format.name).toBe("password_review");
+  expect(body.input).toEqual(passwordReviewTurns(input));
+  expect(h.sentBodies()[0]).not.toContain("TL-MAC");
 });

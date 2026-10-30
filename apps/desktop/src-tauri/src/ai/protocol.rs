@@ -26,6 +26,8 @@ pub enum Task {
     /// Aggregate local coverage observations only. No report or history is sent.
     #[serde(rename = "security_briefing")]
     SecurityBriefing,
+    #[serde(rename = "password_review")]
+    PasswordReview,
 }
 
 /// A request written to the helper's stdin.

@@ -14,6 +14,7 @@ export interface PasswordVariant {
   readonly id: string;
   readonly sources: readonly PasswordSource[];
   readonly weak: boolean;
+  readonly exposure?: { readonly status: "not_checked" | "exposed" | "not_found" | "unavailable"; readonly count: number | null };
   /** Number of other distinct accounts that use this exact secret. */
   readonly reuseCount: number;
   /** Countable flags only. Native code must never return any field contents. */
@@ -27,6 +28,9 @@ export interface PasswordAccount {
   readonly username: string;
   readonly variants: readonly PasswordVariant[];
   readonly selectedVariantId: string | null;
+  readonly workflow?: PasswordWorkflow;
+  readonly hasReplacement?: boolean;
+  readonly fillOrigins?: readonly string[];
 }
 
 export interface PasswordReviewSummary {
@@ -40,6 +44,9 @@ export interface PasswordReviewSummary {
   /** Accounts whose chosen credential is reused on another account. */
   readonly reused: number;
   readonly unsupported?: number;
+  readonly exposed?: number;
+  readonly breachChecked?: number;
+  readonly selfConfirmed?: number;
 }
 
 export interface PasswordReviewReport {
@@ -53,3 +60,6 @@ export interface PasswordExportResult {
   readonly saved: boolean;
   readonly count: number;
 }
+
+export type PasswordWorkflow = "ready" | "prepared" | "opened" | "self_confirmed" | "deferred";
+export interface PasswordBrowserStatus { readonly running: boolean; readonly connected: boolean; readonly preparedOrigin: string | null; readonly fills: number; readonly extensionId: string }

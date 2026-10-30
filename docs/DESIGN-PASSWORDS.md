@@ -1,35 +1,68 @@
-# Password review and reconciliation
+# Password assistant
 
-## Scope
+## Current workflow
 
-Password Review is a user-started, local workflow for comparing password exports from Apple Passwords and Chrome. It helps the person choose one authoritative manager and prepare a reviewed export for manual import into that manager.
+Passwords compares user-selected Apple Passwords and Chrome CSV exports. It can review an inventory with the connected ChatGPT or Claude provider, check exposed password values through Pwned Passwords, apply a reviewed source preference to conflicts, and guide account changes through a local Chrome companion.
 
-This milestone does not read either manager's live vault, provide continuous two-way sync, check breach databases, transfer credentials through Credential Exchange, sign in to websites, or change website passwords. It does not claim a credential has been verified with its website.
+The five-minute target is inventory review, prioritization and starting supported changes. It is not a guarantee that 500 unrelated websites will accept password changes in that time. MFA, CAPTCHA, recovery, site policies and manager saves remain real constraints. No live account was changed during development checks.
 
-## Import and lifetime
+## Import, matching and lifetime
 
-The person chooses an Apple or Chrome CSV through a native file picker. The parser accepts bounded files with URL, username and password columns. It rejects malformed input as a whole. It counts skipped rows and reports incomplete imports. Imports are session-only. Importing a source again replaces that source only after the new file parses successfully.
+A native picker selects each CSV. Bounded parsing rejects malformed headers and row widths atomically. Skipped rows remain explicit. A source is replaced only after successful parsing. Matching preserves URL paths, query parameters, trailing slashes and exact usernames. Fragments are removed. Reports show only the origin, labels and opaque ids.
 
-Password values remain in Rust-owned buffers wrapped for zeroization. Clear, a successful source replacement, or quitting Talos drops these buffers. This is best effort cleanup of Talos-owned memory. The operating system, runtime and hardware can make copies Talos cannot find or erase. Passwords do not enter the webview, app settings, activity journal, report history, diagnostics, model context or network calls. The webview receives opaque ids and only the account metadata needed for review. The native layer resolves ids for selections and exports.
+Imported passwords, notes and generated replacements stay in native session memory with best-effort zeroization of owned buffers. They do not enter the Talos webview, AI, logs, settings, activity history or ordinary reports. Operating-system and runtime copies cannot be guaranteed erased. Clear, source replacement and quitting drop session data and revoke browser grants. Clipboard output is explicit and clears after 30 seconds if no other application changed the clipboard.
 
-## Matching and findings
+No live Keychain, Passwords.app vault or Chrome password database is read. CSV and browser assistance have separate boundaries. The posture score and macOS password-policy rule remain separate from this account inventory.
 
-Talos groups records only when their conservatively normalized website URL and exact username match. URL paths and query parameters are retained for matching and export. URL fragments are removed. The review shows only the site's origin. It does not merge subdomains or distinct paths. Records with equal passwords are one variant associated with each source. Different password variants are a conflict. A conflict has no default selection.
+## Fast review and AI
 
-Reuse is detected by comparing values in native memory across distinct account groups. The report shows counts and opaque variant ids, never passwords or password hashes. Weakness uses a small, local, authored heuristic. It is guidance, not an assurance that an unflagged password is strong. Exposure status is always **not checked** in this milestone.
+Review all can first screen exposure, then request a provider plan. Both choices require separate visible consent. The dedicated `password_review` task is supported by the existing ChatGPT, Claude plan, Claude API and developer Ollama adapters. It does not need a Mac check-up report. Apple/on-device providers use authored local planning instead.
 
-The queue prioritizes unresolved conflicts and local weak or reused findings. It can open the account's HTTPS website from its imported record through a native, id-bound action. Opening a site does not establish the authenticity of a page or confirm a password change. The person must inspect the domain and complete sign-in, MFA, recovery and change steps with the website.
+The model receives site hostnames, opaque service ids and bounded counts for accounts, weakness, reuse, exposure, conflicts and coverage. The projection excludes usernames, titles, notes, full URLs, passwords, hashes, browser text and history. A compact table keeps a typical 500-service inventory within Claude's prompt limit. AI coverage is labelled as accounts included out of the inventory total. At most 500 services enter one model call.
 
-## Choosing and exporting a source
+The output is a bounded summary, up to 24 service/action priorities and up to five short next steps. Validation binds site ids to the supplied inventory and actions to an authored enum. Links, commands, unknown ids and unsupported action claims are rejected. Distinct actions for the same service are allowed. Recommendations are advisory. Models cannot choose selectors, run scripts, reveal passwords or mark changes complete. Model results stay outside general chat and saved reports.
 
-The person chooses Apple Passwords or Chrome as the target for a merged export. Talos does not update either vault in place. Export stays blocked while any conflict is unresolved. The person resolves a conflict by selecting a source variant for that account. This means "use this value for the prepared export". It does not mean the website accepted it or that it is current.
+Local planning remains available without AI. A source preference can select one unambiguous Apple or Chrome version across conflicts after confirmation. Multiple different versions within that chosen source remain unresolved. Source choice is not authentication evidence.
 
-Export writes a plaintext CSV after a separate disclosure and affirmative choice. This is the intentional disk-storage exception. The interface must explain that the person needs to import the file into the selected manager, confirm the import there, and delete the file immediately afterwards. A successful file save means only that Talos wrote the reviewed export. It does not mean either password manager imported it. Talos retains no export copy after the operation.
+## Exposure screening
 
-The first milestone supports the documented CSV import and export paths. Apple also exposes a system-mediated credential exchange API to compatible apps on macOS 26 and later. That API is a future native adapter, not a live vault interface. The target system version and participating app must be checked before making a product claim about direct exchange.
+Pwned Passwords screening hashes each imported value locally with SHA-1 for its range protocol. Only five hexadecimal hash characters are sent to the fixed HTTPS endpoint. Full hashes, passwords, usernames and account domains are not sent. Padding is requested, redirects are refused, responses and time are bounded, and six workers query each unique prefix once. Cancellation or source replacement discards stale results.
 
-## Future website remediation
+Results distinguish exposed, not found in the corpus, unavailable and not checked. Each saved version shows its result. Account filters select exposed values or incomplete checks, and partial coverage remains explicit. No match is not proof of safety. A match does not prove that this account or website was breached. Unavailable ranges remain unknown. The check has a two-minute scheduling budget plus the final bounded in-flight request. Import and local comparison remain offline.
 
-Website password changes have no universal flow. A later milestone may add tested website-specific steps and a resumable queue. A website action must record its states separately: ready, user action required, submitted, verified by site response, and saved to the chosen manager. Launching a URL or filling a form is not proof of a completed password change. The person handles MFA, CAPTCHA, account recovery and any site-specific confirmation.
+## Change queue and browser tools
 
-Automated password generation may create a unique replacement for a site that accepts it. Talos must not place that value in a general report, activity record, URL, log, or model request. It must be saved into the selected manager through an approved, tested flow before the task can be marked complete. If the site or save flow is uncertain, pause and ask the person to finish it.
+The queue prioritizes provider recommendations and observed exposure/reuse, with user-confirmed or deferred accounts at the end. It records ready, prepared, opened, self-confirmed and deferred states in memory. Opening a site, generating a replacement or delivering a fill never marks a change complete. Native code generates a 24-character replacement with upper/lowercase letters, digits and symbols. Site-specific policies may require the manager's own generator.
+
+Start assisted change prepares the replacement, approves filling and opens the change page in one action. The Chrome companion is a local unpacked Manifest V3 extension. Its production manifest requests activeTab, scripting, session storage and loopback access only. It has no background access to websites or Chrome's vault. Open companion folder exposes the bundled folder for Load unpacked in Chrome. Pairing is explicit using a code copied from Talos. The token stays out of the Talos webview, model input and logs.
+
+A loopback-only native server requires the session bearer token and the fixed extension identity. It refuses website origins, validates Host, bounds requests and disables caching. An approved account grant lasts five minutes and permits three fill deliveries. Disconnect, Clear, source replacement or session expiry revokes grants. Expired credential grants are dropped from memory.
+
+Each grant names exact HTTPS origins. For Google, Apple and Microsoft consumer accounts, a small reviewed exact-host table includes their documented account pages. Lookalikes, arbitrary subdomains and custom ports inherit no extra origins. The queue shows these origins before preparation. Other services use the saved origin and `/.well-known/change-password` discovery. A redirect outside the approved set requires manual handling.
+
+The companion fills the top frame only. It checks the active origin, visible inputs, form destination, overrides, challenges and password lengths. Explicit current/new-password autocomplete labels are preferred. A fallback accepts one clearly labelled form with three password fields. Ambiguous forms, cross-origin submissions and MFA/CAPTCHA stay manual.
+
+Filling alone is the default. A separate checkbox and button approve filling and submitting one clearly labelled password-change form. Only a single Change/Update/Save Password button can be used. This consumes the grant, so the companion cannot blindly retry a submission. Submission is not verification of acceptance or saving. The person must check the site's result and save the credential in the authoritative manager.
+
+Completion requires the person's explicit confirmation. If a Talos replacement was prepared, the person must state whether it was used. The export substitutes it only when that choice is confirmed. If another password was used, export is blocked until a fresh credential export is imported. This avoids restoring an old or unused value.
+
+## Export and source of truth
+
+A reviewed CSV targets Apple Passwords or Chrome. Export refuses unresolved conflicts and unsupported fields, including verification-code fields in unselected variants. Distinct notes from same-password records are preserved with source labels. The selected plaintext file is the intentional disk-storage exception. It uses an atomic private file write and requires explicit acknowledgement.
+
+Saving a CSV does not update a vault. Apple imports do not replace existing logins, so conflicts may need manual updating there. The interface explains import and file removal. No continuous two-way sync, Credential Exchange integration, background password rotation or independently verified account-change status is claimed.
+
+## Validation
+
+`qa/password-companion.ts` loads the actual extension in isolated Chromium and uses the real native loopback bridge with synthetic credentials. Its temporary QA manifest adds only the fixture website permission so an inactive popup page can exercise actions without a physical toolbar click. The production manifest remains activeTab-only for websites. No personal browser profile is used.
+
+`qa/password-ai-live.ts --run` makes a synthetic 500-account request through the existing native ChatGPT connection. Add `--claude` for the Claude route. It records counts, validation and elapsed time, not credentials. The live ChatGPT check reviewed 500 services, produced 24 valid priorities and completed in 58.65 seconds. Later checks may differ with provider load. The live Claude rehearsal returned `needs_sign_in` on this machine. Its connected route needs a fresh sign-in before live verification; the adapter and browser fixtures pass.
+
+The native range check has an opt-in ignored test using the public example password. Core and UI tests cover private-data projection, bounded output, provider routes, consent and bulk choices. `qa/passwords.ts` covers sizes, themes, accessibility, merge controls and navigation. The dedicated assistant walk exercises exposure, AI planning, generation and explicit completion.
+
+## Sources
+
+- [OpenAI computer-use guidance](https://developers.openai.com/api/docs/guides/tools-computer-use) informs isolated browser testing and credential exclusion. Talos uses its existing model adapters for planning and a local constrained companion for browser actions.
+- [Pwned Passwords range API](https://haveibeenpwned.com/API/v3#PwnedPasswords) specifies five-character prefixes and padded responses.
+- [Chrome native messaging and extension boundaries](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) distinguishes browser capabilities from vault access. The current companion uses an authenticated loopback bridge.
+- [Google password changes](https://support.google.com/accounts/answer/41078), [Apple password changes](https://support.apple.com/en-gb/101567), [Microsoft password changes](https://support.microsoft.com/en-us/accounts-billing/manage/change-your-microsoft-account-password), and [GitHub credentials](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/updating-your-github-access-credentials) support the reviewed account routes.
