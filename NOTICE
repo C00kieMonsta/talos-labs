@@ -1,0 +1,9 @@
+Talos Labs
+Copyright 2026 Talos Labs and contributors
+
+Licensed under the Apache License, Version 2.0.
+
+Third-party components retain their own licences and copyright notices.
+See apps/desktop/public/third-party-notices.txt and
+apps/desktop/local-ai/licenses/upstream-notices.txt.
+The vendored tray-icon source retains its upstream licence files.

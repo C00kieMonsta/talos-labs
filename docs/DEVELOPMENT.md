@@ -1,6 +1,6 @@
 # Development
 
-Hosted automation is paused from 24 October 2026. The `ci` and `release` workflows are disabled on GitHub. Their source files accept manual runs only. Pushes, pull requests and tags do not start hosted jobs. Run the checks below locally. Re-enable a hosted workflow only when requested by the owner.
+Start with [CONTRIBUTING.md](../CONTRIBUTING.md) for the short setup and review workflow. CI is configured for pull requests, pushes to `main`, and manual runs. The workflow must also be enabled in GitHub repository settings. The release workflow remains manual and separate from contributor checks. See [the open-source launch checklist](OPEN-SOURCE.md) for repository settings.
 
 ## Toolchain
 
@@ -21,11 +21,12 @@ Development happens on macOS. The collectors run only on macOS; `packages/core` 
 Prerequisites: Xcode Command Line Tools (`xcode-select --install`) on macOS 26 or later, rustup, Node 22, pnpm 10. Then:
 
 ```sh
-pnpm install
-pnpm --filter @talos/desktop sidecar:build
+pnpm install --frozen-lockfile
+pnpm --filter @talos/desktop build
+pnpm sidecar:build
 ```
 
-The second command builds the `talos-ai` helper (see "Sidecar build" below). `tauri dev` and `tauri build` fail without the files it writes.
+The last command builds both `talos-ai` and `talos-local` (see "Sidecar build" below). It needs CMake and downloads pinned llama.cpp source on the first run. `tauri dev` and `tauri build` need both helpers. Model weights are optional and downloaded separately through the app.
 
 Never run `pnpm add` in a package to pull a dependency into the app without checking `docs/SECURITY-MODEL.md`; the webview has no filesystem or shell access by design, and every dependency ships to users.
 
@@ -35,12 +36,13 @@ Run from the repo root unless noted.
 
 | Command | What it does |
 |---|---|
+| `pnpm check` | type checks, TypeScript tests, web build, and version consistency |
 | `pnpm typecheck` | `tsc --noEmit` in every package |
 | `pnpm test` | `vitest run` in every package |
 | `pnpm --filter @talos/core test` | core tests only; `test:watch` for watch mode |
 | `pnpm --filter @talos/desktop test` | desktop tests (jsdom) |
 | `pnpm --filter @talos/core fixtures:emit` | writes every TypeScript fixture to `packages/core/fixtures/*.json` for the Rust contract test |
-| `pnpm --filter @talos/desktop sidecar:build` | runs `apps/desktop/sidecar/build.sh`: compiles the Swift helper for both architectures and writes three files into `src-tauri/binaries/`. Run it once after cloning and again after any change under `sidecar/` |
+| `pnpm sidecar:build` | builds the Swift helper for both architectures and the local inference helper for the host architecture. Run it after cloning and after changes to either helper |
 | `pnpm desktop` | `tauri dev`: Vite on port 1420 plus a debug Rust build with hot reload |
 | `pnpm --filter @talos/desktop build` | web assets only, into `apps/desktop/dist` |
 | `pnpm --filter @talos/desktop dev:demo` | the web build in demo mode on port 1430: fixture-backed adapters, runs in a plain browser. See below |

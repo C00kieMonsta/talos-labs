@@ -217,8 +217,10 @@ jobs:
             echo "codesign app:"; codesign -dv --verbose=2 "$app" 2>&1
             echo; echo "entitlements:"; codesign -d --entitlements - "$app" 2>&1
             echo; echo "codesign talos-ai:"; codesign -dv --verbose=2 "$app/Contents/MacOS/talos-ai" 2>&1
+            echo; echo "codesign talos-local:"; codesign -dv --verbose=2 "$app/Contents/MacOS/talos-local" 2>&1
             echo; echo "lipo app:"; lipo -archs "$app/Contents/MacOS/$exe" 2>&1
             echo; echo "lipo talos-ai:"; lipo -archs "$app/Contents/MacOS/talos-ai" 2>&1
+            echo; echo "lipo talos-local:"; lipo -archs "$app/Contents/MacOS/talos-local" 2>&1
             echo; echo "spctl app:"; spctl -a -vv -t install "$app" 2>&1
             echo; echo "spctl dmg:"; spctl -a -vv -t open --context context:primary-signature "$DMG" 2>&1
             echo; echo "stapler app:"; xcrun stapler validate "$app" 2>&1
@@ -228,12 +230,14 @@ jobs:
           if codesign -d --entitlements - "$app" 2>&1 | grep -q 'get-task-allow'; then
             echo "::error::The app carries get-task-allow."; exit 1
           fi
-          # Only the app and its helper ship; a dev binary (talos-collect, talos-fixes, talos-ai-fake) fails the release.
-          extra="$(ls "$app/Contents/MacOS" | grep -vxF -e "$exe" -e talos-ai || true)"
-          if [ -n "$extra" ]; then
-            echo "::error::Unexpected binaries in the bundle: $extra"; exit 1
-          fi
-          for bin in "$exe" talos-ai; do
+          # Only the app and its two helpers ship; a dev binary fails the release.
+          for path in "$app/Contents/MacOS/"*; do
+            case "${path##*/}" in
+              "$exe"|talos-ai|talos-local) ;;
+              *) echo "::error::Unexpected binary in the bundle: ${path##*/}"; exit 1 ;;
+            esac
+          done
+          for bin in "$exe" talos-ai talos-local; do
             case "$(lipo -archs "$app/Contents/MacOS/$bin")" in
               *x86_64*arm64*|*arm64*x86_64*) ;;
               *) echo "::error::$bin in the bundle is not universal."; exit 1 ;;

@@ -977,6 +977,10 @@ servo_arc 0.4.3 (Rust crate)
   Licence: MIT OR Apache-2.0; texts 24, 14
   Source: https://github.com/servo/stylo
 
+sha1 0.10.7 (Rust crate)
+  Licence: MIT OR Apache-2.0; texts 30, 168
+  Source: https://github.com/RustCrypto/hashes
+
 sha2 0.10.9 (Rust crate)
   Licence: MIT OR Apache-2.0; texts 30, 168
   Source: https://github.com/RustCrypto/hashes
@@ -3172,7 +3176,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
--------- Text 30, used by: block-buffer 0.10.4, cpufeatures 0.2.17, crypto-common 0.1.7, digest 0.10.7, hmac 0.12.1, sha2 0.10.9
+-------- Text 30, used by: block-buffer 0.10.4, cpufeatures 0.2.17, crypto-common 0.1.7, digest 0.10.7, hmac 0.12.1, sha1 0.10.7, sha2 0.10.9
 
 Apache License
                         Version 2.0, January 2004
@@ -11362,7 +11366,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
--------- Text 168, used by: sha2 0.10.9
+-------- Text 168, used by: sha1 0.10.7, sha2 0.10.9
 
 Copyright (c) 2006-2009 Graydon Hoare
 Copyright (c) 2009-2013 Mozilla Foundation

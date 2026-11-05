@@ -8,3 +8,18 @@ target/
 coverage/
 apps/desktop/qa/screenshots/
 apps/desktop/qa/scratch/
+
+# Local credentials and exports
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.mobileprovision
+*.keychain
+*.keychain-db
+.envrc
+
+# Local native builds and downloaded model files
+**/target-check/
+*.gguf

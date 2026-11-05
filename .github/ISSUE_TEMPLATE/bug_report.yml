@@ -1,0 +1,41 @@
+name: Bug report
+description: Report a reproducible problem with Talos Labs.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Report vulnerabilities privately using the Security policy.
+        Use synthetic data. Do not attach real scan reports, passwords, tokens, or mailbox content.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include the smallest reproducible example and any demo URL parameters.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: Release version or git commit SHA
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS version, CPU architecture, browser or native app, and whether the build is signed.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs or screenshots
+      description: Optional. Remove personal data and credentials before sharing.

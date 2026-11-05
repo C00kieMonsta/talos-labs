@@ -1,0 +1,10 @@
+title = "Talos Labs secret scanning"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Chrome extension public key, not a credential"
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+regexes = ['''^MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAr2/VNtNiqov3pCKpOLLXbYBCQaksisi45tefn48Ppp//5oaT/077xg3Gw/QSONsFM1joRV8ZtXuU5xY6X7EgFSOkIrlxtTSZzD3BIkujzK6uDizzbKp6FjHed7HhKCLd3bm1Lr7HWujrrg2rIKhbhIjg6axh7gLAe/fEcZiygYc\+EC/qvJIYUU\+ZaQo1hEVoXJ6CwVOs9Nd1aflZaNnPSji6CYuFzA/ClARfO6wbpKAm7YA7hoS02fgkJq3Md4/b39i/SyJfGXMzEvw7J1REHbYWvJo565D7Zohx0ByLpShdgrCiA4C2REpxK3lyKTCR6GRFgSbn5PGUOK1cH2CM1wIDAQAB$''']

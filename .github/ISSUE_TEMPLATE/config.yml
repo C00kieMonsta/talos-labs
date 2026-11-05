@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/C00kieMonsta/talos-labs/security/advisories/new
+    about: Use the private report form. If unavailable, see SECURITY.md for the fallback contact path.
+  - name: Contributor setup and checks
+    url: https://github.com/C00kieMonsta/talos-labs/blob/main/CONTRIBUTING.md
+    about: Start here for local setup, tests, and contribution guidance.

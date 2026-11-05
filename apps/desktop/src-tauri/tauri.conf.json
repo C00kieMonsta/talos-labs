@@ -82,7 +82,9 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../password-companion/": "password-companion/"
+      "../password-companion/": "password-companion/",
+      "../../../LICENSE.md": "LICENSE.md",
+      "../../../NOTICE": "NOTICE"
     }
   }
 }

@@ -1,90 +1,74 @@
 name: ci
 
-# Hosted checks are paused during local development. Run explicitly when needed.
 on:
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  check:
-    # The sidecar needs an Xcode with the macOS 26 SDK (FoundationModels).
-    # Nothing here talks to Apple Intelligence: the runner has none, and the
-    # Rust protocol tests use a fake sidecar binary.
-    runs-on: macos-latest
-    timeout-minutes: 60
+  web:
+    name: TypeScript and web
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-
-      # A tagged build must not ship the all-zero licence public key placeholder.
-      - if: startsWith(github.ref, 'refs/tags/')
-        run: |
-          if grep -qE '0{64}' apps/desktop/src/license/public-key.ts; then
-            echo "apps/desktop/src/license/public-key.ts still holds the placeholder public key"
-            exit 1
-          fi
-
-      # pnpm version comes from the packageManager field in package.json.
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: pnpm
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: apps/desktop/src-tauri
-
       - run: pnpm install --frozen-lockfile
+      - run: pnpm check
 
-      - run: pnpm -r typecheck
-
-      - run: pnpm -r test
-
-      # Web assets only. The Rust crate embeds frontendDist at compile time, so this runs before cargo.
-      - run: pnpm --filter @talos/desktop build
-
-      # The talos-ai helper. tauri-build looks for the externalBin files, so this runs before cargo.
-      - run: xcrun swiftc --version
-      - run: pnpm --filter @talos/desktop sidecar:build
-
-      # The universal file must carry both slices; a release build picks this file.
-      - run: |
-          archs="$(lipo -archs apps/desktop/src-tauri/binaries/talos-ai-universal-apple-darwin)"
-          echo "talos-ai-universal-apple-darwin: $archs"
-          case "$archs" in
-            *x86_64*arm64*|*arm64*x86_64*) ;;
-            *) echo "expected x86_64 and arm64, got: $archs"; exit 1 ;;
-          esac
-
-      - run: cargo test
-        working-directory: apps/desktop/src-tauri
-
-      - run: cargo clippy --all-targets -- -D warnings
-        working-directory: apps/desktop/src-tauri
-
-  # Every version field agrees with apps/desktop/package.json; on a tag, the tag is v<version>.
-  versions:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+  native:
+    name: Rust tests and Clippy
+    # The Swift helper requires a macOS 26 SDK (FoundationModels).
+    runs-on: macos-latest
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@98c8021b550208e191a6a3145459bfc9fb29c4c0 # v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - run: pnpm install --frozen-lockfile
+      # Rust embeds frontendDist and Tauri expects both externalBin helpers.
+      - run: pnpm --filter @talos/desktop build
+      - run: xcrun swiftc --version
+      - run: pnpm sidecar:build
+      - name: Check the universal Apple Intelligence helper
+        run: |
+          archs="$(lipo -archs apps/desktop/src-tauri/binaries/talos-ai-universal-apple-darwin)"
+          case "$archs" in
+            *x86_64*arm64*|*arm64*x86_64*) ;;
+            *) echo "Expected x86_64 and arm64, got: $archs"; exit 1 ;;
+          esac
+      - run: cargo test --locked
+        working-directory: apps/desktop/src-tauri
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: apps/desktop/src-tauri
 
-      - run: node scripts/check-versions.mjs
-
-  # A build with a provider switched off must still compile and pass its kill-switch tests.
   killswitch:
+    name: Provider switch (${{ matrix.flag }})
     runs-on: macos-latest
     timeout-minutes: 60
     strategy:
@@ -92,39 +76,56 @@ jobs:
       matrix:
         flag: [TALOS_CHATGPT_OFF, TALOS_CLAUDE_PLAN_OFF]
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: pnpm
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: Swatinem/rust-cache@98c8021b550208e191a6a3145459bfc9fb29c4c0 # v2
         with:
           workspaces: apps/desktop/src-tauri
           key: ${{ matrix.flag }}
-
       - run: pnpm install --frozen-lockfile
-
-      # The Rust crate embeds frontendDist at compile time.
       - run: pnpm --filter @talos/desktop build
-
-      # Placeholder helper files so tauri-build finds externalBin without building the Swift helper.
-      - run: |
+      - name: Check provider switch without running a real helper
+        working-directory: apps/desktop/src-tauri
+        env:
+          PROVIDER_FLAG: ${{ matrix.flag }}
+        run: |
+          export "$PROVIDER_FLAG=1"
           mkdir -p binaries
-          for t in aarch64-apple-darwin x86_64-apple-darwin universal-apple-darwin; do
-            printf '#!/bin/sh\n' > "binaries/talos-ai-$t"
-            chmod +x "binaries/talos-ai-$t"
+          for helper in talos-ai talos-local; do
+            for target in aarch64-apple-darwin x86_64-apple-darwin universal-apple-darwin; do
+              printf '#!/bin/sh\nexit 1\n' > "binaries/$helper-$target"
+              chmod +x "binaries/$helper-$target"
+            done
           done
-        working-directory: apps/desktop/src-tauri
+          cargo check --locked --all-targets
+          cargo test --locked kill_switch
 
-      - run: env ${{ matrix.flag }}=1 cargo check --all-targets
-        working-directory: apps/desktop/src-tauri
-
-      # The kill-switch tests read the same variable at run time to know which build they are in.
-      - run: env ${{ matrix.flag }}=1 cargo test kill_switch
-        working-directory: apps/desktop/src-tauri
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install checksum-verified Gitleaks
+        env:
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl --fail --silent --show-error --location \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
+            --output "$RUNNER_TEMP/gitleaks.tar.gz"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+      - name: Scan repository history and working tree
+        run: |
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts=--all .
+          "$RUNNER_TEMP/gitleaks" dir --redact --no-banner .

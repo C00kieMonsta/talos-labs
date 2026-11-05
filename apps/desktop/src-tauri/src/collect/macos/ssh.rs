@@ -39,7 +39,7 @@ pub fn classify_key(head: &[u8]) -> Option<(SshKeyFormat, Option<bool>)> {
     if !first.starts_with("-----BEGIN ") || !first.contains("PRIVATE KEY") {
         return None;
     }
-    if first == "-----BEGIN OPENSSH PRIVATE KEY-----" {
+    if first == "-----BEGIN OPENSSH PRIVATE KEY-----" { // gitleaks:allow - parser header literal, no key data
         let body: Vec<&str> = text
             .lines()
             .skip_while(|l| l.trim() != first)
@@ -207,7 +207,7 @@ mod tests {
         let plain =
             b"-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA\n-----END RSA PRIVATE KEY-----\n";
         assert_eq!(classify_key(plain), Some((SshKeyFormat::Pem, Some(false))));
-        let locked = b"-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,ABCDEF\n\nMIIEpAIBAAKCAQEA\n-----END RSA PRIVATE KEY-----\n";
+        let locked = b"-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,ABCDEF\n\nMIIEpAIBAAKCAQEA\n-----END RSA PRIVATE KEY-----\n"; // gitleaks:allow - synthetic key header fixture, no private key
         assert_eq!(classify_key(locked), Some((SshKeyFormat::Pem, Some(true))));
         let ec = b"-----BEGIN EC PRIVATE KEY-----\nMHQCAQEE\n-----END EC PRIVATE KEY-----\n";
         assert_eq!(classify_key(ec), Some((SshKeyFormat::Pem, Some(false))));
@@ -233,7 +233,7 @@ mod tests {
         assert_eq!(openssh_cipher("AAAA"), None);
         assert_eq!(
             classify_key(
-                b"-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----\n"
+                b"-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----\n" // gitleaks:allow - synthetic key header fixture, no private key
             ),
             Some((SshKeyFormat::Openssh, None))
         );

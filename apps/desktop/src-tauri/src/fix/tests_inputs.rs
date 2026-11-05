@@ -51,7 +51,7 @@ fn key_paths_must_be_listed_regular_files_under_the_ssh_dir() {
     let ssh = home.join(".ssh");
     std::fs::create_dir(&ssh).unwrap();
     let good = ssh.join("id_ed25519");
-    std::fs::write(&good, "-----BEGIN OPENSSH PRIVATE KEY-----\n").unwrap();
+    std::fs::write(&good, "-----BEGIN OPENSSH PRIVATE KEY-----\n").unwrap(); // gitleaks:allow - header-only fixture
     let outside = home.join("id_rsa");
     std::fs::write(&outside, "-----BEGIN RSA PRIVATE KEY-----\n").unwrap();
     let link = ssh.join("link");

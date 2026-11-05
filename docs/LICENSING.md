@@ -1,4 +1,6 @@
-# Licensing
+# Commercial feature keys
+
+The repository is licensed under [Apache-2.0](../LICENSE.md). This document describes feature keys in the official app distribution. Those gates do not limit source-code rights under Apache-2.0. Contributors can test both tiers through browser fixtures and unit tests without a production key.
 
 A personal licence costs €39, including VAT. One payment covers twelve months of releases. Paid features stay enabled in eligible builds after the year ends. Nothing renews automatically. The owner approved these terms on 2026-10-21. The earlier €24 price was superseded on 2026-10-20 (docs/DESIGN-TIERS.md, P2).
 

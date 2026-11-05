@@ -1,0 +1,7 @@
+# Reviewed SSH header parsing and synthetic test fixtures in historical commits.
+# New findings are not covered by these exact commit/file/rule/line fingerprints.
+dabb2ba4cb6eb4afa4ee06a715766a8f8cdebea2:apps/desktop/src-tauri/src/collect/macos/ssh.rs:private-key:59
+dabb2ba4cb6eb4afa4ee06a715766a8f8cdebea2:apps/desktop/src-tauri/src/collect/macos/ssh.rs:private-key:215
+dabb2ba4cb6eb4afa4ee06a715766a8f8cdebea2:apps/desktop/src-tauri/src/fix/tests_inputs.rs:private-key:75
+8022315306c610079f072cb548845955bd7b6aae:apps/desktop/src-tauri/src/collect/macos/ssh.rs:private-key:35
+8022315306c610079f072cb548845955bd7b6aae:apps/desktop/src-tauri/src/collect/macos/ssh.rs:private-key:161
