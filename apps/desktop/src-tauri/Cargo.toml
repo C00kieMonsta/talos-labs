@@ -45,7 +45,7 @@ libc = "0.2"
 thiserror = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 zeroize = "1"
-rand = "0.9"
+rand = "0.10"
 url = "2.5"
 ureq = "3"
 sha2 = "0.10"
