@@ -1,4 +1,4 @@
-# Talos Labs AI design: your own AI, connected once
+# AI provider integration
 
 > Design reference. This document includes feature contracts and dated implementation notes. Use the [current guides](../README.md) for setup and supported behavior.
 

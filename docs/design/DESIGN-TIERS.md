@@ -1,4 +1,4 @@
-# Talos Labs tiers: the free version and the full version
+# Commercial feature tiers
 
 > Design reference. This document includes feature contracts and dated implementation notes. Use the [current guides](../README.md) for setup and supported behavior.
 

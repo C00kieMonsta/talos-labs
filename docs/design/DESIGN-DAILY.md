@@ -1,4 +1,4 @@
-# Talos Labs daily reading design: what today's checks mean, in five seconds
+# Daily summaries and history
 
 > Design reference. This document includes feature contracts and dated implementation notes. Use the [current guides](../README.md) for setup and supported behavior.
 

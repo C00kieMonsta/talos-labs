@@ -1,4 +1,4 @@
-# Talos Labs journal design: a record of what the app did and looked at, and two ways to hand it to an agent
+# Activity journal
 
 > Design reference. This document includes feature contracts and dated implementation notes. Use the [current guides](../README.md) for setup and supported behavior.
 

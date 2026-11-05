@@ -102,6 +102,32 @@ Permission grants can change after a local rebuild because code identity changes
 - **Gmail and remote AI:** normal tests use synthetic adapters. Live checks need explicit opt-in and the relevant account connection.
 - **Password companion:** follow [its setup guide](../apps/desktop/password-companion/README.md). Use synthetic credentials during development.
 
+### Gmail account integration
+
+The account integration uses the Gmail API through native Rust. Browser use of Gmail does not require a browser extension or Apple Mail setup. The production app needs a registered **Desktop app** OAuth client. A web application client is a different client type. Google's [desktop OAuth guide](https://developers.google.com/identity/protocols/oauth2/native-app) documents system-browser sign-in, PKCE and the local loopback redirect used here.
+
+1. In the intended Google Cloud project, enable the Gmail API.
+2. Configure the Google Auth platform branding and audience. Add your test account if the app is in Testing.
+3. Add `https://www.googleapis.com/auth/gmail.readonly` under Data Access.
+4. Create a Desktop app client under Google Auth platform, Clients. Copy its public client ID.
+5. Supply that ID when building the native app. This is a build-time Rust setting. Setting a Vite variable or changing it after the app is built has no effect.
+
+```sh
+TALOS_GOOGLE_CLIENT_ID='<your desktop OAuth client ID>' pnpm desktop:build --bundles app
+open 'apps/desktop/src-tauri/target/release/bundle/macos/Talos Labs.app'
+```
+
+In Talos, open Guide, Review, then Review Gmail. Choose Connect Gmail and complete Google's sign-in in your browser. Return to Talos and choose a recent message. Automatic inbox review is a separate switch and starts off. Sharing an excerpt with remote AI requires a separate choice beside its preview.
+
+Google's read-only grant covers the mailbox. The ten-message limit and inbox-only queries are Talos's application limits, not narrower Google account permissions. A real-account smoke check should verify sign-in, one selected-message review, disconnect and reconnect. Run these steps only with an account you control. Fixture tests do not verify a live connection.
+
+No Google client secret is embedded or requested. Refresh tokens are stored in the macOS Keychain. The frontend receives an opaque connection revision and no token. Disconnect removes Talos's saved token and retires pending account work. Google account permissions can also be revoked in the account's third-party access settings.
+
+Google classifies `gmail.readonly` as a restricted scope. Public distribution and any transfer of restricted data to a server have separate verification and assessment requirements. Explicit consent in Talos does not complete Google's review. See the [Gmail scope requirements](https://developers.google.com/workspace/gmail/api/auth/scopes). Testing-mode external apps can receive refresh tokens that expire after seven days. The app must handle reconnects, as described in [Google's refresh-token rules](https://developers.google.com/identity/protocols/oauth2#expiration).
+
+Without a valid client ID, the app shows that Gmail is unavailable in this build. No placeholder client ID is substituted. Offline unit and browser QA use synthetic messages and make no Google account calls. Real sign-in, refresh, revocation and message retrieval remain an integration gate until the registered client is supplied. Google's [Gmail desktop quickstart](https://developers.google.com/workspace/gmail/api/quickstart/python) covers the project setup, independent of the Python sample code.
+
+
 ## Making changes
 
 Read [Architecture](ARCHITECTURE.md) for package boundaries and [Extending the app](EXTENDING.md) for rules, fixes, collectors, and JSON contracts. Keep new dependencies and permissions consistent with the [security model](SECURITY-MODEL.md).

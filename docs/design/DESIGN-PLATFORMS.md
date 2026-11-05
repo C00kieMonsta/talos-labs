@@ -1,4 +1,4 @@
-# Windows and Linux support
+# Windows and Linux proposal
 
 > Design reference. This document includes feature contracts and dated implementation notes. Use the [current guides](../README.md) for setup and supported behavior.
 

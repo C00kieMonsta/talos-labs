@@ -1,4 +1,4 @@
-# Talos Labs watch design: a small window in the menu bar that keeps checking
+# Background watch
 
 > Design reference. This document includes feature contracts and dated implementation notes. Use the [current guides](../README.md) for setup and supported behavior.
 

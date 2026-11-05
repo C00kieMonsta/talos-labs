@@ -6,27 +6,25 @@ A design is not evidence that a feature is implemented or verified. Check the so
 
 | Reference |
 | --- |
-| [Talos AI security roadmap](AI-SECURITY-ROADMAP.md) |
-| [Talos Labs accept design: "I know, leave it alone"](DESIGN-ACCEPT.md) |
-| [Talos Labs agent design: more it can do, every step visible, one tap per change](DESIGN-AGENT.md) |
-| [Talos Labs AI design: the AI you connected, felt throughout](DESIGN-AI-PRESENCE.md) |
-| [Talos Labs AI design: your own AI, connected once](DESIGN-AI.md) |
-| [Talos Labs chat UI design: a conversation a person would recognise](DESIGN-CHAT-UI.md) |
-| [Talos Labs chat design: talk to Talos once an AI is connected](DESIGN-CHAT.md) |
-| [Talos Labs daily reading design: what today's checks mean, in five seconds](DESIGN-DAILY.md) |
-| [Talos Labs journal design: a record of what the app did and looked at, and two ways to hand it to an agent](DESIGN-JOURNAL.md) |
-| [Malware detection containment and local AI](DESIGN-LOCAL-PROTECTION.md) |
-| [Mineral design](DESIGN-MINERAL.md) |
-| [Move aside what the watch flags](DESIGN-MOVE-ASIDE.md) |
-| [Password assistant](DESIGN-PASSWORDS.md) |
-| [Windows and Linux support](DESIGN-PLATFORMS.md) |
-| [Talos Labs playful interactions: motion and delight within Mineral](DESIGN-PLAYFUL.md) |
-| [Talos Labs threat detection v2: more of what the watch and the check-up look at](DESIGN-THREATS-V2.md) |
-| [Talos Labs tiers: the free version and the full version](DESIGN-TIERS.md) |
-| [V1 runs no administrator command](DESIGN-V1-NO-ADMIN.md) |
-| [Warmth and urgency](DESIGN-WARMTH.md) |
-| [Talos Labs watch window design: the menu bar window, with the AI in it](DESIGN-WATCH-WINDOW.md) |
-| [Talos Labs watch design: a small window in the menu bar that keeps checking](DESIGN-WATCH.md) |
-| [Security model](SECURITY-DETAILS.md) |
-
-Superseded designs and earlier verification records are in the [archive](../archive/README.md).
+| [AI security roadmap](AI-SECURITY-ROADMAP.md) |
+| [Finding acknowledgement](DESIGN-ACCEPT.md) |
+| [Agent orchestration](DESIGN-AGENT.md) |
+| [AI context and explanations](DESIGN-AI-PRESENCE.md) |
+| [AI provider integration](DESIGN-AI.md) |
+| [Chat interface](DESIGN-CHAT-UI.md) |
+| [Chat contracts](DESIGN-CHAT.md) |
+| [Daily summaries and history](DESIGN-DAILY.md) |
+| [Activity journal](DESIGN-JOURNAL.md) |
+| [Local file protection and inference](DESIGN-LOCAL-PROTECTION.md) |
+| [Mineral design system](DESIGN-MINERAL.md) |
+| [Reversible file quarantine](DESIGN-MOVE-ASIDE.md) |
+| [Password review](DESIGN-PASSWORDS.md) |
+| [Windows and Linux proposal](DESIGN-PLATFORMS.md) |
+| [Interaction and motion](DESIGN-PLAYFUL.md) |
+| [Threat detection](DESIGN-THREATS-V2.md) |
+| [Commercial feature tiers](DESIGN-TIERS.md) |
+| [Unprivileged native actions](DESIGN-V1-NO-ADMIN.md) |
+| [Visual hierarchy](DESIGN-WARMTH.md) |
+| [Menu bar interface](DESIGN-WATCH-WINDOW.md) |
+| [Background watch](DESIGN-WATCH.md) |
+| [Detailed security reference](SECURITY-DETAILS.md) |

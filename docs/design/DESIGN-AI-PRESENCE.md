@@ -1,4 +1,4 @@
-# Talos Labs AI design: the AI you connected, felt throughout
+# AI context and explanations
 
 > Design reference. This document includes feature contracts and dated implementation notes. Use the [current guides](../README.md) for setup and supported behavior.
 

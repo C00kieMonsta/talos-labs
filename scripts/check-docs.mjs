@@ -21,14 +21,40 @@ for (const name of [
 ]) files.push(resolve(root, name));
 
 const failures = [];
+const anchorCache = new Map();
+
+function withoutCode(text) {
+  return text.replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[^\n]*$/gm, "");
+}
+
+function anchors(file) {
+  if (anchorCache.has(file)) return anchorCache.get(file);
+  const result = new Set();
+  const text = withoutCode(readFileSync(file, "utf8"));
+  for (const match of text.matchAll(/^#{1,6}\s+(.+?)\s*#*$/gm)) {
+    const heading = match[1].replace(/!?\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/<[^>]+>/g, "");
+    const base = heading.toLowerCase().replace(/[^\p{L}\p{M}\p{N}_\-\s]/gu, "").replace(/\s/g, "-");
+    let slug = base;
+    let suffix = 0;
+    while (result.has(slug)) slug = `${base}-${++suffix}`;
+    result.add(slug);
+  }
+  for (const match of text.matchAll(/<a\s+[^>]*(?:id|name)=["']([^"']+)["'][^>]*>/g)) result.add(match[1]);
+  anchorCache.set(file, result);
+  return result;
+}
+
 for (const file of files) {
-  const text = readFileSync(file, "utf8").replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[^\n]*$/gm, "");
+  const text = withoutCode(readFileSync(file, "utf8"));
   for (const match of text.matchAll(/!?\[[^\]\n]*\]\(<?([^\s)>]+)>?(?:\s+"[^"\n]*")?\)/g)) {
-    const target = match[1].split("#")[0];
-    if (!target || /^[a-z][a-z\d+.-]*:/i.test(target)) continue;
-    const path = resolve(dirname(file), decodeURIComponent(target));
+    if (/^[a-z][a-z\d+.-]*:/i.test(match[1])) continue;
+    const [target, fragment] = match[1].split("#");
+    const path = target ? resolve(dirname(file), decodeURIComponent(target)) : file;
     try {
       statSync(path);
+      if (fragment && extname(path) === ".md" && !anchors(path).has(decodeURIComponent(fragment))) {
+        failures.push(`${relative(root, file)}: ${match[1]} (heading not found)`);
+      }
     } catch {
       failures.push(`${relative(root, file)}: ${target}`);
     }

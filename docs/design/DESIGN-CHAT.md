@@ -1,4 +1,4 @@
-# Talos Labs chat design: talk to Talos once an AI is connected
+# Chat contracts
 
 > Design reference. This document includes feature contracts and dated implementation notes. Use the [current guides](../README.md) for setup and supported behavior.
 

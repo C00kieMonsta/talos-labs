@@ -16,6 +16,7 @@ Recorded on 2026-11-05 during open-source preparation. Results describe the loca
 | Rust Clippy | Passed |
 | Native helpers | Swift and local inference helper builds passed |
 | GitHub workflow syntax | Passed with actionlint |
+| Documentation | File links and heading anchors passed across 73 Markdown files |
 | Dependency notices | Regenerated; the existing SHA-1 dependency is now included |
 | Secret scanning | Working tree and Git history passed after review of known false positives |
 
@@ -25,10 +26,12 @@ Gitleaks exceptions are limited to the exact public Chrome extension key, histor
 
 These checks use synthetic data and temporary files where supported. Ignored tests were not run. No live account, real password rotation, user setting change, signed release, notarisation, or public deployment was part of this validation.
 
-The GitHub workflows still require server-side enablement. Hosted CI has not validated uncommitted changes. See [OPEN-SOURCE.md](OPEN-SOURCE.md).
+Contributor CI is enabled on GitHub. A [hosted run](https://github.com/C00kieMonsta/talos-labs/actions/runs/42048989177) was started against commit `53317e1`. Remaining uncommitted documentation edits are not part of that run. See [OPEN-SOURCE.md](OPEN-SOURCE.md).
 
 ## Reproduce
 
 Use [TESTING.md](TESTING.md) for commands and the boundary between fixture, native, and live checks. Use [the browser QA reference](../apps/desktop/qa/README.md) for feature-specific UI checks.
 
 Earlier feature checks and their limitations are retained in [the validation archive](archive/QA-HISTORY.md). Historical counts and machine-specific observations do not describe the current build.
+
+The documentation checker was also verified against a missing file and a missing heading. A synthetic token confirmed that secret scanning still rejects credentials in the browser-companion directory.

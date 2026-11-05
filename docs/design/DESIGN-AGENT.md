@@ -1,4 +1,4 @@
-# Talos Labs agent design: more it can do, every step visible, one tap per change
+# Agent orchestration
 
 > Design reference. This document includes feature contracts and dated implementation notes. Use the [current guides](../README.md) for setup and supported behavior.
 

@@ -1,4 +1,4 @@
-# Malware detection containment and local AI
+# Local file protection and inference
 
 > Design reference. This document includes feature contracts and dated implementation notes. Use the [current guides](../README.md) for setup and supported behavior.
 

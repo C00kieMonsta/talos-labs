@@ -43,3 +43,9 @@ After the maintainer has reviewed, committed, and pushed the changes:
 7. Verify a fresh fork can install with the frozen lockfile, run the demo, and open a pull request that receives CI results. Check the README, licence detection, issue forms, code-owner review request, and links as an outside contributor.
 
 GitHub's [secure workflow guidance](https://docs.github.com/en/actions/reference/security/secure-use) explains least-privilege tokens and the risks of running untrusted pull-request code with secrets.
+
+## Verified repository settings
+
+On 2026-11-05, the repository was public with Issues enabled. Contributor CI and private vulnerability reporting were enabled. Dependabot alerts and security updates were enabled. GitHub secret scanning and push protection were already enabled. The signed-release workflow remains separate and manually controlled.
+
+A [hosted CI run](https://github.com/C00kieMonsta/talos-labs/actions/runs/42048989177) was started against commit `53317e1`. See that run for the hosted result; local validation is recorded in [QA-REPORT.md](QA-REPORT.md).

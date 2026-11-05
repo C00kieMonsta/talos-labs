@@ -1,4 +1,4 @@
-# Talos Labs playful interactions: motion and delight within Mineral
+# Interaction and motion
 
 > Design reference. This document includes feature contracts and dated implementation notes. Use the [current guides](../README.md) for setup and supported behavior.
 

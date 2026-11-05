@@ -1,4 +1,4 @@
-# Talos Labs threat detection v2: more of what the watch and the check-up look at
+# Threat detection
 
 > Design reference. This document includes feature contracts and dated implementation notes. Use the [current guides](../README.md) for setup and supported behavior.
 

@@ -1,4 +1,4 @@
-# Talos Labs watch window design: the menu bar window, with the AI in it
+# Menu bar interface
 
 > Design reference. This document includes feature contracts and dated implementation notes. Use the [current guides](../README.md) for setup and supported behavior.
 
