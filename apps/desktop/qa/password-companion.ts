@@ -42,10 +42,10 @@ try {
     return runtime.sendMessage(message);
   }, { action, ...extra });
   const paired = await send("pair", { code });
-  assert(paired.ok, paired.error);
+  assert(paired.ok, paired.error ?? "companion pairing failed");
   const website = await context.newPage();
   await website.goto("https://accounts.password-rehearsal.test/login"); await website.bringToFront();
-  const login = await send("fill_login"); assert(login.ok, login.error);
+  const login = await send("fill_login"); assert(login.ok, login.error ?? "login fill failed");
   assert.equal(await website.locator('input[autocomplete="username"]').inputValue(), "synthetic@example.test");
   assert.equal(await website.locator('input[type="password"]').inputValue(), "SyntheticCurrent55!");
   assert.equal(await website.locator("body").getAttribute("data-submitted"), null);
@@ -55,7 +55,7 @@ try {
   assert.equal(await website.locator('input[type="password"]').first().inputValue(), "");
 
   await website.goto("https://accounts.password-rehearsal.test/change"); await website.bringToFront();
-  const changed = await send("fill_change"); assert(changed.ok, changed.error);
+  const changed = await send("fill_change"); assert(changed.ok, changed.error ?? "password-change fill failed");
   assert.deepEqual(await website.locator('input[type="password"]').evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value)), ["SyntheticCurrent55!", "SyntheticReplacement75!", "SyntheticReplacement75!"]);
   assert.equal(await website.locator("body").getAttribute("data-submitted"), null, "extension never submits");
   await website.getByRole("button", { name: "Change password" }).click();
@@ -70,10 +70,10 @@ try {
   for (let attempt = 0; attempt < 100 && !nextCode; ++attempt) { try { nextCode = await readFile(pairFile, "utf8"); } catch { await new Promise(resolve => setTimeout(resolve, 100)); } }
   assert((await send("pair", { code: nextCode })).ok, "fresh approval paired for explicit submit");
   await website.goto("https://accounts.password-rehearsal.test/change"); await website.bringToFront();
-  const submitted = await send("fill_submit"); assert(submitted.ok, submitted.error);
+  const submitted = await send("fill_submit"); assert(submitted.ok, submitted.error ?? "approved submission failed");
   assert.equal(await website.locator("body").getAttribute("data-submitted"), "yes", "explicitly approved password submission completed");
   assert.equal((await send("fill_submit")).ok, false, "submission consumes approval and cannot retry blindly");
-  const disconnected = await send("disconnect"); assert(disconnected.ok, disconnected.error);
+  const disconnected = await send("disconnect"); assert(disconnected.ok, disconnected.error ?? "companion disconnect failed");
   assert.equal((await send("status")).ok, false, "disconnect revokes the bridge");
   assert.deepEqual(errors, [], "no browser runtime errors");
   const result = { actualExtension: true, actualNativeBridge: true, loginFill: true, changeFill: true, wrongOriginBlocked: true, challengeBlocked: true, defaultDoesNotSubmit: true, approvedSubmit: true, submitCannotRetry: true, disconnectRevoked: true, seconds: Number(((performance.now() - started) / 1000).toFixed(2)) };

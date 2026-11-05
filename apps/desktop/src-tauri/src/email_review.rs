@@ -1051,7 +1051,7 @@ fn connect(app: &AppHandle, cancel_revision: u64) -> Result<GmailConnectionStatu
         .map_err(|_| "gmail_connect_failed".to_owned())?
         .port();
     let redirect = format!("http://127.0.0.1:{port}{CALLBACK_PATH}");
-    use rand::RngCore;
+    use rand::Rng;
     let mut state_bytes = [0u8; 32];
     let mut verifier_bytes = [0u8; 32];
     rand::rng().fill_bytes(&mut state_bytes);

@@ -52,8 +52,8 @@ afterEach(() => {
 interface Holder {
   scan: ScanState;
   /** Stable across renders, so a test can assert the brief and the person-first wrapper were called. */
-  brief: ReturnType<typeof vi.fn>;
-  withPersonRequest: ReturnType<typeof vi.fn>;
+  brief: ReturnType<typeof vi.fn<AppContextValue["scan"]["brief"]>>;
+  withPersonRequest: ReturnType<typeof vi.fn<(run: () => Promise<unknown>) => void>>;
   availability: AiAvailability | null;
   watch: WatchState | null;
   draft: ChatDraft | null;
@@ -103,13 +103,17 @@ function harness(script: ScriptedChat = {}, licensed = true, memory: GuidedMemor
   const { bridge, control } = fakeBridge(plan);
   const explainer = scriptedExplainer(script);
   const port: ExplainerPort = { ...explainer.port, ...options.port };
-  const holder: Holder = { scan: { kind: "ready", report: options.batch === true ? BATCH_REPORT : REPORT, state: options.batch === true ? BATCH_MACHINE : DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: options.brief ?? EMPTY_BRIEF }, brief: vi.fn(async () => undefined), withPersonRequest: vi.fn((run: () => Promise<unknown>) => run()), availability: "available", watch: options.watch ?? fakeWatchState(), draft: options.draft ?? null, consume: vi.fn(), licensed, provider: options.provider ?? "chatgpt", route: HOME };
+  const holder: Holder = { scan: { kind: "ready", report: options.batch === true ? BATCH_REPORT : REPORT, state: options.batch === true ? BATCH_MACHINE : DEV_MACHINE, explain: { kind: "off" }, lastRecheck: null, fixing: null, watching: null, brief: options.brief ?? EMPTY_BRIEF }, brief: vi.fn(async () => undefined), withPersonRequest: vi.fn(), availability: "available", watch: options.watch ?? fakeWatchState(), draft: options.draft ?? null, consume: vi.fn(), licensed, provider: options.provider ?? "chatgpt", route: HOME };
   const adapters = fakeAdapters({ createExplainer: vi.fn(async () => port), ...(options.journal === undefined ? {} : { journal: options.journal }), ...(options.daily === undefined ? {} : { daily: options.daily }), ...(options.advisories === undefined ? {} : { advisories: options.advisories }), ...(options.protection === undefined ? {} : { protection: options.protection }), ...(options.watchPort === undefined ? {} : { watch: fakeWatchPort(options.watchPort) }) });
   const watch = fakeWatchController();
+  const withPersonRequest = <T,>(run: () => Promise<T>): Promise<T> => {
+    holder.withPersonRequest(run);
+    return run();
+  };
   const wrapper = ({ children }: { children: ReactNode }) => {
     const settings: AppSettings = { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: holder.provider }, watch: { ...DEFAULT_SETTINGS.watch, enabled: true } };
     const base = fakeContextValue({ adapters, license: { status: "none" }, gate: stubGate(holder.licensed), scanState: holder.scan, settings, guidedMemory: memory });
-    const value: AppContextValue = { ...base, storedExplainer: { ...settings.explainer, provider: holder.stored ?? holder.provider }, router: { ...base.router, route: holder.route }, ai: { ...base.ai, availability: holder.availability }, scan: { ...base.scan, brief: holder.brief, withPersonRequest: holder.withPersonRequest } };
+    const value: AppContextValue = { ...base, storedExplainer: { ...settings.explainer, provider: holder.stored ?? holder.provider }, router: { ...base.router, route: holder.route }, ai: { ...base.ai, availability: holder.availability }, scan: { ...base.scan, brief: holder.brief, withPersonRequest } };
     return createElement(AppContext.Provider, { value }, createElement(WatchControllerContext.Provider, { value: { ...watch, state: holder.watch } }, createElement(ChatDraftContext.Provider, { value: { draft: holder.draft, consume: holder.consume } }, children)));
   };
   // `rerender(nextBridge)` hands the hook a new bridge object the way useGuided does; a bare `rerender()` keeps the last one.

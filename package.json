@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "packageManager": "pnpm@10.20.0",
   "engines": {
-    "node": ">=22.18.0"
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
     "build": "pnpm -r build",

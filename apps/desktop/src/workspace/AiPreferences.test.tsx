@@ -27,7 +27,7 @@ function draw(context: ReturnType<typeof contextFor>, disconnect: () => Promise<
   return { ...render(tree(context)), controller, tree };
 }
 
-function localExplainer(off: ReturnType<typeof vi.fn>): ExplainerPort {
+function localExplainer(off: NonNullable<ExplainerPort["off"]>): ExplainerPort {
   return { ...noExplainer, off };
 }
 

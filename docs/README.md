@@ -30,4 +30,4 @@ Start with the [project overview](../readme.md) and [contribution guide](../CONT
 | [Feature keys](LICENSING.md) | Understand the official app's commercial key format |
 | [Signing-key backup](KEY-BACKUP.md) | Back up and verify the feature-key signing key |
 
-The [design references](design/README.md) contain detailed feature contracts and proposals. The [archive](archive/README.md) contains superseded designs and dated validation records. Neither replaces the current guides. When a reference conflicts with current behavior, check the implementation and its tests before making a change.
+The [design references](design/README.md) contain detailed feature contracts and proposals. Superseded designs and dated validation records remain in Git history. They do not replace the current guides. When a reference conflicts with current behavior, check the implementation and its tests before making a change.

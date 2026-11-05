@@ -24,7 +24,6 @@ import type {
   SectionKey,
   SystemState,
   SystemStatePort,
-  SystemStateSections,
   WatchPort,
   WatchState,
 } from "@talos/core";
@@ -90,11 +89,12 @@ export function fakeSystemState(
   overrides: Partial<SystemStatePort> = {},
   sectionSource: SystemState = state,
 ): SystemStatePort {
+  // The implementation preserves the key/result relationship. Mock types flatten
+  // generic functions to a union, so restore the port signature at this boundary.
+  const collectSection = vi.fn(async (key: SectionKey) => sectionSource.sections[key]) as SystemStatePort["collectSection"];
   return {
     collect: vi.fn(async () => state),
-    collectSection: vi.fn(
-      async <K extends SectionKey>(key: K) => sectionSource.sections[key] as SystemStateSections[K],
-    ),
+    collectSection,
     capabilities: vi.fn(async (): Promise<Capabilities> => ({ fullDiskAccess: false, automation: "granted", bundled: true })),
     ...overrides,
   };

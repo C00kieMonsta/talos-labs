@@ -8,7 +8,7 @@ pub mod breach;
 pub mod browser;
 mod routes;
 
-use rand::RngCore;
+use rand::Rng;
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, HashSet},

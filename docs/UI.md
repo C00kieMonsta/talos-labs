@@ -35,4 +35,4 @@ Use generated icons from the [Mineral assets](../apps/desktop/brand/mineral/READ
 
 Run the relevant component tests and [browser QA](../apps/desktop/qa/README.md). Review short and wide windows, keyboard focus, contrast, overflow, and loading or failure states. Use synthetic data in screenshots.
 
-[Detailed design references](design/README.md) document feature contracts. [Archived reviews](archive/UI-REVIEW-HISTORY.md) record earlier layouts and results.
+[Detailed design references](design/README.md) document feature contracts. Earlier interface reviews remain in Git history.

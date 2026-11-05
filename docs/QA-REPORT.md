@@ -32,6 +32,6 @@ Contributor CI is enabled on GitHub. A [hosted run](https://github.com/C00kieMon
 
 Use [TESTING.md](TESTING.md) for commands and the boundary between fixture, native, and live checks. Use [the browser QA reference](../apps/desktop/qa/README.md) for feature-specific UI checks.
 
-Earlier feature checks and their limitations are retained in [the validation archive](archive/QA-HISTORY.md). Historical counts and machine-specific observations do not describe the current build.
+Earlier feature checks remain in Git history. Historical counts and machine-specific observations do not describe the current build.
 
 The documentation checker was also verified against a missing file and a missing heading. A synthetic token confirmed that secret scanning still rejects credentials in the browser-companion directory.

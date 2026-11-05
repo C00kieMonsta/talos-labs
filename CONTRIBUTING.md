@@ -14,7 +14,7 @@ Good starting points include improving setup instructions, fixing keyboard navig
 
 ## Set up
 
-Use Node.js 22.18 or later and pnpm 10.20.0. The `packageManager` field pins pnpm. The browser UI and TypeScript tests work on macOS, Linux, and Windows.
+Use Node.js 22.22.2 or later and pnpm 10.20.0. The `packageManager` field pins pnpm. The browser UI and TypeScript tests work on macOS, Linux, and Windows.
 
 ```sh
 pnpm install --frozen-lockfile

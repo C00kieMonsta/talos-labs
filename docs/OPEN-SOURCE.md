@@ -11,7 +11,7 @@ This repository is prepared for Apache-2.0 contributions. Publication is a separ
 - Monthly dependency update proposals for pnpm, Cargo, and GitHub Actions.
 - Ignore rules for local keys, certificates, build outputs, and model weights.
 
-The retirement of the former commercial draft is recorded in [the archive](archive/COMMERCIAL-TERMS-DRAFT.md). They do not govern the open-source repository. The official app's feature-key system remains documented in [LICENSING.md](LICENSING.md).
+The former commercial draft is retired and does not govern the open-source repository. The official app's feature-key system remains documented in [LICENSING.md](LICENSING.md).
 
 ## Review before publication
 

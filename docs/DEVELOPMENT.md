@@ -6,7 +6,7 @@ For the contribution process, read [CONTRIBUTING.md](../CONTRIBUTING.md). Run co
 
 | Work | Requirements |
 | --- | --- |
-| Core, React UI, browser demo | Node.js 22.18 or later; pnpm 10.20.0 |
+| Core, React UI, browser demo | Node.js 22.22.2 or later; pnpm 10.20.0 |
 | Native desktop app | macOS 26 or later; Rust stable; CMake; Git; Xcode or Command Line Tools with the macOS 26 SDK |
 | Browser QA | Google Chrome for the default harness; see [browser QA](../apps/desktop/qa/README.md) for WebKit |
 

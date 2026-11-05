@@ -1,6 +1,6 @@
 //! Fixed local actions used by the password assistant. Models never receive credential values.
 use super::*;
-use rand::Rng;
+use rand::RngExt;
 use serde::Deserialize;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

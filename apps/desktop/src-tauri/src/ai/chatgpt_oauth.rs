@@ -301,7 +301,7 @@ pub fn valid_host_id(value: &str) -> bool {
 }
 
 pub fn random_host_id() -> String {
-    use rand::RngCore;
+    use rand::Rng;
     let mut b = [0u8; 16];
     rand::rng().fill_bytes(&mut b);
     b[6] = (b[6] & 0x0f) | 0x40;
@@ -330,14 +330,14 @@ pub fn ensure_host_state(dir: &Path) -> Result<HostState, String> {
 // ---------- PKCE and URLs ----------
 
 pub fn random_bytes<const N: usize>() -> [u8; N] {
-    use rand::RngCore;
+    use rand::Rng;
     let mut buf = [0u8; N];
     rand::rng().fill_bytes(&mut buf);
     buf
 }
 
 pub fn random_hex(bytes: usize) -> String {
-    use rand::RngCore;
+    use rand::Rng;
     let mut buf = vec![0u8; bytes];
     rand::rng().fill_bytes(&mut buf);
     buf.iter().map(|b| format!("{b:02x}")).collect()

@@ -60,4 +60,4 @@ Never replace a missing live check with a fixture result. A model response is no
 
 CI also runs provider kill-switch builds and Gitleaks. Workflow edits should pass `actionlint`. The [launch guide](OPEN-SOURCE.md) describes the secret-scanning configuration and repository settings.
 
-The latest results are recorded in [QA-REPORT.md](QA-REPORT.md). Older reports are in the [archive](archive/README.md).
+The latest results are recorded in [QA-REPORT.md](QA-REPORT.md). Older reports remain in Git history.

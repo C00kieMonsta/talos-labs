@@ -15,11 +15,11 @@ A local-first security assistant for macOS. Talos checks security settings, expl
 
 Detection runs locally without an AI model. Remote AI is optional. [The security model](docs/SECURITY-MODEL.md) describes what can leave the device and where confirmation is required.
 
-The app is in active development. Native support targets **macOS 26 and later**. Linux and Windows can run the TypeScript tests and browser demo. The native collectors do not support those platforms yet. Local builds are not notarised. Detection coverage and native limitations are documented in [the product reference](docs/PRODUCT.md) and [QA report](docs/archive/QA-HISTORY.md).
+The app is in active development. Native support targets **macOS 26 and later**. Linux and Windows can run the TypeScript tests and browser demo. The native collectors do not support those platforms yet. Local builds are not notarised. Detection coverage and native limitations are documented in [the product reference](docs/PRODUCT.md) and [QA report](docs/QA-REPORT.md).
 
 ## Try the browser demo
 
-Install Node.js 22.18 or later and pnpm 10.20.0, then:
+Install Node.js 22.22.2 or later and pnpm 10.20.0, then:
 
 ```sh
 git clone https://github.com/C00kieMonsta/talos-labs.git

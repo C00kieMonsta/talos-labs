@@ -28,4 +28,4 @@ See [the release process](RELEASE.md) and [validation status](QA-REPORT.md).
 | Integrations | Expand only through bounded task contracts and explicit data-sharing controls |
 | Other platforms | Windows and Linux native support require separate collectors, rules, and verification; neither is currently supported |
 
-Detailed proposals are in the [design index](design/README.md). Historical implementation plans are retained in the [archive](archive/README.md). Their dates and task references are not current commitments.
+Detailed proposals are in the [design index](design/README.md). Historical implementation plans remain in Git history. Their dates and task references are not current commitments.
