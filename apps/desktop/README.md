@@ -1,7 +1,14 @@
-# @talos/desktop
+# Desktop app
 
-Tauri 2 app: React UI and port adapters in `src/`, the guided check-up in `src/guided/`, Rust collectors, fix engine (single and batch) and commands in `src-tauri/`, the Swift `talos-ai` helper in `sidecar/`. Start with the root [README](../../readme.md) for what the app does; the check-up is specified in [docs/DESIGN-V03.md](../../docs/DESIGN-V03.md).
-Commands, TCC permissions, the sidecar build and how to add a rule, a fix or a collector are in [docs/DEVELOPMENT.md](../../docs/DEVELOPMENT.md).
-Run `pnpm --filter @talos/desktop sidecar:build` once, then `pnpm desktop` from the repo root to start it. The browser QA harness is described in [qa/README.md](qa/README.md).
+Tauri 2 desktop app with a React interface, Rust native services, and optional local or remote AI explanations.
 
-The Storage workspace ports the sibling Clean My Mac project. Its features, safety model, native commands and checks are documented in [docs/STORAGE.md](../../docs/STORAGE.md).
+Start with the [project README](../../readme.md), [development guide](../../docs/DEVELOPMENT.md), and [contribution guide](../../CONTRIBUTING.md).
+
+- `src/`: React views, controllers, and platform adapters.
+- `src-tauri/`: native collection, actions, storage, and provider transports.
+- `sidecar/`: Swift helper for Apple Intelligence.
+- `local-ai/`: build configuration for the local inference helper.
+- `password-companion/`: Chrome extension for approved password actions.
+- `qa/`: browser checks with synthetic data.
+
+Use [the QA reference](qa/README.md) for browser scripts and [the security model](../../docs/SECURITY-MODEL.md) before changing native permissions or data flows.

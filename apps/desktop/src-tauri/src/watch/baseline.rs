@@ -1,5 +1,5 @@
 //! `<app data>/watch.json`, mode 0600: the per-signal baselines, the keyed digests, the change
-//! history and the loop's bookkeeping (docs/DESIGN-WATCH.md section 7). Digests are
+//! history and the loop's bookkeeping (docs/design/DESIGN-WATCH.md section 7). Digests are
 //! HMAC-SHA-256 over sorted machine-text sets under a per-install key that lives only in this
 //! file; they are never serialised into any document and the file is deleted when the watch is
 //! turned off. Model sentences are never written here.

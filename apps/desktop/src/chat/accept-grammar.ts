@@ -1,7 +1,7 @@
 import type { GuidedPlan, RuleId } from "@talos/core";
 import { guidedFor, ruleIdsOf } from "../guided/plan";
 
-/** The accept grammar (docs/DESIGN-CHAT.md "Person turns", check 3). Core holds no copy of the synonyms. */
+/** The accept grammar (docs/design/DESIGN-CHAT.md "Person turns", check 3). Core holds no copy of the synonyms. */
 
 export const ACCEPT_PATTERNS: readonly RegExp[] = [
   /^(?:leave|skip|ignore|forget)\s+(.+?)(?:\s+alone)?[.!?]*$/i,

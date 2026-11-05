@@ -21,7 +21,7 @@ describe("asideRows", () => {
     expect(rows[0]?.note).toMatch(/^Put off until /);
     expect(rows[8]).toMatchObject({ ruleId: "TL-MAC-014", reason: "leftAlone", note: TALLY_COPY.reason.leftAlone, doNow: false });
     expect(rows.some((r) => r.ruleId === "TL-MAC-029")).toBe(false);
-    // 011 is fixed by hand since V1 runs no admin command (docs/DESIGN-V1-NO-ADMIN.md): its put-off row offers the steps, not Do it now.
+    // 011 is fixed by hand since V1 runs no admin command (docs/design/DESIGN-V1-NO-ADMIN.md): its put-off row offers the steps, not Do it now.
     expect(rows.filter((r) => r.doNow).map((r) => r.ruleId)).toHaveLength(7);
     expect(rows.find((r) => r.ruleId === "TL-MAC-011")).toMatchObject({ reason: "later", doNow: false, route: "steps" });
     expect(rows.every((r) => r.doNow === (r.reason === "later" && r.ruleId !== "TL-MAC-011"))).toBe(true);

@@ -1,4 +1,4 @@
-//! The playbook catalogue from docs/DESIGN-WATCH.md section 4. Every suggested action is a row
+//! The playbook catalogue from docs/design/DESIGN-WATCH.md section 4. Every suggested action is a row
 //! here and nowhere else; `packages/core/src/watch/playbook.ts` holds the same rows and
 //! tests/playbook_contract.rs pins both to fixtures/playbook.json. The URL opens only from
 //! `watch_open_source`, by action id.

@@ -8,7 +8,7 @@ export interface WatchOnDevicePrompt extends OnDevicePrompt {
   readonly instructions: string;
 }
 
-/** What ratingReason is for, told to the remote judge (docs/DESIGN-WATCH-WINDOW.md section 3). */
+/** What ratingReason is for, told to the remote judge (docs/design/DESIGN-WATCH-WINDOW.md section 3). */
 export const WATCH_REASON_RULES =
   "ratingReason is one sentence of at most 120 characters, in every rating, written to the reader in the second person. Never write as the app: never I, me, my or we. Never tell the reader what to click or run. Never say the Mac is safe, protected, secure, clean or fine. Never say how long anything has held still; the app shows the time. Never name a check-up item by its title; describe it in plain words. On calm, say what is still open on this Mac and why it matters to this reader today. On keep_an_eye and act_now, say what the change is and why it stands out.";
 

@@ -2,7 +2,7 @@
 
 A local-first security assistant for macOS. Talos checks security settings, explains findings, watches for changes, and offers actions you review and confirm.
 
-[Contribute](CONTRIBUTING.md) · [Development](docs/DEVELOPMENT.md) · [Security](SECURITY.md) · [Apache-2.0](LICENSE.md)
+[Contribute](CONTRIBUTING.md) · [Documentation](docs/README.md) · [Security](SECURITY.md) · [Apache-2.0](LICENSE.md)
 
 ## What it does
 
@@ -15,7 +15,7 @@ A local-first security assistant for macOS. Talos checks security settings, expl
 
 Detection runs locally without an AI model. Remote AI is optional. [The security model](docs/SECURITY-MODEL.md) describes what can leave the device and where confirmation is required.
 
-The app is in active development. Native support targets **macOS 26 and later**. Linux and Windows can run the TypeScript tests and browser demo. The native collectors do not support those platforms yet. Local builds are not notarised. Detection coverage and native limitations are documented in [the product reference](docs/PRODUCT.md) and [QA report](docs/QA-REPORT.md).
+The app is in active development. Native support targets **macOS 26 and later**. Linux and Windows can run the TypeScript tests and browser demo. The native collectors do not support those platforms yet. Local builds are not notarised. Detection coverage and native limitations are documented in [the product reference](docs/PRODUCT.md) and [QA report](docs/archive/QA-HISTORY.md).
 
 ## Try the browser demo
 
@@ -54,7 +54,7 @@ Run the shared checks from the repository root:
 pnpm check
 ```
 
-This runs type checks, TypeScript tests, the web build, and version checks. It needs no paid accounts or signing keys. Pull requests run these checks plus native Rust tests and Clippy on macOS.
+This checks documentation links, types, TypeScript tests, the web build, and versions. It needs no paid accounts or signing keys. Pull requests run these checks plus native Rust tests and Clippy on macOS.
 
 Use [issues](https://github.com/C00kieMonsta/talos-labs/issues) for bugs and feature proposals. Report vulnerabilities privately through [SECURITY.md](SECURITY.md).
 

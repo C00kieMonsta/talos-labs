@@ -142,7 +142,7 @@ export const ICONS = {
   cpu: Cpu,
   alert: CircleAlert,
   stop: Square,
-  /** The chat composer's Send (docs/DESIGN-CHAT-UI.md). */
+  /** The chat composer's Send (docs/design/DESIGN-CHAT-UI.md). */
   send: ArrowUp,
   /** The chat's "New messages" pill (DESIGN-HOME-V2 section 3). */
   arrowDown: ArrowDown,

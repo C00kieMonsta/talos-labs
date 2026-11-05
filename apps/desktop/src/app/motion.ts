@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-/** The duration tokens of styles/tokens.css in milliseconds (docs/DESIGN-PLAYFUL.md section 2). */
+/** The duration tokens of styles/tokens.css in milliseconds (docs/design/DESIGN-PLAYFUL.md section 2). */
 export const MOTION = { fast: 150, base: 200, slow: 250, settle: 600, fill: 900, breathe: 3000 } as const;
 
 /** True under the OS's reduce-motion setting or at demo pace 0; every JavaScript motion jumps to its end then. */

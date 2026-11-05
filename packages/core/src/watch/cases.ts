@@ -542,7 +542,7 @@ export interface WindowSentenceCase {
 /** A sentence of exactly 121 characters: one over the window cap, dropped and never cut. */
 export const LONG_WINDOW_SENTENCE = `${"a".repeat(120)}.`;
 
-/** The window line cases of docs/DESIGN-WATCH-WINDOW.md section 7; Rust pins safe_window_sentence to them. */
+/** The window line cases of docs/design/DESIGN-WATCH-WINDOW.md section 7; Rust pins safe_window_sentence to them. */
 export const WINDOW_SENTENCE_CASES: readonly WindowSentenceCase[] = [
   { name: "kept: what is open and why, under 120 characters", text: "The one thing still open is the update you have been putting off, and it closes the hole attackers try first.", rating: "calm", kept: true },
   { name: "kept: a clock time is not a port", text: "It comes back at 18:00.", rating: "calm", kept: true },
@@ -577,7 +577,7 @@ export const WINDOW_SENTENCE_CASES: readonly WindowSentenceCase[] = [
 export interface HeightCase {
   readonly name: string;
   readonly state: WatchState;
-  /** Hand-computed from the sum rule of docs/DESIGN-WATCH-WINDOW.md contract F over the four rows of DESIGN-SIMPLE section 6. */
+  /** Hand-computed from the sum rule of docs/design/DESIGN-WATCH-WINDOW.md contract F over the four rows of DESIGN-SIMPLE section 6. */
   readonly height: number;
 }
 

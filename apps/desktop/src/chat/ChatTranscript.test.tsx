@@ -179,7 +179,7 @@ describe("ChatTranscript", () => {
   });
 });
 
-/* AGENT part B region: the reminder lead and the walk checklist (docs/DESIGN-AGENT.md 2c, 2f). */
+/* AGENT part B region: the reminder lead and the walk checklist (docs/design/DESIGN-AGENT.md 2c, 2f). */
 describe("ChatTranscript: the agent's app messages", () => {
   it("renders the lead before the headline and the checklist with the progress line, three rows, the count, and tappable pending rows", () => {
     const opened = run([openedAction(PLAN, { reminders: ["TL-MAC-002"] })]);

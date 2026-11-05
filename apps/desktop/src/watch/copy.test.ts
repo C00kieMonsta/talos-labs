@@ -28,7 +28,7 @@ function syllablesPerWord(text: string): number {
   return total / words.length;
 }
 
-/** The dev values of docs/DESIGN-WATCH-WINDOW.md section 6. */
+/** The dev values of docs/design/DESIGN-WATCH-WINDOW.md section 6. */
 const DEV = { n: "3", time: "15:30" } as const;
 
 function fill(text: string): string {

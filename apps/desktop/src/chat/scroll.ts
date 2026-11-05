@@ -30,7 +30,7 @@ function jumpToBottom(el: HTMLElement): void {
 }
 
 /**
- * docs/DESIGN-CHAT-UI.md "Scrolling and the pill": the log scrolls on every appended message (`appended` changes)
+ * docs/design/DESIGN-CHAT-UI.md "Scrolling and the pill": the log scrolls on every appended message (`appended` changes)
  * while the person is near the bottom; `forced` changes always scroll (the watch's act-now). Partials never scroll.
  * A scroll the hook started is not the person's: while it is in flight the position is not read as a scroll-up, and
  * content that grew under it (activity rows landing in a later render) is caught up with once it settles.

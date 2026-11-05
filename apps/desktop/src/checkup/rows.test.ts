@@ -21,7 +21,7 @@ describe("resultSeed and resultRows", () => {
     expect(seed.card.kind).toBe("result");
     expect(seed.slot).toBe("panel");
     expect(rows.map((r) => r.ruleId)).toEqual(["TL-MAC-001", "TL-MAC-002", "TL-MAC-010", "TL-MAC-022", "TL-MAC-026", "TL-MAC-032", "TL-MAC-003", "TL-MAC-011"]);
-    // No V1 fix needs the password: the former admin fixes are panes (docs/DESIGN-V1-NO-ADMIN.md).
+    // No V1 fix needs the password: the former admin fixes are panes (docs/design/DESIGN-V1-NO-ADMIN.md).
     expect(rows.map((r) => r.note)).toEqual(["show", "show", "show", "show", "show", null, "show", "steps"]);
     expect(rows.map((r) => r.ticked)).toEqual([true, true, true, true, true, true, true, false]);
     expect(rows[0]?.severity).toBe("critical");

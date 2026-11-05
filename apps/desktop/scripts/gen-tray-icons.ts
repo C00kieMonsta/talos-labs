@@ -1,4 +1,4 @@
-// Renders the three menu bar rasters (docs/DESIGN-WATCH.md section 5): black plus alpha, 36 x 36 px,
+// Renders the three menu bar rasters (docs/design/DESIGN-WATCH.md section 5): black plus alpha, 36 x 36 px,
 // the 2x raster for an 18 pt template item. macOS tints a template image itself, so no colour is chosen here.
 // Run from apps/desktop: pnpm exec tsx scripts/gen-tray-icons.ts
 import { writeFileSync } from "node:fs";

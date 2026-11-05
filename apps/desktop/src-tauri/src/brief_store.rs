@@ -1,6 +1,6 @@
 //! The last readings in `<app_data>/last-brief.json`, mode 0600, written atomically through the
 //! report store's private write. Rust keeps the file only: the webview validates every string
-//! before a save and again on load (docs/DESIGN-AI-PRESENCE.md section 3, SECURITY-MODEL "Data at
+//! before a save and again on load (docs/design/DESIGN-AI-PRESENCE.md section 3, SECURITY-MODEL "Data at
 //! rest"). The text is never read here and never part of an error.
 
 use std::path::{Path, PathBuf};

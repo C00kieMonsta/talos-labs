@@ -39,7 +39,7 @@ import type { WatchDemoFlags, WatchDemoInvestigate } from "../app/demo-boot";
 import { recordDemoCall, wait } from "./demo-shared";
 
 /**
- * The browser-only watch (docs/DESIGN-WATCH.md section 8, demo params). Serves one state built
+ * The browser-only watch (docs/design/DESIGN-WATCH.md section 8, demo params). Serves one state built
  * from the URL flags, mutates it the way Rust would on each call, and records every call kind.
  * Nothing here reads the Mac; the "paths" below are fixture text for the Details disclosure.
  */
@@ -58,7 +58,7 @@ const UNREADABLE_PROBES: WatchState["unavailable"] = [
   { probeId: "probe.file_sharing", reason: "unsigned_build" },
 ];
 
-/** The judge's line per rating (docs/DESIGN-WATCH-WINDOW.md contract J); each passes safeWindowSentence, pinned in demo-watch.test.ts. */
+/** The judge's line per rating (docs/design/DESIGN-WATCH-WINDOW.md contract J); each passes safeWindowSentence, pinned in demo-watch.test.ts. */
 export const DEMO_REASONS: Readonly<Record<Rating, string>> = {
   calm: "The one thing still open is your unlocked disk, and it matters most on a laptop that leaves the house.",
   keep_an_eye: "Two start-up changes in a day is more than this Mac usually sees.",
@@ -144,7 +144,7 @@ export const DETAIL_ITEMS: Readonly<Record<FishyKind, WatchDetailsItem>> = {
   exposure: { signalId: "sig.internet_sharing_on" },
 };
 
-/** What ?coverage= does to the state the "What I watch" screen reads (docs/DESIGN-THREATS-V2.md section 7). */
+/** What ?coverage= does to the state the "What I watch" screen reads (docs/design/DESIGN-THREATS-V2.md section 7). */
 function coverageFor(flags: WatchDemoFlags): { readonly unavailable: WatchState["unavailable"] | null; readonly enabled: boolean; readonly licensed: boolean | null } {
   switch (flags.coverage) {
     case "unsigned":

@@ -13,7 +13,7 @@ import { screenTally } from "../screens/SetAside";
 import { useDaily } from "./useDaily";
 
 /**
- * "Your week" (docs/DESIGN-DAILY.md section 3): the full card in the guided shell with Back and the
+ * "Your week" (docs/design/DESIGN-DAILY.md section 3): the full card in the guided shell with Back and the
  * gear in the strip. No primary; at most one link ("Show me", on a live look or act day), which goes where
  * the window's primary goes. Nothing is drawn before the first row.
  */

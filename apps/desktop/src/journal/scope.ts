@@ -4,7 +4,7 @@ import { dailyNow } from "../daily/clock";
 import { boundJournalPort, boundReportSource, subscribeJournal } from "./record";
 
 /**
- * The one way the desktop reads the scope document (docs/DESIGN-JOURNAL.md sections 4 and 5).
+ * The one way the desktop reads the scope document (docs/design/DESIGN-JOURNAL.md sections 4 and 5).
  * The chat chip, the chat's context and the Privacy export all call readScope; nothing reads the
  * raw lines. Cached for a minute and dropped by the desktop's own appends; the watch's lines land
  * on the next read after the minute, which is fine for a scope.

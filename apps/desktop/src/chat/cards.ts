@@ -4,7 +4,7 @@ import { ACCEPT, ACTIVITY, BATCH, CHAT, END, FISHY, FIX, PERMISSION, QUESTION, R
 import { guidedFor, ruleIdsOf, severityFor } from "../guided/plan";
 import type { CardSeed } from "./state";
 
-/** Cards are built from the catalogue and the plan, never from the model (docs/DESIGN-CHAT.md "Action cards"). */
+/** Cards are built from the catalogue and the plan, never from the model (docs/design/DESIGN-CHAT.md "Action cards"). */
 
 const SEVERITY_RANK: Readonly<Record<Severity, number>> = { critical: 4, high: 3, medium: 2, low: 1, info: 0 };
 
@@ -209,7 +209,7 @@ export function cardContent(seed: CardSeed, facts: CardFacts): CardContent {
       };
     }
     case "batch": {
-      // No fix in V1 asks for the password (docs/DESIGN-V1-NO-ADMIN.md), so the batch card draws no password line.
+      // No fix in V1 asks for the password (docs/design/DESIGN-V1-NO-ADMIN.md), so the batch card draws no password line.
       const base = { ...EMPTY, headline, primary: BATCH.button, link: BATCH.later, explainRuleId: card.ruleIds[0] ?? null };
       if (seed.recipe === undefined) return { ...base, list: card.ruleIds.map((id) => guidedFor(id).headline) };
       const { document, ticked } = seed.recipe;

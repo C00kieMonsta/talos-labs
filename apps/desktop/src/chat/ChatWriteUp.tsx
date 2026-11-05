@@ -19,7 +19,7 @@ function WriteUpLine({ line, last }: { line: string; last: boolean }) {
 }
 
 /**
- * The write-up card's preview, its one primary and its one link (docs/DESIGN-AGENT.md 2g): a pre that scrolls past eight lines (focusable, so the keyboard can scroll it),
+ * The write-up card's preview, its one primary and its one link (docs/design/DESIGN-AGENT.md 2g): a pre that scrolls past eight lines (focusable, so the keyboard can scroll it),
  * "Copy it" with the word "Copied" for 1500 ms after a successful copy, and "Save as a file…" with "Saved." once the panel answered saved. No live region: the chat's one status element announces both.
  */
 export function ChatWriteUp({ text, copiedAt, savedAt, onCopy, onSave }: { text: string; copiedAt: number | null; savedAt: number | null; onCopy: () => void; onSave: () => void }) {

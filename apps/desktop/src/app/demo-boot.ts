@@ -76,7 +76,7 @@ const FORCED_FAILURES: ReadonlyMap<string, ForcedFailure> = new Map([
 
 export type WatchDemoState = "calm" | "look" | "act" | "unreadable" | "first-run" | "paused" | "not-connected" | "look-empty" | "no-report";
 export type WatchDemoAi = "off" | "apple" | "chatgpt" | "claude" | "limit";
-/** ?coverage= states of the "What I watch" screen (docs/DESIGN-THREATS-V2.md section 7). */
+/** ?coverage= states of the "What I watch" screen (docs/design/DESIGN-THREATS-V2.md section 7). */
 export type WatchDemoCoverage = "signed" | "unsigned" | "off" | "unlicensed";
 /** The two screens ?watch_open= replays with no question. */
 export type WatchDemoOpenScreen = "coverage" | "watch";
@@ -105,7 +105,7 @@ export interface WatchDemoFlags {
   readonly ransomNote: boolean;
   /** ?licensed=1 starts the watch in the licensed state; unlicensed, the demo records no watch:notified. The watch window forces true. */
   readonly licensed: boolean;
-  /** ?watchReason=0 hides the judge's reason line (docs/DESIGN-WATCH-WINDOW.md section 11). */
+  /** ?watchReason=0 hides the judge's reason line (docs/design/DESIGN-WATCH-WINDOW.md section 11). */
   readonly watchReason: boolean;
   /** ?watchNext=0 hides the "Up next" link under the check-up score. */
   readonly watchNext: boolean;
@@ -126,7 +126,7 @@ export interface WatchDemoFlags {
   readonly closeWatch?: 60 | null;
   /** ?notify=look records the one quiet look banner for a watch=look state, as Rust sends it on a calm-to-look transition; absent or null records none. */
   readonly notify?: "look" | null;
-  /** ?moved=1 seeds one moved-aside start-up file (docs/DESIGN-MOVE-ASIDE.md); absent seeds none. */
+  /** ?moved=1 seeds one moved-aside start-up file (docs/design/DESIGN-MOVE-ASIDE.md); absent seeds none. */
   readonly moved?: true;
 }
 

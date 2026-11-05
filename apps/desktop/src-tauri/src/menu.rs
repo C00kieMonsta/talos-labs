@@ -1,5 +1,5 @@
 //! The app menu: About and Settings (Cmd+,) emit `menu:navigate`; Edit keeps copy and paste working.
-//! Quit is a custom item (docs/DESIGN-WATCH.md section 5): the predefined one arrives as
+//! Quit is a custom item (docs/design/DESIGN-WATCH.md section 5): the predefined one arrives as
 //! `ExitRequested { code: None }`, which the run loop swallows while the watch is on.
 
 use serde::Serialize;

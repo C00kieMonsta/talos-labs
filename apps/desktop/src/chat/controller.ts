@@ -474,7 +474,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     afterSettle();
   };
 
-  /* AGENT part B region (docs/DESIGN-AGENT.md 2b, 2c, 2e, 2f, 2g, 2h, section 3): the app answers, the round, the closer watch and the refusals. */
+  /* AGENT part B region (docs/design/DESIGN-AGENT.md 2b, 2c, 2e, 2f, 2g, 2h, section 3): the app answers, the round, the closer watch and the refusals. */
   let walkCursor: string | null = null;
 
   const stepForRule = (ruleId: RuleId): GuidedStep | null => bridge.plan?.steps.find((s) => s.kind !== "paywall" && ruleIdsOf(s).includes(ruleId)) ?? null;

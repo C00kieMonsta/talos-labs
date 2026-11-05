@@ -18,7 +18,7 @@ export interface Daily {
 }
 
 /**
- * The day document and the reading for the screens (docs/DESIGN-DAILY.md section 3). The history
+ * The day document and the reading for the screens (docs/design/DESIGN-DAILY.md section 3). The history
  * loads once per report, again after each daily write settles (the registry's version), and again
  * after each kept watch cycle (Rust writes the cycle row on its own), so the first day's card appears
  * once the landing write returns and "The watch didn't run." clears once it has. A rejected load is

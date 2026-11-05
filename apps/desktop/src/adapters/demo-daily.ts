@@ -4,7 +4,7 @@ import { dailyNow } from "../daily/clock";
 import { recordDemoCall } from "./demo-shared";
 
 /**
- * The seeded daily history for the demo (docs/DESIGN-DAILY.md section 5, "Demo"). The ?daily=
+ * The seeded daily history for the demo (docs/design/DESIGN-DAILY.md section 5, "Demo"). The ?daily=
  * param picks the seed; ?today= pins the end date through dailyNow(). The port keeps the history
  * in memory and applies the core reducers on each record, as Rust does, so a landing in the walk
  * adds today's check-up the way the real file would.

@@ -1,4 +1,4 @@
-//! The pure rating rules from docs/DESIGN-WATCH.md section 3. Every function mirrors
+//! The pure rating rules from docs/design/DESIGN-WATCH.md section 3. Every function mirrors
 //! `packages/core/src/watch/rate.ts`; tests/watch_cases_contract.rs pins both sides.
 
 use std::collections::BTreeSet;

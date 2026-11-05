@@ -5,7 +5,7 @@ import type { ChatMessage } from "./state";
 type App = Extract<ChatMessage, { kind: "app" }>;
 
 /**
- * The "What did you check?" answer (docs/DESIGN-JOURNAL.md section 5): the headline, one p per authored line,
+ * The "What did you check?" answer (docs/design/DESIGN-JOURNAL.md section 5): the headline, one p per authored line,
  * the gap sentences as a list, then the export hint with its Settings link. Authored copy only; no card, no primary.
  */
 export function ChatScope({ message, headlineRef, onNavigate }: { message: App; headlineRef?: (el: HTMLHeadingElement | null) => void; onNavigate(route: Route): void }) {

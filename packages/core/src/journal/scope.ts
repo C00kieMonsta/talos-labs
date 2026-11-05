@@ -32,7 +32,7 @@ import {
 } from "./types";
 
 /**
- * The one scope builder (docs/DESIGN-JOURNAL.md section 4). Like the day document, the scope is
+ * The one scope builder (docs/design/DESIGN-JOURNAL.md section 4). Like the day document, the scope is
  * derived from the lines when asked and dropped afterwards. The chat chip, the explainer context
  * and the export all read the document buildScope returns; nothing reads the raw lines.
  */

@@ -436,7 +436,7 @@ export function privacySentence(provider: ExplainerProvider): string {
   return provider === "local" ? "The downloaded model writes explanations on this Mac. Optional threat research shares product names." : provider === "apple" ? PRIVACY_SENTENCE : PRIVACY_SENTENCE_REMOTE;
 }
 
-/* JOURNAL region (Session A): the Settings Privacy section (docs/DESIGN-JOURNAL.md section 7). */
+/* JOURNAL region (Session A): the Settings Privacy section (docs/design/DESIGN-JOURNAL.md section 7). */
 export const PRIVACY_SETTINGS = {
   title: "Privacy",
   /** The two list titles over PRIVACY_READS and PRIVACY_NEVER_READS (DESIGN-SIMPLE section 5). */
@@ -515,7 +515,7 @@ export const WATCH_PROBE_LABELS: Readonly<Record<ProbeId, string>> = {
   "probe.hooks": "login hooks",
 };
 
-/** "Thu 15 Oct": a day row of the week screen (docs/DESIGN-DAILY.md section 5). Local noon, so a clock change never shifts the day. */
+/** "Thu 15 Oct": a day row of the week screen (docs/design/DESIGN-DAILY.md section 5). Local noon, so a clock change never shifts the day. */
 export function formatDayRow(date: string): string {
   const [y, m, d] = date.split("-").map(Number);
   if (y === undefined || m === undefined || d === undefined || !Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return date;

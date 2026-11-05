@@ -563,7 +563,7 @@ describe("reduce: promotion after a settled, failed or stale card", () => {
   });
 });
 
-/* AGENT part B region: the reminder lead and the "Do them all" checklist (docs/DESIGN-AGENT.md 2c, 2f). */
+/* AGENT part B region: the reminder lead and the "Do them all" checklist (docs/design/DESIGN-AGENT.md 2c, 2f). */
 describe("reduce: the agent's opening lead and the walk checklist", () => {
   it("opened with due reminders renders one lead line per id before the headline, and none without", () => {
     const state = run([openedAction(PLAN_L, { reminders: ["TL-MAC-002", "TL-MAC-001"] })]);

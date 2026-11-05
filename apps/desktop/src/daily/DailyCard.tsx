@@ -12,7 +12,7 @@ import { TrendBars } from "./TrendBars";
 import type { TrendBarRow } from "./TrendBars";
 
 /**
- * The reading card (docs/DESIGN-DAILY.md section 3), in three sizes: `line` is the word line alone
+ * The reading card (docs/design/DESIGN-DAILY.md section 3), in three sizes: `line` is the word line alone
  * (the plan screen), `card` the Overview's, `full` the week screen's. The score never sits on the
  * word line. In `full` the day rows sit between the week bars and the month bars, as the section 3
  * mock-ups draw them. Every string is DAILY's; nothing here comes from a model.

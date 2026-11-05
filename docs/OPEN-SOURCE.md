@@ -11,13 +11,13 @@ This repository is prepared for Apache-2.0 contributions. Publication is a separ
 - Monthly dependency update proposals for pnpm, Cargo, and GitHub Actions.
 - Ignore rules for local keys, certificates, build outputs, and model weights.
 
-The former commercial terms are kept as a historical draft in [archive/COMMERCIAL-TERMS-DRAFT.md](archive/COMMERCIAL-TERMS-DRAFT.md). They do not govern the open-source repository. The official app's feature-key system remains documented in [LICENSING.md](LICENSING.md).
+The retirement of the former commercial draft is recorded in [the archive](archive/COMMERCIAL-TERMS-DRAFT.md). They do not govern the open-source repository. The official app's feature-key system remains documented in [LICENSING.md](LICENSING.md).
 
 ## Review before publication
 
-1. Review the full Git diff and run `pnpm check`, the native checks in [CONTRIBUTING.md](../CONTRIBUTING.md), and the secret scan below. Only the owner commits and pushes changes.
-2. Review all branches, tags, historical commits, attachments, and release assets that will become public. A current-tree scan does not inspect every historical binary or document. Private business and deployment notes also need a human review. Start with `docs/TASKS.md`, `docs/DISTRIBUTION.md`, `docs/SIGNING.md`, `docs/KEY-BACKUP.md`, and the archived commercial draft.
-3. Confirm rights to publish contributed or imported code, branding, screenshots, and other assets. Keep the licences for vendored `tray-icon` and downloaded `llama.cpp`. Review the benchmark attribution and naming questions in [DISTRIBUTION.md](DISTRIBUTION.md#open-legal-question-1-the-cis-benchmark-name-and-content) before making certification or commercial benchmark claims. An Apache licence does not relicense third-party material.
+1. Review the full Git diff and run `pnpm check`, the native checks in [CONTRIBUTING.md](../CONTRIBUTING.md), and the secret scan below. Only the maintainer commits and pushes changes.
+2. Review all branches, tags, historical commits, attachments, and release assets that will become public. A current-tree scan does not inspect every historical binary or document. Review historical business and deployment notes as well as code. Current documentation was cleaned for publication, but earlier versions remain in Git history.
+3. Confirm rights to publish contributed or imported code, branding, screenshots, and other assets. Keep the licences for vendored `tray-icon` and downloaded `llama.cpp`. Review the benchmark attribution and naming questions in [DISTRIBUTION.md](DISTRIBUTION.md#benchmark-attribution-and-naming) before making certification or commercial benchmark claims. An Apache licence does not relicense third-party material.
 4. If a real credential is found, revoke or rotate it before publication. Deleting it from the latest files does not remove it from Git history. Any history rewrite needs a separate owner decision.
 
 Secret scan with Gitleaks 8.30.1, from the repository root:
@@ -32,7 +32,7 @@ The configuration extends Gitleaks' default rules. It exempts the exact Chrome e
 
 The repository was private and both existing workflows were disabled when preparation began on 2026-11-05. Files cannot enable disabled workflows or configure server-side protections.
 
-After the owner has reviewed, committed, and pushed the changes:
+After the maintainer has reviewed, committed, and pushed the changes:
 
 1. Enable the `ci` workflow under Actions and run it manually. It needs no repository secrets. Keep the signed-release workflow manual. Do not expose Apple signing or production credentials to pull-request workflows.
 2. Enable Issues and add the repository description and relevant topics. Create small, scoped issues for first contributions. Add `good first issue` only when the task has enough context for a newcomer.

@@ -57,7 +57,7 @@ export { DemoJournal, JOURNAL_DEMO_SEEDS, JOURNAL_EXPORT_OUTCOMES, type JournalD
 /**
  * Fixture-backed adapters so the web build runs in a plain browser for QA.
  * Nothing here reaches Tauri, the keychain, the filesystem or the network.
- * Only reachable when the bundle was built with VITE_TALOS_DEMO=1; see docs/SECURITY-MODEL.md.
+ * Only reachable when the bundle was built with VITE_TALOS_DEMO=1; see docs/design/SECURITY-DETAILS.md.
  */
 
 /** filevault-on is the dev machine with its disk locked: the free home with nothing critical failing (DESIGN-TIERS 1.1). */

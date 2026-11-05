@@ -90,7 +90,7 @@ describe("cards", () => {
   });
 });
 
-/* AGENT part B region: the five kinds (docs/DESIGN-AGENT.md 2f, 2g, 2h). */
+/* AGENT part B region: the five kinds (docs/design/DESIGN-AGENT.md 2f, 2g, 2h). */
 describe("cards: the agent intents", () => {
   it("remind_rule, close_watch and investigate draw no card; what_if draws the rule's step or a Details card; write_up its own card", () => {
     const agent = { ...ALLOWED, kinds: [...ALLOWED.kinds, "investigate" as const, "close_watch" as const], investigate: ["sig.persistence_new" as const] };

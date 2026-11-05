@@ -3,7 +3,7 @@ import type { DailyFixInput, DailyHistory, DailyLandingInput, DailyPort, DailySc
 import { DAILY_LIMITS, parseDailyHistory } from "@talos/core";
 
 /**
- * daily.json over the five daily_* commands (docs/DESIGN-DAILY.md section 5). No date crosses:
+ * daily.json over the five daily_* commands (docs/design/DESIGN-DAILY.md section 5). No date crosses:
  * Rust stamps its own. Counts and scores are checked here before the invoke, so a bad value
  * never reaches the command.
  */

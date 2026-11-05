@@ -2,8 +2,8 @@ import type { WatchUnavailableReason } from "@talos/core";
 import { SOCKET_TABLE_LABEL, UNKNOWN_REASON_LABELS } from "../app/labels";
 
 /**
- * The watch window's strings (docs/DESIGN-WATCH-WINDOW.md section 6, cut to the four rows of
- * docs/DESIGN-SIMPLE.md section 6), held here until the WATCH block in guided/copy.ts is free,
+ * The watch window's strings (docs/design/DESIGN-WATCH-WINDOW.md section 6, cut to the four rows of
+ * docs/archive/DESIGN-SIMPLE.md section 6), held here until the WATCH block in guided/copy.ts is free,
  * the same precedent as src/activity/copy.ts. Every string is under the banned-word test and
  * the 1.6 counter in copy.test.ts. British English, no em-dashes.
  */

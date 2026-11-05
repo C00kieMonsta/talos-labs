@@ -1,6 +1,6 @@
 # Changelog
 
-The owner sets the version number at release. The entry below is a proposal; no version field has been bumped yet. The one version source is `apps/desktop/package.json`, and `apps/desktop/src-tauri/Cargo.toml` carries the same value (docs/RELEASE.md).
+the maintainer sets the version number at release. The entry below is a proposal; no version field has been bumped yet. The one version source is `apps/desktop/package.json`, and `apps/desktop/src-tauri/Cargo.toml` carries the same value (docs/RELEASE.md).
 
 ## 1.0.0 (proposed, date to be set at release)
 

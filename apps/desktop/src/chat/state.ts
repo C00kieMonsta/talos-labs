@@ -5,7 +5,7 @@ import type { DoneRow } from "../guided/state";
 import type { ExplainerProvider } from "../settings";
 import type { SecurityMemoryQuery, SecurityTimelineItem } from "@talos/core";
 
-/** The chat's transcript state (docs/DESIGN-CHAT-UI.md section 4). Pure data; the reducer lives in reduce.ts. */
+/** The chat's transcript state (docs/design/DESIGN-CHAT-UI.md section 4). Pure data; the reducer lives in reduce.ts. */
 
 /** The key into EXPLAIN.limit, signedOut and didNotAnswer. */
 export type Remote = "chatgpt" | "claude_plan";
@@ -51,7 +51,7 @@ export interface ChatRound {
 /** Why a round was refused (section 3); every reason is an app line with at most one way out. */
 export type RoundRefusal = "watch_off" | "full_version" | "full_version_recheck" | "cap_reached" | "limit_reached" | "busy" | "no_item";
 
-/** One row of the "Do it for me" checklist (docs/DESIGN-AGENT.md 2c), keyed by step id and rule id. */
+/** One row of the "Do it for me" checklist (docs/design/DESIGN-AGENT.md 2c), keyed by step id and rule id. */
 export interface WalkRow {
   readonly stepId: string;
   readonly ruleId: RuleId;
@@ -271,7 +271,7 @@ export interface AppAnswer {
   readonly memory?: ChatMemory | null;
 }
 
-/** The events of docs/DESIGN-CHAT-UI.md section 4, every payload. `at` is Date.now() so the reducer stays pure. */
+/** The events of docs/design/DESIGN-CHAT-UI.md section 4, every payload. `at` is Date.now() so the reducer stays pure. */
 export type ChatAction =
   | { readonly type: "opened"; readonly at: number; readonly plan: GuidedPlan; readonly undone: readonly GuidedStep[]; readonly diff: ReportDiff | null; readonly same: boolean; readonly brief: { readonly text: string; readonly provider: ExplainerProvider } | null; readonly provider: ExplainerProvider; readonly reading: DailyReading | null; readonly licensedMeta: string | null; readonly watchOn?: boolean; readonly reminders?: readonly RuleId[]; /** CHECKUP region: the result card for the panel; null lands the opening step's card instead. */ readonly resultSeed: CardSeed | null; /** The licence as the panel reads it, so the tick line names the primary it draws; absent reads licensed. */ readonly licensed?: boolean; /** CHECKUP region: every set-aside item, so an opening with nothing to fix counts what waits on the person; absent reads 0. */ readonly aside?: number }
   | { readonly type: "reading_changed"; readonly reading: DailyReading }

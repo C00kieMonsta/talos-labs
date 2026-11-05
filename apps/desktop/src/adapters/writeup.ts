@@ -3,7 +3,7 @@ import { recordDemoCall } from "./demo-shared";
 import { wait } from "./demo-shared";
 
 /**
- * "Save as a file…" on the write-up card (docs/DESIGN-AGENT.md 2g). The text is the card's own authored
+ * "Save as a file…" on the write-up card (docs/design/DESIGN-AGENT.md 2g). The text is the card's own authored
  * text; Rust opens macOS's save panel and answers a word. The webview never sees a path.
  */
 

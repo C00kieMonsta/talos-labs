@@ -27,7 +27,7 @@ pub enum Bin {
     Osascript,
     Pwpolicy,
     Codesign,
-    // The watch's read-only probes (docs/DESIGN-WATCH.md section 2).
+    // The watch's read-only probes (docs/design/DESIGN-WATCH.md section 2).
     Nvram,
     Xprotect,
     Profiles,

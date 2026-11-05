@@ -20,7 +20,7 @@ export interface PanelFootProps {
   readonly handlers: Pick<ChatHandlers, "primary" | "navigate">;
 }
 
-/** The result foot (DESIGN-HOME-V2 section 2): the one primary, Details at the right edge. No fix in V1 asks for the password (docs/DESIGN-V1-NO-ADMIN.md). */
+/** The result foot (DESIGN-HOME-V2 section 2): the one primary, Details at the right edge. No fix in V1 asks for the password (docs/design/DESIGN-V1-NO-ADMIN.md). */
 export function PanelFoot({ cardId, primary, quiet, handlers }: PanelFootProps) {
   if (primary === null) {
     return (

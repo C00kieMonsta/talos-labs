@@ -1,8 +1,8 @@
 import type { WatchState } from "@talos/core";
 
 /**
- * The window's height as Rust sizes it (tray.rs window_height; docs/DESIGN-WATCH-WINDOW.md
- * contract F over the four rows of docs/DESIGN-SIMPLE.md section 6): 16 px padding above and
+ * The window's height as Rust sizes it (tray.rs window_height; docs/design/DESIGN-WATCH-WINDOW.md
+ * contract F over the four rows of docs/archive/DESIGN-SIMPLE.md section 6): 16 px padding above and
  * below, the rows present, 8 px between every two rows, capped at 240. Pinned to the shared
  * fixture in height.test.ts. The rows are the state word, the one line, the button and the
  * footer; the first run has the sentence, the button and the footer.

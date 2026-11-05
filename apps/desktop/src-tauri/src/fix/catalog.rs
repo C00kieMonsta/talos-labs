@@ -1,5 +1,5 @@
 //! The command table. Every literal is checked against a pattern by a test; the webview picks a row, never a string.
-//! V1 runs no administrator command (docs/DESIGN-V1-NO-ADMIN.md): every row runs at user level.
+//! V1 runs no administrator command (docs/design/DESIGN-V1-NO-ADMIN.md): every row runs at user level.
 
 use serde::Serialize;
 
@@ -330,7 +330,7 @@ const MOVE_ASIDE: &[Arg] = &[Arg::Lit("-n"), Arg::PlistPath, Arg::MovedAsideDir]
 /// Every put back takes exactly these.
 const MOVE_BACK: &[Arg] = &[Arg::Lit("-n"), Arg::MovedPlist, Arg::UserAgentsDir];
 
-/// The watch's rows (docs/DESIGN-WATCH.md section 4, docs/DESIGN-MOVE-ASIDE.md), keyed by
+/// The watch's rows (docs/design/DESIGN-WATCH.md section 4, docs/design/DESIGN-MOVE-ASIDE.md), keyed by
 /// action-scoped ids that do not read as rules. All at user level, never batched.
 pub static WATCH_CATALOG: &[FixSpec] = &[
     FixSpec {

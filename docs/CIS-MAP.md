@@ -45,3 +45,9 @@ Controls with no CIS section (use `cis: null`): standard vs admin daily account,
 listening ports exposed on all interfaces, third-party launch agents and daemons,
 login items, backup recency, browser extensions, SSH key passphrases, ~/.ssh
 permissions, secrets in dotfiles, unsigned app bundles, library inserts and login hooks.
+
+## Attribution
+
+The selected section references and mSCP rule identifiers are derived from the [macOS Security Compliance Project](https://github.com/usnistgov/macos_security/tree/tahoe/rules), maintained by NIST and project contributors. Talos selects, reformats, and annotates the references; it does not reproduce the complete benchmark.
+
+The project's [licence](https://github.com/usnistgov/macos_security/blob/main/LICENSE.md) provides CC BY 4.0 terms with separate provisions for US Government contributions and an exclusion for identified Apple vendor-description content. That upstream material retains its terms. See [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). No endorsement or certification is implied.

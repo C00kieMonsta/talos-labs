@@ -2221,7 +2221,7 @@ export async function walkWatch(page: Page, baseUrl: string, visit: Visit): Prom
 
 }
 
-/* JOURNAL region: the Privacy section's strings (docs/DESIGN-JOURNAL.md section 7; PRIVACY_SETTINGS in src/app/labels.ts, pinned by labels.test.ts). */
+/* JOURNAL region: the Privacy section's strings (docs/design/DESIGN-JOURNAL.md section 7; PRIVACY_SETTINGS in src/app/labels.ts, pinned by labels.test.ts). */
 const PRIVACY_TITLE = "Privacy";
 const PRIVACY_HOLDS = /^I keep a log of what I checked and did\./;
 const PRIVACY_EXPORT_BUTTON = "Export";
@@ -2352,7 +2352,7 @@ export async function walkAccept(page: Page, baseUrl: string, visit: Visit): Pro
   });
 }
 
-/** The chat's class names (docs/DESIGN-CHAT-UI.md section 2); the walk reads nothing the model wrote. */
+/** The chat's class names (docs/design/DESIGN-CHAT-UI.md section 2); the walk reads nothing the model wrote. */
 /* Wide windows (iteration 5): the guided column is centred, the expert content fills the width and nothing scrolls sideways. */
 type WideKind = "guided" | "chat" | "expert" | "home";
 const WIDE = { width: 1512, height: 900 } as const;
@@ -2490,7 +2490,7 @@ const THEN_LABEL = "Then, one at a time";
 const RESULT_CHIPS = "What is urgent? · What did you check? · Your week";
 // While the walk's card waits in the panel, What's next? is not offered: the card is the next step.
 const DONE_CHIPS = "Check again · What did you check?";
-/** The one batch V1 draws on the dev machine, with fail=TL-MAC-013: the screen saver, then AirDrop (docs/DESIGN-V1-NO-ADMIN.md). */
+/** The one batch V1 draws on the dev machine, with fail=TL-MAC-013: the screen saver, then AirDrop (docs/design/DESIGN-V1-NO-ADMIN.md). */
 const LICENSED_BATCH_IDS = ["TL-MAC-013", "TL-MAC-032"];
 /** The licensed dev machine draws eight rows; the by-hand row has no tick, so seven are ticked. */
 const RESULT_ROWS = 8;
@@ -2730,7 +2730,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
   // C_FREE: the free version on this Mac's AI. The launch check-up lands the result panel; pace=0 collapses every timer.
   const C = "reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=chatgpt&ai=available&licensed=1";
   const C_LICENSED = C;
-  // C_BATCH: the only batch V1 draws on the dev machine, the screen saver forced to fail beside AirDrop (docs/DESIGN-V1-NO-ADMIN.md).
+  // C_BATCH: the only batch V1 draws on the dev machine, the screen saver forced to fail beside AirDrop (docs/design/DESIGN-V1-NO-ADMIN.md).
   const C_BATCH = `${C_LICENSED}&fail=TL-MAC-013`;
   const C_FREE = "reset=1&fixture=dev-machine&onboarded=1&delay=0&provider=apple&ai=available";
   const HARDENED = "reset=1&fixture=hardened&onboarded=1&delay=0&provider=chatgpt&ai=available";
@@ -3697,7 +3697,7 @@ export async function walkChat(page: Page, baseUrl: string, visit: Visit): Promi
     await assertHome(page, { primaries: Math.min(after, 1), calls: 1 });
   });
 
-  /* AGENT part B region (docs/DESIGN-AGENT.md section 6): reminders, the write-up, the what-if; the walk's checklist is the panel's now. */
+  /* AGENT part B region (docs/design/DESIGN-AGENT.md section 6): reminders, the write-up, the what-if; the walk's checklist is the panel's now. */
   const DISK_HEADLINE = "Your disk is not locked";
   const reminders = async (): Promise<Record<string, string>> => {
     const stored = await page.evaluate(() => localStorage.getItem("talos.guided"));
@@ -4175,7 +4175,7 @@ export async function walkChatWebKit(page: Page, baseUrl: string, visit: Visit):
   });
 }
 
-/* DAILY region: the daily reading on the plan screen, the Overview and "Your week" (docs/DESIGN-DAILY.md section 8). */
+/* DAILY region: the daily reading on the plan screen, the Overview and "Your week" (docs/design/DESIGN-DAILY.md section 8). */
 
 /** The daily base: a live, licensed, enabled, calm demo watch, the day pinned so the seeds and the rows are stable. */
 const DAILY_BASE = "reset=1&fixture=dev-machine&onboarded=1&delay=0&pace=0&licensed=1&today=2026-10-17";

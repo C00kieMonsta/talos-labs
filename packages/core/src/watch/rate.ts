@@ -3,7 +3,7 @@ import { RATING_ORDER, SIGNAL_IDS, SIGNAL_KIND, SIGNAL_POINTS } from "../ports/w
 import { BAD_DIRECTION, GATED_SIGNALS, PAIR_SIGNALS, STAND_ALONE_SIGNALS, badFlip, pairGroup, siblings } from "./signals";
 
 /**
- * The pure rating rules from docs/DESIGN-WATCH.md section 3. Rust watch/rate.rs mirrors every
+ * The pure rating rules from docs/design/DESIGN-WATCH.md section 3. Rust watch/rate.rs mirrors every
  * function here and fixtures/watch-cases.json pins both sides.
  */
 

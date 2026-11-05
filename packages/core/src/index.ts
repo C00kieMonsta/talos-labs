@@ -111,11 +111,11 @@ export { GUIDED_BANNED_WORDS, GUIDED_BANNED_PATTERN, PRODUCT_LABELS, hasBannedGu
 export { tallyOf, setAsideCount, bySeverity, drawnIds, hiddenCount } from "./guided/index";
 export type { Tally, SetAsideReason } from "./guided/index";
 
-// The daily unit (docs/DESIGN-DAILY.md): the history, the day document, the reading and its port.
+// The daily unit (docs/design/DESIGN-DAILY.md): the history, the day document, the reading and its port.
 export * from "./daily/index";
 export * from "./ports/daily-port";
 
-// The journal (docs/DESIGN-JOURNAL.md): the typed lines, the parser, the scope document, the legend and the port.
+// The journal (docs/design/DESIGN-JOURNAL.md): the typed lines, the parser, the scope document, the legend and the port.
 export * from "./journal/index";
 export * from "./ports/journal-port";
 

@@ -2,7 +2,7 @@ import type { Grade } from "../domain/report";
 import type { FishyKind, Rating } from "../ports/watch-port";
 
 /**
- * The daily unit (docs/DESIGN-DAILY.md section 2). Rust owns the file; core derives the reading.
+ * The daily unit (docs/design/DESIGN-DAILY.md section 2). Rust owns the file; core derives the reading.
  * A row holds counts, a score, a grade, two closed enums and one local date. No rule id, no
  * signal id, no text, no digest.
  */

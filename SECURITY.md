@@ -19,6 +19,6 @@ Maintainers will coordinate investigation, a fix, and disclosure with the report
 
 ## Scope and safe testing
 
-Relevant boundaries include native command permissions, fix confirmation, path validation, credential handling, password review, local storage, browser companion pairing, and data sent to AI providers. [The security model](docs/SECURITY-MODEL.md) documents these boundaries and known limitations.
+Relevant boundaries include native command permissions, fix confirmation, path validation, credential handling, password review, local storage, browser companion pairing, and data sent to AI providers. [The security model](docs/design/SECURITY-DETAILS.md) documents these boundaries and known limitations.
 
 Use your own machine or a disposable test environment and synthetic accounts. Do not access another person's data, disrupt hosted services, upload live malware, or test against third-party providers without their permission. Redact secrets from logs and screenshots before sharing them.

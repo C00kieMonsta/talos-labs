@@ -6,7 +6,7 @@ import { PROBE_IDS, type ProbeId, type Rating } from "../../src/ports/watch-port
 import { MACOS_CATALOG } from "../../src/rules/macos/index";
 
 /**
- * Generated journals for the scope tests (docs/DESIGN-JOURNAL.md section 8): `week` is the demo's
+ * Generated journals for the scope tests (docs/design/DESIGN-JOURNAL.md section 8): `week` is the demo's
  * seven days of hourly cycles with the figures of the chip's sample message, `month` the trimming
  * case. The desktop's DemoJournal copies this file; it imports nothing from the tests.
  */

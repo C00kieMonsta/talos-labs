@@ -380,7 +380,7 @@ describe("bringing a put-off rule back", () => {
   });
 });
 
-/* AGENT part B region: reminders (docs/DESIGN-AGENT.md 2f). */
+/* AGENT part B region: reminders (docs/design/DESIGN-AGENT.md 2f). */
 describe("the chat home's reminders", () => {
   const yesterday = new Date(Date.now() - 86_400_000).toISOString();
 

@@ -81,7 +81,7 @@ describe("DemoProviderExplainer.chat", () => {
     expect(partials.length).toBeGreaterThan(10);
     for (const partial of partials) expect(Object.keys(partial)).toEqual(["reply"]);
     expect(partials[0]?.reply).toBe("Your");
-    // The question only is recorded, never the context (docs/DESIGN-CHAT-UI.md section 5).
+    // The question only is recorded, never the context (docs/design/DESIGN-CHAT-UI.md section 5).
     expect(window.__talosDemoCalls ?? []).toEqual([{ kind: "chat", prompt: "Why does the disk matter?" }]);
   });
 
@@ -148,7 +148,7 @@ describe("DemoAppleExplainer.chat and DemoExplainer.chat", () => {
   });
 });
 
-/* AGENT part B region: the four replies naming the part B intents (docs/DESIGN-AGENT.md section 4 "Demo"). */
+/* AGENT part B region: the four replies naming the part B intents (docs/design/DESIGN-AGENT.md section 4 "Demo"). */
 describe("CannedAnswers.chat: the agent replies", () => {
   const canned = new CannedAnswers(MACOS_CATALOG);
 

@@ -7,7 +7,7 @@ import { AT, PROFILE, openedAction, planFor, planForBatch, run, stepById } from 
 import { seedForStep } from "./cards";
 import { reduce } from "./reduce";
 
-/* AGENT part B region: the "Do them all" checklist rows (docs/DESIGN-AGENT.md 2c). */
+/* AGENT part B region: the "Do them all" checklist rows (docs/design/DESIGN-AGENT.md 2c). */
 describe("the walk checklist", () => {
   const PLAN_L = planFor(true);
   it("a step put off with Do this later keeps its pending icon and tag but leaves the visible slots and the count", () => {

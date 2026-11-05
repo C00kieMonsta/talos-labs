@@ -2,7 +2,7 @@ import type { Page } from "playwright-core";
 import { DESKTOP_DIR, ensureServer, launchChrome, parseArgs } from "./harness";
 
 /**
- * Motion smoke test (docs/DESIGN-PLAYFUL.md section 6). Runs the demo at pace 1 without the harness's unroll CSS,
+ * Motion smoke test (docs/design/DESIGN-PLAYFUL.md section 6). Runs the demo at pace 1 without the harness's unroll CSS,
  * reads each moment at its first frame and after its duration, then repeats it under reduced motion and expects the
  * resting frame at once. Exits 1 on any failure; progress goes to stderr.
  */

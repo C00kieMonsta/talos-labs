@@ -32,7 +32,7 @@ function ScoreMeterRing({ value, grade, cappedByCritical }: { value: number; gra
   const [replay, setReplay] = useState(0);
   const word = GRADE_LABELS[grade];
   const valueText = `${clamped} out of 100, ${word.toLowerCase()}${cappedByCritical ? ", capped by a critical issue" : ""}`;
-  // A click or Enter replays the fill once; the meter's value never changes (docs/DESIGN-PLAYFUL.md 3.11).
+  // A click or Enter replays the fill once; the meter's value never changes (docs/design/DESIGN-PLAYFUL.md 3.11).
   const restart = () => {
     if (motionOff()) return;
     setReplay((n) => n + 1);

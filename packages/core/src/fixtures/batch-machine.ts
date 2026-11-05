@@ -3,7 +3,7 @@ import { DEV_MACHINE } from "./dev-machine";
 
 /**
  * The dev machine with the screen saver at an hour and the .ssh folder readable by others: with AirDrop open to
- * everyone, three password-free in-app fixes fail together, so the plan has a batch (docs/DESIGN-V1-NO-ADMIN.md):
+ * everyone, three password-free in-app fixes fail together, so the plan has a batch (docs/design/DESIGN-V1-NO-ADMIN.md):
  * [013, 032] at the low level, where the .ssh rule (030) is technical, and [013, 030, 032] above it.
  * A test fixture only: it is not in FIXTURES, so no JSON file is emitted for it.
  */

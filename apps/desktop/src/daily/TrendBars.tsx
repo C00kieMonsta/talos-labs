@@ -4,7 +4,7 @@ import { GRADE_LABELS, formatDayRow } from "../app/labels";
 import { DAILY } from "../guided/copy";
 
 /**
- * The score bars (docs/DESIGN-DAILY.md section 3, "The bars"). An inline SVG on a fixed 0 to 100
+ * The score bars (docs/design/DESIGN-DAILY.md section 3, "The bars"). An inline SVG on a fixed 0 to 100
  * scale, one slot per day, each bar a rect drawn at its final height so the title and the label
  * are true from the first frame. The svg is the column wide and exactly `height` px tall: no
  * viewBox, so the bars, the baseline and the value stay in px whatever the column. Each slot is

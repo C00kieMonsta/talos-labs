@@ -1,5 +1,5 @@
 /**
- * The clock the daily reading keys on (docs/DESIGN-DAILY.md section 2). In the demo, ?today=
+ * The clock the daily reading keys on (docs/design/DESIGN-DAILY.md section 2). In the demo, ?today=
  * pins the day through window.__talosDemoToday so the shots are stable; the Tauri build never sets it.
  */
 export function dailyNow(): Date {

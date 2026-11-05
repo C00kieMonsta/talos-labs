@@ -988,7 +988,7 @@ describe("useChat: the seamless chat pass", () => {
   });
 });
 
-/* First-paint pass (docs/QA-REPORT.md "First paint"): the five invariants and the defects D1 to D4 pinned on the hook. */
+/* First-paint pass (docs/archive/QA-HISTORY.md "First paint"): the five invariants and the defects D1 to D4 pinned on the hook. */
 describe("useChat: the first-paint pass", () => {
   type Model = Extract<ChatMessage, { kind: "model" }>;
   const QUESTION = "Why does the disk matter?";
@@ -1158,7 +1158,7 @@ describe("useChat: the first-paint pass", () => {
   });
 });
 
-/* AGENT part B region (docs/DESIGN-AGENT.md section 6, desktop): reminders, the write-up, the what-if, the walk's checklist, the gated lines. */
+/* AGENT part B region (docs/design/DESIGN-AGENT.md section 6, desktop): reminders, the write-up, the what-if, the walk's checklist, the gated lines. */
 describe("useChat: agent", () => {
   const app = (messages: readonly ChatMessage[], label: string) => messages.filter((m): m is Extract<ChatMessage, { kind: "app" }> => m.kind === "app" && m.label === label);
   const clipboard = (ok: boolean) => {
@@ -1455,7 +1455,7 @@ describe("useChat: agent", () => {
   });
 });
 
-/* AGENT part B, chat side (2026-10-18; docs/DESIGN-AGENT.md 2b, 2e, 2g, section 6 "Desktop"): the round, the closer watch, the save link. */
+/* AGENT part B, chat side (2026-10-18; docs/design/DESIGN-AGENT.md 2b, 2e, 2g, section 6 "Desktop"): the round, the closer watch, the save link. */
 describe("useChat: the investigation round, the closer watch and the save link", () => {
   const ROUND = { roundId: "demo-round-1", queued: true, reason: null } as const;
   const RUNNING: WatchActivityEvent = { roundId: "demo-round-1", probeId: "probe.persistence", status: "running", startedAt: "2026-10-16T13:40:00.000Z" };

@@ -10,7 +10,7 @@ use super::{
 };
 use crate::state::{Os, SignatureWord};
 
-/// One `watch:activity` emit (docs/DESIGN-AGENT.md section 4): ids, closed words and
+/// One `watch:activity` emit (docs/design/DESIGN-AGENT.md section 4): ids, closed words and
 /// timestamps, plus the judge's validated reason on a model-chosen row. Never a path, label,
 /// port or value.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

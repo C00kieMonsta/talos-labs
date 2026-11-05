@@ -3,7 +3,7 @@ import type { ActionId, SignalId, WatchInterval, WatchMemory, WatchState } from 
 import { EMPTY_WATCH_MEMORY } from "@talos/core";
 
 /**
- * What the screens read of the menu bar watch (docs/DESIGN-WATCH.md). useWatch in App builds
+ * What the screens read of the menu bar watch (docs/design/DESIGN-WATCH.md). useWatch in App builds
  * it over the WatchPort; the context defaults to an inert controller so a screen rendered
  * without App still works. The controller never calls setEnabled, setInterval, setNotify or
  * requestNotifyPermission on its own: each is a person's press.

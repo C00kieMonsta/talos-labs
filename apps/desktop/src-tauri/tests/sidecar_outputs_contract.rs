@@ -16,7 +16,7 @@ use talos_desktop_lib::ai::Task;
 use talos_desktop_lib::ai::schemas;
 
 /// Schema keys the on-device struct leaves out on purpose. `validateCheckup` reads a missing
-/// `stepLines` as empty (docs/DESIGN-AI-PRESENCE.md, moment 2).
+/// `stepLines` as empty (docs/design/DESIGN-AI-PRESENCE.md, moment 2).
 const ON_DEVICE_OMITS: &[(&str, &[&str])] = &[("checkup", &["stepLines"])];
 
 const ALL_TASKS: [Task; 10] = [

@@ -5,7 +5,7 @@ import { cycle, monthSeed, stampSeed, weekSeed } from "../adapters/demo-journal-
 import { COVERAGE, JOURNAL } from "../guided/copy";
 import { calendarDays, changesToday, scopeEmpty, scopeLines } from "./scope-lines";
 
-/* The sample message of docs/DESIGN-JOURNAL.md section 5 on the week seed; a local-time NOW keeps the check-up (NOW - 3 h) on the same local day in every zone. */
+/* The sample message of docs/design/DESIGN-JOURNAL.md section 5 on the week seed; a local-time NOW keeps the check-up (NOW - 3 h) on the same local day in every zone. */
 const NOW = new Date(2026, 9, 18, 15, 0, 0);
 const REPORT = evaluate(DEV_MACHINE, MACOS_CATALOG, { now: "2026-10-18T08:00:00.000Z", os: "macos" });
 const DAY = 86_400_000;

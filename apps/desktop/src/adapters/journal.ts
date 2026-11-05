@@ -7,7 +7,7 @@ import { recordDemoCall, wait } from "./demo-shared";
 import { notifyJournalChanged } from "../journal/record";
 
 /**
- * JournalPort over the four journal_* commands (docs/DESIGN-JOURNAL.md sections 4, 6 and 7). Rust
+ * JournalPort over the four journal_* commands (docs/design/DESIGN-JOURNAL.md sections 4, 6 and 7). Rust
  * owns journal.jsonl and stamps every line; the webview sends one of three closed event kinds and
  * reads typed entries back through the core parser. The export hands Rust the scope document and
  * gets a word and a byte count, never the path.

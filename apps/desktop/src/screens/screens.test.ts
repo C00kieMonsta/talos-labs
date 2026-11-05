@@ -1835,7 +1835,7 @@ describe("Settings and the checks the person chose to leave", () => {
   });
 });
 
-/* JOURNAL region: the Privacy section (docs/DESIGN-JOURNAL.md section 7). */
+/* JOURNAL region: the Privacy section (docs/design/DESIGN-JOURNAL.md section 7). */
 describe("Settings Privacy", () => {
   const caps: Capabilities = { fullDiskAccess: false, automation: "granted", bundled: true };
   function mount(input: { settings?: AppSettings; adapters?: Adapters } = {}) {

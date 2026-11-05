@@ -54,7 +54,7 @@ describe("ChatApp", () => {
   });
 });
 
-/* AGENT part B, chat side (docs/DESIGN-AGENT.md 2b, 2e): the investigation message and the closer message. */
+/* AGENT part B, chat side (docs/design/DESIGN-AGENT.md 2b, 2e): the investigation message and the closer message. */
 describe("ChatApp: the round and the closer", () => {
   const probe = (id: string, status: ActivityEvent["status"], outcome: ActivityEvent["outcome"], modelLine: string | null = null): ActivityEvent => ({ id: `r1:${id}`, cardId: "r1", kind: "probe", status, at: AT, endedAt: status === "running" ? null : AT, ruleId: null, count: null, step: null, of: null, probeId: id as ActivityEvent["probeId"], sectionKey: null, outcome, modelLine });
   const started = reduce(run([openedAction(planFor(true))]), { type: "round_started", at: AT, roundId: "r1", signalId: ACT_ITEM.signalId, ruleId: null, waiting: true });

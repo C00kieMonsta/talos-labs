@@ -7,3 +7,10 @@ Third-party components retain their own licences and copyright notices.
 See apps/desktop/public/third-party-notices.txt and
 apps/desktop/local-ai/licenses/upstream-notices.txt.
 The vendored tray-icon source retains its upstream licence files.
+
+The benchmark reference map in docs/CIS-MAP.md draws on the NIST macOS
+Security Compliance Project and its contributors. Selected references are
+reformatted and annotated by Talos Labs. Upstream terms and attribution:
+https://github.com/usnistgov/macos_security/blob/main/LICENSE.md
+https://creativecommons.org/licenses/by/4.0/
+No upstream endorsement or certification is implied.

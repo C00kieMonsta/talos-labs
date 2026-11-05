@@ -3,7 +3,7 @@ import { ACTIVITY, RECIPE } from "../guided/copy";
 import { guidedFor, ruleIdsOf } from "../guided/plan";
 import type { ChatMessage, WalkChecklist, WalkRow } from "./state";
 
-/** The "Do it for me" checklist (docs/DESIGN-AGENT.md 2c): one row per undone step, a batch expanded to its rules, read off the card messages. */
+/** The "Do it for me" checklist (docs/design/DESIGN-AGENT.md 2c): one row per undone step, a batch expanded to its rules, read off the card messages. */
 
 type Card = Extract<ChatMessage, { kind: "card" }>;
 

@@ -232,7 +232,7 @@ export function recordRow(ruleId: RuleId, word: RowWord, note: RowNote = null): 
   return { ruleId, text: guidedFor(ruleId).headline, severity: severityFor(ruleId), word, note };
 }
 
-/** One batch row's word from the scan machine: the outcome once reported, else the running position. Every V1 item runs as the person, one after another (docs/DESIGN-V1-NO-ADMIN.md). */
+/** One batch row's word from the scan machine: the outcome once reported, else the running position. Every V1 item runs as the person, one after another (docs/design/DESIGN-V1-NO-ADMIN.md). */
 function batchWord(ruleId: RuleId, f: BatchFixing): RowWord {
   const verdict = f.byRule[ruleId];
   if (verdict === "still_failing" || verdict === "unreadable") return "did_not_change";

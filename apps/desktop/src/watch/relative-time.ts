@@ -2,7 +2,7 @@ import { formatTime } from "../app/labels";
 import { WATCH } from "../guided/copy";
 import { WATCH_WINDOW } from "./copy";
 
-/** How long ago the last check ran, rounded for the watch window's meta line (docs/DESIGN-WATCH.md section 5). */
+/** How long ago the last check ran, rounded for the watch window's meta line (docs/design/DESIGN-WATCH.md section 5). */
 export type RelativeCheck = { readonly unit: "now" } | { readonly unit: "minutes"; readonly n: number } | { readonly unit: "hours"; readonly n: number };
 
 const MINUTE_MS = 60_000;
@@ -42,7 +42,7 @@ export function checkedLabel(lastCheckAt: string, now: Date | string): string {
 }
 
 /**
- * The calm window's second meta line (docs/DESIGN-WATCH-WINDOW.md section 2). A closer watch
+ * The calm window's second meta line (docs/design/DESIGN-WATCH-WINDOW.md section 2). A closer watch
  * still running wins; a null, unreadable or past next check reads "soon"; otherwise the same
  * five-minute rounding as relativeCheck, "about an hour" from 50 to 90 rounded minutes.
  */

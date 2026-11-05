@@ -57,7 +57,7 @@ Run the shared checks from the repository root:
 pnpm check
 ```
 
-This runs type checks, TypeScript tests, the web build, and version consistency checks. For a targeted test while iterating:
+This checks documentation links, types, TypeScript tests, the web build, and version consistency. For a targeted test while iterating:
 
 ```sh
 pnpm --filter @talos/core test -- path/to/test.ts

@@ -2,7 +2,7 @@ import type { DailyHistory } from "../daily/types";
 import type { Grade } from "../domain/report";
 
 /**
- * The daily history port (docs/DESIGN-DAILY.md section 5). Rust owns daily.json and stamps the
+ * The daily history port (docs/design/DESIGN-DAILY.md section 5). Rust owns daily.json and stamps the
  * local date on every record, so no input carries one. The watch cycle has no port: Rust records
  * its own cycles.
  */

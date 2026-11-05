@@ -97,7 +97,7 @@ export interface WatchingState {
   readonly passedAt: string | null;
 }
 
-/** The checkup readings of this landed plan (docs/DESIGN-AI-PRESENCE.md section 3, "Its own slice of state"). */
+/** The checkup readings of this landed plan (docs/design/DESIGN-AI-PRESENCE.md section 3, "Its own slice of state"). */
 export type BriefMoment = "plan" | "end" | "daily";
 export type BriefProvider = Exclude<ExplainerId, "none">;
 

@@ -2,7 +2,7 @@ import type { CallMoment, CallOutcome, ExplainerPort, GuidedMemory, JournalPort,
 import { CALL_MOMENTS, CALL_OUTCOMES, JOURNAL_LIMITS, JOURNAL_RULE_ID_PATTERN, JOURNAL_RULE_STATUSES, MACOS_CATALOG, WEBVIEW_MODEL_TASKS, diffReports } from "@talos/core";
 
 /**
- * The desktop's three journal writers (docs/DESIGN-JOURNAL.md section 2, "Written by the webview")
+ * The desktop's three journal writers (docs/design/DESIGN-JOURNAL.md section 2, "Written by the webview")
  * and the registry readScope reaches the port through, after the daily unit's pattern. Every
  * wrapper appends after the real call settles, swallows a rejected append and never logs: the
  * journal is the app's record, not the report.

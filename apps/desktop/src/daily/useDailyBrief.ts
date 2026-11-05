@@ -23,7 +23,7 @@ export interface DailyBriefDeps {
 }
 
 /**
- * The daily call (docs/DESIGN-DAILY.md section 4), mounted once in App. It loads the history itself, keyed on the
+ * The daily call (docs/design/DESIGN-DAILY.md section 4), mounted once in App. It loads the history itself, keyed on the
  * report and the daily registry's version, so today's row exists only after the landing write settled; it then asks
  * useScan for the daily brief once per local day on a non-empty day. useScan queues it behind the plan brief (a
  * writing slot refuses it, and this effect runs again when that slot settles), refuses it while a person's request

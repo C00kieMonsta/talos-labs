@@ -1,5 +1,5 @@
-//! The compiled-in probe table and the probe functions (docs/DESIGN-WATCH.md section 2 and
-//! docs/DESIGN-THREATS-V2.md section 2). Every probe is a read-only run of an `exec::Bin` with
+//! The compiled-in probe table and the probe functions (docs/design/DESIGN-WATCH.md section 2 and
+//! docs/design/DESIGN-THREATS-V2.md section 2). Every probe is a read-only run of an `exec::Bin` with
 //! fixed arguments, a `stat`, a listing, a `listxattr(2)` of attribute names or a `defaults
 //! read`; nothing here opens file contents beyond the launchd plists the existing persistence
 //! collector already reads. Machine text (paths, labels, names, ports) stays in `Member` values
@@ -294,7 +294,7 @@ pub fn probe_of(signal: SignalId) -> Option<ProbeId> {
         .map(|p| p.id)
 }
 
-/// The rows "Look into this" runs on the rules (docs/DESIGN-AGENT.md section 4): the two
+/// The rows "Look into this" runs on the rules (docs/design/DESIGN-AGENT.md section 4): the two
 /// families that read together, every other signal its own probe.
 const INVESTIGATION_SETS: [(&[SignalId], &[ProbeId]); 2] = [
     (

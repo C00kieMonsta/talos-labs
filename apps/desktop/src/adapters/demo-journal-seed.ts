@@ -2,7 +2,7 @@ import type { JournalEntry, JournalEvent, JudgeWord, ProbeId, Rating, ReportSave
 import { EXPLAINER_PROVIDERS, MACOS_CATALOG, MODEL_TASKS, PROBE_IDS, SECTION_KEYS } from "@talos/core";
 
 /**
- * The demo's seeded journals (docs/DESIGN-JOURNAL.md section 8), a copy of
+ * The demo's seeded journals (docs/design/DESIGN-JOURNAL.md section 8), a copy of
  * packages/core/test/journal/seed.ts so the desktop imports nothing from the core tests. `week` is
  * seven days of hourly cycles with the figures of the chip's sample message; `month` is thirty
  * days, the trimming case. Dates are relative to the clock passed in, which ?today= pins.

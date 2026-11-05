@@ -82,7 +82,7 @@ import type { InvokeFn } from "./apple-explainer";
 import { rejectionToOutcome, toFixOutcome, toFixProgress } from "./tauri-fix";
 
 /**
- * WatchPort over the Tauri commands (docs/DESIGN-WATCH.md section 8). Rust owns the cycle, the
+ * WatchPort over the Tauri commands (docs/design/DESIGN-WATCH.md section 8). Rust owns the cycle, the
  * baselines and every path; the webview sends ids, booleans, numbers and the profile object, and
  * shape-checks everything that comes back. Errors are the Rust snake_case strings, like tauri-fix.
  */

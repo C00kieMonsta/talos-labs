@@ -1,4 +1,4 @@
-//! The daily history (docs/DESIGN-DAILY.md sections 2 and 5): one row per local day in
+//! The daily history (docs/design/DESIGN-DAILY.md sections 2 and 5): one row per local day in
 //! `<app data>/daily.json`, holding a score, a grade, counts and the day's highest watch rating.
 //! Numbers, two closed enums and a date; no rule id, signal id, text or digest. The watch cycle
 //! and three main-window commands feed it through the four reducers, which mirror

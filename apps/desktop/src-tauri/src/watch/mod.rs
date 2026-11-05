@@ -1,4 +1,4 @@
-//! The menu bar watch (docs/DESIGN-WATCH.md). The wire types mirror
+//! The menu bar watch (docs/design/DESIGN-WATCH.md). The wire types mirror
 //! `packages/core/src/ports/watch-port.ts`; the closed enums are the only strings that cross.
 //! `WatchStore` is the managed state; `start` runs the timer; `cycle` runs one tick; the
 //! commands in `commands.rs` call the functions at the bottom of this file.
@@ -101,7 +101,7 @@ closed_enum! {
 }
 
 closed_enum! {
-    /// A `watch:activity` row's state (docs/DESIGN-AGENT.md section 4).
+    /// A `watch:activity` row's state (docs/design/DESIGN-AGENT.md section 4).
     ActivityStatus { Running = "running", Done = "done", Failed = "failed" }
 }
 
@@ -1145,7 +1145,7 @@ fn refused(reason: InvestigateRefusal) -> InvestigateAck {
     }
 }
 
-/// "Look into this" on a watch item (docs/DESIGN-AGENT.md section 4): queues one investigation
+/// "Look into this" on a watch item (docs/design/DESIGN-AGENT.md section 4): queues one investigation
 /// round for the loop and answers at once. Never touches `cycle_lock`; the rows arrive by
 /// `watch:activity` when the loop reaches the round.
 pub fn request_investigation(app: &AppHandle, signal: SignalId, busy_now: bool) -> InvestigateAck {

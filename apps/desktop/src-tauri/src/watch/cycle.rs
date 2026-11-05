@@ -1,4 +1,4 @@
-//! One cycle of the watch (docs/DESIGN-WATCH.md section 3): the stop conditions, the sweep, the
+//! One cycle of the watch (docs/design/DESIGN-WATCH.md section 3): the stop conditions, the sweep, the
 //! comparison with the baseline, the context, the rating, at most one model call, the
 //! validator, hysteresis, the items, the tray, the events and the notification policy.
 //! `prepare` and `conclude` are pure over a `Baseline` so tests inject probe results; `run_once`
@@ -68,7 +68,7 @@ pub fn app_flagged(check: &AppCheck) -> bool {
 
 pub const STATE_EVENT: &str = "watch:state";
 pub const CYCLE_EVENT: &str = "watch:cycle";
-/// The investigation round's rows (docs/DESIGN-AGENT.md section 4), sent to the main window only.
+/// The investigation round's rows (docs/design/DESIGN-AGENT.md section 4), sent to the main window only.
 pub const ACTIVITY_EVENT: &str = "watch:activity";
 /// Model calls per day.
 pub const DAILY_CAP: u32 = 24;
@@ -96,7 +96,7 @@ pub type Codesign<'a> = &'a dyn Fn(&[Option<String>]) -> Vec<Option<CodesignOutc
 pub type AppCodesign<'a> = &'a dyn Fn(&[PathBuf]) -> Vec<AppCheck>;
 
 /// The system-file stat digests an OS update moves together: re-seeded silently when the
-/// `sw_vers` build changed (docs/DESIGN-THREATS-V2.md section 3, the build hold).
+/// `sw_vers` build changed (docs/design/DESIGN-THREATS-V2.md section 3, the build hold).
 pub const HOLD_DIGESTS: [SignalId; 6] = [
     SignalId::ShellStartupChanged,
     SignalId::PathsDChanged,
@@ -1584,7 +1584,7 @@ pub fn ask(
     Err(last_err)
 }
 
-// ---------- the cycle's journal lines (docs/DESIGN-JOURNAL.md section 2) ----------
+// ---------- the cycle's journal lines (docs/design/DESIGN-JOURNAL.md section 2) ----------
 
 /// What started the cycle: the person's round, the person's check, the full check, else the timer.
 pub fn cycle_trigger(investigation: bool, manual: bool, full_check: bool) -> CycleTrigger {
@@ -2198,7 +2198,7 @@ pub fn run_once(app: &AppHandle, now: DateTime<Utc>) {
             last_outcome.insert(o.probe, word);
         }
     }
-    // One daily row per kept cycle (docs/DESIGN-DAILY.md section 2); a discarded cycle writes none.
+    // One daily row per kept cycle (docs/design/DESIGN-DAILY.md section 2); a discarded cycle writes none.
     // Its change count is the one the window publishes, so the two never disagree.
     let changes_today = dir.as_deref().map_or(0, |dir| {
         crate::daily::record_cycle(
@@ -2466,7 +2466,7 @@ pub struct Investigated {
     pub provider: Option<ModelProvider>,
 }
 
-/// "Look into this" (docs/DESIGN-AGENT.md section 4): the judge's context from a scratch copy
+/// "Look into this" (docs/design/DESIGN-AGENT.md section 4): the judge's context from a scratch copy
 /// of the baseline, at most one counted call, then the rows in order, each with a `running`
 /// and a terminal emit. The real baseline is touched only for the call count and the call
 /// time; its one compare is the cycle's, after this returns.
@@ -7261,7 +7261,7 @@ mod tests {
         );
     }
 
-    // ---------- the journal lines (docs/DESIGN-JOURNAL.md section 10, step 3) ----------
+    // ---------- the journal lines (docs/design/DESIGN-JOURNAL.md section 10, step 3) ----------
 
     fn scratch(name: &str) -> PathBuf {
         let dir =

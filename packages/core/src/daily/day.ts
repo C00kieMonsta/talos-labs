@@ -1,5 +1,5 @@
 /**
- * The local calendar day (docs/DESIGN-DAILY.md section 2). A day key is YYYY-MM-DD in the
+ * The local calendar day (docs/design/DESIGN-DAILY.md section 2). A day key is YYYY-MM-DD in the
  * person's zone; differences run over the UTC calendar so a 23 or 25 hour day is still one day.
  */
 

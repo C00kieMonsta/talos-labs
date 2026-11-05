@@ -148,7 +148,7 @@ export function aiUsableFrom(aiEnabled: boolean, availability: AiAvailability | 
   return aiEnabled && availability === "available";
 }
 
-/** The chat over the bridge (docs/DESIGN-CHAT-UI.md section 4): the reducer, the timers, the derivations and the subscriptions. */
+/** The chat over the bridge (docs/design/DESIGN-CHAT-UI.md section 4): the reducer, the timers, the derivations and the subscriptions. */
 /** What the home hands the hook beyond the bridge: the panel's row scroll, for the typed "do it for me". */
 export interface ChatHooks {
   scrollToRow?(ruleId: RuleId): void;

@@ -25,12 +25,12 @@ interface HeroProps {
   readonly height?: number;
   readonly className?: string;
   readonly style?: CSSProperties;
-  /** Spiral only: a model request is running, so the mark breathes (docs/DESIGN-PLAYFUL.md 3.8). */
+  /** Spiral only: a model request is running, so the mark breathes (docs/design/DESIGN-PLAYFUL.md 3.8). */
   readonly writing?: boolean;
 }
 
 /**
- * Decorative hero bands (docs/DESIGN-WARMTH.md section 4). Never read by assistive tech, never take pointer events.
+ * Decorative hero bands (docs/design/DESIGN-WARMTH.md section 4). Never read by assistive tech, never take pointer events.
  * "spiral": the kit mark, large, top-right of its positioned parent (.content), at --hero-spiral-opacity; the band clips the
  * mark's overhang itself, so it adds no sideways overflow to the column.
  * "rings": the site hero's concentric circles, in the same place with the same stroke and opacity tokens.

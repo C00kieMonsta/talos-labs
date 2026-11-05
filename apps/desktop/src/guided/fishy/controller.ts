@@ -4,7 +4,7 @@ import type { Route } from "../../app/router";
 
 /**
  * The contract between the "something seems fishy" screens and the controller that drives them
- * (docs/DESIGN-WATCH.md section 6). The context defaults to an inert controller so a screen rendered
+ * (docs/design/DESIGN-WATCH.md section 6). The context defaults to an inert controller so a screen rendered
  * without App still works.
  */
 

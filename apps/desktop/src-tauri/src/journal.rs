@@ -1,4 +1,4 @@
-//! The journal (docs/DESIGN-JOURNAL.md sections 2, 3 and 6): one JSON line per event the app did
+//! The journal (docs/design/DESIGN-JOURNAL.md sections 2, 3 and 6): one JSON line per event the app did
 //! or looked at, in `<app data>/journal.jsonl`, mode 0600, appended in place and rewritten through
 //! `report_store::write_private` on rotation and on clear. Every string on a line is a closed word,
 //! an id from a closed list, a rule id, a round id, a day key or a timestamp; no field can hold a

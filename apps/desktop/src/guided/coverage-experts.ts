@@ -2,7 +2,7 @@ import type { COVERAGE } from "./copy";
 
 /**
  * "Experts call these": the MITRE ATT&CK tactics per group of the "What I watch" screen
- * (docs/DESIGN-THREATS-V2.md section 4a, row 5). MITRE's own vocabulary and spelling, quoted
+ * (docs/design/DESIGN-THREATS-V2.md section 4a, row 5). MITRE's own vocabulary and spelling, quoted
  * as is, kept outside copy.ts so the banned-word walk never reads it.
  */
 export const COVERAGE_EXPERTS: Readonly<Record<keyof typeof COVERAGE.groups, string>> = {

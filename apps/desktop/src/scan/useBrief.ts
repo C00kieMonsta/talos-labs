@@ -3,7 +3,7 @@ import type { Checkup, CheckupStepLine, RuleId } from "@talos/core";
 import { useApp } from "../app/context";
 import type { BriefMoment, BriefProvider } from "./machine";
 
-/** What a screen reads of a brief slot (docs/DESIGN-AI-PRESENCE.md section 2, the state machines). */
+/** What a screen reads of a brief slot (docs/design/DESIGN-AI-PRESENCE.md section 2, the state machines). */
 export type BriefView = { readonly kind: "hidden" } | { readonly kind: "writing" } | { readonly kind: "failed" } | { readonly kind: "ready"; readonly value: Checkup; readonly provider: BriefProvider; readonly key: string };
 
 const HIDDEN: BriefView = { kind: "hidden" };

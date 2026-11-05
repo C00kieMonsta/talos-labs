@@ -1,7 +1,7 @@
 import type { DailyPort, ReportDiff, ReportStorePort, ScanReport } from "@talos/core";
 
 /**
- * The module registry between the guided core and the daily port (docs/DESIGN-DAILY.md section 11).
+ * The module registry between the guided core and the daily port (docs/design/DESIGN-DAILY.md section 11).
  * landed() cannot reach the adapters, so both adapter factories bind the port here. Every record
  * call is a no-op until bound, swallows its rejection and never logs: the file is a convenience,
  * not the report. After each call settles the version bumps and every listener fires, so the

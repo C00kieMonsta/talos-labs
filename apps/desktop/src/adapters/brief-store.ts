@@ -3,7 +3,7 @@ import { CHECKUP_LIMITS, SAFE_STRING_PATTERN } from "@talos/core";
 import type { BriefProvider } from "../scan/machine";
 
 /**
- * last-brief.json (docs/DESIGN-AI-PRESENCE.md section 3, "Persisting the plan reading"; DESIGN-DAILY section 4):
+ * last-brief.json (docs/design/DESIGN-AI-PRESENCE.md section 3, "Persisting the plan reading"; DESIGN-DAILY section 4):
  * the plan reading keyed on what the model saw and the day's paragraph keyed on the local day. Validated text
  * only; the caller re-validates every string on load, so an edited file is dropped, not shown.
  */

@@ -143,7 +143,7 @@ fn main_only(window: &Window) -> Result<(), String> {
     guard::check(window, Callers::MainOnly)
 }
 
-// ---------- the journal writers (docs/DESIGN-JOURNAL.md section 2) ----------
+// ---------- the journal writers (docs/design/DESIGN-JOURNAL.md section 2) ----------
 
 /// Appends one Rust line; a failed append never changes a command's result.
 fn note(app: &AppHandle, event: JournalEvent) {
@@ -749,7 +749,7 @@ pub fn report_load_last(
     report_store::load_last(&app_data_dir(&app)?).map_err(|e| e.to_string())
 }
 
-// ---------- the last readings (docs/DESIGN-AI-PRESENCE.md section 3) ----------
+// ---------- the last readings (docs/design/DESIGN-AI-PRESENCE.md section 3) ----------
 
 /// The last-brief.json document, or null when there is none; the webview re-validates every string.
 #[tauri::command]
@@ -789,7 +789,7 @@ pub fn license_delete(window: Window, app: AppHandle) -> Result<(), String> {
     license_store::delete(&app_data_dir(&app)?).map_err(|e| e.to_string())
 }
 
-// ---------- the watch (docs/DESIGN-WATCH.md section 8) ----------
+// ---------- the watch (docs/design/DESIGN-WATCH.md section 8) ----------
 
 pub const WATCH_PAUSE_MINUTES: u32 = 60;
 
@@ -1076,7 +1076,7 @@ pub async fn watch_moved_aside(
         .map_err(|e| e.to_string())
 }
 
-// ---------- the agent (docs/DESIGN-AGENT.md section 4) ----------
+// ---------- the agent (docs/design/DESIGN-AGENT.md section 4) ----------
 
 /// "Look into this" on a watch item: queues one investigation round and answers at once; the
 /// rows arrive by `watch:activity`. Refuses `watch_off`, `no_item` and `busy` in that order.
@@ -1202,7 +1202,7 @@ pub fn writeup_save(window: Window, text: String) -> Result<&'static str, String
     Ok("saved")
 }
 
-// The daily history (docs/DESIGN-DAILY.md section 5): numbers and enums in, Rust stamps the date.
+// The daily history (docs/design/DESIGN-DAILY.md section 5): numbers and enums in, Rust stamps the date.
 
 #[tauri::command]
 pub fn daily_record_landing(
@@ -1256,7 +1256,7 @@ pub fn daily_clear(window: Window, app: AppHandle) -> Result<(), String> {
     crate::daily::clear(&dir).map_err(|e| e.to_string())
 }
 
-// ---------- the journal (docs/DESIGN-JOURNAL.md sections 3, 4 and 6) ----------
+// ---------- the journal (docs/design/DESIGN-JOURNAL.md sections 3, 4 and 6) ----------
 
 /// One of the three webview kinds. `invalid_input` on an unknown field, a bad id, a Rust-only
 /// kind or a line over 2 KiB; `busy` past the per-minute window. The payload is never
@@ -2209,7 +2209,7 @@ mod tests {
         u32::from(current)
     }
 
-    // ---------- the journal writers (docs/DESIGN-JOURNAL.md section 10, step 3) ----------
+    // ---------- the journal writers (docs/design/DESIGN-JOURNAL.md section 10, step 3) ----------
 
     fn scratch(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(

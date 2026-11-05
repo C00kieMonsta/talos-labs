@@ -4,7 +4,7 @@ import { isDayKey } from "./day";
 import { DAILY_LIMITS, EMPTY_DAILY_HISTORY, type DailyHistory, type DayRow } from "./types";
 
 /**
- * The history parser and the four pure reducers (docs/DESIGN-DAILY.md section 5). Rust mirrors
+ * The history parser and the four pure reducers (docs/design/DESIGN-DAILY.md section 5). Rust mirrors
  * them in apps/desktop/src-tauri/src/daily.rs; fixtures/daily-cases.json pins both. Every
  * function returns a new object and never mutates its input.
  */

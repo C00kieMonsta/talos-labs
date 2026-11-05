@@ -342,7 +342,7 @@ describe("parseDemoQuery chat params", () => {
   });
 });
 
-/* AGENT part B region: remind=due, writeup=1 and the four chat_reply values (docs/DESIGN-AGENT.md section 4 "Demo"). */
+/* AGENT part B region: remind=due, writeup=1 and the four chat_reply values (docs/design/DESIGN-AGENT.md section 4 "Demo"). */
 describe("parseDemoQuery agent params", () => {
   it("reads remind=due and writeup=1, and the four new chat_reply values", () => {
     expect(parseDemoQuery("?remind=due&writeup=1").chatDemo).toEqual({ ...DEFAULT_CHAT_DEMO, remindDue: true, writeUp: true });
@@ -355,7 +355,7 @@ describe("parseDemoQuery agent params", () => {
     expect("writeUpSave" in parseDemoQuery("").options).toBe(false);
   });
 
-  /* JOURNAL region: journal= and journal_export= (docs/DESIGN-JOURNAL.md section 8); the keys appear only when given. */
+  /* JOURNAL region: journal= and journal_export= (docs/design/DESIGN-JOURNAL.md section 8); the keys appear only when given. */
   it("reads journal= and journal_export=, and leaves the keys off when absent or unknown", () => {
     expect(parseDemoQuery("?journal=empty&journal_export=failed").options).toMatchObject({ journal: "empty", journalExport: "failed" });
     for (const seed of ["week", "month"]) expect(parseDemoQuery(`?journal=${seed}`).options.journal).toBe(seed);

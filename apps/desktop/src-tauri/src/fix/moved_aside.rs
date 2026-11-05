@@ -1,4 +1,4 @@
-//! The watch's moved-aside folder (docs/DESIGN-MOVE-ASIDE.md): `<app data>/quarantine/<stamp>-user_agent/`,
+//! The watch's moved-aside folder (docs/design/DESIGN-MOVE-ASIDE.md): `<app data>/quarantine/<stamp>-user_agent/`,
 //! 0700 and the person's own. The app deletes nothing here, and `removal.rs` keeps the folder
 //! while it holds a file. Only user-agent folders are listed; older system copies stay unlisted.
 

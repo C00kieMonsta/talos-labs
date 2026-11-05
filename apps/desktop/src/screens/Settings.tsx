@@ -282,7 +282,7 @@ type ExportState = "idle" | "pending" | "saved" | "failed";
 /**
  * The Privacy section: the two read lists (DESIGN-SIMPLE section 5), the provider sentence About
  * shows, the two permission rows, the rows the person chose to leave, then the JOURNAL region
- * (docs/DESIGN-JOURNAL.md section 7): what the log holds and never holds, "Export the log" through
+ * (docs/design/DESIGN-JOURNAL.md section 7): what the log holds and never holds, "Export the log" through
  * macOS's own panel and "Clear the log" with no sheet; Developer mode adds the line count and size.
  * The last row is "Remove Talos from this Mac".
  */

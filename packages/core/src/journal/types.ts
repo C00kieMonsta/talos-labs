@@ -17,7 +17,7 @@ import type {
 } from "../ports/watch-port";
 
 /**
- * The journal (docs/DESIGN-JOURNAL.md sections 2 and 4). Rust owns the file and stamps `v` and
+ * The journal (docs/design/DESIGN-JOURNAL.md sections 2 and 4). Rust owns the file and stamps `v` and
  * `at` on every line; these are the typed mirrors of its `JournalEvent` variants, the limits both
  * sides pin through `fixtures/journal-cases.json`, and the two derived documents. Every string on
  * a line is a closed word, an id from a closed list, a catalogue rule id, a round id, a day key or

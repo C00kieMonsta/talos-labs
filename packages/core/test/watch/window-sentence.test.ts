@@ -12,7 +12,7 @@ describe("safeWindowSentence", () => {
     for (const c of WINDOW_SENTENCE_CASES) expect(safeWindowSentence(c.text, c.rating), c.name).toBe(c.kept);
   });
 
-  it("has every case of docs/DESIGN-WATCH-WINDOW.md section 7, the duration one on both ratings", () => {
+  it("has every case of docs/design/DESIGN-WATCH-WINDOW.md section 7, the duration one on both ratings", () => {
     const names = WINDOW_SENTENCE_CASES.map((c) => c.name);
     for (const needle of [
       "kept: what is open and why, under 120 characters",

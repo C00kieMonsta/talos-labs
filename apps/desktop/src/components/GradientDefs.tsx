@@ -1,5 +1,5 @@
 /**
- * SVG gradient definitions for the score ring and the done mark (docs/DESIGN-WARMTH.md section 2).
+ * SVG gradient definitions for the score ring and the done mark (docs/design/DESIGN-WARMTH.md section 2).
  * Mount once at the app root. Stops read the tokens through CSS, so light and dark follow the scheme.
  */
 export const RING_GRADIENT_ID = "talos-ring-gradient";

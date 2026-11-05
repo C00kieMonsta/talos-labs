@@ -12,7 +12,7 @@ function clearPassedAcceptances(core: Core, report: ScanReport): void {
   if (cleared !== core.memory) writeMemory(core, { accepted: cleared.accepted });
 }
 
-/* AI presence region (docs/DESIGN-AI-PRESENCE.md moment 1): the plan reading's key and its request. */
+/* AI presence region (docs/design/DESIGN-AI-PRESENCE.md moment 1): the plan reading's key and its request. */
 
 /** One id per batch, fix or show step in step order (a batch's first rule), at most 10. */
 export function stepRuleIdsOf(plan: GuidedPlan): RuleId[] {
@@ -51,7 +51,7 @@ export function landed(core: Core, report: ScanReport): void {
   const now = core.now();
   const plan = buildGuidedPlan(report, { licensed: gate.licensed }, settings.profile, core.memory, now);
   const diff = diffReports(core.previousReport, report, core.memory.pendingRestart);
-  /* DAILY region: one landing row per landed(), counts only (docs/DESIGN-DAILY.md section 2). */
+  /* DAILY region: one landing row per landed(), counts only (docs/design/DESIGN-DAILY.md section 2). */
   recordDailyLanding(report, diff);
   requestPlanBrief(core, report, plan, diff);
   const pendingRestart = core.memory.pendingRestart.filter((id) => !rulePasses(report, id));

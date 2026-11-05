@@ -1,4 +1,4 @@
-//! The fix engine runs no shell and nothing as root (docs/DESIGN-V1-NO-ADMIN.md): no
+//! The fix engine runs no shell and nothing as root (docs/design/DESIGN-V1-NO-ADMIN.md): no
 //! Authorization Services launch, no root wrapper, no osascript admin dialog. The one osascript
 //! shape is user level and shell-free: the System Events statement in `login_item.rs` that
 //! removes one login item, sent over stdin. It is allowed there and nowhere else, because a login

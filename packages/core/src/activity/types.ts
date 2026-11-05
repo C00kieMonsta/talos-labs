@@ -3,7 +3,7 @@ import type { SectionKey } from "../domain/system-state";
 import type { FixError } from "../ports/fix-port";
 import type { ProbeId } from "../ports/watch-port";
 
-/** The activity timeline (docs/DESIGN-AGENT.md section 4). Core holds the shape and no string. */
+/** The activity timeline (docs/design/DESIGN-AGENT.md section 4). Core holds the shape and no string. */
 
 export type ActivityKind =
   /** "Getting ready", at the tap, before fix_preview or fix_preview_batch resolves. */

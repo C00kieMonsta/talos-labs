@@ -31,7 +31,7 @@ export type LicenseState =
 
 /**
  * What a licence unlocks; any valid licence unlocks every value (license/entitled.ts).
- * Planned, not a value yet: the malware features, under research (docs/DESIGN-TIERS.md, P1).
+ * Planned, not a value yet: the malware features, under research (docs/design/DESIGN-TIERS.md, P1).
  */
 export type Feature = "all_fixes" | "recheck" | "watch" | "remote_ai";
 

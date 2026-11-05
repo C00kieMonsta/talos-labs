@@ -73,7 +73,7 @@ function Checking() {
 }
 
 /**
- * The one line (docs/DESIGN-SIMPLE.md section 6): "Checking now" during a check; the judge's sentence when it rated the
+ * The one line (docs/archive/DESIGN-SIMPLE.md section 6): "Checking now" during a check; the judge's sentence when it rated the
  * shown rating, with no badge and the model's name in a visually hidden span (DESIGN-ITERATION-5 section 6); else
  * checked-ago on calm and paused, the top item's headline on look and act, the empty-look count line otherwise.
  */
@@ -128,7 +128,7 @@ function primaryFor(state: WatchState, port: WatchWindowPort): Primary {
   return { label: state.rating === "act_now" ? WATCH.seeWhatToDo : WATCH.showMe, press: () => void port.openMain("watch"), busy: false };
 }
 
-/** The 320 px menu bar window, four rows (docs/DESIGN-SIMPLE.md section 6): the state word, one line, one button, "Open Talos Labs". */
+/** The 320 px menu bar window, four rows (docs/archive/DESIGN-SIMPLE.md section 6): the state word, one line, one button, "Open Talos Labs". */
 export function WatchWindow({ port, now = () => new Date() }: { readonly port: WatchWindowPort; readonly now?: () => Date }) {
   const state = useWatchStatus(port);
   const nowRef = useRef(now);

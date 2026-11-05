@@ -172,7 +172,7 @@ export interface CheckupPrevious {
   readonly unreadable: readonly RuleId[];
 }
 
-/** The checkup task's input (docs/DESIGN-AI-PRESENCE.md section 6, DESIGN-DAILY section 4). */
+/** The checkup task's input (docs/design/DESIGN-AI-PRESENCE.md section 6, DESIGN-DAILY section 4). */
 export interface CheckupInput {
   readonly moment: CheckupMoment;
   readonly context: ExplainerContext;

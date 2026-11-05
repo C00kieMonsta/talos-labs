@@ -1,5 +1,5 @@
 //! In-app fix engine. The webview picks a catalog row; Rust binds every argument from its own listings.
-//! Every row runs at user level; V1 runs no administrator command (docs/DESIGN-V1-NO-ADMIN.md).
+//! Every row runs at user level; V1 runs no administrator command (docs/design/DESIGN-V1-NO-ADMIN.md).
 
 pub mod batch;
 pub mod catalog;

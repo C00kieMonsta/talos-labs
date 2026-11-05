@@ -4,7 +4,7 @@ import { dailyWord, isWatchLive, todayWord } from "./document";
 import type { DailyCopy, DailyReading, DailyWord, DayDocument, DayInput, DayRow, DayRowReading } from "./types";
 
 /**
- * The authored reading (docs/DESIGN-DAILY.md section 3): one word, one clause, what held, the
+ * The authored reading (docs/design/DESIGN-DAILY.md section 3): one word, one clause, what held, the
  * score and its move, every string from the copy table. No model call; the open line is the
  * desktop's because guidedFor lives there.
  */

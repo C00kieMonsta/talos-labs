@@ -13,7 +13,7 @@ import type { AppAnswer, CardSeed, ChatAction, ChatAppRow, ChatMessage, ChatStat
 import { sameChecklist, syncWalk } from "./walk";
 import { lockedLineOf, primaryLabel, resultRows } from "../checkup/rows";
 
-/** The pure reducer of docs/DESIGN-CHAT-UI.md section 4. An event that does not apply is ignored, never thrown. */
+/** The pure reducer of docs/design/DESIGN-CHAT-UI.md section 4. An event that does not apply is ignored, never thrown. */
 
 type Card = Extract<ChatMessage, { kind: "card" }>;
 type Person = Extract<ChatMessage, { kind: "person" }>;

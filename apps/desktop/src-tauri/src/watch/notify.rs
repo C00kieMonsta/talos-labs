@@ -2,8 +2,8 @@
 //! item id, never for a gated item, never when the notify switch is off; the body is a fixed
 //! headline from the FISHY set plus one fixed tail. Something to look at: at most one in any
 //! rolling 24 hours, only on a transition from calm with an item to show, with one fixed body.
-//! No program name, port or path is ever in either (docs/DESIGN-WATCH.md section 5,
-//! docs/DESIGN-SIMPLE.md section 6). fixtures/watch-cases.json pins the strings to copy.ts.
+//! No program name, port or path is ever in either (docs/design/DESIGN-WATCH.md section 5,
+//! docs/archive/DESIGN-SIMPLE.md section 6). fixtures/watch-cases.json pins the strings to copy.ts.
 
 use std::collections::BTreeMap;
 

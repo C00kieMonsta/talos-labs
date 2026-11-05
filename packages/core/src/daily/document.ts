@@ -4,7 +4,7 @@ import { localDayKey, shiftDayKey } from "./day";
 import type { DailyHistory, DailyWord, DayDocument, DayRow, DayRowWord } from "./types";
 
 /**
- * The day document and the words (docs/DESIGN-DAILY.md section 2). Pure: history in, document
+ * The day document and the words (docs/design/DESIGN-DAILY.md section 2). Pure: history in, document
  * out; the live WatchState enters only in todayWord.
  */
 

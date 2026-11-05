@@ -373,7 +373,7 @@ mod tests {
         assert_eq!(non_loopback_port(Some(&listeners), &[AE_SERVER_PORT]), None);
     }
 
-    /// docs/DESIGN.md, `remoteAccess`: the real override read on this Mac against port 22, with no
+    /// docs/archive/DESIGN.md, `remoteAccess`: the real override read on this Mac against port 22, with no
     /// `systemsetup` and no root. Toggle Remote Login in System Settings, then run
     /// `TALOS_EXPECT_REMOTE_LOGIN=on cargo test -p talos-desktop remote_login_override -- --ignored --nocapture`
     /// (and `=off` after switching it back). Without the variable it checks the two sources agree.

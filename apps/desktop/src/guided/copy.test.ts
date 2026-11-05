@@ -221,7 +221,7 @@ describe("watch copy", () => {
   });
 });
 
-/* DESKTOP region: the three new fishy kinds and the "What I watch" screen (docs/DESIGN-THREATS-V2.md sections 4 and 9). */
+/* DESKTOP region: the three new fishy kinds and the "What I watch" screen (docs/design/DESIGN-THREATS-V2.md sections 4 and 9). */
 describe("threats v2 copy", () => {
   it("the three headlines, why lines, the gate body, the signature words and the three expert rows are the spec's", () => {
     expect(FISHY.noticed.headline.app).toBe("A new app needs a signature review");
@@ -295,7 +295,7 @@ describe("journal legend", () => {
   });
 });
 
-/* JOURNAL region (Session B): the "What did you check?" block (docs/DESIGN-JOURNAL.md section 5). */
+/* JOURNAL region (Session B): the "What did you check?" block (docs/design/DESIGN-JOURNAL.md section 5). */
 describe("journal chat copy", () => {
   const { JOURNAL } = copy;
 
@@ -581,7 +581,7 @@ describe("chat lines copy", () => {
   });
 });
 
-/* AGENT part B region: the rest of the ACTIVITY block (docs/DESIGN-AGENT.md section 4 "Copy"). */
+/* AGENT part B region: the rest of the ACTIVITY block (docs/design/DESIGN-AGENT.md section 4 "Copy"). */
 describe("agent copy", () => {
   it("every ACTIVITY string passes the banned list with no em-dash and no exclamation mark", () => {
     const all = strings(ACTIVITY);
@@ -652,7 +652,7 @@ describe("agent copy", () => {
   });
 });
 
-/* DAILY region: the daily reading's strings (docs/DESIGN-DAILY.md section 6). */
+/* DAILY region: the daily reading's strings (docs/design/DESIGN-DAILY.md section 6). */
 describe("daily copy", () => {
   it("the strings are the spec's, with the grade words and the act headlines by reference", () => {
     expect(DAILY.label).toBe("Today:");
@@ -826,7 +826,7 @@ describe("check-up copy", () => {
     expect(RESULT.urgent).toBe("One of these is urgent.");
     expect(RESULT.urgentOne).toBe("This one is urgent.");
     expect([RESULT.noteShow, RESULT.notePassword, RESULT.noteChoice]).toEqual(["I'll show you where", "needs a password", "needs a choice"]);
-    // No V1 fix asks for the password (docs/DESIGN-V1-NO-ADMIN.md).
+    // No V1 fix asks for the password (docs/design/DESIGN-V1-NO-ADMIN.md).
     expect("password" in RESULT).toBe(false);
     expect("password" in BATCH).toBe(false);
     expect(RESULT.closing).toBe("{f} fixed, {o} still open.");

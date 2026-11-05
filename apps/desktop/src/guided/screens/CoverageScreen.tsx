@@ -10,7 +10,7 @@ import { COVERAGE } from "../copy";
 import { GuidedShell } from "../GuidedShell";
 
 /**
- * "What I watch" (docs/DESIGN-THREATS-V2.md section 4a): every probe once, grouped by the five
+ * "What I watch" (docs/design/DESIGN-THREATS-V2.md section 4a): every probe once, grouped by the five
  * Cyber Essentials controls, with the reason a probe could not be read in brackets, the authored
  * gaps, and the ATT&CK tactics under a disclosure. Nothing here runs anything.
  */

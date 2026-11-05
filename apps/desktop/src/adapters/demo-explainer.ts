@@ -312,7 +312,7 @@ export class CannedAnswers {
   }
 
   /**
-   * The raw checkup shape (docs/DESIGN-AI-PRESENCE.md section 6): the plan reading from the profile and the top
+   * The raw checkup shape (docs/design/DESIGN-AI-PRESENCE.md section 6): the plan reading from the profile and the top
    * two findings, one line per step id, the end reading naming the fixed rules, and the daily paragraph from
    * day.worst and day.fixed with no digit, weekday, number word or reassurance word. Second person throughout.
    */

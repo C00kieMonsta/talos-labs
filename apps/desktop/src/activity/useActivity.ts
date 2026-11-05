@@ -26,7 +26,7 @@ export function useFixActivity(cardId: string, fixing: FixingState | null, prepa
   return rowsFor(state, cardId);
 }
 
-/* AGENT part B, chat side: the investigation round's probe rows from the watch port (docs/DESIGN-AGENT.md section 4, "Feeding the rows"). */
+/* AGENT part B, chat side: the investigation round's probe rows from the watch port (docs/design/DESIGN-AGENT.md section 4, "Feeding the rows"). */
 
 /** One watch:activity payload as one probe row: cardId is the round, the id the round and the probe, the judge's reason the grey line. */
 export function probeEvent(payload: WatchActivityEvent): ActivityEvent {

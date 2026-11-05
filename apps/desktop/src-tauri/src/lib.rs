@@ -39,7 +39,7 @@ use tauri_plugin_autostart::MacosLauncher;
 
 use journal::OpenHow;
 
-/// The login-item launch (docs/DESIGN-WATCH.md section 5): `--watch` opens the tray only.
+/// The login-item launch (docs/design/DESIGN-WATCH.md section 5): `--watch` opens the tray only.
 pub const WATCH_FLAG: &str = "--watch";
 
 /// True when the process was started with `--watch`, as the LaunchAgent does.

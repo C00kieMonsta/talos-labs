@@ -1,12 +1,12 @@
 # Storage workspace
 
-Storage brings the functionality of the local `clean-my-mac` project into Talos. The port uses source revision `8af4946` (version 0.2.3), reviewed on 30 October 2026. The sibling project is not a runtime or build dependency.
+Storage discovers cleanup candidates, presents their risks, and moves approved items to Trash. Its discovery and cleanup engine runs natively within Talos.
 
 Open **Storage** in the main navigation or **Free up storage** in Tasks. The first visit starts a deep scan. Turn off Deep scan to run a quick scan. Moving between Talos sections preserves the current report, selection and latest cleanup receipt in memory. Closing Talos discards them. Capacity refreshes every 30 seconds while Storage is visible, without rescanning files.
 
-## Feature parity
+## Capabilities
 
-| Source functionality | Talos implementation |
+| Capability | Implementation |
 | --- | --- |
 | Quick and deep scans, stage limits and partial-result warnings | `src-tauri/src/storage/mod.rs` and `discovery.rs` |
 | Codex and Claude transcript discovery | Agent sessions |
@@ -27,7 +27,7 @@ Open **Storage** in the main navigation or **Free up storage** in Tasks. The fir
 
 ## Safety and privacy
 
-Storage scans do not delete files or send paths, names or contents to AI providers. They inspect filesystem metadata, skip symbolic links, and apply the source project's stage, depth, item and time limits. Discovery is bounded to known locations and common project folders. It is not a whole-disk scan.
+Storage scans do not delete files or send paths, names or contents to AI providers. They inspect filesystem metadata, skip symbolic links, and apply bounded stage, depth, item, and time limits. Discovery is bounded to known locations and common project folders. It is not a whole-disk scan.
 
 The native backend stores the scan's authorized paths and fingerprints in a separate in-memory registry. Cleanup receives scan and item IDs, not arbitrary paths. It rejects expired scans, changed fingerprints, unsafe links, overlapping selections and paths outside the allowlist. It repeats source and process checks before moving an item to Trash. Source-bearing folders, repositories, Git worktrees and sensitive application data remain protected. Recent or active data and manual selections require risk acknowledgement.
 

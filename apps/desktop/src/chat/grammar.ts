@@ -2,7 +2,7 @@ import type { RemindWhen, RuleId, SecurityMemoryQuery } from "@talos/core";
 import { matchRules, namesNothing } from "./accept-grammar";
 
 /**
- * The agent grammars (docs/DESIGN-AGENT.md section 4 "Grammars"): the typed forms of the five intents, routed after the
+ * The agent grammars (docs/design/DESIGN-AGENT.md section 4 "Grammars"): the typed forms of the five intents, routed after the
  * composer's machine-text guard and the accept grammar, before any call. A phrase that names nothing falls through (null).
  */
 

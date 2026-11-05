@@ -127,7 +127,7 @@ describe("fixed app copy", () => {
     expect(INCOMPLETE_SCORE_NOTE).toBe("Some areas could not be checked, so the real score may be lower.");
   });
 
-  /* JOURNAL region: the Privacy section's strings (docs/DESIGN-JOURNAL.md section 7), walked by the caps above. */
+  /* JOURNAL region: the Privacy section's strings (docs/design/DESIGN-JOURNAL.md section 7), walked by the caps above. */
   it("pins the Privacy section's strings and the Developer line", () => {
     expect(PRIVACY_SETTINGS).toEqual({
       title: "Privacy",

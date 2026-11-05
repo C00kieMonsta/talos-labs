@@ -1,5 +1,5 @@
 //! The menu bar item, the watch window placement and the main-window activation
-//! (docs/DESIGN-WATCH.md section 5). The item is built and changed from Rust only; no webview
+//! (docs/design/DESIGN-WATCH.md section 5). The item is built and changed from Rust only; no webview
 //! can reach it. Nothing here may print: tests/ai_no_logging.rs covers this file.
 
 use std::path::Path;

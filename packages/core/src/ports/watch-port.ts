@@ -6,7 +6,7 @@ import type { ExplainerProfile } from "./explainer-port";
 import type { FixApplyOptions, FixChoice, FixOutcome, FixPlanLine } from "./fix-port";
 
 /**
- * The menu bar watch (docs/DESIGN-WATCH.md). Rust owns the cycle; these are the mirrors the
+ * The menu bar watch (docs/design/DESIGN-WATCH.md). Rust owns the cycle; these are the mirrors the
  * webview, the demo adapter and the fixture parity tests share. No field outside a closed
  * union can hold machine text except the three capped sentences and the validated OS version.
  */
@@ -157,7 +157,7 @@ export const ACTION_IDS = [
 ] as const;
 export type ActionId = (typeof ACTION_IDS)[number];
 
-/** WATCH_CATALOG's rows: the stop, the move aside and its put back (docs/DESIGN-MOVE-ASIDE.md). */
+/** WATCH_CATALOG's rows: the stop, the move aside and its put back (docs/design/DESIGN-MOVE-ASIDE.md). */
 export const WATCH_ACTION_IDS = ["watch.stop_user_agent", "watch.move_aside_user_agent", "watch.put_back_user_agent"] as const;
 export type WatchActionId = (typeof WATCH_ACTION_IDS)[number];
 

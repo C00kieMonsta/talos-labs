@@ -501,7 +501,7 @@ export const WATCH_SETTINGS = {
   notifyDescription: "One quiet note a day when something is worth a look, and at once when something needs doing now. Never about the full version or AI.",
 } as const;
 
-/** The "What I watch" screen (docs/DESIGN-THREATS-V2.md section 4a). "{interval}" is substituted at render. */
+/** The "What I watch" screen (docs/design/DESIGN-THREATS-V2.md section 4a). "{interval}" is substituted at render. */
 export const COVERAGE = {
   title: "What I watch",
   back: "Back",
@@ -589,7 +589,7 @@ export function chosenLine(n: number): string {
   return n === 1 ? ACCEPT.chosenOne : ACCEPT.chosenMany.replace("{n}", String(n));
 }
 
-/** The activity rows' strings (docs/DESIGN-AGENT.md section 4). Every value is under the banned-word test. */
+/** The activity rows' strings (docs/design/DESIGN-AGENT.md section 4). Every value is under the banned-word test. */
 export const ACTIVITY = {
   rows: {
     preparing: "Getting ready",
@@ -598,7 +598,7 @@ export const ACTIVITY = {
     checking: "Checking it worked",
     watching: "Watching for the change",
     watchCheck: "Checking your Mac",
-    /* AGENT part B region: the checklist row fragments (docs/DESIGN-AGENT.md 2c). */
+    /* AGENT part B region: the checklist row fragments (docs/design/DESIGN-AGENT.md 2c). */
     waitingForYou: "Waiting for you",
     anotherDay: "Another day",
     more: "and {n} more",
@@ -629,7 +629,7 @@ export const ACTIVITY = {
     stillOff: "still off",
     nowOn: "now on",
   },
-  /* AGENT part B region (docs/DESIGN-AGENT.md section 4 "Copy"). Templates use {n}, {headline}, {time}, {date}, {done}, {of} and {p}. */
+  /* AGENT part B region (docs/design/DESIGN-AGENT.md section 4 "Copy"). Templates use {n}, {headline}, {time}, {date}, {done}, {of} and {p}. */
   investigate: {
     lead: "I'll re-read the areas this touches and tell you what changed.",
     wait: "Checking now, one moment.",
@@ -687,7 +687,7 @@ export const ACTIVITY = {
     cost: "Leaving it keeps {p} off your score.",
     critical: "This is the one that would hurt most.",
   },
-  /** The honest limits of docs/DESIGN-AGENT.md section 3; every one an app line with at most one way out. */
+  /** The honest limits of docs/design/DESIGN-AGENT.md section 3; every one an app line with at most one way out. */
   refuse: {
     cannot_from_here: "I can't stop it by name. I can switch off its start-up entry, if it has one.",
     watch_off: "The menu bar watch is off, so I can't look closer from here.",
@@ -719,7 +719,7 @@ export const ACTIVITY = {
 } as const;
 
 /**
- * The chat surface (docs/DESIGN-CHAT.md, docs/DESIGN-CHAT-UI.md). Plain templates: "{n}", "{i}" and "{headline}"
+ * The chat surface (docs/design/DESIGN-CHAT.md, docs/design/DESIGN-CHAT-UI.md). Plain templates: "{n}", "{i}" and "{headline}"
  * are substituted at render. `word` and `activity` point at ACTIVITY so the state words have one source.
  */
 export const CHAT = {
@@ -866,7 +866,7 @@ export const CHAT = {
   progressPrompting: "macOS is asking whether Talos Labs may read your login items.",
 } as const;
 
-/* JOURNAL region: the "What did you check?" message (docs/DESIGN-JOURNAL.md section 5). Templates use {when}, {n}, {of}, {list}, {d}, {c}, {w}, {k}, {time} and the unit words {times}, {days}, {changes}. */
+/* JOURNAL region: the "What did you check?" message (docs/design/DESIGN-JOURNAL.md section 5). Templates use {when}, {n}, {of}, {list}, {d}, {c}, {w}, {k}, {time} and the unit words {times}, {days}, {changes}. */
 export const JOURNAL = {
   chip: "What did you check?",
   lead: "Here is what I checked.",
@@ -898,7 +898,7 @@ export const JOURNAL = {
   areas: { ...SECTION_LABELS, passwordPolicy: "Password settings", ssh: "Login keys", browsers: "Browser add-ons" } as Readonly<Record<SectionKey, string>>,
 } as const;
 
-/* DAILY region: the daily reading's strings (docs/DESIGN-DAILY.md section 6). Templates use {n}, {m}, {score}, {grade}, {headline} and {values}. */
+/* DAILY region: the daily reading's strings (docs/design/DESIGN-DAILY.md section 6). Templates use {n}, {m}, {score}, {grade}, {headline} and {values}. */
 export const DAILY = {
   label: "Today:",
   word: {

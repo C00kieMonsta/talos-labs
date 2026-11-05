@@ -1,6 +1,6 @@
 //! The watch never reads file contents beyond the declared exceptions: no `scan_keys`, no
 //! `ssh::scan`, no `dotfiles::`, no `collect_all`; the two full-check collectors are named in
-//! probes.rs only (docs/DESIGN-WATCH.md section 2, decision 21).
+//! probes.rs only (docs/design/DESIGN-WATCH.md section 2, decision 21).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::Path;

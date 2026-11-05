@@ -1,5 +1,5 @@
 /**
- * The fishy flow's pane routes (docs/DESIGN-V1-NO-ADMIN.md rule 5): the person makes the change in
+ * The fishy flow's pane routes (docs/design/DESIGN-V1-NO-ADMIN.md rule 5): the person makes the change in
  * System Settings and the app opens the pane. Titles, sources and links stay in FISHY.
  */
 export const FISHY_PANES = {

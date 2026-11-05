@@ -1,5 +1,5 @@
 /**
- * The one place the "Why?" question is built (docs/DESIGN-CHAT.md, the Why chip). The watch
+ * The one place the "Why?" question is built (docs/design/DESIGN-CHAT.md, the Why chip). The watch
  * window's "Ask why this matters" link and the chat's chip and auto-send match all read it, so
  * the main webview can tell an authored question from a typed one by equality.
  */

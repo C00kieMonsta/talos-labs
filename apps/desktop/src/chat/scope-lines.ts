@@ -6,7 +6,7 @@ import { lastFullCheck } from "../journal/scope";
 import type { ScopeLines } from "./state";
 
 /**
- * The lines of the "What did you check?" answer (docs/DESIGN-JOURNAL.md section 5), authored from the scope
+ * The lines of the "What did you check?" answer (docs/design/DESIGN-JOURNAL.md section 5), authored from the scope
  * document's counts and labels; never model text. The day comparison uses the document's own clock, `window.to`.
  * The watch line counts calendar days in local time, and its change count is the watch's own count of today
  * (WatchState.recentCount), the one the menu bar window and the daily line read.

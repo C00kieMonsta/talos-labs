@@ -143,7 +143,7 @@ describe("ChatCard", () => {
   });
 });
 
-/* AGENT part B region: the write-up card (docs/DESIGN-AGENT.md 2g). */
+/* AGENT part B region: the write-up card (docs/design/DESIGN-AGENT.md 2g). */
 describe("ChatCard: the write-up", () => {
   it("draws the pre, one Copy it primary, one Save as a file… link, no Explain and no live region; Copied shows after a copy, Saved. after a save", () => {
     const text = "Talos Labs check-up, 17 October\nScore 72 out of 100, Fair.";

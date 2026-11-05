@@ -147,7 +147,7 @@ describe("chipsFor: the rows that follow a log card", () => {
   });
 });
 
-/* AGENT part B region: the rows of docs/DESIGN-AGENT.md 2j, trimmed to three. */
+/* AGENT part B region: the rows of docs/design/DESIGN-AGENT.md 2j, trimmed to three. */
 describe("chipsFor: the agent rows", () => {
   it("after Do this later: Ask again tomorrow, What if I leave it?, What's next?, also when the next card was promoted", () => {
     const listed = reduce(opened, { type: "app_answered", at: AT, answer: { headline: null, body: null, label: "answer", cards: [seedForStep(stepById(PLAN, "show:TL-MAC-001")), seedForStep(stepById(PLAN, "show:TL-MAC-026"))] } });

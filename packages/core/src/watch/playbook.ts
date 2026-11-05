@@ -3,7 +3,7 @@ import type { ActionId, Rating, SignalId, WatchActionId } from "../ports/watch-p
 import { GATED_SIGNALS, PAIR_SIGNALS, STAND_ALONE_SIGNALS } from "./signals";
 
 /**
- * The playbook catalogue from docs/DESIGN-WATCH.md section 4. Every suggested action is a row
+ * The playbook catalogue from docs/design/DESIGN-WATCH.md section 4. Every suggested action is a row
  * here and nowhere else. Rust watch/playbook.rs holds the same rows; fixtures/playbook.json pins both.
  */
 
