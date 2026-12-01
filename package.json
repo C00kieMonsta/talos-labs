@@ -21,7 +21,7 @@
     "docs:check": "node scripts/check-docs.mjs"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "tsx": "^4.23.15"
   },
   "license": "Apache-2.0",
