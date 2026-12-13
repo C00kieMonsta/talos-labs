@@ -22,7 +22,7 @@ export function toConnectPoll(value: unknown): ConnectPoll {
 
 export function toConnectOffered(value: unknown): ConnectOffered {
   if (!isRecord(value)) return { chatgpt: false, claude_plan: false, apple: true };
-  return { chatgpt: value["chatgpt"] === true, claude_plan: value["claude_plan"] === true, apple: value["apple"] !== false };
+  return { chatgpt: value["chatgpt"] === true, claude_plan: value["claude_plan"] === true, apple: value["apple"] !== false, ...(value["local_admin"] === true ? { local_admin: true } : {}) };
 }
 
 /** The six connect commands. Rust opens the browser and owns the tokens; the webview only names the provider. */
@@ -39,6 +39,10 @@ export class TauriAiConnect implements AiConnectPort {
     } catch {
       return { chatgpt: false, claude_plan: false, apple: true };
     }
+  }
+
+  async connectLocalAdmin(): Promise<boolean> {
+    return await this.invoke("local_admin_connect", {}).catch(() => false) === true;
   }
 
   async start(provider: ConnectProvider): Promise<ConnectPoll> {

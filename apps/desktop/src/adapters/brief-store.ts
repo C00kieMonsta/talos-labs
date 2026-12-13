@@ -42,7 +42,7 @@ export interface BriefStore {
 
 export const EMPTY_STORED_BRIEF: StoredBrief = { version: 1, plan: null, daily: null };
 
-const PROVIDERS: readonly BriefProvider[] = ["apple", "chatgpt", "claude_plan", "claude", "ollama"];
+const PROVIDERS: readonly BriefProvider[] = ["apple", "chatgpt", "claude_plan", "claude", "ollama", "local", "local_admin"];
 const MAX_KEY_CHARS = 2000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {

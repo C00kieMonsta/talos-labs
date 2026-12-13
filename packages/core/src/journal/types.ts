@@ -146,11 +146,11 @@ export const CALL_MOMENTS = ["plan", "end", "daily"] as const;
 export type CallMoment = (typeof CALL_MOMENTS)[number];
 
 /** The providers the watch's loop can name on a cycle or a settings line. */
-export const WATCH_MODEL_PROVIDERS: readonly WatchModelProvider[] = ["apple", "chatgpt", "claude_plan", "local"];
+export const WATCH_MODEL_PROVIDERS: readonly WatchModelProvider[] = ["apple", "chatgpt", "claude_plan", "local", "local_admin"];
 
 /** `ExplainerId` minus `none`. */
 export type ExplainerProvider = Exclude<ExplainerId, "none">;
-export const EXPLAINER_PROVIDERS: readonly ExplainerProvider[] = ["apple", "chatgpt", "claude_plan", "claude", "ollama", "local"];
+export const EXPLAINER_PROVIDERS: readonly ExplainerProvider[] = ["apple", "chatgpt", "claude_plan", "claude", "ollama", "local", "local_admin"];
 
 export const STARTED_BY_WORDS = ["app", "person"] as const;
 export type StartedBy = (typeof STARTED_BY_WORDS)[number];

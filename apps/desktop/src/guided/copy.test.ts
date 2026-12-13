@@ -63,7 +63,7 @@ describe("guided copy", () => {
     expect(all).toContain(AI_UNAVAILABLE_COPY.apple_intelligence_not_enabled);
     expect(EXPLAIN.openAppleSettings).toBe(AI_OPEN_APPLE_SETTINGS);
     expect(EXPLAIN.notOffered.chatgpt).toBe("ChatGPT isn't available in this version yet.");
-    expect(CONNECT.primary).toEqual({ chatgpt: "Connect ChatGPT", claude_plan: "Connect Claude", apple: "Use this Mac" });
+    expect(CONNECT.primary).toEqual({ chatgpt: "Connect ChatGPT", claude_plan: "Connect Claude", apple: "Use this Mac", local_admin: "Connect Local Admin" });
   });
 
   it("the first-run body names no AI and reads under 1.6 syllables per word; EXPLAIN carries no lock", () => {

@@ -107,7 +107,7 @@ const OSES = ["macos", "windows", "linux"] as const;
 const ROLES = ["individual", "freelancer", "small_business"] as const;
 const TECHNICAL = ["low", "medium", "high"] as const;
 const SCOPES: readonly WatchDetailsScope[] = ["user_agent", "system_agent", "system_daemon"];
-const PROVIDERS: readonly WatchModelProvider[] = ["apple", "chatgpt", "claude_plan"];
+const PROVIDERS: readonly WatchModelProvider[] = ["apple", "chatgpt", "claude_plan", "local", "local_admin"];
 /** Longest free-text detail accepted; a listing entry past this is a sign of something wrong, not a path. */
 const MAX_DETAIL_CHARS = 1024;
 

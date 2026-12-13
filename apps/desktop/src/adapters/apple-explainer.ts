@@ -65,7 +65,7 @@ export type InvokeFn = (cmd: string, args?: Record<string, unknown>) => Promise<
 export type ListenFn = (event: "ai:stream", handler: (payload: StreamEvent) => void) => Promise<() => void>;
 
 export interface AppleExplainerOptions {
-  readonly provider?: "apple" | "local";
+  readonly provider?: "apple" | "local" | "local_admin";
   readonly reportSource: ReportSource;
   readonly catalog?: RuleCatalog;
   readonly invoke?: InvokeFn;
@@ -78,6 +78,8 @@ const AVAILABILITY: readonly AiAvailability[] = [
   "apple_intelligence_not_enabled",
   "model_not_ready",
   "helper_unavailable",
+  "not_connected",
+  "provider_unavailable",
 ];
 
 /** Covers a full on-device generation even if native setup or the stream never settles. */
@@ -101,6 +103,11 @@ export const AI_ERROR_MAP: Readonly<Record<string, ExplainerFailure>> = {
   model_not_ready: "unavailable",
   unavailable: "unavailable",
   cancelled: "cancelled",
+  not_connected: "provider_unavailable",
+  provider_unavailable: "provider_unavailable",
+  rejected_output: "rejected_output",
+  too_long: "too_long",
+  network: "network",
 };
 
 export function mapAiError(code: string | undefined): ExplainerFailure {
@@ -153,7 +160,7 @@ type RunResult<T> = ExplainerResult<T> | { readonly ok: false; readonly reason: 
 
 /** Streams from the on-device model through the Rust engine. Core builds the prompt and validates the answer. */
 export class AppleExplainerAdapter implements ExplainerPort {
-  readonly id: "apple" | "local";
+  readonly id: "apple" | "local" | "local_admin";
   private static instance: AppleExplainerAdapter | null = null;
   private readonly reportSource: ReportSource;
   private readonly catalog: RuleCatalog;
@@ -168,6 +175,10 @@ export class AppleExplainerAdapter implements ExplainerPort {
     this.listen = options.listen ?? defaultListen();
   }
 
+  private command(task: "availability" | "generate" | "cancel"): string {
+    return `${this.id === "apple" ? "ai" : this.id}_${task}`;
+  }
+
   /** One adapter per app, so the availability probe and its cache are shared. */
   static shared(reportSource: ReportSource): AppleExplainerAdapter {
     AppleExplainerAdapter.instance ??= new AppleExplainerAdapter({ reportSource });
@@ -176,7 +187,7 @@ export class AppleExplainerAdapter implements ExplainerPort {
 
   async availability(fresh = false): Promise<AiAvailability> {
     try {
-      const state = await this.invoke(this.id === "local" ? "local_availability" : "ai_availability", this.id === "local" ? {} : { fresh });
+      const state = await this.invoke(this.command("availability"), this.id === "apple" ? { fresh } : {});
       return typeof state === "string" && (AVAILABILITY as readonly string[]).includes(state)
         ? (state as AiAvailability)
         : "helper_unavailable";
@@ -231,7 +242,7 @@ export class AppleExplainerAdapter implements ExplainerPort {
       let settled = false;
       let unlisten: (() => void) | null = null;
       const timer = setTimeout(() => {
-        void Promise.resolve().then(() => this.invoke(this.id === "local" ? "local_cancel" : "ai_cancel", { id })).catch(() => undefined);
+        void Promise.resolve().then(() => this.invoke(this.command("cancel"), { id })).catch(() => undefined);
         finish(failure("timeout"));
       }, EMAIL_REVIEW_TIMEOUT_MS);
       const finish = (result: ExplainerResult<EmailAiReview>) => {
@@ -243,7 +254,7 @@ export class AppleExplainerAdapter implements ExplainerPort {
         resolve(result);
       };
       const cancel = () => {
-        void Promise.resolve().then(() => this.invoke(this.id === "local" ? "local_cancel" : "ai_cancel", { id })).catch(() => undefined);
+        void Promise.resolve().then(() => this.invoke(this.command("cancel"), { id })).catch(() => undefined);
         finish(failure("cancelled"));
       };
       const onAbort = () => cancel();
@@ -262,10 +273,10 @@ export class AppleExplainerAdapter implements ExplainerPort {
         const request = {
           id,
           task: "email_review",
-          instructions: this.id === "local" ? localInstructions("email_review") : buildEmailReviewInstructions(),
-          prompt: this.id === "local" ? localPrompt(prompt) : prompt,
+          instructions: this.id !== "apple" ? localInstructions("email_review") : buildEmailReviewInstructions(),
+          prompt: this.id !== "apple" ? localPrompt(prompt) : prompt,
         };
-        return this.invoke(this.id === "local" ? "local_generate" : "ai_generate", { request }).catch((error: unknown) => {
+        return this.invoke(this.command("generate"), { request }).catch((error: unknown) => {
           finish(failure(typeof error === "string" ? mapAiError(error) : "unknown"));
         });
       }).catch(() => finish(failure("unavailable")));
@@ -282,7 +293,7 @@ export class AppleExplainerAdapter implements ExplainerPort {
     return new Promise<ExplainerResult<SecurityBriefingAI>>((resolve) => {
       let settled = false;
       let unlisten: (() => void) | null = null;
-      const cancelNative = () => { void Promise.resolve().then(() => this.invoke(this.id === "local" ? "local_cancel" : "ai_cancel", { id })).catch(() => undefined); };
+      const cancelNative = () => { void Promise.resolve().then(() => this.invoke(this.command("cancel"), { id })).catch(() => undefined); };
       const timer = setTimeout(() => { cancelNative(); finish(failure("timeout")); }, SECURITY_BRIEFING_TIMEOUT_MS);
       const finish = (result: ExplainerResult<SecurityBriefingAI>) => {
         if (settled) return;
@@ -308,10 +319,10 @@ export class AppleExplainerAdapter implements ExplainerPort {
         const request = {
           id,
           task: "security_briefing",
-          instructions: this.id === "local" ? localInstructions("security_briefing") : buildSecurityBriefingInstructions(),
-          prompt: this.id === "local" ? localPrompt(prompt) : prompt,
+          instructions: this.id !== "apple" ? localInstructions("security_briefing") : buildSecurityBriefingInstructions(),
+          prompt: this.id !== "apple" ? localPrompt(prompt) : prompt,
         };
-        return this.invoke(this.id === "local" ? "local_generate" : "ai_generate", { request }).catch((error: unknown) => {
+        return this.invoke(this.command("generate"), { request }).catch((error: unknown) => {
           finish(failure(typeof error === "string" ? mapAiError(error) : "unknown"));
         });
       }).catch(() => finish(failure("unavailable")));
@@ -358,7 +369,7 @@ export class AppleExplainerAdapter implements ExplainerPort {
         resolve(result);
       };
       const cancel = (reason: ExplainerFailure) => {
-        void this.invoke(this.id === "local" ? "local_cancel" : "ai_cancel", { id }).catch(() => undefined);
+        void this.invoke(this.command("cancel"), { id }).catch(() => undefined);
         finish({ ok: false, reason });
       };
       const onAbort = () => cancel("cancelled");
@@ -370,7 +381,7 @@ export class AppleExplainerAdapter implements ExplainerPort {
           return;
         }
         if (event.kind === "done") {
-          if(this.id === "local" && !localOutputUsable(event.json)) return finish(failure("rejected_output"));
+          if(this.id !== "apple" && !localOutputUsable(event.json)) return finish(failure("rejected_output"));
           return finish(validate(event.json, report, built.kept));
         }
         if (event.code === "context_window") return finish({ ok: false, reason: "context_window" });
@@ -385,9 +396,9 @@ export class AppleExplainerAdapter implements ExplainerPort {
           // The chat travels as the ask task with its own instructions; Rust and the sidecar know no chat task.
           const wireTask = task === "chat" ? "ask" : task;
           const base = task === "chat" ? buildOnDeviceChatInstructions() : task === "checkup" ? buildOnDeviceCheckupInstructions() : task === "explain" ? buildOnDeviceExplainInstructions() : buildOnDeviceInstructions();
-          const instructions = withHiddenSentence(this.id === "local" ? localInstructions(task) : base, input.context);
-          const request = { id, task: wireTask, instructions, prompt: this.id === "local" ? localPrompt(built.text) : built.text };
-          return this.invoke(this.id === "local" ? "local_generate" : "ai_generate", { request }).catch((error: unknown) => {
+          const instructions = withHiddenSentence(this.id !== "apple" ? localInstructions(task) : base, input.context);
+          const request = { id, task: wireTask, instructions, prompt: this.id !== "apple" ? localPrompt(built.text) : built.text };
+          return this.invoke(this.command("generate"), { request }).catch((error: unknown) => {
             finish({ ok: false, reason: typeof error === "string" ? mapAiError(error) : "unknown" });
           });
         })

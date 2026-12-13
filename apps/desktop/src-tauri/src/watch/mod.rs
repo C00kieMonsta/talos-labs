@@ -97,7 +97,7 @@ closed_enum! {
 
 closed_enum! {
     /// The provider a model sentence came from.
-    ModelProvider { Apple = "apple", Chatgpt = "chatgpt", ClaudePlan = "claude_plan", Local = "local" }
+    ModelProvider { Apple = "apple", Chatgpt = "chatgpt", ClaudePlan = "claude_plan", Local = "local", LocalAdmin = "local_admin" }
 }
 
 closed_enum! {

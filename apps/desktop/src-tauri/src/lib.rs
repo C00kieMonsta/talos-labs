@@ -83,6 +83,7 @@ pub fn run() {
         .manage(ai::AiState::default())
         .manage(ai::chatgpt_http::Requests::default())
         .manage(ai::local::LocalRuntime::default())
+        .manage(ai::local_admin::Runtime::default())
         .manage(ai::provider::Providers::default())
         .manage(fix::plan::PlanStore::default())
         .manage(tray::TrayState::default())
@@ -205,6 +206,10 @@ pub fn run() {
             ai::local_select,
             ai::local_availability,
             ai::local_generate,
+            ai::local_admin::local_admin_availability,
+            ai::local_admin::local_admin_connect,
+            ai::local_admin::local_admin_generate,
+            ai::local_admin::local_admin_cancel,
             ai::local_cancel,
             ai::ai_availability,
             ai::ai_generate,

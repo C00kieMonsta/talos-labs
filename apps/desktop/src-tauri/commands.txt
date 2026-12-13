@@ -86,6 +86,10 @@ protection_reveal
 local_status
 local_install
 local_select
+local_admin_availability
+local_admin_connect
+local_admin_generate
+local_admin_cancel
 local_availability
 local_generate
 local_cancel

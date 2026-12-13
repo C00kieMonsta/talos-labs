@@ -98,9 +98,9 @@ async function main() {
     await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
     await page.getByRole("button", { name: "Stop", exact: true }).click();
     await page.clock.fastForward(501);
-    await page.getByText("Some files could not be checked. Open Last file check for details.", { exact: true }).waitFor();
+    await page.getByText("Some files could not be checked. Coverage is incomplete.", { exact: true }).waitFor();
     await page.clock.resume();
-    await page.locator("details.file-check-report").locator("summary").click();
+    await page.getByRole("region", { name: "Last file check" }).waitFor();
     await page.getByText(/File check stopped\. 0 files checked\. 0 matches\. 3 skipped\./).waitFor();
     await noOverflow(page, "stopped file check detail");
     await axe(page, "stopped file check detail");
@@ -121,7 +121,7 @@ async function main() {
     const scanAction = page.getByRole("button", { name: "Review file check", exact: true });
     await scanAction.click();
     await page.locator(".file-protection h3").getByText("Check files", { exact: true }).waitFor();
-    await page.locator("details.file-check-report").locator("summary").click();
+    await page.getByRole("region", { name: "Last file check" }).waitFor();
     await page.getByText(/File check stopped\. 0 files checked\. 0 matches\. 3 skipped\./).waitFor();
     assert.equal(await page.getByRole("button", { name: "Check files", exact: true }).isEnabled(), true, "Review file check should not start another scan");
     assert.equal(await page.getByText("Checking file contents. You can leave this screen while I work.", { exact: true }).count(), 0, "opening the saved report must not start a new scan");

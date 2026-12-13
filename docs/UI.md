@@ -25,6 +25,8 @@ The Guide's side panel has Review, Watch, History, and AI tabs. Opening a tab sh
 - Preserve visible labels, keyboard operation, and accessible names.
 - Keep technical evidence available under details without overwhelming the default view.
 
+File checks show the saved outcome, target, finish time and coverage gaps before opening details. A monitored subfolder is named relative to Downloads. Changed-file batches say that they were not full-folder checks. Legacy reports without a recorded target keep that uncertainty visible. Check details records the checker version and detection-rule date used for that scan. The next folder selection and current checker readiness are separate from that saved evidence. See the [Malwarebytes comparison](notes/malwarebytes-and-rune.md) for the inspection evidence and rationale.
+
 ## Visual system
 
 Use the existing tokens in `apps/desktop/src/styles/tokens.css`. The default interface uses light surfaces and a dark title strip. The internal dark-theme override remains covered by QA.

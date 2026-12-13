@@ -17,7 +17,7 @@ const RULES = ["nested-interactive", "button-name", "heading-order", "label", "a
 
 function renderConnect(overrides: Partial<AiConnectController> = {}) {
   const value = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: stubGate(false), scanState: { kind: "idle", last: null } });
-  const connect = fakeConnectController({ offered: { chatgpt: false, claude_plan: true, apple: true }, connectable: true, ...overrides });
+  const connect = fakeConnectController({ offered: { chatgpt: false, claude_plan: true, apple: true, local_admin: true }, connectable: true, ...overrides });
   return render(createElement(StatefulProvider, { value, connect }, createElement(ConnectScreen)));
 }
 

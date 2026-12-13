@@ -72,6 +72,8 @@ pub enum IncidentState {
 pub struct ScanReport {
     pub id: String,
     pub scope: Scope,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<ScanTarget>,
     pub started_at: String,
     pub finished_at: String,
     pub status: String,
@@ -86,6 +88,40 @@ pub struct ScanReport {
     pub database_at: String,
     #[serde(skip)]
     pub(crate) unretained_fingerprints: Vec<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum ScanTarget {
+    Scope,
+    MonitoredFolder { relative_folder: Option<String> },
+    ChangedFiles { relative_folder: Option<String> },
+}
+
+fn valid_relative_folder(value: &str) -> bool {
+    value.len() <= 4096
+        && !value.is_empty()
+        && !value.contains('\0')
+        && value
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
+        && Path::new(value)
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)))
+}
+
+fn valid_scan_target(report: &ScanReport) -> bool {
+    match &report.target {
+        None | Some(ScanTarget::Scope) => true,
+        Some(ScanTarget::MonitoredFolder { relative_folder })
+        | Some(ScanTarget::ChangedFiles { relative_folder }) => {
+            report.scope == Scope::Downloads
+                && relative_folder.as_deref().is_none_or(valid_relative_folder)
+        }
+    }
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -188,6 +224,14 @@ pub fn load(dir: &Path) -> Result<Stored, String> {
     }
     let mut stored: Stored = serde_json::from_slice(&bytes).map_err(|_| "storage_invalid")?;
     if stored.incidents.len() > MAX_INCIDENTS
+        || stored
+            .last_scan
+            .as_ref()
+            .is_some_and(|report| !valid_scan_target(report))
+        || stored
+            .last_unretained_scan
+            .as_ref()
+            .is_some_and(|report| !valid_scan_target(report))
         || stored.incidents.iter().any(|x| {
             !files::valid_id(&x.id)
                 || x.sha256.len() != 64

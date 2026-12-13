@@ -40,6 +40,10 @@ Remote AI is optional. Explanations, chat, password inventory review, email revi
 - Internet threat research shares selected product names. Paths, installed versions, and raw inventory metadata are outside that projection.
 - Local recall and scanner file contents stay outside general model context.
 
+Local Admin is a local AI provider on the Connect screen when `/Applications/Local Admin.app` is installed. Connect opens the app and checks `http://127.0.0.1:11435/v1/models`. Choose a local model and enable the Endpoint page in Local Admin first. Talos uses the one exposed local model for chat, explanations, email review, security briefings, and Watch. It needs no Talos licence or Developer mode. It does not change Local Admin's cloud routing, models, or settings.
+
+The native bridge accepts no endpoint URL or model from the webview. It refuses cloud model IDs, ambiguous model lists, HTTP redirects, and HTTP proxies. Requests use native task schemas and bounded replies. Local prompts describe observed check states instead of positive catalogue titles. They distinguish accepted failures from passing and unknown checks. Disconnecting or quitting Local Admin makes this provider unavailable. Talos does not switch to a cloud model. Optional threat research keeps its separate provider and sharing choice.
+
 Validate provider output against the task's allowed identifiers and schema. Treat source content and model prose as untrusted. Reject unsupported commands, paths, and claims. A cited research result is not a confirmed local vulnerability.
 
 Provider changes and cancellation retire work from the previous session. An already-sent request may still finish at the provider, but its result must not update a retired application state.

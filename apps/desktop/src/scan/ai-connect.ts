@@ -25,10 +25,13 @@ export interface ConnectOffered {
   readonly chatgpt: boolean;
   readonly claude_plan: boolean;
   readonly apple: boolean;
+  readonly local_admin?: boolean;
 }
 
 export interface AiConnectPort {
   offered(): Promise<ConnectOffered>;
+  /** Open the installed Local Admin and check its local model without generating. */
+  connectLocalAdmin?(): Promise<boolean>;
   /**
    * Resolves with the stage Rust seeded (fetching or signing_in) so the first screen is right before
    * the first poll. Rejects with "busy" while a sign-in runs and "not_offered" for a provider this
@@ -48,7 +51,7 @@ export type ConnectStage =
   | { readonly kind: "starting"; readonly provider: "claude_plan" }
   | { readonly kind: "fetching"; readonly provider: "claude_plan" }
   | { readonly kind: "waiting"; readonly provider: ConnectProvider }
-  | { readonly kind: "done"; readonly provider: ConnectProvider | "apple" }
+  | { readonly kind: "done"; readonly provider: ConnectProvider | "apple" | "local_admin" }
   | { readonly kind: "failed"; readonly provider: ConnectProvider; readonly outcome: ConnectOutcome };
 
 export interface AiConnectController {
@@ -69,6 +72,7 @@ export interface AiConnectController {
   open(returnTo: Route, options?: { readonly explainRuleId?: RuleId }): void;
   start(provider: ConnectProvider): void;
   useThisMac(): void;
+  useLocalAdmin(): Promise<boolean>;
   cancel(): void;
   tryAgain(): void;
   chooseAnother(): void;
@@ -117,6 +121,7 @@ export const INERT_CONNECT: AiConnectController = {
   open: noop,
   start: noop,
   useThisMac: noop,
+  useLocalAdmin: async () => false,
   cancel: noop,
   tryAgain: noop,
   chooseAnother: noop,
@@ -136,5 +141,5 @@ export function useConnect(): AiConnectController {
 /** True when the Connect screen has a row to show: anything offered to pick, On this Mac, or, unlicensed, the locked rows with Unlock (DESIGN-TIERS 1.7). */
 export function canChangeAi(connect: Pick<AiConnectController, "offered" | "connectable" | "locked">): boolean {
   const { offered } = connect;
-  return offered === null || connect.connectable || offered.apple || (connect.locked && (offered.chatgpt || offered.claude_plan));
+  return offered === null || connect.connectable || offered.apple || offered.local_admin === true || (connect.locked && (offered.chatgpt || offered.claude_plan));
 }

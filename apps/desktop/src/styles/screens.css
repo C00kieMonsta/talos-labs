@@ -652,6 +652,15 @@
 
 /* File checks retain Mineral controls and wrap at the smallest app window. */
 .file-scan-controls, .file-incident-actions { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+.file-scan-controls { margin-top: 12px; }
+.file-scan-controls select { min-width: 0; max-width: 100%; }
+.file-check-report { margin-top: var(--space-2); padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated); overflow-wrap: anywhere; }
+.file-check-report h4 { margin: 0 0 var(--space-1); font: var(--text-body); font-weight: 600; }
+.file-check-report p { margin: var(--space-1) 0; }
+.file-check-report dl { display: grid; gap: var(--space-1); font: var(--text-meta); }
+.file-check-report dl > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: var(--space-0); }
+.file-check-report dt { color: var(--fg-secondary); }
+.file-check-report dd { margin: 0; overflow-wrap: anywhere; }
 .file-incident { margin-top:16px; padding:20px; }
 .file-incident .mono { overflow-wrap:anywhere; }
 .file-incident-actions, .file-action-confirm { margin-top:12px; }

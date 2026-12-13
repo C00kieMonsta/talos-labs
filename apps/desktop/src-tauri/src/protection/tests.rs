@@ -663,6 +663,7 @@ fn scan_report_exposes_unretained_count_but_not_transient_fingerprints() {
     let report = ScanReport {
         id: files::id(),
         scope: Scope::Downloads,
+        target: None,
         started_at: "2026-10-28T00:00:00Z".into(),
         finished_at: "2026-10-28T00:00:01Z".into(),
         status: "partial".into(),
@@ -679,15 +680,175 @@ fn scan_report_exposes_unretained_count_but_not_transient_fingerprints() {
     let wire = serde_json::to_value(&report).unwrap();
     assert_eq!(wire["unretainedDetections"], 1);
     assert!(wire.get("unretainedFingerprints").is_none());
+    assert!(wire.get("target").is_none());
 
     let mut legacy = wire;
     legacy
         .as_object_mut()
         .unwrap()
         .remove("unretainedDetections");
+    legacy.as_object_mut().unwrap().remove("target");
     let decoded: ScanReport = serde_json::from_value(legacy).unwrap();
     assert_eq!(decoded.unretained_detections, 0);
+    assert_eq!(decoded.target, None);
     assert!(decoded.unretained_fingerprints.is_empty());
+}
+
+#[test]
+fn scan_targets_distinguish_scope_monitor_reconciliation_and_focused_changes() {
+    let f = Fixture::new();
+    let selected = f.home.join("Downloads/selected");
+    std::fs::create_dir(&selected).unwrap();
+
+    assert_eq!(
+        scan::target_descriptor(scan::ScanSource::Scope, Scope::Downloads, &f.home, None,).unwrap(),
+        ScanTarget::Scope
+    );
+    assert_eq!(
+        scan::target_descriptor(
+            scan::ScanSource::Monitor { full: true },
+            Scope::Downloads,
+            &f.home,
+            Some(&selected),
+        )
+        .unwrap(),
+        ScanTarget::MonitoredFolder {
+            relative_folder: Some("selected".into()),
+        }
+    );
+    assert_eq!(
+        scan::target_descriptor(
+            scan::ScanSource::Monitor { full: true },
+            Scope::Downloads,
+            &f.home,
+            None,
+        )
+        .unwrap(),
+        ScanTarget::MonitoredFolder {
+            relative_folder: None,
+        }
+    );
+    assert_eq!(
+        scan::target_descriptor(
+            scan::ScanSource::Monitor { full: false },
+            Scope::Downloads,
+            &f.home,
+            Some(&selected),
+        )
+        .unwrap(),
+        ScanTarget::ChangedFiles {
+            relative_folder: Some("selected".into()),
+        }
+    );
+    assert_eq!(
+        serde_json::to_value(ScanTarget::ChangedFiles {
+            relative_folder: Some("selected".into()),
+        })
+        .unwrap(),
+        serde_json::json!({"kind":"changed_files", "relativeFolder":"selected"})
+    );
+    assert_eq!(
+        scan::target_descriptor(
+            scan::ScanSource::Monitor { full: true },
+            Scope::Applications,
+            &f.home,
+            None,
+        )
+        .unwrap_err(),
+        "invalid_monitor_folder"
+    );
+    std::fs::remove_dir_all(&f.root).unwrap();
+}
+
+#[test]
+fn stored_scan_targets_reject_non_normalized_or_out_of_scope_paths() {
+    for path in ["../outside", "/absolute", "a/./b", "a//b", "nul\0name"] {
+        assert!(!valid_relative_folder(path), "accepted {path:?}");
+    }
+    assert!(!valid_relative_folder(&"x".repeat(4097)));
+    assert!(valid_relative_folder("selected/folder"));
+
+    let f = Fixture::new();
+    let dir = root(&f.data).unwrap();
+    let mut report = ScanReport {
+        id: files::id(),
+        scope: Scope::Downloads,
+        target: Some(ScanTarget::MonitoredFolder {
+            relative_folder: Some("../outside".into()),
+        }),
+        started_at: "2026-10-28T00:00:00Z".into(),
+        finished_at: "2026-10-28T00:00:01Z".into(),
+        status: "partial".into(),
+        files_seen: 0,
+        files_scanned: 0,
+        skipped: 0,
+        detections: 0,
+        unretained_detections: 0,
+        limited: false,
+        engine_version: "test".into(),
+        database_at: "2026-10-28T00:00:00Z".into(),
+        unretained_fingerprints: Vec::new(),
+    };
+    assert!(!valid_scan_target(&report));
+    report.target = Some(ScanTarget::MonitoredFolder {
+        relative_folder: Some("../outside".into()),
+    });
+    assert!(!valid_scan_target(&report));
+    report.target = Some(ScanTarget::ChangedFiles {
+        relative_folder: Some("selected".into()),
+    });
+    report.scope = Scope::Applications;
+    assert!(!valid_scan_target(&report));
+    report.scope = Scope::Downloads;
+    report.target = Some(ScanTarget::MonitoredFolder {
+        relative_folder: Some("../outside".into()),
+    });
+    let stored = Stored {
+        incidents: Vec::new(),
+        last_scan: Some(report),
+        last_unretained_scan: None,
+    };
+    save(&dir, &stored).unwrap();
+    assert_eq!(load(&dir).unwrap_err(), "storage_invalid");
+    std::fs::remove_dir_all(&f.root).unwrap();
+}
+
+#[test]
+fn saved_scan_target_round_trips_with_relative_folder() {
+    let f = Fixture::new();
+    let dir = root(&f.data).unwrap();
+    let report = ScanReport {
+        id: files::id(),
+        scope: Scope::Downloads,
+        target: Some(ScanTarget::MonitoredFolder {
+            relative_folder: Some("selected/folder".into()),
+        }),
+        started_at: "2026-10-28T00:00:00Z".into(),
+        finished_at: "2026-10-28T00:00:01Z".into(),
+        status: "completed".into(),
+        files_seen: 1,
+        files_scanned: 1,
+        skipped: 0,
+        detections: 0,
+        unretained_detections: 0,
+        limited: false,
+        engine_version: "test".into(),
+        database_at: "2026-10-28T00:00:00Z".into(),
+        unretained_fingerprints: Vec::new(),
+    };
+    let stored = Stored {
+        incidents: Vec::new(),
+        last_scan: Some(report.clone()),
+        last_unretained_scan: Some(report),
+    };
+    save(&dir, &stored).unwrap();
+    let loaded = load(&dir).unwrap();
+    let expected = Some(ScanTarget::MonitoredFolder {
+        relative_folder: Some("selected/folder".into()),
+    });
+    assert_eq!(loaded.last_scan.unwrap().target, expected);
+    assert_eq!(loaded.last_unretained_scan.unwrap().target, expected);
+    std::fs::remove_dir_all(&f.root).unwrap();
 }
 
 #[test]
@@ -697,6 +858,7 @@ fn latest_unretained_scan_survives_clean_scans_and_migrates_legacy_reports() {
     let report = |id: &str, scope, unretained_detections| ScanReport {
         id: id.into(),
         scope,
+        target: None,
         started_at: "2026-10-28T00:00:00Z".into(),
         finished_at: "2026-10-28T00:00:01Z".into(),
         status: if unretained_detections > 0 {

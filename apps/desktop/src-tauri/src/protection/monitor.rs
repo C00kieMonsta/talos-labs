@@ -478,8 +478,8 @@ fn run(
                 Scope::Downloads,
                 &cancel,
                 &paths,
-                full,
                 folder.as_deref(),
+                super::scan::ScanSource::Monitor { full },
             )
         }))
         .unwrap_or_else(|_| Err("worker_failed".into()));

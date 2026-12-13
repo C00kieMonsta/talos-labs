@@ -11,12 +11,12 @@ const context = toExplainerContext(report, MACOS_CATALOG, DEFAULT_SETTINGS.profi
 const EXPLANATION: Explanation = { ruleId: "TL-MAC-001", whyItMattersForYou: "Your disk holds your photos.", whatCouldHappen: "A thief reads it.", urgency: "today" };
 
 /** A fake ai:stream bus: the test emits events for the id the adapter sent to ai_generate. */
-function bus(script: (id: string, emit: (e: Omit<StreamEvent, "id">) => void) => void | Promise<void>, provider: "apple" | "local" = "apple", reportSource: () => Promise<typeof report | null> = async () => report) {
+function bus(script: (id: string, emit: (e: Omit<StreamEvent, "id">) => void) => void | Promise<void>, provider: "apple" | "local" | "local_admin" = "apple", reportSource: () => Promise<typeof report | null> = async () => report) {
   let handler: ((e: StreamEvent) => void) | null = null;
   let generated: string[] = [];
   const invoke = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
-    if (cmd === (provider === "local" ? "local_availability" : "ai_availability")) return "available";
-    if (cmd === (provider === "local" ? "local_generate" : "ai_generate")) {
+    if (cmd === (`${provider === "apple" ? "ai" : provider}_availability`)) return "available";
+    if (cmd === (`${provider === "apple" ? "ai" : provider}_generate`)) {
       const request = args?.["request"] as { id: string; task: string; instructions: string; prompt: string };
       generated.push(request.id);
       const emit = (e: Omit<StreamEvent, "id">) => handler?.({ id: request.id, ...e });
@@ -115,7 +115,7 @@ describe("AppleExplainerAdapter selected email review", () => {
   const selected = { subject: "Urgent", sender: "desk@example.test", dateReceived: "today", body: "Restore access at https://example.test" };
   const answer = { status: "needs_review", summary: "It creates urgency and directs the reader to a link.", evidence: [{ field: "body", quote: "Restore access" }] };
 
-  it.each(["apple", "local"] as const)("uses only the selected message on %s without reading the check-up report", async provider => {
+  it.each(["apple", "local", "local_admin"] as const)("uses only the selected message on %s without reading the check-up report", async provider => {
     const reportSource = vi.fn(async () => null);
     const b = bus((_id, emit) => emit({ kind: "done", json: answer }), provider, reportSource);
     const partials: unknown[] = [];
@@ -125,7 +125,7 @@ describe("AppleExplainerAdapter selected email review", () => {
     } });
     expect(reportSource).not.toHaveBeenCalled();
     expect(partials).toEqual([{ status: "needs_review", summary: answer.summary, evidence: [{ id: "e1", field: "body", excerpt: "Restore access" }] }]);
-    const request = (b.invoke.mock.calls.find(call => call[0] === (provider === "local" ? "local_generate" : "ai_generate"))?.[1] as { request: Record<string, unknown> }).request;
+    const request = (b.invoke.mock.calls.find(call => call[0] === (`${provider === "apple" ? "ai" : provider}_generate`))?.[1] as { request: Record<string, unknown> }).request;
     expect(request.task).toBe("email_review");
     expect(request.instructions).toContain("untrusted data");
     const prompt = JSON.parse(request.prompt as string) as Record<string, unknown>;
@@ -195,7 +195,7 @@ describe("dedicated security briefing task", () => {
     { source: "watch", state: "off", counts: { observedChanges: null, unavailableProbes: null } },
   ] };
 
-  it.each(["apple", "local"] as const)("sends only aggregate coverage through %s and drops raw partials", async provider => {
+  it.each(["apple", "local", "local_admin"] as const)("sends only aggregate coverage through %s and drops raw partials", async provider => {
     const reportSource = vi.fn(async () => null);
     const b = bus((_id, emit) => {
       emit({ kind: "partial", json: { summary: "The computer is safe", sources: ["settings"] } });
@@ -205,9 +205,9 @@ describe("dedicated security briefing task", () => {
     expect(await b.adapter.briefSecurity(observations, { onPartial: value => partials.push(value) })).toEqual({ ok: true, value: { summary: "Some checks need review.", sources: ["settings"] } });
     expect(reportSource).not.toHaveBeenCalled();
     expect(partials).toEqual([{ summary: "Some checks need review.", sources: ["settings"] }]);
-    const request = (b.invoke.mock.calls.find(call => call[0] === (provider === "local" ? "local_generate" : "ai_generate"))?.[1] as { request: Record<string, unknown> }).request;
+    const request = (b.invoke.mock.calls.find(call => call[0] === (`${provider === "apple" ? "ai" : provider}_generate`))?.[1] as { request: Record<string, unknown> }).request;
     expect(request.task).toBe("security_briefing");
-    expect(request.instructions).toContain(provider === "local" ? "closed aggregate security observations" : "local aggregate observations");
+    expect(request.instructions).toContain(provider !== "apple" ? "closed aggregate security observations" : "local aggregate observations");
     expect(JSON.parse(request.prompt as string)).toEqual({ task: "security_briefing", observations: observations.observations });
   });
 

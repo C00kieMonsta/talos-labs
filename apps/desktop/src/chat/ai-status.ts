@@ -11,7 +11,7 @@ export function aiStatus(provider: ExplainerProvider, availability: AiAvailabili
     case "apple_intelligence_not_enabled": return status("Apple Intelligence is turned off in macOS.", "apple", "Open Apple settings");
     case "device_not_eligible": return status("This Mac cannot run Apple Intelligence.", "connect", "Choose another AI");
     case "helper_unavailable": return status(provider === "local" ? "The local model could not start." : "Talos could not start its AI helper.", provider === "local" ? "local" : "retry", provider === "local" ? "Check local model" : "Check again");
-    case "not_connected": return status("Your AI is not connected.", "connect", "Connect AI");
+    case "not_connected": return provider === "local_admin" ? status("Local Admin is not running or has no local model selected.", "connect", "Connect Local Admin") : status("Your AI is not connected.", "connect", "Connect AI");
     case "needs_sign_in": return status("Your AI session has expired.", "connect", "Sign in again");
     case "connecting": return status("Connecting to your AI…");
     case "limit_reached": return status("Your AI provider's usage limit was reached.", "connect", "Change AI");

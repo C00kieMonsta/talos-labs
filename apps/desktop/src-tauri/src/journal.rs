@@ -500,6 +500,7 @@ closed_words! {
         Claude = "claude",
         Ollama = "ollama",
         Local = "local",
+        LocalAdmin = "local_admin",
     }
 }
 
@@ -508,6 +509,7 @@ impl From<ModelProvider> for CallProvider {
         match provider {
             ModelProvider::Apple => CallProvider::Apple,
             ModelProvider::Local => CallProvider::Local,
+            ModelProvider::LocalAdmin => CallProvider::LocalAdmin,
             ModelProvider::Chatgpt => CallProvider::Chatgpt,
             ModelProvider::ClaudePlan => CallProvider::ClaudePlan,
         }

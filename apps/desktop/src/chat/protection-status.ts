@@ -2,7 +2,7 @@ import type { ScanReport, WatchState } from "@talos/core";
 import type { AdvisoryPort, AdvisoryStatus, ResearchStatus } from "../advisories/port";
 import { readPooledStatus } from "../advisories/status-read-pool";
 import type { FileProtection, ProtectionPort } from "../protection/port";
-import { unretainedFileWarning } from "../protection/scan-summary";
+import { fileScanCoverage, unretainedFileWarning } from "../protection/scan-summary";
 import { parseIsoTime } from "../time/iso-time";
 
 export interface ProtectionStatusSources {
@@ -61,7 +61,7 @@ function files(value: FileProtection | null, now: number): readonly string[] {
   const unretained = unretainedFileWarning(value);
   const checkedAt = observedTime(scan?.finishedAt ?? null, now);
   const matchLabel = `${detections} non-test signature match${detections === 1 ? "" : "es"} to review${testFiles === 0 ? "" : `, ${testFiles} scanner test file${testFiles === 1 ? "" : "s"}`}`;
-  const fileLine = `File checks: ${readiness}; ${matchLabel}.${value.busy ? " A file protection task is running." : ""}${value.engine.stale ? " Signatures need an update." : ""} ${scan === null ? "No file scan result yet." : `Last saved ${scan.scope} check: ${scan.status}, ${scan.filesScanned} files checked, ${scan.skipped} skipped${scan.limited ? ", scan limit reached" : ""}. ${date(checkedAt)}.${checkedAt === null ? " Freshness is unverified." : ""}`}`;
+  const fileLine = `File checks: ${readiness}; ${matchLabel}.${value.busy ? " A file protection task is running." : ""}${value.engine.stale ? " Signatures need an update." : ""} ${scan === null ? "No file scan result yet." : `Last saved ${scan.scope} check: ${scan.status}, ${scan.filesScanned} files checked, ${scan.skipped} skipped${scan.limited ? ", limited coverage" : ""}. ${fileScanCoverage(scan)} ${date(checkedAt)}.${checkedAt === null ? " Freshness is unverified." : ""}`}`;
   const monitor = value.monitor;
   const state = !monitor.enabled ? "off" : !engineReady || !monitor.running ? "paused" : "on";
   return [fileLine, ...(unretained === null ? [] : [unretained]), `Downloads monitoring: ${state}.${monitor.coverageGap ? " Some files could not be checked; coverage is incomplete." : ""}${monitor.lastError !== null ? " The latest check had an error." : ""}`];

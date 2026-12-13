@@ -47,6 +47,36 @@ describe("file protection", () => {
     await screen.findByText(/Rules need an update/);
     expect((screen.getByRole("button", { name: "Check files" }) as HTMLButtonElement).disabled).toBe(true);
   });
+  it("keeps the saved scope and checker evidence when the next folder changes", async () => {
+    const port = new DemoProtection("busy");
+    const saved = await port.status();
+    vi.spyOn(port, "status").mockResolvedValue({ ...saved, busy: false, engine: { ...saved.engine, version: "1.6.0", databaseAt: new Date().toISOString() } });
+    const scan = vi.spyOn(port, "scan");
+    mount(port);
+    const report = await screen.findByRole("region", { name: "Last file check" });
+    const folder = screen.getByRole("combobox", { name: "Folder to check" });
+    expect(folder.closest("details")).toBeNull();
+    fireEvent.change(folder, { target: { value: "startup" } });
+    expect(screen.getByText(/Look for known malware in Your start-up files/)).toBeTruthy();
+    expect(within(report).getByText(/Folder: Downloads/)).toBeTruthy();
+    expect(report.querySelector("time")?.dateTime).toBe(saved.lastScan?.finishedAt);
+    expect(within(report).getByText("ClamAV 1.5.4")).toBeTruthy();
+    expect(scan).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Check files" }));
+    await waitFor(() => expect(scan).toHaveBeenCalledWith("startup"));
+  });
+  it("uses the recorded monitor folder rather than the current monitored folder", async () => {
+    const port = new DemoProtection("monitor-folder");
+    const value = await port.status();
+    vi.spyOn(port, "status").mockResolvedValue({ ...value, monitor: { ...value.monitor, folder: "/Users/demo/Downloads/A different folder" } });
+    const scan = vi.spyOn(port, "scan");
+    mount(port);
+    const report = await screen.findByRole("region", { name: "Last file check" });
+    expect(within(report).getByText(/Folder: Downloads\/Selected folder\./)).toBeTruthy();
+    expect(within(report).queryByText(/A different folder/)).toBeNull();
+    expect(within(report).getByText("Monitored folder only.")).toBeTruthy();
+    expect(scan).not.toHaveBeenCalled();
+  });
   it.each([true, false])("shows matches that could not be saved even with no incident and licence=%s", async licensed => {
     const port = new DemoProtection("incident-capacity");
     const scan = vi.spyOn(port, "scan");

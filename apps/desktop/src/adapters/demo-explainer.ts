@@ -413,7 +413,7 @@ export class DemoExplainer implements ExplainerPort {
   private readonly canned: CannedAnswers;
 
   constructor(
-    readonly id: "claude" | "ollama",
+    readonly id: "claude" | "ollama" | "local_admin",
     catalog: RuleCatalog,
     private readonly failure: ExplainerFailure | null,
     private readonly delayMs: number,

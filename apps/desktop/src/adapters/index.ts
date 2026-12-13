@@ -109,6 +109,8 @@ let localExplainer: AppleExplainerAdapter | undefined;
 export async function createExplainer(settings: ExplainerSettings, deps: ExplainerDeps): Promise<ExplainerPort> {
   if (!settings.aiEnabled) return new NoExplainer();
   switch (settings.provider) {
+    case "local_admin":
+      return new AppleExplainerAdapter({ reportSource: deps.reportSource, provider: "local_admin" });
     case "local":
       return localExplainer ??= new AppleExplainerAdapter({ reportSource: deps.reportSource, provider: "local" });
     case "apple":

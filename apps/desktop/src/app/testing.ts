@@ -263,6 +263,7 @@ export function fakeConnectController(overrides: Partial<AiConnectController> = 
     open: vi.fn(),
     start: vi.fn(),
     useThisMac: vi.fn(),
+    useLocalAdmin: vi.fn(async () => true),
     cancel: vi.fn(),
     tryAgain: vi.fn(),
     chooseAnother: vi.fn(),

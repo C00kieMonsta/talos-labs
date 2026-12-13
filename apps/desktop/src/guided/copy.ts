@@ -213,17 +213,17 @@ export const CONNECT = {
   body: "Your AI gets a short summary of each Mac check. You choose if it can read mail text for an email review.",
   /** The status line while the offered providers are not known yet. */
   loading: "One moment.",
-  rows: { chatgpt: "ChatGPT", claude_plan: "Claude", apple: "On this Mac" },
-  plans: { chatgpt: "Plus or Pro", claude_plan: "Pro or Max", apple: "Apple Intelligence, no account" },
+  rows: { local_admin: "Local Admin", chatgpt: "ChatGPT", claude_plan: "Claude", apple: "On this Mac" },
+  plans: { local_admin: "Local model on this Mac, no account", chatgpt: "Plus or Pro", claude_plan: "Pro or Max", apple: "Apple Intelligence, no account" },
   notAvailable: "Not available yet",
   /** Said once, under the rows: the app hands its explanations to the model the person picks and checks only their shape. */
   disclaimer: "No key to paste: it runs on the AI you pick, and I don't check what it writes.",
-  primary: { chatgpt: "Connect ChatGPT", claude_plan: "Connect Claude", apple: "Use this Mac" },
+  primary: { local_admin: "Connect Local Admin", chatgpt: "Connect ChatGPT", claude_plan: "Connect Claude", apple: "Use this Mac" },
   notNow: "Not now",
   cancel: "Cancel",
   tryAgain: "Try again",
   chooseAnother: "Choose another",
-  done: { chatgpt: "Done. ChatGPT is connected.", claude_plan: "Done. Claude is connected.", apple: "Done. I'll explain things on this Mac." },
+  done: { local_admin: "Done. Local Admin is connected.", chatgpt: "Done. ChatGPT is connected.", claude_plan: "Done. Claude is connected.", apple: "Done. I'll explain things on this Mac." },
   /** The locked rows' plan slot while unlicensed (DESIGN-TIERS 1.7): the plan stays named, so nobody buys a licence for an account that cannot connect. */
   fullVersion: { chatgpt: "Plus or Pro, in the full version", claude_plan: "Pro or Max, in the full version" },
   /** The note under the locked rows; it names only the providers this build offers. */

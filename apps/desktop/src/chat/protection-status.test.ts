@@ -190,11 +190,25 @@ describe("protectionStatus", () => {
     expect(lines.join(" ")).toContain("Last saved downloads check: completed, 17 files checked, 2 skipped.");
   });
 
+  it.each([
+    ["monitor-folder", "Monitored folder only."],
+    ["monitor-changes", "Changed files only. This was not a full folder check."],
+    ["legacy-scan", "Exact target not recorded."],
+  ])("describes %s coverage without putting folder names in chat", async (fixture, expected) => {
+    const protection = new DemoProtection(fixture);
+    const scan = vi.spyOn(protection, "scan");
+    const answer = (await protectionStatus(sources({ protection }))).join(" ");
+    expect(answer).toContain(expected);
+    expect(answer).not.toContain("Selected folder");
+    expect(answer).not.toContain("/Users/");
+    expect(scan).not.toHaveBeenCalled();
+  });
+
   it("reports signature matches that could not be saved separately from saved incidents", async () => {
     const protection = new DemoProtection("incident-capacity");
     const scan = vi.spyOn(protection, "scan");
     const answer = (await protectionStatus(sources({ protection }))).join(" ");
-    expect(answer).toContain("Last saved downloads check: partial, 3 files checked, 0 skipped, scan limit reached.");
+    expect(answer).toContain("Last saved downloads check: partial, 3 files checked, 0 skipped, limited coverage.");
     expect(answer).toContain("1 signature match could not be saved because the file alert history is full.");
     expect(scan).not.toHaveBeenCalled();
   });

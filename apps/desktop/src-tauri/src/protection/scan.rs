@@ -187,18 +187,84 @@ pub fn run(
     scope: Scope,
     cancel: &AtomicBool,
 ) -> Result<ScanReport, String> {
-    run_focused(data, home, scope, cancel, &[], true, None)
+    run_focused(data, home, scope, cancel, &[], None, ScanSource::Scope)
 }
+
+#[derive(Clone, Copy)]
+pub(super) enum ScanSource {
+    Scope,
+    Monitor { full: bool },
+}
+impl ScanSource {
+    fn full(self) -> bool {
+        match self {
+            Self::Scope => true,
+            Self::Monitor { full } => full,
+        }
+    }
+}
+
+pub(super) fn target_descriptor(
+    source: ScanSource,
+    scope: Scope,
+    home: &Path,
+    folder: Option<&Path>,
+) -> Result<ScanTarget, String> {
+    match source {
+        ScanSource::Scope => {
+            if folder.is_some() {
+                return Err("invalid_scan_target".into());
+            }
+            Ok(ScanTarget::Scope)
+        }
+        ScanSource::Monitor { full } => {
+            if scope != Scope::Downloads {
+                return Err("invalid_monitor_folder".into());
+            }
+            let downloads = Scope::Downloads.under(home);
+            let relative_folder = folder
+                .map(|folder| {
+                    let path = folder
+                        .strip_prefix(&downloads)
+                        .ok()
+                        .and_then(|path| path.to_str())
+                        .ok_or_else(|| "invalid_monitor_folder".to_owned())?;
+                    if path.is_empty() {
+                        Ok::<Option<String>, String>(None)
+                    } else {
+                        Ok(Some(path.to_owned()))
+                    }
+                })
+                .transpose()?
+                .flatten();
+            if relative_folder
+                .as_deref()
+                .is_some_and(|path| !valid_relative_folder(path))
+            {
+                return Err("invalid_monitor_folder".into());
+            }
+            Ok(if full {
+                ScanTarget::MonitoredFolder { relative_folder }
+            } else {
+                ScanTarget::ChangedFiles { relative_folder }
+            })
+        }
+    }
+}
+
 pub(super) fn run_focused(
     data: &Path,
     home: &Path,
     scope: Scope,
     cancel: &AtomicBool,
     focus: &[PathBuf],
-    full: bool,
     folder: Option<&Path>,
+    source: ScanSource,
 ) -> Result<ScanReport, String> {
-    let result = run_focused_inner(data, home, scope, cancel, focus, full, folder);
+    if matches!(source, ScanSource::Scope) && !focus.is_empty() {
+        return Err("invalid_scan_target".into());
+    }
+    let result = run_focused_inner(data, home, scope, cancel, focus, folder, source);
     if result.is_err() {
         let activity_scope = match scope {
             Scope::Downloads => crate::journal::SecurityActivityScope::Downloads,
@@ -233,9 +299,10 @@ fn run_focused_inner(
     scope: Scope,
     cancel: &AtomicBool,
     focus: &[PathBuf],
-    full: bool,
     folder: Option<&Path>,
+    source: ScanSource,
 ) -> Result<ScanReport, String> {
+    let full = source.full();
     let dir = root(data)?;
     let engine = engine::status(&dir);
     if !engine.installed {
@@ -272,6 +339,7 @@ fn run_focused_inner(
     } else {
         scope.under(home)
     };
+    let target = target_descriptor(source, scope, home, folder)?;
     let mut inventory = Inventory {
         capacity: MAX_FILES,
         files: Vec::new(),
@@ -422,6 +490,7 @@ fn run_focused_inner(
     let report = ScanReport {
         id: files::id(),
         scope,
+        target: Some(target),
         started_at,
         finished_at: chrono::Utc::now().to_rfc3339(),
         status: status.into(),

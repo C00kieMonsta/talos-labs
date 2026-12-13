@@ -430,8 +430,9 @@ describe("scopeForModel on the month seed", () => {
       expect(parseJournalEntry(JSON.parse(JSON.stringify(entry)), MACOS_CATALOG), entry.kind).toEqual(entry);
     }
     expect(monthDoc.fixes.length).toBe(JOURNAL_LIMITS.maxIdList);
-    expect(monthDoc.modelCalls.length).toBe(43);
+    expect(monthDoc.modelCalls.length).toBe(50);
     expect(monthDoc.modelCalls.some((row) => row.provider === "local" && row.task === "chat")).toBe(true);
+    expect(monthDoc.modelCalls.some((row) => row.provider === "local_admin" && row.task === "chat")).toBe(true);
     expect(monthDoc.watch?.cycles).toBe(720);
     expect(monthDoc.watch?.cyclesPerDay.length).toBe(31);
   });

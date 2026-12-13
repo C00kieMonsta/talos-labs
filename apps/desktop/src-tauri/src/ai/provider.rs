@@ -100,6 +100,7 @@ pub struct OfferedResponse {
     #[serde(rename = "claude_plan")]
     pub claude_plan: bool,
     pub apple: bool,
+    pub local_admin: bool,
 }
 
 /// How long a sign-in may stay open before it is given up as `timeout`.
@@ -284,6 +285,7 @@ pub async fn ai_connect_offered(
         chatgpt: chatgpt_oauth::offered(),
         claude_plan: claude_code::offered(),
         apple,
+        local_admin: super::local_admin::offered(),
     })
 }
 
@@ -412,11 +414,12 @@ mod tests {
             chatgpt: true,
             claude_plan: false,
             apple: true,
+            local_admin: false,
         })
         .unwrap();
         assert_eq!(
             offered,
-            serde_json::json!({ "chatgpt": true, "claude_plan": false, "apple": true })
+            serde_json::json!({ "chatgpt": true, "claude_plan": false, "apple": true, "local_admin": false })
         );
         assert_eq!(
             serde_json::to_value(ConnectPoll::stage(Stage::SigningIn)).unwrap(),
@@ -448,6 +451,7 @@ mod tests {
             chatgpt,
             claude_plan,
             apple: true,
+            local_admin: false,
         })
         .unwrap();
         assert_eq!(

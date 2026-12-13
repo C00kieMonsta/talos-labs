@@ -308,6 +308,7 @@ export const PROVIDER_NAMES: Readonly<Record<ExplainerProvider, string>> = {
   claude: "Claude API key",
   ollama: "Local Ollama",
   local: "Local Qwen",
+  local_admin: "Local Admin",
 };
 
 /** The plans a subscription route needs. */
@@ -324,6 +325,7 @@ export const MODEL_MARK_NAMES: Readonly<Record<ExplainerProvider, string>> = {
   claude: "Claude",
   ollama: "a local model",
   local: "Qwen on this Mac",
+  local_admin: "Local Admin on this Mac",
 };
 
 /** The strip's Back names where it leads: the label beside the chevron, "Back to {label}" on the aria-label. */
@@ -433,7 +435,7 @@ export const PRIVACY_SENTENCE_REMOTE =
 
 /** The About sentence: the v0.2 line for On this Mac, the two-part statement for every other provider. */
 export function privacySentence(provider: ExplainerProvider): string {
-  return provider === "local" ? "The downloaded model writes explanations on this Mac. Optional threat research shares product names." : provider === "apple" ? PRIVACY_SENTENCE : PRIVACY_SENTENCE_REMOTE;
+  return provider === "local_admin" ? "Local Admin writes explanations on this Mac using its chosen local model. Optional threat research shares product names." : provider === "local" ? "The downloaded model writes explanations on this Mac. Optional threat research shares product names." : provider === "apple" ? PRIVACY_SENTENCE : PRIVACY_SENTENCE_REMOTE;
 }
 
 /* JOURNAL region (Session A): the Settings Privacy section (docs/design/DESIGN-JOURNAL.md section 7). */

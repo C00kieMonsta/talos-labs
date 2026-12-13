@@ -45,12 +45,14 @@ interface ProviderState {
 export class DemoAiConnect implements AiConnectPort {
   private readonly states: Record<ConnectProvider, ProviderState>;
   private readonly appleOffered: boolean;
+  private readonly localAdminOffered: boolean;
   private readonly outcome: DemoConnectOutcome;
   private readonly delayMs: number;
   private readonly claudeFetch: boolean;
   private running: { provider: ConnectProvider; controller: AbortController } | null = null;
 
   constructor(options: DemoAiConnectOptions = {}) {
+    this.localAdminOffered = options.provider === "local_admin";
     const seeded = isConnectProvider(options.provider) ? options.provider : null;
     const seededState = options.ai ?? "not_connected";
     const states = {} as Record<ConnectProvider, ProviderState>;
@@ -80,8 +82,10 @@ export class DemoAiConnect implements AiConnectPort {
   }
 
   async offered(): Promise<ConnectOffered> {
-    return { chatgpt: this.states.chatgpt.offered, claude_plan: this.states.claude_plan.offered, apple: this.appleOffered };
+    return { chatgpt: this.states.chatgpt.offered, claude_plan: this.states.claude_plan.offered, apple: this.appleOffered, ...(this.localAdminOffered ? { local_admin: true } : {}) };
   }
+
+  async connectLocalAdmin(): Promise<boolean> { return this.localAdminOffered; }
 
   async start(provider: ConnectProvider): Promise<ConnectPoll> {
     recordDemoCall({ kind: "aiConnectStart", arg: provider });

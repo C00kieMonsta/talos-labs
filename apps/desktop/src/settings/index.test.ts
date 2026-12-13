@@ -40,8 +40,8 @@ describe("settings defaults", () => {
   });
 
   it("lists the six providers in order and splits them by who may choose them", () => {
-    expect(PROVIDERS).toEqual(["apple", "chatgpt", "claude_plan", "claude", "ollama", "local"]);
-    expect(CONSUMER_PROVIDERS).toEqual(["apple", "chatgpt", "claude_plan"]);
+    expect(PROVIDERS).toEqual(["apple", "chatgpt", "claude_plan", "claude", "ollama", "local", "local_admin"]);
+    expect(CONSUMER_PROVIDERS).toEqual(["apple", "chatgpt", "claude_plan", "local_admin"]);
     expect(DEVELOPER_PROVIDERS).toEqual(["claude", "ollama"]);
     for (const p of CONSUMER_PROVIDERS) expect(isDeveloperProvider(p)).toBe(false);
     for (const p of DEVELOPER_PROVIDERS) expect(isDeveloperProvider(p)).toBe(true);
@@ -258,7 +258,7 @@ describe("effectiveExplainer", () => {
     for (const provider of PROVIDERS) {
       const stored = { ...DEFAULT_SETTINGS.explainer, provider, aiEnabled: false };
       const free = effectiveExplainer(stored, false);
-      expect(free.provider, provider).toBe("apple");
+      expect(free.provider, provider).toBe(provider === "local_admin" ? "local_admin" : "apple");
       expect(free.aiEnabled).toBe(false);
       expect(free.claudeModel).toBe(stored.claudeModel);
       expect(stored.provider).toBe(provider);

@@ -34,6 +34,6 @@ describe("GuidedModelBlock", () => {
       expect(block?.querySelector(".model-text")?.textContent).toBe("A line.");
       cleanup();
     }
-    expect(MODEL_MARK_NAMES).toEqual({ apple: "Apple Intelligence", chatgpt: "ChatGPT", claude_plan: "Claude", claude: "Claude", ollama: "a local model", local: "Qwen on this Mac" });
+    expect(MODEL_MARK_NAMES).toEqual({ apple: "Apple Intelligence", chatgpt: "ChatGPT", claude_plan: "Claude", claude: "Claude", ollama: "a local model", local: "Qwen on this Mac", local_admin: "Local Admin on this Mac" });
   });
 });

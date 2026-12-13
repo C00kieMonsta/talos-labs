@@ -387,8 +387,8 @@ async function historicalResponse(page: Page, baseUrl: string): Promise<void> {
   await page.getByText(/Check running programs for a current result/).waitFor();
   await page.getByText("File check options", { exact: true }).click();
   await page.getByRole("button", { name: "Check files", exact: true }).click();
-  await page.getByText("Last file check", { exact: true }).click();
-  await page.getByText(/3 files checked\. 1 matches\. 0 skipped\./).waitFor();
+  await page.getByRole("region", { name: "Last file check" }).waitFor();
+  await page.getByText(/3 files checked\. 1 match\. 0 skipped\./).waitFor();
   assert.equal(await time.getAttribute("datetime"), checkedAt);
   await page.getByRole("button", { name: "Check running programs", exact: true }).click();
   const confirm = page.getByRole("button", { name: "Confirm stop matched programs", exact: true });

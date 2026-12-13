@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createElement } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { AiConnectController, ConnectOffered, ConnectStage } from "../scan/ai-connect";
 import { StatefulProvider, fakeAdapters, fakeConnectController, fakeContextValue } from "../app/testing";
 import { ConnectScreen, connectRows } from "./ConnectScreen";
@@ -28,6 +28,13 @@ function links(): string[] {
 }
 
 describe("ConnectScreen, choosing", () => {
+  it("offers Local Admin without locking it behind a subscription and checks its endpoint", async () => {
+    const { connect } = renderConnect({ offered: { ...ALL, local_admin: true }, locked: true });
+    expect((screen.getByRole("radio", { name: /Local Admin/ }) as HTMLInputElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Connect Local Admin" }));
+    await waitFor(() => expect(connect.useLocalAdmin).toHaveBeenCalledOnce());
+    expect(connect.start).not.toHaveBeenCalled();
+  });
   it("asks the port once on mount and shows the loading line with no primary and no rows while offered is unknown", () => {
     const { connect } = renderConnect({ offered: null, connectable: false });
     expect(connect.ensureOffered).toHaveBeenCalledTimes(1);

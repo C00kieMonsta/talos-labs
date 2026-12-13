@@ -1,7 +1,7 @@
 import type { RuleId, ScanReport, WatchState } from "@talos/core";
 import type { AdvisoryStatus } from "../advisories/port";
 import type { FileProtection } from "../protection/port";
-import { unretainedFileWarning } from "../protection/scan-summary";
+import { fileScanCoverage, unretainedFileWarning } from "../protection/scan-summary";
 import type { Route, WorkspacePanel } from "../app/router";
 import type { SecurityBriefingInput } from "@talos/core";
 
@@ -98,7 +98,7 @@ export function buildAssistantBriefing(input: BriefingEvidence): AssistantBriefi
     detail: input.filesUnavailable ? "Saved file evidence could not be read." : files === null ? "Reading saved file evidence."
       : files.busy ? "A file operation is running." : pendingFiles.length > 0 ? `${plural(pendingFiles.length, "saved detection")} to review.`
         : unretained !== null ? "Some signature matches could not be saved." : incompleteFiles || files.monitor.coverageGap ? "Some files or monitoring events were not checked."
-          : files.lastScan === null ? "No saved folder scan. Monitoring and folder scans have separate scope." : "Last folder scan only. Other folders and later changes may not be covered." });
+          : files.lastScan === null ? "No saved file check. Monitoring and folder scans have separate scope." : `${fileScanCoverage(files.lastScan)} Other folders and later changes may not be covered.` });
   const softwareState: CoverageState = input.softwareUnavailable || software?.lastError ? "unavailable" : software === null || software.busy ? "checking"
     : knownSoftware > 0 ? "attention" : incompleteSoftware ? "partial" : software.report === null ? "not_checked" : software.stale ? "stale" : ageState(softwareAt, now);
   coverage.push({ source: "software", label: "Software", state: softwareState, observedAt: softwareAt, panel: "software",

@@ -10,10 +10,10 @@ import { StepFrame } from "./StepFrame";
 import { CONNECT, CONNECTING, CONNECT_FAILED, RESULT } from "./copy";
 
 /** A row of the radiogroup: the two subscription providers and the no-account option. */
-export type ConnectRow = ConnectProvider | "apple";
+export type ConnectRow = ConnectProvider | "apple" | "local_admin";
 
-const ROW_ORDER: readonly ConnectRow[] = ["chatgpt", "claude_plan", "apple"];
-const ROW_ICONS = { chatgpt: ICONS.extensions, claude_plan: ICONS.extensions, apple: ICONS.mac } as const;
+const ROW_ORDER: readonly ConnectRow[] = ["local_admin", "chatgpt", "claude_plan", "apple"];
+const ROW_ICONS = { chatgpt: ICONS.extensions, claude_plan: ICONS.extensions, apple: ICONS.mac, local_admin: ICONS.mac } as const;
 
 interface RowState {
   readonly key: ConnectRow;
@@ -24,9 +24,9 @@ interface RowState {
 
 /** ChatGPT and Claude are always listed (disabled when the build cannot offer them or, unlicensed, locked); On this Mac only when the Mac can run it. */
 export function connectRows(offered: ConnectOffered, locked = false): readonly RowState[] {
-  return ROW_ORDER.filter((key) => key !== "apple" || offered.apple).map((key) => {
-    const held = key !== "apple" && offered[key] && locked;
-    return { key, enabled: offered[key] && !held, locked: held };
+  return ROW_ORDER.filter((key) => (key !== "apple" || offered.apple) && (key !== "local_admin" || offered.local_admin === true)).map((key) => {
+    const held = (key === "chatgpt" || key === "claude_plan") && offered[key] && locked;
+    return { key, enabled: offered[key] === true && !held, locked: held };
   });
 }
 
@@ -97,6 +97,16 @@ export function ConnectScreen() {
     ensureOffered();
   }, [ensureOffered]);
   const titleId = useId();
+  const [localBusy, setLocalBusy] = useState(false);
+  const [localFailed, setLocalFailed] = useState(false);
+  async function connectLocal() {
+    if (localBusy) return;
+    setLocalBusy(true);
+    setLocalFailed(false);
+    try { setLocalFailed(!await connect.useLocalAdmin()); }
+    catch { setLocalFailed(true); }
+    finally { setLocalBusy(false); }
+  }
   const [picked, setPicked] = useState<ConnectRow | null>(null);
   const { stage, offered } = connect;
 
@@ -136,11 +146,11 @@ export function ConnectScreen() {
       ? null
       : {
           label: CONNECT.primary[selected],
-          disabled: starting !== null,
-          onClick: () => (selected === "apple" ? connect.useThisMac() : connect.start(selected)),
+          disabled: starting !== null || localBusy,
+          onClick: () => (selected === "apple" ? connect.useThisMac() : selected === "local_admin" ? void connectLocal() : connect.start(selected)),
         };
   return (
-    <StepFrame progress={null} title={CONNECT.title} titleId={titleId} body={<p>{CONNECT.body}</p>} className="guided-connect" primary={primary} link={{ label: CONNECT.notNow, onClick: connect.notNow, disabled: starting !== null }}>
+    <StepFrame progress={null} title={CONNECT.title} titleId={titleId} body={<p>{CONNECT.body}</p>} className="guided-connect" primary={primary} link={{ label: CONNECT.notNow, onClick: connect.notNow, disabled: starting !== null || localBusy }}>
       {offered === null ? (
         <ConnectStatus text={CONNECT.loading} />
       ) : (
@@ -148,16 +158,17 @@ export function ConnectScreen() {
           <div className="guided-choice" role="radiogroup" aria-labelledby={titleId}>
             {rows.map((row) => (
               <label key={row.key} className="guided-choice-row" aria-disabled={row.enabled ? undefined : "true"}>
-                <input type="radio" name="ai-provider" value={row.key} checked={selected === row.key} disabled={!row.enabled || starting !== null} onChange={() => setPicked(row.key)} />
+                <input type="radio" name="ai-provider" value={row.key} checked={selected === row.key} disabled={!row.enabled || starting !== null || localBusy} onChange={() => setPicked(row.key)} />
                 <Icon icon={ROW_ICONS[row.key]} size={20} className="guided-choice-icon" />
                 <span className="guided-choice-text">{CONNECT.rows[row.key]}</span>
-                <span className="guided-choice-plan">{row.locked && row.key !== "apple" ? CONNECT.fullVersion[row.key] : row.enabled ? CONNECT.plans[row.key] : CONNECT.notAvailable}</span>
+                <span className="guided-choice-plan">{row.locked && (row.key === "chatgpt" || row.key === "claude_plan") ? CONNECT.fullVersion[row.key] : row.enabled ? CONNECT.plans[row.key] : CONNECT.notAvailable}</span>
               </label>
             ))}
           </div>
           {locked !== null && <LockedNote note={locked.note} billed={locked.billed} />}
           <p className="guided-meta guided-connect-note">{CONNECT.disclaimer}</p>
-          {starting !== null && <ConnectStatus text={CONNECT.loading} />}
+          {(starting !== null || localBusy) && <ConnectStatus text={CONNECT.loading} />}
+          {localFailed && <p className="guided-meta" role="alert">Open Local Admin and turn on its endpoint with a local model, then try again.</p>}
         </>
       )}
     </StepFrame>

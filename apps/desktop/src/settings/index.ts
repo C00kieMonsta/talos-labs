@@ -7,9 +7,9 @@ export type { WatchInterval };
 /**
  * Where AI help comes from. "apple" runs on this Mac; "chatgpt" and "claude_plan" are the
  * person's own subscriptions, connected in the browser; "claude" (API key) and "ollama" need
- * Developer mode.
+ * Developer mode. "local_admin" uses Local Admin’s local model without a sign-in.
  */
-export type ExplainerProvider = "apple" | "chatgpt" | "claude_plan" | "claude" | "ollama" | "local";
+export type ExplainerProvider = "apple" | "chatgpt" | "claude_plan" | "claude" | "ollama" | "local" | "local_admin";
 
 export interface ExplainerSettings {
   provider: ExplainerProvider;
@@ -71,9 +71,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   assistant: { automaticBriefings: true, automaticEmailReview: false },
 };
 
-export const PROVIDERS = ["apple", "chatgpt", "claude_plan", "claude", "ollama", "local"] as const satisfies readonly ExplainerProvider[];
+export const PROVIDERS = ["apple", "chatgpt", "claude_plan", "claude", "ollama", "local", "local_admin"] as const satisfies readonly ExplainerProvider[];
 /** Offered on the Connect screen. */
-export const CONSUMER_PROVIDERS: readonly ExplainerProvider[] = ["apple", "chatgpt", "claude_plan"];
+export const CONSUMER_PROVIDERS: readonly ExplainerProvider[] = ["apple", "chatgpt", "claude_plan", "local_admin"];
 /** Only reachable in Developer mode. */
 export const DEVELOPER_PROVIDERS: readonly ExplainerProvider[] = ["claude", "ollama"];
 

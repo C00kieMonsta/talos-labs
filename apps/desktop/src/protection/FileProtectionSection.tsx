@@ -4,7 +4,8 @@ import type { FileEngine, FileIncident, FileMonitor, FileProtection, FileScan, F
 import type { ProcessPreview, ProcessReport } from "./port";
 import { ControlSwitch } from "../workspace/ControlSwitch";
 import { openWorkspace } from "../app/router";
-import { unretainedFileWarning } from "./scan-summary";
+import { FILE_SCOPE_LABELS, unretainedFileWarning } from "./scan-summary";
+import { FileScanReport } from "./FileScanReport";
 import { useProtectionStatus } from "./useProtectionStatus";
 
 const ERRORS: Readonly<Record<string, string>> = {
@@ -26,7 +27,6 @@ const ERRORS: Readonly<Record<string, string>> = {
   monitor_enabled: "Turn off file monitoring before changing its folder.",
 };
 function errorLine(error: unknown) { const key = typeof error === "string" ? error : error instanceof Error ? error.message : ""; return ERRORS[key] ?? "I couldn't finish that. The result is unverified."; }
-const SCOPES: Readonly<Record<FileScope, string>> = { downloads: "Downloads", applications: "Applications in your home folder", startup: "Your start-up files" };
 
 interface LocalFileUiState {
   readonly port: ProtectionPort;
@@ -159,9 +159,10 @@ export function FileProtectionSection({ view = "all" }: { view?: "all" | "files"
   </section>;
   return (
     <div id="file-protection" tabIndex={-1} className="file-protection"><h3>Check files</h3><p className="muted small" role="status">File checker status: {checkerStatus}.</p>
-      <p>Look for known malware in {SCOPES[scope]}. Files stay on this Mac.</p>
+      <p>Look for known malware in {FILE_SCOPE_LABELS[scope]}. Files stay on this Mac.</p>
       {engine === undefined ? <p role="status">Reading the file checker.</p> : !engine.installed ? <p>Optional file checking needs setup. <button type="button" className="guided-link" aria-expanded={optionsOpen} aria-controls={optionsId} onClick={() => { setOptionsOpen(true); requestAnimationFrame(() => optionsRef.current?.querySelector("summary")?.focus()); }}>Review setup requirements</button></p> : !ready ? <div className="setting-row"><span className="setting-text">The file checker needs up-to-date detection rules.</span><button type="button" className="toolbar-button" disabled={running || unverified} onClick={() => void run("update", () => port.update(), false, (next: FileEngine) => savedStatus.accept(value => value === null ? null : { ...value, engine: next }))}>{busy === "update" ? "Updating…" : "Update detection rules"}</button></div> : null}
-      {!gate.watchLocked && <div className="file-incident-actions">
+      {!gate.watchLocked && <div className="file-scan-controls">
+        <label htmlFor={scopeId}>Folder to check</label><select id={scopeId} value={scope} disabled={running} onChange={(event) => setScope(event.target.value as FileScope)}>{Object.entries(FILE_SCOPE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
         <button type="button" className="button button-primary" disabled={!ready || running || unverified} onClick={() => void run("scan", () => port.scan(scope), false, (scan: FileScan) => savedStatus.accept(value => value === null ? null : { ...value, lastScan: scan }))}>Check files</button>
         {running && <button type="button" className="toolbar-button" onClick={() => void cancelScan()}>Stop</button>}
       </div>}
@@ -171,8 +172,7 @@ export function FileProtectionSection({ view = "all" }: { view?: "all" | "files"
       {running && <p role="status">{busy === "scan" ? "Checking file contents. You can leave this screen while I work." : busy === "update" ? "Updating detection rules." : "Checking the requested action."}</p>}
       {unretained !== null && <p role="alert">{unretained}</p>}
       {unretained !== null && <button type="button" className="guided-link" onClick={() => openWorkspace(router, "history")}>View file check history</button>}
-      {unretained === null && report != null && (report.status !== "completed" || report.skipped > 0 || report.limited) && <p role="status">Some files could not be checked. Open Last file check for details.</p>}
-      {report !== null && report !== undefined && <details className="file-check-report"><summary>Last file check</summary><p role="status">{report.status === "completed" ? "File check finished." : report.status === "cancelled" ? "File check stopped." : "File check is incomplete."} {report.filesScanned} files checked. {report.detections} matches. {report.skipped} skipped.</p>{(report.skipped > 0 || report.limited) && <p className="muted">Unreadable files, links, large files and scan limits leave gaps. A file check cannot establish that the Mac is free of malware.</p>}</details>}
+      {report != null && <FileScanReport scan={report} />}
       {error !== null && <p role="alert">{error}</p>}
       {statusError !== null && <div className="file-status-recovery"><p role="alert">{statusError} The displayed file status may be out of date.</p><button type="button" className="toolbar-button" onClick={() => void refresh()}>Reload file status</button></div>}
       {status?.incidents.map((incident) => <IncidentRow key={incident.id} incident={incident} disabled={busy !== null || unverified} canMove={!gate.watchLocked} onAction={(restore) => run("action", () => port.act(incident.id, restore), true, rememberIncident)} onReveal={() => void run("reveal", () => port.reveal(incident.id), true)} onNetwork={() => void run("network", () => adapters.openSettingsPane("network"), true)} onPreview={() => run("process", () => port.processPreview(incident.id), true)} onStop={(plan) => run("process", () => port.processStop(plan), true, next => rememberProcess(incident.id, next))} />)}
@@ -180,7 +180,6 @@ export function FileProtectionSection({ view = "all" }: { view?: "all" | "files"
         {engine?.installed === true ? <p className="muted">ClamAV {engine.version}. {engine.databaseAt === null ? "No detection rules downloaded." : `${engine.stale ? "Rules need an update" : "Rules dated"}: ${new Date(engine.databaseAt).toLocaleDateString()}.`}</p> : <p>{ERRORS.engine_unavailable} Your other malware-protection software is separate from this optional checker.</p>}
         {!gate.watchLocked && <>
           {ready && <button type="button" className="toolbar-button" disabled={running || unverified} onClick={() => void run("update", () => port.update(), false, (engine: FileEngine) => savedStatus.accept(value => value === null ? null : { ...value, engine }))}>Update detection rules</button>}
-          <div className="setting-row"><label className="setting-text" htmlFor={scopeId}>Folder to check</label><select id={scopeId} value={scope} disabled={running} onChange={(event) => setScope(event.target.value as FileScope)}>{Object.entries(SCOPES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
           <div className="setting-row"><span className="setting-text"><strong>Folder to monitor</strong><small>{status?.monitor.folder ?? "All of Downloads"}</small></span><button type="button" className="toolbar-button" disabled={running || unverified || status?.monitor.enabled === true} onClick={() => void run("folder", () => port.watchFolder(false), false, (monitor: FileMonitor) => savedStatus.accept(value => value === null ? null : { ...value, monitor }))}>Choose folder inside Downloads</button>{status?.monitor.folder != null && <button type="button" className="toolbar-button" disabled={running || unverified || status.monitor.enabled} onClick={() => void run("folder", () => port.watchFolder(true), false, (monitor: FileMonitor) => savedStatus.accept(value => value === null ? null : { ...value, monitor }))}>Use all Downloads</button>}</div>
         </>}
         <p className="muted">Detection rules are downloaded during setup and updates. File checks then work offline. A file may run before a background check finishes.</p>

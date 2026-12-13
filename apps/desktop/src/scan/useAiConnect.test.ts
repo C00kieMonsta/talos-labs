@@ -32,6 +32,7 @@ function fakePort(): FakePort {
     startError: null,
     startErrorOnce: null,
     offered: vi.fn(async () => port.offeredValue),
+    connectLocalAdmin: vi.fn(async () => true),
     start: vi.fn(async () => {
       if (port.startError !== null) throw new Error(port.startError);
       if (port.startErrorOnce !== null) {
@@ -137,6 +138,32 @@ afterEach(() => {
 });
 
 describe("useAiConnect offered", () => {
+  it("connects Local Admin without a licence or a browser sign-in", async () => {
+    const h = harness(GUIDED, { availability: null, licensed: false });
+    h.port.offeredValue = { chatgpt: false, claude_plan: false, apple: false, local_admin: true };
+    act(() => h.result.current.connect.open(GUIDED));
+    await tick(0);
+    expect(h.result.current.connect.connectable).toBe(true);
+    await act(async () => { expect(await h.result.current.connect.useLocalAdmin()).toBe(true); });
+    expect(h.result.current.settings.explainer.provider).toBe("local_admin");
+    expect(h.result.current.settings.developer.enabled).toBe(false);
+    expect(h.port.start).not.toHaveBeenCalled();
+  });
+
+  it("keeps the previous AI when Local Admin is unavailable or its connection returns after leaving", async () => {
+    const h = harness();
+    act(() => h.result.current.connect.open(GUIDED));
+    h.port.connectLocalAdmin = vi.fn(async () => false);
+    await act(async () => { expect(await h.result.current.connect.useLocalAdmin()).toBe(false); });
+    expect(h.result.current.settings.explainer.provider).toBe("apple");
+    let finish!: (ready: boolean) => void;
+    h.port.connectLocalAdmin = () => new Promise(resolve => { finish = resolve; });
+    const pending = h.result.current.connect.useLocalAdmin();
+    act(() => h.result.current.connect.notNow());
+    await act(async () => { finish(true); expect(await pending).toBe(false); });
+    expect(h.result.current.settings.explainer.provider).toBe("apple");
+  });
+
   it("never asks the port on mount (that would probe the Apple helper at launch); ensureOffered asks once and exposes offered and connectable", async () => {
     const h = harness();
     await tick(0);

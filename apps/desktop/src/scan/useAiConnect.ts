@@ -96,7 +96,7 @@ export function useAiConnect(deps: AiConnectDeps): AiConnectController {
   }, []);
 
   /** Writes the provider and turns the switch on, clears the one it replaces and shows the done tick; the effect below returns. */
-  const finishDone = useCallback((provider: ConnectProvider | "apple") => {
+  const finishDone = useCallback((provider: ConnectProvider | "apple" | "local_admin") => {
     const { port, settings, updateExplainer, licensed } = depsRef.current;
     const previous = settings.explainer.provider;
     // Unlicensed, "Use this Mac" turns the AI on and keeps the stored provider and its sign-in for the full version (DESIGN-TIERS 1.7).
@@ -292,6 +292,18 @@ export function useAiConnect(deps: AiConnectDeps): AiConnectController {
     finishDone("apple");
   }, [finishDone, stopPolling]);
 
+  const useLocalAdmin = useCallback(async () => {
+    const mine = generation.current;
+    const port = depsRef.current.port;
+    const ready = await port.connectLocalAdmin?.().catch(() => false) ?? false;
+    if (!ready || mine !== generation.current || depsRef.current.router.route.name !== "connect") return false;
+    const previous = running.current;
+    stopPolling();
+    if (previous !== null) void port.cancel(previous).catch(() => undefined);
+    finishDone("local_admin");
+    return true;
+  }, [finishDone, stopPolling]);
+
   const cancel = useCallback(() => {
     const provider = running.current;
     if (provider === null) return;
@@ -363,7 +375,7 @@ export function useAiConnect(deps: AiConnectDeps): AiConnectController {
 
   const askedRecently = aiAskedRecently(deps.memory, now());
   const locked = !deps.licensed;
-  const connectable = offered !== null && !locked && (offered.chatgpt || offered.claude_plan);
+  const connectable = offered !== null && (offered.local_admin === true || (!locked && (offered.chatgpt || offered.claude_plan)));
 
   return useMemo(
     () => ({
@@ -377,6 +389,7 @@ export function useAiConnect(deps: AiConnectDeps): AiConnectController {
       open,
       start,
       useThisMac,
+      useLocalAdmin,
       cancel,
       tryAgain,
       chooseAnother,
@@ -385,6 +398,6 @@ export function useAiConnect(deps: AiConnectDeps): AiConnectController {
       disconnect,
       consumeResume,
     }),
-    [stage, offered, connectable, locked, askedRecently, resumeExplain, ensureOffered, open, start, useThisMac, cancel, tryAgain, chooseAnother, notNow, signInAgain, disconnect, consumeResume],
+    [stage, offered, connectable, locked, askedRecently, resumeExplain, ensureOffered, open, start, useThisMac, useLocalAdmin, cancel, tryAgain, chooseAnother, notNow, signInAgain, disconnect, consumeResume],
   );
 }

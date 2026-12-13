@@ -10,12 +10,17 @@ export interface FileIncident {
 }
 export interface ProcessPreview { readonly planId: string; readonly matched: number; readonly unreadable: number; readonly limited: boolean }
 export interface ProcessReport { readonly checkedAt: string; readonly matched: number; readonly noLongerRunning: number; readonly forced: number; readonly unverified: number; readonly remainingMatches: number; readonly unreadable: number; readonly limited: boolean; readonly complete: boolean }
+export type FileScanTarget =
+  | { readonly kind: "scope" }
+  | { readonly kind: "monitored_folder" | "changed_files"; readonly relativeFolder: string | null };
 export interface FileScan {
   readonly id: string; readonly scope: FileScope; readonly startedAt: string; readonly finishedAt: string;
   readonly status: "completed" | "partial" | "cancelled" | "failed"; readonly filesSeen: number; readonly filesScanned: number;
   readonly skipped: number; readonly detections: number; readonly limited: boolean; readonly engineVersion: string; readonly databaseAt: string;
   /** Absent on reports saved before incident-cap reporting was introduced. */
   readonly unretainedDetections?: number;
+  /** Missing on legacy reports. A monitor folder is relative to Downloads, never a home path. */
+  readonly target?: FileScanTarget | null;
 }
 export interface FileEngine { readonly installed: boolean; readonly version: string | null; readonly databasePresent: boolean; readonly databaseAt: string | null; readonly stale: boolean }
 export interface FileMonitor { readonly enabled: boolean; readonly running: boolean; readonly coverageGap: boolean; readonly lastError: string | null; readonly folder?: string | null }
@@ -84,12 +89,25 @@ export class DemoProtection implements ProtectionPort {
     }
     if (fixture === "busy") {
       const savedAt = new Date(Date.now() - 86_400_000).toISOString();
-      this.value = { ...this.value, busy: true, lastScan: { id: "c".repeat(32), scope: "downloads", startedAt: savedAt, finishedAt: savedAt, status: "completed", filesSeen: 3, filesScanned: 3, skipped: 0, detections: 0, limited: false, engineVersion: "1.5.4", databaseAt: savedAt } };
+      this.value = { ...this.value, busy: true, lastScan: { id: "c".repeat(32), scope: "downloads", target: { kind: "scope" }, startedAt: savedAt, finishedAt: savedAt, status: "completed", filesSeen: 3, filesScanned: 3, skipped: 0, detections: 0, limited: false, engineVersion: "1.5.4", databaseAt: savedAt } };
     }
     if (fixture === "incident-capacity" || fixture === "historical-capacity") {
       const overflow: FileScan = { id: "c".repeat(32), scope: "downloads", startedAt: stamp, finishedAt: stamp, status: "partial", filesSeen: 3, filesScanned: 3, skipped: 0, detections: 1, unretainedDetections: 1, limited: true, engineVersion: "1.5.4", databaseAt: stamp };
       this.value = { ...this.value, lastScan: overflow, lastUnretainedScan: overflow };
       if (fixture === "historical-capacity") this.value = { ...this.value, lastScan: { ...overflow, id: "e".repeat(32), scope: "startup", status: "completed", detections: 0, unretainedDetections: 0, limited: false } };
+    }
+    if (fixture === "monitor-folder" || fixture === "monitor-changes" || fixture === "monitor-long-folder" || fixture === "legacy-scan") {
+      const focused = fixture === "monitor-changes";
+      const target: FileScanTarget | undefined = fixture === "legacy-scan" ? undefined : {
+        kind: focused ? "changed_files" : "monitored_folder",
+        relativeFolder: fixture === "monitor-long-folder" ? `Selected folder/${"a".repeat(220)}` : "Selected folder",
+      };
+      this.value = { ...this.value, lastScan: {
+        id: "f".repeat(32), scope: "downloads", startedAt: stamp, finishedAt: stamp,
+        status: focused ? "partial" : "completed", filesSeen: 3, filesScanned: 3, skipped: 0,
+        detections: 0, limited: focused, engineVersion: "1.5.4", databaseAt: stamp,
+        ...(target === undefined ? {} : { target }),
+      } };
     }
   }
   async status() { if (this.unreadableReads > 0) { this.unreadableReads--; throw new Error("storage_unavailable"); } return this.value; }
@@ -97,7 +115,7 @@ export class DemoProtection implements ProtectionPort {
     this.cancelled = false;
     await new Promise((resolve) => setTimeout(resolve, 500));
     const stamp = new Date().toISOString();
-    const scan: FileScan = { id: "c".repeat(32), scope, startedAt: stamp, finishedAt: stamp, status: this.cancelled ? "cancelled" : "completed", filesSeen: 3, filesScanned: this.cancelled ? 0 : 3, skipped: this.cancelled ? 3 : 0, detections: this.cancelled ? 0 : this.value.incidents.length, limited: false, engineVersion: "1.5.4", databaseAt: stamp };
+    const scan: FileScan = { id: "c".repeat(32), scope, target: { kind: "scope" }, startedAt: stamp, finishedAt: stamp, status: this.cancelled ? "cancelled" : "completed", filesSeen: 3, filesScanned: this.cancelled ? 0 : 3, skipped: this.cancelled ? 3 : 0, detections: this.cancelled ? 0 : this.value.incidents.length, limited: false, engineVersion: "1.5.4", databaseAt: stamp };
     this.value = { ...this.value, lastScan: scan }; this.changed();
     return scan;
   }

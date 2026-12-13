@@ -19,6 +19,8 @@ Start with the [project overview](../readme.md) and [contribution guide](../CONT
 | [Benchmark references](CIS-MAP.md) | Trace rule references to the upstream benchmark map |
 | [Roadmap](ROADMAP.md) | Find development priorities and deferred capabilities |
 
+The [Malwarebytes comparison and Rune assessment](notes/malwarebytes-and-rune.md) records the local artifact investigation, applied scan-report changes and UI framework decision.
+
 ## Maintainer guides
 
 | Guide | Use it for |
