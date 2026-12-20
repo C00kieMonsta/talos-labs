@@ -1,6 +1,8 @@
 name: release
 
 # Builds, signs and notarises the universal macOS app and attaches the DMG to a DRAFT release.
+# With signing set to adhoc it builds an ad hoc signed preview without Apple credentials.
+# Every draft also carries Talos-Labs.dmg, the fixed name behind the releases/latest/download link.
 # Nothing here publishes a release; the owner reviews the draft and publishes it by hand (docs/RELEASE.md).
 
 # Hosted builds are paused during local development. Releases require an explicit run.
@@ -13,6 +15,12 @@ on:
         required: true
         default: choose
         options: [choose, "on", "off"]
+      signing:
+        description: "notarised needs the Apple secrets (docs/SIGNING.md). adhoc builds a preview that macOS opens only after Open Anyway."
+        type: choice
+        required: true
+        default: notarised
+        options: [notarised, adhoc]
 
 concurrency:
   group: release-${{ github.ref }}
@@ -38,6 +46,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           INPUT_CHATGPT: ${{ inputs.chatgpt }}
+          INPUT_SIGNING: ${{ inputs.signing }}
           ALL_VARS: ${{ toJSON(vars) }}
         run: |
           set -euo pipefail
@@ -59,12 +68,18 @@ jobs:
             on|off) ;;
             *) echo "::error::ChatGPT must be chosen as on or off for this release ($source is '${choice}')."; exit 1 ;;
           esac
+          signing="${INPUT_SIGNING:-notarised}"
+          case "$signing" in
+            notarised|adhoc) ;;
+            *) echo "::error::Signing must be notarised or adhoc (got '${signing}')."; exit 1 ;;
+          esac
           {
             echo "TAG=$tag"
             echo "VERSION=$version"
             echo "CHATGPT=$choice"
+            echo "SIGNING=$signing"
           } >> "$GITHUB_ENV"
-          echo "Tag $tag, version $version, ChatGPT $choice (from $source)." >> "$GITHUB_STEP_SUMMARY"
+          echo "Tag $tag, version $version, ChatGPT $choice (from $source), signing $signing." >> "$GITHUB_STEP_SUMMARY"
 
       # A release must not ship the all-zero licence public key placeholder.
       - run: |
@@ -124,6 +139,7 @@ jobs:
 
       # The API key route: Tauri and notarytool read the .p8 from this path.
       - name: Write the App Store Connect API key
+        if: env.SIGNING == 'notarised'
         env:
           APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
@@ -156,20 +172,34 @@ jobs:
                    APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_PATH; do
             if [ -z "${!v:-}" ]; then unset "$v"; fi
           done
-          if [ -z "${APPLE_CERTIFICATE:-}" ] || [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
-            echo "::error::APPLE_CERTIFICATE and APPLE_SIGNING_IDENTITY are required; a release is never unsigned."
-            exit 1
-          fi
-          if [ -z "${APPLE_ID:-}" ] && [ -z "${APPLE_API_KEY_PATH:-}" ]; then
-            echo "::error::Set APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID, or APPLE_API_ISSUER, APPLE_API_KEY and APPLE_API_PRIVATE_KEY."
-            exit 1
+          if [ "$SIGNING" = adhoc ]; then
+            # With no identity and no certificate, the build wrapper signs ad hoc.
+            unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY \
+                  APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_PATH
+          else
+            if [ -z "${APPLE_CERTIFICATE:-}" ] || [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
+              echo "::error::APPLE_CERTIFICATE and APPLE_SIGNING_IDENTITY are required for a notarised release. Choose adhoc for a preview."
+              exit 1
+            fi
+            if [ -z "${APPLE_ID:-}" ] && [ -z "${APPLE_API_KEY_PATH:-}" ]; then
+              echo "::error::Set APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID, or APPLE_API_ISSUER, APPLE_API_KEY and APPLE_API_PRIVATE_KEY."
+              exit 1
+            fi
           fi
           # option_env! treats any value, the empty string included, as off, so the switch is set only for off.
           unset TALOS_CHATGPT_OFF TALOS_CLAUDE_PLAN_OFF
           if [ "$CHATGPT" = off ]; then export TALOS_CHATGPT_OFF=1; fi
           pnpm desktop:build --target universal-apple-darwin --bundles app,dmg
 
+      - name: Locate the DMG
+        run: |
+          set -euo pipefail
+          dmg="apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/Talos Labs_${VERSION}_universal.dmg"
+          test -f "$dmg"
+          echo "DMG=$dmg" >> "$GITHUB_ENV"
+
       - name: Notarise and staple the DMG
+        if: env.SIGNING == 'notarised'
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
@@ -178,10 +208,7 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
         run: |
           set -euo pipefail
-          bundle="apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle"
-          dmg="$bundle/dmg/Talos Labs_${VERSION}_universal.dmg"
-          test -f "$dmg"
-          echo "DMG=$dmg" >> "$GITHUB_ENV"
+          dmg="$DMG"
           # The Apple ID set first, as Tauri does.
           if [ -n "$APPLE_ID" ]; then
             creds=(--apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_PASSWORD")
@@ -208,6 +235,7 @@ jobs:
 
       # The checks from docs/SIGNING.md, on the app, its helper and the DMG.
       - name: Check signatures, notarisation and architectures
+        if: env.SIGNING == 'notarised'
         run: |
           set -euo pipefail
           app="apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/Talos Labs.app"
@@ -250,19 +278,70 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # A preview has no Developer ID, so only the seal, the binaries and the architectures are checked.
+      - name: Check the ad hoc preview
+        if: env.SIGNING == 'adhoc'
+        run: |
+          set -euo pipefail
+          app="apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/Talos Labs.app"
+          out="$RUNNER_TEMP/checks.txt"
+          exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+          {
+            echo "codesign verify:"; codesign --verify --deep --strict --verbose=2 "$app" 2>&1
+            echo; echo "codesign app:"; codesign -dv --verbose=2 "$app" 2>&1
+            echo; echo "lipo app:"; lipo -archs "$app/Contents/MacOS/$exe" 2>&1
+            echo; echo "lipo talos-ai:"; lipo -archs "$app/Contents/MacOS/talos-ai" 2>&1
+            echo; echo "lipo talos-local:"; lipo -archs "$app/Contents/MacOS/talos-local" 2>&1
+          } | tee "$out"
+          grep -q 'Signature=adhoc' "$out"
+          if codesign -d --entitlements - "$app" 2>&1 | grep -q 'get-task-allow'; then
+            echo "::error::The app carries get-task-allow."; exit 1
+          fi
+          for path in "$app/Contents/MacOS/"*; do
+            case "${path##*/}" in
+              "$exe"|talos-ai|talos-local) ;;
+              *) echo "::error::Unexpected binary in the bundle: ${path##*/}"; exit 1 ;;
+            esac
+          done
+          for bin in "$exe" talos-ai talos-local; do
+            case "$(lipo -archs "$app/Contents/MacOS/$bin")" in
+              *x86_64*arm64*|*arm64*x86_64*) ;;
+              *) echo "::error::$bin in the bundle is not universal."; exit 1 ;;
+            esac
+          done
+          {
+            echo '```'
+            cat "$out"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Talos-Labs.dmg keeps one name across versions, so the README and website link to releases/latest/download/Talos-Labs.dmg.
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          cp "$DMG" "$RUNNER_TEMP/Talos-Labs.dmg"
+          (cd "$RUNNER_TEMP" && shasum -a 256 Talos-Labs.dmg > Talos-Labs.dmg.sha256)
           notes="$RUNNER_TEMP/notes.md"
+          title="Talos Labs $VERSION"
+          if [ "$SIGNING" = adhoc ]; then title="Talos Labs $VERSION preview"; fi
           {
             echo "Draft. Review before publishing (docs/RELEASE.md)."
             echo
             echo "- Version: $VERSION"
+            echo "- Signing: $SIGNING"
             echo "- ChatGPT offered in this build: $CHATGPT"
             echo "- Revoked licence ids in this build: $REVOKED_COUNT"
+            echo "- SHA-256 of Talos-Labs.dmg: $(cut -d ' ' -f 1 "$RUNNER_TEMP/Talos-Labs.dmg.sha256")"
             echo
+            if [ "$SIGNING" = adhoc ]; then
+              echo "This preview is signed ad hoc and is not notarised by Apple. macOS blocks the first open."
+              echo "Open the DMG and drag Talos Labs to Applications. Open Talos Labs once, then choose Done."
+              echo "Open System Settings, then Privacy & Security, and choose Open Anyway for Talos Labs."
+              echo "Some network checks show as not checked in an ad hoc build."
+              echo
+            fi
             # The CHANGELOG section for this version, when there is one.
             awk -v v="$VERSION" '
               /^## / { if (found) exit; if (index($0, "## " v) == 1) { found = 1; next } }
@@ -275,4 +354,5 @@ jobs:
             cat "$RUNNER_TEMP/checks.txt"
             echo '```'
           } > "$notes"
-          gh release create "$TAG" --draft --verify-tag --title "Talos Labs $VERSION" --notes-file "$notes" "$DMG"
+          gh release create "$TAG" --draft --verify-tag --title "$title" --notes-file "$notes" \
+            "$DMG" "$RUNNER_TEMP/Talos-Labs.dmg" "$RUNNER_TEMP/Talos-Labs.dmg.sha256"

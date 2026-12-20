@@ -104,6 +104,7 @@ pub fn keychain_names() -> Vec<&'static str> {
     let mut names: Vec<&'static str> = secret::WEBVIEW_SECRET_NAMES.to_vec();
     names.extend(chatgpt_oauth::KEYCHAIN_NAMES);
     names.push(crate::email_review::SECRET_REFRESH);
+    names.push(crate::ai::local_server::SECRET_NAME);
     names
 }
 
@@ -517,6 +518,7 @@ mod tests {
                 "chatgpt_scope",
                 "chatgpt_token_expires_at",
                 "gmail_refresh_token",
+                "local_server_api_key",
             ]
         );
     }

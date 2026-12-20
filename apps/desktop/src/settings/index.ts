@@ -7,9 +7,10 @@ export type { WatchInterval };
 /**
  * Where AI help comes from. "apple" runs on this Mac; "chatgpt" and "claude_plan" are the
  * person's own subscriptions, connected in the browser; "claude" (API key) and "ollama" need
- * Developer mode. "local_admin" uses Local Admin’s local model without a sign-in.
+ * Developer mode. "local_admin" uses Local Admin’s local model without a sign-in. "local_server"
+ * is the person’s own OpenAI-compatible server on this Mac or the local network.
  */
-export type ExplainerProvider = "apple" | "chatgpt" | "claude_plan" | "claude" | "ollama" | "local" | "local_admin";
+export type ExplainerProvider = "apple" | "chatgpt" | "claude_plan" | "claude" | "ollama" | "local" | "local_admin" | "local_server";
 
 export interface ExplainerSettings {
   provider: ExplainerProvider;
@@ -71,9 +72,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   assistant: { automaticBriefings: true, automaticEmailReview: false },
 };
 
-export const PROVIDERS = ["apple", "chatgpt", "claude_plan", "claude", "ollama", "local", "local_admin"] as const satisfies readonly ExplainerProvider[];
+export const PROVIDERS = ["apple", "chatgpt", "claude_plan", "claude", "ollama", "local", "local_admin", "local_server"] as const satisfies readonly ExplainerProvider[];
 /** Offered on the Connect screen. */
-export const CONSUMER_PROVIDERS: readonly ExplainerProvider[] = ["apple", "chatgpt", "claude_plan", "local_admin"];
+export const CONSUMER_PROVIDERS: readonly ExplainerProvider[] = ["apple", "chatgpt", "claude_plan", "local_admin", "local_server"];
+/** Models on this Mac or the local network. They get the short prompt and no journal scope. */
+export const LOCAL_PROVIDERS: readonly ExplainerProvider[] = ["apple", "local", "local_admin", "local_server"];
 /** Only reachable in Developer mode. */
 export const DEVELOPER_PROVIDERS: readonly ExplainerProvider[] = ["claude", "ollama"];
 

@@ -55,6 +55,7 @@ describe("providerEntitled", () => {
   it("On this Mac needs no licence; every remote or developer provider needs one", () => {
     expect(providerEntitled("apple", false)).toBe(true);
     expect(providerEntitled("local_admin", false)).toBe(true);
+    expect(providerEntitled("local_server", false)).toBe(true);
     for (const p of ["chatgpt", "claude_plan", "claude", "ollama"] as const) {
       expect(providerEntitled(p, false), p).toBe(false);
       expect(providerEntitled(p, true), p).toBe(true);

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_CONNECT_DELAY_MS, DemoAiConnect } from "./demo-ai-connect";
+import { DEFAULT_CONNECT_DELAY_MS, DEMO_SERVER, DEMO_SERVER_MODELS, DemoAiConnect } from "./demo-ai-connect";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -13,7 +13,7 @@ afterEach(() => {
 describe("DemoAiConnect seeding", () => {
   it("starts both providers not connected and offers everything by default", async () => {
     const connect = new DemoAiConnect();
-    expect(await connect.offered()).toEqual({ chatgpt: true, claude_plan: true, apple: true });
+    expect(await connect.offered()).toEqual({ chatgpt: true, claude_plan: true, apple: true, local_server: true });
     expect(connect.detail("chatgpt")).toEqual({ state: "not_connected", until: null });
     expect(connect.detail("claude_plan")).toEqual({ state: "not_connected", until: null });
     expect(connect.isConnected("chatgpt")).toBe(false);
@@ -36,7 +36,7 @@ describe("DemoAiConnect seeding", () => {
 
   it("not_offered disables that provider's row and start refuses it", async () => {
     const connect = new DemoAiConnect({ provider: "chatgpt", ai: "not_offered" });
-    expect(await connect.offered()).toEqual({ chatgpt: false, claude_plan: true, apple: true });
+    expect(await connect.offered()).toEqual({ chatgpt: false, claude_plan: true, apple: true, local_server: true });
     await expect(connect.start("chatgpt")).rejects.toThrow("not_offered");
     expect(window.__talosDemoCalls).toEqual([{ kind: "aiConnectStart", arg: "chatgpt" }]);
   });
@@ -147,5 +147,29 @@ describe("DemoAiConnect sign-in", () => {
     await connect.start("chatgpt");
     await vi.advanceTimersByTimeAsync(DEFAULT_CONNECT_DELAY_MS);
     expect(connect.isConnected("chatgpt")).toBe(true);
+  });
+});
+
+describe("DemoAiConnect, the person's own server", () => {
+  it("finds a server, lists its models, connects with one and forgets it", async () => {
+    const connect = new DemoAiConnect();
+    expect(await connect.detectLocalServers()).toEqual([DEMO_SERVER]);
+    expect(await connect.localServerStatus()).toEqual({ configured: false, hasKey: false });
+    const listed = connect.connectLocalServer({ address: "http://127.0.0.1:11434" });
+    await vi.runAllTimersAsync();
+    expect(await listed).toEqual({ state: "choose_model", baseUrl: "http://127.0.0.1:11434/v1", models: DEMO_SERVER_MODELS });
+    const missing = connect.connectLocalServer({ address: "http://127.0.0.1:11434", model: "other" });
+    await vi.runAllTimersAsync();
+    expect(await missing).toEqual({ state: "failed", code: "model_missing" });
+    const done = connect.connectLocalServer({ address: DEMO_SERVER.baseUrl, apiKey: "k", model: "gemma4:12b" });
+    await vi.runAllTimersAsync();
+    expect(await done).toEqual({ state: "connected", baseUrl: DEMO_SERVER.baseUrl, model: "gemma4:12b" });
+    expect(await connect.localServerStatus()).toEqual({ configured: true, baseUrl: DEMO_SERVER.baseUrl, model: "gemma4:12b", hasKey: true });
+    expect(window.__talosDemoCalls?.map((call) => call.kind)).toEqual(["localServerConnect", "localServerConnect", "localServerConnect"]);
+    await connect.forgetLocalServer();
+    expect(await connect.localServerStatus()).toEqual({ configured: false, hasKey: false });
+    const empty = connect.connectLocalServer({ address: " " });
+    await vi.runAllTimersAsync();
+    expect(await empty).toEqual({ state: "failed", code: "invalid_address" });
   });
 });

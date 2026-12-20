@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createElement } from "react";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createRequire } from "node:module";
 import type { AiConnectController } from "../scan/ai-connect";
 import { StatefulProvider, fakeAdapters, fakeConnectController, fakeContextValue } from "../app/testing";
 import { ConnectScreen } from "./ConnectScreen";
 import { markInteracted } from "./StepFrame";
+import { CONNECT } from "./copy";
 import { stubGate } from "../app/gate.testing";
 
 const require = createRequire(import.meta.url);
@@ -17,7 +18,12 @@ const RULES = ["nested-interactive", "button-name", "heading-order", "label", "a
 
 function renderConnect(overrides: Partial<AiConnectController> = {}) {
   const value = fakeContextValue({ adapters: fakeAdapters(), license: { status: "none" }, gate: stubGate(false), scanState: { kind: "idle", last: null } });
-  const connect = fakeConnectController({ offered: { chatgpt: false, claude_plan: true, apple: true, local_admin: true }, connectable: true, ...overrides });
+  const connect = fakeConnectController({
+    offered: { chatgpt: false, claude_plan: true, apple: true, local_admin: true },
+    connectable: true,
+    useLocalServer: async () => ({ state: "choose_model", baseUrl: "http://127.0.0.1:11434/v1", models: ["qwen3.5:9b", "gemma4:12b"] }),
+    ...overrides,
+  });
   return render(createElement(StatefulProvider, { value, connect }, createElement(ConnectScreen)));
 }
 
@@ -31,6 +37,17 @@ describe("ConnectScreen accessibility", () => {
     expect(container.querySelectorAll(".button-primary").length).toBe(1);
     expect(container.querySelectorAll("[role='radiogroup']").length).toBe(1);
     expect(document.activeElement?.tagName).toBe("H1");
+  });
+
+  it("labels every field of the own-model form, with its model list open", async () => {
+    markInteracted();
+    const { container } = renderConnect({ offered: { chatgpt: false, claude_plan: false, apple: false, local_server: true } });
+    await screen.findByLabelText(CONNECT.localServer.address);
+    fireEvent.click(screen.getByRole("button", { name: CONNECT.primary.local_server }));
+    await screen.findByLabelText(CONNECT.localServer.model);
+    const result = await axe.run(container, { runOnly: RULES });
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+    expect(container.querySelectorAll(".button-primary").length).toBe(1);
   });
 
   it("keeps the connecting and failed screens clean, with the spinner line as a status", async () => {

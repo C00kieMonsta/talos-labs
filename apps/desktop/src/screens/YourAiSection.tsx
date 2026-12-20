@@ -1,8 +1,9 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { AiAvailability } from "@talos/core";
 import { useApp } from "../app/context";
 import { AI_AVAILABILITY_LABELS, PROVIDER_NAMES, YOUR_AI, aiPillWord } from "../app/labels";
+import { useConnect } from "../scan/ai-connect";
 
 /** A section title over a bordered group; each direct child of the group is one 64 px row. */
 export function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
@@ -80,7 +81,25 @@ export function YourAiSection({ aiAvailability, onAiAction, onChangeAi, canChang
   const subscription = stored === "chatgpt" || stored === "claude_plan";
   // With the switch off, or the probe Apple's, the stored sign-in is assumed; ai_disconnect is a no-op when there is none.
   const probed = aiEnabled && !kept;
-  const canDisconnect = subscription && (!probed || (state !== null && !NOT_SIGNED_IN.includes(state)));
+  const { localServerStatus } = useConnect();
+  const [serverLine, setServerLine] = useState<string | null>(null);
+  const ownServer = stored === "local_server" && serverLine !== null;
+  const canDisconnect = ownServer || (subscription && (!probed || (state !== null && !NOT_SIGNED_IN.includes(state))));
+  // The stored model and address, read again after each probe so a Disconnect clears the line.
+  useEffect(() => {
+    if (stored !== "local_server") {
+      setServerLine(null);
+      return;
+    }
+    let live = true;
+    void localServerStatus().then((status) => {
+      if (!live) return;
+      setServerLine(status?.configured === true && status.model !== undefined && status.baseUrl !== undefined ? YOUR_AI.serverLine.replace("{model}", status.model).replace("{address}", status.baseUrl) : null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [stored, aiAvailability, localServerStatus]);
 
   async function disconnect() {
     // The button is never disabled while busy: a disabled button drops keyboard focus to the body in WebKit and Chromium.
@@ -129,9 +148,10 @@ export function YourAiSection({ aiAvailability, onAiAction, onChangeAi, canChang
         </div>
         {disconnectFailed && canDisconnect && (
           <p className="muted small your-ai-note" role="alert">
-            {YOUR_AI.disconnectFailed}
+            {ownServer ? YOUR_AI.serverForgetFailed : YOUR_AI.disconnectFailed}
           </p>
         )}
+        {serverLine !== null && <p className="muted small your-ai-note">{serverLine}</p>}
         {aiEnabled && provider === "claude_plan" && <p className="muted small your-ai-note">{YOUR_AI.claudeSlow}</p>}
         {kept && <p className="muted small your-ai-note">{YOUR_AI.storedFree.replace("{name}", PROVIDER_NAMES[stored])}</p>}
       </div>

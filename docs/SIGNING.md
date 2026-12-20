@@ -10,6 +10,8 @@ pnpm desktop:app
 
 The build wrapper uses ad hoc signing when no Apple identity or certificate is supplied. This supports local testing. It does not produce a notarised release.
 
+The release workflow uses the same ad hoc signing when it runs with `signing: adhoc`. That preview release lets people download the app before the Developer ID secrets exist. macOS blocks the first open of an ad hoc app that came from the internet. The person opens it once, chooses Done, then chooses Open Anyway in System Settings, Privacy & Security. Socket-table checks can stay unavailable in a preview, as in local builds.
+
 macOS permission grants depend on app identity and may need renewal after rebuilding. Some system checks remain unavailable in ad hoc builds. See [the socket-table reference](notes/socket-table-signing.md).
 
 ## Release identity

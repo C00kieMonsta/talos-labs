@@ -32,7 +32,7 @@ import { AboutYouDisclosure, DEV_BUILD_FDA_COPY, FREE_LINE, PAID_LINE, PAID_LINE
 import { YourAiSection } from "./YourAiSection";
 import { MOVED_ASIDE } from "./MovedAsideSection";
 import { AiConnectContext } from "../scan/ai-connect";
-import type { ConnectOffered } from "../scan/ai-connect";
+import type { AiConnectController, ConnectOffered } from "../scan/ai-connect";
 import type { SettingsProps } from "./Settings";
 import { AI_ACTIONS, PRIVACY_NEVER_READS, PRIVACY_READS, PRIVACY_SENTENCE, PRIVACY_SENTENCE_REMOTE, PRIVACY_SETTINGS, PROVIDER_NAMES, YOUR_AI, aiPillWord, journalDevLine, providerLines } from "../app/labels";
 import { fakeJournalPort } from "../app/testing";
@@ -951,7 +951,7 @@ describe("Settings", () => {
   function dev(provider: ExplainerProvider, explainer: Partial<AppSettings["explainer"]> = {}): AppSettings {
     return { ...DEFAULT_SETTINGS, onboarded: true, developer: { ...DEFAULT_SETTINGS.developer, enabled: true }, explainer: { ...DEFAULT_SETTINGS.explainer, provider, ...explainer } };
   }
-  function mount(props: Partial<SettingsProps> = {}, input: { settings?: AppSettings; license?: LicenseState; adapters?: Adapters; stateful?: boolean; offered?: ConnectOffered; aiControls?: boolean } = {}) {
+  function mount(props: Partial<SettingsProps> = {}, input: { settings?: AppSettings; license?: LicenseState; adapters?: Adapters; stateful?: boolean; offered?: ConnectOffered; aiControls?: boolean; connect?: Partial<AiConnectController> } = {}) {
     const adapters = input.adapters ?? fakeAdapters();
     const license = input.license ?? NONE;
     const value = fakeContextValue({ adapters, license, gate: stubGate(license.status === "valid"), catalog, settings: input.settings, scanState: { kind: "idle", report: null, last: null } });
@@ -960,7 +960,7 @@ describe("Settings", () => {
       input.aiControls ? createElement(YourAiSection, { aiAvailability: full.aiAvailability, onAiAction: full.onAiAction, onChangeAi: full.onChangeAi ?? vi.fn(), onDisconnect: full.onDisconnect ?? vi.fn(async () => true), canChange: full.canChangeAi }, createElement(AboutYouDisclosure)) : null,
       createElement(Settings, full));
     const tree = createElement(input.stateful ? StatefulProvider : AppContext.Provider, { value }, content);
-    render(input.offered === undefined ? tree : createElement(AiConnectContext.Provider, { value: fakeConnectController({ offered: input.offered }) }, tree));
+    render(input.offered === undefined && input.connect === undefined ? tree : createElement(AiConnectContext.Provider, { value: fakeConnectController({ ...(input.offered === undefined ? {} : { offered: input.offered }), ...input.connect }) }, tree));
     if (input.settings?.developer.enabled) { const details=document.getElementById("advanced-settings") as HTMLDetailsElement; details.open=true; fireEvent(details,new Event("toggle")); }
     return { value, adapters, props: full };
   }
@@ -1106,6 +1106,22 @@ describe("Settings", () => {
       expect(onDisconnect).toHaveBeenCalledTimes(1);
       cleanup();
     }
+  });
+
+  it("names the model and address of the person's own server and offers Disconnect for it, with no licence", async () => {
+    const onDisconnect = vi.fn(async () => true);
+    const stored = { configured: true, baseUrl: "http://192.168.1.20:1234/v1", model: "qwen3.6", hasKey: false };
+    const own: AppSettings = { ...DEFAULT_SETTINGS, onboarded: true, explainer: { ...DEFAULT_SETTINGS.explainer, provider: "local_server" } };
+    mountAi({ aiAvailability: "available", onDisconnect }, { settings: own, connect: { localServerStatus: vi.fn(async () => stored) } });
+    expect(await screen.findByText("qwen3.6 at http://192.168.1.20:1234/v1")).toBeTruthy();
+    expect(screen.getAllByText("Your own model").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: YOUR_AI.disconnect }));
+    await waitFor(() => expect(onDisconnect).toHaveBeenCalledTimes(1));
+    cleanup();
+    // Nothing stored: no line and nothing to disconnect.
+    mountAi({ aiAvailability: "not_connected" }, { settings: own, connect: { localServerStatus: vi.fn(async () => ({ configured: false, hasKey: false })) } });
+    await waitFor(() => expect(screen.queryByText(/ at http/)).toBeNull());
+    expect(screen.queryByRole("button", { name: YOUR_AI.disconnect })).toBeNull();
   });
 
   it("words the pill for every ChatGPT state and offers Disconnect only while a sign-in exists", async () => {
@@ -1367,7 +1383,7 @@ describe("Settings", () => {
     expect(document.querySelectorAll(".profile-form").length).toBe(1);
     // The Watch section's interval radios come first on the page; only the provider group is read here.
     const radios = screen.getAllByRole("radio").filter((r) => (r as HTMLInputElement).name === "provider").map((r) => (r.closest("label") as HTMLElement).textContent?.trim());
-    expect(radios).toEqual(["On this Mac", "ChatGPT", "Claude", "Claude API key", "Local Ollama", "Local Qwen", "Local Admin"]);
+    expect(radios).toEqual(["On this Mac", "ChatGPT", "Claude", "Claude API key", "Local Ollama", "Local Qwen", "Local Admin", "Your own model"]);
     expect((screen.getByLabelText("Local Ollama") as HTMLInputElement).checked).toBe(true);
     expect(screen.getByLabelText("Model name")).toBeTruthy();
     expect(screen.getByText(claudeCodeLine(null))).toBeTruthy();

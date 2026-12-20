@@ -63,7 +63,7 @@ describe("guided copy", () => {
     expect(all).toContain(AI_UNAVAILABLE_COPY.apple_intelligence_not_enabled);
     expect(EXPLAIN.openAppleSettings).toBe(AI_OPEN_APPLE_SETTINGS);
     expect(EXPLAIN.notOffered.chatgpt).toBe("ChatGPT isn't available in this version yet.");
-    expect(CONNECT.primary).toEqual({ chatgpt: "Connect ChatGPT", claude_plan: "Connect Claude", apple: "Use this Mac", local_admin: "Connect Local Admin" });
+    expect(CONNECT.primary).toEqual({ chatgpt: "Connect ChatGPT", claude_plan: "Connect Claude", apple: "Use this Mac", local_admin: "Connect Local Admin", local_server: "Connect your model" });
   });
 
   it("the first-run body names no AI and reads under 1.6 syllables per word; EXPLAIN carries no lock", () => {
@@ -489,6 +489,9 @@ describe("chat copy", () => {
     }
     expect(waitingKey("claude")).toBe("claude_plan");
     expect(waitingKey("ollama")).toBe("apple");
+    // The person's own server may be on another machine, so it never reads as "on this Mac".
+    expect(waitingKey("local_server")).toBe("local_server");
+    expect(CHAT.stillWaiting.local_server).not.toMatch(/this Mac/);
     expect(remoteOf("claude")).toBe("claude_plan");
     expect(remoteOf("apple")).toBe("chatgpt");
   });

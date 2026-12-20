@@ -420,6 +420,7 @@ export function createDemoAdapters(options: DemoOptions): Adapters {
       case "claude_plan":
         return providers[settings.provider];
       case "local_admin":
+      case "local_server":
       case "claude":
       case "ollama":
         return new DemoExplainer(settings.provider, MACOS_CATALOG, failure, DEMO_EXPLAIN_DELAY_MS, options.chat, options.brief);

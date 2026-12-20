@@ -10,7 +10,7 @@ import type { EmailAiReview, EmailAiReviewInput } from "../email-review/ai";
 import type { SecurityBriefingAI, SecurityBriefingInput } from "../security-briefing/ai";
 
 /** chatgpt and claude_plan are the person's own subscriptions; claude is the Developer-mode API key. */
-export type ExplainerId = "apple" | "chatgpt" | "claude_plan" | "claude" | "ollama" | "local" | "local_admin" | "none";
+export type ExplainerId = "apple" | "chatgpt" | "claude_plan" | "claude" | "ollama" | "local" | "local_admin" | "local_server" | "none";
 
 /**
  * What the provider reports before a request. The four Apple states come from the

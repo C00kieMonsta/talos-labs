@@ -15,7 +15,7 @@ export function hiddenRuleIds(report: ScanReport, licensed: boolean): readonly R
   return report.findings.filter((finding) => !shownInFull(finding, false)).map((finding) => finding.ruleId);
 }
 
-/** F4: On this Mac and Local Admin need no licence; chatgpt, claude_plan, claude and ollama need remote_ai. */
+/** F4: On this Mac, Local Admin and the person's own local model server need no licence; chatgpt, claude_plan, claude and ollama need remote_ai. */
 export function providerEntitled(provider: Exclude<ExplainerId, "none">, licensed: boolean): boolean {
-  return provider === "apple" || provider === "local_admin" || licensed;
+  return provider === "apple" || provider === "local_admin" || provider === "local_server" || licensed;
 }

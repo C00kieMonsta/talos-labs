@@ -5,6 +5,7 @@ description = "Talos Labs: plain-language security check-up for your computer"
 authors = ["Talos Labs"]
 license = "Apache-2.0"
 repository = "https://github.com/C00kieMonsta/talos-labs"
+homepage = "https://taloslabs.si/"
 edition = "2024"
 # The app is the only binary; the dev tools are examples (examples/), so the bundle never copies them.
 default-run = "talos-desktop"

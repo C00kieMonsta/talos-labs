@@ -1,5 +1,5 @@
 import type { AiAvailability, AiAvailabilityDetail } from "@talos/core";
-import type { AiConnectPort, ConnectOffered, ConnectOutcome, ConnectPoll, ConnectProvider } from "../scan/ai-connect";
+import type { AiConnectPort, ConnectOffered, ConnectOutcome, ConnectPoll, ConnectProvider, FoundServer, LocalServerRequest, LocalServerResult, LocalServerStatus } from "../scan/ai-connect";
 import type { ExplainerProvider } from "../settings";
 import { recordDemoCall, wait } from "./demo-shared";
 
@@ -20,6 +20,9 @@ export interface DemoAiConnectOptions {
 }
 
 const PROVIDERS: readonly ConnectProvider[] = ["chatgpt", "claude_plan"];
+/** The demo's own server: found on the Ollama port, with two models to pick from. */
+export const DEMO_SERVER: FoundServer = { name: "Ollama", baseUrl: "http://127.0.0.1:11434/v1" };
+export const DEMO_SERVER_MODELS: readonly string[] = ["qwen3.5:9b", "gemma4:12b"];
 
 /** A seeded state that means a sign-in exists on this Mac. */
 function impliesConnected(state: AiAvailability): boolean {
@@ -50,6 +53,7 @@ export class DemoAiConnect implements AiConnectPort {
   private readonly delayMs: number;
   private readonly claudeFetch: boolean;
   private running: { provider: ConnectProvider; controller: AbortController } | null = null;
+  private server: LocalServerStatus = { configured: false, hasKey: false };
 
   constructor(options: DemoAiConnectOptions = {}) {
     this.localAdminOffered = options.provider === "local_admin";
@@ -82,10 +86,35 @@ export class DemoAiConnect implements AiConnectPort {
   }
 
   async offered(): Promise<ConnectOffered> {
-    return { chatgpt: this.states.chatgpt.offered, claude_plan: this.states.claude_plan.offered, apple: this.appleOffered, ...(this.localAdminOffered ? { local_admin: true } : {}) };
+    return { chatgpt: this.states.chatgpt.offered, claude_plan: this.states.claude_plan.offered, apple: this.appleOffered, ...(this.localAdminOffered ? { local_admin: true } : {}), local_server: true };
   }
 
   async connectLocalAdmin(): Promise<boolean> { return this.localAdminOffered; }
+
+  async localServerStatus(): Promise<LocalServerStatus> {
+    return this.server;
+  }
+
+  async detectLocalServers(): Promise<readonly FoundServer[]> {
+    return [DEMO_SERVER];
+  }
+
+  /** Any address works except one without a host; the first try lists the models, the second connects. */
+  async connectLocalServer(request: LocalServerRequest): Promise<LocalServerResult> {
+    recordDemoCall({ kind: "localServerConnect", arg: request.address });
+    await wait(Math.min(this.delayMs, 600));
+    const address = request.address.trim();
+    if (address === "" || address === "http://" || address === "https://") return { state: "failed", code: "invalid_address" };
+    const baseUrl = address.includes("/v1") ? address : `${address.replace(/\/+$/, "")}/v1`;
+    if (request.model === undefined) return { state: "choose_model", baseUrl, models: DEMO_SERVER_MODELS };
+    if (!DEMO_SERVER_MODELS.includes(request.model)) return { state: "failed", code: "model_missing" };
+    this.server = { configured: true, baseUrl, model: request.model, hasKey: request.apiKey !== undefined && request.apiKey !== "" };
+    return { state: "connected", baseUrl, model: request.model };
+  }
+
+  async forgetLocalServer(): Promise<void> {
+    this.server = { configured: false, hasKey: false };
+  }
 
   async start(provider: ConnectProvider): Promise<ConnectPoll> {
     recordDemoCall({ kind: "aiConnectStart", arg: provider });

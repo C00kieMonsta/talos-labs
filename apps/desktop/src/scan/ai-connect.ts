@@ -26,12 +26,51 @@ export interface ConnectOffered {
   readonly claude_plan: boolean;
   readonly apple: boolean;
   readonly local_admin?: boolean;
+  /** The person's own OpenAI-compatible server on this Mac or the local network. */
+  readonly local_server?: boolean;
 }
+
+/** What Rust stored for the person's own server. The key itself stays in the Keychain. */
+export interface LocalServerStatus {
+  readonly configured: boolean;
+  readonly baseUrl?: string;
+  readonly model?: string;
+  readonly hasKey: boolean;
+}
+
+/** A server answering on a known port of this Mac. */
+export interface FoundServer {
+  readonly name: string;
+  readonly baseUrl: string;
+}
+
+export interface LocalServerRequest {
+  readonly address: string;
+  /** Empty or absent when the server needs no key; a new address without a key drops the stored one. */
+  readonly apiKey?: string;
+  readonly model?: string;
+}
+
+export const LOCAL_SERVER_FAILURES = ["invalid_address", "not_local", "not_reachable", "not_compatible", "no_models", "unauthorized", "model_missing", "invalid_key", "key_not_saved", "failed"] as const;
+export type LocalServerFailure = (typeof LOCAL_SERVER_FAILURES)[number];
+
+export type LocalServerResult =
+  | { readonly state: "connected"; readonly baseUrl: string; readonly model: string }
+  | { readonly state: "choose_model"; readonly baseUrl: string; readonly models: readonly string[] }
+  | { readonly state: "failed"; readonly code: LocalServerFailure };
 
 export interface AiConnectPort {
   offered(): Promise<ConnectOffered>;
   /** Open the installed Local Admin and check its local model without generating. */
   connectLocalAdmin?(): Promise<boolean>;
+  /** The stored address and model of the person's own server, without the key. */
+  localServerStatus?(): Promise<LocalServerStatus>;
+  /** Servers answering on the usual ports of this Mac. */
+  detectLocalServers?(): Promise<readonly FoundServer[]>;
+  /** Rust checks the address, the model and the key, then stores them. Never rejects. */
+  connectLocalServer?(request: LocalServerRequest): Promise<LocalServerResult>;
+  /** Deletes the stored address, model and key. Rejects when they could not be deleted. */
+  forgetLocalServer?(): Promise<void>;
   /**
    * Resolves with the stage Rust seeded (fetching or signing_in) so the first screen is right before
    * the first poll. Rejects with "busy" while a sign-in runs and "not_offered" for a provider this
@@ -51,7 +90,7 @@ export type ConnectStage =
   | { readonly kind: "starting"; readonly provider: "claude_plan" }
   | { readonly kind: "fetching"; readonly provider: "claude_plan" }
   | { readonly kind: "waiting"; readonly provider: ConnectProvider }
-  | { readonly kind: "done"; readonly provider: ConnectProvider | "apple" | "local_admin" }
+  | { readonly kind: "done"; readonly provider: ConnectProvider | "apple" | "local_admin" | "local_server" }
   | { readonly kind: "failed"; readonly provider: ConnectProvider; readonly outcome: ConnectOutcome };
 
 export interface AiConnectController {
@@ -73,6 +112,10 @@ export interface AiConnectController {
   start(provider: ConnectProvider): void;
   useThisMac(): void;
   useLocalAdmin(): Promise<boolean>;
+  /** Checks the person's own server; on connected it becomes the provider and the done tick shows. The form reads the result. */
+  useLocalServer(request: LocalServerRequest): Promise<LocalServerResult>;
+  localServerStatus(): Promise<LocalServerStatus | null>;
+  detectLocalServers(): Promise<readonly FoundServer[]>;
   cancel(): void;
   tryAgain(): void;
   chooseAnother(): void;
@@ -80,7 +123,7 @@ export interface AiConnectController {
   notNow(): void;
   /** open() with the same options, then start() for the current provider. */
   signInAgain(returnTo: Route, options?: { readonly explainRuleId?: RuleId }): void;
-  /** port.disconnect for the current provider, then a fresh probe. False when the port refused: the sign-in is still on this Mac and the probed state stands. */
+  /** port.disconnect for the current provider (forgetLocalServer for the person's own server), then a fresh probe. False when the port refused: the sign-in is still on this Mac and the probed state stands. */
   disconnect(): Promise<boolean>;
   /** True once when ruleId matches resumeExplain; cleared on consume, open and notNow. */
   consumeResume(ruleId: RuleId): boolean;
@@ -122,6 +165,9 @@ export const INERT_CONNECT: AiConnectController = {
   start: noop,
   useThisMac: noop,
   useLocalAdmin: async () => false,
+  useLocalServer: async () => ({ state: "failed", code: "not_reachable" }),
+  localServerStatus: async () => null,
+  detectLocalServers: async () => [],
   cancel: noop,
   tryAgain: noop,
   chooseAnother: noop,
@@ -141,5 +187,5 @@ export function useConnect(): AiConnectController {
 /** True when the Connect screen has a row to show: anything offered to pick, On this Mac, or, unlicensed, the locked rows with Unlock (DESIGN-TIERS 1.7). */
 export function canChangeAi(connect: Pick<AiConnectController, "offered" | "connectable" | "locked">): boolean {
   const { offered } = connect;
-  return offered === null || connect.connectable || offered.apple || offered.local_admin === true || (connect.locked && (offered.chatgpt || offered.claude_plan));
+  return offered === null || connect.connectable || offered.apple || offered.local_admin === true || offered.local_server === true || (connect.locked && (offered.chatgpt || offered.claude_plan));
 }

@@ -87,6 +87,31 @@
   margin: 12px 0 0;
 }
 
+/* The own-model form under the rows: label, field, then the meta lines, at the radiogroup's width. */
+.guided-connect-server {
+  display: grid;
+  gap: 6px;
+  max-width: 525px;
+  margin: 12px 0 0;
+}
+
+.guided-connect-server > label {
+  margin: 6px 0 0;
+  font: var(--text-guided-meta);
+  color: var(--fg-secondary);
+}
+
+.guided-connect-server > .guided-meta {
+  margin: 0;
+}
+
+.guided-connect-found {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
 /* The locked rows' note, the billing line and Unlock under the rows (DESIGN-TIERS 1.7). */
 .guided-connect-locked {
   display: flex;

@@ -501,6 +501,7 @@ closed_words! {
         Ollama = "ollama",
         Local = "local",
         LocalAdmin = "local_admin",
+        LocalServer = "local_server",
     }
 }
 
@@ -510,6 +511,7 @@ impl From<ModelProvider> for CallProvider {
             ModelProvider::Apple => CallProvider::Apple,
             ModelProvider::Local => CallProvider::Local,
             ModelProvider::LocalAdmin => CallProvider::LocalAdmin,
+            ModelProvider::LocalServer => CallProvider::LocalServer,
             ModelProvider::Chatgpt => CallProvider::Chatgpt,
             ModelProvider::ClaudePlan => CallProvider::ClaudePlan,
         }

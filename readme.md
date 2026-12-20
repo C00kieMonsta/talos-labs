@@ -2,7 +2,19 @@
 
 A local-first security assistant for macOS. Talos checks security settings, explains findings, watches for changes, and offers actions you review and confirm.
 
-[Contribute](CONTRIBUTING.md) · [Documentation](docs/README.md) · [Security](SECURITY.md) · [Apache-2.0](LICENSE.md)
+[Download for Mac](https://github.com/C00kieMonsta/talos-labs/releases/latest/download/Talos-Labs.dmg) · [Website](https://taloslabs.si/) · [Contribute](CONTRIBUTING.md) · [Documentation](docs/README.md) · [Security](SECURITY.md) · [Apache-2.0](LICENSE.md)
+
+## Download for Mac
+
+[Download Talos-Labs.dmg](https://github.com/C00kieMonsta/talos-labs/releases/latest/download/Talos-Labs.dmg). This link always points to the latest release. Talos needs macOS 26 or later. One app runs on Apple silicon and Intel Macs.
+
+Open the DMG and drag Talos Labs to Applications. Preview builds are not notarised by Apple, and macOS blocks their first open. The release notes say whether a build is a preview. To open a preview:
+
+1. Open Talos Labs, then choose Done.
+2. Open System Settings, then Privacy & Security.
+3. Choose Open Anyway for Talos Labs, then confirm.
+
+Every release lists the SHA-256 checksum of `Talos-Labs.dmg`. To compare it, run `shasum -a 256 ~/Downloads/Talos-Labs.dmg`. All releases are on the [releases page](https://github.com/C00kieMonsta/talos-labs/releases).
 
 ## What it does
 
@@ -10,10 +22,14 @@ A local-first security assistant for macOS. Talos checks security settings, expl
 - Watches for changes and keeps a local security history.
 - Checks selected files with a separately installed ClamAV engine.
 - Reviews software advisories and offers confirmed actions.
-- Provides optional explanations through Apple Intelligence, a downloaded local model, or a connected ChatGPT or Claude plan.
+- Provides optional explanations through Apple Intelligence, a downloaded local model, your own model server, or a connected ChatGPT or Claude plan.
 - Includes storage cleanup and password review tools with explicit confirmation.
 
 Detection runs locally without an AI model. Remote AI is optional. [The security model](docs/SECURITY-MODEL.md) describes what can leave the device and where confirmation is required.
+
+## Use your own model
+
+Talos can use a model on your own server, on this Mac or on your local network. Any server with the OpenAI-compatible chat API works, such as Ollama, LM Studio, llama.cpp, vLLM and Jan. A local-network box such as [Arx](https://arx.info/) works if it offers that API. This option needs no account and no licence. Pick **Your own model** on the Connect screen. Talos finds a server on this Mac's usual ports, or you type its address. Talos sends requests only to this Mac and private network addresses. [Your own model](docs/LOCAL-MODELS.md) covers addresses, keys, thinking models and what Talos sends.
 
 The app is in active development. Native support targets **macOS 26 and later**. Linux and Windows can run the TypeScript tests and browser demo. The native collectors do not support those platforms yet. Local builds are not notarised. Detection coverage and native limitations are documented in [the product reference](docs/PRODUCT.md) and [QA report](docs/QA-REPORT.md).
 
@@ -78,3 +94,9 @@ Talos Labs source code is licensed under [Apache-2.0](LICENSE.md). You may use, 
 The official app retains its commercial feature-key system. You do not need to purchase a key to contribute, run tests, or modify your own build. Commercial offerings do not change the source licence. The Talos Labs name and marks identify the project; Apache-2.0 does not grant trademark rights.
 
 Third-party components retain their own licences. See [NOTICE](NOTICE), [bundled dependency notices](apps/desktop/public/third-party-notices.txt), and [local-runtime notices](apps/desktop/local-ai/licenses/upstream-notices.txt).
+
+Some software works with Talos but is not in this repository or the app:
+
+- Model weights. The app downloads a Qwen3.5 2B or 4B GGUF file from Hugging Face only when you ask, at a pinned revision with a checked SHA-256. The Qwen Team made the models and Unsloth quantised them. Both repositories declare Apache-2.0.
+- ClamAV. You install it separately, for example with Homebrew. Talos runs it as its own program. ClamAV is licensed under GPL-2.0.
+- Your own model server. Ollama, LM Studio, llama.cpp, vLLM, Jan and similar servers keep their own licences. Talos talks to them over their HTTP API.

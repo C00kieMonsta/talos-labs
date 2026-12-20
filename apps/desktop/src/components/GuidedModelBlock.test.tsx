@@ -23,7 +23,7 @@ describe("GuidedModelBlock", () => {
   });
 
   it("the hidden mark is the first child and names the model, for every provider; data-provider names it for the harness", () => {
-    for (const provider of ["apple", "chatgpt", "claude_plan", "claude", "ollama"] as const) {
+    for (const provider of ["apple", "chatgpt", "claude_plan", "claude", "ollama", "local_server"] as const) {
       const { container } = render(createElement(GuidedModelBlock, { text: "A line.", provider, className: "daily-brief" }));
       const block = container.querySelector("div.guided-model");
       expect(block?.getAttribute("data-provider")).toBe(provider);
@@ -34,6 +34,6 @@ describe("GuidedModelBlock", () => {
       expect(block?.querySelector(".model-text")?.textContent).toBe("A line.");
       cleanup();
     }
-    expect(MODEL_MARK_NAMES).toEqual({ apple: "Apple Intelligence", chatgpt: "ChatGPT", claude_plan: "Claude", claude: "Claude", ollama: "a local model", local: "Qwen on this Mac", local_admin: "Local Admin on this Mac" });
+    expect(MODEL_MARK_NAMES).toEqual({ apple: "Apple Intelligence", chatgpt: "ChatGPT", claude_plan: "Claude", claude: "Claude", ollama: "a local model", local: "Qwen on this Mac", local_admin: "Local Admin on this Mac", local_server: "Your own model" });
   });
 });

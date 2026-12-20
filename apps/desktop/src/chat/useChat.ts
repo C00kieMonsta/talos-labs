@@ -45,6 +45,7 @@ import { resultSeed } from "../checkup/rows";
 import { chatTally } from "../checkup/tally";
 import { paneFor, ruleIdsOf } from "../guided/plan";
 import type { ExplainerProvider, ExplainerSettings } from "../settings";
+import { LOCAL_PROVIDERS } from "../settings";
 import type { ChatMessage, ChatState, WatchCardRating, WayOut } from "./state";
 import { initialChatState, reduce } from "./state";
 
@@ -422,7 +423,7 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
         const report = lastReport(live.current.scan.scan);
         if (report === null) return null;
         // The scope goes to remote providers only; on this Mac nothing is passed and buildOnDevicePrompt's strip is the second fence.
-        const remote = !["apple", "local", "local_admin"].includes(live.current.settings.explainer.provider);
+        const remote = !LOCAL_PROVIDERS.includes(live.current.settings.explainer.provider);
         if (remote) loadScope();
         // The free version's hidden items stay out of what the model reads (DESIGN-TIERS 2.5).
         const hidden = hiddenRuleIds(report, live.current.gate.licensed);
@@ -437,7 +438,7 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
         return (s.kind === "ready" || s.kind === "rechecking") && s.explain.kind === "running";
       },
       watchState: () => live.current.watch.state,
-      provider: () => (["apple", "local", "local_admin"].includes(live.current.settings.explainer.provider) ? "on_device" : "remote"),
+      provider: () => (LOCAL_PROVIDERS.includes(live.current.settings.explainer.provider) ? "on_device" : "remote"),
       until: () => live.current.ai.until,
       navigate: (route) => openAssistantRoute(live.current.router, route),
       openConnect: () => live.current.connect.open(HOME),
@@ -877,7 +878,7 @@ export function useChat(bridge: ChatBridge, phase?: GuidedPhase["kind"], hooks: 
         return sev === "critical" || sev === "high";
       }),
       urgentLive: liveSeverity === "critical",
-      onDeviceCard: ["apple", "local", "local_admin"].includes(settings.explainer.provider) && newest !== undefined && newest.kind === "card" && newest.card.kind !== "accept" && state.messages.some((m) => m.kind === "model" && m.turnId !== "brief"),
+      onDeviceCard: LOCAL_PROVIDERS.includes(settings.explainer.provider) && newest !== undefined && newest.kind === "card" && newest.card.kind !== "accept" && state.messages.some((m) => m.kind === "model" && m.turnId !== "brief"),
       // 2j: the two watch chips need the watch active; the closer one also needs an interval above 15 minutes.
       lookInto: allowed().investigate.length > 0,
       closer: watchActiveNow() && watchState?.everyMinutes !== 15,

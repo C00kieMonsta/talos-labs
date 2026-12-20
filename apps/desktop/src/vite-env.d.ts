@@ -25,6 +25,7 @@ interface TalosDemoCall {
     | "fixApplyBatch"
     | "aiCancel"
     | "aiConnectStart"
+    | "localServerConnect"
     | "aiConnectCancel"
     | "aiDisconnect"
     | "watch_check_now"

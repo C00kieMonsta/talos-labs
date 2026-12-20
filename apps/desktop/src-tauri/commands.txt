@@ -90,6 +90,13 @@ local_admin_availability
 local_admin_connect
 local_admin_generate
 local_admin_cancel
+local_server_status
+local_server_detect
+local_server_connect
+local_server_forget
+local_server_availability
+local_server_generate
+local_server_cancel
 local_availability
 local_generate
 local_cancel

@@ -152,3 +152,10 @@ describe("fixed app copy", () => {
     for (const text of [PRIVACY_SETTINGS.holds, PRIVACY_SETTINGS.neverHolds]) expect(text).not.toMatch(/\b(log file|json|jsonl|journal)\b/i);
   });
 });
+
+describe("privacySentence for the person's own server", () => {
+  it("says the model may run elsewhere on the local network, never only on this Mac", () => {
+    expect(labels.privacySentence("local_server")).toBe("Your own model writes explanations on this Mac or your local network. Optional threat research shares product names.");
+    expect(labels.PROVIDER_NAMES.local_server).toBe("Your own model");
+  });
+});

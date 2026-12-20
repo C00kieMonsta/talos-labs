@@ -65,7 +65,7 @@ export type InvokeFn = (cmd: string, args?: Record<string, unknown>) => Promise<
 export type ListenFn = (event: "ai:stream", handler: (payload: StreamEvent) => void) => Promise<() => void>;
 
 export interface AppleExplainerOptions {
-  readonly provider?: "apple" | "local" | "local_admin";
+  readonly provider?: "apple" | "local" | "local_admin" | "local_server";
   readonly reportSource: ReportSource;
   readonly catalog?: RuleCatalog;
   readonly invoke?: InvokeFn;
@@ -160,7 +160,7 @@ type RunResult<T> = ExplainerResult<T> | { readonly ok: false; readonly reason: 
 
 /** Streams from the on-device model through the Rust engine. Core builds the prompt and validates the answer. */
 export class AppleExplainerAdapter implements ExplainerPort {
-  readonly id: "apple" | "local" | "local_admin";
+  readonly id: "apple" | "local" | "local_admin" | "local_server";
   private static instance: AppleExplainerAdapter | null = null;
   private readonly reportSource: ReportSource;
   private readonly catalog: RuleCatalog;

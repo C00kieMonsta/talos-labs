@@ -7,7 +7,7 @@ import type { Route, Router } from "../app/router";
 import { DEFAULT_SETTINGS } from "../settings";
 import type { AppSettings } from "../settings";
 import { AUTO_ADVANCE_MS, AUTO_ADVANCE_REDUCED_MS } from "../guided/timing";
-import type { AiConnectPort, ConnectOffered, ConnectPoll } from "./ai-connect";
+import type { AiConnectPort, ConnectOffered, ConnectPoll, LocalServerResult } from "./ai-connect";
 import { CONNECT_BUSY_ATTEMPTS, CONNECT_BUSY_RETRY_MS, CONNECT_POLL_MS, CONNECT_SETTLE_ATTEMPTS, CONNECT_SETTLE_MS, CONNECT_TIMEOUT_MS } from "./ai-connect";
 import { useAiConnect } from "./useAiConnect";
 
@@ -33,6 +33,7 @@ function fakePort(): FakePort {
     startErrorOnce: null,
     offered: vi.fn(async () => port.offeredValue),
     connectLocalAdmin: vi.fn(async () => true),
+    forgetLocalServer: vi.fn(async () => undefined),
     start: vi.fn(async () => {
       if (port.startError !== null) throw new Error(port.startError);
       if (port.startErrorOnce !== null) {
@@ -162,6 +163,46 @@ describe("useAiConnect offered", () => {
     act(() => h.result.current.connect.notNow());
     await act(async () => { finish(true); expect(await pending).toBe(false); });
     expect(h.result.current.settings.explainer.provider).toBe("apple");
+  });
+
+  it("connects the person's own server without a licence; a model list or a failure keeps the AI as it was", async () => {
+    const h = harness(GUIDED, { availability: null, licensed: false, provider: "chatgpt" });
+    h.port.offeredValue = { chatgpt: true, claude_plan: true, apple: true, local_server: true };
+    const answers: LocalServerResult[] = [
+      { state: "choose_model", baseUrl: "http://127.0.0.1:11434/v1", models: ["a", "b"] },
+      { state: "failed", code: "unauthorized" },
+      { state: "connected", baseUrl: "http://127.0.0.1:11434/v1", model: "b" },
+    ];
+    h.port.connectLocalServer = vi.fn(async () => answers.shift() as LocalServerResult);
+    act(() => h.result.current.connect.open(GUIDED));
+    await tick(0);
+    expect(h.result.current.connect.connectable).toBe(true);
+    await act(async () => { expect((await h.result.current.connect.useLocalServer({ address: "127.0.0.1:11434" })).state).toBe("choose_model"); });
+    await act(async () => { expect(await h.result.current.connect.useLocalServer({ address: "127.0.0.1:11434", apiKey: "x", model: "b" })).toEqual({ state: "failed", code: "unauthorized" }); });
+    expect(h.result.current.settings.explainer.provider).toBe("chatgpt");
+    expect(h.result.current.connect.stage).toEqual({ kind: "choose" });
+    await act(async () => { expect((await h.result.current.connect.useLocalServer({ address: "127.0.0.1:11434", model: "b" })).state).toBe("connected"); });
+    expect(h.result.current.settings.explainer).toMatchObject({ provider: "local_server", aiEnabled: true });
+    expect(h.result.current.connect.stage).toEqual({ kind: "done", provider: "local_server" });
+    // Switching replaces: the stored ChatGPT sign-in goes with it.
+    expect(h.port.disconnect).toHaveBeenCalledWith("chatgpt");
+    expect(h.port.start).not.toHaveBeenCalled();
+  });
+
+  it("reads a port without the own-server commands, or one that rejects, as a failure; a connect after leaving is ignored", async () => {
+    const h = harness();
+    act(() => h.result.current.connect.open(GUIDED));
+    await act(async () => { expect(await h.result.current.connect.useLocalServer({ address: "x" })).toEqual({ state: "failed", code: "failed" }); });
+    h.port.connectLocalServer = vi.fn(async () => { throw new Error("boom"); });
+    await act(async () => { expect(await h.result.current.connect.useLocalServer({ address: "x" })).toEqual({ state: "failed", code: "failed" }); });
+    let finish!: (result: LocalServerResult) => void;
+    h.port.connectLocalServer = () => new Promise(resolve => { finish = resolve; });
+    const pending = h.result.current.connect.useLocalServer({ address: "x", model: "m" });
+    act(() => h.result.current.connect.notNow());
+    await act(async () => { finish({ state: "connected", baseUrl: "http://x/v1", model: "m" }); await pending; });
+    expect(h.result.current.settings.explainer.provider).toBe("apple");
+    expect(await h.result.current.connect.localServerStatus()).toBeNull();
+    expect(await h.result.current.connect.detectLocalServers()).toEqual([]);
   });
 
   it("never asks the port on mount (that would probe the Apple helper at launch); ensureOffered asks once and exposes offered and connectable", async () => {
@@ -649,6 +690,26 @@ describe("useAiConnect not now and disconnect", () => {
     expect(cleared).toBe(true);
     expect(apple.port.disconnect).not.toHaveBeenCalled();
     expect(apple.probe).toHaveBeenCalledWith(true);
+  });
+
+  it("disconnect forgets the person's own server and probes; a refused forget resolves false", async () => {
+    const h = harness(GUIDED, { availability: "available", provider: "local_server" });
+    let cleared = false;
+    await act(async () => {
+      cleared = await h.result.current.connect.disconnect();
+    });
+    expect(cleared).toBe(true);
+    expect(h.port.forgetLocalServer).toHaveBeenCalledTimes(1);
+    expect(h.port.disconnect).not.toHaveBeenCalled();
+    expect(h.probe).toHaveBeenCalledWith(true);
+    expect(h.result.current.settings.explainer.provider).toBe("local_server");
+    const refused = harness(GUIDED, { availability: "available", provider: "local_server" });
+    refused.port.forgetLocalServer = vi.fn(async () => { throw new Error("storage_unavailable"); });
+    await act(async () => {
+      cleared = await refused.result.current.connect.disconnect();
+    });
+    expect(cleared).toBe(false);
+    expect(refused.probe).not.toHaveBeenCalled();
   });
 
   it("a disconnect the port refuses resolves false, keeps the probed state and skips the fresh probe", async () => {

@@ -10,6 +10,7 @@ Start with the [project overview](../readme.md) and [contribution guide](../CONT
 | [Architecture](ARCHITECTURE.md) | Understand the core, UI, native services, and data flow |
 | [Extending the app](EXTENDING.md) | Add a rule, fix, collector, or shared contract |
 | [Security model](SECURITY-MODEL.md) | Review trust boundaries, permissions, and data handling |
+| [Your own model](LOCAL-MODELS.md) | Connect Ollama, LM Studio, llama.cpp, vLLM, Jan or another local server |
 | [Testing](TESTING.md) | Choose checks and distinguish fixture tests from live tests |
 | [Validation status](QA-REPORT.md) | See the latest recorded checks and their limits |
 | [Product reference](PRODUCT.md) | Read detailed feature behavior and platform limits |

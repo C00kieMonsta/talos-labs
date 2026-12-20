@@ -10,7 +10,9 @@ The project name and marks identify Talos Labs. The source licence does not gran
 
 ## macOS packages
 
-The repository's current release workflow targets direct download of a signed, notarised universal app and DMG. It does not implement Mac App Store distribution.
+The repository's current release workflow targets direct download of a signed, notarised universal app and DMG. It can also publish an ad hoc signed preview, which macOS opens only after Open Anyway. It does not implement Mac App Store distribution.
+
+The stable download link is `https://github.com/C00kieMonsta/talos-labs/releases/latest/download/Talos-Labs.dmg`. [RELEASE.md](RELEASE.md#download-link) explains how it resolves.
 
 Follow [SIGNING.md](SIGNING.md) and [RELEASE.md](RELEASE.md). The person publishing an official binary is responsible for the required signing identity, distribution accounts, commercial terms, and download infrastructure. Do not put private account details or deployment credentials in this repository.
 

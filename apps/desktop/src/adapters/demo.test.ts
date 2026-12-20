@@ -251,9 +251,9 @@ describe("createDemoAdapters: explainer", () => {
     await expect(claude.explain({ context, ruleId: "TL-MAC-001" })).resolves.toEqual({ ok: false, reason: "limit_reached" });
     expect(await (await adapters.createExplainer(settings("chatgpt"))).availability()).toBe("not_connected");
     expect(await (await adapters.createExplainer(settings("apple"))).availability()).toBe("available");
-    expect(await adapters.aiConnect.offered()).toEqual({ chatgpt: true, claude_plan: true, apple: true });
+    expect(await adapters.aiConnect.offered()).toEqual({ chatgpt: true, claude_plan: true, apple: true, local_server: true });
     const off = createDemoAdapters({ fixture: "dev-machine", provider: "chatgpt", ai: "not_offered" });
-    expect(await off.aiConnect.offered()).toEqual({ chatgpt: false, claude_plan: true, apple: true });
+    expect(await off.aiConnect.offered()).toEqual({ chatgpt: false, claude_plan: true, apple: true, local_server: true });
     expect(await (await off.createExplainer(settings("chatgpt"))).availability()).toBe("not_offered");
   });
 

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { AiConnectController, ConnectOffered, ConnectStage } from "../scan/ai-connect";
@@ -137,6 +137,79 @@ describe("ConnectScreen, choosing", () => {
       { key: "claude_plan", enabled: false, locked: true },
       { key: "apple", enabled: true, locked: false },
     ]);
+  });
+});
+
+describe("ConnectScreen, your own model", () => {
+  const OWN: ConnectOffered = { ...ALL, local_server: true };
+  const pick = () => fireEvent.click(screen.getByRole("radio", { name: /Your own model/ }));
+
+  it("lists the row last and free, and never makes it the default while another row can connect", () => {
+    expect(connectRows(OWN).map((row) => row.key)).toEqual(["chatgpt", "claude_plan", "apple", "local_server"]);
+    expect(connectRows({ chatgpt: true, claude_plan: true, apple: false, local_server: true }, true)).toEqual([
+      { key: "chatgpt", enabled: false, locked: true },
+      { key: "claude_plan", enabled: false, locked: true },
+      { key: "local_server", enabled: true, locked: false },
+    ]);
+    expect(connectRows(ALL).map((row) => row.key)).not.toContain("local_server");
+    renderConnect({ offered: OWN });
+    expect((screen.getByRole("radio", { name: /Your own model/ }) as HTMLInputElement).checked).toBe(false);
+    expect(screen.queryByLabelText(CONNECT.localServer.address)).toBeNull();
+    expect(screen.getByText(CONNECT.disclaimer)).toBeTruthy();
+  });
+
+  it("prefills the server found on this Mac, or the stored address first, and swaps the disclaimer for its own note", async () => {
+    const found = [{ name: "Ollama", baseUrl: "http://127.0.0.1:11434/v1" }];
+    const { connect } = renderConnect({ offered: OWN, detectLocalServers: vi.fn(async () => found) });
+    pick();
+    const address = (await screen.findByLabelText(CONNECT.localServer.address)) as HTMLInputElement;
+    await waitFor(() => expect(address.value).toBe("http://127.0.0.1:11434/v1"));
+    expect(connect.localServerStatus).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", { name: "Ollama" })).toBeTruthy();
+    expect(screen.getByText(CONNECT.localServer.note)).toBeTruthy();
+    expect(screen.getByText(CONNECT.localServer.privacy)).toBeTruthy();
+    expect(screen.queryByText(CONNECT.disclaimer)).toBeNull();
+    expect(primaries()).toEqual([CONNECT.primary.local_server]);
+    cleanup();
+    const stored = { configured: true, baseUrl: "http://192.168.1.20:1234/v1", model: "m", hasKey: true };
+    renderConnect({ offered: OWN, localServerStatus: vi.fn(async () => stored), detectLocalServers: vi.fn(async () => found) });
+    pick();
+    await waitFor(() => expect((screen.getByLabelText(CONNECT.localServer.address) as HTMLInputElement).value).toBe("http://192.168.1.20:1234/v1"));
+  });
+
+  it("connects with the typed address and key, then lists the models and connects with the one picked", async () => {
+    const useLocalServer = vi
+      .fn()
+      .mockResolvedValueOnce({ state: "choose_model", baseUrl: "http://box.local:8080/v1", models: ["qwen3.6", "gemma4"] })
+      .mockResolvedValueOnce({ state: "connected", baseUrl: "http://box.local:8080/v1", model: "gemma4" });
+    const { connect } = renderConnect({ offered: OWN, useLocalServer });
+    pick();
+    fireEvent.change(await screen.findByLabelText(CONNECT.localServer.address), { target: { value: "box.local:8080" } });
+    fireEvent.change(screen.getByLabelText(CONNECT.localServer.key), { target: { value: "secret" } });
+    fireEvent.click(screen.getByRole("button", { name: CONNECT.primary.local_server }));
+    const model = (await screen.findByLabelText(CONNECT.localServer.model)) as HTMLSelectElement;
+    expect(useLocalServer).toHaveBeenNthCalledWith(1, { address: "box.local:8080", apiKey: "secret" });
+    expect(model.value).toBe("qwen3.6");
+    expect(screen.getByText(CONNECT.localServer.chooseModel)).toBeTruthy();
+    fireEvent.change(model, { target: { value: "gemma4" } });
+    fireEvent.click(screen.getByRole("button", { name: CONNECT.primary.local_server }));
+    await waitFor(() => expect(useLocalServer).toHaveBeenNthCalledWith(2, { address: "box.local:8080", apiKey: "secret", model: "gemma4" }));
+    expect(connect.start).not.toHaveBeenCalled();
+  });
+
+  it("shows one line for a failure and marks the field it concerns; Enter in a field connects", async () => {
+    const useLocalServer = vi.fn(async () => ({ state: "failed" as const, code: "unauthorized" as const }));
+    renderConnect({ offered: OWN, useLocalServer });
+    pick();
+    const key = await screen.findByLabelText(CONNECT.localServer.key);
+    fireEvent.keyDown(key, { key: "Enter" });
+    expect((await screen.findByRole("alert")).textContent).toBe(CONNECT.localServer.errors.unauthorized);
+    expect(useLocalServer).toHaveBeenCalledOnce();
+    expect(key.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByLabelText(CONNECT.localServer.address).getAttribute("aria-invalid")).toBeNull();
+    // A new address clears the line.
+    fireEvent.change(screen.getByLabelText(CONNECT.localServer.address), { target: { value: "http://127.0.0.1:8080" } });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 

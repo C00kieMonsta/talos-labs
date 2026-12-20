@@ -4,7 +4,7 @@ import { aiAskedRecently } from "@talos/core";
 import type { Route, Router } from "../app/router";
 import { autoAdvanceMs } from "../guided/timing";
 import type { AppSettings, ExplainerSettings } from "../settings";
-import type { AiConnectController, AiConnectPort, ConnectOffered, ConnectOutcome, ConnectPoll, ConnectProvider, ConnectStage } from "./ai-connect";
+import type { AiConnectController, AiConnectPort, ConnectOffered, ConnectOutcome, ConnectPoll, ConnectProvider, ConnectStage, FoundServer, LocalServerRequest, LocalServerResult, LocalServerStatus } from "./ai-connect";
 import { CONNECT_BUSY_ATTEMPTS, CONNECT_BUSY_RETRY_MS, CONNECT_POLL_MS, CONNECT_SETTLE_ATTEMPTS, CONNECT_SETTLE_MS, CONNECT_TIMEOUT_MS } from "./ai-connect";
 import type { AiController } from "./useAiAvailability";
 
@@ -96,7 +96,7 @@ export function useAiConnect(deps: AiConnectDeps): AiConnectController {
   }, []);
 
   /** Writes the provider and turns the switch on, clears the one it replaces and shows the done tick; the effect below returns. */
-  const finishDone = useCallback((provider: ConnectProvider | "apple" | "local_admin") => {
+  const finishDone = useCallback((provider: ConnectProvider | "apple" | "local_admin" | "local_server") => {
     const { port, settings, updateExplainer, licensed } = depsRef.current;
     const previous = settings.explainer.provider;
     // Unlicensed, "Use this Mac" turns the AI on and keeps the stored provider and its sign-in for the full version (DESIGN-TIERS 1.7).
@@ -304,6 +304,22 @@ export function useAiConnect(deps: AiConnectDeps): AiConnectController {
     return true;
   }, [finishDone, stopPolling]);
 
+  const useLocalServer = useCallback(async (request: LocalServerRequest): Promise<LocalServerResult> => {
+    const mine = generation.current;
+    const port = depsRef.current.port;
+    const result: LocalServerResult = (await port.connectLocalServer?.(request).catch(() => null)) ?? { state: "failed", code: "failed" };
+    if (result.state !== "connected" || mine !== generation.current || depsRef.current.router.route.name !== "connect") return result;
+    const previous = running.current;
+    stopPolling();
+    if (previous !== null) void port.cancel(previous).catch(() => undefined);
+    finishDone("local_server");
+    return result;
+  }, [finishDone, stopPolling]);
+
+  const localServerStatus = useCallback(async (): Promise<LocalServerStatus | null> => (await depsRef.current.port.localServerStatus?.().catch(() => null)) ?? null, []);
+
+  const detectLocalServers = useCallback(async (): Promise<readonly FoundServer[]> => (await depsRef.current.port.detectLocalServers?.().catch(() => [])) ?? [], []);
+
   const cancel = useCallback(() => {
     const provider = running.current;
     if (provider === null) return;
@@ -362,6 +378,13 @@ export function useAiConnect(deps: AiConnectDeps): AiConnectController {
       // Unlicensed, the stored choice goes with the sign-in, so Your AI's "stays set up" line goes too (DESIGN-TIERS 1.6).
       if (!licensed) updateExplainer({ provider: "apple" });
     }
+    if (provider === "local_server") {
+      try {
+        await port.forgetLocalServer?.();
+      } catch {
+        return false;
+      }
+    }
     await depsRef.current.ai.probe(true).catch(() => undefined);
     return true;
   }, []);
@@ -375,7 +398,7 @@ export function useAiConnect(deps: AiConnectDeps): AiConnectController {
 
   const askedRecently = aiAskedRecently(deps.memory, now());
   const locked = !deps.licensed;
-  const connectable = offered !== null && (offered.local_admin === true || (!locked && (offered.chatgpt || offered.claude_plan)));
+  const connectable = offered !== null && (offered.local_admin === true || offered.local_server === true || (!locked && (offered.chatgpt || offered.claude_plan)));
 
   return useMemo(
     () => ({
@@ -390,6 +413,9 @@ export function useAiConnect(deps: AiConnectDeps): AiConnectController {
       start,
       useThisMac,
       useLocalAdmin,
+      useLocalServer,
+      localServerStatus,
+      detectLocalServers,
       cancel,
       tryAgain,
       chooseAnother,
@@ -398,6 +424,6 @@ export function useAiConnect(deps: AiConnectDeps): AiConnectController {
       disconnect,
       consumeResume,
     }),
-    [stage, offered, connectable, locked, askedRecently, resumeExplain, ensureOffered, open, start, useThisMac, useLocalAdmin, cancel, tryAgain, chooseAnother, notNow, signInAgain, disconnect, consumeResume],
+    [stage, offered, connectable, locked, askedRecently, resumeExplain, ensureOffered, open, start, useThisMac, useLocalAdmin, useLocalServer, localServerStatus, detectLocalServers, cancel, tryAgain, chooseAnother, notNow, signInAgain, disconnect, consumeResume],
   );
 }

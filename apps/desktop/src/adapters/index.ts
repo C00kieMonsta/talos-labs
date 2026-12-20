@@ -111,6 +111,8 @@ export async function createExplainer(settings: ExplainerSettings, deps: Explain
   switch (settings.provider) {
     case "local_admin":
       return new AppleExplainerAdapter({ reportSource: deps.reportSource, provider: "local_admin" });
+    case "local_server":
+      return new AppleExplainerAdapter({ reportSource: deps.reportSource, provider: "local_server" });
     case "local":
       return localExplainer ??= new AppleExplainerAdapter({ reportSource: deps.reportSource, provider: "local" });
     case "apple":

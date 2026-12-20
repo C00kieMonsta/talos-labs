@@ -213,17 +213,42 @@ export const CONNECT = {
   body: "Your AI gets a short summary of each Mac check. You choose if it can read mail text for an email review.",
   /** The status line while the offered providers are not known yet. */
   loading: "One moment.",
-  rows: { local_admin: "Local Admin", chatgpt: "ChatGPT", claude_plan: "Claude", apple: "On this Mac" },
-  plans: { local_admin: "Local model on this Mac, no account", chatgpt: "Plus or Pro", claude_plan: "Pro or Max", apple: "Apple Intelligence, no account" },
+  rows: { local_admin: "Local Admin", chatgpt: "ChatGPT", claude_plan: "Claude", apple: "On this Mac", local_server: "Your own model" },
+  plans: { local_admin: "Local model on this Mac, no account", chatgpt: "Plus or Pro", claude_plan: "Pro or Max", apple: "Apple Intelligence, no account", local_server: "Ollama, LM Studio and more, no account" },
   notAvailable: "Not available yet",
   /** Said once, under the rows: the app hands its explanations to the model the person picks and checks only their shape. */
   disclaimer: "No key to paste: it runs on the AI you pick, and I don't check what it writes.",
-  primary: { local_admin: "Connect Local Admin", chatgpt: "Connect ChatGPT", claude_plan: "Connect Claude", apple: "Use this Mac" },
+  primary: { local_admin: "Connect Local Admin", chatgpt: "Connect ChatGPT", claude_plan: "Connect Claude", apple: "Use this Mac", local_server: "Connect your model" },
   notNow: "Not now",
   cancel: "Cancel",
   tryAgain: "Try again",
   chooseAnother: "Choose another",
-  done: { local_admin: "Done. Local Admin is connected.", chatgpt: "Done. ChatGPT is connected.", claude_plan: "Done. Claude is connected.", apple: "Done. I'll explain things on this Mac." },
+  done: { local_admin: "Done. Local Admin is connected.", chatgpt: "Done. ChatGPT is connected.", claude_plan: "Done. Claude is connected.", apple: "Done. I'll explain things on this Mac.", local_server: "Done. Your own model is connected." },
+  /** The form under the rows for the person's own OpenAI-compatible server on this Mac or the local network. */
+  localServer: {
+    address: "Server address",
+    addressHint: "For example http://127.0.0.1:11434 for Ollama on this Mac.",
+    found: "Found on this Mac:",
+    key: "Key, only if your server asks for one",
+    model: "Model",
+    chooseModel: "Pick the model I should use, then connect.",
+    checking: "Checking your server. A model can take a minute to load.",
+    /** Shown in place of the disclaimer while this row is picked: a key may be pasted here. */
+    note: "It runs on the model you pick, and I don't check what it writes.",
+    privacy: "I only send to this Mac or your local network. If your server passes requests on to an online service, your Mac check summaries go there too.",
+    errors: {
+      invalid_address: "Enter an address such as http://127.0.0.1:11434.",
+      not_local: "Use an address on this Mac or your local network.",
+      not_reachable: "Nothing answered at that address. Check that the server is running.",
+      not_compatible: "That address doesn't offer an OpenAI-compatible API.",
+      no_models: "The server has no local model to use. Load one, then try again.",
+      unauthorized: "The server refused the key.",
+      model_missing: "That model isn't on the server. Pick another.",
+      invalid_key: "Paste the key as one piece, with no spaces.",
+      key_not_saved: "I couldn't save the key in your Keychain.",
+      failed: "I couldn't save this connection. Try again.",
+    },
+  },
   /** The locked rows' plan slot while unlicensed (DESIGN-TIERS 1.7): the plan stays named, so nobody buys a licence for an account that cannot connect. */
   fullVersion: { chatgpt: "Plus or Pro, in the full version", claude_plan: "Pro or Max, in the full version" },
   /** The note under the locked rows; it names only the providers this build offers. */
@@ -733,7 +758,7 @@ export const CHAT = {
   leftMidTurn: "Stopped when you left.",
   sendAgain: "Send again",
   tryAgain: "Try again",
-  stillWaiting: { chatgpt: "Still waiting for ChatGPT.", claude_plan: "Still waiting for Claude.", apple: "Still working on this Mac." },
+  stillWaiting: { chatgpt: "Still waiting for ChatGPT.", claude_plan: "Still waiting for Claude.", apple: "Still working on this Mac.", local_server: "Still waiting for your model." },
   guard: "I can't read file paths or instructions. Say it in words.",
   /** A typed turn or "Why?" while an explanation is being written: the turn waits, no way out but Stop. */
   busyExplain: "One moment. I'm still writing something else.",

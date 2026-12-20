@@ -19,7 +19,7 @@ Talos Labs is a desktop security assistant for macOS 26 and later. It combines d
 
 ## Explanations and privacy
 
-Detection and scoring do not require AI. Explanations can use Apple Intelligence, an experimental downloaded local model, or a connected remote provider. Availability depends on the selected provider and local configuration.
+Detection and scoring do not require AI. Explanations can use Apple Intelligence, an experimental downloaded local model, your own OpenAI-compatible model server on this Mac or the local network, or a connected remote provider. Availability depends on the selected provider and local configuration. [Your own model](LOCAL-MODELS.md) describes the server connection.
 
 Remote tasks receive only their permitted projection. Email review has a separate choice before an excerpt is sent. Password values, local recall, and scanner file contents are excluded from general model context. See [the security model](SECURITY-MODEL.md) for details and transport exceptions.
 

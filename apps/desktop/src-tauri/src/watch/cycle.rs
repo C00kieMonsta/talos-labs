@@ -1432,6 +1432,28 @@ impl Judge for LocalAdminJudge {
     }
 }
 
+struct LocalServerJudge {
+    engine: std::sync::Arc<crate::ai::local_server::Engine>,
+    dir: std::path::PathBuf,
+}
+impl Judge for LocalServerJudge {
+    fn provider(&self) -> ModelProvider {
+        ModelProvider::LocalServer
+    }
+    fn judge(&self, context: &WatchContext) -> Result<Value, String> {
+        let (instructions, prompt) = super::context::on_device_prompt(context);
+        self.engine.generate_value(
+            &self.dir,
+            &crate::ai::GenerateRequest {
+                id: request_id(),
+                task: crate::ai::Task::Watch,
+                instructions,
+                prompt,
+            },
+        )
+    }
+}
+
 struct LocalJudge {
     engine: std::sync::Arc<crate::ai::local::LocalEngine>,
     dir: std::path::PathBuf,
@@ -1469,6 +1491,11 @@ fn choose_judge(app: &AppHandle, settings: &WatchSettingsFile) -> Option<Box<dyn
     if wanted == Some(ModelProvider::LocalAdmin) {
         let engine = app.state::<crate::ai::local_admin::Runtime>().0.clone();
         return (!engine.busy()).then(|| Box::new(LocalAdminJudge { engine }) as Box<dyn Judge>);
+    }
+    if wanted == Some(ModelProvider::LocalServer) {
+        let engine = app.state::<crate::ai::local_server::Runtime>().0.clone();
+        return (!engine.busy())
+            .then(|| Box::new(LocalServerJudge { engine, dir }) as Box<dyn Judge>);
     }
     if wanted == Some(ModelProvider::Local) {
         if app.state::<crate::protection::ProtectionStore>().busy() {

@@ -49,6 +49,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "copyright": "Copyright 2026 Talos Labs and contributors. Apache-2.0.",
     "externalBin": [
       "binaries/talos-ai",
       "binaries/talos-local"

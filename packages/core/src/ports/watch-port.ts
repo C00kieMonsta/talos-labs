@@ -363,7 +363,7 @@ export interface WatchOpenEvent {
   readonly question?: string;
 }
 
-export type WatchModelProvider = "apple" | "chatgpt" | "claude_plan" | "local" | "local_admin";
+export type WatchModelProvider = "apple" | "chatgpt" | "claude_plan" | "local" | "local_admin" | "local_server";
 
 /**
  * What the webview tells Rust about the AI layer. `enabled` means a consumer provider is chosen

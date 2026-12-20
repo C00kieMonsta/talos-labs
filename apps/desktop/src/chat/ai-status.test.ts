@@ -15,3 +15,7 @@ it("keeps the last failed request visible even when the connection probe is heal
   expect(aiStatus("apple", "available", true, "rejected_output").text).toContain("validation");
   expect(aiStatus("apple", "available").text).toBe("Ready to help");
 });
+it("sends the person's own server back to its form when it cannot be used", () => {
+  expect(aiStatus("local_server", "not_connected")).toEqual({ text: "Talos cannot use your model. Check the server address, model and key.", action: "connect", label: "Connect your model" });
+  expect(aiStatus("local_server", "provider_unavailable").action).toBe("retry");
+});

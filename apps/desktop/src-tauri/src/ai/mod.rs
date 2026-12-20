@@ -10,6 +10,7 @@ pub mod claude_stream;
 pub mod engine;
 pub mod local;
 pub mod local_admin;
+pub mod local_server;
 pub mod partial_json;
 pub mod protocol;
 pub mod provider;
