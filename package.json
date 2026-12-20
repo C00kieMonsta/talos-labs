@@ -21,8 +21,8 @@
     "docs:check": "node scripts/check-docs.mjs"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "tsx": "^4.23.15"
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16"
   },
   "license": "Apache-2.0",
   "homepage": "https://taloslabs.si/",
