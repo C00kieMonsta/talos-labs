@@ -1,7 +1,6 @@
 //! `<app data>/watch-settings.json`, mode 0600: the truth for enabled, the interval, the notify
-//! flag, the profile and the webview's licence flag, so the loop runs under `--watch` with no
-//! webview and the tray's "Turn the watch off" sticks. Survives the watch being turned off or
-//! the licence going; only watch.json is deleted then.
+//! flag, the profile and the webview's licence flag. The local loop runs under `--watch`
+//! without the webview. Turning the watch off keeps these preferences.
 
 use std::path::{Path, PathBuf};
 
@@ -61,8 +60,8 @@ pub struct WatchSettingsFile {
 impl Default for WatchSettingsFile {
     fn default() -> Self {
         WatchSettingsFile {
-            version: 1,
-            enabled: true,
+            version: 2,
+            enabled: false,
             every_minutes: DEFAULT_INTERVAL,
             notify: true,
             licensed: false,
@@ -80,7 +79,12 @@ impl WatchSettingsFile {
         if !INTERVALS.contains(&self.every_minutes) {
             self.every_minutes = DEFAULT_INTERVAL;
         }
-        self.version = 1;
+        // Version 1 defaulted to enabled even when the licence prevented it from running.
+        // Preserve running watches and explicit opt-outs without starting previously inactive ones.
+        if self.version == 1 {
+            self.enabled &= self.licensed;
+        }
+        self.version = 2;
         self
     }
 }
@@ -122,9 +126,9 @@ mod tests {
     }
 
     #[test]
-    fn defaults_are_on_hourly_notify_with_the_neutral_profile() {
+    fn defaults_are_off_with_hourly_checks_and_notifications_available() {
         let d = WatchSettingsFile::default();
-        assert!(d.enabled && d.notify);
+        assert!(!d.enabled && d.notify);
         assert!(!d.licensed, "a licence is reported, never assumed");
         assert_eq!(d.every_minutes, 60);
         assert_eq!(d.profile, ExplainerProfile::default());
@@ -136,7 +140,7 @@ mod tests {
             }
         );
         let json = serde_json::to_value(&d).unwrap();
-        assert_eq!(json["version"], 1);
+        assert_eq!(json["version"], 2);
         assert_eq!(json["profile"]["role"], "individual");
         assert_eq!(json["ai"]["provider"], serde_json::Value::Null);
         assert_eq!(json["licensed"], false);
@@ -157,8 +161,8 @@ mod tests {
         )
         .unwrap();
         let loaded = load(&dir);
-        assert!(loaded.enabled && !loaded.licensed);
-        assert_eq!(loaded.version, 1);
+        assert!(!loaded.enabled && !loaded.licensed);
+        assert_eq!(loaded.version, 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

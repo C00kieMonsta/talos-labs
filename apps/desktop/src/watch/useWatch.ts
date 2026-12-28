@@ -1,29 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ActionId, ExplainerProfile, RuleId, SignalId, WatchAi, WatchInterval, WatchMemory, WatchNext, WatchPort, WatchState } from "@talos/core";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import type { ActionId, ExplainerProfile, RuleId, SignalId, WatchAi, WatchInterval, WatchMemory, WatchNext, WatchObservation, WatchPort, WatchState } from "@talos/core";
 import { AI_ASK_AGAIN_MS } from "@talos/core";
 import type { WatchSettings } from "../settings";
 import type { WatchController } from "./watch-controller";
+import { usePooledStatus } from "../advisories/usePooledStatus";
 
-/** The port's state: status() once, then every watch:state. The window and App both use it. */
-export function useWatchStatus(port: Pick<WatchPort, "status" | "onState">): WatchState | null {
-  const [state, setState] = useState<WatchState | null>(null);
-  useEffect(() => {
-    let live = true;
-    const off = port.onState((next) => {
-      if (live) setState(next);
-    });
-    port.status().then(
-      (next) => {
-        if (live) setState((current) => current ?? next);
-      },
-      () => undefined,
-    );
-    return () => {
-      live = false;
-      off();
-    };
-  }, [port]);
-  return state;
+type WatchStatusPort = Pick<WatchPort, "status" | "onState">;
+
+function formatWatchStatusError(reason: unknown): string {
+  return reason === "status_timeout" ? "The local watch did not respond in time." : "Talos could not read the local watch.";
+}
+
+function useLiveWatch(port: WatchStatusPort) {
+  const events = useMemo(() => ({ subscribe: (listener: (value?: WatchState) => void) => port.onState(listener) }), [port]);
+  const read = useCallback(() => port.status(), [port]);
+  return usePooledStatus(events, "watch", read, formatWatchStatusError);
+}
+
+/** The menu bar window follows native events and can start with one status read. */
+export function useWatchStatus(port: WatchStatusPort): WatchState | null {
+  return useLiveWatch(port).value;
 }
 
 export interface WatchDeps {
@@ -75,28 +71,17 @@ export function snoozeTargets(state: WatchState | null, signalId: SignalId): rea
 export function useWatch(deps: WatchDeps): WatchController {
   const depsRef = useRef(deps);
   depsRef.current = deps;
-  const [state, setState] = useState<WatchState | null>(null);
-  const stateRef = useRef<WatchState | null>(null);
-  const now = useCallback(() => depsRef.current.now?.() ?? new Date().toISOString(), []);
   const { port } = deps;
+  const { value: state, error: statusError, refresh: refreshStatus } = useLiveWatch(port);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const now = useCallback(() => depsRef.current.now?.() ?? new Date().toISOString(), []);
 
-  // Mount: status(), then onState; each state read reconciles the three Rust-owned keys.
   useEffect(() => {
-    let live = true;
-    const apply = (next: WatchState) => {
-      if (!live) return;
-      stateRef.current = next;
-      setState(next);
-      const patch = settingsPatch(next, depsRef.current.settings);
-      if (patch !== null) depsRef.current.updateSettings(patch);
-    };
-    const off = port.onState(apply);
-    port.status().then(apply, () => undefined);
-    return () => {
-      live = false;
-      off();
-    };
-  }, [port]);
+    if (state === null) return;
+    const patch = settingsPatch(state, depsRef.current.settings);
+    if (patch !== null) depsRef.current.updateSettings(patch);
+  }, [state]);
 
   // The profile goes to Rust once the licence has been read, and whenever one of its four fields, the AI choice, the gate or the accepted ids change.
   const { role, technical, handlesClientData, laptopLeavesHome } = deps.profile;
@@ -165,7 +150,11 @@ export function useWatch(deps: WatchDeps): WatchController {
   }, [now, write]);
 
   const acknowledge = useCallback(
-    async (signalId: SignalId) => {
+    async (signalId: SignalId, observation?: WatchObservation) => {
+      if (observation !== undefined) {
+        await depsRef.current.port.acknowledge(signalId, observation);
+        return;
+      }
       const { memory } = depsRef.current;
       const at = now();
       write({
@@ -226,6 +215,8 @@ export function useWatch(deps: WatchDeps): WatchController {
   return useMemo(
     (): WatchController => ({
       state,
+      statusError,
+      refreshStatus,
       memory,
       saveMemory: write,
       checkNow,
@@ -240,6 +231,6 @@ export function useWatch(deps: WatchDeps): WatchController {
       openSource,
       markFishyRan,
     }),
-    [state, memory, write, checkNow, pause, setEnabled, setInterval, setNotify, requestNotifyPermission, acknowledge, answerGate, notNow, openSource, markFishyRan],
+    [state, statusError, refreshStatus, memory, write, checkNow, pause, setEnabled, setInterval, setNotify, requestNotifyPermission, acknowledge, answerGate, notNow, openSource, markFishyRan],
   );
 }

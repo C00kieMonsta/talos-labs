@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import type { ActionId, SignalId, WatchInterval, WatchMemory, WatchState } from "@talos/core";
+import type { ActionId, SignalId, WatchInterval, WatchMemory, WatchObservation, WatchState } from "@talos/core";
 import { EMPTY_WATCH_MEMORY } from "@talos/core";
 
 /**
@@ -11,6 +11,8 @@ import { EMPTY_WATCH_MEMORY } from "@talos/core";
 export interface WatchController {
   /** null until status() has answered. */
   readonly state: WatchState | null;
+  readonly statusError: string | null;
+  refreshStatus(): Promise<void>;
   readonly memory: WatchMemory;
   saveMemory(next: WatchMemory): void;
   checkNow(): void;
@@ -22,7 +24,7 @@ export interface WatchController {
   setNotify(v: boolean): Promise<void>;
   requestNotifyPermission(): Promise<void>;
   /** "This is fine, I know it": normalForMe plus the acknowledge count, then the port re-baselines. */
-  acknowledge(signalId: SignalId): Promise<void>;
+  acknowledge(signalId: SignalId, observation?: WatchObservation): Promise<void>;
   answerGate(signalId: SignalId, mine: boolean): Promise<void>;
   /** "Not now": actionNotNow for 14 days plus the port's snooze on the item and every other act-now item, so none survives it. */
   notNow(actionId: ActionId, signalId: SignalId): Promise<void>;
@@ -35,6 +37,8 @@ const resolved = async (): Promise<void> => undefined;
 
 export const INERT_WATCH: WatchController = {
   state: null,
+  statusError: null,
+  refreshStatus: resolved,
   memory: EMPTY_WATCH_MEMORY,
   saveMemory: noop,
   checkNow: noop,

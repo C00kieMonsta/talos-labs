@@ -10,7 +10,7 @@ import type { LaunchLicence } from "./app/launch-licence";
 import { buildGate } from "./app/gate";
 import { ICONS } from "./app/icons";
 import { parseWatchDemoQuery } from "./app/demo-boot";
-import { HOME, openWorkspace, routeKey, useRouter } from "./app/router";
+import { HOME, PROTECTION, openWorkspace, routeKey, useRouter } from "./app/router";
 import type { Route, RouteMove } from "./app/router";
 import { BACK_LABELS, SCAN_ERROR_LABELS, formatDateTime } from "./app/labels";
 import { useScan } from "./scan/useScan";
@@ -56,6 +56,7 @@ import { Icon } from "./components/Icon";
 import { GradientDefs } from "./components/GradientDefs";
 import { Toolbar } from "./components/Toolbar";
 import { ScreenErrorBoundary } from "./components/ScreenErrorBoundary";
+import { ProtectionDashboard } from "./protection/ProtectionDashboard";
 import { Overview } from "./screens/Overview";
 import { Findings } from "./screens/Findings";
 import { FindingDetail } from "./screens/FindingDetail";
@@ -190,7 +191,9 @@ export default function App({ launchLicence }: AppProps) {
   acceptedRef.current = acceptedIds;
   const [watchMemory, setWatchMemory] = useState<WatchMemory>(() => loadWatchMemory());
   if (continueNote === undefined) continueNote = readContinue();
-  const router = useRouter();
+  const protectionEntry = inTauri() || (import.meta.env.VITE_TALOS_DEMO === "1"
+    && new URLSearchParams(window.location.search).get("screen") === "protection");
+  const router = useRouter(protectionEntry ? PROTECTION : HOME);
   const storageVisited = useRef(false);
   if (router.route.name === "storage") storageVisited.current = true;
   const routerRef = useRef(router);
@@ -414,7 +417,9 @@ export default function App({ launchLicence }: AppProps) {
   };
   onWatchOpen.current = (event) => {
     const { screen } = event;
-    if (screen === "settings_watch") {
+    if (screen === "protection") {
+      router.root(PROTECTION);
+    } else if (screen === "settings_watch") {
       openWorkspace(router, "watch");
     } else if (screen === "noticed" && router.route.name !== "fishy" && watch.state?.licensed === true && watch.state.items.length > 0) {
       // A flow already on screen stays: a second entry would land back on the flow after Done.
@@ -446,7 +451,14 @@ export default function App({ launchLicence }: AppProps) {
   // Tray tasks are pulled only after the listener is installed. Native keeps one latest task
   // until this consumer takes it, so a cold hidden-window open cannot lose its destination.
   useEffect(() => new TauriTrayTaskAdapter().onTask((task) => {
-    openWorkspace(routerRef.current, task === "search_security_history" ? "history" : "email");
+    const router = routerRef.current;
+    if (typeof task === "string") {
+      openWorkspace(router, task === "search_security_history" ? "history" : "email");
+    } else if (task.kind === "review_files") {
+      router.root({ name: "protection", view: "files", ...(task.incidentId === null ? {} : { incidentId: task.incidentId }) });
+    } else {
+      router.root({ name: "protection", view: "activity", signalId: task.signalId });
+    }
   }), []);
   // With the watch on, closing the window hides it, so a reopen is a show, not a relaunch: the launch scan
   // runs here. Not for noticed or settings_watch, which land the person on another screen.
@@ -573,7 +585,7 @@ export default function App({ launchLicence }: AppProps) {
   }
 
   return stack(
-    <div className={inactive ? "shell shell-expert window-inactive" : "shell shell-expert"}>
+    <div className={["shell shell-expert", router.route.name === "protection" && "shell-protection", inactive && "window-inactive"].filter(Boolean).join(" ")}>
       <ExpertTitlebar gear={gear} />
       <div className="shell-body">
         <div className="content">
@@ -594,11 +606,12 @@ export default function App({ launchLicence }: AppProps) {
 function ExpertTitlebar(_props: { gear: boolean }) {
   const { router } = useApp();
   const previous = router.previous;
+  const protectionReview = router.route.name === "protection" && router.route.view !== undefined;
   return (
     <header className="titlebar title-strip" data-tauri-drag-region="true">
       <Brand />
-      <StatusBadges /><AppNavigation />
-      {router.canGoBack && previous !== null && (
+      {router.route.name !== "protection" && <StatusBadges />}<AppNavigation />
+      {!protectionReview && router.canGoBack && previous !== null && (
         <button type="button" className="toolbar-back" aria-label={`Back to ${backLabelFor(previous)}`} onClick={() => router.back()}>
           <Icon icon={ICONS.chevronLeft} />
           <span>{backLabelFor(previous)}</span>
@@ -641,6 +654,7 @@ function RouteToolbar({ route }: { route: Route }) {
   const { scan } = useApp();
   const report = lastReport(scan.scan);
   switch (route.name) {
+    case "protection":
     case "passwords":
       return null;
     case "storage":
@@ -803,6 +817,8 @@ function SettingsRoute({ guided, onResetMemory }: { guided: GuidedController; on
 
 function screenFor(route: Route, guided: GuidedController, onResetMemory: () => void) {
   switch (route.name) {
+    case "protection":
+      return <ProtectionDashboard key={routeKey(route)} route={route} />;
     case "passwords":
       return <PasswordReview />;
     case "storage":

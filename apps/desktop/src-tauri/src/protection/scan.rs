@@ -196,6 +196,14 @@ pub(super) enum ScanSource {
     Monitor { full: bool },
 }
 impl ScanSource {
+    fn activity_source(self) -> crate::journal::SecurityActivitySource {
+        use crate::journal::SecurityActivitySource;
+        match self {
+            Self::Scope => SecurityActivitySource::FileScan,
+            Self::Monitor { .. } => SecurityActivitySource::FileMonitor,
+        }
+    }
+
     fn full(self) -> bool {
         match self {
             Self::Scope => true,
@@ -275,7 +283,7 @@ pub(super) fn run_focused(
             data,
             crate::journal::JournalEvent::SecurityActivity(crate::journal::SecurityActivity {
                 activity: crate::journal::SecurityActivityKind::ScanCompleted,
-                source: crate::journal::SecurityActivitySource::FileScan,
+                source: source.activity_source(),
                 outcome: if cancel.load(Ordering::SeqCst) {
                     crate::journal::SecurityActivityOutcome::Cancelled
                 } else {
@@ -386,7 +394,7 @@ fn run_focused_inner(
     // Report only stable originals. A snapshot match remains an incident even when the original changed.
     let mut detections = 0;
     let mut unretained_detections = 0;
-    let mut detected_subjects = Vec::new();
+    let mut new_detections = Vec::new();
     let mut unretained_fingerprints = Vec::new();
     let mut changed = BTreeSet::new();
     for (index, signature) in &rows {
@@ -408,10 +416,11 @@ fn run_focused_inner(
         detections += 1;
         let original = snapshot.original.to_string_lossy().into_owned();
         let test_file = signature.to_ascii_lowercase().contains("eicar");
+        let candidate_id = files::id();
         let subject_id = record_match(
             &mut stored,
             Incident {
-                id: files::id(),
+                id: candidate_id.clone(),
                 name: snapshot
                     .original
                     .file_name()
@@ -433,7 +442,9 @@ fn run_focused_inner(
             },
         );
         if let Some(subject_id) = subject_id {
-            detected_subjects.push((subject_id, test_file));
+            if subject_id == candidate_id {
+                new_detections.push((subject_id, test_file));
+            }
         } else {
             unretained_detections += 1;
             let mut digest = Sha256::new();
@@ -503,6 +514,7 @@ fn run_focused_inner(
         engine_version: engine.version.unwrap_or_default(),
         database_at: engine.database_at.unwrap_or_default(),
         unretained_fingerprints,
+        new_detections,
     };
     remember_unretained_scan(&mut stored, report.clone());
     save(&dir, &stored)?;
@@ -522,7 +534,7 @@ fn run_focused_inner(
         data,
         crate::journal::JournalEvent::SecurityActivity(crate::journal::SecurityActivity {
             activity: crate::journal::SecurityActivityKind::ScanCompleted,
-            source: crate::journal::SecurityActivitySource::FileScan,
+            source: source.activity_source(),
             outcome,
             scope: Some(activity_scope),
             items_checked: Some(u32::try_from(report.files_scanned).unwrap_or(u32::MAX)),
@@ -532,19 +544,19 @@ fn run_focused_inner(
             test_file: None,
         }),
     );
-    for (subject_id, test_file) in detected_subjects {
+    for (subject_id, test_file) in &report.new_detections {
         let _ = crate::journal::append(
             data,
             crate::journal::JournalEvent::SecurityActivity(crate::journal::SecurityActivity {
                 activity: crate::journal::SecurityActivityKind::DetectionRecorded,
-                source: crate::journal::SecurityActivitySource::FileScan,
+                source: source.activity_source(),
                 outcome: crate::journal::SecurityActivityOutcome::Detected,
                 scope: Some(activity_scope),
                 items_checked: None,
                 detections: Some(1),
                 skipped: None,
-                subject_id: crate::journal::SecuritySubjectId::parse(&subject_id),
-                test_file: Some(test_file),
+                subject_id: crate::journal::SecuritySubjectId::parse(subject_id),
+                test_file: Some(*test_file),
             }),
         );
     }

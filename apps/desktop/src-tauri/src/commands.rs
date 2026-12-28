@@ -799,9 +799,11 @@ fn parse_signal(signal: &str) -> Result<SignalId, String> {
 
 /// The last state. Callable from the watch window.
 #[tauri::command]
-pub fn watch_status(window: Window, app: AppHandle) -> Result<WatchState, String> {
+pub async fn watch_status(window: Window, app: AppHandle) -> Result<WatchState, String> {
     guard::check(&window, Callers::WatchOrMain)?;
-    Ok(watch::current_state(&app))
+    tauri::async_runtime::spawn_blocking(move || watch::refresh_login_status(&app))
+        .await
+        .map_err(|error| error.to_string())
 }
 
 /// One cycle now, as the person's own check. Callable from the watch window.
@@ -932,12 +934,16 @@ pub async fn watch_acknowledge(
     window: Window,
     app: AppHandle,
     signal: String,
+    observation: Option<watch::WatchObservation>,
 ) -> Result<(), String> {
     main_only(&window)?;
     let signal = parse_signal(&signal)?;
-    tauri::async_runtime::spawn_blocking(move || watch::acknowledge(&app, signal))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || match observation {
+        Some(observation) => watch::acknowledge_observation(&app, signal, &observation),
+        None => watch::acknowledge(&app, signal),
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// "Yes, that was me" (mine) re-baselines; "No, I didn't" floors the rating at act now.
@@ -972,13 +978,22 @@ pub fn watch_context(window: Window, app: AppHandle) -> Result<WatchContext, Str
     Ok(watch::last_context(&app))
 }
 
-/// The one document with machine text, returned to the fishy flow only.
+/// Local machine evidence. When an observation is supplied, read only that completed check.
 #[tauri::command]
-pub async fn watch_details(window: Window, app: AppHandle) -> Result<WatchDetails, String> {
+pub async fn watch_details(
+    window: Window,
+    app: AppHandle,
+    observation: Option<watch::WatchObservation>,
+    signal: Option<String>,
+) -> Result<WatchDetails, String> {
     main_only(&window)?;
-    tauri::async_runtime::spawn_blocking(move || watch::details(&app))
+    let signal = signal.as_deref().map(parse_signal).transpose()?;
+    if signal.is_some() && observation.is_none() {
+        return Err("invalid_input".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || watch::details(&app, observation.as_ref(), signal))
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?
 }
 
 /// Opens a playbook row's source URL, from the Rust table, by action id.

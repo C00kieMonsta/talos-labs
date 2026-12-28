@@ -88,6 +88,9 @@ pub struct ScanReport {
     pub database_at: String,
     #[serde(skip)]
     pub(crate) unretained_fingerprints: Vec<String>,
+    /// Notification targets from the same committed scan. Never serialized.
+    #[serde(skip)]
+    pub(crate) new_detections: Vec<(String, bool)>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(

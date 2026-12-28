@@ -61,7 +61,7 @@ export function ProtectionPanel({ overview, checklist, focusedReview }: { overvi
     });
     return () => cancelAnimationFrame(frame);
   }, [panel, router.route]);
-  const monitoring = watchIndicator(watch.state, !gate.watchLocked);
+  const monitoring = watchIndicator(watch.state);
   return <aside className="pane-panel workspace-panel" aria-label="Security workspace">
     <Tabs.Root value={tab} onValueChange={value => { tabNavigation.current = true; openWorkspace(router, value as WorkspacePanel); }} className="workspace-panel">
       <header className="workspace-header"><h2>Your security workspace</h2><p>Review evidence. Control what runs.</p>
@@ -83,7 +83,7 @@ export function ProtectionPanel({ overview, checklist, focusedReview }: { overvi
         <Tabs.Content value="watch" className="workspace-tab-content">
           <div className="workspace-card watch-control-card"><div className="workspace-card-heading"><Radio size={18} aria-hidden="true" /><h3>Mac watch</h3><span className="workspace-meta">{monitoring.label}</span></div>
             {monitoring.label === "Mac watch paused" && <p className="workspace-meta">Scheduled checks are paused. <button type="button" className="toolbar-button" onClick={() => watch.checkNow()}>Resume Mac watch</button></p>}
-            {gate.watchLocked ? <p className="muted small">The Mac watch needs a licence. Manual checks and saved review remain available.</p> : <WatchSection includeFiles={false} />}
+            {gate.watchLocked ? <button className="guided-link" type="button" onClick={() => router.navigate({ name: "protection" })}>Open Protection settings</button> : <WatchSection includeFiles={false} />}
           </div>
           {!gate.watchLocked && <FileProtectionSection view="monitor" />}
           <ThreatWatch showIncidents={false} />

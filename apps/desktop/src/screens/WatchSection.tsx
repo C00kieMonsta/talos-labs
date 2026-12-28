@@ -19,7 +19,7 @@ export const INTERVAL_LABELS: Readonly<Record<WatchInterval, string>> = {
 };
 
 /** Checked state follows verified native settings. Rust owns the login item and watch. */
-export function WatchSection({ includeFiles = true }: { includeFiles?: boolean }) {
+export function WatchSection({ includeFiles = true, showInterval = true }: { includeFiles?: boolean; showInterval?: boolean }) {
   const { settings, router } = useApp();
   const watch = useWatchController();
   const { enabled, everyMinutes, notify } = settings.watch;
@@ -81,7 +81,7 @@ export function WatchSection({ includeFiles = true }: { includeFiles?: boolean }
       <Switch label={WATCH_SETTINGS.enabled} description={WATCH_SETTINGS.sentence} checked={enabled} disabled={locked} onChange={(next) => void change("enabled", next, () => watch.setEnabled(next))} />
       <Switch label={WATCH_SETTINGS.notify} checked={notify} disabled={locked} onChange={(next) => void setNotify(next)} />
       <details className="settings-disclosure"><summary>Watch options and coverage</summary>
-      <div inert={locked || undefined} aria-disabled={locked}><Segmented legend={WATCH_SETTINGS.howOften} name="watch-interval" options={WATCH_INTERVALS} labels={INTERVAL_LABELS} value={everyMinutes} onChange={(minutes) => void change("everyMinutes", minutes, () => watch.setInterval(minutes))} /></div>
+      {showInterval && <div inert={locked || undefined} aria-disabled={locked}><Segmented legend={WATCH_SETTINGS.howOften} name="watch-interval" options={WATCH_INTERVALS} labels={INTERVAL_LABELS} value={everyMinutes} onChange={(minutes) => void change("everyMinutes", minutes, () => watch.setInterval(minutes))} /></div>}
       <p className="muted">{WATCH_SETTINGS.notifyDescription}</p>
       <p className="muted">{NOT_ANTIVIRUS}</p>
       <button type="button" className="guided-link watch-coverage-link" onClick={() => router.navigate(COVERAGE_ROUTE)}>

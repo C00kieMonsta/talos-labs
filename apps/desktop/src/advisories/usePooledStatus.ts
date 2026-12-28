@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { MAX_STATUS_READS_PER_CHANNEL, STATUS_READ_TIMEOUT_MS, notifyStatusReaders, statusReadPool } from "./status-read-pool";
 export { MAX_STATUS_READS_PER_CHANNEL, STATUS_READ_TIMEOUT_MS } from "./status-read-pool";
 
-interface SubscribablePort {
-  subscribe(listener: () => void): () => void;
+interface SubscribablePort<T> {
+  subscribe(listener: (value?: T) => void): () => void;
 }
 
 interface SavedState<T> {
@@ -15,7 +15,7 @@ interface SavedState<T> {
 
 /** Read saved state with a per-port/channel cap and one coalesced refresh per view. */
 export function usePooledStatus<T>(
-  port: SubscribablePort,
+  port: SubscribablePort<T>,
   channel: string,
   readStatus: () => Promise<T>,
   formatError: (reason: unknown) => string,
@@ -78,8 +78,7 @@ export function usePooledStatus<T>(
               }, STATUS_READ_TIMEOUT_MS);
             }
           });
-          if (gone) return;
-          if (waitExpired) return;
+          if (gone || !queued || waitExpired) return;
           if (pool.pending.size >= MAX_STATUS_READS_PER_CHANNEL) continue;
         }
 
@@ -145,7 +144,14 @@ export function usePooledStatus<T>(
     };
     pool.listeners.add(available);
     refreshRef.current = schedule;
-    const stop = port.subscribe(() => { void schedule(); });
+    const stop = port.subscribe(value => {
+      if (value === undefined) void schedule();
+      else if (!gone) {
+        queued = false;
+        wakeWaiting?.();
+        remember(value);
+      }
+    });
     void schedule();
     return () => {
       gone = true;

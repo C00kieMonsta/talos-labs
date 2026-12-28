@@ -125,7 +125,7 @@ function primaryFor(state: WatchState, port: WatchWindowPort): Primary {
     return { label: WATCH.checkNow, press: () => void port.checkNow(), busy: false };
   }
   if (state.items.length === 0) return { label: WATCH.showMe, press: () => void port.openMain(lookEmptyTarget(state)), busy: false };
-  return { label: state.rating === "act_now" ? WATCH.seeWhatToDo : WATCH.showMe, press: () => void port.openMain("watch"), busy: false };
+  return { label: state.rating === "act_now" ? WATCH.seeWhatToDo : WATCH.showMe, press: () => void port.openMain(state.licensed ? "watch" : "protection"), busy: false };
 }
 
 /** The 320 px menu bar window, four rows (docs/archive/DESIGN-SIMPLE.md section 6): the state word, one line, one button, "Open Talos Labs". */
@@ -178,8 +178,6 @@ export function WatchWindow({ port, now = () => new Date() }: { readonly port: W
     };
   }, []);
 
-  // The tray item exists only while the watch is active; an unlicensed state has nothing to show.
-  if (state !== null && !state.licensed) return null;
 
   const firstRun = state !== null && state.firstRun;
   const primary = state === null ? null : primaryFor(state, port);

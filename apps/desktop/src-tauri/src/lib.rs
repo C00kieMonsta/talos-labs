@@ -47,7 +47,7 @@ pub fn watch_only(args: impl IntoIterator<Item = String>) -> bool {
     args.into_iter().skip(1).any(|arg| arg == WATCH_FLAG)
 }
 
-/// A `--watch` launch opens the tray only while the watch is active (switched on and licensed).
+/// A `--watch` launch opens the tray only while the watch is active.
 /// With the watch inactive there would be no tray item either, so the launch is treated as a
 /// normal one and the main window shows.
 pub fn start_hidden(watch_only: bool, watch_active: bool) -> bool {
@@ -126,6 +126,9 @@ pub fn run() {
             protection::monitor::initialize(app.handle());
             // Run folders and session entries a killed or quit process left behind.
             ai::provider::sweep_at_start(app.handle());
+            if !hidden && let Some(main) = app.get_webview_window(commands::guard::MAIN_LABEL) {
+                main.show()?;
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -331,17 +334,10 @@ mod tests {
         );
         assert!(!start_hidden(false, true));
         assert!(!start_hidden(false, false));
-        // Active means enabled and licensed: a switched-on but unlicensed file is a normal launch.
-        let unlicensed = watch::settings::WatchSettingsFile {
+        let settings = watch::settings::WatchSettingsFile {
             enabled: true,
-            licensed: false,
             ..watch::settings::WatchSettingsFile::default()
         };
-        assert!(!start_hidden(true, watch::active(&unlicensed)));
-        let licensed = watch::settings::WatchSettingsFile {
-            licensed: true,
-            ..unlicensed
-        };
-        assert!(start_hidden(true, watch::active(&licensed)));
+        assert!(start_hidden(true, watch::active(&settings)));
     }
 }

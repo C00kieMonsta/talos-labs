@@ -522,10 +522,10 @@ describe("WatchWindow, the buttons and focus", () => {
     expect(document.querySelector(".watch-status-inner")).toBe(innerAfter);
   });
 
-  it("renders nothing for an unlicensed state", async () => {
-    await renderWindow({ ...ACT, licensed: false });
-    expect(document.querySelector("main.watch")).toBeNull();
-    expect(primaries()).toEqual([]);
+  it("opens Protection for a local alert without a licence", async () => {
+    const fake = await renderWindow({ ...ACT, licensed: false });
+    fireEvent.click(screen.getByRole("button", { name: WATCH.seeWhatToDo }));
+    expect(fake.openMain).toHaveBeenCalledWith("protection");
   });
 
   it("is busy until the first state", () => {

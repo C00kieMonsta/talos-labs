@@ -114,7 +114,12 @@ describe("WatchSection", () => {
     for (const fn of [watch.setEnabled, watch.setInterval, watch.setNotify, watch.requestNotifyPermission]) expect(fn).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("switch", { name: WATCH_SETTINGS.enabled }));
     await waitFor(() => expect(watch.setEnabled).toHaveBeenCalledWith(false));
-    await waitFor(() => expect((screen.getByRole("switch", { name: WATCH_SETTINGS.enabled }) as HTMLInputElement).checked).toBe(false));
+    await waitFor(() => {
+      const control = screen.getByRole<HTMLInputElement>("switch", { name: WATCH_SETTINGS.enabled });
+      expect(control.checked).toBe(false);
+      expect(control.disabled).toBe(false);
+    });
+    fireEvent.click(screen.getByText("Watch options and coverage"));
     fireEvent.click(screen.getByLabelText(INTERVAL_LABELS[15]));
     await waitFor(() => expect(watch.setInterval).toHaveBeenCalledWith(15));
     expect(watch.setInterval).toHaveBeenCalledTimes(1);

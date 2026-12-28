@@ -92,6 +92,12 @@ function without(value: Record<string, unknown>, key: string): Record<string, un
 }
 
 describe("toWatchState", () => {
+  it("reads local worker coverage and login registration with or without a licence", () => {
+    const local = { ...STATE, licensed: false, loginItemConfigured: true, startupWatchRoots: 2 };
+    expect(toWatchState(local)).toEqual(local);
+    expect(toWatchState({ ...STATE, loginItemConfigured: "on", startupWatchRoots: 80 })).toEqual(STATE);
+  });
+
   it("accepts the wire shape", () => {
     expect(toWatchState(STATE)).toEqual(STATE);
   });
@@ -238,6 +244,18 @@ describe("toWatchContext", () => {
 });
 
 describe("toWatchDetails", () => {
+  it("keeps the native association between an observed program and its related signals", () => {
+    const row = {
+      signalId: "sig.persistence_new",
+      relatedSignalIds: ["sig.persistence_unsigned"],
+      plistPath: "/Users/demo/Library/LaunchAgents/observed.plist",
+      securityProduct: "Example security component",
+    };
+    const details = { items: [row], wifiAvailable: true };
+    expect(toWatchDetails(details)).toEqual(details);
+    expect(toWatchDetails({ ...details, items: [{ ...row, relatedSignalIds: ["sig.invalid"] }] })).toBeNull();
+  });
+
   it("accepts the wire shape and requires wifiAvailable", () => {
     expect(toWatchDetails(DETAILS)).toEqual(DETAILS);
     expect(toWatchDetails({ items: [], wifiAvailable: false })).toEqual({ items: [], wifiAvailable: false });

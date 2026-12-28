@@ -121,7 +121,7 @@ pub fn send_look(app: &AppHandle, signal: SignalId, kind: FishyKind) -> bool {
 }
 
 fn deliver(app: &AppHandle, signal: SignalId, kind: FishyKind, grade: Grade, body: &str) -> bool {
-    let delivered = crate::tray::send_notification(app, body).is_ok();
+    let delivered = crate::tray::send_signal_notification(app, body, signal).is_ok();
     let _ = app.emit(
         NOTIFIED_EVENT,
         NotifiedPayload {

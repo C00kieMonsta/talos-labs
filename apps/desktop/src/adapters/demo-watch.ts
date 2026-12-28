@@ -24,6 +24,7 @@ import type {
   WatchJudge,
   WatchModelProvider,
   WatchNext,
+  WatchObservation,
   WatchNotifiedEvent,
   WatchOpenEvent,
   WatchOpenScreen,
@@ -470,7 +471,7 @@ export class DemoWatch implements WatchPort {
     recordDemoCall({ kind: "watch_request_notify_permission" });
   }
 
-  /** A false push settles the state as Rust does (calm, no items); a true push flips the flag and leaves the rest alone. The accepted ids and the next row are taken and never recorded, like Rust. */
+  /** The product gate controls model output. Locally detected changes remain available. */
   async setProfile(profile: ExplainerProfile, _ai: WatchAi | undefined, licensed: boolean, _accepted?: readonly RuleId[], _next?: WatchNext | null): Promise<void> {
     recordDemoCall({ kind: "watch_set_profile", arg: licensed });
     this.profile = { role: profile.role, technical: profile.technical, handlesClientData: profile.handlesClientData, laptopLeavesHome: profile.laptopLeavesHome };
@@ -479,11 +480,21 @@ export class DemoWatch implements WatchPort {
       this.syncLoginItem();
       return;
     }
-    this.set({ licensed: false, rating: "calm", items: [], gated: [], unavailable: [], judge: null });
+    this.set({ licensed: false, items: this.state.items.map(item => ({ ...item, modelSentence: null, modelProvider: null })), judge: null });
     this.syncLoginItem();
   }
 
-  async acknowledge(signalId: SignalId): Promise<void> {
+  private requireObservation(observation: WatchObservation) {
+    if (!this.state.enabled) throw "watch_off";
+    if (this.state.checking) throw "watch_busy";
+    if (this.state.cycleIndex !== observation.cycleIndex || this.state.lastCheckAt !== observation.checkedAt) throw "observation_changed";
+  }
+
+  async acknowledge(signalId: SignalId, observation?: WatchObservation): Promise<void> {
+    if (observation !== undefined) {
+      this.requireObservation(observation);
+      if (!this.state.items.some(item => item.signalId === signalId)) throw "observation_changed";
+    }
     recordDemoCall({ kind: "watch_acknowledge", arg: signalId });
     this.dropSignal(signalId);
   }
@@ -531,9 +542,10 @@ export class DemoWatch implements WatchPort {
   }
 
   /** The kind's fixture row binds to an item from the same listing (the signal or a sibling), as detailsItemFor reads it. */
-  async details(): Promise<WatchDetails> {
+  async details(observation?: WatchObservation, signalId?: SignalId): Promise<WatchDetails> {
+    if (observation !== undefined) this.requireObservation(observation);
     const items = this.state.items.map((item): WatchDetailsItem => (siblings(item.signalId).includes(DETAIL_ITEMS[item.kind].signalId) ? DETAIL_ITEMS[item.kind] : { signalId: item.signalId }));
-    return { items, wifiAvailable: this.wifiAvailable };
+    return { items: signalId === undefined ? items : items.filter(row => row.signalId === signalId || row.relatedSignalIds?.includes(signalId)), wifiAvailable: this.wifiAvailable };
   }
 
   /** The screen is recorded; the question reaches the listeners only and is never recorded. */

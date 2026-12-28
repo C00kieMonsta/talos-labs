@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import type { Category, RuleId, Severity, SecurityMemoryQuery } from "@talos/core";
+import type { Category, RuleId, Severity, SecurityMemoryQuery, SignalId } from "@talos/core";
 import type { FishyStart } from "../guided/fishy/controller";
 
 export type SeverityFilter = Severity | "all";
@@ -9,6 +9,9 @@ export type WorkspacePanel = "review" | "watch" | "history" | "ai" | "files" | "
 export type Route =
   /** The one home: the chat column for everyone (DESIGN-SIMPLE section 1). */
   | { name: "home"; panel?: WorkspacePanel; history?: { readonly query: SecurityMemoryQuery; readonly eventId?: string } }
+  | { name: "protection"; view?: undefined }
+  | { name: "protection"; view: "files"; incidentId?: string }
+  | { name: "protection"; view: "activity"; signalId?: SignalId }
   | { name: "overview" }
   | { name: "storage" }
   | { name: "passwords" }
@@ -49,6 +52,8 @@ export interface Router {
 
 /** The identity of a route for focus and error boundaries: a finding is its rule, every other route its name. */
 export function routeKey(route: Route): string {
+  if (route.name === "protection" && route.view === "activity") return route.signalId === undefined ? "protection:activity" : `protection:activity:${route.signalId}`;
+  if (route.name === "protection" && route.view === "files") return route.incidentId === undefined ? "protection:files" : `protection:files:${route.incidentId}`;
   return route.name === "finding" ? `finding:${route.ruleId}` : route.name === "home" && route.panel !== undefined ? `home:${route.panel}` : route.name;
 }
 
@@ -64,6 +69,7 @@ export function openAssistantRoute(router: Router, route: Route): void {
 }
 
 export const HOME: Route = { name: "home" };
+export const PROTECTION: Route = { name: "protection" };
 
 /** A detour's returnTo is folded like the route itself, so a nested detour never carries a stale route. */
 function fold(route: Route): Route {

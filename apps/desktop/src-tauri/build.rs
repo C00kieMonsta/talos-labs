@@ -5,11 +5,19 @@ use tauri_build::{AppManifest, Attributes};
 
 fn main() {
     println!("cargo:rerun-if-changed=src/protection/process_native.c");
+    println!("cargo:rerun-if-changed=src/watch/login_status.m");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         cc::Build::new()
             .file("src/protection/process_native.c")
             .warnings_into_errors(true)
             .compile("talos_process_identity");
+        cc::Build::new()
+            .file("src/watch/login_status.m")
+            .flag("-fobjc-arc")
+            .warnings_into_errors(true)
+            .compile("talos_login_status");
+        println!("cargo:rustc-link-lib=framework=ServiceManagement");
+        println!("cargo:rustc-link-lib=framework=Foundation");
     }
     println!("cargo:rerun-if-changed=commands.txt");
     let commands: Vec<&'static str> = include_str!("commands.txt")

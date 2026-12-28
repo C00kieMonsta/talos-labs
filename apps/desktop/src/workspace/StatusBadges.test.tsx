@@ -10,15 +10,14 @@ import { StatusBadges, watchIndicator } from "./StatusBadges";
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
-it("keeps off, paused, gated, unknown and incomplete monitoring separate from an active watch", () => {
-  expect(watchIndicator(null, true).label).toBe("Watch status unknown");
-  expect(watchIndicator(fakeWatchState({ enabled: false }), true).label).toBe("Mac watch off");
-  expect(watchIndicator(fakeWatchState(), false).label).toBe("Mac watch unavailable");
-  expect(watchIndicator(fakeWatchState({ licensed: false }), true).label).toBe("Mac watch unavailable");
-  expect(watchIndicator(fakeWatchState({ pausedUntil: new Date(Date.now() + 60_000).toISOString() }), true).label).toBe("Mac watch paused");
-  expect(watchIndicator(fakeWatchState({ unavailable: [{ probeId: PROBE_IDS[0]!, reason: "timeout" }] }), true).label).toBe("Watch has coverage gaps");
-  expect(watchIndicator(fakeWatchState({ lastCheckAt: null }), true).label).toBe("Mac watch starting");
-  expect(watchIndicator(fakeWatchState(), true).label).toBe("Mac watch on");
+it("distinguishes off, paused, unknown and incomplete monitoring without a licence gate", () => {
+  expect(watchIndicator(null).label).toBe("Watch status unknown");
+  expect(watchIndicator(fakeWatchState({ enabled: false })).label).toBe("Mac watch off");
+  expect(watchIndicator(fakeWatchState({ licensed: false })).label).toBe("Mac watch on");
+  expect(watchIndicator(fakeWatchState({ pausedUntil: new Date(Date.now() + 60_000).toISOString() })).label).toBe("Mac watch paused");
+  expect(watchIndicator(fakeWatchState({ unavailable: [{ probeId: PROBE_IDS[0]!, reason: "timeout" }] })).label).toBe("Watch has coverage gaps");
+  expect(watchIndicator(fakeWatchState({ lastCheckAt: null })).label).toBe("Mac watch starting");
+  expect(watchIndicator(fakeWatchState()).label).toBe("Mac watch on");
 });
 
 function draw(availability: "available" | "not_connected" | null) {

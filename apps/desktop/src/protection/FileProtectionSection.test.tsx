@@ -7,9 +7,9 @@ import { stubGate } from "../app/gate.testing";
 import { DemoProtection, type ProtectionPort } from "./port";
 import { FileProtectionSection } from "./FileProtectionSection";
 afterEach(() => { cleanup(); vi.useRealTimers(); });
-function mount(port: ProtectionPort, licensed = true) {
+function mount(port: ProtectionPort, licensed = true, incidentId?: string) {
   const adapters = fakeAdapters({ protection: port });
-  render(<AppContext.Provider value={fakeContextValue({ adapters, license: { status: "none" }, scanState: { kind: "idle", last: null }, gate: stubGate(licensed) })}><FileProtectionSection /></AppContext.Provider>);
+  render(<AppContext.Provider value={fakeContextValue({ adapters, license: { status: "none" }, scanState: { kind: "idle", last: null }, gate: stubGate(licensed) })}><FileProtectionSection view={incidentId === undefined ? "all" : "protection"} incidentId={incidentId} /></AppContext.Provider>);
   return adapters;
 }
 describe("file protection", () => {
@@ -24,6 +24,32 @@ describe("file protection", () => {
     await screen.findByText(/1 of 1 matched programs no longer running/);
     expect(stop).toHaveBeenCalledWith("d".repeat(32));
   });
+  it("confines a linked response to the requested file and waits for approval", async () => {
+    const port = new DemoProtection("detected");
+    const status = await port.status();
+    const [target] = status.incidents;
+    if (target === undefined) throw new Error("Missing file fixture");
+    const actOnFile = vi.spyOn(port, "act");
+    vi.spyOn(port, "status").mockResolvedValue({ ...status, incidents: [
+      { ...target, id: "c".repeat(32), name: "different-file.txt" },
+      target,
+    ] });
+    mount(port, false, target.id);
+    await screen.findByRole("heading", { name: target.name });
+    expect(screen.queryByText("different-file.txt")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check files" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Move file aside" }));
+    expect(actOnFile).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm move" }));
+    await waitFor(() => expect(actOnFile).toHaveBeenCalledWith(target.id, false));
+  });
+
+  it("shows no response actions when the linked record is missing", async () => {
+    mount(new DemoProtection("detected"), false, "c".repeat(32));
+    await screen.findByText("This detection is no longer in the local file history.");
+    expect(screen.queryByRole("button", { name: "Move file aside" })).toBeNull();
+  });
+
   it("shows an empty or incomplete program preview without a stop action", async () => {
     const port = new DemoProtection("detected");
     vi.spyOn(port, "processPreview").mockResolvedValue({ planId: "d".repeat(32), matched: 0, unreadable: 2, limited: false });

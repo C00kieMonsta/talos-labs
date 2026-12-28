@@ -219,6 +219,30 @@ describe("useWatch on mount", () => {
     expect(failing.hook.result.current.state).toBeNull();
     expect(failing.updateSettings).not.toHaveBeenCalled();
   });
+  it("reports an unavailable snapshot and recovers when the user refreshes", async () => {
+    const status = vi.fn<WatchPort["status"]>()
+      .mockRejectedValueOnce("unavailable")
+      .mockResolvedValue(fakeWatchState({ enabled: true, loginAuthorization: "requires_approval" }));
+    const h = mount({ port: { status } });
+    await flush();
+    expect(h.hook.result.current.statusError).toBe("Talos could not read the local watch.");
+    await act(() => h.hook.result.current.refreshStatus());
+    expect(h.hook.result.current.statusError).toBeNull();
+    expect(h.hook.result.current.state?.loginAuthorization).toBe("requires_approval");
+  });
+
+  it("keeps a native event when a concurrent status refresh fails", async () => {
+    let reject!: (reason: unknown) => void;
+    const pending = new Promise<WatchState>((_, fail) => { reject = fail; });
+    const h = mount({ port: { status: vi.fn(() => pending) } });
+    await flush();
+    h.emit(fakeWatchState({ rating: "act_now" }));
+    reject("unavailable");
+    await flush();
+    expect(h.hook.result.current.statusError).toBeNull();
+    expect(h.hook.result.current.state?.rating).toBe("act_now");
+  });
+
 });
 
 describe("useWatch setters", () => {
@@ -393,6 +417,7 @@ describe("useWatchStatus", () => {
     act(() => listener?.(fromEvent));
     expect(hook.result.current).toBe(fromEvent);
     await act(async () => {
+      await Promise.resolve();
       resolveStatus(fakeWatchState());
       await Promise.resolve();
     });
@@ -403,10 +428,12 @@ describe("useWatchStatus", () => {
 
   it("shows the status() answer when no event arrived first, and ignores a failing status()", async () => {
     const state = fakeWatchState({ firstRun: true });
-    const hook = renderHook(() => useWatchStatus(fakeWatchPort({}, state)));
+    const port = fakeWatchPort({}, state);
+    const hook = renderHook(() => useWatchStatus(port));
     await flush();
     expect(hook.result.current).toBe(state);
-    const failing = renderHook(() => useWatchStatus(fakeWatchPort({ status: vi.fn(async () => { throw "forbidden_window"; }) })));
+    const failedPort = fakeWatchPort({ status: vi.fn(async () => { throw "forbidden_window"; }) });
+    const failing = renderHook(() => useWatchStatus(failedPort));
     await flush();
     expect(failing.result.current).toBeNull();
   });

@@ -41,8 +41,10 @@ function emptyLocalFileUiState(port: ProtectionPort): LocalFileUiState {
   return { port, status: null, error: null, statusError: null, monitorBusy: false, busy: null };
 }
 
-export function FileProtectionSection({ view = "all" }: { view?: "all" | "files" | "monitor" }) {
+export function FileProtectionSection({ view = "all", incidentId }: { view?: "all" | "files" | "monitor" | "protection"; incidentId?: string }) {
   const { adapters, gate, settings, router } = useApp();
+  const localControls = view === "protection" || !gate.watchLocked;
+  const Heading = view === "protection" ? "h2" : "h3";
   const port = adapters.protection;
   const savedStatus = useProtectionStatus(port);
   const [local, setLocal] = useState<LocalFileUiState>(() => emptyLocalFileUiState(port));
@@ -132,7 +134,7 @@ export function FileProtectionSection({ view = "all" }: { view?: "all" | "files"
   const report = status?.lastScan;
   const unretained = unretainedFileWarning(status);
   // Saved alerts and undo stay available without a licence.
-  if (gate.watchLocked && ((status === null && error === null && statusError === null) || status?.incidents.length === 0 && unretained === null)) return null;
+  if (!localControls && ((status === null && error === null && statusError === null) || status?.incidents.length === 0 && unretained === null)) return null;
   const engine = status?.engine;
   const ready = engine?.installed === true && engine.databasePresent && !engine.stale;
   const checkerStatus = statusError !== null ? "Status unavailable" : engine === undefined ? "Reading file checker status"
@@ -144,10 +146,33 @@ export function FileProtectionSection({ view = "all" }: { view?: "all" | "files"
   const unverified = status === null || statusError !== null;
   const rememberIncident = (next: FileIncident) => savedStatus.accept(current => current === null ? null : { ...current, incidents: current.incidents.map(item => item.id === next.id ? next : item) });
   const rememberProcess = (id: string, next: ProcessReport) => savedStatus.accept(current => current === null ? null : { ...current, incidents: current.incidents.map(item => item.id === id ? { ...item, processCheck: next } : item) });
+  const renderIncident = (incident: FileIncident, focused = false) => <IncidentRow
+    key={incident.id}
+    incident={incident}
+    focused={focused}
+    disabled={busy !== null || unverified}
+    canMove={localControls}
+    onAction={restore => run("action", () => port.act(incident.id, restore), true, rememberIncident)}
+    onReveal={() => void run("reveal", () => port.reveal(incident.id), true)}
+    onNetwork={() => void run("network", () => adapters.openSettingsPane("network"), true)}
+    onPreview={() => run("process", () => port.processPreview(incident.id), true)}
+    onStop={plan => run("process", () => port.processStop(plan), true, next => rememberProcess(incident.id, next))}
+  />;
+  if (incidentId !== undefined) {
+    const incident = status?.incidents.find(item => item.id === incidentId);
+    return <div id="file-protection" className="file-protection protection-incident">
+      {incident !== undefined ? renderIncident(incident, true)
+        : <p role="status">{status === null && statusError === null ? "Reading the saved detection…" : statusError === null ? "This detection is no longer in the local file history." : "Talos could not verify the saved detection."}</p>}
+      {busy !== null && <p role="status">Checking the requested action…</p>}
+      {error !== null && <p role="alert">{error}</p>}
+      {statusError !== null && <div className="file-status-recovery"><p role="alert">{statusError} The displayed file status may be out of date.</p><button type="button" className="toolbar-button" onClick={() => void refresh()}>Reload file status</button></div>}
+      {incident !== undefined && <button type="button" className="protection-text-button" onClick={() => router.navigate({ name: "home", panel: "history", history: { query: { source: "files", evidenceRef: `subject:${incident.id}` } } })}>View related activity</button>}
+    </div>;
+  }
   if (view === "monitor") return <section className="workspace-card watch-control-card" aria-labelledby="downloads-watch-heading">
     <div className="workspace-card-heading"><h3 id="downloads-watch-heading">Downloads monitoring</h3><span className="workspace-meta">{unverified ? "Status unavailable" : status?.monitor.coverageGap ? "Coverage incomplete" : status?.monitor.lastError ? "Needs attention" : status?.monitor.enabled ? status.monitor.running && ready ? "Watching" : "Paused" : "Off"}</span></div>
     <p className="muted small">Check new files with the local file checker. This is separate from web threat research.</p>
-    <ControlSwitch label="Watch Downloads for file changes" description={status?.monitor.folder ?? "All of Downloads"} checked={status?.monitor.enabled === true} disabled={gate.watchLocked || monitorBusy || (status?.monitor.enabled !== true && (unverified || running || !ready || !settings.watch.enabled))} onChange={next => void setMonitor(next)} />
+    <ControlSwitch label="Watch Downloads for file changes" description={status?.monitor.folder ?? "All of Downloads"} checked={status?.monitor.enabled === true} disabled={!localControls || monitorBusy || (status?.monitor.enabled !== true && (unverified || running || !ready || !settings.watch.enabled))} onChange={next => void setMonitor(next)} />
     {!settings.watch.enabled && <p className="muted small">Turn on the Mac watch above to run Downloads monitoring.</p>}
     {!ready && !unverified && <p className="muted small">The file checker needs setup or fresh rules before monitoring can start.</p>}
     {status?.monitor.coverageGap && <p role="status">Some files could not be checked. Coverage is incomplete.</p>}
@@ -158,15 +183,15 @@ export function FileProtectionSection({ view = "all" }: { view?: "all" | "files"
     <button type="button" className="guided-link" onClick={() => openWorkspace(router, "files")}>File checker and monitored folder</button>
   </section>;
   return (
-    <div id="file-protection" tabIndex={-1} className="file-protection"><h3>Check files</h3><p className="muted small" role="status">File checker status: {checkerStatus}.</p>
+    <div id="file-protection" tabIndex={-1} className="file-protection"><Heading>Check files</Heading><p className="muted small" role="status">File checker status: {checkerStatus}.</p>
       <p>Look for known malware in {FILE_SCOPE_LABELS[scope]}. Files stay on this Mac.</p>
       {engine === undefined ? <p role="status">Reading the file checker.</p> : !engine.installed ? <p>Optional file checking needs setup. <button type="button" className="guided-link" aria-expanded={optionsOpen} aria-controls={optionsId} onClick={() => { setOptionsOpen(true); requestAnimationFrame(() => optionsRef.current?.querySelector("summary")?.focus()); }}>Review setup requirements</button></p> : !ready ? <div className="setting-row"><span className="setting-text">The file checker needs up-to-date detection rules.</span><button type="button" className="toolbar-button" disabled={running || unverified} onClick={() => void run("update", () => port.update(), false, (next: FileEngine) => savedStatus.accept(value => value === null ? null : { ...value, engine: next }))}>{busy === "update" ? "Updating…" : "Update detection rules"}</button></div> : null}
-      {!gate.watchLocked && <div className="file-scan-controls">
+      {localControls && <div className="file-scan-controls">
         <label htmlFor={scopeId}>Folder to check</label><select id={scopeId} value={scope} disabled={running} onChange={(event) => setScope(event.target.value as FileScope)}>{Object.entries(FILE_SCOPE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
         <button type="button" className="button button-primary" disabled={!ready || running || unverified} onClick={() => void run("scan", () => port.scan(scope), false, (scan: FileScan) => savedStatus.accept(value => value === null ? null : { ...value, lastScan: scan }))}>Check files</button>
         {running && <button type="button" className="toolbar-button" onClick={() => void cancelScan()}>Stop</button>}
       </div>}
-      {!gate.watchLocked && view !== "files" && <label className="toggle setting-row"><span className="setting-text"><strong>Watch Downloads for file changes</strong><small>Check new downloads while the menu bar watch runs.</small></span><input type="checkbox" role="switch" aria-label="Watch Downloads for file changes" checked={status?.monitor.enabled === true} disabled={monitorBusy || (unverified && status?.monitor.enabled !== true) || (status?.monitor.enabled !== true && (running || !ready || !settings.watch.enabled))} onChange={(event) => void setMonitor(event.target.checked)} /></label>}
+      {localControls && view !== "files" && <label className="toggle setting-row"><span className="setting-text"><strong>Watch Downloads for file changes</strong><small>Check new downloads while the menu bar watch runs.</small></span><input type="checkbox" role="switch" aria-label="Watch Downloads for file changes" checked={status?.monitor.enabled === true} disabled={monitorBusy || (unverified && status?.monitor.enabled !== true) || (status?.monitor.enabled !== true && (running || !ready || !settings.watch.enabled))} onChange={(event) => void setMonitor(event.target.checked)} /></label>}
       {view !== "files" && status?.monitor.enabled === true && <p role="status">{status.monitor.running && ready ? "Downloads monitoring is running." : ready ? "Downloads monitoring is paused. Turn on the menu bar watch to resume." : "Downloads monitoring is paused. Set up the file checker or update its detection rules to resume."}{status.monitor.coverageGap ? " Some files could not be checked." : ""}{status.monitor.lastError !== null ? ` ${errorLine(status.monitor.lastError)}` : ""}</p>}
       {view === "files" && <button type="button" className="guided-link" onClick={() => openWorkspace(router, "watch")}>Manage Downloads monitoring</button>}
       {running && <p role="status">{busy === "scan" ? "Checking file contents. You can leave this screen while I work." : busy === "update" ? "Updating detection rules." : "Checking the requested action."}</p>}
@@ -175,10 +200,10 @@ export function FileProtectionSection({ view = "all" }: { view?: "all" | "files"
       {report != null && <FileScanReport scan={report} />}
       {error !== null && <p role="alert">{error}</p>}
       {statusError !== null && <div className="file-status-recovery"><p role="alert">{statusError} The displayed file status may be out of date.</p><button type="button" className="toolbar-button" onClick={() => void refresh()}>Reload file status</button></div>}
-      {status?.incidents.map((incident) => <IncidentRow key={incident.id} incident={incident} disabled={busy !== null || unverified} canMove={!gate.watchLocked} onAction={(restore) => run("action", () => port.act(incident.id, restore), true, rememberIncident)} onReveal={() => void run("reveal", () => port.reveal(incident.id), true)} onNetwork={() => void run("network", () => adapters.openSettingsPane("network"), true)} onPreview={() => run("process", () => port.processPreview(incident.id), true)} onStop={(plan) => run("process", () => port.processStop(plan), true, next => rememberProcess(incident.id, next))} />)}
+      {status?.incidents.map(incident => renderIncident(incident))}
       <details id={optionsId} ref={optionsRef} className="file-check-options" open={optionsOpen} onToggle={(event) => setOptionsOpen(event.currentTarget.open)}><summary>File check options</summary>
         {engine?.installed === true ? <p className="muted">ClamAV {engine.version}. {engine.databaseAt === null ? "No detection rules downloaded." : `${engine.stale ? "Rules need an update" : "Rules dated"}: ${new Date(engine.databaseAt).toLocaleDateString()}.`}</p> : <p>{ERRORS.engine_unavailable} Your other malware-protection software is separate from this optional checker.</p>}
-        {!gate.watchLocked && <>
+        {localControls && <>
           {ready && <button type="button" className="toolbar-button" disabled={running || unverified} onClick={() => void run("update", () => port.update(), false, (engine: FileEngine) => savedStatus.accept(value => value === null ? null : { ...value, engine }))}>Update detection rules</button>}
           <div className="setting-row"><span className="setting-text"><strong>Folder to monitor</strong><small>{status?.monitor.folder ?? "All of Downloads"}</small></span><button type="button" className="toolbar-button" disabled={running || unverified || status?.monitor.enabled === true} onClick={() => void run("folder", () => port.watchFolder(false), false, (monitor: FileMonitor) => savedStatus.accept(value => value === null ? null : { ...value, monitor }))}>Choose folder inside Downloads</button>{status?.monitor.folder != null && <button type="button" className="toolbar-button" disabled={running || unverified || status.monitor.enabled} onClick={() => void run("folder", () => port.watchFolder(true), false, (monitor: FileMonitor) => savedStatus.accept(value => value === null ? null : { ...value, monitor }))}>Use all Downloads</button>}</div>
         </>}
@@ -189,7 +214,7 @@ export function FileProtectionSection({ view = "all" }: { view?: "all" | "files"
   );
 }
 
-function IncidentRow({ incident, disabled, canMove, onAction, onReveal, onNetwork, onPreview, onStop }: { incident: FileIncident; disabled: boolean; canMove: boolean; onAction(restore: boolean): Promise<FileIncident | undefined>; onReveal(): void; onNetwork(): void; onPreview(): Promise<ProcessPreview | undefined>; onStop(plan: string): Promise<ProcessReport | undefined> }) {
+function IncidentRow({ incident, focused, disabled, canMove, onAction, onReveal, onNetwork, onPreview, onStop }: { incident: FileIncident; focused: boolean; disabled: boolean; canMove: boolean; onAction(restore: boolean): Promise<FileIncident | undefined>; onReveal(): void; onNetwork(): void; onPreview(): Promise<ProcessPreview | undefined>; onStop(plan: string): Promise<ProcessReport | undefined> }) {
   const [confirm, setConfirm] = useState<"move" | "restore" | null>(null);
   const moved = incident.state === "moved_aside";
   const actionButtonRef = useRef<HTMLButtonElement>(null);
@@ -203,14 +228,35 @@ function IncidentRow({ incident, disabled, canMove, onAction, onReveal, onNetwor
       requestAnimationFrame(() => outcomeRef.current?.focus());
     }
   }
-  return <article className="card file-incident">
-    <h3>{incident.testFile ? "Scanner test file detected" : "Known malware signature matched"}</h3>
-    <p ref={outcomeRef} tabIndex={-1} role="status">{incident.state === "partial" ? "The file action is incomplete. Its location needs review." : moved ? "Moved aside. The file is no longer at its original location." : incident.state === "restored" ? "The file was put back. Its detection record is kept." : "The file has not been moved."}</p>
-    <details><summary>File details</summary><p className="mono small">{incident.name}</p><p className="mono small">{incident.original}</p><p>Detection: {incident.signature}</p><p>Checked: {new Date(incident.detectedAt).toLocaleString()}</p><p className="mono small">SHA-256: {incident.sha256}</p></details>
+  const verdict = incident.testFile ? "Scanner test file detected" : "Known malware signature matched";
+  const result = {
+    detected: "The file has not been moved.",
+    move_pending: "The file move is awaiting verification.",
+    moved_aside: "Moved aside. The file is no longer at its original location.",
+    restore_pending: "The file restore is awaiting verification.",
+    restored: "The file was put back. Its detection record is kept.",
+    partial: "The file action is incomplete. Its location needs review.",
+  }[incident.state];
+  const checkedAt = new Date(incident.detectedAt);
+  const detected = Number.isFinite(checkedAt.getTime()) ? <time dateTime={incident.detectedAt}>{checkedAt.toLocaleString()}</time> : "Time unavailable";
+  return <article className={focused ? "file-incident file-incident-focused" : "card file-incident"}>
+    {focused ? <><h2><bdi>{incident.name}</bdi></h2><p>{verdict}</p></> : <h3>{verdict}</h3>}
+    <p ref={outcomeRef} tabIndex={-1} role="status">{result}</p>
+    {focused && <dl className="file-incident-facts">
+      <div><dt>Signature</dt><dd><bdi>{incident.signature}</bdi></dd></div>
+      <div><dt>Detected</dt><dd>{detected}</dd></div>
+      <div><dt>Scan area</dt><dd>{FILE_SCOPE_LABELS[incident.scope]}</dd></div>
+    </dl>}
+    <details><summary>File details</summary>
+      {!focused && <p className="mono small">{incident.name}</p>}
+      <p className="mono small"><bdi>{incident.original}</bdi></p>
+      {!focused && <><p>Detection: {incident.signature}</p><p>Checked: {detected}</p></>}
+      <p className="mono small">SHA-256: {incident.sha256}</p>
+    </details>
     {confirm === null ? <div className="file-incident-actions">
-      {moved ? <button ref={actionButtonRef} type="button" className="toolbar-button" disabled={disabled} onClick={() => setConfirm("restore")}>Put it back</button> : canMove && (incident.state === "detected" || incident.state === "restored") ? <button ref={actionButtonRef} type="button" className="toolbar-button" disabled={disabled} onClick={() => setConfirm("move")}>Move file aside</button> : null}
+      {moved ? <button ref={actionButtonRef} type="button" className={focused ? "protection-button protection-button-quiet" : "toolbar-button"} disabled={disabled} onClick={() => setConfirm("restore")}>Put it back</button> : canMove && (incident.state === "detected" || incident.state === "restored") ? <button ref={actionButtonRef} type="button" className={focused ? "protection-button protection-button-primary" : "toolbar-button"} disabled={disabled} onClick={() => setConfirm("move")}>Move file aside</button> : null}
       <button type="button" className="toolbar-button" disabled={disabled} onClick={onReveal}>Show in Finder</button>
-      {!moved && incident.state !== "restored" && <button type="button" className="toolbar-button" disabled={disabled} onClick={onNetwork}>Open Network settings</button>}
+      {!moved && incident.state !== "restored" && (!focused || !incident.testFile) && <button type="button" className="toolbar-button" disabled={disabled} onClick={onNetwork}>Open Network settings</button>}
     </div> : <div className="file-action-confirm" role="group" aria-label={confirm === "restore" ? "Confirm restore" : "Confirm file move"}>
       <p>{confirm === "restore" ? "This puts the detected file back. It may run if opened. Restore only after you have reviewed the detection." : "This moves this file into Talos's private folder. Running programs and other copies are unaffected. Software using this account can still access it."}</p>
       <button type="button" className="toolbar-button" disabled={disabled} onClick={() => void confirmAction()}>{confirm === "restore" ? "Confirm put back" : "Confirm move"}</button>{" "}

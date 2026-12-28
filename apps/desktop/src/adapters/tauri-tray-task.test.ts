@@ -11,7 +11,7 @@ const { invoke, isTauri, listen, calls, listeners } = vi.hoisted(() => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke, isTauri }));
 vi.mock("@tauri-apps/api/event", () => ({ listen }));
 
-import { TauriTrayTaskAdapter } from "./tauri-tray-task";
+import { TauriTrayTaskAdapter, type TrayTask } from "./tauri-tray-task";
 
 describe("TauriTrayTaskAdapter", () => {
   beforeEach(() => {
@@ -32,7 +32,7 @@ describe("TauriTrayTaskAdapter", () => {
       calls.push(command);
       return pending.shift();
     });
-    const received: string[] = [];
+    const received: TrayTask[] = [];
     const stop = new TauriTrayTaskAdapter().onTask((task) => received.push(task));
     await vi.waitFor(() => expect(received).toEqual(["search_security_history"]));
     expect(calls.slice(0, 2)).toEqual(["listen", "tray_task_take"]);
@@ -53,7 +53,7 @@ describe("TauriTrayTaskAdapter", () => {
       active -= 1;
       return result;
     });
-    const received: string[] = [];
+    const received: TrayTask[] = [];
     const stop = new TauriTrayTaskAdapter().onTask((task) => received.push(task));
     await vi.waitFor(() => expect(received).toEqual(["search_security_history"]));
     await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
@@ -71,7 +71,7 @@ describe("TauriTrayTaskAdapter", () => {
     let resolvePull!: (value: unknown) => void;
     invoke.mockImplementationOnce(() => new Promise((resolve) => { resolvePull = resolve; }))
       .mockResolvedValue(null);
-    const received: string[] = [];
+    const received: TrayTask[] = [];
     const stop = new TauriTrayTaskAdapter().onTask((task) => received.push(task));
     await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
     const wake = listeners.get("tray:task");
@@ -83,10 +83,34 @@ describe("TauriTrayTaskAdapter", () => {
     stop();
   });
 
+  it("opens only validated incident ids and falls back to the file list", async () => {
+    const incidentId = "8".repeat(32);
+    invoke.mockResolvedValueOnce({ kind: "review_files", incidentId })
+      .mockResolvedValueOnce({ kind: "review_files", incidentId: "/Users/local/Downloads/file" })
+      .mockResolvedValue(null);
+    const received: TrayTask[] = [];
+    const stop = new TauriTrayTaskAdapter().onTask(task => received.push(task));
+    await vi.waitFor(() => expect(received).toEqual([
+      { kind: "review_files", incidentId },
+      { kind: "review_files", incidentId: null },
+    ]));
+    stop();
+  });
+
+  it("routes a system alert to its known signal and rejects an unknown id", async () => {
+    invoke.mockResolvedValueOnce({ kind: "review_signal", signalId: "sig.persistence_new" })
+      .mockResolvedValueOnce({ kind: "review_signal", signalId: "sig.invalid" });
+    const received: TrayTask[] = [];
+    const stop = new TauriTrayTaskAdapter().onTask(task => received.push(task));
+    await vi.waitFor(() => expect(received).toEqual([{ kind: "review_signal", signalId: "sig.persistence_new" }]));
+    expect(invoke).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
   it("does not route a task returned after cleanup", async () => {
     let resolvePull!: (value: unknown) => void;
     invoke.mockImplementationOnce(() => new Promise((resolve) => { resolvePull = resolve; }));
-    const received: string[] = [];
+    const received: TrayTask[] = [];
     const stop = new TauriTrayTaskAdapter().onTask((task) => received.push(task));
     await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
     stop();
@@ -109,7 +133,7 @@ describe("TauriTrayTaskAdapter", () => {
 
   it("ignores an unknown native reply and is inert outside Tauri", async () => {
     invoke.mockResolvedValueOnce("https://example.com");
-    const received: string[] = [];
+    const received: TrayTask[] = [];
     new TauriTrayTaskAdapter().onTask((task) => received.push(task));
     await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
     expect(received).toEqual([]);

@@ -19,13 +19,17 @@ Every release lists the SHA-256 checksum of `Talos-Labs.dmg`. To compare it, run
 ## What it does
 
 - Checks macOS security settings and guides you through findings.
-- Watches for changes and keeps a local security history.
-- Checks selected files with a separately installed ClamAV engine.
+- Opens to a Protection dashboard with monitoring status, coverage gaps, detections, and local history.
+- Watches for unusual system changes and rechecks after changes in watched startup folders. Protection offers 15-minute, hourly, and four-hour schedules for this Mac.
+- Shows local evidence for system signals. You can mark a reviewed change as expected to update the baseline for related checks.
+- Checks selected files and monitors Downloads with a separately installed ClamAV engine.
 - Reviews software advisories and offers confirmed actions.
 - Provides optional explanations through Apple Intelligence, a downloaded local model, your own model server, or a connected ChatGPT or Claude plan.
 - Includes storage cleanup and password review tools with explicit confirmation.
 
-Detection runs locally without an AI model. Remote AI is optional. [The security model](docs/SECURITY-MODEL.md) describes what can leave the device and where confirmation is required.
+Select **Enable monitoring** in Protection to start the local watch. Talos keeps watching when you close the window and sets up a login item. Protection shows whether macOS allows the item to run at sign-in. Install ClamAV and update its rules to enable Downloads monitoring.
+
+Detection runs locally without an AI model. Background watch checks use local rules and can use a selected on-device model. Cloud analysis is available for requested investigations with a connected provider. A Downloads alert opens the associated file evidence when a single detection was saved. Talos can move a detected file into its private folder after you confirm. Its file monitor checks changes after they happen. [The security model](docs/SECURITY-MODEL.md) describes what can leave the device and where confirmation is required.
 
 ## Use your own model
 

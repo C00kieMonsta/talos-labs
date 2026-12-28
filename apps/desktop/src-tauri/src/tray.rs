@@ -26,7 +26,7 @@ use tauri::{
 use tauri_plugin_notification::NotificationExt;
 
 use crate::journal::{self, AppOpened, JournalEvent, OpenHow};
-use crate::watch::{ModelProvider, OpenScreen, Rating, WatchState};
+use crate::watch::{ModelProvider, OpenScreen, Rating, SignalId, WatchState};
 
 /// The custom Quit item, shared by the app menu and the tray menu; `menu::on_event` exits for both.
 pub const QUIT_ID: &str = "talos-quit";
@@ -49,6 +49,8 @@ const WATCH_LABEL: &str = "watch";
 const NOTIFICATION_TITLE: &str = "Talos Labs";
 /// The plugin reports a click on the banner itself under this action id.
 const TAP_ACTION: &str = "tap";
+const FILE_REVIEW_EXTRA: &str = "talosFileReview";
+const SIGNAL_REVIEW_EXTRA: &str = "talosSignalReview";
 
 /// A blur this soon after a tray click is the click itself, not the person leaving.
 const BLUR_IGNORE: Duration = Duration::from_millis(150);
@@ -140,11 +142,46 @@ pub struct TrayState {
 }
 
 /// Closed set of workspace destinations that can be requested from the tray.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TrayTask {
     SearchSecurityHistory,
     CheckEmail,
+    #[serde(untagged)]
+    ReviewFiles(FileReviewTask),
+    #[serde(untagged)]
+    ReviewSignal(SignalReviewTask),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileReviewTask {
+    kind: &'static str,
+    incident_id: Option<String>,
+}
+
+fn file_review_task(extra: &serde_json::Value) -> TrayTask {
+    TrayTask::ReviewFiles(FileReviewTask {
+        kind: "review_files",
+        incident_id: extra
+            .as_str()
+            .filter(|id| crate::protection::files::valid_id(id))
+            .map(str::to_owned),
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignalReviewTask {
+    kind: &'static str,
+    signal_id: SignalId,
+}
+
+fn signal_review_task(extra: &serde_json::Value) -> Option<TrayTask> {
+    Some(TrayTask::ReviewSignal(SignalReviewTask {
+        kind: "review_signal",
+        signal_id: SignalId::parse(extra.as_str()?)?,
+    }))
 }
 
 impl TrayState {
@@ -363,7 +400,7 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 /// Creates the tray item with its icon and menu; a second call while it exists does nothing,
 /// and an inactive watch (switched off or unlicensed) gets no item.
 fn build(app: &AppHandle, state: &WatchState) -> tauri::Result<()> {
-    if !(state.enabled && state.licensed) || app.tray_by_id(TRAY_ID).is_some() {
+    if !state.enabled || app.tray_by_id(TRAY_ID).is_some() {
         return Ok(());
     }
     let menu = tray_menu(app)?;
@@ -393,9 +430,11 @@ fn build(app: &AppHandle, state: &WatchState) -> tauri::Result<()> {
 
 fn run_action(app: &AppHandle, id: &str) {
     match menu_action(id) {
-        Some(TrayAction::Open) => open_main(app, OpenHow::TrayMenu, OpenScreen::Home, None),
-        Some(TrayAction::SearchHistory) => open_task(app, TrayTask::SearchSecurityHistory),
-        Some(TrayAction::CheckEmail) => open_task(app, TrayTask::CheckEmail),
+        Some(TrayAction::Open) => open_main(app, OpenHow::TrayMenu, OpenScreen::Protection, None),
+        Some(TrayAction::SearchHistory) => {
+            open_task(app, OpenHow::TrayMenu, TrayTask::SearchSecurityHistory)
+        }
+        Some(TrayAction::CheckEmail) => open_task(app, OpenHow::TrayMenu, TrayTask::CheckEmail),
         Some(TrayAction::CheckNow) => crate::watch::request_check_now(app),
         Some(TrayAction::Pause) => crate::watch::pause(app, 60),
         Some(TrayAction::TurnOff) => {
@@ -409,7 +448,7 @@ fn run_action(app: &AppHandle, id: &str) {
     }
 }
 
-/// A tap on either banner opens the main window on the chat with the watch card. Hooked once per process.
+/// A tap on a security banner opens Protection. Hooked once per process.
 fn hook_notification_tap(app: &AppHandle) {
     let Some(state) = app.try_state::<TrayState>() else {
         return;
@@ -419,8 +458,21 @@ fn hook_notification_tap(app: &AppHandle) {
     }
     let handle = app.clone();
     let _ = app.notification().on_action(move |action| {
-        if action.action_id() == TAP_ACTION {
-            open_main(&handle, OpenHow::Notification, OpenScreen::Watch, None);
+        if action.action_id() != TAP_ACTION {
+            return;
+        }
+        let task = action.notification().and_then(|notice| {
+            let extra = notice.extra();
+            if let Some(file_review) = extra.get(FILE_REVIEW_EXTRA) {
+                Some(file_review_task(file_review))
+            } else {
+                extra.get(SIGNAL_REVIEW_EXTRA).and_then(signal_review_task)
+            }
+        });
+        if let Some(task) = task {
+            open_task(&handle, OpenHow::Notification, task);
+        } else {
+            open_main(&handle, OpenHow::Notification, OpenScreen::Protection, None);
         }
     });
 }
@@ -444,7 +496,7 @@ pub fn flush_state(app: &AppHandle) {
     let Some(state) = tray_state.take_pending_state() else {
         return;
     };
-    if !(state.enabled && state.licensed) {
+    if !state.enabled {
         drop(app.remove_tray_by_id(TRAY_ID));
         *tray_state
             .shown_rating
@@ -520,14 +572,51 @@ fn size_watch_window(app: &AppHandle, state: &WatchState) {
     }
 }
 
-/// One banner titled "Talos Labs", no sound, through tauri-plugin-notification.
+/// One banner titled "Talos Labs", without sound.
 pub fn send_notification(app: &AppHandle, body: &str) -> Result<(), String> {
-    app.notification()
+    send_banner(app, body, None)
+}
+
+/// The callback carries the opaque file record id only.
+pub fn send_file_notification(
+    app: &AppHandle,
+    body: &str,
+    incident_id: Option<&str>,
+) -> Result<(), String> {
+    send_banner(
+        app,
+        body,
+        Some((FILE_REVIEW_EXTRA, serde_json::json!(incident_id))),
+    )
+}
+
+pub fn send_signal_notification(
+    app: &AppHandle,
+    body: &str,
+    signal: SignalId,
+) -> Result<(), String> {
+    send_banner(
+        app,
+        body,
+        Some((SIGNAL_REVIEW_EXTRA, serde_json::json!(signal.as_str()))),
+    )
+}
+
+fn send_banner(
+    app: &AppHandle,
+    body: &str,
+    target: Option<(&str, serde_json::Value)>,
+) -> Result<(), String> {
+    hook_notification_tap(app);
+    let mut banner = app
+        .notification()
         .builder()
         .title(NOTIFICATION_TITLE)
-        .body(body)
-        .show()
-        .map_err(|err| err.to_string())
+        .body(body);
+    if let Some((key, value)) = target {
+        banner = banner.extra(key, value);
+    }
+    banner.show().map_err(|error| error.to_string())
 }
 
 /// Regular activation, show and focus main, then emit `watch:open { screen, question? }`.
@@ -542,13 +631,13 @@ pub fn open_main_plain(app: &AppHandle, how: OpenHow) {
     show_main(app, how, None, None, true);
 }
 
-fn open_task(app: &AppHandle, task: TrayTask) {
+fn open_task(app: &AppHandle, how: OpenHow, task: TrayTask) {
     let Some(state) = app.try_state::<TrayState>() else {
         return;
     };
     state.queue_task(task);
     // These are navigation-only tasks. Do not request the normal-open check-up.
-    show_main(app, OpenHow::TrayMenu, None, None, false);
+    show_main(app, how, None, None, false);
     let _ = app.emit(TASK_EVENT, ());
 }
 
@@ -1405,6 +1494,34 @@ mod tests {
         assert_eq!(
             serde_json::to_value(TrayTask::CheckEmail).unwrap(),
             serde_json::json!("check_email")
+        );
+    }
+
+    #[test]
+    fn the_file_notification_binds_only_an_opaque_record_id() {
+        let id = "a".repeat(32);
+        let task = file_review_task(&serde_json::json!(id));
+        assert_eq!(
+            serde_json::to_value(task).unwrap(),
+            serde_json::json!({ "kind": "review_files", "incidentId": id })
+        );
+        let task = file_review_task(&serde_json::json!("/Users/local/Downloads/file"));
+        assert_eq!(
+            serde_json::to_value(task).unwrap(),
+            serde_json::json!({ "kind": "review_files", "incidentId": null })
+        );
+    }
+
+    #[test]
+    fn a_system_banner_routes_only_a_known_signal() {
+        let signal = serde_json::json!("sig.persistence_new");
+        assert_eq!(
+            serde_json::to_value(signal_review_task(&signal).unwrap()).unwrap(),
+            serde_json::json!({ "kind": "review_signal", "signalId": signal })
+        );
+        assert_eq!(
+            signal_review_task(&serde_json::json!("sig.unrecognized")),
+            None
         );
     }
 

@@ -318,16 +318,6 @@ fn run(
     let Some(home) = dirs::home_dir().and_then(|path| path.canonicalize().ok()) else {
         return;
     };
-    let mut notified = super::root(&data)
-        .and_then(|dir| super::load(&dir))
-        .map(|stored| {
-            stored
-                .incidents
-                .into_iter()
-                .map(|incident| incident.id)
-                .collect::<std::collections::HashSet<_>>()
-        })
-        .unwrap_or_default();
     let mut seen_unretained_fingerprints = std::collections::HashSet::new();
     let mut unretained_fingerprint_order = std::collections::VecDeque::new();
     let mut watcher = None;
@@ -497,33 +487,29 @@ fn run(
                 drop(queued);
                 *inner.error.lock().unwrap_or_else(PoisonError::into_inner) = None;
                 let _ = app.emit("protection:changed", ());
-                let fresh = super::root(&data)
-                    .and_then(|dir| super::load(&dir))
-                    .is_ok_and(|stored| {
-                        let mut fresh = false;
-                        for item in stored.incidents {
-                            fresh = notified.insert(item.id) || fresh;
-                        }
-                        fresh
-                    });
                 let fresh_unretained = remember_unretained_fingerprints(
                     &report.unretained_fingerprints,
                     &mut seen_unretained_fingerprints,
                     &mut unretained_fingerprint_order,
                 );
-                if report.detections > 0
-                    && (fresh || fresh_unretained)
+                if (fresh_unretained || !report.new_detections.is_empty())
                     && app
                         .state::<crate::watch::WatchStore>()
                         .settings(&app)
                         .notify
                 {
-                    let message = if report.unretained_detections > 0 {
-                        "A file check found a match that could not be saved. Open Talos to review the scan warning."
-                    } else {
-                        "A file check found a match. Open Talos to review the detection."
+                    let incident = match report.new_detections.as_slice() {
+                        [(id, _)] if report.unretained_detections == 0 => Some(id.as_str()),
+                        _ => None,
                     };
-                    let _ = crate::tray::send_notification(&app, message);
+                    let message = if report.unretained_detections > 0 {
+                        "Downloads check found a match that could not be saved. Open Talos to review the scan warning."
+                    } else if report.new_detections.iter().all(|(_, test)| *test) {
+                        "Downloads check found a scanner test file. Open Talos to see the result."
+                    } else {
+                        "Downloads check found a malware signature. Open Talos to review the detection."
+                    };
+                    let _ = crate::tray::send_file_notification(&app, message, incident);
                 }
             }
             Err(code) => {

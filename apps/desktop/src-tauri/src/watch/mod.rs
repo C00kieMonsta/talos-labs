@@ -13,6 +13,7 @@ pub mod rate;
 pub mod security_software;
 pub mod settings;
 pub mod signals;
+mod startup_changes;
 pub mod types;
 pub mod validate;
 
@@ -126,6 +127,11 @@ closed_enum! {
 }
 
 closed_enum! {
+    /// Authorization returned by macOS for the matching legacy LaunchAgent.
+    LoginAuthorization { Allowed = "allowed", RequiresApproval = "requires_approval", Unregistered = "unregistered" }
+}
+
+closed_enum! {
     /// What `tray::open_main` asks the main window to show; `watch` is the chat with the watch
     /// card for the current rating, where both banners and both window primaries land.
     OpenScreen {
@@ -137,6 +143,7 @@ closed_enum! {
         Coverage = "coverage",
         Week = "week",
         Watch = "watch",
+        Protection = "protection",
     }
 }
 
@@ -425,15 +432,45 @@ pub struct NextWire {
     pub rule_id: Option<String>,
 }
 
+/// The completed check the user was shown before reading details or approving a baseline edit.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchObservation {
+    pub cycle_index: u64,
+    pub checked_at: String,
+}
+
+fn require_observation(state: &WatchState, expected: &WatchObservation) -> Result<(), String> {
+    if !state.enabled {
+        return Err("watch_off".into());
+    }
+    if state.checking {
+        return Err("watch_busy".into());
+    }
+    if state.cycle_index != expected.cycle_index
+        || state.last_check_at.as_deref() != Some(&expected.checked_at)
+    {
+        return Err("observation_changed".into());
+    }
+    Ok(())
+}
+
 /// What `watch_status` returns and `watch:state` carries. Mirrors `WatchState`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WatchState {
     /// The person's switch.
     pub enabled: bool,
-    /// The webview's product gate, as last pushed; the watch runs only when both are true.
+    /// The webview's product gate for optional model features.
     #[serde(default)]
     pub licensed: bool,
+    /// Whether this build has a matching LaunchAgent file. macOS controls login authorization.
+    #[serde(default)]
+    pub login_item_configured: Option<bool>,
+    #[serde(default)]
+    pub login_authorization: Option<LoginAuthorization>,
+    #[serde(default)]
+    pub startup_watch_roots: usize,
     pub first_run: bool,
     /// True from a `--watch` launch until the main window is first shown.
     pub hidden_launch: bool,
@@ -482,6 +519,9 @@ impl Default for WatchState {
         WatchState {
             enabled: false,
             licensed: false,
+            login_item_configured: None,
+            login_authorization: None,
+            startup_watch_roots: 0,
             first_run: true,
             hidden_launch: false,
             rating: Rating::Calm,
@@ -565,11 +605,14 @@ pub struct WatchStore {
     baseline: Mutex<Option<Baseline>>,
     /// True from `begin_cycle` to `finish_cycle`; set and cleared under the baseline lock.
     cycle_running: AtomicBool,
+    loop_started: AtomicBool,
+    switch_change: Mutex<()>,
     /// Set by the webview's first `watch_set_profile` of this process; until then no cycle calls a model.
     gate_pushed: AtomicBool,
     /// Edits made while a cycle ran, replayed onto its copy by `finish_cycle`.
     edits: Mutex<Vec<Edit>>,
     settings: Mutex<Option<WatchSettingsFile>>,
+    settings_write: Mutex<()>,
     /// Wakes the loop for a check-now, a wake or a reconfigure.
     pub notify: tokio::sync::Notify,
     pub last_manual_check: Mutex<Option<Instant>>,
@@ -577,6 +620,7 @@ pub struct WatchStore {
     pub manual_requested: AtomicBool,
     /// A re-run after an acknowledgement; skips the manual guard, is not a full check.
     pub refresh_requested: AtomicBool,
+    startup_check_requested: AtomicBool,
     pub reconfigure: AtomicBool,
     /// One cycle at a time. Commands never take it: they edit the baseline under its own lock.
     pub cycle_lock: Mutex<()>,
@@ -693,6 +737,7 @@ impl WatchStore {
         app: &AppHandle,
         f: impl FnOnce(&mut WatchSettingsFile),
     ) -> Result<(), String> {
+        let _write = lock(&self.settings_write);
         let before = self.settings(app);
         let dir = data_dir(app).ok_or_else(|| "no_app_data_dir".to_owned())?;
         self.apply_settings(&dir, before, f)
@@ -743,7 +788,7 @@ impl WatchStore {
     }
 
     /// A command's edit. Skipped while the watch is inactive, so nothing recreates watch.json
-    /// after a disable or a lost licence.
+    /// after a disable.
     pub fn edit(&self, app: &AppHandle, edit: Edit) -> Result<(), String> {
         if !active(&self.settings(app)) {
             return Ok(());
@@ -757,12 +802,14 @@ impl WatchStore {
     pub fn apply_edit(&self, dir: Option<&Path>, edit: Edit) -> Result<(), String> {
         let mut cache = lock(&self.baseline);
         let baseline = cache.get_or_insert_with(|| dir.map(baseline::load).unwrap_or_default());
-        edit.apply(baseline);
+        let mut next = baseline.clone();
+        edit.apply(&mut next);
+        if let Some(dir) = dir {
+            baseline::save(dir, &next).map_err(|e| e.to_string())?;
+        }
+        *baseline = next;
         if self.cycle_running.load(Ordering::SeqCst) {
             lock(&self.edits).push(edit);
-        }
-        if let Some(dir) = dir {
-            baseline::save(dir, baseline).map_err(|e| e.to_string())?;
         }
         Ok(())
     }
@@ -825,6 +872,7 @@ impl WatchStore {
         self.clear_baseline(dir)?;
         self.manual_requested.store(false, Ordering::SeqCst);
         self.refresh_requested.store(false, Ordering::SeqCst);
+        self.startup_check_requested.store(false, Ordering::SeqCst);
         *lock(&self.details) = Vec::new();
         *lock(&self.last_context) = None;
         *lock(&self.last_verdict) = None;
@@ -835,6 +883,7 @@ impl WatchStore {
             *s = WatchState {
                 enabled: s.enabled,
                 licensed: s.licensed,
+                startup_watch_roots: s.startup_watch_roots,
                 every_minutes: s.every_minutes,
                 notify: s.notify,
                 ai: s.ai,
@@ -887,9 +936,9 @@ fn publish(app: &AppHandle) {
     let _ = app.emit(cycle::STATE_EVENT, &state);
 }
 
-/// The watch runs when the person's switch is on and the webview reports a licence.
+/// Local monitoring is controlled by the person's saved switch.
 pub fn active(settings: &WatchSettingsFile) -> bool {
-    settings.enabled && settings.licensed
+    settings.enabled
 }
 
 /// What a settings write did to the active flag.
@@ -927,7 +976,14 @@ fn period(app: &AppHandle) -> Duration {
 }
 
 async fn run(app: AppHandle) {
-    crate::advisories::recheck(&app);
+    if is_active(&app)
+        && !app
+            .state::<WatchStore>()
+            .startup_check_requested
+            .load(Ordering::SeqCst)
+    {
+        crate::advisories::recheck(&app);
+    }
     let handle = app.clone();
     let _ =
         tauri::async_runtime::spawn_blocking(move || cycle::run_once(&handle, Utc::now())).await;
@@ -935,11 +991,13 @@ async fn run(app: AppHandle) {
 
 /// Starts the timer task: one cycle per interval, plus one on every wake of the notify. A
 /// missed interval during sleep yields one cycle, not a burst. The first cycle runs at once
-/// when the watch is active. Never settles: a licensed Mac with a pre-change file keeps its
-/// login item until the webview pushes the flag.
+/// when the watch is active. The native worker owns its schedule without a window.
 pub fn start(app: AppHandle) {
     {
         let store = app.state::<WatchStore>();
+        if store.loop_started.swap(true, Ordering::SeqCst) {
+            return;
+        }
         let settings = store.settings(&app);
         let active = active(&settings);
         store.update(|s| {
@@ -948,7 +1006,7 @@ pub fn start(app: AppHandle) {
             s.first_run = first_run(active, false);
         });
         if active {
-            store.notify.notify_one();
+            store.queue_startup_check();
         }
         if let Some(dir) = data_dir(&app) {
             let baseline = baseline::load(&dir);
@@ -959,6 +1017,12 @@ pub fn start(app: AppHandle) {
         }
     }
     publish(&app);
+    startup_changes::start(app.clone());
+    let login_app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        refresh_login_status(&login_app);
+        publish(&login_app);
+    });
     tauri::async_runtime::spawn(async move {
         loop {
             let every = period(&app);
@@ -966,12 +1030,17 @@ pub fn start(app: AppHandle) {
                 let store = app.state::<WatchStore>();
                 let now = Utc::now();
                 let paused_until = store.snapshot().paused_until;
-                let wait = wait_for(every, paused_until.as_deref(), now);
-                store.update(|s| s.next_check_at = Some(next_check_at(now, every)));
-                publish(&app);
-                tokio::time::timeout(wait, store.notify.notified())
-                    .await
-                    .is_ok()
+                if is_active(&app) {
+                    let wait = wait_for(every, paused_until.as_deref(), now);
+                    store.update(|s| s.next_check_at = s.enabled.then(|| next_check_at(now, wait)));
+                    publish(&app);
+                    tokio::time::timeout(wait, store.notify.notified())
+                        .await
+                        .is_ok()
+                } else {
+                    store.notify.notified().await;
+                    true
+                }
             };
             let skip = {
                 let store = app.state::<WatchStore>();
@@ -986,10 +1055,9 @@ pub fn start(app: AppHandle) {
                     skip_wake(reconfigure, pending_request(&store))
                 }
             };
-            if skip {
-                continue;
+            if !skip && is_active(&app) {
+                run(app.clone()).await;
             }
-            run(app.clone()).await;
         }
     });
 }
@@ -1107,6 +1175,7 @@ pub fn on_idle(app: &AppHandle) {
 pub fn wants_wake(store: &WatchStore) -> bool {
     store.manual_requested.load(Ordering::SeqCst)
         || store.refresh_requested.load(Ordering::SeqCst)
+        || store.startup_check_requested.load(Ordering::SeqCst)
         || lock(&store.investigate).is_some()
 }
 
@@ -1218,6 +1287,11 @@ pub fn on_main_open(app: &AppHandle) {
 }
 
 impl WatchStore {
+    fn queue_startup_check(&self) {
+        self.startup_check_requested.store(true, Ordering::SeqCst);
+        self.notify.notify_one();
+    }
+
     /// Marks the next cycle a full check and wakes the loop.
     pub fn request_full_check(&self) {
         self.full_check_requested.store(true, Ordering::SeqCst);
@@ -1256,7 +1330,7 @@ fn activate(store: &WatchStore) {
         s.first_run = first_run(true, saved);
         s.paused_until = None;
     });
-    store.notify.notify_one();
+    store.queue_startup_check();
 }
 
 /// The LaunchAgent that starts the app with `--watch` at login: the plugin's in the app, a fake
@@ -1287,20 +1361,19 @@ fn lasting(program: &Path) -> bool {
     !text.starts_with("/Volumes/") && !text.contains("/AppTranslocation/")
 }
 
-/// The login item follows the active flag (switched on and licensed): written when the watch is
+/// The login item follows the watch switch: written when the watch is
 /// active and the agent is missing or starts another program, removed when the watch is
 /// inactive with one, left alone otherwise. A run from a disk image or a translocated download
 /// never touches it, and a dev build never repoints or removes an installed app's agent.
 pub fn login_item_change(
     current: &Path,
     registered: Option<&Path>,
-    licensed: bool,
     enabled: bool,
 ) -> LoginItemChange {
     if !lasting(current) || (!bundled(current) && registered.is_some_and(bundled)) {
         return LoginItemChange::Keep;
     }
-    match (enabled && licensed, registered) {
+    match (enabled, registered) {
         (true, None) => LoginItemChange::Write,
         (true, Some(program)) if program != current => LoginItemChange::Write,
         (false, Some(_)) => LoginItemChange::Remove,
@@ -1310,15 +1383,10 @@ pub fn login_item_change(
 
 /// Writes or removes the login item only when it differs from what the watch wants; an
 /// unreadable one counts as different.
-pub fn sync_login_item(
-    item: &impl LoginItem,
-    current: &Path,
-    licensed: bool,
-    enabled: bool,
-) -> LoginItemChange {
+pub fn sync_login_item(item: &impl LoginItem, current: &Path, enabled: bool) -> LoginItemChange {
     // The empty path matches no program, so an unreadable agent is rewritten or removed.
     let registered = item.registered().unwrap_or_else(|_| Some(PathBuf::new()));
-    let change = login_item_change(current, registered.as_deref(), licensed, enabled);
+    let change = login_item_change(current, registered.as_deref(), enabled);
     let _ = match change {
         LoginItemChange::Write => item.enable(),
         LoginItemChange::Remove => item.disable(),
@@ -1391,8 +1459,59 @@ impl LoginItem for Autostart<'_> {
     }
 }
 
-/// The settings are inactive after a write: watch.json goes whatever the previous state was, so
-/// a pre-change file or a free Mac loses its stale baseline on the first push. Idempotent.
+fn observe_login_item(app: &AppHandle, store: &WatchStore) {
+    let program = current_program();
+    let item = Autostart(app);
+    let configured = (!program.as_os_str().is_empty())
+        .then(|| {
+            item.registered()
+                .ok()
+                .map(|registered| registered.as_deref() == Some(program.as_path()))
+        })
+        .flatten();
+    let authorization = if configured == Some(true) {
+        item.plist_path()
+            .and_then(|path| login_authorization(&path))
+    } else {
+        None
+    };
+    store.update(|state| {
+        state.login_item_configured = configured;
+        state.login_authorization = authorization;
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn login_authorization(path: &Path) -> Option<LoginAuthorization> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+
+    unsafe extern "C" {
+        fn talos_legacy_login_permission(path: *const std::ffi::c_char) -> std::ffi::c_int;
+    }
+
+    let path = CString::new(path.as_os_str().as_bytes()).ok()?;
+    // The bridge reads this NUL-terminated path synchronously and retains no pointer.
+    match unsafe { talos_legacy_login_permission(path.as_ptr()) } {
+        1 => Some(LoginAuthorization::Allowed),
+        2 => Some(LoginAuthorization::RequiresApproval),
+        3 => Some(LoginAuthorization::Unregistered),
+        _ => None,
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn login_authorization(_: &Path) -> Option<LoginAuthorization> {
+    None
+}
+
+pub fn refresh_login_status(app: &AppHandle) -> WatchState {
+    let store = app.state::<WatchStore>();
+    let _change = lock(&store.switch_change);
+    observe_login_item(app, &store);
+    store.snapshot()
+}
+
+/// Clears the previous baseline when local monitoring is switched off.
 fn settle_inactive(app: &AppHandle, store: &WatchStore) -> Result<(), String> {
     store.settle(data_dir(app).as_deref())
 }
@@ -1406,18 +1525,14 @@ fn apply_transition(
     before: bool,
     after: bool,
 ) -> Result<(), String> {
-    // Every write, not only a transition: a Mac whose agent was never written, or points at
-    // another build, gets it now.
-    let settings = store.settings(app);
-    sync_login_item(
-        &Autostart(app),
-        &current_program(),
-        settings.licensed,
-        settings.enabled,
-    );
-    if !after {
-        settle_inactive(app, store)?;
-    }
+    // An explicit switch-on also retries a missing or outdated login item.
+    sync_login_item(&Autostart(app), &current_program(), after);
+    let settled = if !after {
+        settle_inactive(app, store)
+    } else {
+        Ok(())
+    };
+    observe_login_item(app, store);
     crate::protection::monitor::synchronize(app);
     let change = transition(before, after);
     if change == Transition::Start {
@@ -1428,7 +1543,7 @@ fn apply_transition(
         // The tray item is gone: a main window hidden behind it comes back, else the process ends.
         crate::tray::after_watch_off(app);
     }
-    Ok(())
+    settled
 }
 
 /// Turns the person's switch on or off. Inactive settings delete watch.json (and its key) and
@@ -1436,6 +1551,7 @@ fn apply_transition(
 /// the login item and run a cycle at once.
 pub fn set_enabled(app: &AppHandle, enabled: bool) -> Result<(), String> {
     let store = app.state::<WatchStore>();
+    let _change = lock(&store.switch_change);
     let before = active(&store.settings(app));
     store.set_settings(app, |s| s.enabled = enabled)?;
     let after = active(&store.settings(app));
@@ -1492,10 +1608,10 @@ pub fn current_state(app: &AppHandle) -> WatchState {
         .unwrap_or_default()
 }
 
-/// True while the switch is on and the webview's last push reported a licence.
+/// True while local monitoring is enabled.
 pub fn is_active(app: &AppHandle) -> bool {
-    let state = current_state(app);
-    state.enabled && state.licensed
+    app.try_state::<WatchStore>()
+        .is_some_and(|store| lock(&store.state).enabled)
 }
 
 pub fn set_interval(app: &AppHandle, minutes: u32) -> Result<(), String> {
@@ -1603,7 +1719,7 @@ pub fn apply_profile(
     next: Option<Option<NextRow>>,
 ) -> bool {
     settings.profile = profile;
-    let clears = clears_judge(ai.as_ref());
+    let clears = !licensed || clears_judge(ai.as_ref());
     if let Some(ai) = ai {
         settings.ai = ai;
     }
@@ -1623,8 +1739,7 @@ pub fn clears_judge(ai: Option<&WatchAi>) -> bool {
 }
 
 /// The profile, the AI choice when sent, the webview's product gate, the accepted ids when
-/// sent and the next step when sent. A push that flips the gate starts or stops the watch
-/// exactly as the switch does; Rust never verifies a key.
+/// sent and the next step when sent. The product gate does not change local monitoring.
 pub fn set_profile(
     app: &AppHandle,
     profile: ExplainerProfile,
@@ -1634,7 +1749,6 @@ pub fn set_profile(
     next: Option<Option<NextRow>>,
 ) -> Result<(), String> {
     let store = app.state::<WatchStore>();
-    let before = active(&store.settings(app));
     let mut clears = false;
     store.set_settings(app, |s| {
         clears = apply_profile(s, profile, ai, licensed, accepted, next);
@@ -1643,8 +1757,8 @@ pub fn set_profile(
     if clears {
         store.update(|s| s.judge = None);
     }
-    let after = active(&store.settings(app));
-    apply_transition(app, &store, before, after)
+    publish(app);
+    Ok(())
 }
 
 /// A baseline edit makes the judge's sentence stale: it goes before the refresh re-rates.
@@ -1665,6 +1779,59 @@ pub fn acknowledge(app: &AppHandle, signal: SignalId) -> Result<(), String> {
     )?;
     note_signal(app, signal, SignalAction::Acknowledged);
     forget_judge(&store);
+    request_refresh(app);
+    Ok(())
+}
+
+/// Records the reviewed change against the displayed check and keeps future checks enabled.
+pub fn acknowledge_observation(
+    app: &AppHandle,
+    signal: SignalId,
+    expected: &WatchObservation,
+) -> Result<(), String> {
+    let store = app.state::<WatchStore>();
+    let _switch = lock(&store.switch_change);
+    let _cycle = store
+        .cycle_lock
+        .try_lock()
+        .map_err(|_| "watch_busy".to_owned())?;
+    let state = store.snapshot();
+    require_observation(&state, expected)?;
+    let reviewed = state
+        .items
+        .iter()
+        .find(|item| item.signal_id == signal)
+        .ok_or_else(|| "observation_changed".to_owned())?;
+    let dir = data_dir(app).ok_or_else(|| "storage_unavailable".to_owned())?;
+    // Accept the current observations without adding to the legacy acknowledgement mute count.
+    store.apply_edit(
+        Some(&dir),
+        Edit::AnswerGate {
+            signal,
+            mine: true,
+            at: cycle::iso(Utc::now()),
+        },
+    )?;
+    note_signal(
+        app,
+        signal,
+        if reviewed.gated {
+            SignalAction::ThatWasMe
+        } else {
+            SignalAction::Acknowledged
+        },
+    );
+    let group = signals::siblings(signal);
+    store.update(|snapshot| {
+        snapshot
+            .items
+            .retain(|item| !group.contains(&item.signal_id));
+        snapshot.gated.retain(|id| !group.contains(id));
+        snapshot.judge = None;
+    });
+    publish(app);
+    // Release the cycle lock before issuing a wake. The next cycle takes it without waiting.
+    drop(_cycle);
     request_refresh(app);
     Ok(())
 }
@@ -1812,8 +1979,34 @@ pub fn flagged_user_agents(app: &AppHandle) -> Vec<String> {
 
 /// The Details document: the new launch items and listeners from the last cycle plus whether
 /// a Wi-Fi port exists, read from Rust's own hardware-ports listing.
-pub fn details(app: &AppHandle) -> WatchDetails {
-    let mut items = app.state::<WatchStore>().details();
+pub fn details(
+    app: &AppHandle,
+    expected: Option<&WatchObservation>,
+    signal: Option<SignalId>,
+) -> Result<WatchDetails, String> {
+    let store = app.state::<WatchStore>();
+    let mut items = if let Some(expected) = expected {
+        let _cycle = store
+            .cycle_lock
+            .try_lock()
+            .map_err(|_| "watch_busy".to_owned())?;
+        let state = store.snapshot();
+        require_observation(&state, expected)?;
+        if let Some(signal) = signal {
+            if !state.items.iter().any(|item| item.signal_id == signal) {
+                return Err("observation_changed".into());
+            }
+            store
+                .details()
+                .into_iter()
+                .filter(|row| row.signal_id == signal || row.related_signal_ids.contains(&signal))
+                .collect()
+        } else {
+            store.details()
+        }
+    } else {
+        store.details()
+    };
     for row in &mut items {
         row.security_product = row
             .program_path
@@ -1829,15 +2022,73 @@ pub fn details(app: &AppHandle) -> WatchDetails {
     )
     .map(|out| out.stdout)
     .unwrap_or_default();
-    WatchDetails {
+    Ok(WatchDetails {
         items,
         wifi_available: crate::fix::inputs::wifi_available(&listing),
-    }
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_requires_the_timestamp_and_index_of_the_current_completed_check() {
+        let expected = WatchObservation {
+            cycle_index: 4,
+            checked_at: "2026-10-17T10:00:00Z".into(),
+        };
+        let mut state = WatchState {
+            enabled: true,
+            cycle_index: expected.cycle_index,
+            last_check_at: Some(expected.checked_at.clone()),
+            ..WatchState::default()
+        };
+        assert_eq!(require_observation(&state, &expected), Ok(()));
+        state.checking = true;
+        assert_eq!(
+            require_observation(&state, &expected),
+            Err("watch_busy".into())
+        );
+        state.checking = false;
+        state.last_check_at = Some("2026-10-17T10:01:00Z".into());
+        assert_eq!(
+            require_observation(&state, &expected),
+            Err("observation_changed".into())
+        );
+        state.last_check_at = Some(expected.checked_at.clone());
+        state.cycle_index += 1;
+        assert_eq!(
+            require_observation(&state, &expected),
+            Err("observation_changed".into())
+        );
+        state.enabled = false;
+        assert_eq!(
+            require_observation(&state, &expected),
+            Err("watch_off".into())
+        );
+    }
+
+    #[test]
+    fn failed_baseline_write_leaves_the_live_baseline_and_cycle_edits_unchanged() {
+        let store = WatchStore::default();
+        let data = tempfile::tempdir().unwrap();
+        let not_a_directory = data.path().join("regular-file");
+        std::fs::write(&not_a_directory, b"file").unwrap();
+        store.begin_cycle(None);
+        assert!(
+            store
+                .apply_edit(
+                    Some(&not_a_directory),
+                    Edit::RecordFix {
+                        at: "2026-10-17T10:00:00Z".into(),
+                    }
+                )
+                .is_err()
+        );
+        assert_eq!(store.baseline_in(None).last_fix_at, None);
+        assert!(lock(&store.edits).is_empty());
+    }
 
     #[test]
     fn the_move_aside_binds_only_user_agent_rows_with_a_plist() {
@@ -2039,7 +2290,11 @@ mod tests {
         assert_eq!(OpenScreen::parse("coverage"), Some(OpenScreen::Coverage));
         assert_eq!(OpenScreen::parse("week"), Some(OpenScreen::Week));
         assert_eq!(OpenScreen::parse("watch"), Some(OpenScreen::Watch));
-        assert_eq!(OpenScreen::ALL.len(), 8);
+        assert_eq!(
+            OpenScreen::parse("protection"),
+            Some(OpenScreen::Protection)
+        );
+        assert_eq!(OpenScreen::ALL.len(), 9);
         assert_eq!(Grade::parse("at_risk"), Some(Grade::AtRisk));
         assert_eq!(NextKind::parse("details"), Some(NextKind::Details));
         assert_eq!(ProbeReason::ALL.len(), 11);
@@ -2332,7 +2587,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cycle_finishing_after_the_licence_was_dropped_writes_nothing() {
+    fn a_cycle_finishing_after_the_watch_is_turned_off_writes_nothing() {
         let dir =
             std::env::temp_dir().join(format!("talos-watch-mod-licence-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -2343,13 +2598,9 @@ mod tests {
             .unwrap()
             .with_timezone(&Utc);
         copy.last_fix_at = Some(cycle::iso(at));
-        // The licence went while the cycle ran: the settle took the baseline with it.
+        // The watch was turned off while the cycle ran.
         store.settle(Some(&dir)).unwrap();
-        let settings = WatchSettingsFile {
-            enabled: true,
-            licensed: false,
-            ..WatchSettingsFile::default()
-        };
+        let settings = WatchSettingsFile::default();
         assert!(
             store
                 .finish_cycle(Some(&dir), || active(&settings), copy)
@@ -2462,7 +2713,7 @@ mod tests {
     }
 
     #[test]
-    fn the_watch_is_active_only_when_switched_on_and_licensed() {
+    fn local_watch_follows_the_switch_without_a_licence() {
         let case = |enabled: bool, licensed: bool| {
             active(&WatchSettingsFile {
                 enabled,
@@ -2472,7 +2723,7 @@ mod tests {
         };
         assert!(!case(false, false));
         assert!(!case(false, true), "a licence alone does not turn it on");
-        assert!(!case(true, false), "the switch alone does not run it");
+        assert!(case(true, false));
         assert!(case(true, true));
     }
 
@@ -2525,28 +2776,20 @@ mod tests {
     }
 
     #[test]
-    fn the_login_item_decision_reads_the_path_the_licence_and_the_switch() {
+    fn the_login_item_decision_reads_the_path_and_the_switch() {
         let app = Path::new(APP_EXE);
         let dev = Path::new(DEV_EXE);
-        // (registered, licensed, enabled) -> change, with the signed install running.
         let cases = [
-            (None, true, true, LoginItemChange::Write),
-            (Some(app), true, true, LoginItemChange::Keep),
-            (Some(dev), true, true, LoginItemChange::Write),
-            (Some(Path::new("")), true, true, LoginItemChange::Write),
-            (Some(app), false, true, LoginItemChange::Remove),
-            (Some(dev), true, false, LoginItemChange::Remove),
-            (Some(app), false, false, LoginItemChange::Remove),
-            (None, false, true, LoginItemChange::Keep),
-            (None, true, false, LoginItemChange::Keep),
-            (None, false, false, LoginItemChange::Keep),
+            (None, true, LoginItemChange::Write),
+            (Some(app), true, LoginItemChange::Keep),
+            (Some(dev), true, LoginItemChange::Write),
+            (Some(Path::new("")), true, LoginItemChange::Write),
+            (Some(app), false, LoginItemChange::Remove),
+            (Some(dev), false, LoginItemChange::Remove),
+            (None, false, LoginItemChange::Keep),
         ];
-        for (registered, licensed, enabled, want) in cases {
-            assert_eq!(
-                login_item_change(app, registered, licensed, enabled),
-                want,
-                "{registered:?} licensed {licensed} enabled {enabled}"
-            );
+        for (registered, enabled, want) in cases {
+            assert_eq!(login_item_change(app, registered, enabled), want);
         }
     }
 
@@ -2555,20 +2798,20 @@ mod tests {
         let app = Path::new(APP_EXE);
         let dev = Path::new(DEV_EXE);
         let old_dev = Path::new("/Users/me/old/target/debug/talos-desktop");
-        // (current, registered, licensed, enabled) -> change.
+        // (current, registered, enabled) -> change.
         let cases = [
-            (dev, Some(app), true, true, LoginItemChange::Keep),
-            (dev, Some(app), false, false, LoginItemChange::Keep),
-            (dev, Some(old_dev), true, true, LoginItemChange::Write),
-            (dev, None, true, true, LoginItemChange::Write),
-            (dev, Some(dev), true, false, LoginItemChange::Remove),
-            (app, Some(dev), true, true, LoginItemChange::Write),
+            (dev, Some(app), true, LoginItemChange::Keep),
+            (dev, Some(app), false, LoginItemChange::Keep),
+            (dev, Some(old_dev), true, LoginItemChange::Write),
+            (dev, None, true, LoginItemChange::Write),
+            (dev, Some(dev), false, LoginItemChange::Remove),
+            (app, Some(dev), true, LoginItemChange::Write),
         ];
-        for (current, registered, licensed, enabled, want) in cases {
+        for (current, registered, enabled, want) in cases {
             assert_eq!(
-                login_item_change(current, registered, licensed, enabled),
+                login_item_change(current, registered, enabled),
                 want,
-                "{current:?} over {registered:?} licensed {licensed} enabled {enabled}"
+                "{current:?} over {registered:?} enabled {enabled}"
             );
         }
         let image = Path::new("/Volumes/Talos Labs/Talos Labs.app/Contents/MacOS/talos-desktop");
@@ -2577,9 +2820,9 @@ mod tests {
         );
         for current in [image, moved] {
             for registered in [None, Some(app), Some(dev)] {
-                for (licensed, enabled) in [(true, true), (false, false)] {
+                for enabled in [true, false] {
                     assert_eq!(
-                        login_item_change(current, registered, licensed, enabled),
+                        login_item_change(current, registered, enabled),
                         LoginItemChange::Keep,
                         "{current:?} over {registered:?}"
                     );
@@ -2593,25 +2836,25 @@ mod tests {
         let app = Path::new(APP_EXE);
         let item = FakeLoginItem::default();
         assert_eq!(
-            sync_login_item(&item, app, true, true),
+            sync_login_item(&item, app, true),
             LoginItemChange::Write,
             "inactive to active writes"
         );
         assert_eq!(item.registered.borrow().as_deref(), Some(app));
         assert_eq!(
-            sync_login_item(&item, app, true, true),
+            sync_login_item(&item, app, true),
             LoginItemChange::Keep,
             "active again writes nothing"
         );
         assert_eq!(item.writes.get(), 1);
         assert_eq!(
-            sync_login_item(&item, app, true, false),
+            sync_login_item(&item, app, false),
             LoginItemChange::Remove,
             "active to inactive removes"
         );
         assert!(item.registered.borrow().is_none());
         assert_eq!(
-            sync_login_item(&item, app, true, false),
+            sync_login_item(&item, app, false),
             LoginItemChange::Keep,
             "inactive again removes nothing"
         );
@@ -2621,12 +2864,12 @@ mod tests {
             ..FakeLoginItem::default()
         };
         assert_eq!(
-            sync_login_item(&unreadable, app, true, true),
+            sync_login_item(&unreadable, app, true),
             LoginItemChange::Write,
             "an unreadable item is still written"
         );
         assert_eq!(
-            sync_login_item(&unreadable, app, false, true),
+            sync_login_item(&unreadable, app, false),
             LoginItemChange::Remove,
             "and still removed"
         );
@@ -2637,13 +2880,10 @@ mod tests {
         let app = Path::new(APP_EXE);
         let item = FakeLoginItem::default();
         *item.registered.borrow_mut() = Some(PathBuf::from(DEV_EXE));
-        assert_eq!(
-            sync_login_item(&item, app, true, true),
-            LoginItemChange::Write
-        );
+        assert_eq!(sync_login_item(&item, app, true), LoginItemChange::Write);
         assert_eq!(item.registered.borrow().as_deref(), Some(app));
         assert_eq!(
-            sync_login_item(&item, app, true, true),
+            sync_login_item(&item, app, true),
             LoginItemChange::Keep,
             "the rewritten agent matches and is left alone"
         );
@@ -2665,55 +2905,6 @@ mod tests {
         let no_args = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>Label</key><string>x</string></dict></plist>";
         assert_eq!(plist_program(no_args.as_bytes()), PathBuf::new());
         assert_eq!(plist_program(b"not a plist"), PathBuf::new());
-    }
-
-    #[test]
-    fn a_licence_push_with_the_watch_on_writes_the_login_item_and_a_licence_removal_removes_it() {
-        let dir =
-            std::env::temp_dir().join(format!("talos-watch-mod-login-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let store = WatchStore::default();
-        let item = FakeLoginItem::default();
-        let profile = ExplainerProfile::default();
-        // set_profile's steps: the flag before, the push, the flag after, then the login item.
-        let push = |licensed: bool, before: WatchSettingsFile| {
-            let was = active(&before);
-            store
-                .apply_settings(&dir, before, |s| {
-                    apply_profile(s, profile, None, licensed, None, None);
-                })
-                .unwrap();
-            let file = lock(&store.settings).clone().unwrap_or_default();
-            let is = active(&file);
-            let login = sync_login_item(&item, Path::new(APP_EXE), file.licensed, file.enabled);
-            (transition(was, is), login, file)
-        };
-        // The shipped default: the switch on, no licence yet. Pasting a key writes the agent.
-        let fresh = WatchSettingsFile::default();
-        assert!(fresh.enabled && !fresh.licensed);
-        let (change, login, file) = push(true, fresh);
-        assert_eq!((change, login), (Transition::Start, LoginItemChange::Write));
-        assert_eq!(item.writes.get(), 1);
-        assert!(item.registered.borrow().is_some());
-        // The next launch pushes true again: nothing is written.
-        let (change, login, file) = push(true, file);
-        assert_eq!((change, login), (Transition::Keep, LoginItemChange::Keep));
-        assert_eq!(item.writes.get(), 1);
-        // The key goes: the agent goes with it.
-        let (change, login, file) = push(false, file);
-        assert_eq!((change, login), (Transition::Stop, LoginItemChange::Remove));
-        assert_eq!(item.removals.get(), 1);
-        assert!(item.registered.borrow().is_none());
-        // A licensed push with the switch off writes nothing.
-        let off = WatchSettingsFile {
-            enabled: false,
-            ..file
-        };
-        let (change, login, _) = push(true, off);
-        assert_eq!((change, login), (Transition::Keep, LoginItemChange::Keep));
-        assert_eq!((item.writes.get(), item.removals.get()), (1, 1));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2771,8 +2962,8 @@ mod tests {
             provider: Some(ModelProvider::Chatgpt),
         };
         assert!(
-            !apply_profile(&mut settings, profile, Some(on), false, None, None),
-            "the switch on keeps it"
+            !apply_profile(&mut settings, profile, Some(on), true, None, None),
+            "an available model with the switch on keeps it"
         );
         assert!(!clears_judge(None) && clears_judge(Some(&ai)) && !clears_judge(Some(&on)));
     }
@@ -3360,7 +3551,7 @@ mod tests {
         assert_eq!(
             written[0],
             JournalEvent::WatchSettings(WatchSettings {
-                enabled: true,
+                enabled: false,
                 every_minutes: 60,
                 notify: false,
                 licensed: true,

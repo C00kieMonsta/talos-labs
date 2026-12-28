@@ -344,8 +344,8 @@ export type WatchInterval = 15 | 60 | 240;
 export const WATCH_INTERVALS: readonly WatchInterval[] = [15, 60, 240];
 
 /** `watch` is the chat with the watch card for the current rating: where both banners and the window's look and act primaries land. */
-export type WatchOpenScreen = "home" | "noticed" | "settings_watch" | "chat" | "connect" | "coverage" | "week" | "watch";
-export const WATCH_OPEN_SCREENS: readonly WatchOpenScreen[] = ["home", "noticed", "settings_watch", "chat", "connect", "coverage", "week", "watch"];
+export type WatchOpenScreen = "home" | "noticed" | "settings_watch" | "chat" | "connect" | "coverage" | "week" | "watch" | "protection";
+export const WATCH_OPEN_SCREENS: readonly WatchOpenScreen[] = ["home", "noticed", "settings_watch", "chat", "connect", "coverage", "week", "watch", "protection"];
 
 /** Which banner Rust sent: act now as before, or the one quiet "something to look at" a day. */
 export type WatchNotificationGrade = "act" | "look";
@@ -440,8 +440,12 @@ export interface UnavailableProbe {
 export interface WatchState {
   /** The person's switch. */
   readonly enabled: boolean;
-  /** The product gate the webview last reported; the watch is active only when enabled and licensed. */
+  /** The product gate the webview last reported for optional model features. */
   readonly licensed: boolean;
+  /** A matching LaunchAgent was found, independent of macOS login authorization. */
+  readonly loginItemConfigured?: boolean | null;
+  readonly loginAuthorization?: "allowed" | "requires_approval" | "unregistered" | null;
+  readonly startupWatchRoots?: number;
   readonly firstRun: boolean;
   /** True from a `--watch` login launch until the main window is first shown; the launch check-up waits for it. */
   readonly hiddenLaunch: boolean;
@@ -590,6 +594,12 @@ export interface InvestigateAck {
  * window implements only status, checkNow, pause and openMain; every other method rejects
  * with "forbidden_window".
  */
+/** Identifies the completed local check reviewed by the user. */
+export interface WatchObservation {
+  readonly cycleIndex: number;
+  readonly checkedAt: string;
+}
+
 export interface WatchPort {
   status(): Promise<WatchState>;
   checkNow(): Promise<void>;
@@ -608,11 +618,11 @@ export interface WatchPort {
    * `next`: the plan's "Do this next"; undefined leaves Rust's stored row alone, null clears it.
    */
   setProfile(profile: ExplainerProfile, ai: WatchAi | undefined, licensed: boolean, accepted?: readonly RuleId[], next?: WatchNext | null): Promise<void>;
-  acknowledge(signalId: SignalId): Promise<void>;
+  acknowledge(signalId: SignalId, observation?: WatchObservation): Promise<void>;
   answerGate(signalId: SignalId, mine: boolean): Promise<void>;
   snooze(signalId: SignalId): Promise<void>;
   context(): Promise<WatchContext>;
-  details(): Promise<WatchDetails>;
+  details(observation?: WatchObservation, signalId?: SignalId): Promise<WatchDetails>;
   /**
    * Opens the main window on a screen. `question` is accepted with "chat" only: the person's own
    * words, trimmed, at most 500 characters, control characters refused; it lands as a composer draft.

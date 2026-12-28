@@ -343,7 +343,7 @@ describe("DemoWatch per ?fishy=, ?fishyGate=, ?fishyWired=, ?watchAi=, ?ransomNo
     expect((await make().context()).floor).toBe("calm");
   });
 
-  it("a false push clears the items and flips licensed, and a true push leaves the items alone", async () => {
+  it("a false push clears model output and keeps local signals", async () => {
     const port = make({ watch: "act" });
     const states: WatchState[] = [];
     port.onState((s) => states.push(s));
@@ -356,7 +356,7 @@ describe("DemoWatch per ?fishy=, ?fishyGate=, ?fishyWired=, ?watchAi=, ?ransomNo
     expect(states).toEqual([]);
     await port.setProfile(profile, undefined, false);
     const after = await port.status();
-    expect(after).toMatchObject({ licensed: false, rating: "calm", items: [], gated: [], unavailable: [] });
+    expect(after).toMatchObject({ licensed: false, rating: before.rating, items: before.items, gated: before.gated, unavailable: before.unavailable, judge: null });
     expect(states).toEqual([after]);
     await port.setProfile(profile, undefined, true);
     expect(await port.status()).toEqual({ ...after, licensed: true });

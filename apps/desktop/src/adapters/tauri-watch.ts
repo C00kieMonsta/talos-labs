@@ -34,6 +34,7 @@ import type {
   WatchJudge,
   WatchModelProvider,
   WatchNext,
+  WatchObservation,
   WatchNotifiedEvent,
   WatchOpenEvent,
   WatchOpenScreen,
@@ -252,7 +253,7 @@ export function toNext(value: unknown): WatchNext | null {
 export function toWatchState(value: unknown): WatchState | null {
   if (!isRecord(value)) return null;
   const { enabled, licensed, firstRun, hiddenLaunch, rating, since, lastCheckAt, checking, cycleIndex, everyMinutes, notify, pausedUntil, closeWatchUntil, unavailable, gated, items } = value;
-  const { nextCheckAt, lastChangeAt, recentCount } = value;
+  const { nextCheckAt, lastChangeAt, recentCount, loginItemConfigured, loginAuthorization, startupWatchRoots } = value;
   if (typeof enabled !== "boolean" || typeof licensed !== "boolean" || typeof firstRun !== "boolean" || typeof hiddenLaunch !== "boolean" || typeof checking !== "boolean" || typeof notify !== "boolean") return null;
   if (!oneOf(rating, RATING_ORDER)) return null;
   if (!isIsoOrNull(since) || !isIsoOrNull(lastCheckAt) || !isIsoOrNull(pausedUntil) || !isIsoOrNull(closeWatchUntil)) return null;
@@ -277,6 +278,9 @@ export function toWatchState(value: unknown): WatchState | null {
   return {
     enabled,
     licensed,
+    ...(typeof loginItemConfigured === "boolean" || loginItemConfigured === null ? { loginItemConfigured } : {}),
+    ...(loginAuthorization === null || loginAuthorization === "allowed" || loginAuthorization === "requires_approval" || loginAuthorization === "unregistered" ? { loginAuthorization } : {}),
+    ...(isCount(startupWatchRoots) && startupWatchRoots <= 3 ? { startupWatchRoots } : {}),
     firstRun,
     hiddenLaunch,
     rating: rating as Rating,
@@ -400,12 +404,14 @@ function optionalText(value: unknown): value is string | undefined {
 
 function toDetailsItem(value: unknown): WatchDetailsItem | null {
   if (!isRecord(value)) return null;
-  const { signalId, plistPath, label, programPath, scope, port, processName, filePath, signature } = value;
+  const { signalId, plistPath, label, programPath, scope, port, processName, filePath, signature, securityProduct, relatedSignalIds } = value;
   if (!isSignalId(signalId)) return null;
   if (!optionalText(plistPath) || !optionalText(label) || !optionalText(programPath) || !optionalText(processName) || !optionalText(filePath)) return null;
   if (scope !== undefined && !oneOf(scope, SCOPES)) return null;
   if (port !== undefined && (!isCount(port) || port > 65535)) return null;
   if (signature !== undefined && !oneOf(signature, SIGNATURE_WORDS)) return null;
+  if (!optionalText(securityProduct)) return null;
+  if (relatedSignalIds !== undefined && (!allOf(relatedSignalIds, isSignalId) || relatedSignalIds.length > SIGNAL_IDS.length)) return null;
   const item: { -readonly [K in keyof WatchDetailsItem]: WatchDetailsItem[K] } = { signalId };
   if (plistPath !== undefined) item.plistPath = plistPath;
   if (label !== undefined) item.label = label;
@@ -415,6 +421,8 @@ function toDetailsItem(value: unknown): WatchDetailsItem | null {
   if (processName !== undefined) item.processName = processName;
   if (filePath !== undefined) item.filePath = filePath;
   if (signature !== undefined) item.signature = signature;
+  if (securityProduct !== undefined) item.securityProduct = securityProduct;
+  if (relatedSignalIds !== undefined) item.relatedSignalIds = relatedSignalIds;
   return item;
 }
 
@@ -631,10 +639,10 @@ export class TauriWatchAdapter implements WatchPort {
     await this.invoke("watch_set_profile", { profile: clean, ai: { enabled: ai.enabled === true, provider }, licensed: licensed === true, ...extra });
   }
 
-  async acknowledge(signalId: SignalId): Promise<void> {
+  async acknowledge(signalId: SignalId, observation?: WatchObservation): Promise<void> {
     this.full();
     requireSignal(signalId);
-    await this.invoke("watch_acknowledge", { signal: signalId });
+    await this.invoke("watch_acknowledge", observation === undefined ? { signal: signalId } : { signal: signalId, observation });
   }
 
   async answerGate(signalId: SignalId, mine: boolean): Promise<void> {
@@ -656,9 +664,11 @@ export class TauriWatchAdapter implements WatchPort {
     return context;
   }
 
-  async details(): Promise<WatchDetails> {
+  async details(observation?: WatchObservation, signalId?: SignalId): Promise<WatchDetails> {
     this.full();
-    const details = toWatchDetails(await this.invoke("watch_details", {}));
+    if (signalId !== undefined) requireSignal(signalId);
+    const args = { ...(observation === undefined ? {} : { observation }), ...(signalId === undefined ? {} : { signal: signalId }) };
+    const details = toWatchDetails(await this.invoke("watch_details", args));
     if (details === null) throw "command_failed";
     return details;
   }

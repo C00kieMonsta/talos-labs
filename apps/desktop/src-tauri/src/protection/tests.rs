@@ -676,6 +676,7 @@ fn scan_report_exposes_unretained_count_but_not_transient_fingerprints() {
         engine_version: "test".into(),
         database_at: "2026-10-28T00:00:00Z".into(),
         unretained_fingerprints: vec!["private fingerprint".into()],
+        new_detections: Vec::new(),
     };
     let wire = serde_json::to_value(&report).unwrap();
     assert_eq!(wire["unretainedDetections"], 1);
@@ -788,6 +789,7 @@ fn stored_scan_targets_reject_non_normalized_or_out_of_scope_paths() {
         engine_version: "test".into(),
         database_at: "2026-10-28T00:00:00Z".into(),
         unretained_fingerprints: Vec::new(),
+        new_detections: Vec::new(),
     };
     assert!(!valid_scan_target(&report));
     report.target = Some(ScanTarget::MonitoredFolder {
@@ -835,6 +837,7 @@ fn saved_scan_target_round_trips_with_relative_folder() {
         engine_version: "test".into(),
         database_at: "2026-10-28T00:00:00Z".into(),
         unretained_fingerprints: Vec::new(),
+        new_detections: Vec::new(),
     };
     let stored = Stored {
         incidents: Vec::new(),
@@ -875,6 +878,7 @@ fn latest_unretained_scan_survives_clean_scans_and_migrates_legacy_reports() {
         engine_version: "test".into(),
         database_at: "2026-10-28T00:00:00Z".into(),
         unretained_fingerprints: Vec::new(),
+        new_detections: Vec::new(),
     };
     let old_warning = report("a".repeat(32).as_str(), Scope::Downloads, 1);
     save(

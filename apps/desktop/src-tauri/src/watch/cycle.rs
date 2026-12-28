@@ -1476,18 +1476,28 @@ impl Judge for LocalJudge {
     }
 }
 
-/// The provider to call this cycle: the one the webview chose when it is available, else the
-/// first connected one in the order ChatGPT, Claude plan, on this Mac.
-fn choose_judge(app: &AppHandle, settings: &WatchSettingsFile) -> Option<Box<dyn Judge>> {
+/// Uses the selected provider when it is available. Remote providers are only available
+/// during an investigation the user requested.
+fn choose_judge(
+    app: &AppHandle,
+    settings: &WatchSettingsFile,
+    allow_remote: bool,
+) -> Option<Box<dyn Judge>> {
     use crate::ai::provider::ProviderState;
     // A remote call needs the licence (DESIGN-TIERS 2.7); the stored flag can predate an expired key.
-    if app.state::<super::WatchStore>().judge_held() {
+    if !settings.licensed || app.state::<super::WatchStore>().judge_held() {
         return None;
     }
     let dir = crate::commands::app_data_dir(app).ok()?;
     let providers = app.state::<crate::ai::provider::Providers>();
     let ai = app.state::<crate::ai::AiState>();
     let wanted = settings.ai.provider;
+    // Routine monitoring stays on this Mac, including when a cloud account is connected.
+    if wanted.is_none()
+        || (!allow_remote && !matches!(wanted, Some(ModelProvider::Apple | ModelProvider::Local)))
+    {
+        return None;
+    }
     if wanted == Some(ModelProvider::LocalAdmin) {
         let engine = app.state::<crate::ai::local_admin::Runtime>().0.clone();
         return (!engine.busy()).then(|| Box::new(LocalAdminJudge { engine }) as Box<dyn Judge>);
@@ -1507,9 +1517,9 @@ fn choose_judge(app: &AppHandle, settings: &WatchSettingsFile) -> Option<Box<dyn
         }
         return None;
     }
-    let try_chatgpt = wanted.is_none_or(|p| p == ModelProvider::Chatgpt);
-    let try_claude = wanted.is_none_or(|p| p == ModelProvider::ClaudePlan);
-    let try_apple = wanted.is_none_or(|p| p == ModelProvider::Apple);
+    let try_chatgpt = wanted == Some(ModelProvider::Chatgpt);
+    let try_claude = wanted == Some(ModelProvider::ClaudePlan);
+    let try_apple = wanted == Some(ModelProvider::Apple);
     if try_chatgpt
         && crate::ai::chatgpt_oauth::offered()
         && providers
@@ -1864,7 +1874,7 @@ pub fn pause_holds(paused: bool, refresh: bool) -> bool {
     paused && !refresh
 }
 
-/// Runs one cycle now. Skips when the watch is inactive (switched off or unlicensed), paused (unless this is a refresh after an
+/// Runs one cycle now. Skips when the watch is inactive (switched off), paused (unless this is a refresh after an
 /// answer), when a scan or fix is in flight, or within 60 s of a manual check (unless this is
 /// the manual check or a refresh after an answer).
 /// A check the person asked for survives a scan or fix in flight and runs when it ends; the
@@ -1887,6 +1897,7 @@ pub fn run_once(app: &AppHandle, now: DateTime<Utc>) {
             .take();
         return;
     }
+    let startup = store.startup_check_requested.load(Ordering::SeqCst);
     let manual = store.manual_requested.load(Ordering::SeqCst);
     let refresh = store.refresh_requested.load(Ordering::SeqCst);
     let paused_until = store.snapshot().paused_until;
@@ -1901,6 +1912,7 @@ pub fn run_once(app: &AppHandle, now: DateTime<Utc>) {
         publish(app, &store);
     }
     if pause_holds(paused, refresh) {
+        store.startup_check_requested.store(false, Ordering::SeqCst);
         // A manual check lifts the pause before it wakes the loop; a request that lands here was
         // overtaken by "Pause for an hour" and is dropped with the window told so.
         store.manual_requested.store(false, Ordering::SeqCst);
@@ -1934,6 +1946,7 @@ pub fn run_once(app: &AppHandle, now: DateTime<Utc>) {
     }
     store.manual_requested.store(false, Ordering::SeqCst);
     store.refresh_requested.store(false, Ordering::SeqCst);
+    store.startup_check_requested.store(false, Ordering::SeqCst);
     {
         let mut last = store
             .last_manual_check
@@ -1941,7 +1954,11 @@ pub fn run_once(app: &AppHandle, now: DateTime<Utc>) {
             .unwrap_or_else(|p| p.into_inner());
         if manual {
             *last = Some(Instant::now());
-        } else if !refresh && !investigating && last.is_some_and(|at| at.elapsed() < MANUAL_GUARD) {
+        } else if !startup
+            && !refresh
+            && !investigating
+            && last.is_some_and(|at| at.elapsed() < MANUAL_GUARD)
+        {
             return;
         }
     }
@@ -2099,7 +2116,7 @@ pub fn run_once(app: &AppHandle, now: DateTime<Utc>) {
     if let Some((round_id, signal)) = &investigation {
         let judge =
             if settings.ai.enabled && !limit_blocked && baseline.calls_on(&today) < DAILY_CAP {
-                choose_judge(app, &settings)
+                choose_judge(app, &settings, true)
             } else {
                 None
             };
@@ -2157,7 +2174,7 @@ pub fn run_once(app: &AppHandle, now: DateTime<Utc>) {
     if investigation.is_none()
         && gate_open
         && !limit_blocked
-        && let Some(judge) = choose_judge(app, &settings)
+        && let Some(judge) = choose_judge(app, &settings, false)
     {
         baseline.count_call(&today);
         baseline.last_model_call_at = Some(started.clone());
